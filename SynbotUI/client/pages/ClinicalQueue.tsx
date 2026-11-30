@@ -225,8 +225,8 @@ export default function ClinicalQueue() {
     queryFn: () =>
       api.hospital.queue.list(
         filter === "all" || filter === WAITING_FILTER
-          ? { active_only: true }
-          : { status: filter },
+          ? { active_only: true, exclude_inpatients: true }
+          : { status: filter, exclude_inpatients: true },
       ),
     refetchInterval: 30_000,
   });
@@ -350,6 +350,28 @@ export default function ClinicalQueue() {
   });
   const openEncActiveEncounter = openEncActiveCheck?.active_encounter;
 
+  // Find the patient by name (or MRN/phone) rather than making staff know the
+  // MRN by heart — the same search the rest of the hospital uses. Selecting a
+  // result fills patient_id (the MRN the backend expects) behind the scenes.
+  const [openEncQuery, setOpenEncQuery] = useState("");
+  const [openEncPatient, setOpenEncPatient] = useState<any | null>(null);
+  const [debouncedOpenEncQuery, setDebouncedOpenEncQuery] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedOpenEncQuery(openEncQuery.trim()), 350);
+    return () => clearTimeout(t);
+  }, [openEncQuery]);
+  const { data: openEncSearch, isFetching: openEncSearching } = useQuery({
+    queryKey: ["open-enc-search", debouncedOpenEncQuery],
+    queryFn: () => api.hospital.patients.search(debouncedOpenEncQuery),
+    enabled: openEncOpen && !openEncPatient && debouncedOpenEncQuery.length >= 2,
+  });
+  const openEncResults: any[] = Array.isArray(openEncSearch) ? openEncSearch : (openEncSearch?.patients ?? []);
+  const selectOpenEncPatient = (p: any) => {
+    setOpenEncPatient(p);
+    setOpenEncForm(f => ({ ...f, patient_id: p.mrn }));
+    setOpenEncQuery("");
+  };
+
   const openEncMut = useMutation({
     mutationFn: () => api.hospital.queue.open(openEncForm),
     onSuccess: (res: any) => {
@@ -364,6 +386,8 @@ export default function ClinicalQueue() {
       }
       setOpenEncOpen(false);
       setOpenEncForm({ patient_id: "", encounter_type: "outpatient", department: "OPD" });
+      setOpenEncPatient(null);
+      setOpenEncQuery("");
       void qc.invalidateQueries({ queryKey: ["clinical-queue"] });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -438,6 +462,11 @@ export default function ClinicalQueue() {
     setOpdPanelEnc(enc);
   };
   const owed = (enc: Encounter) => Number(enc.amount_owed ?? 0);
+  // Services still to be collected on this visit — Discharge waits for these, not just for payment.
+  const pendingServices = (enc: Encounter) =>
+    Math.max(0, (enc.lab_order_count ?? 0) - (enc.lab_resulted_count ?? 0)) +
+    Math.max(0, (enc.radiology_order_count ?? 0) - (enc.radiology_resulted_count ?? 0)) +
+    Math.max(0, (enc.prescription_count ?? 0) - (enc.prescription_dispensed_count ?? 0));
   const renderActions = (enc: Encounter, compact = false) => {
     const h = compact ? "h-6" : "h-8";
     const btn = cn(h, "px-2.5 text-xs font-semibold gap-1");
@@ -447,8 +476,8 @@ export default function ClinicalQueue() {
       <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
         {held && (
           <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
-                  onClick={() => navigate("/hospital/billing")} title={`Pay first: ${enc.pay_first!.bills.join(", ")}`}>
-            <ReceiptText className="h-3.5 w-3.5" /> ₦{Number(enc.pay_first!.owed).toLocaleString()} to pay first
+                  onClick={() => navigate("/hospital/billing")} title={`Pay first at the cashier: ${enc.pay_first!.bills.join(", ")}`}>
+            <ReceiptText className="h-3.5 w-3.5" /> Pay first at cashier
           </Button>
         )}
         {!held && ["patient_registered", "triaged"].includes(enc.status) && (
@@ -469,8 +498,15 @@ export default function ClinicalQueue() {
         )}
         {enc.status === "billing_pending" && (owed(enc) > 0.009 ? (
           <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
-                  onClick={() => navigate("/hospital/billing")} title="The patient pays at the cashier before discharge">
-            <ReceiptText className="h-3.5 w-3.5" /> ₦{owed(enc).toLocaleString()} to pay
+                  onClick={() => navigate("/hospital/billing")} title="The patient pays at the cashier before discharge (the amount is shown on the cashier's page)">
+            <ReceiptText className="h-3.5 w-3.5" /> At cashier
+          </Button>
+        ) : pendingServices(enc) > 0 ? (
+          // Paid, but results / medication are still being collected — keep the clinical actions; Discharge
+          // only appears once every service is done (the smart queue updates the status as results come in).
+          <Button size="sm" className={cn(btn, "bg-blue-600 text-white hover:bg-blue-700")} onClick={() => void startDoctor(enc)}
+                  title="Paid — still collecting results / medication. Discharge becomes available once all services are done.">
+            <Stethoscope className="h-3.5 w-3.5" /> Doctor
           </Button>
         ) : (
           <Button size="sm" className={cn(btn, "bg-green-600 text-white hover:bg-green-700")} onClick={() => { setActiveEnc(enc); setDischargeOpen(true); }}>
@@ -874,8 +910,36 @@ export default function ClinicalQueue() {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-1">
-              <Label>Patient MRN *</Label>
-              <Input value={openEncForm.patient_id} onChange={e => setOpenEncForm(f => ({ ...f, patient_id: e.target.value }))} placeholder="e.g. RHN-000001" />
+              <Label>Patient *</Label>
+              {openEncPatient ? (
+                <div className="flex items-center justify-between rounded-md border border-primary/40 bg-primary/5 px-3 py-2">
+                  <div>
+                    <p className="text-sm font-medium">{openEncPatient.first_name} {openEncPatient.last_name}</p>
+                    <p className="font-mono text-xs text-muted-foreground">{openEncPatient.mrn}</p>
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => { setOpenEncPatient(null); setOpenEncForm(f => ({ ...f, patient_id: "" })); }}>Change</Button>
+                </div>
+              ) : (
+                <>
+                  <Input value={openEncQuery} onChange={e => setOpenEncQuery(e.target.value)} placeholder="Search by name, MRN or phone…" autoFocus />
+                  {openEncSearching && <p className="text-xs text-muted-foreground">Searching…</p>}
+                  {openEncResults.length > 0 && (
+                    <div className="max-h-56 space-y-1.5 overflow-y-auto pt-1">
+                      {openEncResults.map((p: any) => (
+                        <button key={p.id}
+                          className="w-full rounded-md border px-3 py-2 text-left text-xs transition-colors hover:bg-muted/40"
+                          onClick={() => selectOpenEncPatient(p)}>
+                          <p className="text-sm font-medium">{p.first_name} {p.last_name}</p>
+                          <p className="text-muted-foreground">MRN: {p.mrn} · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {debouncedOpenEncQuery.length >= 2 && !openEncSearching && openEncResults.length === 0 && (
+                    <p className="text-xs text-muted-foreground">No patients found.</p>
+                  )}
+                </>
+              )}
             </div>
             {openEncActiveEncounter && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-600">
@@ -901,7 +965,7 @@ export default function ClinicalQueue() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpenEncOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => { setOpenEncOpen(false); setOpenEncPatient(null); setOpenEncQuery(""); }}>Cancel</Button>
             <Button disabled={!openEncForm.patient_id.trim() || openEncMut.isPending || !!openEncActiveEncounter} onClick={() => openEncMut.mutate()}>
               {openEncMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Open Encounter
             </Button>

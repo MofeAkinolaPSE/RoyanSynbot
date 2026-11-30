@@ -158,7 +158,7 @@ export default function Immunisation() {
           </div>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="border-border" onClick={() => { window.location.hash = "#/hospital/stores?dept=IMMUNISATION"; }}>
+          <Button variant="outline" size="sm" className="border-border" onClick={() => { window.location.hash = "#/hospital/stores/immunisation"; }}>
             <Syringe className="w-4 h-4 mr-1" /> Vaccine stock
           </Button>
           <Button variant="outline" size="sm" className="border-border" onClick={() => refetch()}>

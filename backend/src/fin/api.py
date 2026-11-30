@@ -17,8 +17,8 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, 
 
 from src.fin import (accounts, assets, audit, banking, closing, controls, dashboard, hospital, integrations, inventory,
                      journals, ledger, migration, periods, posting, purchases, report_center, reports, rules, sage_history,
-                     sales, setup)
-from src.fin.context import build_context
+                     sales, setup, wallet)
+from src.fin.context import build_context, resolve_entity
 from src.fin.db import ex, plain, q, q1, tx
 from src.fin import data_issues as data_issues_mod, payers, sage_uploads as sage_uploads_mod
 from src.fin.errors import FinError, from_db_error, invalid, not_found
@@ -455,8 +455,15 @@ def customer_overview(customer_id: int, request: Request):
                                ORDER BY b.billed_at DESC LIMIT 20""", (ctx.entity_id, c["patient_id"]))
         refunds = q(conn, """SELECT id, refund_number, refund_date, amount, reason, status FROM fin_customer_refunds
                              WHERE legal_entity_id=%s AND customer_id=%s ORDER BY refund_date DESC LIMIT 50""", (ctx.entity_id, customer_id))
+        # Patient card / advance credit = money received on account and not yet applied to a bill
+        # (the prepaid wallet). Drawn down automatically as the patient's bills are settled from it.
+        wallet_credit = q1(conn, """SELECT COALESCE(SUM(amount + wht_amount - amount_allocated), 0) AS v
+                                    FROM fin_customer_receipts
+                                    WHERE legal_entity_id=%s AND customer_id=%s AND status='POSTED'""",
+                           (ctx.entity_id, customer_id))["v"]
         return {"customer": c, "balance": sum((i["open_amount"] for i in items), 0),
                 "exposure": sales.customer_exposure(conn, ctx.entity_id, customer_id),
+                "wallet_credit": wallet_credit, "is_patient": bool(c.get("patient_id")),
                 "bills_not_in_books": bills, "refunds": refunds,
                 "sage": sage_history.customer_history(conn, ctx.entity_id, customer_id),
                 "overdue": sum((i["open_amount"] for i in items if i["due_date"] < today), 0),
@@ -597,7 +604,12 @@ def product_movements(sku: str, request: Request, date_from: Optional[str] = Que
     def fn(conn, ctx):
         t = _date(date_to) or _today()
         f = _date(date_from) or dt.date(t.year - 1, 1, 1)
-        return {"product": rules.product(conn, ctx.entity_id, sku), "on_hand": inventory.on_hand(conn, ctx.entity_id, sku),
+        prod = rules.product(conn, ctx.entity_id, sku)
+        # the pharmacy formulary id lets the UI show the operational bin card (full movement history)
+        fm = q(conn, "SELECT formulary_id FROM fin_products WHERE legal_entity_id=%s AND sku=%s", (ctx.entity_id, sku))
+        if prod is not None and fm and fm[0].get("formulary_id") is not None:
+            prod = {**prod, "formulary_id": fm[0]["formulary_id"]}
+        return {"product": prod, "on_hand": inventory.on_hand(conn, ctx.entity_id, sku),
                 "movements": reports.item_movements(conn, ctx.entity_id, sku, f, t),
                 "batches": reports.batch_list(conn, ctx.entity_id, sku),
                 "purchase_history": q(conn, """SELECT received_date, supplier_id, supplier_name, po_number, grn_number, batch_number,
@@ -690,6 +702,34 @@ def create_receipt(request: Request, payload: Dict[str, Any] = Body(...)):
 @router.get("/receivables/receipts/{receipt_id}")
 def get_receipt(receipt_id: str, request: Request):
     return _run(request, lambda c, x: sales.get_receipt(c, x.entity_id, receipt_id), "receivables.view")
+
+
+# ---------------------------------------------------------------------------
+# Patient card / prepaid wallet  (advance credit — see fin/wallet.py)
+# ---------------------------------------------------------------------------
+
+def _anchor_hospital(conn, x):
+    """The patient card is a hospital concept — always anchor it to the default
+    (hospital) books, not whichever entity the user happens to have selected, so
+    the balance shown and the balance charged at the till are the same wallet."""
+    x.entity_id = resolve_entity(conn, None)
+    return x
+
+
+@router.get("/patients/{patient_id}/wallet")
+def patient_wallet(patient_id: int, request: Request, limit: int = Query(50, ge=1, le=200)):
+    """The patient's card balance and a list of loads and spends."""
+    return _run(request, lambda c, x: wallet.statement(c, _anchor_hospital(c, x).entity_id, patient_id, limit), "receivables.view")
+
+
+@router.post("/patients/{patient_id}/wallet/topup")
+def patient_wallet_topup(patient_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
+    """Load money onto the patient's card (books an on-account receipt). The acting
+    user needs receivables.receipt.create, enforced inside sales.create_receipt."""
+    b = _dates(payload)
+    return _run(request, lambda c, x: wallet.topup(
+        c, _anchor_hospital(c, x), patient_id, amount=b.get("amount"), method=(b.get("method") or "cash"),
+        reference=b.get("reference"), notes=b.get("notes"), on=b.get("on")))
 
 
 @router.post("/receivables/receipts/{receipt_id}/allocate")
@@ -811,6 +851,13 @@ def department_stock_usage(department: str, request: Request):
     """What the department used (Immunisation: the vaccines given)."""
     from src.fin import dept_stock
     return _run(request, lambda c, x: dept_stock.usage(c, department.upper()), "inventory.view")
+
+
+@router.get("/inventory/catalog")
+def department_stock_catalog(request: Request, department: Optional[str] = None, q: Optional[str] = None):
+    """Known items for the Add-item picker (searchable dropdown)."""
+    from src.fin import dept_stock
+    return _run(request, lambda c, x: {"items": dept_stock.catalog(c, department, q)}, "inventory.view")
 
 
 @router.get("/inventory/departments/{department}")
@@ -1214,6 +1261,15 @@ def customer_ledgers(request: Request, search: str = "", status: str = "", party
     from src.fin import ledgers
     return _run(request, lambda c, x: ledgers.customers(c, x.entity_id, source=source, search=search, status=status,
                                                         party_type=party_type, limit=limit), "receivables.view")
+
+
+@router.get("/ledgers/payer-patients")
+def payer_patients(request: Request, payer_id: int, search: str = "", limit: int = 1000):
+    """The patients under one HMO / corporate payer, with each one's billed / received / outstanding share — the
+    breakdown behind the payer's balance. Each patient drills to their own continuous ledger."""
+    from src.fin import ledgers
+    return _run(request, lambda c, x: ledgers.payer_patients(c, x.entity_id, payer_id, search=search, limit=limit),
+                "receivables.view")
 
 
 @router.get("/hope/purchases")

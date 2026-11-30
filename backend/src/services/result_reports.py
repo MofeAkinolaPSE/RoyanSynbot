@@ -247,7 +247,7 @@ def lab_report(order_ids: List[int]) -> Dict[str, Any]:
             signatories.append(p)
     got = [x for x in received if x]
     return {
-        "kind": "lab", "company": "SCANCARE",
+        "kind": "lab", "company": "ROYAN",
         **head,
         "sample_received": _when(min(got)) if got else None,
         "request_no": ", ".join(str(o["id"]) for o in orders),

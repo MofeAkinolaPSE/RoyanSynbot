@@ -22,6 +22,7 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { ConsultationFees } from "@/components/billing/ConsultationFees";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 
 const FEE_CATEGORIES = ["consultation", "procedure", "lab", "radiology", "pharmacy", "nursing", "theatre", "ward", "other"];
 
@@ -106,7 +107,10 @@ export default function FeeSchedule() {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Fee Schedule</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight">Fee Schedule</h1>
+            <ShowMeHow only={["fee-schedule"]} />
+          </div>
           <p className="text-sm text-muted-foreground">Manage hospital service pricing</p>
         </div>
         <div className="flex gap-2">
@@ -120,6 +124,23 @@ export default function FeeSchedule() {
       </div>
 
       <ConsultationFees />
+
+      {/* What the lower table is — it confused the client ("why is it empty?"). */}
+      <Card data-tour-id="fee-other-services" className="border-dashed">
+        <CardContent className="py-4">
+          <p className="text-sm font-medium">Other &amp; one-off services</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The table below is for extra services you price by hand — a dressing, a medical report, a certificate —
+            that aren't already priced elsewhere. It's empty until you add one; that's why the counts read zero.
+            The prices the hospital actually runs on live in their own places:
+            {" "}<span className="text-foreground">consultations</span> in the table above,
+            {" "}<span className="text-foreground">lab tests</span> on the Laboratory page,
+            {" "}<span className="text-foreground">scans</span> on Scancare/Radiology,
+            {" "}<span className="text-foreground">drugs</span> in Pharmacy, and admissions on the Wards. Every one of
+            those flows to the cashier and the books on its own — this list is only the leftovers.
+          </p>
+        </CardContent>
+      </Card>
 
       {/* KPI cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

@@ -86,6 +86,15 @@ def _finance() -> Dict[str, Any]:
         stock = reports.stock_position(conn, e)
         ap = readmodel.ap_rows(today) if live else []
     rev, net = _f(inc["revenue"]), _f(inc["net_profit"])
+    # Money-out breakdown for the "where the money goes" chart: the biggest expense accounts across
+    # cost of sales, operating and other expenses, from the same income statement (real ledger figures).
+    def _section_lines(title: str):
+        s = next((s for s in inc["sections"] if s["title"] == title), None)
+        return [{"name": l["name"], "amount": _f(l["amount"])} for l in (s["lines"] if s else []) if _f(l["amount"]) > 0]
+    opex_lines = _section_lines("Operating expenses")
+    opex_total = sum(l["amount"] for l in opex_lines)
+    top_expenses = sorted(_section_lines("Cost of sales") + opex_lines + _section_lines("Other expenses"),
+                          key=lambda x: -x["amount"])[:8]
     ap_owed = sum(r["balance"] for r in ap if r["balance"] > 0)
     ap_overdue = sum(r["balance"] for r in ap if r["balance"] > 0 and r["due_date"] and r["due_date"] < today)
     ap_due_30 = sum(r["balance"] for r in ap if r["balance"] > 0 and r["due_date"] and today <= r["due_date"] <= today + dt.timedelta(days=30))
@@ -99,6 +108,8 @@ def _finance() -> Dict[str, Any]:
         "gross_margin_pct": float(inc["gross_margin_pct"]) if inc["gross_margin_pct"] is not None else None,
         "operating_profit": _f(inc["operating_profit"]), "net_profit": net,
         "net_margin_pct": round(net / rev * 100, 1) if rev else None,
+        "expenses": {"cost_of_sales": _f(inc["cost_of_sales"]), "operating_expenses": round(opex_total, 2),
+                     "total": round(_f(inc["cost_of_sales"]) + opex_total, 2), "top_lines": top_expenses},
         "cash": round(sum(_f(b["balance"]) for b in banks), 2), "cash_on": on,
         "banks": [{"code": b["code"], "name": b["name"], "balance": _f(b["balance"])} for b in banks],
         "payables": {"tracked": live, "total": round(ap_owed, 2), "overdue": round(ap_overdue, 2), "due_30": round(ap_due_30, 2)},
@@ -108,6 +119,47 @@ def _finance() -> Dict[str, Any]:
                      "last_reconciled": ctl["last_reconciled"], "drafts": int((ctl["draft_invoices"] or 0) + (ctl["draft_bills"] or 0)
                                                                                + (ctl["draft_journals"] or 0)),
                      "past_periods_open": int(ctl["past_periods_open"] or 0), "failed_postings": failed},
+    }
+
+
+def _scancare() -> Optional[Dict[str, Any]]:
+    """Scancare's own figures (the radiology company, a separate legal entity SCN in Roy Books): its
+    revenue, costs, net and a monthly revenue trend. Returns None when Scancare is not set up or has no
+    posted ledger yet, so the dashboard simply omits the panel rather than showing an empty company."""
+    from src.fin import reports
+    from src.fin.context import resolve_entity
+    from src.fin.errors import FinError
+    try:
+        with tx() as conn:
+            try:
+                e = resolve_entity(conn, "SCN")
+            except FinError:
+                return None
+            books_to = q1(conn, """SELECT MAX(journal_date) AS d FROM fin_v_ledger WHERE legal_entity_id=%s
+                                   AND journal_type NOT IN ('OPENING','CLOSING')""", (e,))["d"]
+            if not books_to:
+                return None
+            on = books_to
+            fy0 = reports._fy_start(conn, e, on)
+            inc = reports.income_statement(conn, e, fy0, on)
+            prior_to = on.replace(year=on.year - 1) if not (on.month == 2 and on.day == 29) else on.replace(year=on.year - 1, day=28)
+            prior = reports.income_statement(conn, e, reports._fy_start(conn, e, prior_to), prior_to)
+            # Monthly revenue since the fiscal-year start for the trend chart (SALES credits, net of any debits).
+            monthly = q(conn, """SELECT to_char(journal_date,'YYYY-MM') AS month, SUM(credit - debit) AS revenue
+                                 FROM fin_v_ledger WHERE legal_entity_id=%s AND subtype='SALES'
+                                   AND journal_type NOT IN ('OPENING','CLOSING') AND journal_date >= %s
+                                 GROUP BY 1 ORDER BY 1""", (e, fy0))
+    except Exception:
+        log.exception("executive: scancare section failed")
+        return None
+    rev, net = _f(inc["revenue"]), _f(inc["net_profit"])
+    return {
+        "period": {"from": fy0, "to": on, "label": f"FY{fy0.year} to {on:%d %b %Y}"},
+        "revenue": rev, "revenue_prior": _f(prior["revenue"]), "revenue_growth_pct": _pct(rev, _f(prior["revenue"])),
+        "cost_of_sales": _f(inc["cost_of_sales"]), "gross_profit": _f(inc["gross_profit"]),
+        "operating_profit": _f(inc["operating_profit"]), "net_profit": net,
+        "net_margin_pct": round(net / rev * 100, 1) if rev else None,
+        "monthly": [{"month": m["month"], "revenue": _f(m["revenue"])} for m in monthly],
     }
 
 
@@ -332,6 +384,7 @@ def overview(refresh: bool = False) -> Dict[str, Any]:
         return hit[1]
     t0 = time.monotonic()
     fin = _safe("finance", _finance)
+    scancare = _safe("scancare", _scancare)
     debt = _safe("debtors", _debtors)
     bill = _safe("billing", _billing)
     pat = _safe("patients", _patients)
@@ -340,7 +393,7 @@ def overview(refresh: bool = False) -> Dict[str, Any]:
     ppl = _safe("people", _people)
     out = {
         "generated_at": dt.datetime.now(dt.timezone.utc), "build_seconds": None,
-        "finance": fin, "debtors": debt, "billing": bill, "patients": pat, "pharmacy": ph, "quality": qual, "people": ppl,
+        "finance": fin, "scancare": scancare, "debtors": debt, "billing": bill, "patients": pat, "pharmacy": ph, "quality": qual, "people": ppl,
         "unavailable": [k for k, v in (("finance", fin), ("debtors", debt), ("billing", bill), ("patients", pat),
                                        ("pharmacy", ph), ("quality", qual), ("people", ppl)) if v is None],
         "attention": _attention(fin, debt, bill, pat, ph, qual, ppl),

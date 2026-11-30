@@ -678,6 +678,10 @@ app.include_router(integrations_router)
 app.include_router(clinic_templates_router)
 app.include_router(facility_ops_router)
 app.include_router(portal_router)
+# Clinical Follow-up module (backend/docs/Post-deployment-mods/New Feature) - gated clinical domain:
+# all-results-ready follow-up engine + ureteral stent registry. Entitlement-gated, server-enforced.
+from src.routers.clinical_followup import router as clinical_followup_router
+app.include_router(clinical_followup_router)
 app.include_router(finance_router)
 app.include_router(fin_router)
 app.include_router(billing_router)
@@ -773,6 +777,35 @@ async def _start_workspace_escalations():
 
 
 @app.on_event("startup")
+async def _start_books_posting_sweep():
+    """Finance safety net: every 5 minutes, post any hospital bill / payment / dispense that was
+    never posted to Roy Books (a dropped after_commit, e.g. a restart mid-save). Idempotent, so it
+    only heals genuinely-missed records — a bill can never silently sit outside the books."""
+    from src.services.leader import is_leader
+    if not is_leader():   # background work runs in one worker only
+        return
+    try:
+        import asyncio
+        from src.fin.integrations import sweep_unposted
+
+        async def _work():
+            await asyncio.sleep(45)   # let startup settle
+            while True:
+                try:
+                    res = await asyncio.to_thread(sweep_unposted, "auto-posting")
+                    if res.get("posted"):
+                        from src.services.realtime import realtime_hub
+                        await realtime_hub.broadcast("finance_updates", {"event": "auto_posted", "count": res["posted"]})
+                except Exception:
+                    logging.getLogger(__name__).exception("books posting sweep failed")
+                await asyncio.sleep(300)
+
+        asyncio.get_event_loop().create_task(_work())
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
 async def _start_kpi_watchdog():
     from src.services.leader import is_leader
     if not is_leader():   # background work runs in one worker only
@@ -786,6 +819,31 @@ async def _start_kpi_watchdog():
             asyncio.create_task(watchdog.run_loop())
         except Exception:
             pass
+
+
+@app.on_event("startup")
+async def _start_clinical_stent_reminders():
+    """Daily sweep that raises in-app reminders for ureteral stents due soon / overdue (Clinical Follow-up module).
+    Idempotent per day, so repeated runs never double-alert. Runs in one worker (leader) only."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import clinical_followup as _cf
+        while True:
+            try:
+                out = await asyncio.to_thread(_cf.sweep_stent_reminders)
+                logging.info("stent reminder sweep: %s", out)
+            except Exception:
+                logging.exception("stent reminder sweep failed")
+            await asyncio.sleep(24 * 3600)
+
+    try:
+        asyncio.create_task(_loop())
+    except Exception:
+        pass
 
 
 @app.on_event("startup")

@@ -108,7 +108,7 @@ export default function Workstation() {
     queryKey: ["workstation-pharmacy-inv"], queryFn: api.hospital.pharmacy.inventory.summary, enabled: primaryRole === "pharmacist",
   });
   const billingQ = useQuery({
-    queryKey: ["workstation-billing"], queryFn: api.hospital.billing.getStats, enabled: primaryRole === "finance",
+    queryKey: ["workstation-billing"], queryFn: () => api.hospital.billing.getStats(), enabled: primaryRole === "finance",
   });
   const hrQ = useQuery({
     queryKey: ["workstation-hr"], queryFn: api.hr.stats, enabled: primaryRole === "hr",
@@ -177,8 +177,8 @@ export default function Workstation() {
         <Card className="cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 border-l-4 border-l-primary bg-gradient-to-br from-primary/5 to-card"
           role="button"
           tabIndex={0}
-          onClick={() => navigate("/hospital/queue?status=waiting")}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/hospital/queue?status=waiting"); } }}>
+          onClick={() => navigate("/hospital/queue")}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/hospital/queue"); } }}>
           <CardHeader className="pb-2 pt-4">
             <div className="flex items-center justify-between">
               <CardDescription className="text-xs font-medium uppercase tracking-wide">On the queue</CardDescription>

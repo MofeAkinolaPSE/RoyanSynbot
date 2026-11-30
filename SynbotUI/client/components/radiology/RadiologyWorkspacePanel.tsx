@@ -9,15 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
   User, ScanLine, FileText, CalendarClock, Play, ShieldCheck,
-  History, ExternalLink, Loader2, CheckCircle2,
+  History, ExternalLink, Loader2, CheckCircle2, Image as ImageIcon, Download,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { ViewReportButton } from "@/components/reports/ResultReport";
@@ -49,6 +46,16 @@ interface RadiologyWorkspacePanelProps {
 
 const emptyReportForm = { report: "", impression: "", findings: "", radiologist_id: "" };
 
+// A radiology template is written as one block; split its IMPRESSION/CONCLUSION tail into the
+// Impression box and the rest into the Findings/report box, so each flows to the right field (like the SOAP note).
+function splitRadTemplate(text: string): { body: string; impression: string } {
+  const m = text.match(/\n\s*(IMPRESSION|CONCLUSION|OPINION|COMMENT)S?\s*:?\s*/i);
+  if (m && m.index != null) {
+    return { body: text.slice(0, m.index).trim(), impression: text.slice(m.index + m[0].length).trim() };
+  }
+  return { body: text.trim(), impression: "" };
+}
+
 export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialTab }: RadiologyWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -59,10 +66,33 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
   const [reportForm, setReportForm] = useState({ ...emptyReportForm });
   const [reportMode, setReportMode] = useState<"view" | "edit" | "amend">("view");
   const [amendReason, setAmendReason] = useState("");
-  const [templateId, setTemplateId] = useState("");
 
   const orderId = String(initialOrder.id);
   const { roles: payFirstRoles } = useAuth();
+
+  // The signed-in person is the reporting radiologist by default (their name auto-fills below).
+  const { data: meData } = useQuery({ queryKey: ["staff-me"], queryFn: () => api.staff.getMe(), staleTime: 600_000 });
+  const myName: string = meData?.data?.name ?? meData?.data?.full_name ?? "";
+  const isAdmin = payFirstRoles.some((r) => r === "admin" || r === "management");
+
+  // The Scancare image server (PACS) link — where the actual scan images live. Configured once;
+  // the report then offers "Open image viewer" for each study. Wired to the client's server on setup.
+  const { data: pacs } = useQuery({ queryKey: ["radiology-pacs-config"], queryFn: () => api.hospital.radiology.pacsConfig(), staleTime: 600_000 });
+  const pacsViewerUrl: string = pacs?.viewer_url ?? "";
+  const setPacsMut = useMutation({
+    mutationFn: (url: string) => api.hospital.radiology.setPacsConfig(url),
+    onSuccess: () => { toast({ title: "Image-server link saved" }); void qc.invalidateQueries({ queryKey: ["radiology-pacs-config"] }); },
+    onError: (e: any) => toast({ title: "Could not save", description: e.message, variant: "destructive" }),
+  });
+  function openImageViewer() {
+    if (!pacsViewerUrl) return;
+    const url = pacsViewerUrl
+      .replace(/\{study_uid\}/gi, encodeURIComponent(order.pacs_study_uid ?? ""))
+      .replace(/\{mrn\}/gi, encodeURIComponent(order.patient_mrn ?? ""))
+      .replace(/\{order_id\}/gi, encodeURIComponent(String(order.id)))
+      .replace(/\{patient_id\}/gi, encodeURIComponent(String(order.patient_id ?? "")));
+    window.open(url, "_blank", "noopener");
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ["radiology-panel-order", orderId],
@@ -79,13 +109,25 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
   });
   const patientHistory: any[] = (historyData?.history ?? []).filter((h: any) => String(h.id) !== orderId);
 
+  // Report templates (canned findings). Default to this study's modality; an "all studies" toggle + a search box
+  // let the attendant browse every template when their modality has none yet (e.g. CT), like the SOAP note picker.
+  const [tplSearch, setTplSearch] = useState("");
+  const [tplAll, setTplAll] = useState(false);
   const { data: templatesData } = useQuery({
-    queryKey: ["radiology-panel-templates", order.modality],
-    queryFn: () => api.hospital.radiology.listTemplates({ modality: order.modality }),
-    enabled: !!order.modality && tab === "report" && reportMode !== "view",
+    queryKey: ["radiology-panel-templates", order.modality, tplAll, tplSearch],
+    queryFn: () => api.hospital.radiology.listTemplates({
+      modality: tplAll ? undefined : order.modality,
+      search: tplSearch.trim() || undefined,
+    }),
+    enabled: tab === "report" && reportMode !== "view",
     staleTime: 60_000,
   });
   const templates: any[] = templatesData?.templates ?? [];
+  const loadTemplate = (t: any) => {
+    const p = splitRadTemplate(t?.template_text ?? "");
+    // Findings go to the Report box, the IMPRESSION/CONCLUSION tail to the Impression box.
+    setReportForm((f) => ({ ...f, report: p.body, impression: p.impression || f.impression }));
+  };
 
   // A new report starts from Scancare's standard wording for this study (its latest normal report of the same type,
   // measurements blanked to ___, this order's indication) - the radiologist fills the blanks and changes what differs.
@@ -122,6 +164,17 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reportMode]);
+
+  // Auto-fill the radiologist with whoever is signed in — the person writing the report. This covers a brand-new
+  // report too (its form shows while reportMode is still "view"), not only edit/amend. Only fills when empty, so a
+  // deliberately different name is never overwritten.
+  useEffect(() => {
+    const writing = reportMode === "edit" || reportMode === "amend" || (!order.report && tab === "report");
+    if (writing && myName) {
+      setReportForm((f) => (f.radiologist_id ? f : { ...f, radiologist_id: myName }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportMode, myName, order.report, tab]);
 
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["radiology-panel-order", orderId] });
@@ -239,12 +292,48 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                     </div>
                     <DetailRow label="Body Part"          value={order.body_part} />
                     <DetailRow label="Clinical Indication" value={order.clinical_indication} />
-                    <DetailRow label="Ordered by"         value={order.ordered_by} mono />
+                    <DetailRow label="Ordered by"         value={order.ordered_by_name ?? order.ordered_by} />
                     <DetailRow label="Ordered at"         value={order.ordered_at
                       ? new Date(order.ordered_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
                       : undefined}
                     />
                     <DetailRow label="PACS Study UID"     value={order.pacs_study_uid} mono />
+                  </section>
+                  <Separator />
+                  {/* Images & PACS — the written report is captured in-app; the images live on Scancare's image
+                      server. This is the seam to the client's PACS: set the viewer link once and every study
+                      gets "Open image viewer". Wired to their server on the client site. */}
+                  <section className="space-y-2">
+                    <SectionLabel icon={<ImageIcon className="h-3.5 w-3.5" />} label="Images & PACS" />
+                    <p className="text-xs text-muted-foreground">
+                      The report is written here; the scan images themselves live on Scancare's image server.
+                      {pacsViewerUrl
+                        ? " Open the viewer to see or download this patient's images."
+                        : " The image server isn't connected yet — it will be wired to your PACS on setup."}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" className="gap-1.5" disabled={!pacsViewerUrl} onClick={openImageViewer}>
+                        <ImageIcon className="h-3.5 w-3.5" /> Open image viewer
+                      </Button>
+                      <Button size="sm" variant="outline" className="gap-1.5" disabled={!pacsViewerUrl} onClick={openImageViewer}
+                        title="Opens the image server where the images can be downloaded">
+                        <Download className="h-3.5 w-3.5" /> Get images
+                      </Button>
+                      {isAdmin && (
+                        <Button size="sm" variant="ghost" className="gap-1.5 text-xs" disabled={setPacsMut.isPending}
+                          onClick={() => {
+                            const url = window.prompt(
+                              "Scancare image-server (PACS) link.\nUse {study_uid}, {mrn}, {order_id} or {patient_id} as placeholders — they are filled in per study.",
+                              pacsViewerUrl);
+                            if (url != null) setPacsMut.mutate(url.trim());
+                          }}>
+                          {pacsViewerUrl ? "Change image-server link" : "Connect image server"}
+                        </Button>
+                      )}
+                    </div>
+                    {!pacsViewerUrl && !isAdmin && (
+                      <p className="text-xs italic text-muted-foreground">Ask an administrator to connect the image server.</p>
+                    )}
                   </section>
                   <Separator />
                   <section>
@@ -310,7 +399,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                           </div>
                         )}
                         <p className="text-xs text-muted-foreground">
-                          Reported by {order.radiologist_id} · {elapsed(order.reported_at)} ago
+                          Reported by {order.radiologist_name ?? order.radiologist_id} · {elapsed(order.reported_at)} ago
                           {order.tat_minutes != null && ` · TAT ${order.tat_minutes}m`}
                         </p>
                       </div>
@@ -341,26 +430,38 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                           onChange={e => setReportForm(f => ({ ...f, radiologist_id: e.target.value }))}
                           placeholder="Radiologist name / ID" />
                       </div>
-                      {templates.length > 0 && (
-                        <div className="space-y-1">
-                          <Label>Load Template</Label>
-                          <div className="flex gap-2">
-                            <Select value={templateId} onValueChange={setTemplateId}>
-                              <SelectTrigger className="flex-1"><SelectValue placeholder="Choose a canned-findings template…" /></SelectTrigger>
-                              <SelectContent>
-                                {templates.map((t: any) => <SelectItem key={t.id} value={String(t.id)}>{t.variant_name}</SelectItem>)}
-                              </SelectContent>
-                            </Select>
-                            <Button type="button" size="sm" variant="outline" disabled={!templateId}
-                              onClick={() => {
-                                const t = templates.find((x: any) => String(x.id) === templateId);
-                                if (t) setReportForm(f => ({ ...f, report: t.template_text }));
-                              }}>
-                              <FileText className="h-3.5 w-3.5 mr-1" /> Load
-                            </Button>
-                          </div>
+                      {/* Report templates — always available. Pick one and its findings fill the Report box and its
+                          Impression/Conclusion fills the Impression box. Defaults to this study's modality; "All
+                          studies" + search let the attendant find one when the modality has none yet (e.g. CT). */}
+                      <div className="space-y-1.5 rounded-md border p-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label className="flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Report templates</Label>
+                          <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <input type="checkbox" checked={tplAll} onChange={(e) => setTplAll(e.target.checked)} /> All studies
+                          </label>
                         </div>
-                      )}
+                        <Input className="h-8 text-xs" placeholder={`Search ${tplAll ? "all" : (order.modality ?? "").toUpperCase() || "study"} templates…`}
+                          value={tplSearch} onChange={(e) => setTplSearch(e.target.value)} />
+                        {templates.length === 0 ? (
+                          <p className="text-xs text-muted-foreground px-0.5 py-1">
+                            {tplSearch ? "No templates match." :
+                              `No ${(!tplAll && order.modality) ? order.modality.toUpperCase() + " " : ""}templates yet — tick "All studies" to browse everything, or type the report below.`}
+                          </p>
+                        ) : (
+                          <div className="max-h-44 overflow-y-auto rounded border divide-y">
+                            {templates.map((t: any) => (
+                              <button key={t.id} type="button" onClick={() => loadTemplate(t)}
+                                className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs hover:bg-muted">
+                                <span className="min-w-0">
+                                  <span className="font-medium">{t.variant_name}</span>
+                                  {(t.modality || t.body_part) && <span className="ml-1.5 text-muted-foreground">{[t.modality?.toUpperCase(), t.body_part].filter(Boolean).join(" · ")}</span>}
+                                </span>
+                                <span className="shrink-0 text-primary">Load</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                       {prefill?.based_on && (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 p-2 text-xs">
                           <span>Pre-filled from {prefill.based_on}. Fill in the <b>___</b> blanks and change anything that differs for this patient.</span>

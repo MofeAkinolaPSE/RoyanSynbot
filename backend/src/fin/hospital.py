@@ -466,6 +466,30 @@ def ensure_scancare(conn, ctx, cutover: Optional[dt.date] = None) -> Dict[str, A
     return {"entity_id": str(ent["id"]), "code": "SCN", "name": "Scancare", "created": created, "cutover": cut}
 
 
+def ensure_clinical_entity(conn, ctx, cutover: Optional[dt.date] = None) -> Dict[str, Any]:
+    """The Clinical Follow-up module keeps its OWN books (its money is neither Royan's nor Scancare's). This sets up
+    the 'CLF' legal entity with its own chart (the hospital template), fiscal years and settings, so the module's
+    service charges, payments and receivables post into a separate set of books that Roy Books shows as its own
+    company - never lumped in with RHL or SCN."""
+    from src.fin import setup
+    from src.fin import periods
+    ctx.require("finance.settings.edit")
+    org = q1(conn, "SELECT o.code, o.name FROM fin_organizations o JOIN fin_legal_entities e ON e.organization_id=o.id ORDER BY e.created_at LIMIT 1")
+    ent = setup.ensure_entity(conn, org_code=org["code"], org_name=org["name"], entity_code="CLF", entity_name="Clinical Follow-up")
+    created = not q1(conn, "SELECT 1 FROM fin_accounts WHERE legal_entity_id=%s LIMIT 1", (ent["id"],))
+    if created:
+        ex(conn, "SELECT fin_seed_hospital_template(%s, %s)", (ent["id"], (cutover or dt.date.today()).year))
+    royan_cut = q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (ctx.entity_id,))["cutover_date"]
+    cut = cutover or royan_cut or dt.date.today()
+    ex(conn, "UPDATE fin_settings SET cutover_date=COALESCE(cutover_date, %s) WHERE legal_entity_id=%s", (cut, ent["id"]))
+    for y in (cut.year, cut.year + 1):
+        if not q1(conn, "SELECT 1 FROM fin_fiscal_years WHERE legal_entity_id=%s AND start_date=%s", (ent["id"], dt.date(y, 1, 1))):
+            from src.fin.context import system_context
+            periods.create_fiscal_year(conn, system_context(conn, entity_id=str(ent["id"]), actor=ctx.actor_id), dt.date(y, 1, 1))
+    audit.record(conn, ctx, "COMPANY_SET_UP", "legal_entity", ent["id"], ref="Clinical Follow-up", metadata={"created": created, "cutover": str(cut)})
+    return {"entity_id": str(ent["id"]), "code": "CLF", "name": "Clinical Follow-up", "created": created, "cutover": cut}
+
+
 # Where each kind of record comes from and which dates it covers - so finance can see what is in the system and where
 # the gaps are (finance meeting, 10 Oct 2026: "a UI to show what data we have, what Hope data we have").
 _COVERAGE = [

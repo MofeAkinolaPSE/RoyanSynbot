@@ -1,0 +1,202 @@
+import { useEffect } from "react";
+import { useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Loader2, Printer } from "lucide-react";
+import { api } from "@/lib/api-client";
+
+/**
+ * Full patient record, print-ready — for the legal / court requests the client
+ * described: "you have to be able to print everything on that patient's record,
+ * all his encounters... in a format that you print all of them off."
+ *
+ * Aggregates the existing patient endpoints (demographics, problems, every
+ * encounter and its notes) into one plain document. Signed notes show the
+ * signer's signature. Opened in its own tab from the patient chart.
+ */
+
+function age(dob?: string): string {
+  if (!dob) return "—";
+  const y = Math.floor((Date.now() - new Date(dob).getTime()) / (365.25 * 24 * 3600 * 1000));
+  return isNaN(y) ? "—" : `${y}y`;
+}
+
+const fmt = (v?: string | null) => (v ? new Date(v).toLocaleString() : "—");
+
+export default function PatientRecordPrint() {
+  const { mrn } = useParams<{ mrn: string }>();
+
+  const profileQ = useQuery({
+    queryKey: ["record-print-profile", mrn],
+    queryFn: () => api.hospital.patients.profile(mrn!),
+    enabled: !!mrn,
+  });
+  const patient: any = profileQ.data?.patient ?? profileQ.data;
+  const patientId = patient?.id;
+
+  const encQ = useQuery({
+    queryKey: ["record-print-encounters", patientId],
+    queryFn: () => api.hospital.clinical.listPatientEncounters(patientId!),
+    enabled: !!patientId,
+  });
+  const notesQ = useQuery({
+    queryKey: ["record-print-notes", patientId],
+    queryFn: () => api.hospital.clinical.listPatientNotes(patientId!, { limit: 500 }),
+    enabled: !!patientId,
+  });
+  const problemsQ = useQuery({
+    queryKey: ["record-print-problems", patientId],
+    queryFn: () => api.hospital.clinical.listProblems(patientId!),
+    enabled: !!patientId,
+  });
+
+  const loading = profileQ.isLoading || encQ.isLoading || notesQ.isLoading;
+  const encounters: any[] = encQ.data?.encounters ?? [];
+  const notes: any[] = notesQ.data?.notes ?? [];
+  const signatures: Record<string, string> = notesQ.data?.signatures ?? {};
+  const problems: any[] = problemsQ.data?.problems ?? [];
+
+  const notesByEncounter = new Map<string, any[]>();
+  for (const n of notes) {
+    const k = String(n.encounter_id ?? "none");
+    (notesByEncounter.get(k) ?? notesByEncounter.set(k, []).get(k)!).push(n);
+  }
+
+  // Auto-open the print dialog once everything is loaded.
+  useEffect(() => {
+    if (!loading && patient) {
+      const t = setTimeout(() => window.print(), 600);
+      return () => clearTimeout(t);
+    }
+  }, [loading, patient]);
+
+  if (loading) {
+    return (
+      <div style={{ display: "flex", gap: 8, alignItems: "center", padding: 40, color: "#475569" }}>
+        <Loader2 className="h-5 w-5 animate-spin" /> Preparing the record…
+      </div>
+    );
+  }
+  if (!patient) {
+    return <div style={{ padding: 40 }}>Patient not found.</div>;
+  }
+
+  const fullName = `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim();
+
+  return (
+    <div className="record-print">
+      <style>{`
+        .record-print { max-width: 900px; margin: 0 auto; padding: 32px; color: #0f172a;
+          font-family: Georgia, "Times New Roman", serif; background: #fff; }
+        .record-print h1 { font-size: 22px; margin: 0; }
+        .record-print h2 { font-size: 15px; margin: 24px 0 8px; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; }
+        .record-print h3 { font-size: 13px; margin: 0 0 4px; }
+        .rp-head { display: flex; justify-content: space-between; align-items: flex-start;
+          border-bottom: 2px solid #0f172a; padding-bottom: 12px; }
+        .rp-muted { color: #475569; font-size: 12px; }
+        .rp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 24px; font-size: 13px; margin-top: 8px; }
+        .rp-enc { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin: 12px 0; page-break-inside: avoid; }
+        .rp-note { border-top: 1px dashed #cbd5e1; margin-top: 8px; padding-top: 8px; }
+        .rp-field { font-size: 13px; margin: 2px 0; white-space: pre-wrap; }
+        .rp-label { font-weight: bold; }
+        .rp-sig { max-height: 48px; border: 1px solid #e2e8f0; margin-top: 4px; }
+        .no-print { }
+        @media print { .no-print { display: none !important; } .record-print { padding: 0; } }
+      `}</style>
+
+      <button
+        className="no-print"
+        onClick={() => window.print()}
+        style={{ position: "fixed", top: 16, right: 16, display: "inline-flex", gap: 6, alignItems: "center",
+          padding: "8px 14px", border: "1px solid #0f172a", borderRadius: 6, background: "#0f172a", color: "#fff", cursor: "pointer" }}
+      >
+        <Printer className="h-4 w-4" /> Print
+      </button>
+
+      <div className="rp-head">
+        <div>
+          <h1>Royan Hospital</h1>
+          <div className="rp-muted">Confidential patient medical record</div>
+        </div>
+        <div className="rp-muted" style={{ textAlign: "right" }}>
+          Printed {new Date().toLocaleString()}<br />
+          {encounters.length} encounter{encounters.length === 1 ? "" : "s"} · {notes.length} note{notes.length === 1 ? "" : "s"}
+        </div>
+      </div>
+
+      <h2>Patient</h2>
+      <div className="rp-grid">
+        <div><span className="rp-label">Name:</span> {fullName || "—"}</div>
+        <div><span className="rp-label">MRN:</span> {patient.mrn ?? "—"}</div>
+        <div><span className="rp-label">Age / Sex:</span> {age(patient.date_of_birth)} · {patient.gender ?? "—"}</div>
+        <div><span className="rp-label">Date of birth:</span> {patient.date_of_birth ?? "—"}</div>
+        <div><span className="rp-label">Phone:</span> {patient.phone ?? "—"}</div>
+        <div><span className="rp-label">Blood group:</span> {patient.blood_group ?? "—"}</div>
+      </div>
+
+      {problems.length > 0 && (
+        <>
+          <h2>Problem list</h2>
+          <ul style={{ fontSize: 13, margin: 0, paddingLeft: 18 }}>
+            {problems.map((p: any) => (
+              <li key={p.id}>
+                {p.description}{p.icd10_code ? ` [${p.icd10_code}]` : ""} — {p.status}
+                {p.onset_date ? ` (onset ${p.onset_date})` : ""}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h2>Encounters</h2>
+      {encounters.length === 0 && <p className="rp-muted">No encounters on record.</p>}
+      {encounters.map((e: any) => {
+        const encNotes = notesByEncounter.get(String(e.id)) ?? [];
+        return (
+          <div key={e.id} className="rp-enc">
+            <h3>
+              {fmt(e.created_at)} · {(e.encounter_type ?? "visit")}{e.department ? ` · ${e.department}` : ""}
+              {e.is_migrated ? " · (migrated history)" : ""}
+            </h3>
+            <div className="rp-muted">
+              {e.chief_complaint ? `Chief complaint: ${e.chief_complaint}` : "No chief complaint recorded"}
+              {e.consulting_doctor ? ` · Doctor: ${e.consulting_doctor}` : ""}
+              {e.status ? ` · ${String(e.status).replace(/_/g, " ")}` : ""}
+            </div>
+
+            {encNotes.length === 0 ? (
+              <p className="rp-muted" style={{ marginTop: 8 }}>No notes recorded for this encounter.</p>
+            ) : (
+              encNotes.map((n: any) => (
+                <div key={n.id} className="rp-note">
+                  <div className="rp-muted">
+                    {(n.note_title || n.note_type || "Clinical note")} · {fmt(n.created_at)}
+                    {n.author_name ? ` · ${n.author_name}` : ""}{n.signed_at ? " · signed" : " · unsigned"}
+                  </div>
+                  {n.subjective && <div className="rp-field"><span className="rp-label">S: </span>{n.subjective}</div>}
+                  {n.objective && <div className="rp-field"><span className="rp-label">O: </span>{n.objective}</div>}
+                  {n.assessment && <div className="rp-field"><span className="rp-label">A: </span>{n.assessment}</div>}
+                  {n.plan && <div className="rp-field"><span className="rp-label">P: </span>{n.plan}</div>}
+                  {!n.subjective && !n.objective && !n.assessment && !n.plan && n.content && (
+                    <div className="rp-field">{n.content}</div>
+                  )}
+                  {(n.addenda ?? []).map((a: any) => (
+                    <div key={a.id} className="rp-field" style={{ paddingLeft: 12, color: "#475569" }}>
+                      <span className="rp-label">Addendum</span>{a.author_name ? ` (${a.author_name})` : ""}: {a.content}
+                    </div>
+                  ))}
+                  {n.signed_at && n.signed_by && signatures[String(n.signed_by)] && (
+                    <img className="rp-sig" src={signatures[String(n.signed_by)]} alt="Signature" />
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        );
+      })}
+
+      <p className="rp-muted" style={{ marginTop: 24, borderTop: "1px solid #cbd5e1", paddingTop: 8 }}>
+        End of record for {fullName} ({patient.mrn}). Generated by Royan Hospital on {new Date().toLocaleString()}.
+      </p>
+    </div>
+  );
+}

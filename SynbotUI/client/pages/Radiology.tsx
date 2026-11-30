@@ -126,25 +126,31 @@ export default function Radiology() {
         </Button>
       </div>
 
-      {/* KPI cards */}
+      {/* KPI cards — each opens the Worklist filtered to what it counts (drill-down) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: "Pending / Scheduled", value: pendingCount,    icon: <Clock className="h-4 w-4" />,       color: "text-yellow-400" },
-          { label: "In Progress",         value: inProgressCount, icon: <ScanLine className="h-4 w-4" />,    color: "text-purple-400" },
-          { label: "Reported",            value: reportedCount,   icon: <CheckCircle2 className="h-4 w-4" />,color: "text-green-400"  },
-          { label: "STAT Orders",         value: statCount,       icon: <AlertTriangle className="h-4 w-4" />,color: statCount > 0 ? "text-red-400" : "text-slate-400" },
+          { label: "Pending / Scheduled", value: pendingCount,    icon: <Clock className="h-4 w-4" />,       color: "text-yellow-400",
+            onClick: () => { setTab("worklist"); setModalityFilter("all"); setStatusFilter("ordered"); } },
+          { label: "In Progress",         value: inProgressCount, icon: <ScanLine className="h-4 w-4" />,    color: "text-purple-400",
+            onClick: () => { setTab("worklist"); setModalityFilter("all"); setStatusFilter("in_progress"); } },
+          { label: "Reported",            value: reportedCount,   icon: <CheckCircle2 className="h-4 w-4" />,color: "text-green-400",
+            onClick: () => { setTab("worklist"); setModalityFilter("all"); setStatusFilter("reported"); } },
+          { label: "STAT Orders",         value: statCount,       icon: <AlertTriangle className="h-4 w-4" />,color: statCount > 0 ? "text-red-400" : "text-slate-400",
+            onClick: () => { setTab("worklist"); setModalityFilter("all"); setStatusFilter("active"); } },
         ].map(k => (
-          <Card key={k.label}>
-            <CardContent className="pt-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-muted-foreground">{k.label}</p>
-                  <p className="text-2xl font-bold">{k.value}</p>
+          <button key={k.label} type="button" onClick={k.onClick} className="text-left" title={`Open the worklist — ${k.label}`}>
+            <Card className="h-full transition-colors hover:border-primary/40 hover:bg-muted/30">
+              <CardContent className="pt-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-muted-foreground">{k.label}</p>
+                    <p className="text-2xl font-bold">{k.value}</p>
+                  </div>
+                  <span className={k.color}>{k.icon}</span>
                 </div>
-                <span className={k.color}>{k.icon}</span>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          </button>
         ))}
       </div>
 

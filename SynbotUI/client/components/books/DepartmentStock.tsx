@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DetailSheet } from "@/components/workspace/DetailSheet";
+import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { act, Amount, CsvButton, Empty, ErrorNote, Loading, Section, Stat, useBooks } from "@/components/books/kit";
 import { books, Dict, fmtDate, naira, num, today } from "@/lib/books-api";
 import { askConfirm } from "@/lib/ask";
@@ -40,7 +42,7 @@ export function DeptBar({ value, onChange }: { value: string; onChange: (d: stri
   const { data } = useStore<Dict>(["departments"], "/inventory/departments");
   const depts: Dict[] = [{ department: "PHARMACY", name: "Pharmacy" }, ...(data?.departments ?? [])];
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2" data-tour-id="stock-dept-bar">
       <span className="text-xs text-muted-foreground">Department</span>
       {depts.map((d) => (
         <button key={d.department} onClick={() => onChange(d.department)}
@@ -69,7 +71,7 @@ export function DepartmentStock({ dept, onAdjustPharmacy, onItem }: { dept: stri
     <div className="space-y-4">
       {isLoading && <Loading />}<ErrorNote error={error} />
       <div className="flex justify-end">
-        <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus className="mr-1 h-4 w-4" />Add item to {dept === "PHARMACY" ? "a store" : DEPT_LABEL[dept] ?? dept}</Button>
+        <Button size="sm" variant="outline" data-tour-id="stock-add-item" onClick={() => setAdding(true)}><Plus className="mr-1 h-4 w-4" />Add item to {dept === "PHARMACY" ? "a store" : DEPT_LABEL[dept] ?? dept}</Button>
       </div>
       {dept === "PHARMACY" ? (api.finance ? <PharmacyStock position={data?.pharmacy} onAdjust={onAdjustPharmacy} onItem={onItem} /> : (
         <div className="rounded-lg border px-4 py-3 text-sm">Pharmacy stock is kept in <a className="font-medium text-primary underline" href="#/hospital/pharmacy/inventory">Pharmacy › Inventory</a>. Choose a department above for its store.</div>
@@ -180,7 +182,7 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
               <TableCell className="text-right">{num(r.quantity)}</TableCell>
               <TableCell className="text-right">{r.unit_cost ? <Amount value={r.unit_cost} /> : <span className="text-xs text-amber-600">no cost</span>}</TableCell>
               <TableCell className="text-right"><Amount value={r.value} blankZero /></TableCell>
-              <TableCell><Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onAdjust(r)}>Adjust</Button></TableCell>
+              <TableCell><Button size="sm" variant="outline" className="h-7 text-xs" data-tour-id="stock-adjust" onClick={() => onAdjust(r)}>Adjust</Button></TableCell>
             </TableRow>
           ))}</TableBody>
         </Table>
@@ -189,12 +191,23 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
   );
 }
 
+/** The department-store item panel: the same shape as Pharmacy › Inventory — Detail, Stock (batches), Pricing,
+ *  Trend, Bin card, and Adjust / Receive — so a reagent or vaccine reads like a drug does. */
 export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClose: () => void }) {
   const qc = useQueryClient();
   const api = useContext(StoreApiContext);
+  const [tab, setTab] = useState("detail");
   // the batch being worked on (an item can have several batches on the shelf); its full record is loaded
   const [batchId, setBatchId] = useState<number | null>(null);
-  useEffect(() => setBatchId(given?.id ?? null), [given?.id]);
+  // Adjust / Receive is two things: receive a new delivery (a new batch, like Add item) or record a movement on a
+  // batch already on the shelf. Receiving is the default — it is what staff reach for most.
+  const [mode, setMode] = useState<"receive" | "move">("receive");
+  const [rf, setRf] = useState({ item_code: "", batch_number: "", manufacture_date: "", expiry_date: "", quantity: "", unit_cost: "", reorder_level: "" });
+  useEffect(() => {
+    setBatchId(given?.id ?? null); setTab("detail"); setMode("receive");
+    setRf({ item_code: given?.item_code ?? "", batch_number: "", manufacture_date: "", expiry_date: "", quantity: "", unit_cost: "",
+      reorder_level: given?.reorder_level != null ? String(given.reorder_level) : "" });
+  }, [given?.id]);
   const { data: full } = useStore<Dict>(["dept-item", batchId], `/inventory/department-stock/${batchId}`, undefined, !!given && batchId != null);
   const item: Dict | null = given ? { ...given, ...(full ?? {}) } : null;
   const [f, setF] = useState({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "" });
@@ -206,6 +219,27 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
   const after = f.move_type === "COUNT" ? q : f.move_type === "RECEIVE" ? cur + Math.abs(q)
     : f.move_type === "CORRECTION" ? cur + q : cur - Math.abs(q);
   const cost = Number(f.unit_cost || item?.unit_cost || 0);
+
+  // Every batch of this item on the shelf (the panel groups them, like a drug's batches).
+  const batches: Dict[] = (full?.batches ?? (item ? [item] : [])) as Dict[];
+  const totalQty = batches.reduce((n, b) => n + Number(b.quantity ?? 0), 0);
+  const totalValue = batches.reduce((n, b) => n + Number(b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)), 0);
+
+  // In / out by month from the movement history — the department's trend without a chart library.
+  const trend = useMemo(() => {
+    const m = new Map<string, { in: number; out: number }>();
+    for (const h of history ?? []) {
+      const d = h.created_at ? String(h.created_at).slice(0, 7) : "—";
+      const row = m.get(d) ?? { in: 0, out: 0 };
+      const qty = Math.abs(Number(h.quantity ?? 0));
+      if (["RECEIVE", "CORRECTION"].includes(h.move_type) && Number(h.quantity) >= 0) row.in += qty;
+      else row.out += qty;
+      m.set(d, row);
+    }
+    return [...m.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 12);
+  }, [history]);
+  const maxMove = Math.max(1, ...trend.map((t) => Math.max(t[1].in, t[1].out)));
+
   const submit = async () => {
     setBusy(true);
     const r = await act(() => api.post(`/inventory/department-stock/${item!.id}/adjust`, {
@@ -214,78 +248,223 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
     setBusy(false);
     if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); setF({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "" }); onClose(); }
   };
+  // Receive a new delivery = a new batch on this item's shelf (same as Add item, item already chosen).
+  const receiveSubmit = async () => {
+    setBusy(true);
+    const r = await act(() => api.post(`/inventory/departments/${item!.department}/items`, {
+      item_name: item!.item_name, item_code: rf.item_code || undefined, batch_number: rf.batch_number || undefined,
+      manufacture_date: rf.manufacture_date || undefined, expiry_date: rf.expiry_date || undefined, quantity: rf.quantity || undefined, unit_cost: rf.unit_cost || undefined,
+      reorder_level: rf.reorder_level || undefined }), "Stock received");
+    setBusy(false);
+    if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); onClose(); }
+  };
+
+  // The movement choices, less RECEIVE — receiving now has its own form above.
+  const moveOpts = MOVES.filter((m) => m.value !== "RECEIVE");
+  const footer = tab !== "adjust" ? undefined
+    : mode === "receive"
+      ? <Button disabled={busy || !rf.quantity} onClick={receiveSubmit}>{busy ? "Saving…" : "Add stock"}</Button>
+      : <Button disabled={busy || !f.quantity || !f.reason.trim() || after < 0 || after === cur} onClick={submit}>{busy ? "Saving…" : "Save movement"}</Button>;
+
+  const cell = "px-2 py-1.5";
   return (
-    <DetailSheet open={!!item} onOpenChange={(o) => !o && onClose()} title={item ? `Adjust: ${item.item_name}` : ""}
-                 description={item ? `${DEPT_LABEL[item.department] ?? item.department} · batch ${item.batch_number ?? "—"} · ${num(item.quantity)} on the shelf` : undefined}
-                 footer={<Button disabled={busy || !f.quantity || !f.reason.trim() || after < 0 || after === cur} onClick={submit}>{busy ? "Saving…" : "Save movement"}</Button>}>
+    <DetailSheet open={!!item} onOpenChange={(o) => !o && onClose()} title={item ? item.item_name : ""}
+                 description={item ? `${DEPT_LABEL[item.department] ?? item.department}${item.item_code ? ` · ${item.item_code}` : ""} · ${num(totalQty)} on the shelf` : undefined}
+                 footer={footer}>
       {item && (
-        <div className="space-y-3">
-          {(full?.batches ?? []).length > 1 && (
-            <div className="space-y-1"><Label className="text-xs">Batch</Label>
-              <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={String(batchId ?? "")} onChange={(e) => setBatchId(Number(e.target.value))}>
-                {full!.batches.map((b: Dict) => <option key={b.id} value={b.id}>{b.batch_number ?? "no batch no."} · expires {b.expiry_date ? fmtDate(b.expiry_date) : "—"} · {num(b.quantity)} on the shelf</option>)}
-              </select></div>
-          )}
-          <div className="grid grid-cols-3 gap-2 rounded-md border px-3 py-2 text-xs">
-            <div>On the shelf<div className="text-sm font-semibold">{num(item.quantity)}</div></div>
-            <div>Unit cost<div className="text-sm font-semibold">{item.unit_cost ? naira(item.unit_cost) : "none"}</div></div>
-            <div>In the books<div className="text-sm font-semibold">{item.in_books ? "Yes" : "Not yet"}</div></div>
-          </div>
-          <div className="space-y-1"><Label className="text-xs">What happened</Label>
-            <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={f.move_type} onChange={(e) => setF({ ...f, move_type: e.target.value })}>
-              {MOVES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-            </select>
-            <p className="text-xs text-muted-foreground">{move.hint}</p>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1"><Label className="text-xs">{f.move_type === "COUNT" ? "Quantity counted" : "Quantity"}</Label>
-              <Input type="number" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
-            <div className="space-y-1"><Label className="text-xs">Unit cost {f.move_type === "RECEIVE" ? "" : "(blank = current)"}</Label>
-              <Input type="number" placeholder={item.unit_cost ? String(item.unit_cost) : "0"} value={f.unit_cost} onChange={(e) => setF({ ...f, unit_cost: e.target.value })} /></div>
-          </div>
-          {f.move_type === "RECEIVE" && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1"><Label className="text-xs">Batch (if new)</Label><Input value={f.batch_number} onChange={(e) => setF({ ...f, batch_number: e.target.value })} /></div>
-              <div className="space-y-1"><Label className="text-xs">Expiry</Label><Input type="date" value={f.expiry_date} onChange={(e) => setF({ ...f, expiry_date: e.target.value })} /></div>
+        <Tabs value={tab} onValueChange={setTab} className="space-y-3">
+          <TabsList className="flex-wrap h-auto">
+            <TabsTrigger value="detail">Detail</TabsTrigger>
+            <TabsTrigger value="stock">Stock ({batches.length})</TabsTrigger>
+            <TabsTrigger value="pricing">Pricing</TabsTrigger>
+            <TabsTrigger value="trend">Trend</TabsTrigger>
+            <TabsTrigger value="bincard">Bin card</TabsTrigger>
+            <TabsTrigger value="adjust" data-tour-id="stock-adjust-tab">Adjust / Receive</TabsTrigger>
+          </TabsList>
+
+          {/* ── Detail ── */}
+          <TabsContent value="detail" className="mt-0 space-y-3">
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">On the shelf</p><p className="font-semibold">{num(totalQty)}</p></div>
+              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Value at cost</p><p className="font-semibold">{naira(totalValue)}</p></div>
+              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Unit cost</p><p className="font-semibold">{item.unit_cost ? naira(item.unit_cost) : "none set"}</p></div>
+              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">In the books</p><p className="font-semibold">{item.in_books ? "Yes" : "Not yet"}</p></div>
+              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Reorder level</p><p className="font-semibold">{item.reorder_level != null ? num(item.reorder_level) : "—"}</p></div>
+              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Manufactured</p><p className="font-semibold">{item.manufacture_date ? fmtDate(item.manufacture_date) : "—"}</p></div>
+              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Nearest expiry</p><p className="font-semibold">{item.expiry_date ? fmtDate(item.expiry_date) : "—"}</p></div>
             </div>
-          )}
-          <div className="space-y-1"><Label className="text-xs">Reason</Label><Input placeholder="e.g. Used for FBC runs this week, monthly count" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
-          {f.quantity && (
-            <div className={`rounded-md border px-3 py-2 text-sm ${after < 0 ? "border-red-400 text-red-600" : ""}`}>
-              {num(cur)} → <span className="font-semibold">{num(after)}</span> on the shelf · {naira(Math.abs(after - cur) * cost)} at cost
-              {item.in_books ? " · posts a journal" : " · not in the books yet"}
-            </div>
-          )}
-          <div>
-            <p className="mb-1 text-sm font-medium">Movements</p>
-            {(history ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No movements yet.</p> : (
-              <Table>
-                <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>What</TableHead><TableHead className="text-right">Change</TableHead><TableHead className="text-right">After</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
-                <TableBody>{(history ?? []).map((m) => (
-                  <TableRow key={m.id}><TableCell className="whitespace-nowrap text-xs">{fmtDate(m.created_at)}</TableCell>
-                    <TableCell className="text-xs">{m.move_type.replace(/_/g, " ").toLowerCase()}{m.journal_number ? ` · ${m.journal_number}` : ""}</TableCell>
-                    <TableCell className="text-right text-xs">{num(m.quantity)}</TableCell><TableCell className="text-right text-xs">{num(m.quantity_after)}</TableCell>
-                    <TableCell className="max-w-[160px] truncate text-xs">{m.reason}</TableCell></TableRow>
-                ))}</TableBody>
-              </Table>
+            {item.reorder_level != null && totalQty <= Number(item.reorder_level) && (
+              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs dark:border-amber-500/40 dark:bg-amber-500/10">
+                At or below the reorder level — time to reorder. Record the delivery with Adjust / Receive when it arrives.
+              </div>
             )}
-          </div>
-        </div>
+          </TabsContent>
+
+          {/* ── Stock (batches) ── */}
+          <TabsContent value="stock" className="mt-0">
+            <Table>
+              <TableHeader><TableRow><TableHead>Batch</TableHead><TableHead>Made</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
+              <TableBody>{batches.map((b) => (
+                <TableRow key={b.id} className={b.expired || (b.expiry_date && b.expiry_date < today()) ? "text-red-600" : ""}>
+                  <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">{b.manufacture_date ? fmtDate(b.manufacture_date) : "—"}</TableCell>
+                  <TableCell>{b.expiry_date ? fmtDate(b.expiry_date) : "—"}</TableCell>
+                  <TableCell className="text-right">{num(b.quantity)}</TableCell>
+                  <TableCell className="text-right">{b.unit_cost ? naira(b.unit_cost) : <span className="text-xs text-amber-600">no cost</span>}</TableCell>
+                  <TableCell className="text-right"><Amount value={b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)} blankZero /></TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
+          </TabsContent>
+
+          {/* ── Pricing ── */}
+          <TabsContent value="pricing" className="mt-0 space-y-2">
+            <p className="text-xs text-muted-foreground">Unit cost per batch. Department stores carry what each delivery cost; the shelf is valued at these costs.</p>
+            <Table>
+              <TableHeader><TableRow><TableHead>Batch</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
+              <TableBody>{batches.map((b) => (
+                <TableRow key={b.id}>
+                  <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
+                  <TableCell className="text-right">{b.unit_cost ? naira(b.unit_cost) : "—"}</TableCell>
+                  <TableCell className="text-right">{num(b.quantity)}</TableCell>
+                  <TableCell className="text-right"><Amount value={b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)} blankZero /></TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
+          </TabsContent>
+
+          {/* ── Trend ── */}
+          <TabsContent value="trend" className="mt-0 space-y-2">
+            <p className="text-xs text-muted-foreground">Received and used by month, from the movement history.</p>
+            {trend.length === 0 ? <Empty>No movements yet.</Empty> : (
+              <div className="space-y-1.5">
+                {trend.map(([m, v]) => (
+                  <div key={m} className="flex items-center gap-2 text-xs">
+                    <span className="w-16 shrink-0 text-muted-foreground">{m}</span>
+                    <div className="flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1"><span className="h-2 rounded-sm bg-green-500/70" style={{ width: `${(v.in / maxMove) * 100}%` }} /><span className="text-green-700 dark:text-green-400">{v.in ? `+${num(v.in)}` : ""}</span></div>
+                      <div className="flex items-center gap-1"><span className="h-2 rounded-sm bg-rose-500/70" style={{ width: `${(v.out / maxMove) * 100}%` }} /><span className="text-rose-700 dark:text-rose-400">{v.out ? `-${num(v.out)}` : ""}</span></div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </TabsContent>
+
+          {/* ── Bin card ── */}
+          <TabsContent value="bincard" className="mt-0">
+            {(history ?? []).length === 0 ? <Empty>No movements yet.</Empty> : (
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-xs tabular-nums">
+                  <thead className="bg-muted/40"><tr className="text-left uppercase tracking-wide text-muted-foreground">
+                    <th className={cell}>Date</th><th className={cell}>Movement</th><th className={`${cell} text-right`}>In</th><th className={`${cell} text-right`}>Out</th><th className={`${cell} text-right`}>Balance</th><th className={cell}>Reason</th>
+                  </tr></thead>
+                  <tbody>{(history ?? []).map((m) => {
+                    const isIn = ["RECEIVE", "CORRECTION"].includes(m.move_type) && Number(m.quantity) >= 0;
+                    const qv = Math.abs(Number(m.quantity ?? 0));
+                    return (
+                      <tr key={m.id} className="border-t">
+                        <td className={`${cell} whitespace-nowrap`}>{fmtDate(m.created_at)}</td>
+                        <td className={cell}>{m.move_type.replace(/_/g, " ").toLowerCase()}{m.journal_number ? ` · ${m.journal_number}` : ""}</td>
+                        <td className={`${cell} text-right text-green-600 dark:text-green-400`}>{isIn ? num(qv) : ""}</td>
+                        <td className={`${cell} text-right`}>{isIn ? "" : num(qv)}</td>
+                        <td className={`${cell} text-right font-medium`}>{num(m.quantity_after)}</td>
+                        <td className={`${cell} max-w-[160px] truncate`}>{m.reason}</td>
+                      </tr>
+                    );
+                  })}</tbody>
+                </table>
+              </div>
+            )}
+            <p className="mt-1 text-[11px] text-muted-foreground">Every receipt (in) and issue/write-off (out) in date order, with the shelf balance after each.</p>
+          </TabsContent>
+
+          {/* ── Adjust / Receive ── */}
+          <TabsContent value="adjust" className="mt-0 space-y-3" data-tour-id="stock-move-type">
+            <div className="inline-flex rounded-md border p-0.5 text-xs">
+              <button type="button" onClick={() => setMode("receive")}
+                      className={`rounded px-3 py-1 ${mode === "receive" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>Receive new stock</button>
+              <button type="button" onClick={() => setMode("move")}
+                      className={`rounded px-3 py-1 ${mode === "move" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>Record a movement</button>
+            </div>
+
+            {mode === "receive" ? (
+              /* A new delivery — adds a new batch of this item to the shelf, the same as Add item. */
+              <div className="space-y-3">
+                <p className="text-xs text-muted-foreground">A new delivery of <span className="font-medium text-foreground">{item.item_name}</span> — enter the batch and quantity received. It is added as a new batch on the {DEPT_LABEL[item.department] ?? item.department} shelf.</p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1"><Label className="text-xs">Code</Label><Input value={rf.item_code} onChange={(e) => setRf({ ...rf, item_code: e.target.value })} /></div>
+                  <div className="space-y-1"><Label className="text-xs">Batch</Label><Input placeholder="batch no." value={rf.batch_number} onChange={(e) => setRf({ ...rf, batch_number: e.target.value })} /></div>
+                  <div className="space-y-1"><Label className="text-xs">Manufactured</Label><Input type="date" value={rf.manufacture_date} onChange={(e) => setRf({ ...rf, manufacture_date: e.target.value })} /></div>
+                  <div className="space-y-1"><Label className="text-xs">Expiry</Label><Input type="date" value={rf.expiry_date} onChange={(e) => setRf({ ...rf, expiry_date: e.target.value })} /></div>
+                  <div className="space-y-1"><Label className="text-xs">Quantity received</Label><Input type="number" value={rf.quantity} onChange={(e) => setRf({ ...rf, quantity: e.target.value })} /></div>
+                  <div className="space-y-1"><Label className="text-xs">Unit cost</Label><Input type="number" placeholder={item.unit_cost ? String(item.unit_cost) : "0"} value={rf.unit_cost} onChange={(e) => setRf({ ...rf, unit_cost: e.target.value })} /></div>
+                  <div className="space-y-1"><Label className="text-xs">Reorder level</Label><Input type="number" value={rf.reorder_level} onChange={(e) => setRf({ ...rf, reorder_level: e.target.value })} /></div>
+                </div>
+                {rf.quantity && Number(rf.quantity) > 0 && (
+                  <div className="rounded-md border px-3 py-2 text-sm">Adds <span className="font-semibold">{num(rf.quantity)}</span> to the shelf · {naira(Number(rf.quantity) * Number(rf.unit_cost || item.unit_cost || 0))} at cost{item.in_books ? " · posts a journal" : " · not in the books yet"}</div>
+                )}
+              </div>
+            ) : (
+              /* A movement on a batch already on the shelf. */
+              <div className="space-y-3">
+                {batches.length > 1 && (
+                  <div className="space-y-1"><Label className="text-xs">Batch</Label>
+                    <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={String(batchId ?? "")} onChange={(e) => setBatchId(Number(e.target.value))}>
+                      {batches.map((b: Dict) => <option key={b.id} value={b.id}>{b.batch_number ?? "no batch no."} · expires {b.expiry_date ? fmtDate(b.expiry_date) : "—"} · {num(b.quantity)} on the shelf</option>)}
+                    </select></div>
+                )}
+                <div className="grid grid-cols-3 gap-2 rounded-md border px-3 py-2 text-xs">
+                  <div>On the shelf<div className="text-sm font-semibold">{num(item.quantity)}</div></div>
+                  <div>Unit cost<div className="text-sm font-semibold">{item.unit_cost ? naira(item.unit_cost) : "none"}</div></div>
+                  <div>In the books<div className="text-sm font-semibold">{item.in_books ? "Yes" : "Not yet"}</div></div>
+                </div>
+                <div className="space-y-1"><Label className="text-xs">What happened</Label>
+                  <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={f.move_type} onChange={(e) => setF({ ...f, move_type: e.target.value })}>
+                    {moveOpts.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                  </select>
+                  <p className="text-xs text-muted-foreground">{move.hint}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1"><Label className="text-xs">{f.move_type === "COUNT" ? "Quantity counted" : "Quantity"}</Label>
+                    <Input type="number" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
+                  <div className="space-y-1"><Label className="text-xs">Unit cost (blank = current)</Label>
+                    <Input type="number" placeholder={item.unit_cost ? String(item.unit_cost) : "0"} value={f.unit_cost} onChange={(e) => setF({ ...f, unit_cost: e.target.value })} /></div>
+                </div>
+                <div className="space-y-1"><Label className="text-xs">Reason</Label><Input placeholder="e.g. Used for FBC runs this week, monthly count" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
+                {f.quantity && (
+                  <div className={`rounded-md border px-3 py-2 text-sm ${after < 0 ? "border-red-400 text-red-600" : ""}`}>
+                    {num(cur)} → <span className="font-semibold">{num(after)}</span> on the shelf · {naira(Math.abs(after - cur) * cost)} at cost
+                    {item.in_books ? " · posts a journal" : " · not in the books yet"}
+                  </div>
+                )}
+              </div>
+            )}
+          </TabsContent>
+        </Tabs>
       )}
     </DetailSheet>
   );
 }
 
-function DeptAdd({ open, dept, onClose }: { open: boolean; dept: string; onClose: () => void }) {
+export function DeptAdd({ open, dept, onClose, initialName }: { open: boolean; dept: string; onClose: () => void; initialName?: string }) {
   const qc = useQueryClient();
   const api = useContext(StoreApiContext);
-  const blank = { department: dept, item_name: "", item_code: "", batch_number: "", expiry_date: "", quantity: "", unit_cost: "", reorder_level: "" };
+  const blank = { department: dept, item_name: "", item_code: "", batch_number: "", manufacture_date: "", expiry_date: "", quantity: "", unit_cost: "", reorder_level: "" };
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
+  // Opened from a "known item" chip (e.g. a vaccine from the records) — start with its name filled in
+  // so staff pick a quantity and receive it instead of retyping the name.
+  useEffect(() => { if (open && initialName) setF((p) => ({ ...p, item_name: initialName })); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, initialName]);
+  // Known items, so staff pick from what is already in the system instead of retyping (ACE-style, the same
+  // CatalogCombobox the clinical order panels use): choosing one prefills the code, unit cost and reorder level.
+  const pick = (c: Dict) => setF((prev) => ({ ...prev, item_name: c.item_name ?? prev.item_name, item_code: c.item_code ?? prev.item_code,
+    unit_cost: c.unit_cost != null ? String(c.unit_cost) : prev.unit_cost,
+    reorder_level: c.reorder_level != null ? String(c.reorder_level) : prev.reorder_level }));
   const submit = async () => {
     setBusy(true);
     const r = await act(() => api.post(`/inventory/departments/${f.department || dept}/items`, { ...f, department: undefined,
-      expiry_date: f.expiry_date || undefined, quantity: f.quantity || undefined, unit_cost: f.unit_cost || undefined, reorder_level: f.reorder_level || undefined }), "Item added");
+      manufacture_date: f.manufacture_date || undefined, expiry_date: f.expiry_date || undefined, quantity: f.quantity || undefined, unit_cost: f.unit_cost || undefined, reorder_level: f.reorder_level || undefined }), "Item added");
     setBusy(false);
     if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); setF(blank); onClose(); }
   };
@@ -300,9 +479,26 @@ function DeptAdd({ open, dept, onClose }: { open: boolean; dept: string; onClose
           <p className="text-xs text-muted-foreground">Pharmacy stock is received in Pharmacy › Inventory.</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1"><Label className="text-xs">Item</Label><Input value={f.item_name} onChange={(e) => setF({ ...f, item_name: e.target.value })} /></div>
+          <div className="space-y-1">
+            <Label className="text-xs">Item</Label>
+            <CatalogCombobox
+              value={f.item_name}
+              onChange={(v) => setF({ ...f, item_name: v })}
+              onSelect={(o) => pick(o.raw)}
+              queryKey={`dept-catalog-${f.department || dept}`}
+              fetcher={(qq) => api.get("/inventory/catalog", { department: f.department || dept, q: qq })}
+              mapResults={(d) => (d?.items ?? []).map((x: Dict, i: number) => ({
+                id: `${x.item_name}-${i}`, label: x.item_name,
+                sublabel: [x.item_code, x.unit_cost != null ? naira(x.unit_cost) : null].filter(Boolean).join(" · "),
+                raw: x,
+              }))}
+              placeholder="Search items, or type a new one…"
+              emptyLabel="No matching item on file"
+            />
+          </div>
           <div className="space-y-1"><Label className="text-xs">Code</Label><Input value={f.item_code} onChange={(e) => setF({ ...f, item_code: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Batch</Label><Input value={f.batch_number} onChange={(e) => setF({ ...f, batch_number: e.target.value })} /></div>
+          <div className="space-y-1"><Label className="text-xs">Manufactured</Label><Input type="date" value={f.manufacture_date} onChange={(e) => setF({ ...f, manufacture_date: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Expiry</Label><Input type="date" value={f.expiry_date} onChange={(e) => setF({ ...f, expiry_date: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Quantity on the shelf</Label><Input type="number" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Unit cost</Label><Input type="number" value={f.unit_cost} onChange={(e) => setF({ ...f, unit_cost: e.target.value })} /></div>

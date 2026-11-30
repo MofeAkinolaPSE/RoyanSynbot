@@ -671,7 +671,26 @@ def log_immunisation(
             subject_type="immunisation",
             subject_id=str(row.get("id") or ""),
         )
+        _decrement_immunisation_store(rec.vaccine_name, patient_id)
     return {"ok": True, "records": saved, "count": len(saved)}
+
+
+def _decrement_immunisation_store(vaccine_name: Optional[str], patient_id: int) -> None:
+    """A dose given comes off the Immunisation department store (one unit of the matching vaccine).
+    Best-effort and isolated in its own transaction: a stock gap or a store that does not track
+    the vaccine must never fail the immunisation record itself."""
+    if not vaccine_name:
+        return
+    try:
+        from src.fin.context import system_context
+        from src.fin.db import tx
+        from src.fin import dept_stock
+        with tx() as conn:
+            ctx = system_context(conn, actor="immunisation")
+            dept_stock.consume(conn, ctx, "IMMUNISATION", vaccine_name, qty=1,
+                               reason=f"Vaccine given (patient {patient_id})")
+    except Exception as exc:
+        logger.warning("Immunisation store auto-decrement skipped for %r: %s", vaccine_name, exc)
 
 
 @router.get("/patients/{patient_id}/immunisation")
@@ -689,7 +708,13 @@ def get_immunisation_history(
         .limit(limit)
         .execute()
     )
-    return {"immunisations": result.data or [], "count": len(result.data or [])}
+    rows = result.data or []
+    try:
+        from src.services.clinical_shared import attach_staff_names
+        attach_staff_names(rows, {"administered_by": "administered_by_name"})
+    except Exception:
+        pass
+    return {"immunisations": rows, "count": len(rows)}
 
 
 # ---------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import PatientRelations from "./pages/PatientRelations";
 import HospitalCalendar from "./pages/HospitalCalendar";
 import ARAgingBucketDetails from "./pages/ARAgingBucketDetails";
 import HR from "./pages/HR";
+import ClinicalFollowup from "./pages/ClinicalFollowup";
 import Suppliers from "./pages/Suppliers";
 import AskSynbot from "./pages/AskSynbot";
 import CalendarTaskManager from "./pages/CalendarTaskManager";
@@ -42,6 +43,7 @@ import Register from "./pages/Register";
 import NotFound from "./pages/NotFound";
 import HospitalPatients      from "./pages/HospitalPatients";
 import PatientProfile        from "./pages/PatientProfile";
+import PatientRecordPrint     from "./pages/PatientRecordPrint";
 import ClinicalQueue         from "./pages/ClinicalQueue";
 import WardsAndBeds          from "./pages/WardsAndBeds";
 import Laboratory            from "./pages/Laboratory";
@@ -117,6 +119,8 @@ const App = () => (
             <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
+              {/* Full-record print view — protected, but without the sidebar so it prints clean. */}
+              <Route path="/hospital/patients/:mrn/record-print" element={<ProtectedRoute><PatientRecordPrint /></ProtectedRoute>} />
               <Route
                 element={
                   <ProtectedRoute>
@@ -143,6 +147,7 @@ const App = () => (
                 <Route path="/finance/vendor-payments" element={<Navigate to="/finance/books/purchases?tab=payments" replace />} />
                 <Route path="/finance/budget" element={<Navigate to="/finance/books/setup?tab=budgets" replace />} />
                 <Route path="/finance/books"            element={books(<BooksOverview />)} />
+                <Route path="/finance/books/billing"    element={books(<HospitalBilling inBooks />)} />
                 <Route path="/finance/books/sales"      element={books(<BooksSales />)} />
                 <Route path="/finance/books/purchases"  element={books(<BooksPurchases />)} />
                 <Route path="/finance/books/stock"      element={books(<BooksStock />)} />
@@ -154,6 +159,7 @@ const App = () => (
                 <Route path="/finance/books/close"      element={books(<BooksClose />)} />
                 <Route path="/finance/books/setup"      element={books(<BooksSetup />)} />
                 <Route path="/hr" element={<HR />} />
+                <Route path="/clinical-followup" element={<ClinicalFollowup />} />
                 <Route path="/operations/suppliers" element={<Suppliers />} />
                 <Route path="/quality-control" element={<QualityControl />} />
                 <Route path="/synbot" element={<AskSynbot />} />
@@ -195,6 +201,7 @@ const App = () => (
                 <Route path="/hospital/mch"             element={<MCHObGyn />} />
                 <Route path="/hospital/immunisation"    element={<Immunisation />} />
                 <Route path="/hospital/stores"          element={<DepartmentStores />} />
+                <Route path="/hospital/stores/:dept"    element={<DepartmentStores />} />
                 <Route path="/hospital/immunisation/:patientId" element={<BabyVaccinationRecord />} />
                 <Route path="/hospital/engagement"      element={<DigitalEngagement />} />
                 <Route path="/hospital/quality"        element={<QualitySafety />} />
@@ -213,6 +220,7 @@ const App = () => (
               {/* Printable invoice — dedicated full page, no sidebar chrome, so
                   browser print isn't fighting a scroll-clipped Sheet layout. */}
               <Route path="/hospital/billing/:billId/invoice" element={<ProtectedRoute><HospitalInvoice /></ProtectedRoute>} />
+              <Route path="/hospital/encounter/:encounterId/claims-form" element={<ProtectedRoute><HospitalInvoice /></ProtectedRoute>} />
               <Route path="*" element={<NotFound />} />
             </Routes>
             </WalkthroughProvider>

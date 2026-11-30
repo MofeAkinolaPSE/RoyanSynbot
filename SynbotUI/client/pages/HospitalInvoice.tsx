@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Loader2, Printer, ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { naira, fmtDate } from "@/components/billing/billing-shared";
+import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/reports/LetterheadSwitch";
 
 /**
  * Royan's printed documents, laid out like the forms the hospital already uses (finance meeting, 10 Oct 2026):
@@ -58,16 +59,19 @@ function Letterhead({ company }: { company: string }) {
   );
 }
 
-function Toolbar({ label }: { label: string }) {
+function Toolbar({ label, brand, onBrand }: { label: string; brand?: Brand; onBrand?: (b: Brand) => void }) {
   const navigate = useNavigate();
   return (
-    <div className="print:hidden sticky top-0 z-10 flex items-center justify-between border-b bg-background px-4 py-2.5">
+    <div className="print:hidden sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-background px-4 py-2.5">
       <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => navigate(-1)}>
         <ArrowLeft className="h-3.5 w-3.5" /> Back
       </Button>
-      <Button size="sm" className="gap-1.5" onClick={() => window.print()}>
-        <Printer className="h-3.5 w-3.5" /> {label}
-      </Button>
+      <div className="flex items-center gap-3">
+        {brand && onBrand && <LetterheadSwitch value={brand} onChange={onBrand} />}
+        <Button size="sm" className="gap-1.5" onClick={() => window.print()}>
+          <Printer className="h-3.5 w-3.5" /> {label}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -89,10 +93,11 @@ const Sheet = ({ children, narrow }: { children: ReactNode; narrow?: boolean }) 
 );
 
 export default function HospitalInvoice() {
-  const { billId } = useParams<{ billId: string }>();
+  const { billId, encounterId } = useParams<{ billId: string; encounterId: string }>();
   const [searchParams] = useSearchParams();
   const receiptPaymentId = searchParams.get("receipt");
-  const claims = searchParams.get("claims") === "1";
+  // The HMO desk opens this straight from a visit (no bill): /hospital/encounter/:id/claims-form.
+  const claims = searchParams.get("claims") === "1" || !!encounterId;
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["hospital-invoice", billId],
@@ -100,10 +105,15 @@ export default function HospitalInvoice() {
     enabled: !!billId && !claims,
   });
   const claimsQ = useQuery({
-    queryKey: ["hospital-claims-form", billId],
-    queryFn: () => api.hospital.billing.claimsForm(billId!),
-    enabled: !!billId && claims,
+    queryKey: ["hospital-claims-form", encounterId ? `enc-${encounterId}` : billId],
+    queryFn: () => (encounterId
+      ? api.hospital.billing.claimsFormByEncounter(encounterId)
+      : api.hospital.billing.claimsForm(billId!)),
+    enabled: claims && (!!billId || !!encounterId),
   });
+  // The letterhead this document prints on. Defaults to the one the document belongs to; the user can override it at
+  // print time (null = follow the document). Declared here, before the early returns, so the hook order stays stable.
+  const [brandOverride, setBrandOverride] = useState<Brand | null>(null);
 
   if (claims) {
     if (claimsQ.isLoading) return <Loading />;
@@ -114,7 +124,8 @@ export default function HospitalInvoice() {
   if (error || !data) return <Message text="Couldn't load this invoice." />;
 
   const { bill, items, patient, encounter, inpatient_lines: inpatientLines, amount_in_words: amountInWords } = data;
-  const company = data.company ?? bill?.entity ?? "ROYAN";
+  const docCompany = data.company ?? bill?.entity ?? "ROYAN";
+  const company = brandOverride ?? normaliseBrand(docCompany);
   const patientName = `${patient?.first_name ?? ""} ${patient?.last_name ?? ""}`.trim() || "—";
   const admitted = !!encounter?.admitted;
   const receipts: any[] = data.receipts ?? data.payments ?? [];
@@ -142,7 +153,7 @@ export default function HospitalInvoice() {
 
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
-      <Toolbar label="Print invoice" />
+      <Toolbar label="Print invoice" brand={company} onBrand={setBrandOverride} />
       <Sheet>
         <Letterhead company={company} />
         <div className="border border-gray-500 mb-3">
@@ -256,6 +267,7 @@ function Loading() {
 function Receipt({ bill, items, receipts, r, company, patientName }: {
   bill: any; items: any[]; receipts: any[]; r: any; company: string; patientName: string;
 }) {
+  const [brand, setBrand] = useState<Brand>(normaliseBrand(company));
   const standing = receipts.filter((p: any) => (p.status ?? "posted") !== "void");
   const at = new Date(r.received_at).getTime();
   const previous = standing.filter((p: any) => p.id !== r.id && (new Date(p.received_at).getTime() < at || (new Date(p.received_at).getTime() === at && p.id < r.id)))
@@ -267,9 +279,9 @@ function Receipt({ bill, items, receipts, r, company, patientName }: {
   const cell = "border border-gray-600 px-2 py-0.5";
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
-      <Toolbar label="Print receipt" />
+      <Toolbar label="Print receipt" brand={brand} onBrand={setBrand} />
       <Sheet narrow>
-        <Letterhead company={company} />
+        <Letterhead company={brand} />
         <table className="w-full border-collapse text-sm">
           <tbody>
             <tr>
@@ -318,7 +330,8 @@ function Receipt({ bill, items, receipts, r, company, patientName }: {
 
 /** Royan's HMO claims form, filled from the visit; the patient's signature is the one taken on the pharmacy tablet. */
 function ClaimsForm({ f }: { f: any }) {
-  const company = (COMPANIES[f.company] ?? COMPANIES.ROYAN).name;
+  const [brand, setBrand] = useState<Brand>(normaliseBrand(f.company));
+  const company = (COMPANIES[brand] ?? COMPANIES.ROYAN).name;
   const sum = (rows: any[]) => rows.reduce((n, r) => n + num(r.cost), 0);
   const names = (rows: any[]) => rows.map((r) => r.description).join(", ");
   const medications: any[] = f.medications ?? [];
@@ -336,7 +349,7 @@ function ClaimsForm({ f }: { f: any }) {
   const cell = "border border-gray-600 px-2 py-1";
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
-      <Toolbar label="Print claims form" />
+      <Toolbar label="Print claims form" brand={brand} onBrand={setBrand} />
       <Sheet narrow>
         <h1 className="text-center text-xl font-semibold tracking-wide">{company} CLAIMS FORM</h1>
         <p className="mb-4 text-center text-xs uppercase text-gray-600">{ADDRESS}</p>

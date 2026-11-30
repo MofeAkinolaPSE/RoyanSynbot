@@ -57,7 +57,7 @@ export function ClaimBadge({ status }: { status?: string }) {
   return <Badge variant="outline" className={cn("text-xs capitalize", CLAIM_STATUS_COLORS[s] ?? CLAIM_STATUS_COLORS.submitted)}>{s.replace(/_/g, " ")}</Badge>;
 }
 
-export const PAYMENT_METHODS = ["pos", "cash", "transfer", "card", "hmo", "waiver"] as const;
+export const PAYMENT_METHODS = ["pos", "cash", "transfer", "card", "wallet", "hmo", "waiver"] as const;
 export const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  pos: "POS", cash: "Cash", transfer: "Bank transfer", card: "Card (online)", hmo: "Move to HMO", waiver: "Waiver",
+  pos: "POS", cash: "Cash", transfer: "Bank transfer", card: "Card (online)", wallet: "Patient card", hmo: "Move to HMO", waiver: "Waiver",
 };

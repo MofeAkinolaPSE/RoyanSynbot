@@ -14,6 +14,7 @@ import { DetailSheet } from "@/components/workspace/DetailSheet";
 import { BooksShell } from "@/components/books/BooksShell";
 import { UnitCostsPanel } from "@/components/books/UnitCostsPanel";
 import { DepartmentStock, DeptAdjust, DeptBar } from "@/components/books/DepartmentStock";
+import { BinCard } from "@/components/pharmacy/BinCard";
 import {
   act, Amount, BatchPick, CsvButton, CustomerPick, DateRange, Empty, ErrorNote, JournalSheet, Loading, ProductPick, Section,
   Stat, StatusBadge, useBooks, useLines,
@@ -25,7 +26,9 @@ const REASONS = ["DAMAGE", "EXPIRY", "SHORTAGE", "EXCESS", "COUNT_CORRECTION", "
 
 export default function BooksStock() {
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState(params.get("tab") ?? "departments");
+  // Land on Stock status — the position view, scoped to the department in the bar — the way ACE's books do, instead of
+  // the "By department" rollup that read as a confusing wall of numbers first.
+  const [tab, setTab] = useState(params.get("tab") ?? "status");
   // "Adjust" on a stock row opens the adjustment form already on that product (and batch)
   const [prefill, setPrefill] = useState<{ product: Dict; batch?: Dict | null } | null>(null);
   const adjustFor = (product: Dict, batch?: Dict | null) => { setPrefill({ product, batch }); open("new", "adjustment"); };
@@ -43,18 +46,20 @@ export default function BooksStock() {
                 </>}>
       <DeptBar value={dept} onChange={setDept} />
       <Tabs value={tab} onValueChange={setTab}>
+        {/* Position first (status, valuation, batches), then movement/costs, then workflow (counts, loans, recalls)
+            and the cross-department rollups last — the ACE ordering, so the common views are where the eye lands. */}
         <TabsList className="flex-wrap">
-          <TabsTrigger value="departments">By department</TabsTrigger>
-          <TabsTrigger value="reconciliation">Ledger · books · shelf</TabsTrigger>
           <TabsTrigger value="status">Stock status</TabsTrigger>
           <TabsTrigger value="valuation">Valuation</TabsTrigger>
-          <TabsTrigger value="costs">Unit costs</TabsTrigger>
-          <TabsTrigger value="activity">Unit activity</TabsTrigger>
           <TabsTrigger value="batches">Batches & expiry</TabsTrigger>
+          <TabsTrigger value="activity">Unit activity</TabsTrigger>
+          <TabsTrigger value="costs">Unit costs</TabsTrigger>
           <TabsTrigger value="adjustments">Adjustments</TabsTrigger>
           <TabsTrigger value="counts">Stock counts</TabsTrigger>
           <TabsTrigger value="loans">Stock on loan</TabsTrigger>
           <TabsTrigger value="recalls">Recalls</TabsTrigger>
+          <TabsTrigger value="departments">All departments</TabsTrigger>
+          <TabsTrigger value="reconciliation">Ledger · books · shelf</TabsTrigger>
         </TabsList>
         <TabsContent value="departments"><DepartmentStock dept={dept} onAdjustPharmacy={(p) => adjustFor(p)} onItem={(sku) => open("item", sku)} /></TabsContent>
         <TabsContent value="reconciliation"><StockReconciliation /></TabsContent>
@@ -245,16 +250,25 @@ function UnitActivity({ dept, onItem }: { dept: string; onItem: (sku: string) =>
 
 function Batches({ dept, onTrace, onAdjust }: { dept: string; onTrace: (id: string) => void; onAdjust: (b: Dict) => void }) {
   const drill = useDrill();
-  const [days, setDays] = useState("");
-  const { data, isLoading, error } = useBooks<Dict[]>(["batches", days, dept], "/reports/batches", { expiring_within_days: days || undefined, department: dept });
-  const rows = (data ?? []).filter((b) => Number(b.on_hand) !== 0 || b.status !== "AVAILABLE");
+  // Default to live stock: long-expired batches (some back to 2019) that were never written off are dead stock, not
+  // day-to-day inventory, so they no longer clutter the list — but stay one click away under "already expired" for the
+  // write-off workflow below.
+  const [days, setDays] = useState("live");
+  const backendDays = days === "live" ? undefined : days || undefined;
+  const { data, isLoading, error } = useBooks<Dict[]>(["batches", days, dept], "/reports/batches", { expiring_within_days: backendDays, department: dept });
+  let rows = (data ?? []).filter((b) => Number(b.on_hand) !== 0 || b.status !== "AVAILABLE");
+  if (days === "live") rows = rows.filter((b) => !(b.expiry_date && b.expiry_date < today()));
+  const expiredHeld = (data ?? []).filter((b) => b.expiry_date && b.expiry_date < today() && Number(b.on_hand) > 0).length;
   return (
     <Section title="Batches & expiry" actions={<CsvButton filename="batches.csv" rows={rows} />}>
-      <div className="mb-3 flex items-center gap-2 text-sm">
-        Expiring within
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        Show
         <select className="h-9 rounded-md border bg-background px-2" value={days} onChange={(e) => setDays(e.target.value)}>
-          <option value="">any time</option><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="0">already expired</option>
+          <option value="live">live stock (hide expired)</option><option value="">any time (incl. expired)</option><option value="30">expiring within 30 days</option><option value="90">expiring within 90 days</option><option value="180">expiring within 180 days</option><option value="0">already expired</option>
         </select>
+        {days === "live" && expiredHeld > 0 && (
+          <button className="text-xs text-red-600 underline underline-offset-2" onClick={() => setDays("0")}>{expiredHeld} expired batch(es) still holding stock — review</button>
+        )}
       </div>
       {isLoading && <Loading />}<ErrorNote error={error} />
       {data && (rows.length === 0 ? <Empty>No batches.</Empty> : (
@@ -288,7 +302,14 @@ function ItemMovements({ sku, onClose }: { sku: string | null; onClose: () => vo
   return (
     <>
       <DetailSheet size="wide" open={!!sku} onOpenChange={(o) => !o && onClose()} title={`Movements · ${sku ?? ""}`} description={res ? `${res.product?.name ?? ""} · on hand ${num(res.on_hand?.quantity)} (${naira(res.on_hand?.value)})` : "Every stock movement with its batch, party and journal."}>
-        <div className="space-y-3 text-sm">
+        <div className="space-y-4 text-sm">
+          {res?.product?.formulary_id != null && (
+            <section>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Stock card — full movement history</p>
+              <BinCard formularyId={res.product.formulary_id} />
+            </section>
+          )}
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Roy Books postings (accounting)</p>
           <DateRange from={range.from} to={range.to} onChange={(f, t) => setRange({ from: f ?? range.from, to: t })} />
           {isLoading && <Loading />}<ErrorNote error={error} />
           {data && (data.length === 0 ? <Empty>No movements in this range.</Empty> : (

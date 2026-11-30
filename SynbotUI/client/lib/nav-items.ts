@@ -64,6 +64,13 @@ export type NavItem = {
   /** Static badge marker (e.g. "AI"); live counts (queue/lab) are computed at render time in Sidebar.tsx. */
   badgeKey?: "queue" | "lab";
   roles?: string[];
+  /**
+   * A per-user module entitlement that gates this item on top of (or instead of)
+   * roles. Unlike roles, it is NOT satisfied by being admin: the item is shown
+   * only when the backend confirms the current user holds the grant. Sidebar
+   * checks it via the entitlement query; the backend is the real gate.
+   */
+  entitlement?: string;
   children?: NavChild[];
   aiPulse?: boolean;
   /** Short description shown in the role-based tour — omit for items the tour shouldn't surface as a step. */
@@ -117,6 +124,15 @@ const PAGES: NavItem[] = [
     roles: ["doctor", "admin", "management"],
     tourDescription: "Your own working day: the patients waiting for you, your appointments, and anything outstanding. Start here each morning rather than hunting through the queue.",
     tourEssential: true,
+  },
+  {
+    label: "Clinical Follow-up",
+    icon: ClipboardList,
+    href: "/clinical-followup",
+    // Gated by a per-user entitlement, not a role: even an admin only sees this once it is switched on for
+    // their account on User Access. The backend enforces the same grant on every request.
+    entitlement: "clinical_followup_access",
+    tourDescription: "Track outstanding investigations through to final results, see when a patient is ready for call-back (only once every required test is final), record patient contact, and manage ureteral stents and their removal dates.",
   },
   {
     label: "Nursing Station",
@@ -204,8 +220,26 @@ const PAGES: NavItem[] = [
     children: [
       { label: "Dispensing",      href: "/hospital/pharmacy", roles: ["admin", "ops", "nurse", "doctor", "pharmacist", "management"] },
       { label: "Inventory",       href: "/hospital/pharmacy/inventory" },
-      { label: "Department stores", href: "/hospital/stores", roles: ["store", "admin", "ops", "nurse", "doctor", "pharmacist", "management", "lab", "finance"] },
       { label: "Quality Control", href: "/quality-control", roles: ["admin", "ops", "pharmacist", "management", "quality_assurance"] },
+    ],
+  },
+  {
+    // Promoted out of Pharmacy to its own folder (training walkthrough, Nov 2026):
+    // each department keeps its own stock, so each store gets its own sub-page,
+    // with an overview across all of them. Same stock ledger as Roy Books › Stock.
+    label: "Department Stores",
+    icon: Boxes,
+    roles: ["store", "admin", "ops", "nurse", "doctor", "pharmacist", "management", "lab", "finance"],
+    tourDescription: "Every department's own stock — vaccines, lab reagents, urology and ward consumables, theatre and physiotherapy supplies. Receive deliveries, record what a department used, count the shelf and write off expired stock; finance sees every movement in Roy Books.",
+    children: [
+      { label: "Overview",       href: "/hospital/stores" },
+      { label: "Laboratory",     href: "/hospital/stores/lab" },
+      { label: "Immunisation",   href: "/hospital/stores/immunisation" },
+      { label: "Urology",        href: "/hospital/stores/urology" },
+      { label: "Ward",           href: "/hospital/stores/ward" },
+      { label: "Theatre",        href: "/hospital/stores/theatre" },
+      { label: "Physiotherapy",  href: "/hospital/stores/physiotherapy" },
+      { label: "Central stores", href: "/hospital/stores/central_stores" },
     ],
   },
   {
@@ -317,7 +351,7 @@ const PAGES: NavItem[] = [
     children: [
       { label: "Roy Books (Royan Hospital)", href: "/finance/books?company=RHL", roles: ["auditor", "admin", "finance", "management"] },
       { label: "Scancare Books",          href: "/finance/books?company=SCN", roles: ["auditor", "admin", "finance", "management"] },
-      { label: "Billing & Cashier",       href: "/hospital/billing",         roles: ["auditor", "hmo", "cashier", "admin", "finance"] },
+      { label: "Billing & Cashier",       href: "/finance/books/billing",    roles: ["auditor", "hmo", "cashier", "admin", "finance"] },
       { label: "Receivables (Patients & HMOs)", href: "/finance/books/sales", roles: ["auditor", "cashier", "hmo", "admin", "finance", "management"] },
       { label: "HMO Desk & Coverage",     href: "/hospital/hmo",             roles: ["auditor", "hmo", "admin", "finance", "management"] },
       { label: "Credit Control & Alerts", href: "/finance/ar",               roles: ["auditor", "admin", "finance", "management"] },
@@ -502,6 +536,10 @@ const SECTIONS: NavItem[] = [
      ...procurement.map((c) => ({ ...c, roles: c.roles ?? page("Procurement & Stores").roles }))],
     { tourEssential: true }),
 
+  // Promoted out of Pharmacy to its own folder (training, Nov 2026): each department's own store,
+  // with an overview across all of them. Defined as a page above so it carries its children + roles.
+  page("Department Stores"),
+
   folder("Quality & Compliance", ShieldCheck,
     "Incidents, infection control and HEFAMAA, facility audits and equipment maintenance, and regulatory compliance evidence.",
     [child("Quality & Safety"), child("Audits & Maintenance"), child("Compliance & Audits", { label: "Compliance (NDPA / HEFAMAA)" })]),
@@ -515,6 +553,8 @@ const SECTIONS: NavItem[] = [
   // Standalone: everything happening across the hospital, for management and the teams that run it.
   { ...page("Hospital Calendar"), roles: ["admin", "management", "ops", "quality_assurance", "hr", "finance"] },
 
+  // A dedicated, entitlement-gated module (not a role folder) — only users granted it on User Access see it.
+  page("Clinical Follow-up"),
   page("Scancare (Radiology)"),
   page("Finance"),
   page("HR"),

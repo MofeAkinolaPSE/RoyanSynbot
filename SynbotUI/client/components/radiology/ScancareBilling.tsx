@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { BillBadge } from "@/components/billing/billing-shared";
+import { ScancareToBill } from "@/components/radiology/ScancareDashboard";
 
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
 const STATUSES = ["all", "pending", "partial", "paid", "void"];
@@ -29,7 +30,17 @@ export function ScancareBilling() {
   });
   const bills: any[] = data?.bills ?? (Array.isArray(data) ? data : []);
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
+      {/* Booked tests that aren't on an invoice yet — a doctor's order or a walk-in arrives here by itself.
+          Bill one and it drops into the invoice list below to take payment. */}
+      <div className="space-y-2">
+        <p className="text-sm font-semibold">Studies awaiting billing</p>
+        <p className="text-xs text-muted-foreground -mt-1">Booked tests with no Scancare invoice yet. Press “Bill study” to raise the invoice, then take the payment below.</p>
+        <ScancareToBill />
+      </div>
+
+      <div className="space-y-3">
+      <p className="text-sm font-semibold">Scancare invoices</p>
       <div className="flex flex-wrap items-center gap-2">
         {STATUSES.map((s) => (
           <button key={s} onClick={() => setStatus(s)}
@@ -66,6 +77,7 @@ export function ScancareBilling() {
           </Table>
         )}
       </CardContent></Card>
+      </div>
       {panel && <BillingWorkspacePanel key={`${panel.bill.id}:${panel.receive}`} bill={panel.bill} receive={panel.receive} onClose={() => setPanel(null)} />}
       <WalkInBill open={walkIn} onClose={(bill) => { setWalkIn(false); if (bill) setPanel({ bill, receive: true }); }} />
     </div>

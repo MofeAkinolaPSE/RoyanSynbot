@@ -213,6 +213,36 @@ def build_patient_context(patient_id: int) -> Dict[str, Any]:
         logger.warning("patient_context: appointments query failed for patient %s: %s", patient_id, exc)
         sections["appointments"] = []
 
+    # Every clinical row stores WHO did the work as the acting user's JWT sub
+    # (a uuid) or a staff-picker id. The cover sheet printed those raw — "Recorded
+    # by 779b8e0d-…" — which answers nobody's question. Resolve them all to names
+    # in one pass here (the existing clinical_shared helper batches the lookup and
+    # handles both user_id/id columns, uuid validation and system markers), so no
+    # consumer has to repeat the lookup. The timeline holds the same row objects,
+    # so it is enriched by reference at the same time.
+    try:
+        from .clinical_shared import attach_staff_names
+        _ATTRIB = {
+            "vitals":         {"recorded_by": "recorded_by_name"},
+            "prescriptions":  {"prescribed_by": "prescribed_by_name"},
+            "lab_orders":     {"ordered_by": "ordered_by_name", "resulted_by": "resulted_by_name", "verified_by": "verified_by_name"},
+            "postings":       {"created_by": "created_by_name", "resolved_by": "resolved_by_name"},
+            "immunisations":  {"administered_by": "administered_by_name"},
+            "discharges":     {"discharged_by": "discharged_by_name"},
+            "payments":       {"received_by": "received_by_name"},
+        }
+        for section_key, field_map in _ATTRIB.items():
+            attach_staff_names(sections.get(section_key, []), field_map)
+        # Dispensing history is nested one level under each prescription.
+        disp_all = [d for rx in sections.get("prescriptions", []) for d in (rx.get("dispensing") or [])]
+        attach_staff_names(disp_all, {"dispensed_by": "dispensed_by_name"})
+        # clinical_notes.author_name is denormalised at write and can be blank
+        # for rows written before that column existed — backfill from author_id.
+        notes_missing_author = [n for n in sections.get("clinical_notes", []) if not n.get("author_name") and n.get("author_id")]
+        attach_staff_names(notes_missing_author, {"author_id": "author_name"})
+    except Exception as exc:
+        logger.warning("patient_context: staff-name enrichment failed for patient %s: %s", patient_id, exc)
+
     timeline.sort(key=lambda item: str(item.get("timestamp") or ""), reverse=True)
 
     return {

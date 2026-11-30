@@ -13,13 +13,15 @@ import {
 import { Separator } from "@/components/ui/separator";
 import {
   BedDouble, User, UserPlus, ExternalLink, Loader2, Wrench, ShieldCheck,
-  CheckCircle2, Trash2,
+  CheckCircle2, Scissors, FlaskConical, ScanLine, Play, FileText, Plus, LogOut,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { BedBadge, DetailRow, SectionLabel } from "@/components/wards/wards-shared";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { NursingWorkspacePanel } from "@/components/nursing/NursingWorkspacePanel";
+import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
 import { HeartPulse, NotebookPen, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
@@ -73,6 +75,11 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
 
   // Which nursing tab to open for the bed's occupant, if any.
   const [nursingTab, setNursingTab] = useState<string | null>(null);
+  // Surgery: the theatre case to open in its workspace, and the inline "book a case" form.
+  const [surgeryCase, setSurgeryCase] = useState<any | null>(null);
+  const [schedulingSurgery, setSchedulingSurgery] = useState(false);
+  const [surgeryProcedure, setSurgeryProcedure] = useState("");
+  const [surgeryUrgency, setSurgeryUrgency] = useState("elective");
   const [patientQuery, setPatientQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
@@ -118,9 +125,115 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeEncounters.length]);
 
+  // Live monitoring: the occupant's latest vitals, refreshed while the panel is open.
+  const { data: profileData } = useQuery({
+    queryKey: ["bed-panel-profile", initialBed.patient_mrn],
+    queryFn: () => api.hospital.patients.profile(initialBed.patient_mrn!),
+    enabled: !!initialBed.patient_mrn && !!initialBed.current_patient_id,
+    refetchInterval: 30_000,
+  });
+  const latestVitals: any = (profileData?.vitals ?? [])[0];
+
+  // The occupant's theatre cases — the Surgery shortcut opens the most recent, or books one.
+  const { data: theatreData } = useQuery({
+    queryKey: ["bed-panel-theatre", initialBed.current_patient_id],
+    queryFn: () => api.hospital.theatre.listCases({ patient_id: Number(initialBed.current_patient_id) }),
+    enabled: !!initialBed.current_patient_id,
+  });
+  const theatreCases: any[] = theatreData?.cases ?? [];
+
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["beds"] });
     void qc.invalidateQueries({ queryKey: ["wards"] });
+  };
+
+  // Open (or reuse) an inpatient encounter for the occupant — this is what unblocks vitals / notes / orders / surgery,
+  // which are all written against an encounter. An admitted patient usually has none until this is called.
+  const startEncounterMut = useMutation({
+    mutationFn: () => api.hospital.wards.ensureEncounter(wardId, bedId),
+    onSuccess: (res: any) => {
+      toast({ title: res?.reused ? "Encounter opened" : "Inpatient encounter started" });
+      invalidateAll();
+    },
+    onError: (e: any) => toast({ title: "Could not start an encounter", description: e.message, variant: "destructive" }),
+  });
+
+  // An admitted patient IS in an encounter — so rather than make the ward round click a
+  // separate "start encounter", open one automatically the moment the panel sees an
+  // occupied bed without one. Idempotent on the backend (reuses any open encounter), and
+  // guarded so it fires once per panel and only when the ward/bed ids are real integers.
+  const autoEnsuredRef = useRef(false);
+  useEffect(() => {
+    if (
+      !autoEnsuredRef.current &&
+      b.current_patient_id &&
+      !b.current_encounter_id &&
+      /^\d+$/.test(wardId) &&
+      /^\d+$/.test(bedId) &&
+      !startEncounterMut.isPending
+    ) {
+      autoEnsuredRef.current = true;
+      startEncounterMut.mutate();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [b.current_patient_id, b.current_encounter_id, wardId, bedId]);
+
+  // The ward round's brief: the occupant's most recent notes, read against the open encounter.
+  const { data: notesData } = useQuery({
+    queryKey: ["bed-panel-notes", b.current_encounter_id],
+    queryFn: () => api.hospital.queue.listNotes(String(b.current_encounter_id)),
+    enabled: !!b.current_encounter_id,
+    refetchInterval: 30_000,
+  });
+  const recentNotes: any[] = (notesData?.notes ?? notesData ?? []).slice?.(0, 3) ?? [];
+
+  // Quick orders from the bedside — a lab test or a scan on the occupant's encounter.
+  const [orderKind, setOrderKind] = useState<"lab" | "rad" | null>(null);
+  const [orderName, setOrderName] = useState("");
+  const [orderUrgency, setOrderUrgency] = useState("routine");
+  const resetOrder = () => { setOrderKind(null); setOrderName(""); setOrderUrgency("routine"); };
+
+  const placeOrderMut = useMutation({
+    mutationFn: () => {
+      const eid = Number(b.current_encounter_id);
+      const pid = Number(b.current_patient_id);
+      return orderKind === "lab"
+        ? api.hospital.lab.placeOrder({ patient_id: pid, encounter_id: eid, test_name: orderName.trim(), urgency: orderUrgency })
+        : api.hospital.radiology.createOrder({ patient_id: pid, encounter_id: eid, test_name: orderName.trim(), modality: "other", urgency: orderUrgency });
+    },
+    onSuccess: () => {
+      toast({ title: orderKind === "lab" ? "Lab ordered" : "Scan ordered" });
+      resetOrder();
+    },
+    onError: (e: any) => toast({ title: "Could not place the order", description: e.message, variant: "destructive" }),
+  });
+
+  const scheduleSurgeryMut = useMutation({
+    mutationFn: () => api.hospital.theatre.scheduleCase({
+      encounter_id: Number(initialBed.current_encounter_id),
+      patient_id: Number(initialBed.current_patient_id),
+      procedure_name: surgeryProcedure.trim(),
+      urgency: surgeryUrgency,
+    }),
+    onSuccess: (res: any) => {
+      toast({ title: "Surgery booked" });
+      setSchedulingSurgery(false);
+      setSurgeryProcedure("");
+      setSurgeryUrgency("elective");
+      void qc.invalidateQueries({ queryKey: ["bed-panel-theatre", initialBed.current_patient_id] });
+      // Open the new case straight away so the team can record pre-op / anaesthetic / operative notes.
+      if (res?.case) setSurgeryCase({ ...res.case, patient_name: initialBed.patient_name, patient_mrn: initialBed.patient_mrn });
+    },
+    onError: (e: any) => toast({ title: "Could not book surgery", description: e.message, variant: "destructive" }),
+  });
+
+  const openSurgery = () => {
+    if (theatreCases.length) {
+      const c = theatreCases[0];
+      setSurgeryCase({ ...c, patient_name: initialBed.patient_name, patient_mrn: initialBed.patient_mrn });
+    } else {
+      setSchedulingSurgery(true);
+    }
   };
 
   const admitMut = useMutation({
@@ -141,10 +254,20 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
     onError: (e: any) => toast({ title: "Admission failed", description: e.message, variant: "destructive" }),
   });
 
+  // Discharge = end of stay: it closes the encounter AND frees the bed in one action.
+  const [showDischarge, setShowDischarge] = useState(false);
+  const [dischargeSummary, setDischargeSummary] = useState("");
   const freeMut = useMutation({
-    mutationFn: () => api.hospital.wards.freeBed(wardId, bedId),
-    onSuccess: () => { toast({ title: "Bed freed" }); invalidateAll(); },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+    mutationFn: () => api.hospital.wards.freeBed(wardId, bedId,
+      dischargeSummary.trim() ? { discharge_summary: dischargeSummary.trim() } : undefined),
+    onSuccess: () => {
+      toast({ title: "Patient discharged", description: "Encounter closed and bed freed." });
+      setShowDischarge(false);
+      setDischargeSummary("");
+      invalidateAll();
+      onClose();
+    },
+    onError: (e: any) => toast({ title: "Discharge failed", description: e.message, variant: "destructive" }),
   });
 
   const statusMut = useMutation({
@@ -203,12 +326,71 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
                         which is what a ward round wants to know. */}
                     <DetailRow label="Length of stay" value={bedLengthOfStay(b.admitted_at)} />
                     {!b.current_encounter_id && (
-                      <p className="mt-2 text-xs italic text-muted-foreground">
-                        No open encounter for this patient, so nursing entries cannot be
-                        recorded from here. Open the full record to review their history.
-                      </p>
+                      <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+                        {startEncounterMut.isError ? (
+                          <>
+                            <p className="text-xs text-amber-700 dark:text-amber-400">
+                              Couldn't open this inpatient's encounter automatically. Try again to record vitals, notes and orders.
+                            </p>
+                            <Button size="sm" className="mt-2 gap-1.5" disabled={startEncounterMut.isPending}
+                              onClick={() => startEncounterMut.mutate()}>
+                              {startEncounterMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                              Retry
+                            </Button>
+                          </>
+                        ) : (
+                          <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Opening the inpatient encounter…
+                          </p>
+                        )}
+                      </div>
                     )}
-                    <div className="mt-2 flex flex-wrap gap-2">
+
+                    {/* Live vitals snapshot — the ward round's first question, refreshed
+                        every 30s while the panel is open. "Vitals" below adds a new set. */}
+                    <div className="mt-3">
+                      <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                        <HeartPulse className="h-3.5 w-3.5" /> Latest vitals
+                        {latestVitals?.recorded_at && (
+                          <span className="font-normal">· {new Date(latestVitals.recorded_at).toLocaleString()}</span>
+                        )}
+                      </p>
+                      {latestVitals ? (
+                        <div className="grid grid-cols-3 gap-1.5 text-sm">
+                          <VitalCell label="BP" value={latestVitals.bp_systolic && latestVitals.bp_diastolic ? `${latestVitals.bp_systolic}/${latestVitals.bp_diastolic}` : "—"} />
+                          <VitalCell label="Temp" value={latestVitals.temperature ? `${latestVitals.temperature}°C` : "—"} />
+                          <VitalCell label="Pulse" value={latestVitals.pulse ? `${latestVitals.pulse}` : "—"} />
+                          <VitalCell label="SpO₂" value={latestVitals.spo2 ? `${latestVitals.spo2}%` : "—"} />
+                          <VitalCell label="RR" value={latestVitals.respiratory_rate ?? "—"} />
+                          <VitalCell label="Weight" value={latestVitals.weight ? `${latestVitals.weight}kg` : "—"} />
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">No vitals recorded yet.</p>
+                      )}
+                    </div>
+
+                    {/* The ward round's brief — the most recent notes on this encounter, shown in full (multi-line). */}
+                    {b.current_encounter_id && recentNotes.length > 0 && (
+                      <div className="mt-3">
+                        <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                          <FileText className="h-3.5 w-3.5" /> Recent notes
+                        </p>
+                        <div className="space-y-2">
+                          {recentNotes.map((n: any, i: number) => (
+                            <div key={n.id ?? i} className="rounded-md border bg-muted/20 px-3 py-2">
+                              <p className="mb-0.5 text-[11px] text-muted-foreground">
+                                <span className="font-medium capitalize">{String(n.note_type ?? "note").replace(/_/g, " ")}</span>
+                                {(n.author_name || n.created_by_name) ? ` · ${n.author_name ?? n.created_by_name}` : ""}
+                                {n.created_at ? ` · ${new Date(n.created_at).toLocaleString()}` : ""}
+                              </p>
+                              <p className="line-clamp-4 whitespace-pre-wrap text-xs">{notePreview(n)}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap gap-2">
                       {/* This panel used to offer bed administration only: no
                           vitals, notes, MAR or care plans. Clicking an occupied
                           bed is usually about the patient in it, not the bed. */}
@@ -227,12 +409,93 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
                         onClick={() => setNursingTab("vitals")}>
                         <Activity className="h-3.5 w-3.5" /> Vitals
                       </Button>
+                      {/* Surgery shortcut — opens the theatre workspace (pre-op,
+                          anaesthetic record, operative + post-op notes) for this
+                          patient, or books a case first if there is none. */}
+                      <Button variant="outline" size="sm" className="gap-1.5"
+                        disabled={!b.current_encounter_id}
+                        onClick={openSurgery}>
+                        <Scissors className="h-3.5 w-3.5" /> Surgery
+                        {theatreCases.length > 0 && (
+                          <Badge variant="secondary" className="ml-0.5 h-4 px-1 text-[10px]">{theatreCases.length}</Badge>
+                        )}
+                      </Button>
+                      <Button variant="outline" size="sm" className="gap-1.5"
+                        disabled={!b.current_encounter_id}
+                        onClick={() => { setOrderKind("lab"); setOrderName(""); }}>
+                        <FlaskConical className="h-3.5 w-3.5" /> Order lab
+                      </Button>
+                      <Button variant="outline" size="sm" className="gap-1.5"
+                        disabled={!b.current_encounter_id}
+                        onClick={() => { setOrderKind("rad"); setOrderName(""); }}>
+                        <ScanLine className="h-3.5 w-3.5" /> Order scan
+                      </Button>
                       <Button variant="ghost" size="sm" className="gap-1.5"
                         disabled={!b.patient_mrn}
                         onClick={() => { if (b.patient_mrn) { navigate(`/hospital/patients/${b.patient_mrn}`); onClose(); } }}>
                         <ExternalLink className="h-3.5 w-3.5" /> Full record
                       </Button>
                     </div>
+
+                    {orderKind && b.current_encounter_id && (
+                      <div className="mt-3 space-y-2 rounded-md border p-3">
+                        <p className="text-xs font-medium">{orderKind === "lab" ? "Order a lab test" : "Order a scan"}</p>
+                        <CatalogCombobox
+                          value={orderName}
+                          onChange={setOrderName}
+                          queryKey={orderKind === "lab" ? "bed-lab-catalog" : "bed-rad-catalog"}
+                          fetcher={(query) => orderKind === "lab" ? api.hospital.lab.searchCatalog(query) : api.hospital.clinical.searchRadiologyCatalog(query)}
+                          mapResults={(d) => {
+                            const rows = d?.tests ?? d?.results ?? d?.catalog ?? d?.studies ?? (Array.isArray(d) ? d : []);
+                            return rows.map((t: any) => ({ id: t.id ?? t.name, label: t.name ?? t.test_name ?? t.label ?? String(t), sublabel: t.category ?? t.modality }));
+                          }}
+                          placeholder={orderKind === "lab" ? "Search tests…" : "Search studies…"}
+                        />
+                        <Select value={orderUrgency} onValueChange={setOrderUrgency}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {["routine", "urgent", "stat"].map((u) => (
+                              <SelectItem key={u} value={u} className="capitalize">{u}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <div className="flex gap-2">
+                          <Button size="sm" className="gap-1.5" disabled={!orderName.trim() || placeOrderMut.isPending} onClick={() => placeOrderMut.mutate()}>
+                            {placeOrderMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                            Place order
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={resetOrder}>Cancel</Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {schedulingSurgery && b.current_encounter_id && (
+                      <div className="mt-3 space-y-2 rounded-md border p-3">
+                        <p className="text-xs font-medium">Book a surgery for this patient</p>
+                        <Input
+                          placeholder="Procedure, e.g. Appendicectomy"
+                          value={surgeryProcedure}
+                          onChange={(e) => setSurgeryProcedure(e.target.value)}
+                        />
+                        <Select value={surgeryUrgency} onValueChange={setSurgeryUrgency}>
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {["elective", "urgent", "emergency"].map((u) => (
+                              <SelectItem key={u} value={u} className="capitalize">{u}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <div className="flex gap-2">
+                          <Button size="sm" className="gap-1.5"
+                            disabled={!surgeryProcedure.trim() || scheduleSurgeryMut.isPending}
+                            onClick={() => scheduleSurgeryMut.mutate()}>
+                            {scheduleSurgeryMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Scissors className="h-3.5 w-3.5" />}
+                            Book &amp; open
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setSchedulingSurgery(false)}>Cancel</Button>
+                        </div>
+                      </div>
+                    )}
                   </section>
 
                   {b.current_encounter_id && (
@@ -323,13 +586,32 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
           )}
         </div>
 
+        {/* Discharge: the end-of-stay action. Closes the encounter and frees the bed
+            together, with an optional discharge summary saved on the encounter. */}
+        {canFree && showDischarge && (
+          <div className="px-5 py-3 border-t shrink-0 space-y-2">
+            <Label className="text-xs">Discharge summary (optional)</Label>
+            <Textarea rows={3} placeholder="Condition on discharge, follow-up plan, medications to take home…"
+              value={dischargeSummary} onChange={(e) => setDischargeSummary(e.target.value)} />
+            <div className="flex gap-2">
+              <Button size="sm" className="gap-1.5 bg-red-600 hover:bg-red-700 text-white"
+                disabled={freeMut.isPending} onClick={() => freeMut.mutate()}>
+                {freeMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
+                Confirm discharge &amp; free bed
+              </Button>
+              <Button size="sm" variant="ghost" disabled={freeMut.isPending}
+                onClick={() => { setShowDischarge(false); setDischargeSummary(""); }}>Cancel</Button>
+            </div>
+          </div>
+        )}
+
         <Separator className="shrink-0" />
         <div className="px-5 py-3 flex flex-wrap gap-2 shrink-0">
-          {canFree && (
+          {canFree && !showDischarge && (
             <Button size="sm" variant="outline" className="gap-1.5 text-red-500 border-red-500/30 hover:bg-red-500/10"
               disabled={freeMut.isPending}
-              onClick={() => { if (window.confirm("Free this bed? This discharges the current occupant.")) freeMut.mutate(); }}>
-              <Trash2 className="h-3.5 w-3.5" /> Free Bed
+              onClick={() => setShowDischarge(true)}>
+              <LogOut className="h-3.5 w-3.5" /> Discharge patient
             </Button>
           )}
           {canMarkReserved && (
@@ -370,6 +652,45 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
           onClose={() => setNursingTab(null)}
         />
       )}
+
+      {/* Surgery workspace for the occupant — rendered as a sibling Sheet, same
+          pattern as the nursing panel above. */}
+      {surgeryCase && (
+        <TheatreWorkspacePanel
+          case={{
+            ...surgeryCase,
+            patient_id: surgeryCase.patient_id ?? Number(b.current_patient_id),
+            patient_name: surgeryCase.patient_name ?? b.patient_name,
+            patient_mrn: surgeryCase.patient_mrn ?? b.patient_mrn,
+          }}
+          onClose={() => {
+            setSurgeryCase(null);
+            void qc.invalidateQueries({ queryKey: ["bed-panel-theatre", initialBed.current_patient_id] });
+          }}
+        />
+      )}
     </Sheet>
+  );
+}
+
+/** A readable, multi-line preview of a note for the ward brief — full content, or the S/O/A/P blocks joined. */
+function notePreview(n: any): string {
+  if (n?.content && String(n.content).trim()) return String(n.content).trim();
+  const parts = [
+    n?.subjective && `S: ${n.subjective}`,
+    n?.objective && `O: ${n.objective}`,
+    n?.assessment && `A: ${n.assessment}`,
+    n?.plan && `P: ${n.plan}`,
+  ].filter(Boolean) as string[];
+  if (parts.length) return parts.join("\n");
+  return String(n?.summary ?? n?.text ?? n?.note ?? "").trim() || "—";
+}
+
+function VitalCell({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded-md border border-border/60 px-2 py-1">
+      <p className="text-[10px] uppercase text-muted-foreground">{label}</p>
+      <p className="text-sm font-medium">{value}</p>
+    </div>
   );
 }

@@ -73,6 +73,77 @@ export const DOSE_FORM_OPTIONS = [
 ];
 
 /**
+ * Doses per day implied by a frequency, or null when it can't be known (PRN).
+ * Drives the automatic quantity ("it should automatically calculate" — MD).
+ */
+export function dosesPerDay(frequency?: string): number | null {
+  switch ((frequency ?? "").toLowerCase().trim()) {
+    case "once daily": return 1;
+    case "twice daily": return 2;
+    case "three times daily": return 3;
+    case "four times daily": return 4;
+    case "every 12 hours": return 2;
+    case "every 8 hours": return 3;
+    case "every 6 hours": return 4;
+    case "stat": return 1;
+    case "single dose": return 1;
+    case "as needed": return null; // PRN — how many is clinical judgement, not arithmetic
+    default: return null;
+  }
+}
+
+/** Number of days a duration covers, or null for open-ended / single-dose. */
+export function durationToDays(duration?: string): number | null {
+  const d = (duration ?? "").toLowerCase().trim();
+  if (!d || d === "ongoing" || d === "single dose" || d === "stat") return null;
+  const m = d.match(/(\d+(?:\.\d+)?)\s*(days?|weeks?|months?|d|w|m)?/);
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  if (!isFinite(n) || n <= 0) return null;
+  const u = m[2] ?? "day";
+  if (u.startsWith("w")) return n * 7;
+  if (u.startsWith("month") || u === "m") return n * 30;
+  return n;
+}
+
+// Units that are dispensed one-per-dose, so quantity = doses/day × days.
+// mL / bottle / tube / drop / puff depend on a per-dose volume we don't capture,
+// so they are deliberately left for the prescriber to enter.
+const COUNTABLE_UNITS = new Set(["tablet", "capsule", "suppository", "sachet", "ampoule", "vial"]);
+
+/**
+ * Auto quantity for a prescription: doses/day × days, for countable units.
+ * Returns null when it can't be computed (PRN, open-ended, or a volume unit),
+ * in which case the prescriber keeps whatever quantity is there.
+ */
+export function computeDispenseQuantity(frequency?: string, duration?: string, unit?: string): number | null {
+  if (!COUNTABLE_UNITS.has((unit ?? "").toLowerCase().trim())) return null;
+  const perDay = dosesPerDay(frequency);
+  const days = durationToDays(duration);
+  if (!perDay || !days) return null;
+  return Math.max(1, Math.ceil(perDay * days));
+}
+
+/**
+ * Pull a strength out of a drug name, e.g. "AMLODIPINE 5MG" -> "5mg",
+ * "AMOXICILLIN 125MG /5ML SYRUP" -> "125mg/5ml". Used to prefill Dosage when a
+ * drug is picked: every row in royan_drug_formulary has a NULL `strength`
+ * column but ~2/3 carry the strength in the name, so parsing the name is the
+ * only way the "dosage fills itself" ask actually fires. Returns undefined when
+ * no strength token is present (the prescriber then types it).
+ */
+export function strengthFromName(name?: string | null): string | undefined {
+  if (!name) return undefined;
+  const m = name.match(
+    /(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|iu|%)\s*(?:\/\s*(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|iu|%)?)?/i,
+  );
+  if (!m) return undefined;
+  let out = `${m[1]}${m[2].toLowerCase()}`;
+  if (m[3]) out += `/${m[3]}${(m[4] ?? "").toLowerCase()}`;
+  return out;
+}
+
+/**
  * Sensible dispensing unit for a drug's dose form, used to prefill Unit when a
  * drug is picked. The formulary carries its own `unit`, which wins; this is the
  * fallback for rows where it is blank.

@@ -102,6 +102,11 @@ def resolve_entity(conn, requested: Optional[str]) -> str:
     return str(row["id"])
 
 
+def _clf_entity_id(conn) -> Optional[str]:
+    row = q1(conn, "SELECT id FROM fin_legal_entities WHERE code='CLF' LIMIT 1")
+    return str(row["id"]) if row else None
+
+
 def build_context(request: Request, conn) -> FinContext:
     payload = verify_jwt(request)
     roles = [str(r).lower() for r in (payload.get("roles") or [])]
@@ -111,6 +116,16 @@ def build_context(request: Request, conn) -> FinContext:
     actor = str(payload.get("sub") or "unknown")
     name = payload.get("name") or payload.get("email") or actor
     entity = resolve_entity(conn, request.headers.get("X-Legal-Entity"))
+    # The Clinical Follow-up company (CLF) is a gated module: its books are only visible to users who hold the
+    # per-user clinical grant — admin is NOT exempt, exactly as in the module itself. Without the grant, requesting
+    # CLF's books is denied here, so hiding the company in the UI can't be bypassed by setting the header directly.
+    # (Automatic postings go through system_context, which skips this and still books CLF charges.)
+    clf = _clf_entity_id(conn)
+    if clf and entity == clf:
+        from src.services import clinical_access
+        if not clinical_access.is_granted(conn, actor):
+            raise FinError("PERMISSION_DENIED", "Clinical Follow-up books are not enabled for your account",
+                           {"entity": "CLF"})
     rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
     ip = request.client.host if request.client else None
     return FinContext(actor, str(name), roles, entity, perms, rid, ip)

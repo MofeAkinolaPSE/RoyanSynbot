@@ -15,17 +15,64 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { LetterheadSwitch, type Brand } from "./LetterheadSwitch";
 
 type Dict = Record<string, any>;
 type Kind = "lab" | "scan";
 
+// Two brands print from this one sheet: the lab report is Royan's own (Royan runs the lab), the scan report is
+// Scancare's (imaging is Scancare's business). The letterhead, contacts and footer follow report.company.
 const NAVY = "#34468c";
 const RED = "#e30613";
 const BLUE = "#1d1dd6";
-const ADDRESS = "74, Aina Street, off Ogunnisi road, Ojodu Berger, Lagos Nigeria.";
-const CONTACTS = ["+234 700 722 62273", "+234 700 SCANCARE", "info@scancarenigeria.com", "www.scancarenigeria.com"];
 
-function Letterhead() {
+const BRANDS: Record<string, {
+  logo: string; alt: string; address: string; contacts: string[];
+}> = {
+  SCANCARE: {
+    logo: "/scancare-logo.png", alt: "Scancare Diagnostic Centre",
+    address: "74, Aina Street, off Ogunnisi road, Ojodu Berger, Lagos Nigeria.",
+    contacts: ["+234 700 722 62273", "+234 700 SCANCARE", "info@scancarenigeria.com", "www.scancarenigeria.com"],
+  },
+  ROYAN: {
+    logo: "/royan-logo.png", alt: "Royan Hospital",
+    address: "72, Aina Street, Ojodu, Lagos, Nigeria.",
+    contacts: ["+234 700 DIAL ROYAN", "+234 700 342 76926", "info@royanhospital.com", "www.royanhospital.com"],
+  },
+};
+// Royan's own palette for its letterhead (navy / gold / blue, as the app and login use).
+const ROYAN_NAVY = "#0A1F45";
+const ROYAN_GOLD = "#C9A24B";
+const ROYAN_BLUE = "#13A7E0";
+
+// The letterhead follows the company that owns the report. Only an explicit Scancare marker prints Scancare's brand;
+// everything else — a missing company, a legal-entity code (RHL), a Royan lab/follow-up result — is Royan's own.
+// Defaulting an unlabelled document to an external company's letterhead was the bug: a Royan result showed Scancare.
+function companyKey(r: Dict): "ROYAN" | "SCANCARE" {
+  const c = String(r.company ?? "").trim().toUpperCase();
+  return c === "SCANCARE" || c === "SCN" ? "SCANCARE" : "ROYAN";
+}
+function brandOf(r: Dict) { return BRANDS[companyKey(r)]; }
+
+function Letterhead({ r }: { r: Dict }) {
+  const b = brandOf(r);
+  const royan = companyKey(r) === "ROYAN";
+  if (royan) {
+    // Clean, Royan-branded letterhead: logo and contacts over a navy bar with a gold/blue rule beneath.
+    return (
+      <div className="relative overflow-hidden">
+        <div className="flex items-start justify-between gap-4 pb-2">
+          <img src={b.logo} alt={b.alt} className="h-[56px] w-auto object-contain" />
+          <div className="mt-1 space-y-[1px] text-right text-[0.773em] font-semibold leading-[11px]" style={{ color: ROYAN_NAVY }}>
+            <p>☎ {b.contacts[0]} · {b.contacts[1]}</p>
+            <p>✉ {b.contacts[2]}</p>
+            <p>🌐 {b.contacts[3]}</p>
+          </div>
+        </div>
+        <div className="h-[3px] w-full" style={{ background: `linear-gradient(90deg, ${ROYAN_GOLD}, ${ROYAN_BLUE} 55%, ${ROYAN_NAVY})` }} />
+      </div>
+    );
+  }
   return (
     <div className="relative h-[104px] overflow-hidden">
       <svg className="absolute inset-0 h-full w-full" viewBox="0 0 800 104" preserveAspectRatio="none" aria-hidden>
@@ -36,24 +83,26 @@ function Letterhead() {
         <polygon points="742,8 786,20 786,104 778,104 778,26 736,14" fill="#ffffff" opacity="0.9" />
       </svg>
       <div className="absolute left-[11%] top-[4px] flex flex-col">
-        <img src="/scancare-logo.png" alt="Scancare Diagnostic Centre" className="h-[50px] w-auto object-contain mix-blend-multiply" />
+        <img src={b.logo} alt={b.alt} className="h-[50px] w-auto object-contain mix-blend-multiply" />
         <div className="ml-2 mt-0.5 space-y-[1px] text-[0.773em] font-semibold leading-[10px] text-[#2b2b2b]">
-          <p>☎ {CONTACTS[0]} · {CONTACTS[1]}</p>
-          <p>✉ {CONTACTS[2]}</p>
-          <p>🌐 {CONTACTS[3]}</p>
+          <p>☎ {b.contacts[0]} · {b.contacts[1]}</p>
+          <p>✉ {b.contacts[2]}</p>
+          <p>🌐 {b.contacts[3]}</p>
         </div>
       </div>
     </div>
   );
 }
 
-function Footer() {
+function Footer({ r }: { r: Dict }) {
+  const b = brandOf(r);
+  const barColor = companyKey(r) === "ROYAN" ? ROYAN_NAVY : NAVY;
   return (
     <div className="relative mt-8 h-[34px] overflow-hidden">
       <svg className="absolute inset-0 h-full w-full" viewBox="0 0 800 34" preserveAspectRatio="none" aria-hidden>
-        <polygon points="0,0 8,34 800,34 800,10 0,10" fill={NAVY} />
+        <polygon points="0,0 8,34 800,34 800,10 0,10" fill={barColor} />
       </svg>
-      <p className="absolute bottom-[7px] left-[6%] text-[0.909em] font-semibold text-white">{ADDRESS}</p>
+      <p className="absolute bottom-[7px] left-[6%] text-[0.909em] font-semibold text-white">{b.address}</p>
     </div>
   );
 }
@@ -109,6 +158,23 @@ function Signatories({ people }: { people: Dict[] }) {
   );
 }
 
+/** Narrative report text with its "LABEL:" section headers bolded — gives a radiology report structure instead of
+ *  a wall of text. Blank lines become spacing. */
+function StructuredReportText({ text }: { text: string }) {
+  const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
+  return (
+    <div className="text-[1em] leading-[18px]">
+      {lines.map((ln, i) => {
+        if (!ln.trim()) return <div key={i} className="h-2" />;
+        const m = ln.match(/^\s*([A-Z][A-Z0-9 \/&()'.-]{1,48}?):\s*(.*)$/);
+        return m
+          ? <p key={i}><span className="font-bold">{m[1].trim()}:</span>{m[2] ? ` ${m[2]}` : ""}</p>
+          : <p key={i} className="whitespace-pre-wrap">{ln}</p>;
+      })}
+    </div>
+  );
+}
+
 function LabBody({ r }: { r: Dict }) {
   return (
     <>
@@ -120,7 +186,7 @@ function LabBody({ r }: { r: Dict }) {
           <Heading text={s.heading} />
           {s.tests.map((t: Dict) => (
             <div key={t.order_id} className="mb-3">
-              <p className="mb-1 text-[1.09em] font-bold underline">{t.test_name}</p>
+              {t.test_name && <p className="mb-1 text-[1.09em] font-bold underline">{t.test_name}</p>}
               {!t.resulted && <p className="text-[1em] italic text-gray-600">Result not ready yet.</p>}
               {t.rows.map((row: Dict, i: number) => {
                 const flagged = !!row.flag;
@@ -152,13 +218,13 @@ function ScanBody({ r }: { r: Dict }) {
   return (
     <>
       <Heading text={r.heading} />
-      <p className="mb-2 text-[1.09em] font-bold underline">{r.test_name}</p>
+      {r.test_name && <p className="mb-2 text-[1.09em] font-bold underline">{r.test_name}</p>}
       {r.clinical_indication && !String(r.report ?? "").toUpperCase().includes("INDICATION") && (
         <p className="mb-2 text-[1em]"><span className="font-bold">INDICATION: </span>{r.clinical_indication}</p>
       )}
-      {r.report && <p className="whitespace-pre-wrap text-[1em] leading-[18px]">{r.report}</p>}
+      {r.report && <StructuredReportText text={r.report} />}
       {r.findings && r.findings !== r.report && (
-        <div className="mt-2 text-[1em]"><p className="font-bold">FINDINGS:</p><p className="whitespace-pre-wrap leading-[18px]">{r.findings}</p></div>
+        <div className="mt-2 text-[1em]"><p className="font-bold">FINDINGS:</p><StructuredReportText text={r.findings} /></div>
       )}
       {r.impression && (
         <div className="mt-3 text-[1em]"><p className="font-bold">IMPRESSION:</p><p className="whitespace-pre-wrap font-semibold leading-[18px]">{r.impression}</p></div>
@@ -174,17 +240,17 @@ export function ResultReportSheet({ report }: { report: Dict }) {
     // A replica of the paper form: one fixed base size (11px, as Scancare prints it) and everything inside sized
     // relative to it, so the sheet prints the same on every screen and printer.
     <div className="mx-auto w-full max-w-[800px] bg-white px-1 text-black" style={{ fontFamily: "Arial, Helvetica, sans-serif", fontSize: "11px" }}>
-      <Letterhead />
+      <Letterhead r={report} />
       <PatientBlock r={report} />
       {report.kind === "scan" ? <ScanBody r={report} /> : <LabBody r={report} />}
       <Signatories people={report.signatories} />
-      <Footer />
+      <Footer r={report} />
     </div>
   );
 }
 
 /** Print just the report: copy it, with the app's styles, into a window of its own. */
-function printReport(node: HTMLElement | null, title: string) {
+export function printReport(node: HTMLElement | null, title: string) {
   if (!node) return;
   const w = window.open("", "_blank", "width=900,height=1000");
   if (!w) return window.print();
@@ -211,6 +277,9 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
     enabled: open && orderIds.length > 0,
   });
   const r: Dict | undefined = q.data;
+  // Let the user override which letterhead this prints on, without changing the data. Defaults to the report's own.
+  const [brand, setBrand] = useState<Brand | null>(null);
+  const shown = r ? { ...r, company: brand ?? companyKey(r) } : r;
   const unverified = r && (kind === "scan" ? !r.verified : (r.sections ?? []).some((s: Dict) => s.tests.some((t: Dict) => t.resulted && !t.verified)));
   const title = r ? `${r.patient_name} - ${kind === "scan" ? r.test_name : "Lab report"}` : "Report";
   return (
@@ -221,15 +290,18 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
             <FileText className="h-4 w-4" /> {kind === "scan" ? "Scancare report" : "Lab report"}
             {unverified && <Badge variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-400">Not yet verified</Badge>}
           </DialogTitle>
-          <Button size="sm" className="gap-1.5" disabled={!r} onClick={() => printReport(sheet.current, title)}>
-            <Printer className="h-3.5 w-3.5" /> Print
-          </Button>
+          <div className="flex items-center gap-3">
+            {r && <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} />}
+            <Button size="sm" className="gap-1.5" disabled={!r} onClick={() => printReport(sheet.current, title)}>
+              <Printer className="h-3.5 w-3.5" /> Print
+            </Button>
+          </div>
         </DialogHeader>
         {q.isLoading && <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
         {q.error && <p className="py-10 text-center text-sm text-muted-foreground">Couldn't load the report.</p>}
-        {r && (
+        {shown && (
           <div className="rounded-md bg-white p-4 shadow" ref={sheet}>
-            <ResultReportSheet report={r} />
+            <ResultReportSheet report={shown} />
           </div>
         )}
       </DialogContent>

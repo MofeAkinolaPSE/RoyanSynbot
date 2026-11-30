@@ -25,6 +25,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { computeDispenseQuantity } from "@/lib/clinical-options";
 import { MedicationHistoryTab } from "@/components/pharmacy/MedicationHistoryTab";
 import {
   StatusBadge, MedAdminStatusBadge, WorkflowProgress, DetailRow, elapsed,
@@ -96,6 +97,10 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   const returns: any[] = data?.returns ?? [];
   const totalDispensed: number = data?.total_dispensed ?? 0;
   const remainingQuantity: number = data?.remaining_quantity ?? (Number(rx.quantity ?? 0) - totalDispensed);
+  // What the course works out to (freq × duration, countable units) — shown so
+  // the pharmacist can see the full-course figure even when the prescription
+  // was saved with a bare "1" (P14b).
+  const courseQty = computeDispenseQuantity(rx.frequency, rx.duration, rx.unit);
   const availableBatches: any[] = data?.available_batches ?? [];
 
   const returnsByDispensing = new Map<string, number>();
@@ -298,6 +303,15 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                     <DetailRow label="Duration"    value={rx.duration} />
                     <DetailRow label="Route"       value={rx.route} />
                     <DetailRow label="Quantity"    value={rx.quantity != null ? `${rx.quantity} ${rx.unit ?? ""}` : undefined} />
+                    {courseQty != null && (
+                      <p className="text-xs text-muted-foreground -mt-1 mb-1 pl-1">
+                        Full course works out to <span className="font-medium text-foreground">{courseQty} {rx.unit ?? ""}</span>
+                        <span className="text-muted-foreground"> ({rx.frequency} × {rx.duration})</span>
+                        {Number(rx.quantity) !== courseQty && (
+                          <span className="text-amber-600 dark:text-amber-400"> — prescribed as {rx.quantity}</span>
+                        )}
+                      </p>
+                    )}
                     <DetailRow label="Special Instructions" value={rx.special_instructions} />
                     <DetailRow label="Prescribed by" value={rx.prescribed_by} mono />
                     <DetailRow label="Prescribed at" value={rx.prescribed_at

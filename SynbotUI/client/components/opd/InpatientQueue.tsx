@@ -1,12 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-import { BedDouble, Loader2, AlertTriangle, Receipt } from "lucide-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { BedDouble, Loader2, AlertTriangle, Receipt, LogOut } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
 import { NoteEntryButtons } from "@/components/shared/NoteEntryButtons";
 
 /**
@@ -37,6 +39,8 @@ export function InpatientQueue({
   /** Nursing note — free text, not gated on a diagnosis. */
   onNurseNote?: (row: any) => void;
 }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ["inpatient-queue"],
     queryFn: () => api.hospital.queue.listInpatients(),
@@ -44,6 +48,21 @@ export function InpatientQueue({
   });
 
   const rows: any[] = data?.inpatients ?? [];
+
+  // Discharge from the queue: closes the encounter and frees the bed in one step,
+  // the same action as the bedside panel. No summary prompt here — the panel is
+  // where a full discharge note is written; this is the quick "they've gone home".
+  const dischargeMut = useMutation({
+    mutationFn: (row: any) =>
+      api.hospital.wards.freeBed(String(row.ward_id), String(row.bed_id)),
+    onSuccess: () => {
+      toast({ title: "Patient discharged", description: "Encounter closed and bed freed." });
+      void qc.invalidateQueries({ queryKey: ["inpatient-queue"] });
+      void qc.invalidateQueries({ queryKey: ["beds"] });
+      void qc.invalidateQueries({ queryKey: ["wards"] });
+    },
+    onError: (e: any) => toast({ title: "Discharge failed", description: e.message, variant: "destructive" }),
+  });
 
   return (
     <div className="space-y-3">
@@ -171,15 +190,34 @@ export function InpatientQueue({
                     </TableCell>
 
                     {/* An admitted patient is written on by both, all day. The
-                        two records must never be one button. */}
+                        two records must never be one button. Discharge sits here
+                        too so the stay can be ended straight from the queue. */}
                     <TableCell className="whitespace-nowrap">
-                      {(onDoctorNote || onNurseNote) && (
-                        <NoteEntryButtons
-                          compact
-                          onDoctorNote={() => onDoctorNote?.(r)}
-                          onNurseNote={() => onNurseNote?.(r)}
-                        />
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {(onDoctorNote || onNurseNote) && (
+                          <NoteEntryButtons
+                            compact
+                            onDoctorNote={() => onDoctorNote?.(r)}
+                            onNurseNote={() => onNurseNote?.(r)}
+                          />
+                        )}
+                        <Button
+                          size="sm" variant="ghost"
+                          className="h-7 gap-1 px-2 text-xs text-red-500 hover:bg-red-500/10 hover:text-red-600"
+                          disabled={dischargeMut.isPending || !r.ward_id || !r.bed_id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.confirm(`Discharge ${r.patient_name ?? "this patient"}? This closes the encounter and frees the bed.`)) {
+                              dischargeMut.mutate(r);
+                            }
+                          }}
+                        >
+                          {dischargeMut.isPending && dischargeMut.variables?.bed_id === r.bed_id
+                            ? <Loader2 className="h-3 w-3 animate-spin" />
+                            : <LogOut className="h-3 w-3" />}
+                          Discharge
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))

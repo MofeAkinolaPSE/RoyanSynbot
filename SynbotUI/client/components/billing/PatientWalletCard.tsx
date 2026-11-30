@@ -1,0 +1,140 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CreditCard, Loader2, Plus, ArrowDownCircle, ArrowUpCircle } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { useToast } from "@/hooks/use-toast";
+import { books, naira } from "@/lib/books-api";
+import { cn } from "@/lib/utils";
+
+const LOAD_METHODS: [string, string][] = [
+  ["cash", "Cash"], ["transfer", "Bank transfer"], ["pos", "POS"], ["card", "Card"],
+];
+
+interface WalletData {
+  balance: string;
+  entries: { on: string; kind: "load" | "spend"; amount: string; method?: string; reference?: string; note?: string; document?: string }[];
+}
+
+/**
+ * Patient prepaid card. The patient loads money (it posts as an on-account
+ * receipt — their credit balance in Roy Books), and at the till that balance
+ * pays bills ("Patient card" payment method). Balance and history live here so
+ * the card is all on one page, as the client asked.
+ */
+export function PatientWalletCard({ patientId, onChanged }: { patientId: number; onChanged?: () => void }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState("cash");
+  const [reference, setReference] = useState("");
+
+  const { data, isLoading } = useQuery({
+    queryKey: ["patient-wallet", patientId],
+    queryFn: () => books.get<WalletData>(`/patients/${patientId}/wallet`),
+  });
+
+  const topup = useMutation({
+    mutationFn: () => books.post(`/patients/${patientId}/wallet/topup`, {
+      amount: Number(amount), method, reference: reference.trim() || undefined,
+    }),
+    onSuccess: () => {
+      toast({ title: "Card loaded", description: `${naira(amount)} added to the patient's card.` });
+      setOpen(false); setAmount(""); setReference(""); setMethod("cash");
+      qc.invalidateQueries({ queryKey: ["patient-wallet", patientId] });
+      onChanged?.();
+    },
+    onError: (e: any) => toast({ title: "Could not load the card", description: e?.message, variant: "destructive" }),
+  });
+
+  const balance = Number(data?.balance ?? 0);
+  const entries = data?.entries ?? [];
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center justify-between text-base">
+          <span className="flex items-center gap-2"><CreditCard className="h-4 w-4" /> Patient card</span>
+          {!open && (
+            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => setOpen(true)}>
+              <Plus className="h-3.5 w-3.5" /> Load money
+            </Button>
+          )}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="rounded-md border bg-muted/40 px-3 py-2">
+          <p className="text-xs text-muted-foreground">Available balance</p>
+          <p className="text-2xl font-bold">{isLoading ? "…" : naira(balance)}</p>
+          <p className="text-xs text-muted-foreground">Use it at the till with the "Patient card" payment method.</p>
+        </div>
+
+        {open && (
+          <div className="space-y-2 rounded-md border p-3">
+            <p className="text-xs font-medium">Load money onto the card</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs">Amount (₦)</Label>
+                <Input type="number" min="0" value={amount} onChange={e => setAmount(e.target.value)} placeholder="e.g. 500000" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Paid by</Label>
+                <Select value={method} onValueChange={setMethod}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {LOAD_METHODS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Reference (optional)</Label>
+              <Input value={reference} onChange={e => setReference(e.target.value)} placeholder="Transfer ref / POS slip" />
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" className="flex-1" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button size="sm" className="flex-1 gap-1.5" disabled={!(Number(amount) > 0) || topup.isPending} onClick={() => topup.mutate()}>
+                {topup.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Load {Number(amount) > 0 ? naira(amount) : ""}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <div>
+          <p className="mb-1 text-xs font-medium text-muted-foreground">Recent activity</p>
+          {entries.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No card activity yet.</p>
+          ) : (
+            <ScrollArea className="max-h-44">
+              <ul className="divide-y text-xs">
+                {entries.map((e, i) => (
+                  <li key={i} className="flex items-center gap-2 py-1.5">
+                    {e.kind === "load"
+                      ? <ArrowDownCircle className="h-3.5 w-3.5 shrink-0 text-green-600" />
+                      : <ArrowUpCircle className="h-3.5 w-3.5 shrink-0 text-blue-600" />}
+                    <span className="min-w-0 flex-1 truncate">
+                      {e.kind === "load" ? "Loaded" : "Paid bill"}
+                      {e.document ? ` · ${e.document}` : ""}
+                      {e.reference ? ` · ${e.reference}` : ""}
+                    </span>
+                    <span className="shrink-0 text-muted-foreground">{e.on}</span>
+                    <span className={cn("shrink-0 font-medium", e.kind === "load" ? "text-green-600" : "text-blue-600")}>
+                      {e.kind === "load" ? "+" : "−"}{naira(e.amount)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </ScrollArea>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}

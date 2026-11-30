@@ -11,7 +11,7 @@
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, ChevronLeft, Search } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, CreditCard, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -640,9 +640,16 @@ function CustomerContent({ d }: { d: Dict }) {
     <div className="space-y-3 text-sm">
       <Facts items={[["Name", c.name], ["Type", PARTY[c.party_type] ?? c.party_type], [c.party_type === "PATIENT" ? "MRN" : "Code", c.mrn ?? c.customer_code],
         ["Owes now", <Amount value={d.balance} bold />], ["Overdue", <Amount value={d.overdue} />],
+        ...(d.is_patient ? [["Patient card", Number(d.wallet_credit) > 0 ? <Amount value={d.wallet_credit} bold /> : "empty"]] as [string, any][] : []),
         ["Credit limit", Number(c.credit_limit) ? naira(c.credit_limit) : "none"], ["Terms", c.payment_terms_days ? `${c.payment_terms_days} days` : "at the till"],
         ["Phone", c.contact_details?.phone], ["Email", c.contact_details?.email]]} />
       {c.patient_id && <Link className="inline-flex items-center text-xs hover:underline" to={`/hospital/patients/${encodeURIComponent(c.mrn ?? "")}`}>open the patient record <ArrowUpRight className="h-3 w-3" /></Link>}
+      {Number(d.wallet_credit) > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-2 text-xs dark:border-emerald-500/40 dark:bg-emerald-500/10">
+          <CreditCard className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+          <span>Patient card / advance credit: <strong><Amount value={d.wallet_credit} /></strong> on account — drawn down automatically as this patient's bills are settled from it, so the books stay balanced.</span>
+        </div>
+      )}
       {d.bills_not_in_books?.length > 0 && (
         <div className="rounded-lg border border-sky-300 bg-sky-50 p-2 text-xs dark:bg-sky-500/10">
           <strong>{d.bills_not_in_books.length} hospital bill(s) not in the books yet</strong> — they post automatically once Roy Books is live; failures are retried from Close & Controls:{" "}

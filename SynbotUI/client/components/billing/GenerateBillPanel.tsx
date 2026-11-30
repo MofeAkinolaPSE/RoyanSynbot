@@ -15,6 +15,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 
 interface GenerateBillPanelProps {
   encounter: {
@@ -181,8 +182,23 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
                 {items.map(row => (
                   <div key={row.key} className="grid grid-cols-[1fr_100px_90px_110px_32px] gap-2 items-center">
                     {row.source === "manual" ? (
-                      <Input className="h-8 text-sm" placeholder="Description" value={row.description}
-                        onChange={e => updateRow(row.key, { description: e.target.value })} />
+                      <CatalogCombobox
+                        value={row.description}
+                        onChange={(v) => updateRow(row.key, { description: v })}
+                        onSelect={(o) => updateRow(row.key, {
+                          description: o.label,
+                          unit_price: o.raw?.base_price != null ? Number(o.raw.base_price) : row.unit_price,
+                        })}
+                        queryKey="bill-service-catalog"
+                        fetcher={(q) => api.hospital.coverage.services({ q, limit: 20 })}
+                        mapResults={(d) => (d?.services ?? []).map((x: any) => ({
+                          id: x.id, label: x.name,
+                          sublabel: x.base_price ? `₦${Number(x.base_price).toLocaleString()}` : "not priced",
+                          raw: { base_price: x.base_price, category: x.category },
+                        }))}
+                        placeholder="Search services, or type your own…"
+                        className="h-8 text-sm"
+                      />
                     ) : (
                       <div className="flex items-center gap-1.5 text-sm truncate">
                         <span className="truncate">{row.description}</span>

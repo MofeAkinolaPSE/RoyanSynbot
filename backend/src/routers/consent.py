@@ -93,4 +93,10 @@ def list_consent(
         .order("signed_at", desc=True)
         .execute()
     )
-    return {"consents": result.data or [], "count": len(result.data or [])}
+    consents = result.data or []
+    try:
+        from src.services.clinical_shared import attach_staff_names
+        attach_staff_names(consents, {"captured_by": "captured_by_name"})
+    except Exception:
+        pass
+    return {"consents": consents, "count": len(consents)}

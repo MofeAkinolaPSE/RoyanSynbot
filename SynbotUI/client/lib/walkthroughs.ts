@@ -570,6 +570,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Order Queue",
       },
       {
+        title: "Lab stock lives in the department store",
+        body:
+          "The Lab stock button opens the Laboratory's own store — reagents, test strips and consumables. You receive deliveries, record what a run used, count the shelf and write off expired stock there. It is the same stock finance sees in Roy Books.",
+        anchor: "lab-stock-button",
+        action: "observe",
+        cue: "Click Lab stock to open the Laboratory store.",
+      },
+      {
         title: "Find the patient's order",
         body: "Type the patient's name, the test or the order number, then click the order to open it.",
         anchor: "lab-order-status",
@@ -766,6 +774,354 @@ export const WALKTHROUGHS: Walkthrough[] = [
         title: "Correct a signed note with an addendum",
         body:
           "A signed nursing note cannot be edited. Click Amend on it and add a correction. Both versions stay visible, each with a name on it.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Finance — Roy Books. These were missing: finance had no "Show me how" at all.
+  {
+    id: "roy-books-tour",
+    title: "Find your way around Roy Books",
+    summary: "What each tab in the finance books is for — Control Tower, Billing, Receivables, Stock, the ledger and the statements.",
+    roles: ["finance", "accountant", "admin", "management"],
+    homeRoute: "/finance/books",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Control Tower is the finance home",
+        body:
+          "This first tab is the dashboard: today's revenue, what patients and HMOs owe, cash collected and the revenue-by-month chart. Everything else is a tab across the top of this bar.",
+        anchor: "books-nav-control-tower",
+        navigateTo: "/finance/books",
+        action: "observe",
+        cue: "This is the tab you are on now.",
+      },
+      {
+        title: "Billing & Cashier — take a payment",
+        body:
+          "Billing & Cashier is where the cashier finds a patient's bill, takes the payment and prints the receipt. It opens inside the books, so you stay in finance.",
+        anchor: "books-nav-billing",
+        action: "observe",
+        cue: "Click it when you want to bill or take a payment.",
+      },
+      {
+        title: "Receivables — who owes you",
+        body:
+          "Receivables lists every patient and every HMO with a balance. Open an HMO to see all the patients under it and each one's account.",
+        anchor: "books-nav-sales",
+        action: "observe",
+      },
+      {
+        title: "Stock — what is on the shelves and in the books",
+        body:
+          "Stock shows pharmacy and every department store: what is on the shelf, what it is worth, what has expired, and every movement. The next walkthrough, 'Receive, use and count stock', covers it in full.",
+        anchor: "books-nav-stock",
+        action: "observe",
+      },
+      {
+        title: "Journals & Ledger, and the Statements",
+        body:
+          "Journals & Ledger is every posting behind the numbers — each bill, payment and stock movement writes one. Financial Statements gives the Trial Balance, P&L and Balance Sheet from those postings.",
+        anchor: "books-nav-ledger",
+        action: "observe",
+      },
+      {
+        title: "That is the shape of the books",
+        body:
+          "Purchases & Payables (suppliers), Banking, Report Center, Fixed Assets, Close & Controls and Setup each have their own tab. Open any of them the same way.",
+        anchor: "books-nav-statements",
+        action: "observe",
+      },
+    ],
+  },
+
+  // Department / finance stock — teaches the Adjust panel the user found unclear.
+  {
+    id: "dept-stock",
+    title: "Receive, use and count stock",
+    summary: "How a department store works: add an item, record what happened to it (received, used, counted, expired), and put the store in the books.",
+    roles: ["finance", "accountant", "admin", "management", "pharmacist", "nurse", "lab", "store"],
+    homeRoute: "/hospital/stores",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Open a store",
+        body:
+          "Department Stores is its own folder in the sidebar. The Overview lists every store — Laboratory, Immunisation, Urology, Ward, Theatre and so on — each as a card with what is on its shelves, what has expired, and whether it is in the books. Click a store (or its sidebar entry) to open it.",
+        navigateTo: "/hospital/stores",
+        action: "observe",
+        cue: "Click a store card, or a store under Department Stores in the sidebar.",
+      },
+      {
+        title: "Add an item to the store",
+        body:
+          "Inside a store, Add item records something new on the shelf: the item, its batch, when it was made and when it expires, how many there are and the unit cost. Use it when a product is on the shelf but not yet in the system.",
+        anchor: "stock-add-item",
+        navigateTo: "/hospital/stores/immunisation",
+        action: "observe",
+        cue: "Click Add item to open the form.",
+      },
+      {
+        title: "Open an item to record a change",
+        body:
+          "Each item on the shelf is a card in this grid. Click one to open its panel — Detail, Stock (its batches), Pricing, Trend, Bin card and Adjust / Receive. 'Adjust' does not only mean 'fix a mistake': it is where you record anything that happened — a delivery came in, stock was used, you counted the shelf, or something expired.",
+        anchor: "store-item-grid",
+        action: "observe",
+        cue: "Click any item card here, then open its Adjust / Receive tab.",
+      },
+      {
+        title: "Say what happened",
+        body:
+          "In the panel, 'What happened' is the key choice. Received adds a delivery to the shelf. Used / issued takes stock off. Counted sets the shelf to the number you counted. Expired or Damaged writes stock off. Enter the quantity and a short reason, then Save movement.",
+        anchor: "stock-move-type",
+        action: "observe",
+        cue: "This is inside the Adjust panel — pick what happened, then Save movement.",
+      },
+      {
+        title: "Expired stock sits on its own",
+        body:
+          "Anything past its expiry date is pulled out into this red 'Expired stock' list at the bottom of the store. Click a row to write it off (Adjust › Expired) or, if the date was wrong, correct it (Adjust › Received with the right expiry). Clearing this list is part of counting a store.",
+        anchor: "store-expired",
+        action: "observe",
+        cue: "Click any row here to write it off or fix its date.",
+      },
+      {
+        title: "Running low? Prompt a reorder",
+        body:
+          "An item at or below its reorder level shows a 'Prompt reorder' button on its card. Press it to raise a request on the store's reorder queue; when the stock arrives you Receive it against a supplier, and — if the store is in the books — that receipt becomes a supplier bill in Roy Books automatically, so nothing is counted twice.",
+        anchor: "store-item-grid",
+        action: "observe",
+        cue: "A low item's card shows a 'Prompt reorder' button.",
+      },
+      {
+        title: "Put the store in the books",
+        body:
+          "This 'In the books' tile tells you whether the store's value is in the accounts. A store starts off NOT in the books. Once it has been counted and the expired stock written off, finance presses 'Put in the books' in Roy Books › Stock. From then on every movement posts a journal automatically, so the shelf and the accounts always agree.",
+        anchor: "store-kpis",
+        action: "observe",
+        cue: "The 'In the books' status shows in this metric row.",
+      },
+    ],
+  },
+
+  // Pharmacy inventory — the card page had no walkthrough (P16).
+  {
+    id: "pharmacy-inventory",
+    title: "Keep pharmacy stock right",
+    summary: "Add and refill drugs, receive deliveries with batch and dates, read the demand trend, and act on the reorder and expiry alerts.",
+    roles: ["pharmacist", "admin", "management"],
+    homeRoute: "/hospital/pharmacy/inventory",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "The headline numbers are shortcuts",
+        body:
+          "The cards across the top are live: how many drugs you hold, the stock value, Critical and Warning items, what is expiring soon and reorders waiting. Each card is clickable — Critical jumps to the critical items, Expiring Soon opens the expired list, Pending Reorders opens the reorder queue.",
+        navigateTo: "/hospital/pharmacy/inventory",
+        anchor: "inventory-kpis",
+        action: "observe",
+        cue: "Click a card to go straight to what it counts.",
+      },
+      {
+        title: "Find a drug",
+        body:
+          "The Stock tab shows every drug as a card — what is on hand, how many batches and the nearest expiry. Filter by category or risk tier, or search by name. Trending, Replenishment, Expired and Report are the other tabs.",
+        anchor: "inventory-tabs",
+        action: "observe",
+        cue: "Stock, Trending, Replenishment, Expired, Report.",
+      },
+      {
+        title: "Add a new drug",
+        body:
+          "Add Drug registers a drug the catalogue does not have yet, with its first batch — quantity, unit cost, when it was made and when it expires. Start typing a name you already stock and it offers to restock that one instead of creating a duplicate.",
+        anchor: "inventory-add-drug",
+        action: "observe",
+        cue: "Click Add Drug to open the form.",
+      },
+      {
+        title: "Refill a drug you already have",
+        body:
+          "Each drug is a card in this grid. On a card, press Refill — it opens the drug straight on Receive Stock. Enter the new batch, quantity and dates; 'Fill from last delivery' copies the supplier and price from the last one. The shelf and the books update together.",
+        anchor: "inventory-stock-grid",
+        action: "observe",
+        cue: "Each card here has a Refill button.",
+      },
+      {
+        title: "Read the demand trend",
+        body:
+          "Click a drug card to open it, then open the Trend tab. It charts how much has gone out over 30 days, 90 days or a full year, so you can see demand building before the drug runs out.",
+        anchor: "inventory-stock-grid",
+        action: "observe",
+        cue: "Open a drug card, then its Trend tab.",
+      },
+      {
+        title: "Reorder and expiry",
+        body:
+          "A drug below its reorder level shows a Reorder button on its card that raises a replenishment request. Expired stock is pulled onto its own Expired tab — write it off there. Vaccines are counted in the Immunisation department store, not here; the Vaccines filter links across to it.",
+        anchor: "inventory-stock-grid",
+        action: "observe",
+        cue: "Low drugs show a Reorder button on their card.",
+      },
+    ],
+  },
+
+  // Fee Schedule / pricing — new emphasis after the pricing work (P15/P16).
+  {
+    id: "fee-schedule",
+    title: "Set prices and doctors' fees",
+    summary: "Set the consultation price per specialty and each doctor's fee, the registration charge and the pay-first rule — and understand the one-off services table.",
+    roles: ["admin", "finance", "management"],
+    homeRoute: "/admin/fee-schedule",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Consultation prices, one row per specialty",
+        body:
+          "This table sets what the front desk charges for a consultation in each specialty — a first visit, a follow-up, and how many days still count as a follow-up. Type a new figure in a row and press Save on that row; the cashier and the books use it straight away.",
+        navigateTo: "/admin/fee-schedule",
+        anchor: "fee-specialty-table",
+        action: "observe",
+        cue: "Edit a price in a row, then press that row's Save button.",
+      },
+      {
+        title: "Doctors inherit their specialty's fee",
+        body:
+          "This is the Doctors table. Each doctor's specialty is matched from their staff record; the fee boxes show that specialty's price greyed in. Leave them blank to charge the specialty price — it keeps up if the price changes later. Type a fee only where a doctor charges differently, then press Save on that row; that fee then goes on the bill instead.",
+        anchor: "fee-doctors-table",
+        action: "observe",
+        cue: "Blank = the specialty price; type + Save to override one doctor.",
+      },
+      {
+        title: "Doctors appear from HR",
+        body:
+          "You never add a doctor here by hand — they appear in this table automatically once registered in HR with the doctor role. Set their specialty in HR and the matched fee follows.",
+        anchor: "fee-doctors-table",
+        action: "observe",
+      },
+      {
+        title: "Registration charge and pay-first",
+        body:
+          "Here at the top you set the new-patient registration charge (type the amount and Save) and, beside it, whether lab, scan and pharmacy wait for payment — the pay-first rule. 'Upload price list' loads many specialty prices from a spreadsheet at once.",
+        anchor: "fee-reg-payfirst",
+        action: "observe",
+        cue: "Set the registration amount and the pay-first rule here.",
+      },
+      {
+        title: "The 'Other services' table",
+        body:
+          "This card explains the table right below it: it is only for one-off services you price by hand — a dressing, a medical report, a certificate. It is empty until you add one, and that is normal. Lab, scan and drug prices live on their own pages, not here.",
+        anchor: "fee-other-services",
+        action: "observe",
+      },
+    ],
+  },
+
+  // Human Resources — the page had no walkthrough.
+  {
+    id: "hr-overview",
+    title: "Run Human Resources",
+    summary: "The six HR tabs — overview, staff directory, timesheets, shift roster, leave and payroll — and where each number comes from.",
+    roles: ["hr", "admin", "management"],
+    homeRoute: "/hr",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Everything HR in six tabs",
+        body:
+          "Human Resources reads what staff record in their own workspace — clock-ins, leave requests, hours — so the numbers here are live, not re-keyed. The six tabs run left to right: Overview, Staff directory, Timesheets, Shift roster, Leave and Payroll.",
+        anchor: "hr-tabs",
+        navigateTo: "/hr",
+        action: "observe",
+        cue: "The tabs are along the top of the page.",
+      },
+      {
+        title: "Overview — today at a glance",
+        body:
+          "Click the Overview tab. It shows who is on seat, hours so far, who is on leave, and anything needing a decision. Click any person on this page to open their full record.",
+        anchor: "hr-tab-overview",
+        action: "click",
+        cue: "Click the Overview tab.",
+      },
+      {
+        title: "Staff directory — the people",
+        body:
+          "Click Staff directory. It lists every staff record — role, department, contact and status. To add someone new, use 'Add staff record' at the top right (HR and admin only).",
+        anchor: "hr-tab-directory",
+        action: "click",
+        cue: "Click the Staff directory tab.",
+      },
+      {
+        title: "Timesheets — hours worked",
+        body:
+          "Click Timesheets. These are the hours each person recorded from their workspace clock, by day and week. HR can correct an entry here, and the total feeds payroll.",
+        anchor: "hr-tab-timesheets",
+        action: "click",
+        cue: "Click the Timesheets tab.",
+      },
+      {
+        title: "Shift roster",
+        body:
+          "Click Shift roster to see who is rostered when. An approved leave shows here automatically.",
+        anchor: "hr-tab-shifts",
+        action: "click",
+        cue: "Click the Shift roster tab.",
+      },
+      {
+        title: "Leave — approve or decline",
+        body:
+          "Click Leave. These are the requests staff raised from their workspace. Approve or decline each one here; an approved leave then shows on the roster and the overview.",
+        anchor: "hr-tab-leave",
+        action: "click",
+        cue: "Click the Leave tab.",
+      },
+      {
+        title: "Payroll — what everyone is paid",
+        body:
+          "Click Payroll. It builds each period's run from the hours and the staff records and posts the cost to Roy Books. Accounting reviews it before anyone is paid.",
+        anchor: "hr-tab-payroll",
+        action: "click",
+        cue: "Click the Payroll tab.",
+      },
+    ],
+  },
+
+  // Clinical Follow-up module (gated). Plain steps for now; the work-queue anchors arrive with Phases 2–4.
+  {
+    id: "clinical-followup",
+    title: "Clinical Follow-up",
+    summary: "Track investigations to final results, know when a patient is ready for call-back, record contact, and manage stents.",
+    homeRoute: "/clinical-followup",
+    estMinutes: 2,
+    steps: [
+      {
+        title: "A module you are granted, not a role",
+        body:
+          "Clinical Follow-up is switched on per person on the User Access page. Even an administrator only sees it once it is turned on for their account, and the server checks that on every request — so the page and its data are never reachable without the grant.",
+        navigateTo: "/clinical-followup",
+        action: "observe",
+      },
+      {
+        title: "The follow-up queues",
+        body:
+          "These tiles are the queues. An episode is one planned follow-up that depends on several investigations. It stays in 'Waiting' until EVERY required test is finalised and authenticated — a single pending test keeps the patient out of the call-back queue. When the last result is final, it moves to 'Ready' on its own. Use 'New follow-up' (top right) to start one.",
+        anchor: "cf-stats",
+        action: "observe",
+        cue: "Waiting and Ready counts show here; the tiles below are the stents.",
+      },
+      {
+        title: "Early contact, on the record",
+        body:
+          "If a clinician must reach the patient before all results are in, they can override — but it asks for a reason and records who did it and when, and it does not pretend the outstanding tests are done.",
+        action: "observe",
+      },
+      {
+        title: "Ureteral stents",
+        body:
+          "Click 'Stent registry' to switch from follow-ups to the stents. Each stent is kept with its side, size, insertion and planned removal date; the tiles above flag stents due soon and overdue so none is forgotten. An exchange keeps the old stent's history rather than overwriting it.",
+        anchor: "cf-view-toggle",
+        action: "click",
+        cue: "Click the Stent registry button.",
       },
     ],
   },

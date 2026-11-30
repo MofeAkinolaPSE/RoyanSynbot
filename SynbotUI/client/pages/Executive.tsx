@@ -9,14 +9,15 @@
 import { ReactNode, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ComposedChart, LabelList, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   AlertOctagon, AlertTriangle, ArrowDownRight, ArrowUpRight, Banknote, BedDouble, BookOpen, Boxes, Building2, ChevronRight,
-  ClipboardCheck, HeartPulse, Info, Landmark, Loader2, Pill, RefreshCw, ShieldCheck, TrendingUp, Users, Wallet,
+  ClipboardCheck, HeartPulse, Info, Landmark, Loader2, Pill, RefreshCw, ScanLine, ShieldCheck, TrendingDown, TrendingUp, Users, Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
+import { RevenueSplitTab } from "@/components/billing/RevenueSplitTab";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 
 type Dict = Record<string, any>;
@@ -133,6 +134,9 @@ export default function Executive() {
   const f: Dict = d.finance ?? {}, debt: Dict = d.debtors ?? {}, bill: Dict = d.billing ?? {}, pat: Dict = d.patients ?? {};
   const ph: Dict = d.pharmacy ?? {}, ql: Dict = d.quality ?? {}, p: Dict = d.people ?? {};
   const st: Dict = f.stock ?? {}, ctl: Dict = f.controls ?? {}, ap: Dict = f.payables ?? {};
+  const exp: Dict = f.expenses ?? {}, sc: Dict | null = d.scancare ?? null;
+  const expenseBars = (exp.top_lines ?? []).map((l: Dict) => ({ name: l.name, amount: Number(l.amount ?? 0) }));
+  const scMonths = (sc?.monthly ?? []).map((m: Dict) => ({ ...m, label: monthName(m.month), revenue: Number(m.revenue ?? 0) }));
   const attention: Dict[] = d.attention ?? [];
   const critical = attention.filter((a) => a.level === "critical").length;
   const trend = (bill.months ?? []).map((t: Dict) => ({ ...t, label: monthName(t.period) }));
@@ -272,6 +276,87 @@ export default function Executive() {
           )}
         </Panel>
       </div>
+
+      {/* 2b. revenue by department - which units are earning, private vs HMO, over any period */}
+      <Panel title="Revenue by department" icon={Boxes} to="/reports" linkLabel="Full revenue report"
+             note="Each service line (lab, radiology, pharmacy, consultation…) earns; compare them and the payer split over any period.">
+        <RevenueSplitTab />
+      </Panel>
+
+      {/* 2c. where the money goes - the expense side, from the ledger */}
+      <Panel title="Where the money goes" icon={TrendingDown} to="/finance/books/statements" linkLabel="Income statement"
+             note={`${f.period?.label ?? ""} · money out, from Roy Books`}>
+        {!d.finance ? <Unavailable what="Finance" /> : (
+          <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
+            <div className="space-y-1">
+              <Row label="Revenue" value={M(f.revenue)} />
+              <Row label="Cost of sales" value={M(exp.cost_of_sales)} />
+              <Row label="Operating expenses" value={M(exp.operating_expenses)} />
+              <div className="mt-1 border-t pt-1.5">
+                <Row label="Net profit" value={M(f.net_profit)} tone={Number(f.net_profit) >= 0 ? "good" : "danger"} />
+              </div>
+              <p className="pt-1 text-xs text-muted-foreground">
+                Of {M(f.revenue)} earned, {M(exp.total)} went out in costs,
+                leaving {M(f.net_profit)} {Number(f.net_profit) >= 0 ? "profit" : "loss"}.
+              </p>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-medium text-muted-foreground">Biggest expense accounts</p>
+              {expenseBars.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">No expenses posted in this period.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={Math.max(150, expenseBars.length * 34)}>
+                  <BarChart data={expenseBars} layout="vertical" margin={{ left: 12, right: 54, top: 2, bottom: 2 }}>
+                    <CartesianGrid horizontal={false} strokeOpacity={0.15} />
+                    <XAxis type="number" tickFormatter={(v) => M(v)} fontSize={11} />
+                    <YAxis type="category" dataKey="name" width={160} fontSize={11} />
+                    <Tooltip formatter={(v: any) => M(v)} cursor={{ fillOpacity: 0.06 }} />
+                    <Bar dataKey="amount" fill="#6366f1" radius={[0, 3, 3, 0]} barSize={16}>
+                      <LabelList dataKey="amount" position="right" formatter={(v: any) => M(v)} fontSize={11} className="fill-muted-foreground" />
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+        )}
+      </Panel>
+
+      {/* 2d. Scancare - the radiology company, its own books (SCN entity) */}
+      {sc && (
+        <Panel title="Scancare — the radiology company" icon={ScanLine} to="/finance/books/statements?entity=SCN" linkLabel="Scancare books"
+               note={`${sc.period?.label ?? ""} · its own company in Roy Books`}>
+          <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
+            <div className="space-y-1">
+              <Row label="Revenue" value={<span className="inline-flex items-center gap-1.5">{M(sc.revenue)}<Delta v={sc.revenue_growth_pct} /></span>} />
+              <Row label="Cost of sales" value={M(sc.cost_of_sales)} />
+              <Row label="Operating expenses" value={M(Number(sc.gross_profit) - Number(sc.operating_profit))} />
+              <div className="mt-1 border-t pt-1.5">
+                <Row label="Net profit" value={M(sc.net_profit)} tone={Number(sc.net_profit) >= 0 ? "good" : "danger"} />
+                <Row label="Net margin" value={pct(sc.net_margin_pct)} />
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-medium text-muted-foreground">Scancare revenue by month</p>
+              {scMonths.length <= 1 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  Scancare's ledger is new ({scMonths.length} month so far) — the trend fills in as more months post.
+                </p>
+              ) : (
+                <ResponsiveContainer width="100%" height={200}>
+                  <BarChart data={scMonths} margin={{ left: 4, right: 8, top: 2, bottom: 2 }}>
+                    <CartesianGrid vertical={false} strokeOpacity={0.15} />
+                    <XAxis dataKey="label" fontSize={11} />
+                    <YAxis tickFormatter={(v) => M(v)} fontSize={11} width={52} />
+                    <Tooltip formatter={(v: any) => M(v)} cursor={{ fillOpacity: 0.06 }} />
+                    <Bar dataKey="revenue" fill="#14b8a6" radius={[3, 3, 0, 0]} maxBarSize={48} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+        </Panel>
+      )}
 
       {/* 3. money detail */}
       <div className="grid gap-4 lg:grid-cols-3">

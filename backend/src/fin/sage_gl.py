@@ -90,9 +90,12 @@ def _blocks(rows: List[Dict[str, Any]], parties: List[Dict[str, Any]], lines_by:
         pid, code, name = p["id"], p["code"], p["name"]
         bal = opening_by.get(pid, ZERO)
         mine = lines_by.get(pid, [])
+        active = 0
         for start, end in _months(f, t):
-            rows.append(_row("BEGIN", pid, code, name, start, description="Beginning Balance", balance=bal))
             month = [l for l in mine if start <= l["date"] <= end]
+            if not month:   # skip empty months so a wide date range isn't a wall of nil Beginning Balance rows
+                continue
+            rows.append(_row("BEGIN", pid, code, name, start, description="Beginning Balance", balance=bal))
             dr = sum((money(l["debit"] or 0) for l in month), ZERO)
             cr = sum((money(l["credit"] or 0) for l in month), ZERO)
             for l in month:
@@ -101,9 +104,11 @@ def _blocks(rows: List[Dict[str, Any]], parties: List[Dict[str, Any]], lines_by:
                     ref = ""
                 rows.append(_row("LINE", pid, code, name, l["date"], ref, l["jrnl"], l["description"],
                                  l["debit"] or None, l["credit"] or None, **{k: l.get(k) for k in ("journal_id", "source_type", "source_id", "void")}))
-            if month:
-                rows.append(_row("CHANGE", pid, code, name, None, description="Current Period Change", debit=dr, credit=cr, balance=dr - cr))
+            rows.append(_row("CHANGE", pid, code, name, None, description="Current Period Change", debit=dr, credit=cr, balance=dr - cr))
             bal += dr - cr
+            active += 1
+        if not active:   # a customer with only an opening balance (no activity in range) still shows one row
+            rows.append(_row("BEGIN", pid, code, name, f, description="Beginning Balance", balance=bal))
         rows.append(_row("END", pid, "", "", t, description="Ending Balance", balance=bal))
 
 

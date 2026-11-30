@@ -54,6 +54,7 @@ from src.middleware import verify_jwt
 from src.services.patient_context import invalidate_patient_context
 from src.services.clinical_reminders import evaluate_reminders
 from src.services.staff_ops import get_staff_by_email
+from src.services.signatures import attach_signatures
 
 logger = logging.getLogger(__name__)
 
@@ -1225,7 +1226,7 @@ def list_patient_notes(
                 for n in notes:
                     n.setdefault("addenda", [])
 
-        return {"notes": notes, "count": len(notes)}
+        return {"notes": notes, "count": len(notes), "signatures": attach_signatures(notes)}
     except Exception as exc:
         logger.error("Patient note listing failed: %s", exc)
         return {"notes": [], "count": 0}

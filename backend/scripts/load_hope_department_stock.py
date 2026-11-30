@@ -1,4 +1,10 @@
-"""Load Hope's department stores (Lab, Urology) into royan_department_stock.
+"""Load Hope's department stores (Lab, Urology, Ward, Theatre, Physiotherapy, Central stores) into royan_department_stock.
+
+As of the latest full Hope dump (db_drmnigeria, Oct 2026) only Lab and Urology actually carry products; Ward/Theatre/
+Physiotherapy/Central exist as store locations but hold no stock, and there is no Immunisation store (vaccines were
+tracked elsewhere — the app seeds the Immunisation store from the vaccines-given records instead). The department
+mapping and the include-expired behaviour below are kept so a later dump that adds stock to those stores imports cleanly.
+
 
 Hope kept consumables for some departments in their own stores: raw_hope_products (one row per item, with its
 store_location_id) and raw_hope_product_rates (one row per batch: stock, purchase price, expiry). The pharmacy's
@@ -16,8 +22,12 @@ import psycopg2
 
 STAGING = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
     os.path.dirname(__file__), "..", "..", "data-assimilation", "staging", "hope_staging.db")
-DEPARTMENTS = {"lab": "LAB", "urology": "UROLOGY", "ward": "WARD", "ot": "THEATRE", "physiotherapy": "PHYSIOTHERAPY",
-               "central stores": "CENTRAL_STORES"}
+# Keyed on Hope's store_locations.name (lower-cased, stripped). Hope's own spellings are what matter here:
+# the OT store is "OT", and physiotherapy is misspelled "Physiotherophy" in the source — mapping the correct
+# spelling alone silently dropped it. Extra aliases are harmless and guard against either spelling in a later dump.
+DEPARTMENTS = {"lab": "LAB", "urology": "UROLOGY", "ward": "WARD", "ot": "THEATRE", "theatre": "THEATRE",
+               "physiotherophy": "PHYSIOTHERAPY", "physiotherapy": "PHYSIOTHERAPY",
+               "central stores": "CENTRAL_STORES", "central store": "CENTRAL_STORES"}
 
 
 def num(v):
@@ -42,7 +52,10 @@ def main():
         if not p or r.get("is_deleted") == "1":
             continue
         dept = DEPARTMENTS.get(stores.get(p.get("store_location_id"), "").lower())
-        if not dept or (num(r.get("stock")) or 0) <= 0:
+        # Import every batch of a mapped store, including expired and depleted (stock <= 0): the client wants
+        # previously-stocked and expired items visible on the shelf so they can be written off or restocked with
+        # one click, rather than re-typed. Only skip rows with no stock figure at all (never-stocked rate rows).
+        if not dept or num(r.get("stock")) is None:
             continue
         out.append((dept, p.get("product_code") or None, p["name"].strip(), r.get("batch_number") or None, day(r.get("expiry_date")),
                     num(r["stock"]), num(r.get("purchase_price")) or num(r.get("cost_price")), num(r.get("sale_price")) or num(r.get("mrp")),

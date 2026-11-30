@@ -80,6 +80,23 @@ def items(conn, department: str, include_empty: bool = False) -> List[Dict[str, 
              (department,))
 
 
+def catalog(conn, department: Optional[str] = None, q_text: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Known items for the 'Add item' picker: one row per item ever stocked, with its most recent code, cost and
+    reorder level, so staff choose an existing item and the form prefills rather than retyping it. Spans every
+    department (an item used in one store is often used in another); `department` only orders its own to the top.
+    `q_text` filters by item name / code for the searchable dropdown."""
+    rows = q(conn, """SELECT DISTINCT ON (upper(item_name)) item_name, item_code, unit_cost, reorder_level, department
+                      FROM royan_department_stock
+                      WHERE is_active AND trim(COALESCE(item_name,'')) <> ''
+                        AND (%(q)s IS NULL OR item_name ILIKE %(like)s OR item_code ILIKE %(like)s)
+                      ORDER BY upper(item_name), updated_at DESC NULLS LAST""",
+             {"q": (q_text or None), "like": f"%{q_text or ''}%"})
+    if department:
+        dept = department.upper()
+        rows.sort(key=lambda r: (r.get("department") != dept, (r.get("item_name") or "").upper()))
+    return rows
+
+
 def usage(conn, department: str) -> Dict[str, Any]:
     """What the department used: for Immunisation, the vaccines given (from the vaccination records)."""
     if department != "IMMUNISATION":
@@ -171,9 +188,10 @@ def adjust(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
     value = money(change * cost)
     on = data.get("move_date") or dt.date.today()
     ex(conn, """UPDATE royan_department_stock SET quantity=%s, unit_cost=COALESCE(%s, unit_cost), updated_at=now(),
-                batch_number=COALESCE(%s, batch_number), expiry_date=COALESCE(%s, expiry_date) WHERE id=%s""",
+                batch_number=COALESCE(%s, batch_number), expiry_date=COALESCE(%s, expiry_date),
+                manufacture_date=COALESCE(%s, manufacture_date) WHERE id=%s""",
        (after, cost if data.get("unit_cost") not in (None, "") else None, data.get("batch_number") or None,
-        data.get("expiry_date") or None, stock_id))
+        data.get("expiry_date") or None, data.get("manufacture_date") or None, stock_id))
     m = q1(conn, """INSERT INTO royan_department_stock_moves (stock_id, department, move_type, quantity, quantity_after, unit_cost,
                     value, reason, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
            (stock_id, s["department"], move, change, after, cost, value, reason, ctx.actor_name or ctx.actor_id))
@@ -211,14 +229,155 @@ def add_item(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:
     if dept == "PHARMACY":
         raise invalid("Pharmacy stock is received in Pharmacy › Inventory")
     in_books = bool(q1(conn, "SELECT bool_or(in_books) b FROM royan_department_stock WHERE department=%s", (dept,))["b"])
-    s = q1(conn, """INSERT INTO royan_department_stock (department, item_code, item_name, batch_number, expiry_date, quantity,
-                    unit_cost, reorder_level, source, in_books) VALUES (%s,%s,%s,%s,%s,0,%s,%s,'MANUAL',%s) RETURNING *""",
+    s = q1(conn, """INSERT INTO royan_department_stock (department, item_code, item_name, batch_number, expiry_date, manufacture_date,
+                    quantity, unit_cost, reorder_level, source, in_books) VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s,'MANUAL',%s) RETURNING *""",
            (dept, data.get("item_code") or None, name, data.get("batch_number") or None, data.get("expiry_date") or None,
-            data.get("unit_cost") or None, data.get("reorder_level") or None, in_books))
+            data.get("manufacture_date") or None, data.get("unit_cost") or None, data.get("reorder_level") or None, in_books))
     if qty(data.get("quantity") or 0) > 0:
         adjust(conn, ctx, s["id"], {"move_type": "RECEIVE", "quantity": data["quantity"], "unit_cost": data.get("unit_cost"),
                                     "reason": data.get("reason") or "Added to the store"})
     return q1(conn, "SELECT * FROM royan_department_stock WHERE id=%s", (s["id"],))
+
+
+def _norm(s: Optional[str]) -> str:
+    return re.sub(r"\s+", " ", (s or "").strip().upper())
+
+
+# ── Reorder queue ──────────────────────────────────────────────────────────
+REORDER_STATUSES = {"requested", "approved", "ordered", "received", "cancelled"}
+
+
+def reorder_get(conn, rid: int) -> Dict[str, Any]:
+    r = q1(conn, """SELECT r.*, b.bill_number FROM royan_store_reorder_requests r
+                    LEFT JOIN fin_supplier_bills b ON b.id=r.bill_id WHERE r.id=%s""", (rid,))
+    if not r:
+        raise not_found("Reorder request", rid)
+    return r
+
+
+def reorder_list(conn, status: Optional[str] = None, department: Optional[str] = None) -> List[Dict[str, Any]]:
+    where, params = ["1=1"], []
+    if status:
+        where.append("r.status=%s"); params.append(status)
+    if department:
+        where.append("r.department=%s"); params.append(department.upper())
+    return q(conn, f"""SELECT r.*, b.bill_number FROM royan_store_reorder_requests r
+                       LEFT JOIN fin_supplier_bills b ON b.id=r.bill_id
+                       WHERE {' AND '.join(where)}
+                       ORDER BY (r.status='requested') DESC, (r.urgency='stat') DESC,
+                                (r.urgency='urgent') DESC, r.requested_at DESC""", tuple(params))
+
+
+def reorder_create(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:
+    """Raise a reorder request for a store item that is running low."""
+    dept = str(data.get("department") or "").upper().strip()
+    name = (data.get("item_name") or "").strip()
+    if not dept or not name:
+        raise invalid("Name the department and the item")
+    qn = qty(data.get("requested_qty") or 0)
+    if qn <= 0:
+        raise invalid("Enter how many to reorder")
+    urg = str(data.get("urgency") or "routine").lower()
+    if urg not in ("routine", "urgent", "stat"):
+        urg = "routine"
+    r = q1(conn, """INSERT INTO royan_store_reorder_requests
+                    (department, item_name, item_code, requested_qty, unit, urgency, supplier_name, notes, requested_by)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+           (dept, name, data.get("item_code") or None, qn, data.get("unit") or None, urg,
+            data.get("supplier_name") or None, data.get("notes") or None, ctx.actor_name or ctx.actor_id))
+    audit.record(conn, ctx, "STORE_REORDER_REQUESTED", "store_reorder", str(r["id"]),
+                 metadata={"department": dept, "item": name, "qty": str(qn), "urgency": urg})
+    return reorder_get(conn, r["id"])
+
+
+def reorder_set_status(conn, ctx, rid: int, status: str, note: Optional[str] = None) -> Dict[str, Any]:
+    status = (status or "").lower()
+    if status not in ("approved", "ordered", "cancelled", "requested"):
+        raise invalid("Status must be approved, ordered or cancelled")
+    r = q1(conn, "SELECT status FROM royan_store_reorder_requests WHERE id=%s FOR UPDATE", (rid,))
+    if not r:
+        raise not_found("Reorder request", rid)
+    if r["status"] == "received":
+        raise invalid("This reorder has already been received")
+    ex(conn, """UPDATE royan_store_reorder_requests SET status=%s, decided_by=%s, decided_at=now(),
+                notes=COALESCE(%s, notes) WHERE id=%s""", (status, ctx.actor_name or ctx.actor_id, note or None, rid))
+    audit.record(conn, ctx, "STORE_REORDER_STATUS", "store_reorder", str(rid), metadata={"status": status})
+    return reorder_get(conn, rid)
+
+
+def reorder_receive(conn, ctx, rid: int, data: Dict[str, Any]) -> Dict[str, Any]:
+    """The delivery arrived: put the stock on the store's shelf, and — when a supplier and invoice number
+    are given and the store is in the books — post the supplier bill that clears goods-received-not-invoiced
+    to payables. The receipt itself posts DR inventory / CR GRNI (in dept_stock.add_item); the bill posts
+    DR GRNI / CR AP, so the net is DR inventory / CR payables with nothing double-counted."""
+    r = q1(conn, "SELECT * FROM royan_store_reorder_requests WHERE id=%s FOR UPDATE", (rid,))
+    if not r:
+        raise not_found("Reorder request", rid)
+    if r["status"] == "received":
+        raise invalid("This reorder has already been received")
+    if r["status"] == "cancelled":
+        raise invalid("This reorder was cancelled")
+    rq = qty(data.get("quantity") if data.get("quantity") not in (None, "") else r["requested_qty"])
+    if rq <= 0:
+        raise invalid("Enter the quantity received")
+    cost = money(data["unit_cost"]) if data.get("unit_cost") not in (None, "") else None
+
+    # 1) Stock onto the shelf (its own batch) — the standard receive posting (DR inventory / CR GRNI if in books).
+    added = add_item(conn, ctx, {
+        "department": r["department"], "item_name": r["item_name"], "item_code": r["item_code"],
+        "batch_number": data.get("batch_number"), "expiry_date": data.get("expiry_date"),
+        "manufacture_date": data.get("manufacture_date"), "quantity": rq, "unit_cost": cost,
+        "reason": f"Reorder #{r['id']} received"})
+
+    # 2) The supplier bill (clears GRNI → AP) — only when we have a supplier, an invoice number, a cost,
+    #    and the store is in the books (otherwise there is no GRNI balance to clear).
+    bill_id = bill_number = None
+    sup_id = data.get("supplier_id") or None
+    inv_no = (data.get("supplier_invoice_number") or "").strip()
+    in_books = bool((q1(conn, "SELECT bool_or(in_books) b FROM royan_department_stock WHERE department=%s", (r["department"],)) or {}).get("b"))
+    if sup_id and inv_no and cost is not None and in_books:
+        from src.fin import purchases
+        grni = rules.account(conn, ctx.entity_id, "GOODS_RECEIVED_NOT_INVOICED")
+        bill = purchases.create_bill(conn, ctx, {
+            "supplier_id": sup_id, "supplier_invoice_number": inv_no,
+            "bill_date": data.get("bill_date") or dt.date.today(),
+            "lines": [{"line_type": "EXPENSE", "account_id": str(grni["id"]), "quantity": rq, "unit_cost": cost,
+                       "description": f"{r['department'].title()} store: {r['item_name']} (reorder #{r['id']})"}]})
+        bill_id, bill_number = bill["id"], bill.get("bill_number")
+
+    ex(conn, """UPDATE royan_store_reorder_requests SET status='received', received_at=now(), received_qty=%s,
+                unit_cost=%s, supplier_id=%s, bill_id=%s, decided_by=%s WHERE id=%s""",
+       (rq, cost, sup_id, bill_id, ctx.actor_name or ctx.actor_id, rid))
+    audit.record(conn, ctx, "STORE_REORDER_RECEIVED", "store_reorder", str(rid),
+                 metadata={"qty": str(rq), "bill": bill_number})
+    out = reorder_get(conn, rid)
+    out["stock_id"] = added.get("id")
+    out["bill_number"] = bill_number
+    return out
+
+
+def consume(conn, ctx, department: str, item_name: str, qty: float = 1, reason: str = "Used in the hospital") -> Optional[Dict[str, Any]]:
+    """Auto-decrement a department store when the item is used in the hospital (e.g. a vaccine
+    given comes off the Immunisation store). Best-effort: it takes from the in-date batch nearest
+    to expiry (FIFO) and, if the store is in the books, adjust() posts the journal. It returns None
+    — never raises — when the store simply does not track this item yet, so the clinical action it
+    follows is never blocked by a stock gap."""
+    dept = (department or "").upper()
+    want = _norm(item_name)
+    if not dept or not want or qty <= 0:
+        return None
+    rows = q(conn, """SELECT id, quantity FROM royan_department_stock
+                      WHERE department=%s AND is_active AND quantity > 0
+                        AND (expiry_date IS NULL OR expiry_date >= current_date)
+                        AND regexp_replace(upper(trim(item_name)), '[[:space:]]+', ' ', 'g') = %s
+                      ORDER BY expiry_date NULLS LAST, id""", (dept, want))
+    if not rows:
+        return None
+    batch = rows[0]
+    take = min(float(qty), float(batch["quantity"]))   # partial auto-issue beats none if the front batch is short
+    if take <= 0:
+        return None
+    return adjust(conn, ctx, batch["id"], {"move_type": "ISSUE", "quantity": take, "reason": reason})
 
 
 def confirm(conn, ctx, department: str, on: Optional[dt.date] = None) -> Dict[str, Any]:

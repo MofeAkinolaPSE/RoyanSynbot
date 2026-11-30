@@ -62,6 +62,17 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
   const queueCount: number = queueData?.count ?? 0;
   const labCount: number = labData?.count ?? 0;
 
+  // Module entitlements (gated features that a role alone does not open). The backend is the real gate;
+  // this only decides whether to show the tile. Admin is not exempt — the grant must exist.
+  const { data: cfAccess } = useQuery({
+    queryKey: ["clinical-followup-access"],
+    queryFn: () => api.clinicalFollowup.access(),
+    staleTime: 60_000,
+    enabled: !authLoading,
+  });
+  const entitled = (key?: string) =>
+    !key || (key === "clinical_followup_access" ? !!cfAccess?.granted : false);
+
   const toggleGroup = (label: string) => {
     setOpenGroups((prev) => ({ ...prev, [label]: !prev[label] }));
   };
@@ -85,7 +96,8 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
   // A folder shows when at least one of its children shows (by access and by menu placement);
   // a page shows by its own roles.
   const kidsOf = (item: NavItem) => (authLoading ? item.children ?? [] : menuChildren(roles, item));
-  const visibleNavItems = navItems.filter((item) => (item.children ? kidsOf(item).length > 0 : canView(item.roles)));
+  const visibleNavItems = navItems.filter((item) =>
+    entitled(item.entitlement) && (item.children ? kidsOf(item).length > 0 : canView(item.roles)));
 
   const { theme, setTheme } = useTheme();
   const isDark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);

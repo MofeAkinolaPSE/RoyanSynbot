@@ -1,7 +1,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Boxes, Syringe, Package, Truck, TrendingUp, TrendingDown } from "lucide-react";
+import { Boxes, Syringe, Package, Truck, TrendingUp, TrendingDown, PackagePlus } from "lucide-react";
 import { RiskTierBadge } from "@/components/pharmacy/pharmacy-shared";
 import { cn } from "@/lib/utils";
 
@@ -35,10 +35,12 @@ function daysUntil(iso?: string | null): number | null {
   return Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
 }
 
-export function DrugInventoryCard({ card, onOpen, onReorder }: {
+export function DrugInventoryCard({ card, onOpen, onReorder, onRefill }: {
   card: DrugCard;
   onOpen: (card: DrugCard) => void;
   onReorder: (card: DrugCard) => void;
+  /** When set, a quick "Refill" button receives a new batch straight away (pharmacist/admin only). */
+  onRefill?: (card: DrugCard) => void;
 }) {
   const Icon = CATEGORY_ICON[card.category ?? "drug"] ?? Boxes;
   const expiryDays = daysUntil(card.nearest_expiry);
@@ -92,16 +94,31 @@ export function DrugInventoryCard({ card, onOpen, onReorder }: {
           )}
         </div>
 
-        {showReorder && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="w-full gap-1.5 text-xs h-7 border-amber-400/40 text-amber-500 hover:bg-amber-500/10"
-            onClick={(e) => { e.stopPropagation(); onReorder(card); }}
-          >
-            <Truck className="h-3.5 w-3.5" />
-            Prompt Reorder{card.recommended_reorder_qty ? ` — ${card.recommended_reorder_qty}` : ""}
-          </Button>
+        {(showReorder || onRefill) && (
+          <div className="flex gap-1.5">
+            {onRefill && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="flex-1 gap-1.5 text-xs h-7"
+                onClick={(e) => { e.stopPropagation(); onRefill(card); }}
+              >
+                <PackagePlus className="h-3.5 w-3.5" />
+                Refill
+              </Button>
+            )}
+            {showReorder && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="flex-1 gap-1.5 text-xs h-7 border-amber-400/40 text-amber-500 hover:bg-amber-500/10"
+                onClick={(e) => { e.stopPropagation(); onReorder(card); }}
+              >
+                <Truck className="h-3.5 w-3.5" />
+                Reorder{card.recommended_reorder_qty ? ` ${card.recommended_reorder_qty}` : ""}
+              </Button>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

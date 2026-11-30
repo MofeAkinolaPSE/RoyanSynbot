@@ -13,6 +13,7 @@ import { UserPlus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/workspace/PageHeader";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useAuth } from "@/components/AuthProvider";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { AddPersonSheet, DirectoryPanel, OverviewPanel, PersonSheet, TimesheetsPanel } from "@/components/hr/hr-panels";
@@ -43,10 +44,13 @@ const HR = () => {
     <div className="flex flex-col gap-5">
       <PageHeader icon={Users} title="Human Resources"
         subtitle="Live attendance, hours, leave and payroll - from what staff record in their workspace."
-        actions={canEdit ? <Button size="sm" variant="outline" onClick={() => setAdding(true)}><UserPlus className="mr-2 h-4 w-4" />Add staff record</Button> : undefined} />
+        actions={<div className="flex items-center gap-2">
+          <ShowMeHow only={["hr-overview"]} />
+          {canEdit && <Button size="sm" variant="outline" onClick={() => setAdding(true)}><UserPlus className="mr-2 h-4 w-4" />Add staff record</Button>}
+        </div>} />
       <Tabs value={tab} onValueChange={go}>
-        <TabsList className="mb-2 h-auto flex-wrap">
-          {TABS.map(([k, l]) => <TabsTrigger key={k} value={k}>{l}</TabsTrigger>)}
+        <TabsList className="mb-2 h-auto flex-wrap" data-tour-id="hr-tabs">
+          {TABS.map(([k, l]) => <TabsTrigger key={k} value={k} data-tour-id={`hr-tab-${k}`}>{l}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="overview"><OverviewPanel onPerson={setPerson} gotoTimesheets={() => go("timesheets")} /></TabsContent>
         <TabsContent value="directory"><DirectoryPanel onPerson={setPerson} /></TabsContent>

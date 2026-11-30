@@ -44,7 +44,7 @@ def _run(fn, user: Dict[str, Any]):
 
 def _dates(d: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(d)
-    for k in ("expiry_date", "move_date"):
+    for k in ("expiry_date", "move_date", "manufacture_date", "bill_date"):
         if out.get(k):
             out[k] = dt.date.fromisoformat(str(out[k])[:10])
     return out
@@ -65,6 +65,12 @@ def store_usage(department: str, user=Depends(verify_jwt)):
     return _run(lambda c, x: dept_stock.usage(c, department.upper()), user)
 
 
+@router.get("/inventory/catalog")
+def store_catalog(department: Optional[str] = None, q: Optional[str] = None, user=Depends(verify_jwt)):
+    """Known items for the Add-item picker (searchable dropdown), optionally with one department's items first."""
+    return _run(lambda c, x: {"items": dept_stock.catalog(c, department, q)}, user)
+
+
 @router.post("/inventory/departments/{department}/items")
 def store_add(department: str, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
     _can_move(user)
@@ -78,7 +84,7 @@ def store_item(stock_id: int, user=Depends(verify_jwt)):
                         FROM royan_department_stock s WHERE s.id=%s""", (stock_id,))
         if not r:
             raise HTTPException(status_code=404, detail="Not found")
-        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, quantity, unit_cost, quantity * COALESCE(unit_cost,0) AS value
+        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, manufacture_date, quantity, unit_cost, quantity * COALESCE(unit_cost,0) AS value
                                   FROM royan_department_stock WHERE department=%s AND item_name=%s AND is_active
                                   ORDER BY expiry_date NULLS LAST""", (r["department"], r["item_name"]))
         return r
@@ -94,3 +100,39 @@ def store_moves(stock_id: int, user=Depends(verify_jwt)):
 def store_adjust(stock_id: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
     _can_move(user)
     return _run(lambda c, x: dept_stock.adjust(c, x, stock_id, _dates(payload)), user)
+
+
+# ── Reorder queue (pharmacy + department stores) ───────────────────────────
+@router.get("/reorders")
+def list_reorders(status: Optional[str] = None, department: Optional[str] = None, user=Depends(verify_jwt)):
+    return _run(lambda c, x: {"reorders": dept_stock.reorder_list(c, status, department.upper() if department else None)}, user)
+
+
+@router.post("/reorders")
+def create_reorder(payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    _can_move(user)
+    return _run(lambda c, x: dept_stock.reorder_create(c, x, payload), user)
+
+
+@router.post("/reorders/{rid}/status")
+def set_reorder_status(rid: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    _can_move(user)
+    return _run(lambda c, x: dept_stock.reorder_set_status(c, x, rid, payload.get("status"), payload.get("note")), user)
+
+
+@router.post("/reorders/{rid}/receive")
+def receive_reorder(rid: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    _can_move(user)
+    return _run(lambda c, x: dept_stock.reorder_receive(c, x, rid, _dates(payload)), user)
+
+
+@router.get("/suppliers")
+def store_suppliers(search: Optional[str] = None, user=Depends(verify_jwt)):
+    """Suppliers for the receive form's picker (so a received delivery can post the supplier bill)."""
+    def fn(conn, ctx):
+        like = f"%{search}%" if search else None
+        rows = q(conn, """SELECT id, name FROM suppliers
+                          WHERE (%(q)s IS NULL OR name ILIKE %(like)s) ORDER BY name LIMIT 200""",
+                 {"q": (search or None), "like": like})
+        return {"suppliers": rows}
+    return _run(fn, user)

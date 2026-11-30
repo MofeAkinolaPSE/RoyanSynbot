@@ -35,8 +35,32 @@ export type SoapAction =
   | { type: "addOrder"; order: DraftOrder }
   | { type: "removeOrder"; tempId: string }
   | { type: "appendTo"; field: "hpc" | "ros" | "general" | "assessmentText" | "planText"; text: string }
+  // Merge a whole set of sections into the draft at once — the primitive behind
+  // both "apply a full template" and "copy a previous note forward". Every field
+  // is APPENDED, never overwritten, so applying a template or copying a note can
+  // only ever add to what the clinician has already written, never lose it.
+  | { type: "applySections"; sections: ApplySections }
   | { type: "replace"; draft: SoapDraft }
   | { type: "reset" };
+
+/** Structured payload merged by "applySections" (template-apply / copy-forward). */
+export interface ApplySections {
+  chief_complaint?: string;
+  hpc?: string;
+  ros?: string;
+  general?: string;
+  systemic?: string;
+  assessment?: string;
+  plan?: string;
+  diagnoses?: DiagnosisEntry[];
+}
+
+/** Append `add` onto `existing`, keeping paragraphing sane; blank `add` is a no-op. */
+function joinText(existing: string, add: string | undefined, sep = "\n"): string {
+  const t = (add ?? "").trim();
+  if (!t) return existing;
+  return existing.trim() ? `${existing.replace(/\s+$/, "")}${sep}${t}` : t;
+}
 
 export function soapReducer(state: SoapDraft, action: SoapAction): SoapDraft {
   switch (action.type) {
@@ -127,6 +151,41 @@ export function soapReducer(state: SoapDraft, action: SoapAction): SoapDraft {
         default:
           return state;
       }
+    }
+
+    case "applySections": {
+      const s = action.sections;
+      let next: SoapDraft = {
+        ...state,
+        subjective: {
+          // Chief complaint is a single line — join with " / " rather than a newline.
+          chief_complaint: joinText(state.subjective.chief_complaint, s.chief_complaint, " / "),
+          hpc: joinText(state.subjective.hpc, s.hpc),
+          ros: joinText(state.subjective.ros, s.ros),
+        },
+        objective: {
+          ...state.objective,
+          general: joinText(state.objective.general, s.general),
+          systems: s.systemic
+            ? { ...state.objective.systems, Systemic: joinText(state.objective.systems.Systemic ?? "", s.systemic) }
+            : state.objective.systems,
+        },
+        assessment: { ...state.assessment, text: joinText(state.assessment.text, s.assessment) },
+        plan: { ...state.plan, text: joinText(state.plan.text, s.plan) },
+      };
+      if (s.diagnoses?.length) {
+        const have = new Set(next.assessment.diagnoses.map((d) => d.icd_code));
+        const diags = [...next.assessment.diagnoses];
+        for (const d of s.diagnoses) {
+          if (!d.icd_code || have.has(d.icd_code)) continue;
+          have.add(d.icd_code);
+          diags.push({ ...d, is_primary: d.is_primary ?? diags.length === 0 });
+        }
+        // Never leave a non-empty list without a primary.
+        if (diags.length && !diags.some((d) => d.is_primary)) diags[0] = { ...diags[0], is_primary: true };
+        next = { ...next, assessment: { ...next.assessment, diagnoses: diags } };
+      }
+      return next;
     }
 
     case "replace":

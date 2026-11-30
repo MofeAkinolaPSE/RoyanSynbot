@@ -1,0 +1,126 @@
+"""Patient card / prepaid wallet — backed by the patient's advance credit in Roy Books.
+
+Per the finance decision (Option A): the card is NOT a parallel money store. Loading
+the card books an on-account customer receipt (DR cash/bank, CR the patient's AR), so
+the money sits as the patient's credit balance in the very books the finance team already
+runs. The wallet BALANCE is that unapplied credit. Paying a bill from the card ALLOCATES
+the existing credit to the bill's invoice — no new cash entry, so cash is never double
+counted. Everything reconciles with the patient ledger because it IS the patient ledger.
+
+No new GL account, no parallel ledger table — the receipts and their allocations are the
+record.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+from typing import Any, Dict, List, Optional
+
+from src.fin.db import ZERO, money, q, q1
+from src.fin import sales
+from src.fin.errors import FinError, invalid
+
+
+def customer_id_for(conn, patient_id: Any) -> int:
+    """The patient's Roy Books customer id (created on first use)."""
+    return sales.ensure_patient_customer(conn, patient_id)
+
+
+def balance(conn, entity_id: str, patient_id: Any) -> Decimal:
+    """Available card balance = the patient's unapplied credit (on-account receipts
+    not yet applied to a bill)."""
+    cid = customer_id_for(conn, patient_id)
+    row = q1(conn, """SELECT COALESCE(SUM(amount + wht_amount - amount_allocated), 0) AS v
+                      FROM fin_customer_receipts
+                      WHERE legal_entity_id=%s AND customer_id=%s AND status='POSTED'""", (entity_id, cid))
+    return money(row["v"])
+
+
+def statement(conn, entity_id: str, patient_id: Any, limit: int = 50) -> Dict[str, Any]:
+    """Card balance plus a combined list of loads (receipts) and spends (allocations to bills)."""
+    cid = customer_id_for(conn, patient_id)
+    loads = q(conn, """SELECT r.receipt_date AS on, r.amount, r.method, r.reference, r.notes,
+                              r.receipt_number, (r.amount + r.wht_amount - r.amount_allocated) AS unapplied
+                       FROM fin_customer_receipts r
+                       WHERE r.legal_entity_id=%s AND r.customer_id=%s AND r.status='POSTED'
+                       ORDER BY r.receipt_date DESC, r.id DESC LIMIT %s""", (entity_id, cid, limit))
+    spends = q(conn, """SELECT a.created_at::date AS on, a.amount, i.invoice_number, i.source_id AS bill_id
+                        FROM fin_ar_allocations a
+                        JOIN fin_customer_receipts r ON r.id = a.source_id AND a.source_type='RECEIPT'
+                        JOIN fin_sales_invoices i ON i.id = a.invoice_id
+                        WHERE r.legal_entity_id=%s AND r.customer_id=%s
+                        ORDER BY a.created_at DESC LIMIT %s""", (entity_id, cid, limit))
+    entries: List[Dict[str, Any]] = []
+    for r in loads:
+        entries.append({"on": str(r["on"]), "kind": "load", "amount": str(money(r["amount"])),
+                        "method": r.get("method"), "reference": r.get("reference"),
+                        "note": r.get("notes"), "document": r.get("receipt_number")})
+    for sp in spends:
+        entries.append({"on": str(sp["on"]), "kind": "spend", "amount": str(money(sp["amount"])),
+                        "document": sp.get("invoice_number"), "bill_id": sp.get("bill_id")})
+    entries.sort(key=lambda e: e["on"], reverse=True)
+    return {"balance": str(balance(conn, entity_id, patient_id)), "entries": entries[:limit]}
+
+
+def _bank_account_for_method(conn, entity_id: str, method: str) -> str:
+    """The cash/bank account a load lands in, from the method->account settings
+    (same mapping the cashier's own payments use)."""
+    from src.fin.integrations import PAYMENT_METHOD  # lazy: integrations imports this module
+    _rec_method, acct_key = PAYMENT_METHOD.get(method.lower(), ("OTHER", "other"))
+    s = q1(conn, "SELECT receipt_accounts FROM fin_settings WHERE legal_entity_id=%s", (entity_id,)) or {}
+    bank_id = (s.get("receipt_accounts") or {}).get(acct_key)
+    if not bank_id:
+        raise FinError("MAPPING_MISSING", f"No bank/cash account is set for {method} payments (Setup > Settings)")
+    return bank_id
+
+
+def topup(conn, ctx, patient_id: Any, amount: Any, method: str = "cash",
+          reference: Optional[str] = None, notes: Optional[str] = None,
+          on: Optional[dt.date] = None) -> Dict[str, Any]:
+    """Load money onto the patient's card: an on-account receipt (advance credit)."""
+    amt = money(amount)
+    if amt <= 0:
+        raise invalid("Top-up amount must be positive")
+    cid = customer_id_for(conn, patient_id)
+    bank_id = _bank_account_for_method(conn, ctx.entity_id, method)
+    receipt = sales.create_receipt(conn, ctx, {
+        "customer_id": cid,
+        "receipt_date": on or dt.date.today(),
+        "method": method.upper(),
+        "bank_account_id": bank_id,
+        "amount": amt,
+        "reference": reference,
+        "notes": notes or "Patient card top-up",
+        "allocations": [],                 # on-account: the whole amount becomes the patient's credit
+        "confirm_duplicate": True,
+        "source_type": "WALLET_TOPUP",
+        "source_id": f"wallet-{patient_id}-{dt.datetime.utcnow().timestamp()}",
+    })
+    return {"receipt": receipt, "balance": str(balance(conn, ctx.entity_id, patient_id))}
+
+
+def apply_to_invoice(conn, ctx, *, patient_id: Any, invoice: Dict[str, Any], amount: Any,
+                     ref: Optional[str] = None) -> Decimal:
+    """Pay a bill from the card: allocate the patient's unapplied credit (oldest first)
+    to the invoice. Moves money within AR only — no new cash entry."""
+    remaining = money(amount)
+    if remaining <= 0:
+        return ZERO
+    cid = invoice["customer_id"]
+    receipts = q(conn, """SELECT id, (amount + wht_amount - amount_allocated) AS unapplied
+                          FROM fin_customer_receipts
+                          WHERE legal_entity_id=%s AND customer_id=%s AND status='POSTED'
+                            AND (amount + wht_amount - amount_allocated) > 0
+                          ORDER BY receipt_date, id""", (ctx.entity_id, cid))
+    applied = ZERO
+    for r in receipts:
+        if remaining <= 0:
+            break
+        take = min(money(r["unapplied"]), remaining)
+        if take <= 0:
+            continue
+        sales.allocate_receipt(conn, ctx, str(r["id"]),
+                               [{"invoice_id": str(invoice["id"]), "amount": str(take)}])
+        applied += take
+        remaining -= take
+    return applied

@@ -11,7 +11,7 @@
 import { ReactNode, useMemo, useState } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AlarmClock, BarChart3, CalendarOff, HandHelping, Home, Inbox, ListChecks, Loader2, MessageSquare, Settings2, StickyNote, Users } from "lucide-react";
+import { AlarmClock, BarChart3, CalendarOff, HandHelping, Home, Inbox, ListChecks, Loader2, MessageSquare, Settings2, StickyNote, UserCog, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -21,6 +21,7 @@ import {
 } from "@/components/staff/ws-kit";
 import { useAuth } from "@/components/AuthProvider";
 import { DayPanel, InboxPanel, MessagesPanel, ProgressPanel, TeamPanel, WorkPanel, WsActions, WsCtx } from "@/components/staff/ws-panels";
+import { SignatureManager } from "@/components/staff/SignatureManager";
 
 const TABS = [
   { key: "day", label: "My Day", icon: Home },
@@ -29,6 +30,7 @@ const TABS = [
   { key: "messages", label: "Messages", icon: MessageSquare },
   { key: "team", label: "Team", icon: Users },
   { key: "progress", label: "Progress", icon: BarChart3 },
+  { key: "account", label: "My Account", icon: UserCog },
 ];
 
 /** A clinical tab placed before the workspace tabs (the doctor's patients, the nursing station). */
@@ -152,6 +154,11 @@ export function WorkspaceView({ lead = [], title }: { lead?: LeadTab[]; title?: 
         {tab === "messages" && <MessagesPanel initial={params.get("with")} />}
         {tab === "team" && <TeamPanel />}
         {tab === "progress" && <ProgressPanel />}
+        {tab === "account" && (
+          <div className="max-w-xl">
+            <SignatureManager />
+          </div>
+        )}
       </div>
 
       <TaskSheet taskId={taskId} onClose={() => setTaskId(null)} onAsk={(t) => { setTaskId(null); setAsk({ task_id: t.id, subject: t.title }); }} />

@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/table";
 import {
   Boxes, RefreshCw, Loader2, Package, Plus, Truck, AlertOctagon, AlertTriangle,
-  Eye, TrendingUp, Search,
+  Eye, TrendingUp, Search, Syringe, ExternalLink,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/components/AuthProvider";
@@ -27,6 +27,7 @@ import { AlertBanner } from "@/components/AlertBanner";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { DrugInventoryCard, type DrugCard } from "@/components/pharmacy/DrugInventoryCard";
 import { InventoryDrugPanel } from "@/components/pharmacy/InventoryDrugPanel";
 import { elapsed } from "@/components/pharmacy/pharmacy-shared";
@@ -62,7 +63,7 @@ const REPLENISH_STATUS_COLORS: Record<string, string> = {
 const EMPTY_DRUG_FORM = {
   generic_name: "", brand_name: "", category: "drug", form: "tablet", strength: "", unit: "tablet",
   lead_time_days: "", safety_stock_days: "", reorder_level: "",
-  batch_number: "", quantity_received: "", unit_cost: "", supplier: "", location: "", expiry_date: "",
+  batch_number: "", quantity_received: "", unit_cost: "", supplier: "", location: "", expiry_date: "", manufacture_date: "",
 };
 
 const EMPTY_REORDER_FORM = { formulary_id: "", drug_name: "", requested_qty: "", ward: "", urgency: "routine", unit: "" };
@@ -81,6 +82,7 @@ export default function Inventory() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [openDrugId, setOpenDrugId] = useState<number | null>(null);
+  const [panelInitialTab, setPanelInitialTab] = useState<string | undefined>(undefined);
   const [addDrugOpen, setAddDrugOpen] = useState(false);
   const [drugForm, setDrugForm] = useState({ ...EMPTY_DRUG_FORM });
   const [matchedDrug, setMatchedDrug] = useState<any | null>(null);
@@ -153,9 +155,11 @@ export default function Inventory() {
   });
   const cards: DrugCard[] = cardsData?.cards ?? [];
 
+  // Most-dispensed reflects real demand, migrated history included, so trending is not near-empty the way
+  // native-only prescribing (a handful of rows since go-live) made it.
   const { data: mostPrescribedData } = useQuery({
-    queryKey: ["inventory-trends-most-prescribed"],
-    queryFn: () => api.hospital.pharmacy.inventory.trendsMostPrescribed({ window_days: 30, limit: 10 }),
+    queryKey: ["inventory-trends-most-dispensed"],
+    queryFn: () => api.hospital.pharmacy.inventory.trendsMostDispensed({ window_days: 90, limit: 12 }),
     enabled: tab === "trending",
   });
   const mostPrescribed: any[] = mostPrescribedData?.drugs ?? [];
@@ -166,6 +170,16 @@ export default function Inventory() {
     enabled: tab === "trending",
   });
   const recentlyDispensed: any[] = recentlyDispensedData?.events ?? [];
+
+  // Vaccines are run from the Immunisation store, not the drug formulary, so the Vaccines filter reads the
+  // vaccines-given record there (what was administered, and how much lately) rather than the empty formulary.
+  const { data: vaccineUsageData } = useQuery({
+    queryKey: ["inventory-vaccines-usage"],
+    queryFn: () => api.hospital.stores.get("/inventory/departments/IMMUNISATION/usage"),
+    enabled: tab === "stock" && category === "vaccine",
+  });
+  const vaccines: any[] = (vaccineUsageData?.rows ?? []).filter((v: any) =>
+    !debouncedSearch || String(v.item ?? "").toLowerCase().includes(debouncedSearch.toLowerCase()));
 
   const { data: replenData } = useQuery({
     queryKey: ["inventory-replenishment"],
@@ -197,6 +211,7 @@ export default function Inventory() {
       supplier: drugForm.supplier || undefined,
       location: drugForm.location || undefined,
       expiry_date: drugForm.expiry_date || undefined,
+      manufacture_date: drugForm.manufacture_date || undefined,
     }),
     onSuccess: () => {
       toast({ title: "Drug added" });
@@ -216,6 +231,7 @@ export default function Inventory() {
       supplier: drugForm.supplier || undefined,
       location: drugForm.location || undefined,
       expiry_date: drugForm.expiry_date || undefined,
+      manufacture_date: drugForm.manufacture_date || undefined,
     }),
     onSuccess: () => {
       toast({ title: "Stock added", description: `${matchedDrug.generic_name} restocked — on-hand quantity updated.` });
@@ -278,7 +294,10 @@ export default function Inventory() {
       <AlertBanner />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Pharmacy Inventory</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight">Pharmacy Inventory</h1>
+            <ShowMeHow only={["pharmacy-inventory"]} />
+          </div>
           <p className="text-sm text-muted-foreground">Live stock, batch &amp; expiry tracking, reorder risk, and demand trends</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => { void refetchSummary(); void refetchCards(); }} disabled={summaryFetching} className="gap-2">
@@ -286,32 +305,40 @@ export default function Inventory() {
         </Button>
       </div>
 
-      {/* KPI cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {/* KPI cards — each one is a shortcut into the data behind it (P13e) */}
+      <div data-tour-id="inventory-kpis" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {[
-          { label: "Total SKUs",     value: summary.total_skus ?? 0,                icon: <Boxes className="h-4 w-4" />,        color: "text-blue-400" },
-          { label: "Stock Value",    value: `₦${Number(summary.stock_value ?? 0).toLocaleString()}`, icon: <Package className="h-4 w-4" />, color: "text-slate-400" },
-          { label: "Critical",       value: tierCounts.CRITICAL ?? 0,               icon: <AlertOctagon className="h-4 w-4" />, color: (tierCounts.CRITICAL ?? 0) > 0 ? "text-red-500" : "text-slate-400" },
-          { label: "Warning",        value: tierCounts.WARNING ?? 0,                icon: <AlertTriangle className="h-4 w-4" />, color: (tierCounts.WARNING ?? 0) > 0 ? "text-amber-500" : "text-slate-400" },
-          { label: "Expiring Soon",  value: summary.expiring_soon_count ?? 0,       icon: <Eye className="h-4 w-4" />,          color: (summary.expiring_soon_count ?? 0) > 0 ? "text-amber-500" : "text-slate-400" },
-          { label: "Pending Reorders", value: summary.pending_replenishment_count ?? 0, icon: <Truck className="h-4 w-4" />,   color: "text-blue-400" },
+          { label: "Total SKUs",     value: summary.total_skus ?? 0,                icon: <Boxes className="h-4 w-4" />,        color: "text-blue-400",
+            hint: "Show all stock",      onClick: () => { setTab("stock"); setCategory(""); setRiskTier(""); } },
+          { label: "Stock Value",    value: `₦${Number(summary.stock_value ?? 0).toLocaleString()}`, icon: <Package className="h-4 w-4" />, color: "text-slate-400",
+            hint: "Open the stock list",  onClick: () => { setTab("stock"); setCategory(""); setRiskTier(""); } },
+          { label: "Critical",       value: tierCounts.CRITICAL ?? 0,               icon: <AlertOctagon className="h-4 w-4" />, color: (tierCounts.CRITICAL ?? 0) > 0 ? "text-red-500" : "text-slate-400",
+            hint: "Show critical items",  onClick: () => { setTab("stock"); setRiskTier("CRITICAL"); } },
+          { label: "Warning",        value: tierCounts.WARNING ?? 0,                icon: <AlertTriangle className="h-4 w-4" />, color: (tierCounts.WARNING ?? 0) > 0 ? "text-amber-500" : "text-slate-400",
+            hint: "Show warning items",   onClick: () => { setTab("stock"); setRiskTier("WARNING"); } },
+          { label: "Expiring Soon",  value: summary.expiring_soon_count ?? 0,       icon: <Eye className="h-4 w-4" />,          color: (summary.expiring_soon_count ?? 0) > 0 ? "text-amber-500" : "text-slate-400",
+            hint: "Open expired stock",   onClick: () => setTab("expired") },
+          { label: "Pending Reorders", value: summary.pending_replenishment_count ?? 0, icon: <Truck className="h-4 w-4" />,   color: "text-blue-400",
+            hint: "Open replenishment",   onClick: () => setTab("replenishment") },
         ].map(k => (
-          <Card key={k.label}>
-            <CardContent className="pt-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-muted-foreground">{k.label}</p>
-                  <p className="text-xl font-bold tabular-nums">{k.value}</p>
+          <button key={k.label} type="button" onClick={k.onClick} title={k.hint} className="text-left">
+            <Card className="h-full transition-colors hover:border-primary/40 hover:bg-muted/30">
+              <CardContent className="pt-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-muted-foreground">{k.label}</p>
+                    <p className="text-xl font-bold tabular-nums">{k.value}</p>
+                  </div>
+                  <span className={k.color}>{k.icon}</span>
                 </div>
-                <span className={k.color}>{k.icon}</span>
-              </div>
-            </CardContent>
-          </Card>
+              </CardContent>
+            </Card>
+          </button>
         ))}
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList data-tour-id="inventory-tabs">
           <TabsTrigger value="stock">Stock</TabsTrigger>
           <TabsTrigger value="trending">Trending</TabsTrigger>
           <TabsTrigger value="replenishment">Replenishment</TabsTrigger>
@@ -333,7 +360,7 @@ export default function Inventory() {
               ))}
             </div>
             {canWrite && (
-              <Button size="sm" className="gap-2" onClick={() => setAddDrugOpen(true)}>
+              <Button data-tour-id="inventory-add-drug" size="sm" className="gap-2" onClick={() => setAddDrugOpen(true)}>
                 <Plus className="h-3.5 w-3.5" /> Add Drug
               </Button>
             )}
@@ -354,7 +381,45 @@ export default function Inventory() {
             </div>
           </div>
 
-          {cardsLoading ? (
+          {category === "vaccine" ? (
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2"><Syringe className="h-4 w-4" /> Vaccines</span>
+                  <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs"
+                          onClick={() => { window.location.hash = "#/hospital/stores/immunisation"; }}>
+                    Open Immunisation store <ExternalLink className="h-3.5 w-3.5" />
+                  </Button>
+                </CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  Vaccines are kept and moved in the Immunisation department store, not the drug formulary. This is what has
+                  been administered; receive, count and write off vaccine stock in the Immunisation store.
+                </p>
+              </CardHeader>
+              <CardContent className="p-0">
+                {vaccines.length === 0 ? (
+                  <p className="px-4 py-8 text-sm text-center text-muted-foreground">No vaccine records{debouncedSearch ? ` matching "${debouncedSearch}"` : ""}.</p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow><TableHead>Vaccine</TableHead><TableHead className="text-right">Given (all time)</TableHead><TableHead className="text-right">This year</TableHead><TableHead className="text-right">Last 90 days</TableHead><TableHead>Last given</TableHead></TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {vaccines.map((v: any, i: number) => (
+                        <TableRow key={`${v.item}-${i}`}>
+                          <TableCell className="text-sm font-medium max-w-[280px] truncate">{v.item}</TableCell>
+                          <TableCell className="text-sm tabular-nums text-right">{Number(v.given ?? 0).toLocaleString()}</TableCell>
+                          <TableCell className="text-sm tabular-nums text-right">{Number(v.this_year ?? 0).toLocaleString()}</TableCell>
+                          <TableCell className="text-sm tabular-nums text-right">{Number(v.last_90_days ?? 0).toLocaleString()}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{v.last_given ? new Date(v.last_given).toLocaleDateString() : "—"}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          ) : cardsLoading ? (
             <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
           ) : cards.length === 0 ? (
             <Card><CardContent className="py-12 text-center text-muted-foreground">
@@ -363,9 +428,12 @@ export default function Inventory() {
               {canWrite && <p className="mt-1 text-xs">Add a drug and receive its first batch to get started.</p>}
             </CardContent></Card>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div data-tour-id="inventory-stock-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {cards.map(card => (
-                <DrugInventoryCard key={card.formulary_id} card={card} onOpen={c => setOpenDrugId(c.formulary_id)} onReorder={openReorder} />
+                <DrugInventoryCard key={card.formulary_id} card={card}
+                  onOpen={c => { setPanelInitialTab(undefined); setOpenDrugId(c.formulary_id); }}
+                  onReorder={openReorder}
+                  onRefill={canWrite ? c => { setPanelInitialTab("receive"); setOpenDrugId(c.formulary_id); } : undefined} />
               ))}
             </div>
           )}
@@ -377,16 +445,16 @@ export default function Inventory() {
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4" /> Most Prescribed — Last 30 Days
+                  <TrendingUp className="h-4 w-4" /> Most Dispensed — Last 90 Days
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
                 {mostPrescribed.length === 0 ? (
-                  <p className="px-4 py-6 text-sm text-center text-muted-foreground">No prescribing activity in this window yet.</p>
+                  <p className="px-4 py-6 text-sm text-center text-muted-foreground">No dispensing activity in this window yet.</p>
                 ) : (
                   <Table>
                     <TableHeader>
-                      <TableRow><TableHead>Drug</TableHead><TableHead>Rx Count</TableHead><TableHead>Total Qty</TableHead></TableRow>
+                      <TableRow><TableHead>Drug</TableHead><TableHead>Times</TableHead><TableHead>Total Qty</TableHead></TableRow>
                     </TableHeader>
                     <TableBody>
                       {mostPrescribed.map((d, i) => (
@@ -497,7 +565,8 @@ export default function Inventory() {
       </Tabs>
 
       {openDrugId != null && (
-        <InventoryDrugPanel formularyId={openDrugId} onClose={() => setOpenDrugId(null)} onReorder={openReorderFromPanel} />
+        <InventoryDrugPanel formularyId={openDrugId} initialTab={panelInitialTab}
+          onClose={() => { setOpenDrugId(null); setPanelInitialTab(undefined); }} onReorder={openReorderFromPanel} />
       )}
 
       {/* ── Add Drug Dialog ────────────────────────────────────────────────── */}
@@ -596,6 +665,10 @@ export default function Inventory() {
             <div className="space-y-1">
               <Label className="text-xs">Expiry Date</Label>
               <Input type="date" value={drugForm.expiry_date} onChange={e => setDrugForm(f => ({ ...f, expiry_date: e.target.value }))} />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Manufactured</Label>
+              <Input type="date" value={drugForm.manufacture_date} onChange={e => setDrugForm(f => ({ ...f, manufacture_date: e.target.value }))} />
             </div>
           </div>
           <DialogFooter>

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { BackButton } from "@/components/BackButton";
+import { UnpostedBanner } from "@/components/books/UnpostedBanner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -17,6 +18,7 @@ import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { BooksShell } from "@/components/books/BooksShell";
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
 import { BillBadge, ClaimBadge, naira, fmtDate, BILL_STATUSES, CLAIM_STATUSES } from "@/components/billing/billing-shared";
@@ -66,7 +68,7 @@ interface UnbilledEncounter {
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
-export default function HospitalBilling() {
+export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean } = {}) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const patientIdFilter = Number(searchParams.get("patient_id") ?? 0) || undefined;
@@ -81,12 +83,17 @@ export default function HospitalBilling() {
   });
   const billingPatient = patientData?.patient;
 
-  const [tab, setTab] = useState("bills");
+  // Honour ?tab= so a link can open straight on a patient's account (the HMO desk's "Open full account" lands here,
+  // not on the Bills worklist) or their claims.
+  const initialTab = ["bills", "claims", "history", "unbilled"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "bills";
+  const [tab, setTab] = useState(initialTab);
   const [billFilter, setBillFilter]     = useState("all");
   // Royan and Scancare are separate companies: the hospital's bills by default, Scancare's on request
   const [company, setCompany]           = useState("ROYAN");
   // HMO patients' bills apart from private ones (the HMO desk opens this page on ?payer=hmo)
   const [payer, setPayer]               = useState<string>(() => (["hmo", "private"].includes(searchParams.get("payer") ?? "") ? searchParams.get("payer")! : "all"));
+  // Inpatient vs outpatient billing queues, so the cashier can work one at a time
+  const [care, setCare]                 = useState<string>(() => (["ipd", "opd"].includes(searchParams.get("care") ?? "") ? searchParams.get("care")! : "all"));
   const [claimFilter, setClaimFilter]   = useState("all");
   const [panelBill, setPanelBill]       = useState<Bill | null>(null);
   const [panelReceive, setPanelReceive] = useState(false);
@@ -95,10 +102,11 @@ export default function HospitalBilling() {
 
   // Queries
   const { data: billsData, isLoading: billsLoading, refetch: refetchBills, isFetching: billingFetching } = useQuery({
-    queryKey: ["hospital-bills", billFilter, patientIdFilter, company, payer],
+    queryKey: ["hospital-bills", billFilter, patientIdFilter, company, payer, care],
     queryFn: () => api.hospital.billing.listBills({
       ...(company !== "ALL" && { entity: company }),
       ...(payer !== "all" && { payer }),
+      ...(care !== "all" && { care }),
       ...(billFilter !== "all" && { status: billFilter }),
       ...(patientIdFilter && { patient_id: patientIdFilter }),
     }),
@@ -127,14 +135,17 @@ export default function HospitalBilling() {
   // KPIs — sourced from /billing_hospital/stats, not client-side aggregation
   // over a possibly filter/tab-scoped worklist (the exact bug this replaces).
   const { data: statsData } = useQuery({
-    queryKey: ["hospital-billing-stats"],
-    queryFn: () => api.hospital.billing.getStats(),
+    queryKey: ["hospital-billing-stats", company],
+    queryFn: () => api.hospital.billing.getStats(company !== "ALL" ? { entity: company } : undefined),
     refetchInterval: 60_000,
   });
   const stats = statsData ?? {};
 
-  return (
+  const body = (
     <motion.div className="space-y-6" {...motionTransitions.fadeInUp}>
+      {/* Safety net: anything that never reached the books, surfaced where the cashier works. */}
+      <UnpostedBanner />
+
       {/* Patient filter banner */}
       {patientIdFilter && (
         <div className="flex items-center gap-3 rounded-lg border border-blue-500/20 bg-blue-500/5 px-4 py-2.5">
@@ -167,23 +178,25 @@ export default function HospitalBilling() {
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">
-              {patientIdFilter ? "Patient Billing" : "Hospital Billing"}
-            </h1>
-            <ShowMeHow only={["cashier-payment"]} />
+      {/* Header — hidden inside the Books shell, which supplies its own title bar */}
+      {!inBooks && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight">
+                {patientIdFilter ? "Patient Billing" : "Hospital Billing"}
+              </h1>
+              <ShowMeHow only={["cashier-payment"]} />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {patientIdFilter ? "Bills, payments and claims for this patient" : "Bills, payments, and HMO claims management"}
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground">
-            {patientIdFilter ? "Bills, payments and claims for this patient" : "Bills, payments, and HMO claims management"}
-          </p>
+          <Button variant="outline" size="sm" onClick={() => { void refetchBills(); void refetchClaims(); void refetchUnbilled(); }} disabled={billingFetching} className="gap-2">
+            <RefreshCw className={cn("h-3.5 w-3.5", billingFetching && "animate-spin")} /> Refresh
+          </Button>
         </div>
-        <Button variant="outline" size="sm" onClick={() => { void refetchBills(); void refetchClaims(); void refetchUnbilled(); }} disabled={billingFetching} className="gap-2">
-          <RefreshCw className={cn("h-3.5 w-3.5", billingFetching && "animate-spin")} /> Refresh
-        </Button>
-      </div>
+      )}
 
       {/* Discounts a cashier applied, waiting for finance / an admin (the workspace links here) */}
       {!patientIdFilter && <DiscountApprovalsCard />}
@@ -228,7 +241,20 @@ export default function HospitalBilling() {
 
         {/* Bills tab */}
         <TabsContent value="bills" className="space-y-4">
-          <div className="mt-4 flex flex-wrap gap-2">
+          {/* Inpatient vs outpatient queues — the cashier works one at a time. */}
+          <div className="mt-4 flex items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Queue</span>
+            <div className="inline-flex rounded-lg border p-0.5">
+              {[["all", "All"], ["opd", "Outpatient"], ["ipd", "Inpatient"]].map(([v, l]) => (
+                <button key={v} onClick={() => setCare(v)}
+                  className={cn("rounded-md px-3 py-1 text-xs font-medium transition-colors",
+                    care === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
             {["all", ...BILL_STATUSES].map(s => (
               <button key={s} onClick={() => setBillFilter(s)}
                 className={cn("rounded-full border px-3 py-1 text-xs capitalize transition-colors",
@@ -284,6 +310,14 @@ export default function HospitalBilling() {
                               ) : (b as any).payer_type === "private" ? (
                                 <span className="mt-0.5 w-fit text-xs font-medium text-foreground/70">Private</span>
                               ) : null}
+                              {(b as any).care_type && (
+                                <span className={cn("mt-0.5 w-fit rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                                  (b as any).care_type === "ipd"
+                                    ? "border-teal-400 bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300"
+                                    : "border-border bg-muted/40 text-muted-foreground")}>
+                                  {(b as any).care_type === "ipd" ? "Inpatient" : "Outpatient"}
+                                </span>
+                              )}
                             </div>
                           ) : (
                             <span className="font-mono">{b.patient_id != null ? String(b.patient_id) : "—"}</span>
@@ -462,4 +496,7 @@ export default function HospitalBilling() {
 
     </motion.div>
   );
+  // Inside Finance, render within the Roy Books shell so switching Control Tower ↔ Billing & Cashier stays in the
+  // same frame (it used to jump out to a standalone page). Cashiers still open /hospital/billing on its own.
+  return inBooks ? <BooksShell title="Billing & Cashier">{body}</BooksShell> : body;
 }

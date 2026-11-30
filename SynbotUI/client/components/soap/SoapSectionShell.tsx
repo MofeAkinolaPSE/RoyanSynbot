@@ -24,6 +24,7 @@ export function SoapSectionShell({
   expanded,
   onToggle,
   onNext,
+  onLeave,
   nextLabel,
   children,
 }: {
@@ -37,6 +38,8 @@ export function SoapSectionShell({
   onToggle: () => void;
   /** "Continue to <next section>" - shown once this section has what it needs; the doctor decides when to move on. */
   onNext?: () => void;
+  /** Fired when focus leaves this whole section; the node now focused (or null) drives a safe auto-advance. */
+  onLeave?: (next: Node | null) => void;
   nextLabel?: string;
   children: React.ReactNode;
 }) {
@@ -50,6 +53,9 @@ export function SoapSectionShell({
         locked ? "border-dashed bg-muted/30" : "bg-card",
         state.status === "active" && "border-blue-500/40",
       )}
+      // Auto-advance only when focus genuinely leaves the section (a deliberate move-on), never while typing — the
+      // earlier keystroke-based version collapsed the section after the first character.
+      onBlur={onLeave ? (e) => { const next = e.relatedTarget as Node | null; if (!e.currentTarget.contains(next)) onLeave(next); } : undefined}
     >
       <div
         className={cn(

@@ -503,7 +503,16 @@ def list_notes(
     if encounter_id: q = q.eq("encounter_id", encounter_id)
     if specialty:    q = q.eq("specialty",    specialty)
     result = q.execute()
-    return {"notes": result.data or [], "count": len(result.data or [])}
+    notes = result.data or []
+    # noted_by is a royan_staff.id — resolve to a display name so the chart
+    # shows "by <doctor>", not a raw id. (attach_staff_names looks up both the
+    # user_id and id columns, so a staff-picker id resolves the same way.)
+    try:
+        from src.services.clinical_shared import attach_staff_names
+        attach_staff_names(notes, {"noted_by": "noted_by_name"})
+    except Exception:
+        pass
+    return {"notes": notes, "count": len(notes)}
 
 
 @router.get("/notes/{note_id}")

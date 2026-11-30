@@ -471,6 +471,13 @@ export const api = {
       sendJson<{ data: any; profile_complete: boolean }>("/staff/me/profile", "PATCH", payload),
     updateTourState: (payload: Record<string, any>) =>
       sendJson<{ data: any }>("/staff/me/tour", "PATCH", payload),
+    // Doctor signature: upload once, then it is stamped on anything you sign.
+    getMySignature: () =>
+      fetchRaw<{ signature: { image_data: string; mime_type: string; updated_at: string } | null }>("/staff/me/signature"),
+    putMySignature: (image: string) =>
+      sendJson<{ ok: boolean; updated_at: string }>("/staff/me/signature", "PUT", { image }),
+    deleteMySignature: () =>
+      sendJson<{ ok: boolean }>("/staff/me/signature", "DELETE", {}),
     list: (dept?: string) => fetchJson<StaffMember[]>(`/staff${dept ? `?department=${dept}` : ""}`),
     snapshot: () => fetchJson<StaffMember[]>(`/staff/snapshot`),
     // Server-side shift state, so a shift survives a device change and can
@@ -565,6 +572,87 @@ export const api = {
     ) => sendJson<any>(`/users/${userId}/status`, "PATCH", payload),
     setRoles: (userId: string, roles: string[], reason: string) =>
       sendJson<any>(`/users/${userId}/roles`, "PATCH", { roles, reason }),
+  },
+  /** Clinical Follow-up module (gated by a per-user entitlement, enforced server-side). */
+  clinicalFollowup: {
+    /** Whether the current user may see/open the module, and in which tenant. Never 403s. */
+    access: () => fetchRaw<{ granted: boolean; organisation?: string | null; organisation_code?: string | null; facility?: string | null }>("/clinical-followup/access"),
+    /** Role-scoped landing summary (403 if not entitled). */
+    summary: () => fetchRaw<any>("/clinical-followup/summary"),
+    dashboard: () => fetchRaw<any>("/clinical-followup/dashboard"),
+    patients: {
+      search: (q: string) => fetchRaw<{ patients: any[] }>(`/clinical-followup/patients/search?q=${encodeURIComponent(q)}`),
+      summary: (id: number | string) => fetchRaw<any>(`/clinical-followup/patients/${id}/summary`),
+    },
+    staff: () => fetchRaw<{ staff: Array<{ id: string; email: string; roles: string[] }> }>("/clinical-followup/staff"),
+    stents: {
+      list: (filter = "in_situ", patientId?: number) => fetchRaw<{ stents: any[] }>(`/clinical-followup/stents?filter=${filter}${patientId ? `&patient_id=${patientId}` : ""}`),
+      get: (id: number | string) => fetchRaw<any>(`/clinical-followup/stents/${id}`),
+      create: (body: Record<string, any>) => sendJson<any>("/clinical-followup/stents", "POST", body),
+      update: (id: number | string, body: Record<string, any>) => sendJson<any>(`/clinical-followup/stents/${id}`, "PATCH", body),
+      remove: (id: number | string, body: { removed_at: string; detail?: string }) => sendJson<any>(`/clinical-followup/stents/${id}/remove`, "POST", body),
+      exchange: (id: number | string, body: Record<string, any>) => sendJson<any>(`/clinical-followup/stents/${id}/exchange`, "POST", body),
+      runReminders: () => sendJson<any>("/clinical-followup/stents/run-reminders", "POST", {}),
+    },
+    episodes: {
+      list: (params?: { queue?: string; q?: string; limit?: number; offset?: number }) => {
+        const qs = new URLSearchParams();
+        if (params?.queue) qs.set("queue", params.queue);
+        if (params?.q) qs.set("q", params.q);
+        if (params?.limit) qs.set("limit", String(params.limit));
+        if (params?.offset) qs.set("offset", String(params.offset));
+        const s = qs.toString();
+        return fetchRaw<any>("/clinical-followup/episodes" + (s ? "?" + s : ""));
+      },
+      get: (id: number | string) => fetchRaw<any>(`/clinical-followup/episodes/${id}`),
+      create: (body: { patient_id: number; title?: string; priority?: string; encounter_id?: number }) =>
+        sendJson<any>("/clinical-followup/episodes", "POST", body),
+      addInvestigation: (episodeId: number | string, body: { type: string; test_name: string; test_code?: string; required_for_readiness?: boolean; priority?: string }) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/investigations`, "POST", body),
+      review: (episodeId: number | string, body: { outcome: string; notes?: string }) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/review`, "POST", body),
+      contact: (episodeId: number | string, body: { method: string; outcome: string; notes?: string; next_action_at?: string }) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/contact`, "POST", body),
+      earlyContact: (episodeId: number | string, reason: string) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/early-contact`, "POST", { reason }),
+      complete: (episodeId: number | string, reason: string) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/complete`, "POST", { reason }),
+      setRequirement: (episodeId: number | string, body: { investigation_id: number; membership_status: string; reason?: string }) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/requirement`, "POST", body),
+      reassign: (episodeId: number | string, body: { owner_user_id?: string; owner_team?: string; reason: string }) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/reassign`, "POST", body),
+    },
+    investigations: {
+      setStatus: (id: number | string, status: string) => sendJson<any>(`/clinical-followup/investigations/${id}/status`, "PATCH", { status }),
+      enterResult: (id: number | string, body: { result_summary?: string; result_payload?: Record<string, any>; interpretation?: string; finalise: boolean; amend_reason?: string }) =>
+        sendJson<any>(`/clinical-followup/investigations/${id}/result`, "POST", body),
+    },
+    notifications: {
+      list: (unreadOnly = false) => fetchRaw<{ notifications: any[] }>(`/clinical-followup/notifications${unreadOnly ? "?unread_only=true" : ""}`),
+      ack: (id: number | string) => sendJson<any>(`/clinical-followup/notifications/${id}/ack`, "POST", {}),
+    },
+    finance: {
+      summary: () => fetchRaw<any>("/clinical-followup/finance/summary"),
+      charges: (params?: { status?: string }) => fetchRaw<{ charges: any[] }>(`/clinical-followup/charges${params?.status ? `?status=${encodeURIComponent(params.status)}` : ""}`),
+      episodeCharges: (episodeId: number | string) => fetchRaw<{ charges: any[] }>(`/clinical-followup/episodes/${episodeId}/charges`),
+      addCharge: (episodeId: number | string, body: { description: string; amount?: number; unit_amount?: number; quantity?: number; service_code?: string; investigation_id?: number }) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/charges`, "POST", body),
+      voidCharge: (id: number | string, reason: string) => sendJson<any>(`/clinical-followup/charges/${id}/void?reason=${encodeURIComponent(reason)}`, "POST", {}),
+      postToLedger: () => sendJson<any>("/clinical-followup/finance/post", "POST", {}),
+      recordPayment: (body: { patient_id: number; amount: number; method?: string; reference?: string }) =>
+        sendJson<any>("/clinical-followup/finance/receipts", "POST", body),
+    },
+    settings: {
+      get: () => fetchRaw<any>("/clinical-followup/settings"),
+      update: (body: Record<string, any>) => sendJson<any>("/clinical-followup/settings", "PATCH", body),
+    },
+    admin: {
+      setupBooks: () => sendJson<any>("/clinical-followup/admin/setup-books", "POST", {}),
+      grants: () => fetchRaw<{ grants: any[] }>("/clinical-followup/admin/grants"),
+      grant: (userId: string, reason: string) => sendJson<any>("/clinical-followup/admin/grants", "POST", { user_id: userId, reason }),
+      revoke: (userId: string, reason: string) =>
+        sendJson<any>(`/clinical-followup/admin/grants/${userId}?reason=${encodeURIComponent(reason)}`, "DELETE", {}),
+    },
   },
   imports: {
     sage: (payload: FormData, asyncMode: boolean = false) =>
@@ -1374,13 +1462,14 @@ export const api = {
         sendJson<any>('/queue/room-assignments/' + id, 'DELETE', {}),
       getActiveEncounter: (patientId: string | number) =>
         fetchRaw<{ active_encounter: any | null }>('/queue/patients/' + patientId + '/active-encounter'),
-      list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean }) => {
+      list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean }) => {
         const qs = new URLSearchParams();
         if (params?.status)      qs.set('status', params.status);
         if (params?.department)  qs.set('department', params.department);
         if (params?.doctor)      qs.set('doctor', params.doctor);
         if (params?.patient_id)  qs.set('patient_id', String(params.patient_id));
         if (params?.active_only) qs.set('active_only', 'true');
+        if (params?.exclude_inpatients) qs.set('exclude_inpatients', 'true');
         return fetchRaw<any>('/queue/encounters' + (qs.toString() ? '?' + qs : ''));
       },
       get:       (id: string) => fetchRaw<any>('/queue/encounters/' + id),
@@ -1412,8 +1501,12 @@ export const api = {
       addBed: (wardId: string, p: Record<string, any>) => sendJson<any>('/wards/' + wardId + '/beds', 'POST', p),
       admitBed: (wardId: string, bedId: string, p: Record<string, any>) =>
         sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/admit', 'POST', p),
-      freeBed: (wardId: string, bedId: string) =>
-        sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/discharge', 'POST', {}),
+      /** Open (or reuse) an inpatient encounter for the bed's occupant so ward staff can record vitals/notes/orders. */
+      ensureEncounter: (wardId: string, bedId: string) =>
+        sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/encounter', 'POST', {}),
+      /** Discharge the occupant and free the bed in one action — closes the inpatient encounter too. */
+      freeBed: (wardId: string, bedId: string, p?: { discharge_summary?: string }) =>
+        sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/discharge', 'POST', p ?? {}),
       updateBedStatus: (wardId: string, bedId: string, p: { status: string; notes?: string }) =>
         sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/status', 'PATCH', p),
     },
@@ -1460,10 +1553,11 @@ export const api = {
       decideDiscount: (billId: number | string, approve: boolean, note?: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/discount-decision', 'POST', { approve, note }),
       createBillFromEncounter: (p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/from-encounter', 'POST', p),
-      listBills: (params?: { status?: string; patient_id?: number; encounter_id?: number; entity?: string; limit?: number; payer?: string }) => {
+      listBills: (params?: { status?: string; patient_id?: number; encounter_id?: number; entity?: string; limit?: number; payer?: string; care?: string }) => {
         const qs = new URLSearchParams();
         if (params?.payer)       qs.set('payer', params.payer);
         if (params?.entity)      qs.set('entity', params.entity);
+        if (params?.care)        qs.set('care', params.care);
         if (params?.limit)       qs.set('limit', String(params.limit));
         if (params?.status)      qs.set('status', params.status);
         if (params?.patient_id)  qs.set('patient_id', String(params.patient_id));
@@ -1491,7 +1585,11 @@ export const api = {
         return fetchRaw<any>('/billing_hospital/claims' + (qs.toString() ? '?' + qs : ''));
       },
       updateClaim: (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/claims/' + id, 'PATCH', p),
-      getStats: () => fetchRaw<any>('/billing_hospital/stats'),
+      getStats: (params?: { entity?: string }) => {
+        const qs = new URLSearchParams();
+        if (params?.entity && params.entity !== 'ALL') qs.set('entity', params.entity);
+        return fetchRaw<any>('/billing_hospital/stats' + (qs.toString() ? '?' + qs : ''));
+      },
       writeOffBill: (id: string, p: Record<string, any> = {}) =>
         sendJson<any>('/billing_hospital/bills/' + id + '/write-off', 'POST', p),
       listUnbilledEncounters: (limit?: number) =>
@@ -1508,6 +1606,7 @@ export const api = {
       clearance: (source: string, source_id: number | string) =>
         fetchRaw<any>('/billing_hospital/clearance?source=' + encodeURIComponent(source) + '&source_id=' + encodeURIComponent(String(source_id))),
       claimsForm: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/claims-form'),
+      claimsFormByEncounter: (encounterId: number | string) => fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/claims-form'),
       patientAccount: (patientId: number | string) => fetchRaw<any>('/billing_hospital/patients/' + patientId + '/account'),
       sendToCashier: (encounterId: number | string) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/send-to-cashier', 'POST', {}),
@@ -1912,6 +2011,14 @@ export const api = {
           return fetchRaw<any>('/pharmacy/inventory/drugs' + (q ? '?' + q : ''));
         },
         drug: (formularyId: number | string) => fetchRaw<any>('/pharmacy/inventory/drugs/' + formularyId),
+        // Bin (stock) card: every receipt + dispense in date order with a running balance.
+        binCard: (formularyId: number | string, params?: { from?: string; to?: string }) => {
+          const qs = new URLSearchParams();
+          if (params?.from) qs.set('from', params.from);
+          if (params?.to) qs.set('to', params.to);
+          const q = qs.toString();
+          return fetchRaw<any>('/pharmacy/inventory/drugs/' + formularyId + '/bin-card' + (q ? '?' + q : ''));
+        },
         // Migrated per-batch pricing (mrp / purchase / cost / sale + margin).
         // royan_inventory_batches carries only a single unit_cost, so this is
         // the only view of actual margin per batch.
@@ -1936,6 +2043,13 @@ export const api = {
           if (params?.limit) qs.set('limit', String(params.limit));
           const q = qs.toString();
           return fetchRaw<any>('/pharmacy/inventory/trends/most-prescribed' + (q ? '?' + q : ''));
+        },
+        trendsMostDispensed: (params?: { window_days?: number; limit?: number }) => {
+          const qs = new URLSearchParams();
+          if (params?.window_days) qs.set('window_days', String(params.window_days));
+          if (params?.limit) qs.set('limit', String(params.limit));
+          const q = qs.toString();
+          return fetchRaw<any>('/pharmacy/inventory/trends/most-dispensed' + (q ? '?' + q : ''));
         },
         trendsRecentlyDispensed: (limit?: number) =>
           fetchRaw<any>('/pharmacy/inventory/trends/recently-dispensed' + (limit ? '?limit=' + limit : '')),
@@ -2102,6 +2216,9 @@ export const api = {
         sendJson<any>('/radiology/scancare/walk-in', 'POST', p),
       chargePreview: (orderId: number | string) =>
         fetchRaw<any>('/radiology/orders/' + orderId + '/charge-preview'),
+      /** Scancare image-server (PACS) viewer-URL link — read by everyone, set by admins. */
+      pacsConfig: () => fetchRaw<{ viewer_url: string | null }>('/radiology/pacs-config'),
+      setPacsConfig: (viewer_url: string) => sendJson<any>('/radiology/pacs-config', 'PUT', { viewer_url }),
       listOrders: (params?: { status?: string; modality?: string; patient_id?: number; encounter_id?: number; urgency?: string; date?: string; ordered_by?: string; view?: "active" | "done" }) => {
         const qs = new URLSearchParams();
         if (params?.view) qs.set('view', params.view);
@@ -2260,6 +2377,10 @@ export const api = {
     deleteTemplate: (id: number | string) =>
       sendJson<any>('/notifications/templates/' + id, 'DELETE', {}),
     stats: () => fetchRaw<any>('/notifications/stats'),
+    /** Notify a patient (e.g. result ready) over SMS/WhatsApp (Termii) and/or email. */
+    notifyPatient: (patientId: number | string, body: { channels?: string[]; kind?: string; message?: string; subject?: string; test_name?: string }) =>
+      sendJson<{ ok: boolean; patient_id: number; message: string; results: { channel: string; status: string; reason?: string; stub?: boolean }[] }>(
+        '/notifications/patient/' + patientId + '/notify', 'POST', body),
   },
   // ── Phase 6 — Telemedicine ───────────────────────────────────────────────
   telemedicine: {

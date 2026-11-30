@@ -16,9 +16,9 @@ const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximum
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
-function Kpi({ label, value, sub, icon, tone }: { label: string; value: React.ReactNode; sub?: React.ReactNode; icon: React.ReactNode; tone?: string }) {
-  return (
-    <Card>
+function Kpi({ label, value, sub, icon, tone, onClick }: { label: string; value: React.ReactNode; sub?: React.ReactNode; icon: React.ReactNode; tone?: string; onClick?: () => void }) {
+  const card = (
+    <Card className={cn("h-full", onClick && "transition-colors hover:border-primary/40 hover:bg-muted/30")}>
       <CardContent className="pt-5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -31,6 +31,9 @@ function Kpi({ label, value, sub, icon, tone }: { label: string; value: React.Re
       </CardContent>
     </Card>
   );
+  return onClick
+    ? <button type="button" onClick={onClick} className="text-left w-full" title={`Open — ${label}`}>{card}</button>
+    : card;
 }
 
 /** Scancare's own dashboard: its studies, queue and turnaround, and its money (billed, collected, owed, books). */
@@ -57,8 +60,8 @@ export function ScancareDashboard() {
           <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} /> Include Hope history (study counts, to Jan 2026)
         </label>
         <div className="ml-auto flex gap-2">
+          {/* Scancare's own Billing & cashier is a tab on this page — no separate button that jumps to the hospital's. */}
           <Button size="sm" variant="outline" className="gap-1.5" onClick={() => navigate("/finance/books?company=SCN")}><BookOpen className="h-3.5 w-3.5" /> Scancare Books</Button>
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => navigate("/hospital/billing")}><ReceiptText className="h-3.5 w-3.5" /> Billing &amp; Cashier</Button>
         </div>
       </div>
 
@@ -74,12 +77,16 @@ export function ScancareDashboard() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Billed" value={naira(m.billed)} icon={<ReceiptText className="h-4 w-4" />} sub={`${m.bills ?? 0} bills · HMO ${naira(m.hmo)}`} />
-        <Kpi label="Collected" value={naira(m.collected)} icon={<Wallet className="h-4 w-4" />} sub="cash, card and transfer received" tone="text-green-700 dark:text-green-400" />
+        <Kpi label="Billed" value={naira(m.billed)} icon={<ReceiptText className="h-4 w-4" />} sub={`${m.bills ?? 0} bills · HMO ${naira(m.hmo)}`}
+          onClick={() => navigate("/finance/books/sales?company=SCN")} />
+        <Kpi label="Collected" value={naira(m.collected)} icon={<Wallet className="h-4 w-4" />} sub="cash, card and transfer received" tone="text-green-700 dark:text-green-400"
+          onClick={() => navigate("/finance/books/banking?company=SCN")} />
         <Kpi label="Outstanding (all dates)" value={naira(m.outstanding)} icon={<Wallet className="h-4 w-4" />}
-          sub={`${m.outstanding_bills ?? 0} bills awaiting payment`} tone={Number(m.outstanding) > 0 ? "text-red-600" : undefined} />
+          sub={`${m.outstanding_bills ?? 0} bills awaiting payment`} tone={Number(m.outstanding) > 0 ? "text-red-600" : undefined}
+          onClick={() => navigate("/finance/books/sales?company=SCN")} />
         <Kpi label="In Scancare's books" value={d.books?.live ? naira(d.books.revenue) : "not set up"} icon={<BookOpen className="h-4 w-4" />}
-          sub={d.books?.live ? `revenue · expenses ${naira(d.books.expenses)}` : "Setup › Companies"} />
+          sub={d.books?.live ? `revenue · expenses ${naira(d.books.expenses)}` : "Setup › Companies"}
+          onClick={() => navigate("/finance/books?company=SCN")} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">

@@ -1,11 +1,20 @@
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Info, ShieldCheck, Wallet } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Loader2, Info, ShieldCheck, Wallet, BarChart3 } from "lucide-react";
+import {
+  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend, CartesianGrid,
+} from "recharts";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+
+// Two steady, distinguishable hues that read on light and dark: HMO teal, private indigo.
+const C_HMO = "#14b8a6";
+const C_PRIVATE = "#6366f1";
 
 /**
  * Revenue by service line, split between payers and self-funding patients.
@@ -21,12 +30,23 @@ import { cn } from "@/lib/utils";
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString()}`;
 
 export function RevenueSplitTab() {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const { data, isLoading } = useQuery({
-    queryKey: ["revenue-split"],
-    queryFn: () => api.hospital.billing.revenueSplit(),
+    queryKey: ["revenue-split", from, to],
+    queryFn: () => api.hospital.billing.revenueSplit({ date_from: from || undefined, date_to: to || undefined }),
   });
 
   const rows: any[] = data?.categories ?? [];
+
+  // Department comparison: total per department, HMO vs private stacked. Top 12 keeps it legible.
+  const chartData = useMemo(
+    () => rows
+      .map((r) => ({ name: r.category, HMO: Number(r.hmo_value ?? 0), Private: Number(r.private_value ?? 0), total: Number(r.total_value ?? 0) }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 12),
+    [rows],
+  );
 
   if (isLoading) {
     return (
@@ -38,6 +58,23 @@ export function RevenueSplitTab() {
 
   return (
     <div className="space-y-4">
+      {/* Date range — compare any period; blank means all time. */}
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="space-y-1">
+          <Label className="text-xs">From</Label>
+          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-40" />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">To</Label>
+          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-8 w-40" />
+        </div>
+        {(from || to) && (
+          <button className="text-xs text-muted-foreground underline" onClick={() => { setFrom(""); setTo(""); }}>
+            Clear
+          </button>
+        )}
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg border bg-card p-3">
           <p className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
@@ -68,6 +105,26 @@ export function RevenueSplitTab() {
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {data.basis}
         </p>
+      )}
+
+      {/* Department comparison chart — "see their charts, compare them together". */}
+      {chartData.length > 0 && (
+        <div className="rounded-md border p-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <BarChart3 className="h-3.5 w-3.5" /> Revenue by department{from || to ? " (selected period)" : ""}
+          </p>
+          <ResponsiveContainer width="100%" height={Math.max(180, chartData.length * 34)}>
+            <BarChart data={chartData} layout="vertical" margin={{ left: 12, right: 16, top: 4, bottom: 4 }}>
+              <CartesianGrid horizontal={false} strokeOpacity={0.15} />
+              <XAxis type="number" tickFormatter={(v) => `₦${Number(v).toLocaleString()}`} fontSize={11} />
+              <YAxis type="category" dataKey="name" width={120} fontSize={11} />
+              <Tooltip formatter={(v: any) => naira(v)} cursor={{ fillOpacity: 0.06 }} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="HMO" stackId="a" fill={C_HMO} radius={[0, 0, 0, 0]} />
+              <Bar dataKey="Private" stackId="a" fill={C_PRIVATE} radius={[0, 2, 2, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       )}
 
       <div className="overflow-x-auto rounded-md border">

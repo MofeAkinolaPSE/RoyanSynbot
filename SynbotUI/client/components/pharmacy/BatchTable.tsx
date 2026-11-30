@@ -18,6 +18,7 @@ export interface Batch {
   location?: string | null;
   received_at?: string | null;
   expiry_date?: string | null;
+  manufacture_date?: string | null;
 }
 
 function isExpired(iso?: string | null): boolean {
@@ -48,6 +49,7 @@ export function BatchTable({ batches, onAdjust, adjustingId }: {
           <TableRow>
             <TableHead className="whitespace-nowrap">Batch</TableHead>
             <TableHead className="whitespace-nowrap">On Hand</TableHead>
+            <TableHead className="whitespace-nowrap">Made</TableHead>
             <TableHead className="whitespace-nowrap">Expiry</TableHead>
             <TableHead className="whitespace-nowrap">Location</TableHead>
             <TableHead className="whitespace-nowrap">Adjust</TableHead>
@@ -63,6 +65,7 @@ export function BatchTable({ batches, onAdjust, adjustingId }: {
               <TableRow key={b.id} className={cn(b.quantity_on_hand <= 0 && "opacity-50", expired && "bg-red-500/5")}>
                 <TableCell className="font-mono text-xs">{b.batch_number}</TableCell>
                 <TableCell className="text-sm font-semibold tabular-nums">{b.quantity_on_hand}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">{b.manufacture_date ?? "—"}</TableCell>
                 <TableCell className="text-xs">
                   <div className="flex flex-col gap-1">
                     <span className="text-muted-foreground">{b.expiry_date ?? "—"}</span>

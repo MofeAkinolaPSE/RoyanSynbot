@@ -244,6 +244,8 @@ def list_orders(
         except Exception as exc:
             logger.warning("radiology order patient enrichment failed: %s", exc)
 
+    # Who ordered it, as a name not a raw JWT sub (the worklist, Scancare billing and the doctor dashboard all read this).
+    attach_staff_names(orders, {"ordered_by": "ordered_by_name"})
     return {"orders": orders, "count": len(orders)}
 
 
@@ -253,6 +255,7 @@ def get_order(order_id: int, user=Depends(verify_jwt)):
     # Same uuid-instead-of-a-name problem as lab: the panel prints whoever
     # verified the report, and the column holds a JWT subject.
     attach_staff_names([order], {
+        "ordered_by": "ordered_by_name",
         "verified_by": "verified_by_name",
         "radiologist_id": "radiologist_name",
     })
@@ -638,6 +641,37 @@ def radiology_stats(user=Depends(verify_jwt)):
         "reported_count": reported,
         "total": len(rows),
     }
+
+
+# ── Scancare image server (PACS) link ────────────────────────────────────────
+# The written report is captured in-app; the scan images themselves live on the
+# client's image server. We store a viewer-URL template here so the report can
+# offer "Open image viewer" per study. The actual server address is set on the
+# client site; placeholders {study_uid} {mrn} {order_id} {patient_id} are
+# substituted when the link is opened.
+class PacsConfig(BaseModel):
+    viewer_url: Optional[str] = None
+    model_config = {"extra": "ignore"}
+
+
+@router.get("/pacs-config")
+def get_pacs_config(user=Depends(verify_jwt)):
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        row = _q(conn, "SELECT value FROM royan_billing_settings WHERE key='scancare_pacs_viewer_url'")
+    return {"viewer_url": (row[0]["value"] if row else None) or None}
+
+
+@router.put("/pacs-config")
+def set_pacs_config(payload: PacsConfig, user=Depends(require_role("admin", "management"))):
+    from src.fin.db import q1 as _q1, tx as _tx
+    url = (payload.viewer_url or "").strip()
+    with _tx() as conn:
+        _q1(conn, """INSERT INTO royan_billing_settings (key, value) VALUES ('scancare_pacs_viewer_url', %s)
+                     ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value RETURNING value""", (url,))
+    audit_event("scancare_pacs_config_saved", {"has_url": bool(url)}, actor_id=user.get("sub"),
+                subject_type="billing_settings", subject_id="scancare_pacs_viewer_url")
+    return {"ok": True, "viewer_url": url or None}
 
 
 # ── ScanCare billing ─────────────────────────────────────────────────────────

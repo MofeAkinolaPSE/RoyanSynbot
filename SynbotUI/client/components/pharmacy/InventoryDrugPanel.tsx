@@ -14,6 +14,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/hooks/use-toast";
 import { RiskTierBadge, DetailRow } from "@/components/pharmacy/pharmacy-shared";
 import { BatchTable } from "@/components/pharmacy/BatchTable";
+import { BinCard } from "@/components/pharmacy/BinCard";
 import { DispensingTrendChart } from "@/components/pharmacy/DispensingTrendChart";
 import { HelpHint } from "@/components/help/HelpHint";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
@@ -21,18 +22,20 @@ import { cn } from "@/lib/utils";
 
 const INVENTORY_WRITE_ROLES = ["pharmacist", "admin"];
 
-const emptyReceiveForm = { batch_number: "", quantity_received: "", unit_cost: "", supplier: "", location: "", expiry_date: "" };
+const emptyReceiveForm = { batch_number: "", quantity_received: "", unit_cost: "", supplier: "", location: "", expiry_date: "", manufacture_date: "" };
 
-export function InventoryDrugPanel({ formularyId, onClose, onReorder }: {
+export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab }: {
   formularyId: number;
   onClose: () => void;
   onReorder: (formularyId: number, drugName: string, suggestedQty?: number | null) => void;
+  /** Open straight to a tab, e.g. "receive" for a one-click Refill. */
+  initialTab?: string;
 }) {
   const { roles } = useAuth();
   const canWrite = roles.some(r => INVENTORY_WRITE_ROLES.includes(r) || r === "admin");
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [tab, setTab] = useState("detail");
+  const [tab, setTab] = useState(initialTab ?? "detail");
   const [receiveForm, setReceiveForm] = useState({ ...emptyReceiveForm });
   const [adjustingId, setAdjustingId] = useState<number | null>(null);
 
@@ -79,6 +82,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder }: {
       supplier: receiveForm.supplier || undefined,
       location: receiveForm.location || undefined,
       expiry_date: receiveForm.expiry_date || undefined,
+      manufacture_date: receiveForm.manufacture_date || undefined,
     }),
     onSuccess: () => {
       toast({ title: "Batch received" });
@@ -157,6 +161,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder }: {
                 <TabsTrigger value="batches">Stock ({batches.length})</TabsTrigger>
                 <TabsTrigger value="pricing">Pricing{rates.length > 0 ? ` (${rates.length})` : ""}</TabsTrigger>
                 <TabsTrigger value="trend">Trend</TabsTrigger>
+                <TabsTrigger value="bincard">Bin card</TabsTrigger>
                 {canWrite && <TabsTrigger value="receive">Receive Stock</TabsTrigger>}
               </TabsList>
 
@@ -294,6 +299,11 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder }: {
                   <DispensingTrendChart events={data?.recent_dispensing ?? []} demand={demand} />
                 </TabsContent>
 
+                {/* ── Bin card (shared component, same data as Roy Books › Stock) ── */}
+                <TabsContent value="bincard" className="mt-0">
+                  <BinCard formularyId={formularyId} />
+                </TabsContent>
+
                 {/* ── Receive Stock ── */}
                 {canWrite && (
                   <TabsContent value="receive" className="mt-0 space-y-3">
@@ -343,6 +353,10 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder }: {
                       <div className="space-y-1">
                         <Label className="text-xs">Expiry Date</Label>
                         <Input type="date" value={receiveForm.expiry_date} onChange={e => setReceiveForm(f => ({ ...f, expiry_date: e.target.value }))} />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Manufactured</Label>
+                        <Input type="date" value={receiveForm.manufacture_date} onChange={e => setReceiveForm(f => ({ ...f, manufacture_date: e.target.value }))} />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs">Supplier</Label>

@@ -322,6 +322,7 @@ def list_bills(
     status: Optional[str] = Query(None),
     entity: Optional[str] = Query(None, description="ROYAN or SCANCARE - each company's own bills"),
     payer: Optional[str] = Query(None, description="hmo or private - the HMO desk's billing queue reads payer=hmo"),
+    care: Optional[str] = Query(None, description="ipd or opd - split the cashier's queue into inpatient vs outpatient bills"),
     limit: int = Query(50, ge=1, le=200),
     user=Depends(verify_jwt),
 ):
@@ -329,7 +330,9 @@ def list_bills(
     # historical import (259k+ rows, confirmed) must never crowd out or
     # masquerade as an actionable bill — same filter queue_clinical.py's
     # list_encounters already applies for the identical reason.
-    query = db.table(TABLE_BILLING).select("*").is_("external_source", None).order("billed_at", desc=True).limit(min(limit * 4, 400) if payer else limit)
+    # Payer/care are computed from the encounter after fetch, so widen the pull
+    # when one is set or the post-filter could return far fewer than `limit`.
+    query = db.table(TABLE_BILLING).select("*").is_("external_source", None).order("billed_at", desc=True).limit(min(limit * 4, 400) if (payer or care) else limit)
     if patient_id:
         query = query.eq("patient_id", patient_id)
     if encounter_id:
@@ -363,6 +366,8 @@ def list_bills(
     _attach_payer(bills)
     if payer in ("hmo", "private"):
         bills = [b for b in bills if b.get("payer_type") == payer]
+    if care in ("ipd", "opd"):
+        bills = [b for b in bills if b.get("care_type") == care]
 
     return {"bills": bills, "count": len(bills)}
 
@@ -376,7 +381,7 @@ def _attach_payer(bills: list[dict]) -> None:
     enc_ids = list({b["encounter_id"] for b in bills if b.get("encounter_id")})
     pat_ids = list({b["patient_id"] for b in bills if b.get("patient_id")})
     with _tx() as conn:
-        encs = {r["id"]: r for r in _q(conn, "SELECT id, payer_type, membership_id FROM royan_encounters WHERE id = ANY(%s)",
+        encs = {r["id"]: r for r in _q(conn, "SELECT id, payer_type, membership_id, encounter_type, bed_id FROM royan_encounters WHERE id = ANY(%s)",
                                          (enc_ids,))} if enc_ids else {}
         ins = {r["patient_id"]: r for r in _q(conn, """
             SELECT DISTINCT ON (p.id) p.id AS patient_id, COALESCE(h.name, NULLIF(trim(p.hmo_provider), '')) AS hmo_name,
@@ -392,6 +397,10 @@ def _attach_payer(bills: list[dict]) -> None:
         b["payer_type"] = payer
         b["hmo_name"] = i.get("hmo_name") if payer == "hmo" else None
         b["membership_id"] = (e.get("membership_id") or i.get("membership_id")) if payer == "hmo" else None
+        # Inpatient vs outpatient, so the cashier can split the two billing queues.
+        # A bill is inpatient when its encounter was admitted (type set to
+        # inpatient) or linked to a bed; everything else is outpatient.
+        b["care_type"] = "ipd" if (e.get("encounter_type") == "inpatient" or e.get("bed_id")) else "opd"
 
 
 def _derive_room_charges(encounter_id: int, patient_id: int) -> list:
@@ -546,6 +555,25 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
             status_code=409,
             detail="This bill has a discount waiting for admin approval. It cannot be settled until that is decided.",
         )
+
+    # Paying from the patient's prepaid card draws down their advance credit in Roy Books.
+    # Guard it here so a card payment can never exceed the balance (the books posting then
+    # allocates that existing credit to this bill — see fin/wallet.py + fin/integrations.py).
+    if payload.payment_method == "wallet":
+        if (bill.get("entity") or "ROYAN") == "SCANCARE":
+            raise HTTPException(status_code=409, detail="The patient card is for hospital services; a Scancare bill is paid directly.")
+        from src.fin.db import tx as _fin_tx
+        from src.fin.context import resolve_entity as _resolve_entity
+        from src.fin import wallet as _wallet
+        try:
+            with _fin_tx() as _c:
+                _bal = _wallet.balance(_c, _resolve_entity(_c, None), bill["patient_id"])
+        except Exception as exc:
+            logger.error("Wallet balance check failed: %s", exc)
+            raise HTTPException(status_code=500, detail="Could not read the patient's card balance")
+        if _bal < payload.amount:
+            raise HTTPException(status_code=409,
+                                detail=f"The patient's card balance is ₦{_bal:,.2f} — not enough to pay ₦{float(payload.amount):,.2f}.")
 
     data = {
         "billing_id": bill_id,
@@ -828,19 +856,31 @@ def update_claim_status(claim_id: int, payload: ClaimStatusUpdate, user=Depends(
 
 
 @router.get("/stats")
-def billing_stats(user=Depends(verify_jwt)):
-    """Server-computed KPI snapshot across ALL bills/claims — not capped by
+def billing_stats(
+    entity: Optional[str] = Query(None, description="ROYAN or SCANCARE — scope the KPIs to one company, matching the worklist"),
+    user=Depends(verify_jwt),
+):
+    """Server-computed KPI snapshot across all bills/claims — not capped by
     list_bills' limit, and not scoped to whatever bill-status filter pill or
     tab the frontend currently has active (the two client-side aggregation
-    bugs this replaces)."""
-    open_bills = (
+    bugs this replaces).
+
+    `entity` scopes the KPIs to one company so the cards always agree with the
+    bills worklist beneath them. Without it the Total Outstanding card counted
+    every company's open bills (e.g. a Scancare SCB bill) while the worklist
+    defaulted to ROYAN-only — so a cashier saw "₦40,000 outstanding" with no
+    matching bill in the list, and after a write-off it looked like the bill
+    had vanished. Same scope in, same scope out."""
+    bills_q = (
         db.table(TABLE_BILLING)
         .select("id,status,patient_balance,consultation_fee,lab_charges,pharmacy_charges,"
                 "ward_charges,procedure_charges,miscellaneous,discount,hmo_covered,subtotal")
         .is_("external_source", None)
         .in_("status", ["pending", "partial", "disputed"])
-        .execute().data or []
     )
+    if entity:
+        bills_q = bills_q.eq("entity", entity.upper())
+    open_bills = bills_q.execute().data or []
     pending_count  = sum(1 for b in open_bills if b["status"] == "pending")
     partial_count  = sum(1 for b in open_bills if b["status"] == "partial")
     disputed_count = sum(1 for b in open_bills if b["status"] == "disputed")
@@ -1294,41 +1334,51 @@ def visit_diagnoses(conn, encounter_id: int) -> list[dict]:
             for i, c in enumerate(codes)]
 
 
+def _clean_text(s) -> str:
+    """Flatten the stored line-break escapes Hope left in free text ("\\r\\n", real CR/LF) to commas so a
+    complaint or note reads on one line on the printed form instead of showing raw \\r\\n."""
+    s = str(s or "")
+    for sep in ("\\r\\n", "\\n", "\\r", "\r\n", "\n", "\r"):
+        s = s.replace(sep, ", ")
+    while ", ," in s:
+        s = s.replace(", ,", ",")
+    return " ".join(s.split()).strip(" ,")
+
+
 def _clinical_summary(enc: dict, note: dict) -> Optional[str]:
     """Complaint, then the doctor's assessment and plan, from the visit's latest note."""
     def text(v):
         if isinstance(v, dict):
             v = "; ".join(str(x) for x in v.values() if x)
-        return str(v).strip() if v else ""
-    parts = [enc.get("chief_complaint"), text(note.get("assessment")), text(note.get("plan"))]
+        return _clean_text(v) if v else ""
+    parts = [enc.get("chief_complaint"), text(note.get("subjective")), text(note.get("assessment")), text(note.get("plan"))]
     out = " | ".join(p for p in (text(x) for x in parts) if p)
-    return out[:600] or enc.get("notes")
+    return out[:800] or _clean_text(enc.get("notes")) or None
 
 
-@router.get("/bills/{bill_id}/claims-form")
-def get_claims_form(bill_id: int, user=Depends(verify_jwt)):
-    """Royan's HMO claims form for the visit on this bill: HMO, card number, diagnoses, investigations, consultation,
-    admission, and the drugs dispensed with dosage, duration and cost - with the patient's signature taken at the
-    pharmacy tablet. Everything billed for the visit (same company) is gathered, not only this bill."""
-    from src.fin.db import q as _q, q1 as _q1, tx as _tx
-    bill = _get_bill(bill_id)
-    company = bill.get("entity") or "ROYAN"
-    with _tx() as conn:
-        patient = _q1(conn, "SELECT * FROM royan_patients WHERE id=%s", (bill["patient_id"],)) or {}
-        enc = _q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (bill["encounter_id"],)) if bill.get("encounter_id") else None
-        ins = _q1(conn, """SELECT i.membership_id, h.name FROM royan_patient_insurance i LEFT JOIN royan_hmos h ON h.id=i.hmo_id
-                           WHERE i.patient_id=%s AND i.status='active' ORDER BY i.is_primary DESC, i.id LIMIT 1""",
-                  (bill["patient_id"],)) or {}
-        hmo = None
-        if bill.get("hmo_id"):
-            hmo = _q1(conn, "SELECT name FROM royan_hmos WHERE id::text=%s::text", (bill["hmo_id"],))
-        bill_ids = [bill_id]
-        if enc:
-            bill_ids = [r["id"] for r in _q(conn, """SELECT id FROM royan_billing WHERE encounter_id=%s AND status <> 'void'
-                                                      AND COALESCE(entity,'ROYAN')=%s""", (enc["id"], company))] or [bill_id]
+# Hope's generic import placeholders — when a record carries one of these, the real name lives elsewhere
+# (the dispensing row for a drug, the result parameters for a lab order) and we substitute it.
+_GENERIC_RX = {"imported prescription", "imported medication", "prescription", "medication", "drug"}
+_GENERIC_LAB = {"imported lab order", "lab order", "lab test", "laboratory", "investigation"}
+_GENERIC_RADIOLOGY = {"imported radiology order", "imported scan", "radiology order", "imaging", "scan"}
+
+
+def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, hmo_id):
+    """Build the HMO claims-form payload for a visit. Keyed on whatever bills belong to the encounter
+    (bill_ids may be empty for a pre-go-live visit with no itemised bill): the header, diagnoses, meds and
+    signature still render, the service lines are simply empty."""
+    from src.fin.db import q as _q, q1 as _q1
+    patient = _q1(conn, "SELECT * FROM royan_patients WHERE id=%s", (patient_id,)) or {}
+    ins = _q1(conn, """SELECT i.membership_id, h.name FROM royan_patient_insurance i LEFT JOIN royan_hmos h ON h.id=i.hmo_id
+                       WHERE i.patient_id=%s AND i.status='active' ORDER BY i.is_primary DESC, i.id LIMIT 1""",
+              (patient_id,)) or {}
+    hmo = None
+    if hmo_id:
+        hmo = _q1(conn, "SELECT name FROM royan_hmos WHERE id::text=%s::text", (hmo_id,))
+    if True:
         all_items = _q(conn, """SELECT description, category, quantity, unit_price, gross_amount, covered_amount, patient_amount,
                                        source, source_id, hmo_decision, hmo_approval_code
-                                FROM royan_bill_items WHERE billing_id = ANY(%s) ORDER BY id""", (bill_ids,))
+                                FROM royan_bill_items WHERE billing_id = ANY(%s) ORDER BY id""", (bill_ids or [-1],))
         # services the HMO team marked not covered are the patient's, not the HMO's: they stay off the claim
         items = [i for i in all_items if i.get("hmo_decision") != "not_covered"]
         not_covered = [i for i in all_items if i.get("hmo_decision") == "not_covered"]
@@ -1336,14 +1386,22 @@ def get_claims_form(bill_id: int, user=Depends(verify_jwt)):
         note = _q1(conn, """SELECT subjective, assessment, plan FROM royan_encounter_notes WHERE encounter_id=%s
                             ORDER BY (signed_at IS NULL), created_at DESC LIMIT 1""", (enc["id"],)) if enc else None
         meds = _q(conn, """SELECT p.id, p.drug_name, p.dosage, p.frequency, p.duration, p.quantity,
-                                  d.quantity_dispensed, d.total_cost, d.signature_url, d.dispensed_at
+                                  d.drug_name AS dispensed_name, d.quantity_dispensed, d.total_cost, d.signature_url, d.dispensed_at
                            FROM royan_prescriptions p LEFT JOIN LATERAL (
                                SELECT * FROM royan_dispensing x WHERE x.prescription_id=p.id ORDER BY x.dispensed_at DESC LIMIT 1) d ON true
                            WHERE p.encounter_id=%s ORDER BY p.prescribed_at""", (enc["id"],)) if enc else []
         claim = _q1(conn, """SELECT * FROM royan_insurance_claims WHERE billing_id = ANY(%s) ORDER BY id DESC LIMIT 1""", (bill_ids,))
     priced = {str(i["source_id"]): float(i["gross_amount"] or 0) for i in items if i.get("source") == "prescription"}
     excluded_rx = {str(i["source_id"]) for i in not_covered if i.get("source") == "prescription"}
-    medications = [{"name": m["drug_name"], "dosage": " ".join(x for x in (m.get("dosage"), m.get("frequency")) if x),
+    # Hope imported the prescription as the placeholder "Imported prescription" but the pharmacy recorded the real
+    # drug when it dispensed it — use that so the claim reads CALAMINE LOTION, PARACETAMOL 500MG TAB, not a placeholder.
+    def _drug_name(m):
+        n = (m.get("drug_name") or "").strip()
+        return m.get("dispensed_name") if (not n or n.lower() in _GENERIC_RX) and m.get("dispensed_name") else (n or "Medication")
+    def _dosage(m):
+        parts = [x for x in (m.get("dosage"), m.get("frequency")) if x and str(x).strip()]
+        return " ".join(dict.fromkeys(str(p).strip() for p in parts))  # "as directed" + "as directed" -> "as directed"
+    medications = [{"name": _drug_name(m), "dosage": _dosage(m),
                     "duration": m.get("duration"), "quantity": m.get("quantity_dispensed") or m.get("quantity"),
                     "cost": priced.get(str(m["id"]), float(m.get("total_cost") or 0)), "dispensed": bool(m.get("dispensed_at"))}
                    for m in meds if str(m["id"]) not in excluded_rx]
@@ -1359,9 +1417,41 @@ def get_claims_form(bill_id: int, user=Depends(verify_jwt)):
     def lines(*cats):
         return [{"description": i["description"], "cost": float(i["gross_amount"] or 0)} for i in items if (i.get("category") or "") in cats]
 
+    # A migrated visit has no bill_items, but its lab and imaging orders live in the clinical tables. Pull the
+    # investigations straight from there so a past HMO claim still lists what was actually done, priced from the
+    # lab catalog where it can be matched (radiology lists by name). Only used when bill_items have none.
+    clinical_invest: list[dict] = []
+    if enc:
+        for lo in _q(conn, """SELECT o.id, o.test_name, lc.base_price
+                              FROM royan_lab_orders o LEFT JOIN royan_lab_catalog lc ON lc.id=o.catalog_id
+                              WHERE o.encounter_id=%s ORDER BY o.id""", (enc["id"],)):
+            name = (lo.get("test_name") or "").strip()
+            # Hope imported the order as "Imported lab order" but the result rows name each parameter measured
+            # (Wbc, Neutrophils, …) — list those so the claim shows what was actually tested.
+            if not name or name.lower() in _GENERIC_LAB:
+                params = _q(conn, """SELECT DISTINCT (result_data::jsonb)->>'parameter' AS p FROM royan_lab_results
+                                     WHERE lab_order_id=%s AND (result_data::jsonb)->>'parameter' IS NOT NULL""", (lo["id"],))
+                pnames = [p["p"] for p in params if p.get("p")]
+                name = (", ".join(pnames[:8]) + ("…" if len(pnames) > 8 else "")) if pnames else "Laboratory investigation"
+            clinical_invest.append({"description": name, "cost": float(lo.get("base_price") or 0)})
+        for ro in _q(conn, """SELECT test_name, modality FROM royan_radiology_orders WHERE encounter_id=%s ORDER BY id""", (enc["id"],)):
+            rname = (ro.get("test_name") or "").strip()
+            if not rname or rname.lower() in _GENERIC_RADIOLOGY:
+                rname = ro.get("modality") or "Imaging study"
+            clinical_invest.append({"description": rname, "cost": 0.0})
+
     primary = [d for d in diagnoses if (d.get("diagnosis_type") or "").lower() in ("primary", "principal", "final", "")]
     others = [d for d in diagnoses if d not in primary[:1]]
+    # No coded diagnosis on a migrated visit, but the doctor did record why the patient came. Show the presenting
+    # complaint on the diagnosis line (clearly labelled, not passed off as a coded diagnosis) so the form is not blank.
+    complaint = _clean_text((enc or {}).get("chief_complaint"))
+    primary_dx = ", ".join(d["description"] or d["icd_code"] or "" for d in primary[:1])
+    if not primary_dx and complaint:
+        primary_dx = f"Presenting complaint: {complaint}"
     total = round(sum(float(i["gross_amount"] or 0) for i in items), 2)
+    if not items:
+        # Migrated visit: total what the claim actually lists (investigations + the drugs dispensed).
+        total = round(sum(l["cost"] for l in clinical_invest) + sum(float(m.get("cost") or 0) for m in medications), 2)
     born = patient.get("date_of_birth")
     age = None
     if born:
@@ -1369,18 +1459,18 @@ def get_claims_form(bill_id: int, user=Depends(verify_jwt)):
         age = today.year - born.year - ((today.month, today.day) < (born.month, born.day))
     return {
         "company": company,
-        "bill_number": bill.get("bill_number"),
+        "bill_number": bill_number,
         "hmo_name": (hmo or {}).get("name") or (claim or {}).get("hmo_provider") or ins.get("name") or patient.get("hmo_provider"),
         "patient_name": " ".join(x for x in (patient.get("first_name"), patient.get("last_name")) if x),
         "health_card_no": ins.get("membership_id") or (enc or {}).get("membership_id") or patient.get("hmo_id"),
         "mrn": patient.get("mrn"),
         "age": age,
         "sex": patient.get("gender"),
-        "date_of_attendance": (enc or {}).get("created_at") or bill.get("billed_at"),
-        "primary_diagnosis": ", ".join(d["description"] or d["icd_code"] or "" for d in primary[:1]),
+        "date_of_attendance": (enc or {}).get("created_at"),
+        "primary_diagnosis": primary_dx,
         "differential_diagnosis": ", ".join(d["description"] or d["icd_code"] or "" for d in others),
         "consultation": lines("consultation", "registration"),
-        "investigations": lines("lab", "radiology", "imaging"),
+        "investigations": lines("lab", "radiology", "imaging") or clinical_invest,
         "procedures": lines("procedure", "surgery", "theatre"),
         "admission": lines("ward", "admission", "nursing"),
         "other": [l for l in lines(*{(i.get("category") or "") for i in items} - {
@@ -1398,6 +1488,47 @@ def get_claims_form(bill_id: int, user=Depends(verify_jwt)):
         "verified_by": (enc or {}).get("hmo_verified_by"),
         "encounter_id": (enc or {}).get("id"),
     }
+
+
+@router.get("/bills/{bill_id}/claims-form")
+def get_claims_form(bill_id: int, user=Depends(verify_jwt)):
+    """Royan's HMO claims form for the visit on this bill: HMO, card number, diagnoses, investigations, consultation,
+    admission, and the drugs dispensed with dosage, duration and cost - with the patient's signature taken at the
+    pharmacy tablet. Everything billed for the visit (same company) is gathered, not only this bill."""
+    from src.fin.db import q as _q, q1 as _q1, tx as _tx
+    bill = _get_bill(bill_id)
+    company = bill.get("entity") or "ROYAN"
+    with _tx() as conn:
+        enc = _q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (bill["encounter_id"],)) if bill.get("encounter_id") else None
+        bill_ids = [bill_id]
+        if enc:
+            bill_ids = [r["id"] for r in _q(conn, """SELECT id FROM royan_billing WHERE encounter_id=%s AND status <> 'void'
+                                                      AND COALESCE(entity,'ROYAN')=%s""", (enc["id"], company))] or [bill_id]
+        return _claims_form_core(conn, patient_id=bill["patient_id"], enc=enc, company=company,
+                                 bill_ids=bill_ids, bill_number=bill.get("bill_number"), hmo_id=bill.get("hmo_id"))
+
+
+@router.get("/encounters/{encounter_id}/claims-form")
+def get_claims_form_for_encounter(encounter_id: int, user=Depends(verify_jwt)):
+    """The same HMO claims form, reached from a visit (the HMO desk opens it by clicking a visit in the patient's
+    side panel). Gathers every non-void bill on the encounter; a pre-go-live visit with no itemised bill still
+    renders the header, diagnoses and any dispensed drugs so the desk can see what the visit was."""
+    from src.fin.db import q as _q, q1 as _q1, tx as _tx
+    with _tx() as conn:
+        enc = _q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (encounter_id,))
+        if not enc:
+            raise HTTPException(status_code=404, detail=f"Encounter {encounter_id} not found")
+        bills = _q(conn, """SELECT id, bill_number, hmo_id, COALESCE(entity,'ROYAN') AS entity FROM royan_billing
+                            WHERE encounter_id=%s AND status <> 'void' ORDER BY id""", (encounter_id,))
+        if bills:
+            company = bills[0]["entity"]
+            bill_ids = [b["id"] for b in bills]
+            bill_number = bills[0].get("bill_number")
+            hmo_id = bills[0].get("hmo_id")
+        else:
+            company, bill_ids, bill_number, hmo_id = "ROYAN", [], None, None
+        return _claims_form_core(conn, patient_id=enc["patient_id"], enc=enc, company=company,
+                                 bill_ids=bill_ids, bill_number=bill_number, hmo_id=hmo_id)
 
 
 # ─── Inpatient Running Bill ───────────────────────────────────────────────────
@@ -2011,6 +2142,47 @@ def list_consultation_tariffs(user=Depends(verify_jwt)):
         mode = _q(conn, "SELECT value FROM royan_billing_settings WHERE key='pay_first'")
         sig = {r["key"]: r["value"] for r in _q(conn, "SELECT key, value FROM royan_billing_settings WHERE key = ANY(%s)",
                                                (list(SIGNATORY_KEYS),))}
+
+    # Resolve each doctor's EFFECTIVE specialty + default fee for display, using the same precedence the cashier's
+    # quote uses (consultation_quote): their own explicit tariff, else a match on their staff specialty, else their
+    # department, else General Practice. So the admin page shows the real specialty + what the patient will actually
+    # be charged, instead of a bare "From staff record". The doctor's own fee still overrides when it is set.
+    # Most doctors carry their field in `department`, spelled their own way ("General Practitioner", "Pediatric"),
+    # so a synonym map folds the common spellings onto the tariff names before matching.
+    _SYN = {
+        "general practitioner": "general practice", "general medicine": "general practice",
+        "general": "general practice", "physician": "general practice", "opd": "general practice",
+        "family medicine": "general practice", "gp": "general practice",
+        "pediatric": "paediatrics", "pediatrics": "paediatrics", "paediatric": "paediatrics",
+        "psychiatrist": "psychiatry", "general surgery": "surgery", "surgeon": "surgery",
+        "ent": "ear, nose & throat", "ear nose and throat (ent)": "ear, nose & throat",
+        "ear nose and throat": "ear, nose & throat", "ear, nose and throat": "ear, nose & throat",
+        "neuro surgery": "neurosurgery", "obs & gyn": "gynaecology", "obstetrics & gynaecology": "gynaecology",
+        "obstetrics and gynaecology": "gynaecology", "o&g": "gynaecology", "orthopedics": "orthopaedics",
+    }
+
+    def _canon(name):
+        k = (name or "").strip().lower()
+        return _SYN.get(k, k)
+
+    by_id = {t["id"]: t for t in tariffs}
+    by_spec = {(t.get("specialty") or "").strip().lower(): t for t in tariffs if t.get("specialty")}
+    by_dept = {(t.get("department_code") or "").strip().lower(): t for t in tariffs if t.get("department_code")}
+    gp = by_spec.get("general practice") or by_spec.get("general medicine")
+    for doc in doctors:
+        rt = by_id.get(doc.get("tariff_id")) if doc.get("tariff_id") else None
+        if not rt and doc.get("staff_specialty"):
+            rt = by_spec.get(_canon(doc["staff_specialty"]))
+        if not rt and doc.get("department"):
+            dep = doc["department"].strip().lower()
+            rt = by_spec.get(_canon(dep)) or by_dept.get(dep)
+        if not rt:
+            rt = gp
+        doc["resolved_tariff_id"] = rt["id"] if rt else None
+        doc["resolved_specialty"] = rt.get("specialty") if rt else None
+        doc["resolved_initial_price"] = rt.get("initial_price") if rt else None
+        doc["resolved_follow_up_price"] = rt.get("follow_up_price") if rt else None
+
     return {"tariffs": tariffs, "doctors": doctors, "registration": reg[0] if reg else None,
             "pay_first": mode[0]["value"] if mode else "off", "signatories": sig}
 

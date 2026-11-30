@@ -156,6 +156,140 @@ export function composeNotePayload(d: SoapDraft): ComposedNote {
   };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Reverse direction: a stored note / a template -> draft sections.
+//
+// composeNotePayload writes labelled blocks ("Chief complaint: …", "General
+// examination: …", "Primary: … [CODE]", a trailing "Orders:" list). These two
+// helpers read that shape back so a previous note can be COPIED FORWARD into a
+// fresh draft, and a template's phrases can be APPLIED across all four sections
+// at once. Both feed the reducer's "applySections" action, which only ever
+// appends — so a wrong guess here can never delete a clinician's work.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Sections merged into a draft by copy-forward / template-apply. */
+export interface AppliedSections {
+  chief_complaint?: string;
+  hpc?: string;
+  ros?: string;
+  general?: string;
+  systemic?: string;
+  assessment?: string;
+  plan?: string;
+  diagnoses?: DiagnosisEntry[];
+}
+
+/** Slice a block into {label -> value} by locating each label in order; values may be multi-line. */
+function extractLabelled(block: string, labels: string[]): { map: Record<string, string>; rest: string } {
+  const text = block ?? "";
+  const hits = labels
+    .map((label) => ({ label, idx: text.indexOf(label) }))
+    .filter((h) => h.idx >= 0)
+    .sort((a, b) => a.idx - b.idx);
+  const map: Record<string, string> = {};
+  for (let i = 0; i < hits.length; i++) {
+    const start = hits[i].idx + hits[i].label.length;
+    const end = i + 1 < hits.length ? hits[i + 1].idx : text.length;
+    map[hits[i].label] = text.slice(start, end).replace(/^[:\s]+/, "").trim();
+  }
+  // Text before the first label (or the whole block when no label matched).
+  const rest = hits.length ? text.slice(0, hits[0].idx).trim() : text.trim();
+  return { map, rest };
+}
+
+const DIAGNOSIS_LINE = /^(Primary|Secondary):\s*(.+?)\s*\[([^\]]+)\]\s*(?:\(([^)]*)\))?\s*$/;
+
+/**
+ * Reverse a stored note back into draft sections for copy-forward.
+ * Carries diagnoses forward (the problem usually persists between visits) but
+ * deliberately DROPS the rendered "Orders:" list — orders are specific to the
+ * visit that placed them and must not be silently re-issued on a new encounter.
+ */
+export function parseNoteToSections(note: {
+  subjective?: string | null;
+  objective?: string | null;
+  assessment?: string | null;
+  plan?: string | null;
+  content?: string | null;
+  icd10_codes?: string[] | null;
+}): AppliedSections {
+  const out: AppliedSections = {};
+
+  // ── Subjective ──
+  const subj = clean(note.subjective);
+  if (subj) {
+    const { map, rest } = extractLabelled(subj, [
+      "Chief complaint:",
+      "History of presenting complaint:",
+      "Review of systems:",
+    ]);
+    if (map["Chief complaint:"]) out.chief_complaint = map["Chief complaint:"];
+    out.hpc = [map["History of presenting complaint:"], rest].filter(Boolean).join("\n") || undefined;
+    if (map["Review of systems:"]) out.ros = map["Review of systems:"];
+  }
+
+  // ── Objective ── Whole block into "General examination" (minus its own label):
+  // re-splitting systemic prose reliably is not worth the risk of mangling it.
+  const obj = clean(note.objective);
+  if (obj) out.general = obj.replace(/^General examination:\s*/, "").trim();
+
+  // ── Assessment ── structured diagnoses + any free text.
+  const asmt = clean(note.assessment);
+  if (asmt) {
+    const diagnoses: DiagnosisEntry[] = [];
+    const textLines: string[] = [];
+    for (const line of asmt.split("\n")) {
+      const m = line.match(DIAGNOSIS_LINE);
+      if (m) {
+        diagnoses.push({ icd_code: m[3].trim(), description: m[2].trim(), is_primary: m[1] === "Primary" });
+      } else if (line.trim()) {
+        textLines.push(line);
+      }
+    }
+    if (diagnoses.length) out.diagnoses = diagnoses;
+    if (textLines.length) out.assessment = textLines.join("\n");
+  }
+
+  // ── Plan ── narrative only; strip the trailing "Orders:" block.
+  let plan = clean(note.plan);
+  if (plan) {
+    const oi = plan.indexOf("\n\nOrders:\n");
+    if (oi >= 0) plan = plan.slice(0, oi);
+    plan = plan.replace(/^Orders:\n[\s\S]*$/, "").trim();
+    if (plan) out.plan = plan;
+  }
+
+  // Older free-text notes keep everything in `content`. Lose nothing: surface it in HPI.
+  if (!out.chief_complaint && !out.hpc && !out.general && !out.assessment && !out.plan && !out.diagnoses) {
+    const body = clean(note.content);
+    if (body) out.hpc = body;
+  }
+  return out;
+}
+
+/** Group a template's phrase rows (context_type + text) into draft sections for apply-all. */
+export function templateTextsToSections(
+  texts: { context_type: string; text: string }[] | undefined,
+): AppliedSections {
+  const bucket: Record<string, string[]> = {};
+  for (const t of texts ?? []) {
+    const ctx = (t.context_type || "").toLowerCase();
+    const text = clean(t.text);
+    if (text) (bucket[ctx] ??= []).push(text);
+  }
+  const join = (ctx: string) => (bucket[ctx]?.length ? bucket[ctx].join("\n") : undefined);
+  return {
+    chief_complaint: join("chief_complaint"),
+    // "subjective" phrases are history-of-complaint prose; ROS has its own context.
+    hpc: join("subjective"),
+    ros: join("review_of_systems"),
+    // "general" and "objective" both land in the general-examination box.
+    general: [join("objective"), join("general")].filter(Boolean).join("\n") || undefined,
+    assessment: join("assessment"),
+    plan: join("plan"),
+  };
+}
+
 /**
  * Append text into an existing field at the caret, keeping paragraphing sane.
  * Used by every template/phrase insert.

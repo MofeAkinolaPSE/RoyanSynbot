@@ -80,6 +80,37 @@ def send_whatsapp(to_phone: str, message: str) -> dict[str, Any]:
     return resp.json()
 
 
+# ── SMS (Termii) ───────────────────────────────────────────────────────────────
+
+def send_sms(to_phone: str, message: str) -> dict[str, Any]:
+    """
+    Send a plain SMS via Termii (same /sms/send endpoint as WhatsApp, channel 'dnd'
+    so transactional alerts reach Do-Not-Disturb numbers in Nigeria).
+    `to_phone` must include country code without '+' (e.g. "2348012345678").
+    Returns the Termii API response dict. Raises ValueError if TERMII_API_KEY is unset.
+    """
+    if not TERMII_API_KEY:
+        raise ValueError(
+            "TERMII_API_KEY is not set. Add it to your .env file to enable SMS sending."
+        )
+
+    phone = to_phone.strip().lstrip("+")
+    if not phone.isdigit():
+        raise ValueError(f"Invalid phone number format: {to_phone!r}")
+
+    payload = {
+        "api_key":  TERMII_API_KEY,
+        "to":       phone,
+        "from":     TERMII_SENDER,
+        "sms":      message,
+        "type":     "plain",
+        "channel":  "dnd",   # transactional; falls back to generic route when dnd unavailable
+    }
+    resp = requests.post(f"{TERMII_BASE_URL}/sms/send", json=payload, timeout=15)
+    resp.raise_for_status()
+    return resp.json()
+
+
 # ── Email (Gmail SMTP) ────────────────────────────────────────────────────────
 
 def send_email(to_email: str, subject: str, body: str) -> None:

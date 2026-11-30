@@ -44,6 +44,7 @@ from src.db import audit_event, db
 from src.middleware import verify_jwt
 from src.services.patient_context import invalidate_patient_context
 from src.services.realtime import realtime_hub
+from src.services.signatures import attach_signatures
 
 logger = logging.getLogger(__name__)
 
@@ -665,6 +666,11 @@ def list_encounters(
         False,
         description="If true and no status filter is given, return all non-discharged encounters",
     ),
+    exclude_inpatients: bool = Query(
+        False,
+        description="If true, drop encounters whose patient currently occupies a bed — the OPD queue uses this so an "
+                    "admitted patient leaves OPD and appears only on the IPD board.",
+    ),
     limit: int = Query(50, ge=1, le=200),
     user=Depends(verify_jwt),
 ):
@@ -704,6 +710,25 @@ def list_encounters(
         query = query.eq("patient_id", patient_id)
     result = query.execute()
     encounters = _enrich_encounters(result.data or [])
+
+    # An admitted patient belongs on the IPD board, not the OPD queue. Bed
+    # occupancy is the fact on the ground (an inpatient is someone in a bed), so
+    # the OPD view asks us to drop any encounter whose patient currently holds a
+    # bed. Scoped to this flag — other consumers (a patient_id lookup, the
+    # nursing worklist) still see every active encounter.
+    if exclude_inpatients and encounters:
+        try:
+            bedded_rows = (
+                db.table(TABLE_BEDS).select("current_patient_id")
+                # This wrapper spells IS NOT NULL as is_(col, "not.null"); .not_.is_() fails at runtime.
+                .is_("current_patient_id", "not.null").execute().data or []
+            )
+            bedded = {r["current_patient_id"] for r in bedded_rows if r.get("current_patient_id") is not None}
+            if bedded:
+                encounters = [e for e in encounters if e.get("patient_id") not in bedded]
+        except Exception as exc:
+            logger.warning("exclude_inpatients filter failed: %s", exc)
+
     owed = _outstanding_by_encounter([e["id"] for e in encounters if e.get("id")])
     for e in encounters:
         e["amount_owed"] = round(owed.get(int(e["id"]), 0.0), 2) if e.get("id") else 0.0
@@ -1206,7 +1231,7 @@ def list_encounter_notes(encounter_id: int, user=Depends(verify_jwt)):
             for n in notes:
                 n.setdefault("addenda", [])
 
-    return {"notes": notes, "count": len(notes)}
+    return {"notes": notes, "count": len(notes), "signatures": attach_signatures(notes)}
 
 
 class NoteAddendumCreate(BaseModel):
@@ -1555,17 +1580,32 @@ def decide_admission_request(
     }
 
     if payload.accept and payload.bed_id:
-        bed = db.table("royan_beds").select("id,status,current_patient_id").eq("id", payload.bed_id).limit(1).execute().data
+        bed = db.table("royan_beds").select("id,ward_id,status,current_patient_id").eq("id", payload.bed_id).limit(1).execute().data
         if not bed:
             raise HTTPException(status_code=404, detail="That bed does not exist")
         occupant = bed[0].get("current_patient_id")
         if occupant and str(occupant) != str(req["patient_id"]):
             raise HTTPException(status_code=409, detail="That bed is already occupied.")
+        bed_ward_id = bed[0].get("ward_id")
+        enc_id = req.get("encounter_id")
         db.table("royan_beds").update({
             "status": "occupied",
             "current_patient_id": req["patient_id"],
+            # Carry the doctor's open encounter onto the bed so the IPD panel has a
+            # record to write against the moment the patient lands on the ward.
+            "current_encounter_id": enc_id,
             "admitted_at": now,
         }).eq("id", payload.bed_id).execute()
+        # Link that encounter to the bed/ward, so the stay, the charge and the
+        # queue all agree on where the patient is — and so the OPD queue, which
+        # now excludes bedded patients, moves them to IPD in one step.
+        if enc_id:
+            try:
+                db.table(TABLE_ENCOUNTERS).update(
+                    {"bed_id": payload.bed_id, "ward_id": bed_ward_id, "encounter_type": "inpatient"}
+                ).eq("id", enc_id).execute()
+            except Exception as exc:
+                logger.warning("Could not link encounter %s to bed %s: %s", enc_id, payload.bed_id, exc)
         update["bed_id"] = payload.bed_id
 
     db.table(TABLE_ADMISSION_REQUESTS).update(update).eq("id", request_id).execute()
@@ -1700,6 +1740,7 @@ def list_inpatients(user=Depends(verify_jwt)):
 
         out.append({
             "bed_id": b["id"],
+            "ward_id": b.get("ward_id"),
             "encounter_id": b.get("current_encounter_id"),
             "patient_id": b.get("current_patient_id"),
             "patient_name": ("%s %s" % (pt.get("first_name", ""), pt.get("last_name", ""))).strip() or None,

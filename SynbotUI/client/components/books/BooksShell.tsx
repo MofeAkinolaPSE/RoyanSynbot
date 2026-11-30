@@ -1,25 +1,27 @@
 import { ReactNode, useEffect } from "react";
 import { NavLink, useSearchParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, CalendarRange } from "lucide-react";
 import { PageHeader } from "@/components/workspace/PageHeader";
+import { api } from "@/lib/api-client";
 import { fmtDate } from "@/lib/books-api";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useBooks } from "./kit";
 import { DrillProvider } from "./lineage";
 
 const NAV = [
-  { to: "/finance/books", label: "Control Tower", end: true },
-  { to: "/hospital/billing", label: "Billing & Cashier" },
-  { to: "/finance/books/sales", label: "Receivables (Patients & HMOs)" },
-  { to: "/finance/books/purchases", label: "Purchases & Payables" },
-  { to: "/finance/books/stock", label: "Stock" },
-  { to: "/finance/books/banking", label: "Banking" },
-  { to: "/finance/books/ledger", label: "Journals & Ledger" },
-  { to: "/finance/books/statements", label: "Financial Statements" },
-  { to: "/finance/books/reports", label: "Report Center" },
-  { to: "/finance/books/assets", label: "Fixed Assets" },
-  { to: "/finance/books/close", label: "Close & Controls" },
-  { to: "/finance/books/setup", label: "Setup" },
+  { to: "/finance/books", label: "Control Tower", end: true, tour: "books-nav-control-tower" },
+  { to: "/finance/books/billing", label: "Billing & Cashier", tour: "books-nav-billing" },
+  { to: "/finance/books/sales", label: "Receivables (Patients & HMOs)", tour: "books-nav-sales" },
+  { to: "/finance/books/purchases", label: "Purchases & Payables", tour: "books-nav-purchases" },
+  { to: "/finance/books/stock", label: "Stock", tour: "books-nav-stock" },
+  { to: "/finance/books/banking", label: "Banking", tour: "books-nav-banking" },
+  { to: "/finance/books/ledger", label: "Journals & Ledger", tour: "books-nav-ledger" },
+  { to: "/finance/books/statements", label: "Financial Statements", tour: "books-nav-statements" },
+  { to: "/finance/books/reports", label: "Report Center", tour: "books-nav-reports" },
+  { to: "/finance/books/assets", label: "Fixed Assets", tour: "books-nav-assets" },
+  { to: "/finance/books/close", label: "Close & Controls", tour: "books-nav-close" },
+  { to: "/finance/books/setup", label: "Setup", tour: "books-nav-setup" },
 ];
 
 // The companies kept in Roy Books. Scancare (imaging) is a separate business with its own books; every scan billed,
@@ -27,6 +29,8 @@ const NAV = [
 export const COMPANIES = [
   { code: "RHL", label: "Royan Hospital", books: "Roy Books" },
   { code: "SCN", label: "Scancare", books: "Scancare Books" },
+  // The Clinical Follow-up module keeps its own books: its service charges post here, never mixed with RHL/SCN.
+  { code: "CLF", label: "Clinical Follow-up", books: "Clinical Follow-up Books" },
 ];
 
 export function currentCompany(): string {
@@ -49,15 +53,30 @@ function CompanySwitch() {
   const [params, setParams] = useSearchParams();
   const switchTo = useCompanySwitch();
   const wanted = params.get("company");
+  // Clinical Follow-up keeps its own company (CLF). It is a gated module: only a user who holds the per-user grant
+  // may see its books, so the CLF company is hidden otherwise — and the backend denies CLF either way, so this is
+  // presentation, not the gate. The access check never 403s.
+  const { data: cf, isSuccess } = useQuery({
+    queryKey: ["clinical-followup-access"],
+    queryFn: () => api.clinicalFollowup.access(),
+    staleTime: 300_000,
+  });
+  const clfAllowed = !!cf?.granted;
+  const companies = clfAllowed ? COMPANIES : COMPANIES.filter((c) => c.code !== "CLF");
   useEffect(() => {
     if (wanted && wanted !== currentCompany()) switchTo(wanted);
     if (wanted) { params.delete("company"); setParams(params, { replace: true }); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted]);
-  const cur = wanted ?? currentCompany();
+  // A user whose CLF access was turned off must not stay stuck on the CLF books (every call there now 403s).
+  useEffect(() => {
+    if (isSuccess && !clfAllowed && currentCompany() === "CLF") switchTo("RHL");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSuccess, clfAllowed]);
+  const cur = (wanted ?? currentCompany()) === "CLF" && !clfAllowed ? "RHL" : (wanted ?? currentCompany());
   return (
     <span className="inline-flex rounded-full border p-0.5 text-xs">
-      {COMPANIES.map((c) => (
+      {companies.map((c) => (
         <button key={c.code} type="button" onClick={() => switchTo(c.code)}
           className={`rounded-full px-3 py-1 ${cur === c.code ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
           {c.label}
@@ -78,6 +97,7 @@ export function BooksShell({ title, subtitle, actions, children }: { title: stri
       <PageHeader icon={BookOpen} title={title}
                   subtitle={subtitle ? `${company.books} · ${subtitle}` : (ctx?.entity ? `${ctx.entity.name} · ${company.books}` : company.books)}
                   actions={<>
+                    <ShowMeHow only={["roy-books-tour", "dept-stock"]} />
                     <CompanySwitch />
                     {period && (
                       <span className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs">
@@ -98,8 +118,8 @@ export function BooksShell({ title, subtitle, actions, children }: { title: stri
                     {actions}
                   </>} />
       <nav className="-mx-1 flex gap-1 overflow-x-auto border-b pb-px">
-        {NAV.map((n) => company.code === "SCN" && n.to === "/hospital/billing" ? { ...n, to: "/hospital/radiology?tab=billing", label: "Scancare Billing & Cashier" } : n).map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end}
+        {NAV.map((n) => company.code === "SCN" && n.to === "/finance/books/billing" ? { ...n, to: "/hospital/radiology?tab=billing", label: "Scancare Billing & Cashier" } : n).map((n) => (
+          <NavLink key={n.to} to={n.to} end={n.end} data-tour-id={n.tour}
                    className={({ isActive }) => `whitespace-nowrap rounded-t-md px-3 py-2 text-sm ${isActive ? "border-b-2 border-primary font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
             {n.label}
           </NavLink>

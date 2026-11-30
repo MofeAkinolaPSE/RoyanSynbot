@@ -64,7 +64,9 @@ SPECIMEN_TYPES   = {"blood", "urine", "stool", "sputum", "csf", "swab", "tissue"
 # ---------------------------------------------------------------------------
 
 class LabOrderCreate(BaseModel):
-    encounter_id: int
+    # Optional so the lab can raise a test itself from the Laboratory page (P13f):
+    # when omitted we attach it to the patient's open visit so it still bills.
+    encounter_id: Optional[int] = None
     patient_id: int
     test_name: str = Field(..., min_length=1, max_length=200)
     test_code: Optional[str] = None
@@ -152,6 +154,10 @@ class AnalyteDef(BaseModel):
     normal_high: Optional[float] = None
     critical_low: Optional[float] = None
     critical_high: Optional[float] = None
+    # A free-text normal range ("Male: 40-52", "Negative", "< 5"), for the many
+    # analytes whose range isn't a simple numeric low/high. report_parameters
+    # prefers this over the computed low-high when present.
+    reference_range: Optional[str] = None
 
     model_config = {"extra": "ignore"}
 
@@ -407,6 +413,22 @@ def place_lab_order(payload: LabOrderCreate, user=Depends(verify_jwt)):
         raise HTTPException(status_code=422, detail=f"urgency must be one of {URGENCY_LEVELS}")
 
     data = payload.model_dump(exclude_none=True)
+
+    # Lab-initiated order (no encounter supplied): attach to the patient's open
+    # visit so the test still flows to billing. No open visit -> refuse, rather
+    # than create an unbilled orphan order (finance integrity, the top theme).
+    if not data.get("encounter_id"):
+        from src.fin.db import tx as _tx
+        from src.services.encounter_service import get_active_encounter
+        with _tx() as conn:
+            enc = get_active_encounter(conn, payload.patient_id)
+        if not enc:
+            raise HTTPException(
+                status_code=422,
+                detail="This patient has no open visit. Register or queue them in OPD first so the test can be billed.",
+            )
+        data["encounter_id"] = enc["id"]
+
     data["ordered_by"] = payload.ordered_by or user.get("sub") or "system"
     data["status"] = "ordered"
 
@@ -517,6 +539,8 @@ def list_lab_orders(
         except Exception as exc:
             logger.warning("lab order patient enrichment failed: %s", exc)
 
+    # "Req. By" on the worklist is a name, not a raw JWT sub.
+    attach_staff_names(orders, {"ordered_by": "ordered_by_name"})
     return {"orders": orders, "count": len(orders)}
 
 

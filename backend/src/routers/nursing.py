@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from src.db import db, audit_event
 from src.middleware import verify_jwt
-from src.services.clinical_shared import get_patient_allergies
+from src.services.clinical_shared import get_patient_allergies, attach_staff_names
 from src.services.event_service import emit_clinical_event
 from src.constants import (
     TABLE_VITALS,
@@ -170,9 +170,13 @@ def list_vitals(
     if encounter_id:
         query = query.eq("encounter_id", encounter_id)
     result = query.execute()
+    vitals = result.data or []
+    # Resolve the recorder's JWT sub (a uuid) to a display name so the Vitals
+    # card and history dialog read "Recorded by <name>", not a raw uuid.
+    attach_staff_names(vitals, {"recorded_by": "recorded_by_name"})
     return {
-        "vitals": result.data or [],
-        "count": len(result.data or []),
+        "vitals": vitals,
+        "count": len(vitals),
         "patient_id": patient_id,
         "allergies": get_patient_allergies(patient_id),
     }

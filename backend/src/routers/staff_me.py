@@ -3,10 +3,13 @@ from pydantic import BaseModel
 from typing import Any, Dict, Optional
 import logging
 
+from datetime import datetime, timezone
+
 from src.db import db
 from src.constants import TABLE_STAFF
 from src.middleware import verify_jwt
 from src.services.staff_ops import get_my_profile, update_my_profile, get_staff_by_email, resolve_department_id
+from src.services.signatures import SIG_TABLE, validate_signature_data_url
 
 router = APIRouter(prefix="/staff", tags=["staff-me"])
 logger = logging.getLogger("staff_me")
@@ -107,6 +110,69 @@ def patch_me(body: ProfilePatch, user: dict = Depends(verify_jwt)):
         raise HTTPException(status_code=404, detail="Staff record not found — contact admin")
     meta = updated.get("metadata") or {}
     return {"data": updated, "profile_complete": bool(meta.get("profile_complete"))}
+
+
+class SignatureUpload(BaseModel):
+    image: str  # a data URL, e.g. "data:image/png;base64,...."
+
+
+def _my_staff(user: dict) -> dict:
+    """The acting user's own royan_staff row, or a clear 4xx if they have none.
+    A signature belongs to a staff member — signed_by on a note is a staff id."""
+    email = _email_for(user)
+    if not email:
+        raise HTTPException(status_code=400, detail="This sign-in is not linked to an account")
+    staff = get_my_profile(email)
+    if not staff or not staff.get("id"):
+        raise HTTPException(status_code=404, detail="Staff record not found — ask an administrator to link your login")
+    return staff
+
+
+@router.get("/me/signature")
+def get_my_signature(user: dict = Depends(verify_jwt)):
+    """The calling clinician's own signature, or null if none is on file yet."""
+    staff = _my_staff(user)
+    try:
+        rows = db.table(SIG_TABLE).select("image_data,mime_type,updated_at").eq("staff_id", staff["id"]).execute().data or []
+    except Exception as exc:
+        logger.error("Signature fetch failed: %s", exc)
+        rows = []
+    return {"signature": rows[0] if rows else None}
+
+
+@router.put("/me/signature")
+def put_my_signature(body: SignatureUpload, user: dict = Depends(verify_jwt)):
+    """Upload or replace the calling clinician's signature. Validated to be a
+    small PNG/JPEG/WebP data URL; it is then applied to anything they sign."""
+    staff = _my_staff(user)
+    try:
+        normalised, mime = validate_signature_data_url(body.image)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        existing = db.table(SIG_TABLE).select("id").eq("staff_id", staff["id"]).execute().data or []
+        if existing:
+            db.table(SIG_TABLE).update({"image_data": normalised, "mime_type": mime, "updated_at": now}).eq("staff_id", staff["id"]).execute()
+        else:
+            db.table(SIG_TABLE).insert({"staff_id": staff["id"], "image_data": normalised, "mime_type": mime, "created_at": now, "updated_at": now}).execute()
+    except Exception as exc:
+        logger.error("Signature save failed: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not save your signature")
+    return {"ok": True, "updated_at": now}
+
+
+@router.delete("/me/signature")
+def delete_my_signature(user: dict = Depends(verify_jwt)):
+    """Remove the calling clinician's signature. Documents already signed keep
+    the signature that was stamped on them at signing time."""
+    staff = _my_staff(user)
+    try:
+        db.table(SIG_TABLE).delete().eq("staff_id", staff["id"]).execute()
+    except Exception as exc:
+        logger.error("Signature delete failed: %s", exc)
+        raise HTTPException(status_code=500, detail="Could not remove your signature")
+    return {"ok": True}
 
 
 @router.patch("/me/tour")

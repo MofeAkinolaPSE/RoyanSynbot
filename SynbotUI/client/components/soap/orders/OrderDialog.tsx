@@ -14,7 +14,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName,
 } from "@/lib/clinical-options";
 import type { DraftOrder } from "@/lib/soap-gate";
 import { FieldLabel } from "../soap-shared";
@@ -62,7 +62,15 @@ export function OrderDialog({
   const [picked, setPicked] = useState<any | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
 
-  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const set = (k: string, v: string) => setForm((f) => {
+    const next = { ...f, [k]: v };
+    // Quantity follows frequency × duration for countable units (the prescriber can still edit it).
+    if (k === "frequency" || k === "duration" || k === "unit") {
+      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit);
+      if (q != null) next.quantity = String(q);
+    }
+    return next;
+  });
 
   /**
    * Prefill from the catalog entry rather than making the clinician retype what
@@ -72,16 +80,23 @@ export function OrderDialog({
   const pick = (r: any) => {
     setPicked(r);
     if (kind !== "medication") return;
-    setForm((f) => ({
-      ...f,
-      dosage: f.dosage ?? (r.strength ? `${r.strength}` : ""),
-      dose_form: f.dose_form ?? (r.form ?? ""),
-      // royan_drug_formulary.route is a text[] of the routes this drug allows.
-      // A single permitted route can be filled in; more than one is a choice
-      // only the prescriber can make.
-      route: f.route ?? (Array.isArray(r.route) && r.route.length === 1 ? r.route[0] : ""),
-      unit: f.unit ?? (r.unit ?? unitForDoseForm(r.form) ?? ""),
-    }));
+    setForm((f) => {
+      const next: Record<string, string> = {
+        ...f,
+        // The formulary's strength column is empty for every row, so fall back to
+        // the strength written in the drug name ("…10MG" -> "10mg").
+        dosage: f.dosage ?? (r.strength || strengthFromName(nameOf(r)) || ""),
+        dose_form: f.dose_form ?? (r.form ?? ""),
+        // royan_drug_formulary.route is a text[] of the routes this drug allows.
+        // A single permitted route can be filled in; more than one is a choice
+        // only the prescriber can make.
+        route: f.route ?? (Array.isArray(r.route) && r.route.length === 1 ? r.route[0] : ""),
+        unit: f.unit ?? (r.unit ?? unitForDoseForm(r.form) ?? ""),
+      };
+      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit);
+      if (q != null) next.quantity = String(q);
+      return next;
+    });
   };
 
   const search = useQuery({

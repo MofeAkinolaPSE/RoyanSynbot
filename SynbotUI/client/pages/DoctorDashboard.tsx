@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/table";
 import {
   Stethoscope, CalendarCheck, FlaskConical, Clock, User, ArrowRight, Loader2,
-  CheckCircle2, Video, FileText, PhoneCall, Play, ScanLine,
+  CheckCircle2, Video, FileText, PhoneCall, Play, ScanLine, Hourglass, AlertTriangle,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
@@ -22,6 +22,7 @@ import { motionTransitions } from "@/lib/motion";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { ViewReportButton } from "@/components/reports/ResultReport";
+import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
 import { authClient } from "@/lib/auth-client";
 import { AlertBanner } from "@/components/AlertBanner";
 import { InlineWarning } from "@/components/InlineWarning";
@@ -76,6 +77,7 @@ function DoctorPatients() {
   const [opdPanelEnc, setOpdPanelEnc] = useState<any | null>(null);
   const [labPanelOrder, setLabPanelOrder] = useState<any | null>(null);
   const [radPanelOrder, setRadPanelOrder] = useState<any | null>(null);
+  const [notifyTarget, setNotifyTarget] = useState<{ patientId: number; name?: string; test?: string } | null>(null);
 
   // Encounters and appointments, however, key off the doctor's actual
   // royan_staff.id (the doctor_id FK both tables use) — not email — so we
@@ -190,6 +192,24 @@ function DoctorPatients() {
     return list.filter((o: any) => o.status === "reported");
   }, [radData]);
 
+  // Investigations this doctor ordered that have NOT come back yet — the "we
+  // missed one and it didn't go for almost a year" safety net. Oldest first;
+  // anything over a week is flagged to be chased.
+  const OUTSTANDING_WARN_DAYS = 7;
+  const ageDays = (iso?: string) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000) : 0);
+  const outstandingInvestigations = useMemo(() => {
+    const labs = (Array.isArray(labData?.orders) ? labData.orders : [])
+      .filter((o: any) => !["resulted", "cancelled"].includes(o.status))
+      .map((o: any) => ({ ...o, _kind: "lab" as const, _label: o.test_name, _when: o.created_at ?? o.ordered_at }));
+    const scans = (Array.isArray(radData?.orders) ? radData.orders : [])
+      .filter((o: any) => !["reported", "cancelled", "completed"].includes(o.status))
+      .map((o: any) => ({ ...o, _kind: "scan" as const, _label: `${(o.modality ?? "").toUpperCase()}${o.body_part ? " — " + o.body_part : ""}`, _when: o.created_at ?? o.ordered_at }));
+    return [...labs, ...scans]
+      .map((o) => ({ ...o, _age: ageDays(o._when) }))
+      .sort((a, b) => b._age - a._age);
+  }, [labData, radData]);
+  const overdueCount = outstandingInvestigations.filter((o) => o._age >= OUTSTANDING_WARN_DAYS).length;
+
   const teleSessions: any[] = Array.isArray(teleData?.sessions) ? teleData.sessions : [];
   const consultNotes: any[] = Array.isArray(consultData?.notes) ? consultData.notes : [];
 
@@ -200,7 +220,7 @@ function DoctorPatients() {
     { label: "Active Encounters", value: activeEncounters.length, icon: Stethoscope, color: "text-green-600", anchor: "sec-encounters" },
     { label: "Lab Results to Review", value: resultedLabs.length, icon: FlaskConical, color: resultedLabs.length > 0 ? "text-red-600" : "text-slate-600", anchor: "sec-labs" },
     { label: "Image Results to Review", value: reportedRadiology.length, icon: ScanLine, color: reportedRadiology.length > 0 ? "text-red-600" : "text-slate-600", anchor: "sec-imaging" },
-    { label: "Completed Today", value: todayApts.filter((a: any) => a.status === "completed").length, icon: Clock, color: "text-slate-600", anchor: "sec-appointments" },
+    { label: "Investigations Outstanding", value: outstandingInvestigations.length, icon: Hourglass, color: overdueCount > 0 ? "text-red-600" : "text-slate-600", anchor: "sec-outstanding" },
   ];
 
   const scrollTo = (id: string) =>
@@ -477,6 +497,63 @@ function DoctorPatients() {
 
       </div>
 
+      {/* ── Outstanding investigations (ordered, not yet back) ──────────────── */}
+      <Card id="sec-outstanding" className={overdueCount > 0 ? "border-red-500/40" : "shadow-elevation-1"}>
+        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+          <CardTitle className="text-base font-semibold flex items-center gap-2">
+            <Hourglass className={cn("h-4 w-4", overdueCount > 0 ? "text-red-500" : "text-muted-foreground")} />
+            Investigations Outstanding
+            {outstandingInvestigations.length > 0 && (
+              <span className="rounded-full bg-muted text-foreground text-xs font-semibold px-2 py-0.5">
+                {outstandingInvestigations.length}
+              </span>
+            )}
+            {overdueCount > 0 && (
+              <span className="rounded-full bg-red-100 text-red-700 text-xs font-semibold px-2 py-0.5">
+                {overdueCount} to chase
+              </span>
+            )}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          {outstandingInvestigations.length === 0 ? (
+            <p className="px-4 py-5 text-sm text-center text-muted-foreground">Nothing you ordered is still pending — all results are back.</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {outstandingInvestigations.slice(0, 10).map((o: any) => {
+                const overdue = o._age >= OUTSTANDING_WARN_DAYS;
+                return (
+                  <li key={`${o._kind}-${o.id}`}
+                    className="flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-muted/40 transition-colors cursor-pointer"
+                    onClick={() => (o._kind === "lab" ? setLabPanelOrder(o) : setRadPanelOrder(o))}>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium truncate">
+                        {o._kind === "lab" ? <FlaskConical className="inline h-3 w-3 mr-1 text-muted-foreground" /> : <ScanLine className="inline h-3 w-3 mr-1 text-muted-foreground" />}
+                        {o._label || (o._kind === "lab" ? "Lab test" : "Imaging")}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {o.patient_name ?? `Patient #${o.patient_id}`} · {String(o.status ?? "").replace(/_/g, " ")}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className={cn("flex items-center gap-1 text-xs tabular-nums", overdue ? "font-semibold text-red-600" : "text-muted-foreground")}>
+                        {overdue && <AlertTriangle className="h-3 w-3" />}
+                        {o._age === 0 ? "today" : `${o._age}d`}
+                      </span>
+                      {o.patient_mrn && (
+                        <Button variant="ghost" size="sm" asChild className="h-6 px-2 text-xs shrink-0 text-primary" onClick={(e) => e.stopPropagation()}>
+                          <Link to={`/hospital/patients/${o.patient_mrn}`}>PCE</Link>
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
       {/* ── Action Inbox ─────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-4">
 
@@ -505,6 +582,11 @@ function DoctorPatients() {
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <ViewReportButton kind="lab" orderIds={[o.id]} label="Report" variant="ghost" className="h-6 px-2 text-xs" />
+                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs shrink-0 text-primary"
+                        title="Text / email the patient that this result is ready"
+                        onClick={e => { e.stopPropagation(); setNotifyTarget({ patientId: o.patient_id, name: o.patient_name, test: o.test_name }); }}>
+                        Notify
+                      </Button>
                       {o.patient_mrn && (
                       <Button variant="ghost" size="sm" asChild className="h-6 px-2 text-xs shrink-0 text-primary"
                         onClick={e => e.stopPropagation()}>
@@ -540,10 +622,16 @@ function DoctorPatients() {
                     onClick={() => setRadPanelOrder(o)}>
                     <div className="min-w-0">
                       <p className="text-xs font-medium truncate">{o.modality?.toUpperCase()} {o.body_part ? `— ${o.body_part}` : ""}</p>
-                      <p className="text-xs text-muted-foreground">Patient #{o.patient_id} · {o.impression ?? "—"}</p>
+                      {/* Name + patient only — the full report/impression opens when the row is clicked, like the lab card. */}
+                      <p className="text-xs text-muted-foreground truncate">{o.patient_name ?? `Patient #${o.patient_id}`}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <ViewReportButton kind="scan" orderIds={[o.id]} label="Report" variant="ghost" className="h-6 px-2 text-xs" />
+                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs shrink-0 text-primary"
+                        title="Text / email the patient that this report is ready"
+                        onClick={e => { e.stopPropagation(); setNotifyTarget({ patientId: o.patient_id, name: o.patient_name, test: `${(o.modality ?? "").toUpperCase()}${o.body_part ? " " + o.body_part : ""}`.trim() }); }}>
+                        Notify
+                      </Button>
                     {o.patient_mrn && (
                       <Button variant="ghost" size="sm" asChild className="h-6 px-2 text-xs shrink-0 text-primary"
                         onClick={e => e.stopPropagation()}>
@@ -646,6 +734,16 @@ function DoctorPatients() {
 
       {radPanelOrder && (
         <RadiologyWorkspacePanel order={radPanelOrder} onClose={() => setRadPanelOrder(null)} />
+      )}
+
+      {notifyTarget && (
+        <NotifyPatientDialog
+          open
+          onOpenChange={(v) => { if (!v) setNotifyTarget(null); }}
+          patientId={notifyTarget.patientId}
+          patientName={notifyTarget.name}
+          testName={notifyTarget.test}
+        />
       )}
     </motion.div>
   );

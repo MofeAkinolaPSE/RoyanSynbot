@@ -31,14 +31,16 @@ def _is_royan(conn, entity_id: str) -> bool:
 def customers(conn, entity_id: str, *, source: str = "books", search: str = "", status: str = "", party_type: str = "",
               limit: int = 300) -> Dict[str, Any]:
     like = f"%{search}%"
-    if source in ("hope", "payers") and not _is_royan(conn, entity_id):
-        return {"source": source, "rows": [], "note": "Hope history belongs to Royan Hospital's books."}
-    if source == "hope":
+    if source in ("hope", "patients", "payers") and not _is_royan(conn, entity_id):
+        return {"source": source, "rows": [], "note": "Patient and HMO history belongs to Royan Hospital's books."}
+    if source in ("hope", "patients"):
+        # One continuous ledger per patient: every bill raised less every payment taken, Hope history and Roy
+        # Books together (no external_source filter), so a patient billed before OR after go-live shows here.
         rows = q(conn, """
             WITH b AS (SELECT patient_id, SUM(patient_balance) AS invoiced, COUNT(*) AS invoices, MAX(billed_at)::date AS last_bill
-                       FROM royan_billing WHERE external_source='hope' AND status <> 'void' GROUP BY 1),
+                       FROM royan_billing WHERE patient_id IS NOT NULL AND status <> 'void' GROUP BY 1),
                  p AS (SELECT patient_id, SUM(amount) AS received, MAX(received_at)::date AS last_receipt
-                       FROM royan_payments WHERE external_source='hope' AND amount <= 50000000 GROUP BY 1)
+                       FROM royan_payments WHERE patient_id IS NOT NULL AND amount <= 50000000 GROUP BY 1)
             SELECT pt.id AS patient_id, trim(coalesce(pt.first_name,'') || ' ' || coalesce(pt.last_name,'')) AS name, 'PATIENT' AS party_type,
                    pt.mrn, b.invoices, b.invoiced, COALESCE(p.received,0) AS received, 0 AS credited, 0 AS refunded,
                    b.invoiced - COALESCE(p.received,0) AS balance, GREATEST(b.last_bill, p.last_receipt) AS last_activity
@@ -52,10 +54,10 @@ def customers(conn, entity_id: str, *, source: str = "books", search: str = "", 
             LIMIT %s""", (search, like, like, like, like, status, status, status, status, limit))
         for r in rows:
             r["status"] = _status(Decimal(str(r["balance"])))
-            r["source"] = "Hope (before go-live)"
-        return {"source": "hope", "rows": rows, "note": "Hope's bills less Hope's receipts for each patient, as Hope recorded "
-                "them. Not reconciled: Hope's receipts include deposits and HMO settlements, so treat these as history, not "
-                "as debts in the books."}
+            r["source"] = "Patient account"
+        return {"source": "patients", "rows": rows, "note": "Each patient's full account — every bill raised less every "
+                "payment taken, Hope history and Roy Books together. Hope's receipts include deposits and HMO settlements, "
+                "so older balances are history to reconcile, not hard debts."}
     if source == "payers":
         s = q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (entity_id,)) or {}
         on = (s.get("cutover_date") or dt.date.today()) - dt.timedelta(days=1)
@@ -119,6 +121,32 @@ def payer_aging(conn, entity_id: str, as_of: Optional[dt.date] = None) -> Dict[s
     totals = [sum((r["buckets"][i] for r in rows), ZERO) for i in range(len(AGE_LABELS))]
     return {"as_of": on, "labels": AGE_LABELS, "rows": rows, "totals": totals, "total": sum(totals, ZERO),
             "source": "Hope billing less Sage receipts (before go-live)"}
+
+
+def payer_patients(conn, entity_id: str, payer_id: int, *, search: str = "", limit: int = 1000) -> Dict[str, Any]:
+    """The patients billed under one HMO / corporate payer, each with the share billed to that payer, received and
+    still outstanding — the breakdown behind a payer's balance (finance meeting: 'show the patients under the HMO,
+    not just the total'). Clicking a patient opens their own full continuous ledger (patient_hope_ledger)."""
+    if not _is_royan(conn, entity_id):
+        return {"rows": [], "note": "Patient and HMO history belongs to Royan Hospital's books."}
+    like = f"%{search}%"
+    rows = q(conn, """
+        WITH h AS (SELECT patient_id, MAX(mrn) AS mrn, SUM(gross) AS billed, SUM(paid) AS received,
+                          SUM(outstanding) AS balance, MAX(charge_date)::date AS last_charge, COUNT(*) AS lines
+                   FROM fin_v_hope_charges WHERE payer_tariff_id = %s AND patient_id IS NOT NULL GROUP BY patient_id)
+        SELECT h.patient_id, trim(coalesce(pt.first_name,'') || ' ' || coalesce(pt.last_name,'')) AS name, h.mrn,
+               h.billed, h.received, h.balance, h.last_charge, h.lines
+        FROM h JOIN royan_patients pt ON pt.id = h.patient_id
+        WHERE (%s = '' OR pt.first_name ILIKE %s OR pt.last_name ILIKE %s OR pt.mrn ILIKE %s
+               OR (pt.first_name || ' ' || pt.last_name) ILIKE %s)
+        ORDER BY h.balance DESC NULLS LAST, h.billed DESC LIMIT %s""",
+             (payer_id, search, like, like, like, like, limit))
+    for r in rows:
+        r["status"] = _status(money(r["balance"]))
+    return {"rows": rows, "count": len(rows),
+            "total_billed": sum((money(r["billed"]) for r in rows), ZERO),
+            "total_received": sum((money(r["received"]) for r in rows), ZERO),
+            "total_balance": sum((money(r["balance"]) for r in rows), ZERO)}
 
 
 def hope_purchases(conn, *, date_from: dt.date, date_to: dt.date, supplier_id: Optional[str] = None, search: str = "",

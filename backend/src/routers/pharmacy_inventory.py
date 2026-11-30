@@ -66,6 +66,7 @@ class AddDrugRequest(BaseModel):
     supplier: Optional[str] = None
     location: Optional[str] = None
     expiry_date: Optional[str] = None
+    manufacture_date: Optional[str] = None
     notes: Optional[str] = None
 
     model_config = {"extra": "ignore"}
@@ -78,6 +79,7 @@ class ReceiveBatchRequest(BaseModel):
     supplier: Optional[str] = None
     location: Optional[str] = None
     expiry_date: Optional[str] = None
+    manufacture_date: Optional[str] = None
     notes: Optional[str] = None
 
     model_config = {"extra": "ignore"}
@@ -147,6 +149,20 @@ def get_drug_drilldown(formulary_id: int, user=Depends(verify_jwt)):
     if not detail:
         raise HTTPException(status_code=404, detail=f"Drug {formulary_id} not found")
     return detail
+
+
+@router.get("/inventory/drugs/{formulary_id}/bin-card")
+def get_drug_bin_card(
+    formulary_id: int,
+    date_from: Optional[str] = Query(None, alias="from"),
+    date_to: Optional[str] = Query(None, alias="to"),
+    user=Depends(verify_jwt),
+):
+    """Stock (bin) card: every receipt and dispense for one item in date order with a running balance."""
+    card = inv.bin_card(formulary_id, date_from=date_from, date_to=date_to)
+    if not card:
+        raise HTTPException(status_code=404, detail=f"Drug {formulary_id} not found")
+    return card
 
 
 @router.get("/inventory/drugs/{formulary_id}/rates")
@@ -236,7 +252,8 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
         batch = inv.upsert_batch(
             formulary_id=drug["id"], batch_number=payload.batch_number, quantity_received=payload.quantity_received,
             unit_cost=payload.unit_cost, supplier=payload.supplier, location=payload.location,
-            expiry_date=payload.expiry_date, notes=payload.notes, created_by=user.get("sub") or "system",
+            expiry_date=payload.expiry_date, manufacture_date=payload.manufacture_date,
+            notes=payload.notes, created_by=user.get("sub") or "system",
         )
 
     audit_event("drug_catalog_added", {"drug": drug.get("generic_name")}, actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(drug.get("id") or ""))
@@ -255,7 +272,8 @@ def receive_batch(formulary_id: int, payload: ReceiveBatchRequest, user=Depends(
     batch = inv.upsert_batch(
         formulary_id=formulary_id, batch_number=payload.batch_number, quantity_received=payload.quantity_received,
         unit_cost=payload.unit_cost, supplier=payload.supplier, location=payload.location,
-        expiry_date=payload.expiry_date, notes=payload.notes, created_by=user.get("sub") or "system",
+        expiry_date=payload.expiry_date, manufacture_date=payload.manufacture_date,
+        notes=payload.notes, created_by=user.get("sub") or "system",
     )
     audit_event(
         "inventory_batch_received",
@@ -300,6 +318,16 @@ def trends_most_prescribed(
     user=Depends(verify_jwt),
 ):
     rows = inv.most_prescribed(window_days=window_days, limit=limit)
+    return {"drugs": rows, "count": len(rows), "window_days": window_days}
+
+
+@router.get("/inventory/trends/most-dispensed")
+def trends_most_dispensed(
+    window_days: int = Query(90, ge=1, le=730),
+    limit: int = Query(10, ge=1, le=50),
+    user=Depends(verify_jwt),
+):
+    rows = inv.most_dispensed(window_days=window_days, limit=limit)
     return {"drugs": rows, "count": len(rows), "window_days": window_days}
 
 

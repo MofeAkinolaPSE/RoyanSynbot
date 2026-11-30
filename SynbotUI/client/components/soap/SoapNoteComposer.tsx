@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle, FileSignature, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
+import { AlertTriangle, CornerUpRight, FileSignature, FileStack, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,8 @@ import { SOAP_SECTIONS, FieldLabel } from "./soap-shared";
 import { SoapProgressStepper } from "./SoapProgressStepper";
 import { SoapSectionShell } from "./SoapSectionShell";
 import { SoapTemplateButton } from "./pickers/SoapTemplateButton";
+import { WholeTemplatePicker } from "./pickers/WholeTemplatePicker";
+import { CopyForwardDialog } from "./CopyForwardDialog";
 import { DiagnosisPicker } from "./pickers/DiagnosisPicker";
 import { PlanOrderBar } from "./orders/PlanOrderBar";
 import { PatientContextStrip } from "./PatientContextStrip";
@@ -88,6 +90,8 @@ export function SoapNoteComposer({
 
   const [expanded, setExpanded] = useState<"s" | "o" | "a" | "p">("s");
   const [dxOpen, setDxOpen] = useState(false);
+  const [tplOpen, setTplOpen] = useState(false);
+  const [copyFwdOpen, setCopyFwdOpen] = useState(false);
 
   // The doctor moves on when they choose (each section's Continue button, or the stepper). This used to follow the gate
   // forward on its own - and a section counts as complete after ONE character of chief complaint / examination, so the
@@ -98,6 +102,22 @@ export function SoapNoteComposer({
   }, [isDirty, onDirtyChange]);
 
   const blockedReason = useMemo(() => signBlockedReason(draft), [draft]);
+
+  // Auto-advance: when the doctor finishes a section and moves on to the next part of the note, open the next section
+  // so they flow S -> O -> A -> P without reaching for the Continue button. Deliberately conservative:
+  //  • only when the section is already complete, and we're still sitting on it;
+  //  • only when focus moved to ANOTHER part of this note (next field / control) — not to a template or diagnosis
+  //    dialog (those focus a portal outside the note), and not to somewhere else on the page;
+  //  • never on a keystroke (this runs on focus leaving, not on input) — the keystroke version used to collapse the
+  //    section after the first character typed.
+  const composerRef = useRef<HTMLDivElement>(null);
+  const SECTION_ORDER = ["s", "o", "a", "p"] as const;
+  const advanceIfDone = (sec: "s" | "o" | "a" | "p", next: Node | null) => {
+    if (expanded !== sec || gate[sec].status !== "complete") return;
+    if (!next || !composerRef.current?.contains(next)) return;
+    const i = SECTION_ORDER.indexOf(sec);
+    if (i >= 0 && i < SECTION_ORDER.length - 1) setExpanded(SECTION_ORDER[i + 1]);
+  };
 
   /**
    * Submit staged orders AFTER the note is safely stored. Each is independent;
@@ -236,7 +256,7 @@ export function SoapNoteComposer({
   } as const;
 
   return (
-    <div className={cn("space-y-3", className)}>
+    <div ref={composerRef} className={cn("space-y-3", className)}>
       {/* Recovered draft — offered, never silently restored. Quietly
           resurrecting text into a medico-legal document the clinician did not
           knowingly reopen is not acceptable. */}
@@ -279,6 +299,35 @@ export function SoapNoteComposer({
         <ShowMeHow only={["soap-note", "note-addendum", "personal-template"]} label="Help" />
       </div>
 
+      {/* Whole-note shortcuts: drop a full template across every section, or
+          carry a previous note forward — the two the client named as "key for
+          the doctors". The per-section Template buttons below still insert one
+          section at a time. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1.5 text-xs"
+          data-tour-id="soap-whole-template"
+          onClick={() => setTplOpen(true)}
+        >
+          <FileStack className="h-3.5 w-3.5" /> Templates
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1.5 text-xs"
+          data-tour-id="soap-copy-forward"
+          disabled={patientId == null}
+          title={patientId == null ? "No patient is linked to this note" : "Copy a previous note forward"}
+          onClick={() => setCopyFwdOpen(true)}
+        >
+          <CornerUpRight className="h-3.5 w-3.5" /> Copy forward
+        </Button>
+      </div>
+
       {/* ── S ─────────────────────────────────────────────────────────────── */}
       <SoapSectionShell
         letter="S"
@@ -290,6 +339,7 @@ export function SoapNoteComposer({
         onToggle={() => setExpanded("s")}
         nextLabel="Objective"
         onNext={() => setExpanded("o")}
+        onLeave={(next) => advanceIfDone("s", next)}
         templateSlot={
           <span data-tour-id="soap-template-subjective">
           <SoapTemplateButton
@@ -311,6 +361,8 @@ export function SoapNoteComposer({
             data-tour-id="soap-chief-complaint"
             value={draft.subjective.chief_complaint}
             onChange={(e) => dispatch({ type: "setChiefComplaint", value: e.target.value })}
+            // Enter on the single-line chief complaint means "done with this" — jump straight to Objective.
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && gate.s.status === "complete") { e.preventDefault(); setExpanded("o"); } }}
             placeholder="e.g. Headache for 3 days"
           />
         </div>
@@ -353,6 +405,7 @@ export function SoapNoteComposer({
         onToggle={() => setExpanded("o")}
         nextLabel="Assessment"
         onNext={() => setExpanded("a")}
+        onLeave={(next) => advanceIfDone("o", next)}
         templateSlot={
           <SoapTemplateButton
             sources={["exam-pe", "note"]}
@@ -414,6 +467,7 @@ export function SoapNoteComposer({
         onToggle={() => setExpanded("a")}
         nextLabel="Plan"
         onNext={() => setExpanded("p")}
+        onLeave={(next) => advanceIfDone("a", next)}
         templateSlot={
           <SoapTemplateButton
             sources={["note"]}
@@ -574,6 +628,26 @@ export function SoapNoteComposer({
           .filter(Boolean).join(". ")}
         patientName={patientName ?? undefined}
         patientMeta={patientMeta ?? undefined}
+      />
+
+      <WholeTemplatePicker
+        open={tplOpen}
+        onOpenChange={setTplOpen}
+        onApply={(sections) => {
+          dispatch({ type: "applySections", sections });
+          setExpanded("s");
+        }}
+      />
+
+      <CopyForwardDialog
+        open={copyFwdOpen}
+        onOpenChange={setCopyFwdOpen}
+        patientId={patientId}
+        currentEncounterId={encounterId}
+        onApply={(sections) => {
+          dispatch({ type: "applySections", sections });
+          setExpanded("s");
+        }}
       />
     </div>
   );

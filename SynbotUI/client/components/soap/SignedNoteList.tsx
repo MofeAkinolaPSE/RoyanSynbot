@@ -25,12 +25,15 @@ export function SignedNoteList({
   onChanged,
   className,
   maxHeight = "max-h-48",
+  signatures,
 }: {
   notes: any[];
   encounterId: string | number;
   onChanged?: () => void;
   className?: string;
   maxHeight?: string;
+  /** {staff_id -> signature data URL}, from the notes listing; renders the signer's signature. */
+  signatures?: Record<string, string>;
 }) {
   const [amending, setAmending] = useState<any | null>(null);
 
@@ -87,6 +90,17 @@ export function SignedNoteList({
                 </div>
 
                 <p className="whitespace-pre-wrap text-foreground">{summariseSoap(n)}</p>
+
+                {signed && n.signed_by && signatures?.[String(n.signed_by)] && (
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">Signed:</span>
+                    <img
+                      src={signatures[String(n.signed_by)]}
+                      alt="Signature"
+                      className="max-h-10 rounded border bg-white p-0.5"
+                    />
+                  </div>
+                )}
 
                 {addenda.map((a) => (
                   <div key={a.id} className="mt-1.5 border-l-2 border-amber-500/60 pl-2">

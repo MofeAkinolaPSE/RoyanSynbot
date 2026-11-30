@@ -13,6 +13,7 @@ import { Inbox, Menu } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
 import { useTour } from "@/components/tour/TourProvider";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { primaryTourRole } from "@/lib/day-tours";
 
 const Layout = () => {
@@ -83,6 +84,7 @@ const Layout = () => {
               {/* production calls the API on the same server the app loads from (nginx routes it), so no base URL is set */}
               API: {hasApiBase ? apiBaseUrl : "this server"}
             </div>
+            <ShowMeHow global className="h-7 gap-1.5 rounded-md border border-border/40 bg-muted/30 px-2.5 text-xs text-foreground hover:bg-muted/60" />
             <ClockPill />
             <Link to="/workspace?tab=inbox" title="My inbox" aria-label={`My inbox, ${unread} unread`}
               className="relative flex h-7 w-7 items-center justify-center rounded-md border border-border/40 bg-muted/30 hover:bg-muted/60">

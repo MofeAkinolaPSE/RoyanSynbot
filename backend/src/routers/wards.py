@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from src.db import db, audit_event
 from src.middleware import verify_jwt, require_role
 from src.services.event_service import emit_clinical_event
-from src.constants import TABLE_WARDS, TABLE_BEDS, TABLE_ENCOUNTERS, TABLE_PATIENTS
+from src.constants import TABLE_WARDS, TABLE_BEDS, TABLE_ENCOUNTERS, TABLE_PATIENTS, TABLE_BILLING
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +102,15 @@ class AdmitRequest(BaseModel):
 class BedStatusUpdate(BaseModel):
     status: str
     notes: Optional[str] = None
+
+
+class BedDischargeRequest(BaseModel):
+    """Optional body for discharging an inpatient from the bedside. A summary is
+    recorded on the encounter when given; none is required so the bed can always
+    be freed in one click."""
+    discharge_summary: Optional[str] = None
+
+    model_config = {"extra": "ignore"}
 
 
 # ---------------------------------------------------------------------------
@@ -418,25 +427,46 @@ def admit_patient(ward_id: int, bed_id: int, payload: AdmitRequest, user=Depends
         raise HTTPException(status_code=409, detail=f"Bed is currently '{b['status']}', cannot admit")
 
     from datetime import datetime, timezone
+
+    # Resolve the encounter the admission is tied to. An admitted patient is, by
+    # definition, in an encounter — vitals, nursing notes and orders are all
+    # written against one — so admitting a bed opens (or reuses) an inpatient
+    # encounter automatically rather than leaving the ward buttons dead until
+    # someone clicks a separate "start encounter". If front desk already picked
+    # an encounter it is validated and used; otherwise one is opened here.
+    encounter_id = payload.encounter_id
+    if encounter_id:
+        enc = db.table(TABLE_ENCOUNTERS).select("id,patient_id").eq("id", encounter_id).execute()
+        if not enc.data:
+            raise HTTPException(status_code=404, detail=f"Encounter {encounter_id} not found")
+        if enc.data[0].get("patient_id") != payload.patient_id:
+            raise HTTPException(status_code=409, detail="encounter_id does not belong to this patient")
+    else:
+        ward = db.table(TABLE_WARDS).select("name").eq("id", ward_id).limit(1).execute().data
+        ward_name = (ward[0].get("name") if ward else None) or "Ward"
+        from src.routers.queue_clinical import open_encounter_for_patient
+        encounter, _reused = open_encounter_for_patient(
+            int(payload.patient_id),
+            encounter_type="inpatient",
+            department=ward_name,
+            actor_sub=user.get("sub"),
+        )
+        encounter_id = encounter.get("id")
+
     updates = {
         "status": "occupied",
         "current_patient_id": payload.patient_id,
-        "current_encounter_id": payload.encounter_id,
+        "current_encounter_id": encounter_id,
         "admitted_at": datetime.now(timezone.utc).isoformat(),
     }
     if payload.notes is not None:
         updates["notes"] = payload.notes
     db.table(TABLE_BEDS).update(updates).eq("id", bed_id).execute()
 
-    # Update encounter with bed/ward assignment — validated so a stale or
-    # mismatched encounter_id doesn't silently attach itself to this patient.
-    if payload.encounter_id:
-        enc = db.table(TABLE_ENCOUNTERS).select("id,patient_id").eq("id", payload.encounter_id).execute()
-        if not enc.data:
-            raise HTTPException(status_code=404, detail=f"Encounter {payload.encounter_id} not found")
-        if enc.data[0].get("patient_id") != payload.patient_id:
-            raise HTTPException(status_code=409, detail="encounter_id does not belong to this patient")
-        db.table(TABLE_ENCOUNTERS).update({"bed_id": bed_id, "ward_id": ward_id}).eq("id", payload.encounter_id).execute()
+    # Link the encounter to the bed/ward so the stay, the charges and the queue
+    # all agree on where the patient is.
+    if encounter_id:
+        db.table(TABLE_ENCOUNTERS).update({"bed_id": bed_id, "ward_id": ward_id}).eq("id", encounter_id).execute()
 
     audit_event(
         "patient_admitted_to_bed",
@@ -447,21 +477,109 @@ def admit_patient(ward_id: int, bed_id: int, payload: AdmitRequest, user=Depends
     )
     emit_clinical_event(
         event_type="ENCOUNTER_ADMITTED",
-        encounter_id=payload.encounter_id,
+        encounter_id=encounter_id,
         patient_id=payload.patient_id,
         entity_type="bed", entity_id=bed_id,
         performed_by=user.get("sub"),
         event_data={"ward_id": ward_id, "bed_id": bed_id},
     )
-    return {"ok": True, "bed_id": bed_id, "patient_id": payload.patient_id, "status": "occupied"}
+    return {"ok": True, "bed_id": bed_id, "patient_id": payload.patient_id, "encounter_id": encounter_id, "status": "occupied"}
 
 
-@router.post("/{ward_id}/beds/{bed_id}/discharge")
-def free_bed(ward_id: int, bed_id: int, user=Depends(verify_jwt)):
-    """Free a bed after patient discharge (marks bed as available)."""
+@router.post("/{ward_id}/beds/{bed_id}/encounter")
+def ensure_inpatient_encounter(ward_id: int, bed_id: int, user=Depends(verify_jwt)):
+    """Open (or reuse) an encounter for the bed's current occupant and link it to the bed, so ward staff can record
+    vitals, nursing notes and orders against it. An admitted patient often has no open encounter — and vitals/notes
+    are written against an encounter, not a patient — so without this the ward buttons have nothing to write to.
+    Idempotent: reuses the patient's existing non-discharged encounter when there is one (no duplicate queue entry)."""
     bed = db.table(TABLE_BEDS).select("*").eq("id", bed_id).eq("ward_id", ward_id).execute()
     if not bed.data:
         raise HTTPException(status_code=404, detail="Bed not found in this ward")
+    b = bed.data[0]
+    patient_id = b.get("current_patient_id")
+    if not patient_id:
+        raise HTTPException(status_code=409, detail="No patient is admitted to this bed")
+
+    ward = db.table(TABLE_WARDS).select("name").eq("id", ward_id).limit(1).execute().data
+    ward_name = (ward[0].get("name") if ward else None) or "Ward"
+
+    from src.routers.queue_clinical import open_encounter_for_patient
+    encounter, reused = open_encounter_for_patient(
+        int(patient_id),
+        encounter_type="inpatient",
+        department=ward_name,
+        actor_sub=user.get("sub"),
+    )
+    enc_id = encounter.get("id")
+    if enc_id:
+        db.table(TABLE_ENCOUNTERS).update({"bed_id": bed_id, "ward_id": ward_id}).eq("id", enc_id).execute()
+        db.table(TABLE_BEDS).update({"current_encounter_id": enc_id}).eq("id", bed_id).execute()
+
+    audit_event("inpatient_encounter_opened",
+                {"patient_id": patient_id, "ward_id": ward_id, "reused": reused},
+                actor_id=user.get("sub"), subject_type="bed", subject_id=str(bed_id))
+    return {"ok": True, "encounter_id": enc_id, "encounter": encounter, "reused": reused}
+
+
+@router.post("/{ward_id}/beds/{bed_id}/discharge")
+def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] = None, user=Depends(verify_jwt)):
+    """Discharge the occupant and free the bed in one action.
+
+    A bedside discharge is the end of the stay, so it does both things the ward
+    round expects of a single "Discharge" button: it closes the inpatient
+    encounter (so the patient drops off the clinical queue and the room charge
+    stops accruing) and it returns the bed to the available pool. Leaving the
+    encounter open was the gap that stranded beds as "discharged — bed still
+    held". All the clinical record (notes, vitals, orders, charges) stays on the
+    encounter; only its status changes.
+    """
+    from datetime import datetime, timezone
+
+    bed = db.table(TABLE_BEDS).select("*").eq("id", bed_id).eq("ward_id", ward_id).execute()
+    if not bed.data:
+        raise HTTPException(status_code=404, detail="Bed not found in this ward")
+    b = bed.data[0]
+    encounter_id = b.get("current_encounter_id")
+
+    # Bill-and-pay gate. A patient is not discharged until the stay has been
+    # billed AND that bill settled — the two steps the ward asked for: first the
+    # inpatient bill is generated (room nights + any services), then it is paid at
+    # the cashier. The HMO's share is not counted against the patient at the till.
+    if encounter_id:
+        from src.routers.queue_clinical import _outstanding_by_encounter
+        bill_rows = db.table(TABLE_BILLING).select("id,status").eq("encounter_id", encounter_id).execute().data or []
+        active_bills = [b for b in bill_rows if (b.get("status") or "").lower() not in ("void", "waived", "written_off")]
+        if not active_bills:
+            raise HTTPException(
+                status_code=409,
+                detail="Generate the patient's bill before discharge — nothing has been billed for this stay yet.",
+            )
+        owed = _outstanding_by_encounter([encounter_id]).get(encounter_id, 0.0)
+        if owed > 0.009:
+            raise HTTPException(
+                status_code=409,
+                detail=f"₦{owed:,.2f} is still unpaid on this stay - the patient pays at the cashier before discharge.",
+            )
+
+    # Close the linked encounter first, so the queue and the bed never disagree.
+    discharged_encounter = None
+    if encounter_id:
+        enc = db.table(TABLE_ENCOUNTERS).select("id,status").eq("id", encounter_id).limit(1).execute().data
+        if enc and enc[0].get("status") != "discharged":
+            now = datetime.now(timezone.utc).isoformat()
+            summary = (payload.discharge_summary.strip() if payload and payload.discharge_summary else "") \
+                or "Discharged from ward"
+            try:
+                db.table(TABLE_ENCOUNTERS).update({
+                    "status": "discharged",
+                    "discharge_summary": summary,
+                    "discharge_by": user.get("sub") or "system",
+                    "discharge_at": now,
+                }).eq("id", encounter_id).execute()
+                discharged_encounter = encounter_id
+            except Exception as exc:
+                logger.error("Failed to close encounter %s on bed discharge: %s", encounter_id, exc)
+                raise HTTPException(status_code=500, detail="Could not close the patient's encounter")
 
     db.table(TABLE_BEDS).update({
         "status": "available",
@@ -470,8 +588,10 @@ def free_bed(ward_id: int, bed_id: int, user=Depends(verify_jwt)):
         "admitted_at": None,
     }).eq("id", bed_id).execute()
 
-    audit_event("bed_freed", {"ward_id": ward_id}, actor_id=user.get("sub"), subject_type="bed", subject_id=str(bed_id))
-    return {"ok": True, "bed_id": bed_id, "status": "available"}
+    audit_event("bed_freed",
+                {"ward_id": ward_id, "discharged_encounter": discharged_encounter},
+                actor_id=user.get("sub"), subject_type="bed", subject_id=str(bed_id))
+    return {"ok": True, "bed_id": bed_id, "status": "available", "discharged_encounter": discharged_encounter}
 
 
 BED_STATUS_TRANSITIONS = {

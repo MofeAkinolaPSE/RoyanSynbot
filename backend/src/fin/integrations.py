@@ -340,6 +340,17 @@ def _invoice_for_bill(conn, entity_id: str, bill_id: Any, source_type: str = "BI
                        AND status <> 'VOID'""", (entity_id, source_type, str(bill_id)))
 
 
+def _invoice_number_exists(conn, entity_id: str, number: str) -> bool:
+    """Any invoice (incl. VOID) already holding this number. A bill that was
+    voided and then waived / written-off still has its VOID invoice occupying
+    the number under the (legal_entity_id, invoice_number) unique key, so a
+    re-post must not try to create it again — that raised a duplicate-key
+    error that left the waiver/write-off FAILED and never reflected in the
+    books. The happy path (a fresh bill) is unaffected: its number is free."""
+    return bool(q1(conn, "SELECT 1 FROM fin_sales_invoices WHERE legal_entity_id=%s AND invoice_number=%s",
+                   (entity_id, number)))
+
+
 def _post_bill(conn, ctx, s, payload, bill_id):
     b = _bill(conn, bill_id)
     d = _local_date(b["billed_at"])
@@ -357,7 +368,8 @@ def _post_bill(conn, ctx, s, payload, bill_id):
     # would raise the moved amount a second time.
     if _invoice_for_bill(conn, ctx.entity_id, b["id"]) or _invoice_for_bill(conn, ctx.entity_id, b["id"], "BILLING_HMO"):
         patient_lines, payer_lines = [], []
-    if patient_lines and not _invoice_for_bill(conn, ctx.entity_id, b["id"]):
+    if patient_lines and not _invoice_for_bill(conn, ctx.entity_id, b["id"]) \
+            and not _invoice_number_exists(conn, ctx.entity_id, b["bill_number"]):
         cid = sales.ensure_patient_customer(conn, b["patient_id"])
         inv = sales.create_invoice(conn, ctx, {**common, "customer_id": cid, "lines": patient_lines,
                                                "notes": f"Hospital bill {b['bill_number']} (encounter {b['encounter_id']})"},
@@ -365,7 +377,8 @@ def _post_bill(conn, ctx, s, payload, bill_id):
         inv = sales.post_invoice(conn, ctx, str(inv["id"]), override_credit=True,
                                  override_reason="Raised by hospital billing")
         docs.append(inv["invoice_number"])
-    if payer_lines and not _invoice_for_bill(conn, ctx.entity_id, b["id"], "BILLING_HMO"):
+    if payer_lines and not _invoice_for_bill(conn, ctx.entity_id, b["id"], "BILLING_HMO") \
+            and not _invoice_number_exists(conn, ctx.entity_id, f"{b['bill_number']}-HMO"):
         # Royan's chart books what HMOs owe to its own income head (Sage 4050) when that rule is set;
         # otherwise the payer's share follows the service line like the patient's.
         hmo_rev = rules.optional(conn, ctx.entity_id, "REVENUE_HMO")
@@ -556,6 +569,19 @@ def _post_payment(conn, ctx, s, payload, payment_id):
         inv = _invoice_for_bill(conn, ctx.entity_id, b["id"])
     method = (p["payment_method"] or "").lower()
     amount = money(p["amount"])
+    if method == "wallet":
+        # Paid from the patient's prepaid card: allocate their existing on-account credit
+        # to this bill's invoice. No new cash receipt — the cash came in when the card was
+        # loaded (see fin/wallet.py), so booking one here would double-count it.
+        if not inv:
+            raise FinError("INVALID_STATE_TRANSITION", "A card payment must be recorded against a bill")
+        from src.fin import wallet
+        applied = wallet.apply_to_invoice(conn, ctx, patient_id=p["patient_id"], invoice=inv,
+                                          amount=min(amount, money(inv["total"]) - money(inv["amount_settled"])),
+                                          ref=ref)
+        if applied <= 0:
+            raise FinError("INVALID_STATE_TRANSITION", "The patient's card has no available balance to apply")
+        return ("POSTED", ref, d, "RECEIPT", None, f"Paid from patient card (₦{applied})")
     if method == "waiver":
         if not inv:
             raise FinError("INVALID_STATE_TRANSITION", "A waiver must be recorded against a bill")
@@ -1033,3 +1059,42 @@ def backfill(date_from: dt.date, date_to: dt.date, actor: str) -> Dict[str, Any]
 
 def retry(source_type: str, source_id: str, actor: str) -> Dict[str, Any]:
     return post(source_type, source_id, actor=actor, automatic=False)
+
+
+def sweep_unposted(actor: str = "auto-posting") -> Dict[str, Any]:
+    """Self-heal: post every hospital record that was NEVER attempted (a dropped
+    after_commit — e.g. a restart between saving the bill and posting it).
+
+    This is the safety net so a bill/payment/dispense can never silently sit
+    outside the books. Idempotent (post() skips anything already POSTED/EXCLUDED)
+    and cheap (only the genuinely-missed records, not a re-scan of the window).
+    FAILED postings are deliberately NOT retried here — those usually need a data
+    fix (a drug with no cost, a missing rule) and stay surfaced for a human."""
+    with tx() as conn:
+        entities = [str(r["id"]) for r in q(conn, "SELECT id FROM fin_legal_entities WHERE status='ACTIVE'")]
+        work: List[tuple] = []
+        for eid in entities:
+            try:
+                for u in unposted(conn, eid):
+                    work.append((u["source_type"], str(u["source_id"])))
+            except Exception:
+                logging.getLogger(__name__).exception("sweep: unposted() failed for entity %s", eid)
+    posted = failed = 0
+    seen = set()
+    for st, sid in work:
+        if (st, sid) in seen:
+            continue
+        seen.add((st, sid))
+        try:
+            r = post(st, sid, actor=actor, automatic=False)
+            if (r or {}).get("status") == "POSTED":
+                posted += 1
+            elif (r or {}).get("status") == "FAILED":
+                failed += 1
+        except Exception:
+            failed += 1
+            logging.getLogger(__name__).exception("sweep: post failed for %s %s", st, sid)
+    result = {"missed": len(seen), "posted": posted, "failed": failed}
+    if seen:
+        logging.getLogger(__name__).info("auto-posting sweep: %s", result)
+    return result

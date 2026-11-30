@@ -45,6 +45,11 @@ export function WalkthroughPlayer() {
   const [showSteps, setShowSteps] = useState(false);
   const [nudge, setNudge] = useState(0);
   const lastNavigated = useRef<string | null>(null);
+  // The card's own height, measured after it renders, so it can be positioned to
+  // stay fully on-screen — a tall card near the top or bottom was spilling off
+  // the viewport and cutting off its title.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [cardH, setCardH] = useState(0);
 
   const walkthrough = active?.walkthrough;
   const i = active?.step ?? 0;
@@ -114,6 +119,13 @@ export function WalkthroughPlayer() {
     };
   }, [step, active]);
 
+  // Keep the measured card height current (step text changes the height; so does
+  // the jump list opening). Guarded so it does not loop.
+  useLayoutEffect(() => {
+    const h = cardRef.current?.offsetHeight ?? 0;
+    if (h && Math.abs(h - cardH) > 1) setCardH(h);
+  });
+
   // Learn by doing: a "click" step completes when the real control is pressed.
   useEffect(() => {
     if (!wantsClick || !active || active.minimised) return;
@@ -170,23 +182,29 @@ export function WalkthroughPlayer() {
   const accent = step.caution ? "amber" : "primary";
   const ringColor = step.caution ? "rgb(245 158 11)" : "hsl(var(--primary))";
 
-  // Place the card beside the target when there is room, otherwise above or
-  // below it. Never let it cover the thing it is pointing at.
+  // Place the card below the target, else above, else beside it — and ALWAYS
+  // clamp it so the whole card (title included) stays within the viewport. The
+  // card is capped to the viewport height and scrolls inside if it is ever
+  // taller, so it can never spill off the top or bottom of the screen.
+  const vh = window.innerHeight;
+  const maxCardH = vh - GAP * 2;
+  const ch = Math.min(cardH || 320, maxCardH);
   let cardStyle: React.CSSProperties;
   let arrow: "up" | "down" | null = null;
   if (spot) {
-    const below = spot.top + spot.height + GAP;
-    const roomBelow = window.innerHeight - below > 260;
     const left = Math.max(GAP, Math.min(spot.left, window.innerWidth - CARD_W - GAP));
-    if (roomBelow) {
-      cardStyle = { top: below, left };
-      arrow = "up";
-    } else {
-      cardStyle = { bottom: window.innerHeight - spot.top + GAP, left };
-      arrow = "down";
-    }
+    const spotBottom = spot.top + spot.height;
+    const roomBelow = vh - spotBottom - GAP >= ch;
+    const roomAbove = spot.top - GAP >= ch;
+    let top: number;
+    if (roomBelow) { top = spotBottom + GAP; arrow = "up"; }
+    else if (roomAbove) { top = spot.top - GAP - ch; arrow = "down"; }
+    else { top = spot.top; arrow = null; } // tall card / small viewport: sit beside it
+    // Final clamp: the entire card is on-screen, top and bottom.
+    top = Math.max(GAP, Math.min(top, vh - ch - GAP));
+    cardStyle = { top, left, maxHeight: maxCardH, overflowY: "auto" };
   } else {
-    cardStyle = { top: "50%", left: "50%", transform: "translate(-50%, -50%)" };
+    cardStyle = { top: "50%", left: "50%", transform: "translate(-50%, -50%)", maxHeight: maxCardH, overflowY: "auto" };
   }
 
   const dim = "pointer-events-none absolute bg-slate-950/55 transition-all duration-300 ease-out";
@@ -231,9 +249,10 @@ export function WalkthroughPlayer() {
 
       {/* ── Card ── */}
       <div
+        ref={cardRef}
         style={cardStyle}
         className={cn(
-          "pointer-events-auto absolute w-[min(420px,calc(100vw-2rem))] overflow-hidden rounded-xl border bg-background shadow-2xl",
+          "pointer-events-auto absolute w-[min(420px,calc(100vw-2rem))] overflow-x-hidden rounded-xl border bg-background shadow-2xl",
           "duration-200 animate-in fade-in zoom-in-95",
           step.caution && "border-amber-500/50",
         )}

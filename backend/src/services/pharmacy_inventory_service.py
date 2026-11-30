@@ -16,6 +16,7 @@ import datetime as _dt
 
 import datetime as dt
 import logging
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 import psycopg2.extras
@@ -166,6 +167,7 @@ def upsert_batch(
     supplier: Optional[str] = None,
     location: Optional[str] = None,
     expiry_date: Optional[str] = None,
+    manufacture_date: Optional[str] = None,
     notes: Optional[str] = None,
     created_by: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -190,6 +192,8 @@ def upsert_batch(
             updates["location"] = location
         if expiry_date:
             updates["expiry_date"] = expiry_date
+        if manufacture_date:
+            updates["manufacture_date"] = manufacture_date
         if notes:
             updates["notes"] = notes
         db.table(TABLE_INVENTORY_BATCHES).update(updates).eq("id", row["id"]).execute()
@@ -206,6 +210,7 @@ def upsert_batch(
         "supplier": supplier,
         "location": location,
         "expiry_date": expiry_date,
+        "manufacture_date": manufacture_date,
         "notes": notes,
         "created_by": created_by,
     }
@@ -437,6 +442,76 @@ def compute_risk_tier(
 # Cards / drill-down / workspace summary
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _d(v: Any) -> Decimal:
+    return Decimal(str(v)) if v not in (None, "") else Decimal("0")
+
+
+def bin_card(formulary_id: int, date_from: Optional[str] = None, date_to: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Stock (bin) card for one item: every receipt (in) and dispense (out) in date order with a running
+    balance, read from the operational batches and dispensing history. Adjustments are not individually
+    logged today, so any gap between (received - dispensed) and the live on-hand is returned as one
+    `reconcile` figure the UI can show as a single adjustment line."""
+    item_rows = _q("SELECT id, code, generic_name, brand_name, form, strength, unit, reorder_level FROM royan_drug_formulary WHERE id=%s", (formulary_id,))
+    if not item_rows:
+        return None
+    f = item_rows[0]
+    item = {"id": f["id"], "code": f.get("code"), "name": f.get("generic_name") or f.get("brand_name") or f.get("code"),
+            "brand": f.get("brand_name"), "form": f.get("form"), "strength": f.get("strength"), "unit": f.get("unit"),
+            "reorder_level": f.get("reorder_level")}
+    oh = _q("""SELECT COALESCE(SUM(quantity_on_hand),0) AS on_hand,
+                      COALESCE(SUM(quantity_on_hand*unit_cost),0) AS value,
+                      COUNT(*) FILTER (WHERE quantity_on_hand>0) AS live_batches,
+                      MIN(expiry_date) FILTER (WHERE quantity_on_hand>0 AND expiry_date IS NOT NULL) AS next_expiry
+               FROM royan_inventory_batches WHERE formulary_id=%s""", (formulary_id,))[0]
+    moves = _q("""
+        WITH moves AS (
+            SELECT received_at::timestamp AS moved_at, 'RECEIPT' AS movement,
+                   batch_number AS reference, supplier AS party,
+                   quantity_received::numeric AS qty_in, 0::numeric AS qty_out, unit_cost::numeric AS unit_cost
+            FROM royan_inventory_batches
+            WHERE formulary_id=%s AND received_at IS NOT NULL AND COALESCE(quantity_received,0) > 0
+            UNION ALL
+            SELECT dispensed_at AS moved_at, 'DISPENSE' AS movement,
+                   COALESCE(NULLIF(batch_number,''), 'RX-'||COALESCE(prescription_id::text, id::text)) AS reference,
+                   NULL AS party, 0::numeric AS qty_in, quantity_dispensed::numeric AS qty_out, unit_cost::numeric AS unit_cost
+            FROM royan_dispensing
+            WHERE formulary_id=%s AND dispensed_at IS NOT NULL AND COALESCE(quantity_dispensed,0) > 0
+        )
+        SELECT moved_at, movement, reference, party, qty_in, qty_out, unit_cost,
+               SUM(qty_in - qty_out) OVER (ORDER BY moved_at, (movement='RECEIPT') DESC, reference
+                     ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS balance
+        FROM moves
+        ORDER BY moved_at, (movement='RECEIPT') DESC, reference
+    """, (formulary_id, formulary_id))
+    total_in = sum((_d(r["qty_in"]) for r in moves), Decimal("0"))
+    total_out = sum((_d(r["qty_out"]) for r in moves), Decimal("0"))
+    on_hand = _d(oh["on_hand"])
+    # Anchor the card to the known current on-hand: opening = on_hand - (received - dispensed) carries
+    # pre-migration stock and any un-logged adjustments, so opening + movements = closing = on_hand.
+    opening_bal = on_hand - (total_in - total_out)
+    for r in moves:
+        r["balance"] = _d(r["balance"]) + opening_bal   # true running balance, anchored
+    df = dt.date.fromisoformat(date_from) if date_from else None
+    dtt = dt.date.fromisoformat(date_to) if date_to else None
+    disp = [r for r in moves if (not df or r["moved_at"].date() >= df) and (not dtt or r["moved_at"].date() <= dtt)]
+    # opening shown above the first row in the window (full-card opening when no date filter)
+    window_opening = (disp[0]["balance"] - _d(disp[0]["qty_in"]) + _d(disp[0]["qty_out"])) if disp else on_hand
+    return {
+        "item": item,
+        "on_hand": float(on_hand), "value": float(_d(oh["value"])), "live_batches": oh["live_batches"],
+        "next_expiry": oh["next_expiry"].isoformat() if oh.get("next_expiry") else None,
+        "total_in": float(total_in), "total_out": float(total_out),
+        "opening_balance": float(opening_bal), "window_opening": float(window_opening), "closing": float(on_hand),
+        "rows": [{
+            "date": r["moved_at"].isoformat() if r["moved_at"] else None,
+            "movement": r["movement"], "reference": r["reference"], "party": r["party"],
+            "qty_in": float(_d(r["qty_in"])), "qty_out": float(_d(r["qty_out"])),
+            "unit_cost": float(_d(r["unit_cost"])) if r["unit_cost"] is not None else None,
+            "balance": float(r["balance"]) if r["balance"] is not None else None,
+        } for r in disp],
+    }
+
+
 def _formulary_names(f: Dict[str, Any]) -> List[str]:
     return [n for n in [f.get("generic_name"), f.get("brand_name"), f.get("code")] if n]
 
@@ -563,9 +638,13 @@ def get_drug_detail(formulary_id: int) -> Optional[Dict[str, Any]]:
         if float(b.get("quantity_on_hand") or 0) <= 0
         or (b.get("expiry_date") and str(b["expiry_date"]) < _dt.date.today().isoformat())
     ]
+    # Up to a year of dispensing events so the Trend tab can chart 30d / 90d / 1yr
+    # ranges; the panel buckets them (P13d). Kept to one year so a very busy drug
+    # cannot return an unbounded history.
     recent_dispensing = _q(
         f"""SELECT * FROM public.{TABLE_DISPENSING} WHERE formulary_id = %s
-            ORDER BY dispensed_at DESC LIMIT 20""",
+            AND dispensed_at >= (now() - interval '366 days')
+            ORDER BY dispensed_at DESC LIMIT 2000""",
         (formulary_id,),
     )
     demand = compute_demand_velocity(_formulary_names(formulary))
@@ -632,6 +711,20 @@ def most_prescribed(window_days: int = PHARMACY_DEMAND_WINDOW_DAYS, limit: int =
             WHERE external_source IS NULL AND prescribed_at >= now() - (%s || ' days')::interval
             GROUP BY drug_name
             ORDER BY rx_count DESC
+            LIMIT %s""",
+        (window_days, limit),
+    )
+
+
+def most_dispensed(window_days: int = 90, limit: int = 10) -> List[Dict[str, Any]]:
+    """What the pharmacy actually moved - every dispense, migrated history included - so 'trending' reflects real
+    demand rather than only the handful of prescriptions raised natively since go-live."""
+    return _q(
+        f"""SELECT drug_name, COUNT(*) AS rx_count, COALESCE(SUM(quantity_dispensed), 0) AS total_qty
+            FROM public.{TABLE_DISPENSING}
+            WHERE dispensed_at >= now() - (%s || ' days')::interval AND trim(COALESCE(drug_name,'')) <> ''
+            GROUP BY drug_name
+            ORDER BY total_qty DESC, rx_count DESC
             LIMIT %s""",
         (window_days, limit),
     )

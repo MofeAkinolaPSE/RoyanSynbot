@@ -15,6 +15,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -209,18 +211,39 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone }: {
 }
 
 function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord | null; onClose: () => void; catalog: RoleDef[]; onDone: () => void }) {
+  const qc = useQueryClient();
   const [roles, setRoles] = useState<string[]>([]);
   const [reason, setReason] = useState("");
   const [forId, setForId] = useState<string | null>(null);
-  if (user && forId !== user.id) { setForId(user.id); setRoles(user.roles); setReason(""); }
+  const [cfWanted, setCfWanted] = useState<boolean | null>(null);
+  if (user && forId !== user.id) { setForId(user.id); setRoles(user.roles); setReason(""); setCfWanted(null); }
   const before = new Set(user?.roles ?? []);
   const added = roles.filter((r) => !before.has(r));
   const removed = (user?.roles ?? []).filter((r) => !roles.includes(r));
-  const changed = added.length + removed.length > 0;
   const label = (k: string) => catalog.find((r) => r.key === k)?.label ?? k;
+
+  // Clinical Follow-up is a per-user module entitlement, separate from roles (admin is not exempt).
+  const grantsQ = useQuery({ queryKey: ["cf-grants"], queryFn: () => api.clinicalFollowup.admin.grants(), staleTime: 30_000 });
+  const cfCurrent = !!(grantsQ.data?.grants ?? []).find((g: any) => g.user_id === user?.id && g.active);
+  const cfValue = cfWanted ?? cfCurrent;
+  const cfChanged = cfWanted !== null && cfWanted !== cfCurrent;
+  const rolesChanged = added.length + removed.length > 0;
+  const changed = rolesChanged || cfChanged;
+
   const m = useMutation({
-    mutationFn: () => api.users.setRoles(user!.id, roles, reason.trim()),
-    onSuccess: () => { toast.success("Access updated - it applies when their session next refreshes"); onDone(); onClose(); },
+    mutationFn: async () => {
+      if (rolesChanged) await api.users.setRoles(user!.id, roles, reason.trim());
+      if (cfChanged) {
+        if (cfValue) await api.clinicalFollowup.admin.grant(user!.id, reason.trim());
+        else await api.clinicalFollowup.admin.revoke(user!.id, reason.trim());
+      }
+    },
+    onSuccess: () => {
+      toast.success("Access updated - it applies when their session next refreshes");
+      qc.invalidateQueries({ queryKey: ["cf-grants"] });
+      qc.invalidateQueries({ queryKey: ["clinical-followup-access"] });
+      onDone(); onClose();
+    },
     onError: (e: any) => toast.error(errText(e, "Could not change access")),
   });
   return (
@@ -228,13 +251,29 @@ function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord 
                  description={user ? `${user.full_name || user.email} · ${user.email}` : undefined}
                  footer={<Button disabled={!changed || !roles.length || !reason.trim() || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Saving..." : "Save access"}</Button>}>
       <RolePicker catalog={catalog} value={roles} onChange={setRoles} />
-      {changed && (
+      {rolesChanged && (
         <div className="rounded-lg border p-3 text-xs">
           {added.length > 0 && <div><span className="font-medium text-emerald-600">Adds:</span> {added.map(label).join(", ")}</div>}
           {removed.length > 0 && <div><span className="font-medium text-red-600">Removes:</span> {removed.map(label).join(", ")}</div>}
         </div>
       )}
       <AccessPreview roles={roles} />
+
+      {/* Module entitlement: gated separately from roles, enforced server-side. */}
+      <div className="space-y-1.5">
+        <Label>Module access</Label>
+        <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Clinical Follow-up</p>
+            <p className="text-xs text-muted-foreground">
+              Investigations follow-up &amp; stent registry. A per-user switch — not a role. Even an admin cannot open
+              the module until it is on here.{cfChanged && <span className={cn("ml-1 font-medium", cfValue ? "text-emerald-600" : "text-red-600")}>{cfValue ? "Will turn ON" : "Will turn OFF"}</span>}
+            </p>
+          </div>
+          <Switch checked={cfValue} onCheckedChange={(v) => setCfWanted(v)} disabled={grantsQ.isLoading} />
+        </div>
+      </div>
+
       <ReasonField value={reason} onChange={setReason} />
     </DetailSheet>
   );

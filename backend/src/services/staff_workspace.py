@@ -964,12 +964,19 @@ def _stock_rule(expired: bool):
 
 def _r_admissions(user) -> List[Dict[str, Any]]:
     with tx() as conn:
-        rows = q(conn, f"""SELECT a.id, a.urgency, a.ward_preference, a.requested_at, a.requested_by, {_PATIENT} AS patient, p.mrn
-                           FROM royan_admission_requests a JOIN royan_patients p ON p.id=a.patient_id
+        # requested_by is the login id (royan_users.id = JWT sub); resolve it to
+        # the doctor's name via their HR profile so the board reads "by Dr X",
+        # not a raw UUID.
+        rows = q(conn, f"""SELECT a.id, a.urgency, a.ward_preference, a.requested_at,
+                                  COALESCE(s.full_name, '') AS requested_by_name,
+                                  {_PATIENT} AS patient, p.mrn
+                           FROM royan_admission_requests a
+                           JOIN royan_patients p ON p.id=a.patient_id
+                           LEFT JOIN royan_staff s ON s.user_id::text = a.requested_by::text AND s.quarantined_at IS NULL
                            WHERE a.status='pending' ORDER BY (a.urgency='immediate') DESC, a.requested_at""")
     return [_item(r["id"], f"Admission requested: {r['patient']}",
                   f"{r['mrn']} · {r['urgency']}" + (f" · {r['ward_preference']}" if r["ward_preference"] else "")
-                  + (f" · by {r['requested_by']}" if r["requested_by"] else ""),
+                  + (f" · by {r['requested_by_name']}" if r["requested_by_name"] else ""),
                   r["requested_at"], r["urgency"] != "routine" or _mins(r["requested_at"]) > 120, "/hospital/wards",
                   "admission_request") for r in rows]
 

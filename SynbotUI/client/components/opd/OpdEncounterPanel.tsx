@@ -22,7 +22,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName,
 } from "@/lib/clinical-options";
 import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-status";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
@@ -94,6 +94,13 @@ const MODALITY_HINTS: [string, RegExp][] = [
 ];
 const emptyTheatre = { procedure_name: "", urgency: "elective", case_type: "", theatre_name: "", scheduled_date: "", start_time: "", surgeon_id: "", notes: "" };
 const emptyRx = { drug_name: "", dosage: "", frequency: "twice daily", duration: "5 days", route: "oral", quantity: "1", unit: "tablet" };
+
+/** Re-derive quantity from frequency × duration whenever those change (countable
+ * units only). The prescriber can still type over it afterwards. */
+function withAutoQty(f: typeof emptyRx): typeof emptyRx {
+  const q = computeDispenseQuantity(f.frequency, f.duration, f.unit);
+  return q != null ? { ...f, quantity: String(q) } : f;
+}
 const emptyReferral = { referring_to: "", reason: "", urgency: "routine", additional_notes: "", referring_doctor: "" };
 
 export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initialTab }: OpdEncounterPanelProps) {
@@ -112,7 +119,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const [labSearch, setLabSearch] = useState("");
   const [radForm, setRadForm] = useState({ ...emptyRad });
   const [theatreForm, setTheatreForm] = useState({ ...emptyTheatre });
-  const [rxForm, setRxForm] = useState({ ...emptyRx });
+  // Seed quantity from the default course (twice daily × 5 days → 10) so a
+  // prescription that keeps the defaults never saves a bare "1" (P14b).
+  const [rxForm, setRxForm] = useState(() => withAutoQty({ ...emptyRx }));
   const [drugSearch, setDrugSearch] = useState("");
   const [referralForm, setReferralForm] = useState({ ...emptyReferral });
 
@@ -305,7 +314,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
         return;
       }
       toast({ title: "Prescription written" });
-      setRxForm({ ...emptyRx });
+      setRxForm(withAutoQty({ ...emptyRx }));
       setDrugSearch("");
       invalidateAll();
     },
@@ -415,10 +424,11 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           <div className="rounded-md border max-h-28 overflow-y-auto">
             {drugResults.map((d: any) => (
               <button key={d.id} className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted"
-                onClick={() => { setRxForm(f => ({
+                onClick={() => { setRxForm(f => withAutoQty({
                   ...f,
                   drug_name: `${d.generic_name}${d.strength ? " " + d.strength : ""}`,
-                  dosage: f.dosage || (d.strength ?? ""),
+                  // Formulary strength is blank for every row, so read it off the name.
+                  dosage: f.dosage || d.strength || strengthFromName(d.generic_name) || "",
                   // A single licensed route can be filled in; more
                   // than one is the prescriber's choice to make.
                   route: f.route || (Array.isArray(d.route) && d.route.length === 1 ? d.route[0] : ""),
@@ -434,7 +444,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
         <div className="space-y-1"><Label>Dosage *</Label><Input value={rxForm.dosage} onChange={e => setRxForm(f => ({ ...f, dosage: e.target.value }))} placeholder="e.g. 500mg" /></div>
         <div className="space-y-1">
           <Label>Frequency *</Label>
-          <Select value={rxForm.frequency} onValueChange={v => setRxForm(f => ({ ...f, frequency: v }))}>
+          <Select value={rxForm.frequency} onValueChange={v => setRxForm(f => withAutoQty({ ...f, frequency: v }))}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               {FREQUENCY_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
@@ -443,7 +453,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
         </div>
         <div className="space-y-1">
           <Label>Duration</Label>
-          <Select value={rxForm.duration} onValueChange={v => setRxForm(f => ({ ...f, duration: v }))}>
+          <Select value={rxForm.duration} onValueChange={v => setRxForm(f => withAutoQty({ ...f, duration: v }))}>
             <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
             <SelectContent>
               {DURATION_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
@@ -459,10 +469,16 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-1"><Label>Quantity</Label><Input type="number" value={rxForm.quantity} onChange={e => setRxForm(f => ({ ...f, quantity: e.target.value }))} /></div>
+        <div className="space-y-1">
+          <Label>Quantity</Label>
+          <Input type="number" value={rxForm.quantity} onChange={e => setRxForm(f => ({ ...f, quantity: e.target.value }))} />
+          {computeDispenseQuantity(rxForm.frequency, rxForm.duration, rxForm.unit) != null && (
+            <p className="text-[10px] text-muted-foreground">Auto from frequency × duration — edit if needed</p>
+          )}
+        </div>
         <div className="space-y-1">
           <Label>Unit</Label>
-          <Select value={rxForm.unit} onValueChange={v => setRxForm(f => ({ ...f, unit: v }))}>
+          <Select value={rxForm.unit} onValueChange={v => setRxForm(f => withAutoQty({ ...f, unit: v }))}>
             <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
             <SelectContent>
               {UNIT_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
@@ -609,6 +625,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     encounterId={encounterId}
                     onChanged={invalidateAll}
                     maxHeight="max-h-40"
+                    signatures={notesData?.signatures}
                   />
 
                   {/* Two modes against one endpoint. The free-text path below is

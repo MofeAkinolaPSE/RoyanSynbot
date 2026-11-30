@@ -117,7 +117,7 @@ export function ConsultationFees() {
         </p>
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div data-tour-id="fee-reg-payfirst" className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label className="text-xs">New patient registration ({data?.registration?.name ?? "not set"})</Label>
             <div className="flex gap-2">
@@ -153,7 +153,7 @@ export function ConsultationFees() {
             onClick={() => saveSettings.mutate(signers, { onSuccess: () => setSigners({}) })}>Save signatories</Button>
         </div>
 
-        <div className="rounded-md border overflow-x-auto">
+        <div data-tour-id="fee-specialty-table" className="rounded-md border overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -195,8 +195,13 @@ export function ConsultationFees() {
 
         <div>
           <p className="mb-2 text-sm font-medium">Doctors</p>
-          <p className="mb-2 text-xs text-muted-foreground">Each doctor's specialty sets their fee. Enter a fee only where a doctor charges differently.</p>
-          <div className="rounded-md border overflow-x-auto max-h-[420px] overflow-y-auto">
+          <p className="mb-2 text-xs text-muted-foreground">
+            Doctors appear here automatically once they're registered in HR with the doctor role. Each doctor's
+            specialty is matched from their staff record and sets their fee (shown greyed as the specialty price).
+            Leave the fee boxes blank to charge the specialty price — it stays in step if the specialty price changes
+            later. Type a fee only where a doctor charges differently; that doctor's fee then goes on the bill instead.
+          </p>
+          <div data-tour-id="fee-doctors-table" className="rounded-md border overflow-x-auto max-h-[420px] overflow-y-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -211,21 +216,29 @@ export function ConsultationFees() {
                 {doctors.length === 0 && <TableRow><TableCell colSpan={5} className="text-xs text-muted-foreground">No active doctors on the staff list.</TableCell></TableRow>}
                 {doctors.map((d) => {
                   const id = d.doctor_id;
-                  const tariffId = dval(id, "tariff_id", d.tariff_id ? String(d.tariff_id) : "");
+                  // Default the dropdown to the specialty we matched from the doctor's staff record, so the column
+                  // reads as the plain specialty name (not "From record — …"). "Auto" stays as an explicit option.
+                  const tariffId = dval(id, "tariff_id", d.tariff_id ? String(d.tariff_id) : (d.resolved_tariff_id ? String(d.resolved_tariff_id) : ""));
                   return (
                     <TableRow key={id}>
                       <TableCell className="text-xs">{d.full_name}<span className="block text-muted-foreground">{d.staff_specialty ?? d.department ?? ""}</span></TableCell>
                       <TableCell>
                         <Select value={tariffId || "auto"} onValueChange={(v) => dset(id, "tariff_id", v === "auto" ? "" : v)}>
-                          <SelectTrigger className="h-7 w-44 text-xs"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-7 w-52 text-xs"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="auto">From staff record / clinic</SelectItem>
+                            {/* The column reads as the plain specialty (default = the matched one). "Auto" lets it
+                                keep following the staff record instead of being pinned. */}
+                            <SelectItem value="auto">Auto — match from staff record</SelectItem>
                             {tariffs.map((t) => <SelectItem key={t.id} value={String(t.id)}>{t.specialty}</SelectItem>)}
                           </SelectContent>
                         </Select>
                       </TableCell>
-                      <TableCell><Input type="number" min="0" placeholder="specialty fee" className="h-7 w-28 text-xs" value={dval(id, "initial_fee", d.initial_fee)} onChange={(e) => dset(id, "initial_fee", e.target.value)} /></TableCell>
-                      <TableCell><Input type="number" min="0" placeholder="specialty fee" className="h-7 w-28 text-xs" value={dval(id, "follow_up_fee", d.follow_up_fee)} onChange={(e) => dset(id, "follow_up_fee", e.target.value)} /></TableCell>
+                      <TableCell><Input type="number" min="0"
+                        placeholder={d.resolved_initial_price != null ? `₦${Number(d.resolved_initial_price).toLocaleString()}` : "specialty fee"}
+                        className="h-7 w-28 text-xs" value={dval(id, "initial_fee", d.initial_fee)} onChange={(e) => dset(id, "initial_fee", e.target.value)} /></TableCell>
+                      <TableCell><Input type="number" min="0"
+                        placeholder={d.resolved_follow_up_price != null ? `₦${Number(d.resolved_follow_up_price).toLocaleString()}` : "specialty fee"}
+                        className="h-7 w-28 text-xs" value={dval(id, "follow_up_fee", d.follow_up_fee)} onChange={(e) => dset(id, "follow_up_fee", e.target.value)} /></TableCell>
                       <TableCell>
                         <Button size="sm" className="h-7 text-xs" disabled={!docEdits[id] || saveDoctor.isPending} onClick={() => saveDoctor.mutate({
                           id, p: { tariff_id: tariffId ? Number(tariffId) : null, initial_fee: n(dval(id, "initial_fee", d.initial_fee)), follow_up_fee: n(dval(id, "follow_up_fee", d.follow_up_fee)) },

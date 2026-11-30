@@ -1,0 +1,154 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+How do you want me to do this? How do you want me to... You have to tie it to an individual doctor. Because shifts change and a new person comes in and all those kinds of things. Oh, okay. 
+
+So like a scheduling thing that once the doctor... Yeah, it should be assigned to a patient. Like to a doctor. Okay.
+
+I think I'll look into that. Alright, so... And then we'll determine the priority of the patient. So you can already see there is a patient charge and general consultation fee, right? There is also a page where you can update the information as per going forward and if needed.
+
+Alright, so we register the encounter and then we can view the queue, right? Which is queue and flow, right? So naturally, the patient is now on the queue. The nurses will take the vitals first. So that will be recorded.
+
+Once that's saved, now you can see a doctor. So naturally, the doctor... Yeah, so naturally, the doctor just clicks on that button and the patient's notes comes up. Alright, so as per request, we have subjective, objective, assessment and plan.
+
+And now I'm going to really ask you is... I will describe the way it works, but you can correct it because you're... Basically, you are the final say in this particular workflow. So once you are satisfied, we can go forward. Okay.
+
+So we have templates here for the subjective. These are the previous templates that you have. I don't understand the depth of how you explain those different notes.
+
+No, we've never used any of the templates they had in the system before. For subjective? Never. Neither is it subjective, objective, whatever.
+
+So I'll talk to you about templates in a second. Because I think there's a better way to view templates than doing one for each section. Okay, okay.
+
+So let's just say the doctor adds the chief complaint. Can I ask you this? Sure. Instead of having S-O-B-A, S-O-A-P like that separate.
+
+Can they not all be displayed on the same page? Rather than having to click objective, next and all that. Can they not be displayed on the same page? Subjective on top, objectives to follow, assessment and plan. All on one page.
+
+Okay, that's fine. Uh-huh. All right.
+
+So naturally it says complete. And then you move on to objectives. So you're saying without the forwarding.
+
+Right. And then each time, here's the other thing. There should be an up.
+
+To save function. So each time I click on this objective and I click inside the box of objective. This objective should save.
+
+Do you get it? Yes. As I finish, go on again. Save it.
+
+So that if anything happens, I don't lose my function. All right. So general objective.
+
+I'm just going to use the. But there's smart phrasing as well. So yeah.
+
+So the diagnosis now. This is where we use the templates. That's mandatory for every patient.
+
+Yeah. The assessment diagnosis. Okay.
+
+Okay. Okay. Okay.
+
+And then assessments. Yes. So it gives you a. Well, this basically.
+
+So you have a. That's how would you spell that? S-C-I-O-T-A-L. S-C-I-O-T-A-L. Okay.
+
+All right. So you have Scott. Okay.
+
+Okay. And you apply selection. So that's okay.
+
+That's the ICD code. Yeah. I think.
+
+Yeah. So I think there's also templates, but I'm not sure what these templates are, but only are there. So you know all the templates.
+
+I'm going to tell you how you should. Because I had them. Okay.
+
+All right. I would never use any of that anyways, so let's not plan on it Assessment and plan Assessment But in assessment, you can also write something right? Other than the diagnosis, you can also free write right? So write something there, let me see, I'll unwrite something Assessment Alright, plan Then you just want to write whatever you want to do Okay, are you able to place orders here, medications, fantastic Ideology, all that's in the handbook That's good, and then you can free write, so free write something Okay, good Then keep on medications, other parts come on Okay Which one Okay, so this should be automated Okay Frequency Twice Three times Okay, six hours For how long, seven? Five days, good five days So it should automatically actually calculate all those other things Positive and that Okay So for the units Tablets Milligramme, I don't know Let me see what you mean by units So it says tablets, capsules, mL, bottle Yes, tablets Okay Okay, so I'll add that to your plan and it should be So what I'm saying, so once you calculate the 20 automatically how many tablets that should come to It will go seven days Okay, so that's what you mean for units Yeah, no no no, click on it again how you did it before Okay, that's fine You see why it says quantity Yeah, okay, okay Okay, so frequency is Okay For however many days The quantity in pure fuel should be automated Yeah, okay And then we still Okay, okay So let's just put Yeah, I've got the other one, yes Okay, so First one Yeah So you pick routine and any other Imitation I just add that Okay, well I have as much data as possible so I'm sure the lab will be able to proceed with it Based on Yes For this Okay So it's to just save it and move forward So we sign notes, save it and move forward So Yes Because the signature of the person the doctor that put this information So once you sign Right And you requested all the orders and notes So I just clicked on the blue button at the end So Because I haven't updated it, I stored the information we just Yeah, so we stored the information So what has happened is Okay, do you want to see your signatures on the forms? Three rights Okay So you want, so the doctors will be able to upload their signatures to the software and then sign Okay Okay, so Alright, well we'll talk more about that later because I wonder if you print the notes Or it's just for the You just see that You should be able to print the notes Because let me tell you what we have for this one now Like for legal punishment, sometimes the hospital will come and ask that you give all your documentation And all this blah blah blah blah Okay Do you understand? So you have to be able to print everything on that patient's record And take it to the court for example So it has to be So there's a thing you generated from the old system now But if I go there and I click on it and I click the patient's name I will get everything that that patient All his encounters, blah blah blah In a format that you print all of them off Okay Okay Okay, so But I want to see what the final look looks like The notes you have written now, what does it appear like? What does it look like? Alright, well, so we'll just end consultation Because you're not ordering any lab results I understand lab results You still need to further consultation with the doctor So We'll end consultation for now Alright, so usually what happens is you go here But I see what you mean There has to be a shortcut That leads you to the patient's Okay, yeah, so this is what it is Yeah, I remember now So once you click on the patient's On IQ You can view their entire PCE Right And in their notes You will see Hourly test Addition So subjective headache No polar Yeah Procedural Yeah Very good Yeah So this is everything We haven't even done it that you can see patients Okay, don't worry The more I hope the more you see, the more you enjoy it So yeah So we'll see Anyway The other thing that is nice Is like a preview of the notes Rather than having to click it, right? Yeah Imagine I have 20 notes, for example I'm looking through to figure out which one I want I should then just scroll over it And kind of see a quick synopsis of what's in that note Without having to click on this And open it in a separate page Okay Okay So this is fine I just need to make it more visible Yeah, alright Alright, so I'll show you Yeah, that not look good Yeah, that not look good Yeah I hope you are taking notes, Shaq Oh yeah, I am, I am Yeah, I am Alright, so Basically If that's fine with you Then That design is okay That worked for the doctors But let me show you what happens next So we ordered a lab And Pharmacy, right? So if you go to dispensing Consider the test request Right Yeah And then I will Well, yeah So you can add whatever So the quantity now will be automatically updated Per the doctor's request Right Per your request Right So Now I'm in the pharmacy page So this is where the pharmacies The pharmacists work Okay, so that's where The order has gone to the pharmacy Yeah Cash flow Yeah Okay So this is You see who's on the queue You see this paracetamol tablet And you just need to dispense it really So like you said The quantity will be updated automatically Yeah, but Ideally The workflow says that Unless payment is made The patient cannot take Any service, right? So this is popping up because The patient hasn't paid first So I will click continue now Just because I'm admin And this is a walkthrough But naturally You shouldn't allow the patient to proceed I'll just put test For audit reasons And then you can dispense This is that This means that the patient has taken That particular request Now if the patient was HMO I understand we do capture Their signatures For their HMO forms So what we've done now Is what we're designing For the software is I've spoken to Mr. Anu And we get all those Electronic sign pads So once the patient HMO patient for example Signs What needs to sign They can just sign with that Sign and be paired The pad The signature pad And it will upload to The patient's HMO form Right, so this is what The capture feature is for The drug has been updated And you see dispense today This is the most recent one And the queue is clear We also ordered lab Which is under clinical services So lab and diagnostics This is the order queue for today And naturally This is what the patient The lab attendance walkthrough Will look like So you collect specimen Specimen is collected So the information about The specimen No problem There's no That consultation Should also show up On the bill All I see for the bill Is the Lab charges And the Pharmacy charge So we need to We need to fix that And make sure The actual information That comes to The Patient's Bill Right, generated Should include the Consultation fee And if there's a registration fee Registration fee
+
+well i'll make sure that it is pre-automated so it moves naturally so once you once you click collect sample okay yeah all right and then once you're ready to receive result or impute the result so now you can impute the information as part of the result all right i'll just put okay all right and then we record result oh okay yeah can you see it now okay let me share no we're almost done now after this okay so once you've imputed all the information you can just save the result and we can view the report so this is what the report will look like okay can you change it to that's not it yeah so naturally is yeah we can switch it but what yeah so yeah it will be what we did was because i know sky care is the only standalone business okay you know what i'll just do that but what we did was okay i'll do that but we made the workflow automated that any broyan service has the royal letterhead any scan care service has the scan care letterhead naturally like that number yeah so that's the we're working on that so yeah okay no problem no problem i'll add the feature as well okay all right so you have this you print it will pop up the print screen and so on all right so then the lab attendant verifies an authentic case to show that it's the results have been verified all right so yeah that was next so what we've done is build a finance folder for the entire for horse royale and scan care separately so the same thing but different books so we have the billing and cashier page and then this is what the patient's bill will look like all right so you can record payments all right so how the payment how the patient has paid whatever something about the patient card in the current moment so well not yet so you're saying we create a patient card where they have like allowance in a sense okay so we can just take from that when they want to pay yes okay all right so they put it on their folder and as you use services it's down from that okay i understand that now add that as well so once you confirm this it goes straight into the books because this is a life account i will but naturally it'll pop up as under the patient's ledger because i've spoken to the finance team and we've developed the entire finance structure to this point so he has looked at them and we're still developing but we have included a lot of the books so other than that our next step now how do you do another question for you also is there going to be a way to separate different payments so for example like if you want to know how much you have how much is spent in the lab and how much is made from the lab like even though people is almost two years after them it's just for them to be able to separation so that we can know whether the lab is using money or it's the pharmacy they are using money do you understand what i'm saying so that each unit can be watched on its own okay so because patients don't pay at different free points right yeah they pay as a bulk like okay for different services so hospital services are there there's lab there's radiology there's so if at the end of the day you want to see which departments are doing well like the software has to automatically source which one is do you understand okay made from pharmacy but also in light of it also has to include things like the input so for example pharmacy where they do invoices and send you know they pay money to so you don't have that system yet where the stock picking all those kind of things oh pharmacy yeah so for the pharmacy we have the inventory right where they can add a drug we also have a stock page for finance so you can see the stock information from all the different departments right so you see that we have information of pharmacy lab immunisation so all their stock is being kept on track then you can generate reports but i see what you're saying you want a page or a feature or a metric that shows you the different departments that shows yes okay all right so i think i understand we'll add a page for that that shows you all that information without you having to look into it so like a page where the departments their numbers speak where you see their charts you see and then you can even compare them to together okay yes so okay so this is this is what we have we have hmo versus pirate reports so we just create the report type like this for the different departments all right so that's done um yeah so we have department stores the pharmacy module just keep updating yeah you know that into the roles they're not going to have access to a lot of these things and writing the notes putting lab orders so all these other things on the side that are options to click on should not be available for everybody yeah this is yeah this is the admin so this is a doctor's walk space yeah so this is where this is where the doctor lands in for the day they see what's on the schedule they can set reminders right take notes personal notes all right and message team members team member they can message them via the app you can add a task for yourself but because this is admin this is the admin related system and this is a login button so when you sign up for the day it tracks this this leads into the hr department so once you start working here hr can see who's online so this is admin how many hours they have been reading so we have the staff that directory already so this basically has a lot of information about all your current staffs but we're still trying to extract more data so timesheets you see the timesheets right the shift rollers and then you can do you set up the leave and payroll so this is the part of the spots with admin sorry the finance team so they can really understand how to use this feature all right and then so you have the hospital calendar which will show you the hospital's entire calendar you also have the doctor's appointments calendar so you have doctor's appointments so based on their speciality if they have any appointments scheduled now on the future it will show up on their dashboard right then you can see your schedule so this is schedules for the doctor so this is how the doctor's view will look like we have the void workstation which is what they also have a general overview overview of the hospital who's on cue who's in consultation the patient food today whatever needs their attention and the queue power department to link our queues and any system notifications right so this is our central hub and where everybody will have shortcuts to so you have the executive summary admin dashboard patients see direct to the queue flow so instead of looking through the sidebar you have quick access to basically so this is the current queue as far as your safety hr but this will only show up based on your requirements so we also have the admin this is an admin page where you just see a lot of the well metrics about the business based on your books and the activities so you see a bill per private and hmo you also see your financial your financial information you can move on to the finance folder if you want to you see a lot of information about your hmo versus corporate bills so like we said i'll add one for the different departments so you can see one for the patients pharmacy stock quality and safety people and work right patients relations but more on all this later is when you're trying to look into the patients and the hmos and their billings okay all right so and then this is for radiology so this is where you just have the to radiology because they are a standalone business they have their own dashboard also they get their own metrics they have their own billing and cashier so whatever has been posted to their whatever service is requested they have the work list so yeah so this is their work list the way we do discounts there's only like a few people are pushed to give discount if if the funders people are requesting this stuff or somebody or whatever and they might need to give them 10% or whatever they put it in there and it goes to those supervisors to approve and before it's applied to you yeah yes this page is designed for that so this is the admin dashboard so when there's something that needs an approval either from the front desk or pharmacy you'll pop up here so only admin can for the discounting only the admin on deck can approve that okay so now there's only there's another thing i want to do there are some things i want you to do
+
+But recently, we've missed one and it didn't go for like almost a year, right? So I need something that like is automatic where, okay, all you do is you enter it, you say, okay, you move it forward, you put it there, it will notify us via email or text or whatever. You know, people are signed when it's due. Certain people, we order some labs that follow up on it.
+
+It shows up at pending investigations to review, all those kind of things. If you want to work with me, you can give me your money. In fact, I created one on, I don't know if it's on YouTube or something.
+
+I don't know if it's on YouTube or something. I haven't deployed it. I haven't deleted it.
+
+I just want to teach you how to do this anyway. You can send me the link of that app that you built. So that conversation, we can just share it.
+
+Okay. Yeah. All right.
+
+So what I think we should do is instead of stressing, I can just add a page into this. Right. And then it will be a standalone page.
+
+But if you want it, only you can have access to it. So you can reach this anywhere. Yes.
+
+No, but what I mean is that, it's maybe it's not a real patient right now. Do you understand? Okay. Okay.
+
+So you have private patients. Private patients. Okay.
+
+So I can build you a website then. A website that helps you track or a web app that helps you track those type of things. Okay.
+
+Yeah. But it's where to deploy it. I will find out where I can deploy it for you and see what's possible.
+
+Do you have a website? Yeah. Yeah. If you can do a page on there or something.
+
+I don't know. Although also, the question is then, all these people have protections for, you know, storage of bad things that we lose and all those things. The documents you mean, the information? Yeah.
+
+Yeah. Yeah. Yeah.
+
+That's the... That's the... Yeah. So, well, honestly, yeah, I think honestly, I think what we can do is because of that privacy issue and I think it's best I design something for you that only you have access to on this platform in a sense. So it will just be a page or two or three that only you can access and it will have its own separate database so that all the information, basically it will have the same design like this.
+
+So I've done white box, scan care, I can add your own folder to it, but only have it accessible to you and whoever else you want to grant that access to or whoever needs it. Okay. Um.
+
+Hi, Mike. Yo, how do I stop the status sharing stuff? What? I just made a mistake. I wanted to send you something and I was scared of the status.
+
+How do I turn it off? You just click on the status and then just hold it down. I don't even know where to find the status. Go to your list.
+
+There should be a list of statuses. Updates? Okay. No, just the list where you see other people's statuses as well.
+
+You see yours as well. How do I find that? I don't know where to find that. It's on the sidebar.
+
+Updating? No, just on the sidebar. Okay, let me see. I'm using my laptop.
+
+Let me see. Yeah, updates. Yeah, updates.
+
+Yeah. Okay, updates. Yeah.
+
+The final thing Ankh is that yeah, so I just want to say now that I've gotten to this point The next thing is to schedule the training. I'm hoping I can schedule one for the next week and they can start using it It might be a challenge for now, right? So, I mean, this again, I told you the summer that you can do this after you've done it Do you know I have a year about computers? You do? I do, I have a year studying about computers. I was going to do it with my guys in India But we never actually did anything. 
+
+So, ultimately, I mean, I think that might be a better route for this thing If you want to do that route, get some matricals and all that, then let's start going around and studying this thing Well, Ankh, that's honestly, I think it's best that we start using it now, right? Because this is a holistic view. Like I said, because of the way the system is, this gives you both hospital activity and finance on one platform And I spoke to the finance team, right? Everything this app is providing is going to make sure your books are well-maintained, all the departments are cared for And the potential to grow is present, right? So, what I'm saying to you now is if the finance guys is hoping that by next year, they can start using the system Because they want to close out this year with what they currently have and then update, start freshly next year with this system So, why I'm now proposing this training is I want us to start implementing, right? Because I've both... Yeah, hold on, hold on, hold on, hold on. Hello, Mufan? I'm here, Ankh. 
+
+I'm here. so I was saying it's better we start using it now we can on the fly we can update the app so whatever problems that they're coming across now it's better we start seeing it yeah it's fine you haven't I'm a consultant this is the job I will introduce each department to the software I'm available so we're working on the retainer fee and the contract is signed so I'm working with you like a staff right so every month I'm actively on the project so there's there's nothing that you will need that I will not be able to answer to so what is better to have the system yeah it's better to have it using because I'm done with place where they are you started using theirs it's going well all the minor adjustments that they need I'm doing it as we go so any request my designed a new branch a new site for their abuja branch so that's why I think it'll be easy for me to design something private for you yeah yeah exactly exactly we'll still missing we're missing a lot of things so that's what the training will be like I'll be working so I'm going to dedicate that entire period to ensuring that the team can use the software as best as possible so they'll be closed on on ground so we have prepared if to handle at least 50 30 to 50 laptops party right so without any laptops or signings party right no so if you have 50 laptops in the hospital running at the same time it should be able to handle the load the fact so the fact that it can handle that much signings means that those will naturally be up to date so there's no need to be working as fire it's prepared to handle
+
+You create a new template, right? Maybe it's available to both the outpatient and the inpatient dashboards. When I search for that template, what I find is that I click on it, it copies all the content of the template. So it's broken down into subject, aim, objective, assessment, problem, just like that.
+
+I've created all those things. And it now copies it into the new mode like that, right? And then from there, I can edit this out and document it, save and save. Okay, that's one important thing.
+
+Okay? Okay. For this patient that I've operated on, there will be templates for discharge summaries, there will be templates for operative notes, operational notes. Okay.
+
+Different templates like that, right? That I can create and save. In addition, very important thing, when I write a note, like the notes you wrote today, okay, when you create a new account for that patient, and I'm assuming you're doing it all day from now, I should be able to copy forward that my previous notes. Maybe by clicking on it, someone will have to talk to me into this note, so that all I need to do now is just adjust those sections, rather than creating a whole new document based off of topicality.
+
+Do you understand? Yeah. Those are pictures that are key for the doctors. Okay.
+
+Okay. Alright, so I'll work on it and I'll update it. I'll forward the signing credentials now.
+
+Okay. Okay. Okay, so I will send you the credentials now.
+
+Yeah. So... Okay. Okay.
+
+Okay. Okay. Okay.
+
+Okay, so I didn't get the last thing you said. We talked about Anastasia's notes. Yeah.
+
+Okay. Okay. Alright, so I will talk to him some more about that as well.
+
+Okay. So I'll reach out to you again to talk about the meeting, and to see an update, right? Thank you. Alright.
+
+Yeah, yeah. I'll get it. It might be there, the next update.
+
+So I'll get to it. Alright, so have a good evening. So there is a map for anesthesiology, where they are tracking some information.
+
+So we need to get that from Mr. Noroso. Can you remind me? So basically, for inpatients, they need an updated side panel where they can actively add new vitals. If there was a... And those vitals are stored in the patient's records.
+
+If there was a surgery done, they can actually just click on a button that leads them to the surgery panel. Or even on the side panel, another side panel pops up, a side panel which is a shortcut, which is like a shortcut to the surgery, where they can impute, or has the same access to the surgery side panel, right? Because I know that's different. So if you click the button on the inpatient's side panel, right, a button that says surgery, update surgery information, for example, they can impute that.
+
+And nurses' notes, they can do that. So we have, like, they can impute that continuously. And then there's also a map.
+
+So ask me about the map, and I'll try and get that. So I hope you understand the idea about templates. Templates are that they can copy an existing template into a new template they want to write, so they can just fill in the information.
+
+They also talked about how copy forward notes. So if you're seeing a patient today and you now naturally want to see the patient in three more days, instead of having to write the note again from scratch, you can just click on the previous note and copy forward into the new note for that new encounter that that patient is going through. So those are the other things.
+
+
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)

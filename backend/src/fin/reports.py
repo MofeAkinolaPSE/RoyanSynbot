@@ -325,7 +325,7 @@ def aged_payables(conn, entity_id: str, as_of: dt.date, basis: str = "due_date")
 
 
 def customer_statement(conn, entity_id: str, customer_id: int, date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
-    c = q1(conn, "SELECT id, name, customer_code, contact_details, credit_limit FROM fin_v_customers WHERE id=%s", (customer_id,))
+    c = q1(conn, "SELECT id, name, customer_code, contact_details, credit_limit, patient_id FROM fin_v_customers WHERE id=%s", (customer_id,))
     docs = q(conn, """
         SELECT * FROM (
           SELECT i.invoice_date AS date, 'Invoice' AS type, i.invoice_number AS number, i.id AS doc_id, i.total AS debit,
@@ -353,8 +353,20 @@ def customer_statement(conn, entity_id: str, customer_id: int, date_from: dt.dat
         if date_from <= d["date"] <= date_to:
             bal += money(d["debit"]) - money(d["credit"])
             rows.append({**d, "balance": bal})
+    # Patient card / advance credit (unapplied receipts) and what's still owed on open bills — shown
+    # separately so it is clear a bill is NOT paid from the card until the cashier records a
+    # "Patient card" payment (which allocates the credit to that bill).
+    card_credit = q1(conn, """SELECT COALESCE(SUM(amount + wht_amount - amount_allocated), 0) AS v
+                              FROM fin_customer_receipts
+                              WHERE legal_entity_id=%s AND customer_id=%s AND status='POSTED'""",
+                     (entity_id, customer_id))["v"]
+    open_bills = q1(conn, """SELECT COALESCE(SUM(total - amount_settled), 0) AS v
+                             FROM fin_sales_invoices
+                             WHERE legal_entity_id=%s AND customer_id=%s AND status IN ('POSTED','PARTIALLY_PAID')""",
+                    (entity_id, customer_id))["v"]
     return {"customer": c, "date_from": date_from, "date_to": date_to, "opening_balance": opening,
             "rows": rows, "closing_balance": bal,
+            "card_credit": card_credit, "open_bills": open_bills, "is_patient": bool(c and c.get("patient_id")),
             "aging": aged_customer(conn, entity_id, customer_id, date_to)}
 
 

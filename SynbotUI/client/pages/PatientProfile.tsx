@@ -27,8 +27,9 @@ import {
   ChevronRight, FileText, Loader2, ListChecks, ShieldAlert, CheckCircle2,
   XCircle, PenLine, Thermometer, TrendingUp, ClipboardCheck, Upload, Send,
   Scissors, ScanLine, Eye, NotebookPen, Megaphone, CalendarClock, Bell, Syringe, Baby,
-  BedDouble, Landmark
+  BedDouble, Landmark, Printer
 } from "lucide-react";
+import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
 import { BackButton } from "@/components/BackButton";
 import { useAuth } from "@/components/AuthProvider";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
@@ -151,11 +152,27 @@ function isPlaceholderRecord(name: string | undefined, source: string | undefine
 function isRawIdAttribution(value: string | undefined | null): boolean {
   return !!value && /^\d+$/.test(value.trim());
 }
+const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 function formatAttribution(value: string | undefined | null): string | null {
   if (!value) return null;
   if (value === "hope_ingest") return "Not recorded by source system";
+  if (value === "system") return "System";
   if (isRawIdAttribution(value)) return `Staff ID ${value} (name not yet resolved)`;
+  // A bare JWT-sub uuid answers nobody's "who did this" — the backend now
+  // resolves these to names (see whoDid); this is the honest fallback for the
+  // few legacy/unresolvable rows so a raw uuid never reaches the screen.
+  if (UUID_RE.test(value.trim())) return "Staff (name not yet resolved)";
   return value;
+}
+/**
+ * "Who did this" for a record: prefer the name the backend resolved
+ * (`*_name`), fall back to formatting the raw id. Keeps every attribution site
+ * one short call instead of repeating the `name ?? format(id)` dance.
+ */
+function whoDid(name: string | undefined | null, id: string | undefined | null): string | null {
+  const n = (name ?? "").trim();
+  if (n) return n;
+  return formatAttribution(id);
 }
 
 function fmtDate(ts?: string): string {
@@ -273,12 +290,12 @@ function rxRecordDetail(rx: any, noDetail: boolean): RecordDetail {
       ["Quantity", rx.quantity != null ? `${rx.quantity} ${rx.unit ?? ""}`.trim() : null],
       ["Special instructions", rx.special_instructions],
       ["Status", rx.status?.replace(/_/g, " ")],
-      ["Prescribed by", formatAttribution(rx.prescribed_by)],
+      ["Prescribed by", whoDid(rx.prescribed_by_name, rx.prescribed_by)],
       ["Prescribed at", rx.prescribed_at ? fmtDateTime(rx.prescribed_at) : null],
       ...(dispensing.length > 0
         ? dispensing.map((d, i): [string, any] => [
             dispensing.length > 1 ? `Dispensed (${i + 1}/${dispensing.length})` : "Dispensed",
-            `${d.quantity_dispensed ?? "—"} ${d.unit ?? ""} · ${formatAttribution(d.dispensed_by) ?? "—"} · ${d.dispensed_at ? fmtDateTime(d.dispensed_at) : "—"}${d.batch_number ? ` · Batch ${d.batch_number}` : ""}`,
+            `${d.quantity_dispensed ?? "—"} ${d.unit ?? ""} · ${whoDid(d.dispensed_by_name, d.dispensed_by) ?? "—"} · ${d.dispensed_at ? fmtDateTime(d.dispensed_at) : "—"}${d.batch_number ? ` · Batch ${d.batch_number}` : ""}`,
           ])
         : [["Dispensed", rx.status === "pending" ? "Not yet dispensed" : null] as [string, any]]),
     ],
@@ -330,6 +347,7 @@ export default function PatientProfile() {
   const [duplicateRxAlert, setDuplicateRxAlert] = useState<{ existing: any[]; message: string } | null>(null);
   const [mainTab, setMainTab] = useState<"timeline" | "problems" | "meds" | "orders" | "notes" | "labs" | "surgery" | "consent" | "specialist">("timeline");
   const [vitalsDialogOpen, setVitalsDialogOpen] = useState(false);
+  const [notifyOpen, setNotifyOpen] = useState(false);
   // Generic "view full record" popup shared by every Cover Sheet card —
   // each card builds its own [label, value] rows at click time so this one
   // dialog covers appointments/visits, meds, labs, reminders, and
@@ -395,7 +413,7 @@ export default function PatientProfile() {
             ["Weight", record.weight != null ? `${record.weight} kg` : null],
             ["Height", record.height != null ? `${record.height} cm` : null],
             ["Pain score", record.pain_score],
-            ["Recorded by", record.recorded_by],
+            ["Recorded by", whoDid(record.recorded_by_name, record.recorded_by)],
           ],
         });
         break;
@@ -1061,7 +1079,31 @@ export default function PatientProfile() {
         {!patient.is_active && (
           <Badge variant="outline" className="bg-destructive/10 text-destructive text-xs">Inactive</Badge>
         )}
+        {/* Print the whole record — every encounter and note — for legal / court requests. */}
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-auto h-8 gap-1.5"
+          onClick={() => setNotifyOpen(true)}
+        >
+          <Send className="h-3.5 w-3.5" /> Notify
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1.5"
+          onClick={() => window.open(`#/hospital/patients/${patient.mrn}/record-print`, "_blank")}
+        >
+          <Printer className="h-3.5 w-3.5" /> Print record
+        </Button>
       </div>
+
+      <NotifyPatientDialog
+        open={notifyOpen}
+        onOpenChange={setNotifyOpen}
+        patientId={patient.id}
+        patientName={fullName}
+      />
 
       {/* 3-panel layout */}
       <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
@@ -1388,7 +1430,7 @@ export default function PatientProfile() {
                             ["Duration", rx.duration],
                             ["Route", rx.route],
                             ["Status", rx.status?.replace(/_/g, " ")],
-                            ["Prescribed by", formatAttribution(rx.prescribed_by)],
+                            ["Prescribed by", whoDid(rx.prescribed_by_name, rx.prescribed_by)],
                             ["Prescribed at", rx.prescribed_at ? fmtDateTime(rx.prescribed_at) : null],
                             ["Dispensed at", rx.dispensed_at ? fmtDateTime(rx.dispensed_at) : null],
                             ["Source", rx.external_source ?? "Native (prescribed in app)"],
@@ -1488,7 +1530,7 @@ export default function PatientProfile() {
                             ["Duration", v.record.duration_mins != null ? `${v.record.duration_mins} min` : null],
                             ["Type", v.record.appointment_type],
                             ["Reason", v.record.reason],
-                            ["Booked by", v.record.booked_by],
+                            ["Booked by", whoDid(v.record.booked_by_name, v.record.booked_by)],
                             ["Booked at", v.record.booked_at ? fmtDateTime(v.record.booked_at) : null],
                             ["Reminder sent", v.record.reminder_sent ? `Yes${v.record.reminder_sent_at ? " · " + fmtDateTime(v.record.reminder_sent_at) : ""}` : "No"],
                             ["Cancellation reason", v.record.cancellation_reason],
@@ -1571,7 +1613,7 @@ export default function PatientProfile() {
                           ["Date given", im.date_given ? fmtDate(im.date_given) : null],
                           ["Batch #", im.batch_number],
                           ["Site", im.site],
-                          ["Administered by", formatAttribution(im.administered_by)],
+                          ["Administered by", whoDid(im.administered_by_name, im.administered_by)],
                           ["Next due", im.next_due_date ? fmtDate(im.next_due_date) : null],
                           ["Reaction", im.reaction],
                           ["Notes", im.notes],
@@ -1597,7 +1639,7 @@ export default function PatientProfile() {
                 isEmpty={billingTxns.length === 0}
                 emptyLabel="No billing history"
               
-                onViewAll={patient?.id ? () => navigate(`/hospital/billing?patient_id=${patient.id}`) : undefined}>
+                onViewAll={patient?.id ? () => navigate(`/hospital/billing?patient_id=${patient.id}&tab=history`) : undefined}>
                 <div className="space-y-1.5">
                   {outstandingBalance > 0 && (
                     <div className="flex items-center justify-between rounded bg-amber-500/10 px-1.5 py-1 text-xs">
@@ -1829,7 +1871,7 @@ export default function PatientProfile() {
                           ["Section", f.sub_category_name],
                           ["Recorded", f.observed_at ? fmtDateTime(f.observed_at) : (f.observed_date ?? null)],
                           ["Hour slot", f.hour_slot],
-                          ["Recorded by", f.recorded_by],
+                          ["Recorded by", whoDid(f.recorded_by_name, f.recorded_by)],
                         ],
                       })}
                       className="flex w-full items-center justify-between gap-2 rounded px-1 -mx-1 py-0.5 text-left text-xs transition-colors hover:bg-muted/60"
@@ -1944,7 +1986,7 @@ export default function PatientProfile() {
                   rows: [
                     ["Decision", c.consented ? "Consented" : "Refused"],
                     ["Signed", c.signed_at ? fmtDateTime(c.signed_at) : null],
-                    ["Captured by", c.captured_by],
+                    ["Captured by", whoDid(c.captured_by_name, c.captured_by)],
                     ["Witness", c.witness_name],
                   ],
                   blocks: [{ label: "Notes", text: c.notes }],
@@ -1966,7 +2008,7 @@ export default function PatientProfile() {
                       ? <Badge variant="outline" className="gap-1 text-xs border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"><CheckCircle2 className="h-2.5 w-2.5" />Consented</Badge>
                       : <Badge variant="outline" className="gap-1 text-xs border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400"><XCircle className="h-2.5 w-2.5" />Refused</Badge>,
                   },
-                  { header: "Captured by", width: "w-[150px]", className: "text-muted-foreground", cell: (c: any) => c.captured_by ?? "—" },
+                  { header: "Captured by", width: "w-[150px]", className: "text-muted-foreground", cell: (c: any) => whoDid(c.captured_by_name, c.captured_by) ?? "—" },
                   { header: "Signed", width: "w-[150px]", className: "text-muted-foreground", cell: (c: any) => fmtDateTime(c.signed_at) },
                 ]}
               />
@@ -1995,7 +2037,7 @@ export default function PatientProfile() {
                   accent={(n: any) => (n.amended_at ? "border-l-amber-500" : undefined)}
                   onRowClick={(n: any) => setRecordDetail({
                     title: `${(n.specialty ?? n.template_specialty ?? "Specialist").replace(/_/g, " ")} note`,
-                    subtitle: `${fmtDateTime(n.noted_at)} · ${n.noted_by ?? "—"}`,
+                    subtitle: `${fmtDateTime(n.noted_at)} · ${whoDid(n.noted_by_name, n.noted_by) ?? "—"}`,
                     icon: Stethoscope,
                     badges: [
                       ...(n.amended_at ? [{ label: "Amended", tone: "warning" as const }] : []),
@@ -2003,7 +2045,7 @@ export default function PatientProfile() {
                     ],
                     rows: [
                       ["Encounter", n.encounter_id],
-                      ["Written by", n.noted_by],
+                      ["Written by", whoDid(n.noted_by_name, n.noted_by)],
                       ["Amended", n.amended_at ? fmtDateTime(n.amended_at) : null],
                     ],
                     sections: specialistNoteRows(n).length > 0
@@ -2033,7 +2075,7 @@ export default function PatientProfile() {
                         );
                       },
                     },
-                    { header: "By", width: "w-[140px]", className: "text-muted-foreground", cell: (n: any) => n.noted_by ?? "—" },
+                    { header: "By", width: "w-[140px]", className: "text-muted-foreground", cell: (n: any) => whoDid(n.noted_by_name, n.noted_by) ?? "—" },
                     {
                       header: "Amended",
                       width: "w-[110px]",
@@ -2105,7 +2147,7 @@ export default function PatientProfile() {
                         subtitle: `Ordered ${fmtDateTime(o.ordered_at)}`,
                         rows: [
                           ["Status", o.status?.replace(/_/g, " ")],
-                          ["Ordered by", formatAttribution(o.ordered_by)],
+                          ["Ordered by", whoDid(o.ordered_by_name, o.ordered_by)],
                         ],
                         blocks: [{
                           label: "Why there is no detail",
@@ -2421,7 +2463,7 @@ export default function PatientProfile() {
             className="w-full justify-start gap-2"
             size="sm"
             disabled={!patient?.id}
-            onClick={() => patient?.id && navigate(`/hospital/billing?patient_id=${patient.id}`)}
+            onClick={() => patient?.id && navigate(`/hospital/billing?patient_id=${patient.id}&tab=history`)}
           >
             <Receipt className="h-3.5 w-3.5" />
             View Billing
@@ -2653,7 +2695,7 @@ export default function PatientProfile() {
                   <p className="mt-2 text-xs text-muted-foreground italic border-t border-border/50 pt-1.5">"{v.notes}"</p>
                 )}
                 {v.recorded_by && (
-                  <p className="mt-1 text-xs text-muted-foreground">Recorded by: {v.recorded_by}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Recorded by: {whoDid(v.recorded_by_name, v.recorded_by)}</p>
                 )}
               </div>
             ))}

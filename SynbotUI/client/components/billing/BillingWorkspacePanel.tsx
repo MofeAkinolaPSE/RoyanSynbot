@@ -27,6 +27,8 @@ import { useAuth } from "@/components/AuthProvider";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { cn } from "@/lib/utils";
 import { CorrectionPen } from "@/components/billing/CorrectionPen";
+import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
+import { books } from "@/lib/books-api";
 import { askConfirm, askText } from "@/lib/ask";
 import {
   fmtDate, elapsed, naira, BillBadge, ClaimBadge, DetailRow,
@@ -81,6 +83,14 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const payments: any[] = data?.payments ?? [];
   const claims: any[] = data?.claims ?? [];
 
+  // The patient's prepaid-card balance — shown when paying by card, and guards the amount.
+  const { data: walletData } = useQuery({
+    queryKey: ["patient-wallet", bill.patient_id],
+    queryFn: () => books.get<{ balance: string }>(`/patients/${bill.patient_id}/wallet`),
+    enabled: !!bill.patient_id,
+  });
+  const walletBalance = Number(walletData?.balance ?? 0);
+
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["billing-panel-detail", billId] });
     void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
@@ -121,6 +131,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       setPaymentForm({ ...emptyPayment });
       setPaymentFormOpen(false);
       invalidateAll();
+      void qc.invalidateQueries({ queryKey: ["patient-wallet", bill.patient_id] });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
@@ -505,6 +516,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                             {PAYMENT_METHODS.map(m => <SelectItem key={m} value={m}>{PAYMENT_METHOD_LABELS[m] ?? m}</SelectItem>)}
                           </SelectContent>
                         </Select>
+                        {paymentForm.payment_method === "wallet" && (
+                          <p className={cn("text-xs", entered > walletBalance ? "text-red-600" : "text-muted-foreground")}>
+                            Card balance {naira(walletBalance)}
+                            {entered > walletBalance ? " — not enough on the card" : ". It will be drawn down by this payment."}
+                          </p>
+                        )}
                       </div>
                       <div className="space-y-1">
                         <Label>{paymentForm.payment_method === "pos" ? "POS slip / terminal reference" : "Reference"}</Label>
@@ -513,7 +530,9 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       </div>
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" className="flex-1" onClick={() => { setPaymentFormOpen(false); setPaymentForm({ ...emptyPayment }); }}>Cancel</Button>
-                        <Button size="sm" className="flex-1 gap-1.5" disabled={!(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending} onClick={() => paymentMut.mutate()}>
+                        <Button size="sm" className="flex-1 gap-1.5"
+                          disabled={!(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
+                          onClick={() => paymentMut.mutate()}>
                           {paymentMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Confirm {entered > 0 ? naira(entered) : ""} received
                         </Button>
                       </div>
@@ -521,8 +540,16 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   ))}
                 </TabsContent>
 
-                <TabsContent value="account" className="mt-0">
-                  {tab === "account" && bill.patient_id && <PatientAccount patientId={bill.patient_id} currentBillId={bill.id} />}
+                <TabsContent value="account" className="mt-0 space-y-4">
+                  {tab === "account" && bill.patient_id && (
+                    <>
+                      <PatientWalletCard
+                        patientId={bill.patient_id}
+                        onChanged={() => void qc.invalidateQueries({ queryKey: ["patient-wallet", bill.patient_id] })}
+                      />
+                      <PatientAccount patientId={bill.patient_id} currentBillId={bill.id} />
+                    </>
+                  )}
                 </TabsContent>
 
                 <TabsContent value="corrections" className="mt-0">

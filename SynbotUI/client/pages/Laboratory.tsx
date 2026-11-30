@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/table";
 import {
   FlaskConical, AlertTriangle, Clock, CheckCircle2, RefreshCw,
-  Loader2, Timer, Activity, Ruler, Plus, Trash2, Search, TestTube,
+  Loader2, Timer, Activity, Ruler, Plus, Trash2, Search, TestTube, ClipboardPlus, X,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
@@ -95,6 +95,67 @@ export default function Laboratory() {
   const [newTemplateForm, setNewTemplateForm] = useState<{ test_name: string; analytes: Array<{ name: string; unit: string; normal_low: string; normal_high: string }> }>(
     { test_name: "", analytes: [{ name: "", unit: "", normal_low: "", normal_high: "" }] },
   );
+
+  // "Order a test" — the lab raises a test itself (P13f). Searchable patient +
+  // test pickers; the order attaches to the patient's open visit server-side so
+  // it still bills.
+  const [orderOpen, setOrderOpen]         = useState(false);
+  const [orderPatient, setOrderPatient]   = useState<any | null>(null);
+  const [patientQuery, setPatientQuery]   = useState("");
+  const [patientResults, setPatientResults] = useState<any[]>([]);
+  const [patientSearching, setPatientSearching] = useState(false);
+  const [orderTest, setOrderTest]         = useState<any | null>(null);
+  const [testQuery, setTestQuery]         = useState("");
+  const [testResults, setTestResults]     = useState<any[]>([]);
+  const [orderUrgency, setOrderUrgency]   = useState("routine");
+  const [orderNotes, setOrderNotes]       = useState("");
+  const patientDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const testDebounce    = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function patientLabel(p: any): string {
+    return p?.full_name || [p?.first_name, p?.last_name].filter(Boolean).join(" ") || `Patient ${p?.id}`;
+  }
+  const searchOrderPatients = (v: string) => {
+    setPatientQuery(v); setOrderPatient(null);
+    if (patientDebounce.current) clearTimeout(patientDebounce.current);
+    if (v.trim().length < 2) { setPatientResults([]); return; }
+    setPatientSearching(true);
+    patientDebounce.current = setTimeout(async () => {
+      try { const r = await api.hospital.patients.search(v); setPatientResults(r?.patients ?? []); }
+      catch { setPatientResults([]); }
+      finally { setPatientSearching(false); }
+    }, 300);
+  };
+  const searchOrderTests = (v: string) => {
+    setTestQuery(v); setOrderTest(null);
+    if (testDebounce.current) clearTimeout(testDebounce.current);
+    if (v.trim().length < 2) { setTestResults([]); return; }
+    testDebounce.current = setTimeout(async () => {
+      try { const r = await api.hospital.lab.searchCatalog(v); setTestResults(r?.tests ?? []); }
+      catch { setTestResults([]); }
+    }, 300);
+  };
+  function closeOrder() {
+    setOrderOpen(false); setOrderPatient(null); setPatientQuery(""); setPatientResults([]);
+    setOrderTest(null); setTestQuery(""); setTestResults([]); setOrderUrgency("routine"); setOrderNotes("");
+  }
+  const placeOrderMut = useMutation({
+    mutationFn: () => api.hospital.lab.placeOrder({
+      patient_id: Number(orderPatient.id),
+      test_name: orderTest?.name ?? testQuery.trim(),
+      test_code: orderTest?.code || undefined,
+      sample_type: orderTest?.specimen_type || undefined,
+      urgency: orderUrgency,
+      notes: orderNotes.trim() || undefined,
+    }),
+    onSuccess: () => {
+      toast({ title: "Test ordered", description: `${orderTest?.name ?? testQuery} for ${patientLabel(orderPatient)}` });
+      closeOrder();
+      void qc.invalidateQueries({ queryKey: ["lab-orders"] });
+      void qc.invalidateQueries({ queryKey: ["lab-stats"] });
+    },
+    onError: (e: any) => toast({ title: "Could not order", description: e.message, variant: "destructive" }),
+  });
 
   // ── Queries ──────────────────────────────────────────────────────────────
   const { data: ordersData, isLoading: ordersLoading, refetch, isFetching } = useQuery({
@@ -249,7 +310,10 @@ export default function Laboratory() {
           <p className="text-sm text-muted-foreground">Order queue, results, and turnaround analytics</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="gap-2" onClick={() => { window.location.hash = "#/hospital/stores?dept=LAB"; }}>
+          <Button size="sm" className="gap-2" onClick={() => setOrderOpen(true)}>
+            <ClipboardPlus className="h-3.5 w-3.5" /> Order a test
+          </Button>
+          <Button variant="outline" size="sm" className="gap-2" data-tour-id="lab-stock-button" onClick={() => { window.location.hash = "#/hospital/stores/lab"; }}>
             <FlaskConical className="h-3.5 w-3.5" /> Lab stock
           </Button>
           <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching} className="gap-2">
@@ -500,7 +564,7 @@ export default function Laboratory() {
 
                         {/* Requested by */}
                         <TableCell className="text-xs text-muted-foreground truncate max-w-[120px]">
-                          {order.ordered_by ?? "—"}
+                          {(order as any).ordered_by_name ?? order.ordered_by ?? "—"}
                         </TableCell>
 
                         {/* Urgency */}
@@ -708,6 +772,124 @@ export default function Laboratory() {
       {panelOrder && (
         <LabWorkspacePanel order={panelOrder} initialTab={panelInitialTab} onClose={closePanel} />
       )}
+
+      {/* ── Order a Test Dialog (lab-initiated, P13f) ──────────────────────── */}
+      <Dialog open={orderOpen} onOpenChange={(o) => { if (!o) closeOrder(); else setOrderOpen(true); }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><ClipboardPlus className="h-4 w-4" /> Order a test</DialogTitle>
+            <DialogDescription>
+              Raise a lab test for a patient. It attaches to their open visit so it still goes onto their bill.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            {/* Patient picker */}
+            <div className="space-y-1 relative">
+              <Label className="text-xs">Patient *</Label>
+              {orderPatient ? (
+                <div className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{patientLabel(orderPatient)}</p>
+                    <p className="text-xs text-muted-foreground font-mono">{orderPatient.mrn ?? `ID ${orderPatient.id}`}</p>
+                  </div>
+                  <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setOrderPatient(null); setPatientQuery(""); }}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div className="relative">
+                    <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <Input className="pl-8" placeholder="Search name, MRN or phone…" value={patientQuery}
+                      onChange={e => searchOrderPatients(e.target.value)} autoComplete="off" />
+                  </div>
+                  {patientQuery.trim().length >= 2 && (
+                    <div className="absolute z-50 mt-1 w-full max-h-56 overflow-y-auto rounded-md border bg-popover shadow-md">
+                      {patientSearching ? (
+                        <div className="px-3 py-3 text-xs text-muted-foreground flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Searching…</div>
+                      ) : patientResults.length === 0 ? (
+                        <div className="px-3 py-3 text-xs text-muted-foreground">No patients found.</div>
+                      ) : patientResults.map((p: any) => (
+                        <button key={p.id} type="button" onClick={() => { setOrderPatient(p); setPatientResults([]); }}
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
+                          <div className="font-medium">{patientLabel(p)}</div>
+                          <div className="text-xs text-muted-foreground font-mono">{p.mrn ?? `ID ${p.id}`}{p.phone ? ` · ${p.phone}` : ""}</div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Test picker */}
+            <div className="space-y-1 relative">
+              <Label className="text-xs">Test *</Label>
+              {orderTest ? (
+                <div className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{orderTest.name}</p>
+                    <p className="text-xs text-muted-foreground">{[orderTest.code, orderTest.specimen_type].filter(Boolean).join(" · ")}</p>
+                  </div>
+                  <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setOrderTest(null); setTestQuery(""); }}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <div className="relative">
+                    <TestTube className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <Input className="pl-8" placeholder="Search the test catalogue…" value={testQuery}
+                      onChange={e => searchOrderTests(e.target.value)} autoComplete="off" />
+                  </div>
+                  {testResults.length > 0 && (
+                    <div className="absolute z-50 mt-1 w-full max-h-56 overflow-y-auto rounded-md border bg-popover shadow-md">
+                      {testResults.map((t: any) => (
+                        <button key={t.id} type="button" onClick={() => { setOrderTest(t); setTestResults([]); }}
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground">
+                          <div className="font-medium">{t.name}</div>
+                          <div className="text-xs text-muted-foreground">{[t.code, t.category, t.specimen_type].filter(Boolean).join(" · ")}</div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {testQuery.trim() && testResults.length === 0 && (
+                    <p className="text-xs text-muted-foreground">No catalogue match — the typed name will be used as-is.</p>
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">Urgency</Label>
+                <Select value={orderUrgency} onValueChange={setOrderUrgency}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="routine">Routine</SelectItem>
+                    <SelectItem value="urgent">Urgent</SelectItem>
+                    <SelectItem value="stat">STAT</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Notes (optional)</Label>
+                <Input value={orderNotes} onChange={e => setOrderNotes(e.target.value)} placeholder="e.g. repeat sample" />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={closeOrder}>Cancel</Button>
+            <Button
+              disabled={!orderPatient || !(orderTest || testQuery.trim()) || placeOrderMut.isPending}
+              onClick={() => placeOrderMut.mutate()}>
+              {placeOrderMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null} Order test
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ── Add Reference Range Dialog ─────────────────────────────────────── */}
       <Dialog open={refRangeOpen} onOpenChange={setRefRangeOpen}>

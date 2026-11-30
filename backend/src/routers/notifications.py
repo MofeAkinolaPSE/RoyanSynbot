@@ -51,12 +51,24 @@ AT_SHORTCODE  = os.getenv("AT_SHORTCODE", "")
 # ---------------------------------------------------------------------------
 
 class SendMessage(BaseModel):
-    channel: str = "sms"               # sms | whatsapp
-    recipient: str = Field(..., min_length=5, max_length=20)
+    channel: str = "sms"               # sms | whatsapp | email
+    recipient: str = Field(..., min_length=3, max_length=120)   # phone OR email address
     message: str = Field(..., min_length=1, max_length=1600)
+    subject: Optional[str] = None      # used for email
     patient_id: Optional[int] = None
     appointment_id: Optional[int] = None
     template_id: Optional[int] = None
+
+    model_config = {"extra": "ignore"}
+
+
+class PatientNotify(BaseModel):
+    """Notify a patient directly (e.g. 'your investigation result is ready')."""
+    channels: List[str] = Field(default_factory=lambda: ["sms", "email"])  # any of sms | whatsapp | email
+    kind: str = "result_ready"         # result_ready | general
+    message: Optional[str] = None      # overrides the built-in message for `kind`
+    subject: Optional[str] = None
+    test_name: Optional[str] = None    # woven into the default result_ready message
 
     model_config = {"extra": "ignore"}
 
@@ -152,6 +164,38 @@ def _send_via_at(recipient: str, message: str, channel: str = "sms") -> dict:
         return {"status": "failed", "provider_message_id": "", "error": str(exc)}
 
 
+def _dispatch(channel: str, recipient: str, message: str, subject: Optional[str] = None) -> dict:
+    """Send one message, preferring Termii (SMS/WhatsApp) and SMTP (email) — the
+    channels Royan is standardising on. Falls back to the existing provider/stub
+    when creds are absent, so the app keeps working in dev. Returns {status, ...}."""
+    ch = (channel or "sms").lower()
+    if ch == "email":
+        try:
+            from src.services import messaging
+            messaging.send_email(recipient, subject or "Royan Hospital", message)
+            return {"status": "sent", "provider_message_id": ""}
+        except ValueError as exc:  # EMAIL_FROM/EMAIL_PASS not set — don't fail the request in dev
+            logger.info("[EMAIL STUB] -> %s: %s (%s)", recipient, (subject or "")[:40], exc)
+            return {"status": "sent", "provider_message_id": "STUB-EMAIL", "stub": True}
+        except Exception as exc:
+            logger.error("Email send failed: %s", exc)
+            return {"status": "failed", "provider_message_id": "", "error": str(exc)}
+
+    # sms / whatsapp -> Termii; if Termii isn't configured fall back to _send_via_at (which stubs).
+    try:
+        from src.services import messaging
+        resp = messaging.send_whatsapp(recipient, message) if ch == "whatsapp" else messaging.send_sms(recipient, message)
+        mid = ""
+        if isinstance(resp, dict):
+            mid = str(resp.get("message_id") or resp.get("messageId") or "")
+        return {"status": "sent", "provider_message_id": mid}
+    except ValueError:
+        return _send_via_at(recipient, message, ch)  # Termii key absent -> legacy provider / stub
+    except Exception as exc:
+        logger.error("Termii send failed (%s): %s", ch, exc)
+        return {"status": "failed", "provider_message_id": "", "error": str(exc)}
+
+
 def _log_message(
     channel: str,
     recipient: str,
@@ -196,7 +240,7 @@ def send_message(payload: SendMessage, user=Depends(verify_jwt)):
     if payload.channel not in NOTIFICATION_CHANNELS_ALLOWED:
         raise HTTPException(status_code=422, detail=f"channel must be one of {NOTIFICATION_CHANNELS_ALLOWED}")
 
-    result = _send_via_at(payload.recipient, payload.message, payload.channel)
+    result = _dispatch(payload.channel, payload.recipient, payload.message, payload.subject)
     log = _log_message(
         channel=payload.channel,
         recipient=payload.recipient,
@@ -218,6 +262,59 @@ def send_message(payload: SendMessage, user=Depends(verify_jwt)):
     return {"ok": True, "status": result["status"], "log": log}
 
 
+@router.post("/patient/{patient_id}/notify", status_code=201)
+def notify_patient(patient_id: int, payload: PatientNotify, user=Depends(verify_jwt)):
+    """Tell a patient their result is ready (or a custom message), over the chosen
+    channels — SMS/WhatsApp via Termii, email via SMTP. Uses the phone/email on the
+    patient record and skips any channel with no contact detail on file."""
+    pat = db.table("royan_patients").select("id,first_name,last_name,phone,email").eq("id", patient_id).execute()
+    if not pat.data:
+        raise HTTPException(status_code=404, detail=f"Patient {patient_id} not found")
+    p = pat.data[0]
+    name = f"{p.get('first_name', '')} {p.get('last_name', '')}".strip() or "patient"
+
+    if payload.message:
+        body = payload.message
+    elif payload.kind == "result_ready":
+        test = f" ({payload.test_name})" if payload.test_name else ""
+        body = (f"Dear {name}, your investigation result{test} at Royan Hospital is ready. "
+                "Please visit the hospital or call us to collect it. - Royan Hospital")
+    else:
+        raise HTTPException(status_code=422, detail="Provide a message, or use kind='result_ready'.")
+    subject = payload.subject or "Your result is ready - Royan Hospital"
+
+    channels = [c.lower() for c in (payload.channels or []) if c]
+    if not channels:
+        raise HTTPException(status_code=422, detail="Choose at least one channel (sms, whatsapp or email).")
+
+    results: List[dict] = []
+    any_sent = False
+    for ch in channels:
+        if ch not in NOTIFICATION_CHANNELS_ALLOWED:
+            results.append({"channel": ch, "status": "failed", "reason": "unsupported channel"})
+            continue
+        recipient = ((p.get("email") if ch == "email" else p.get("phone")) or "").strip()
+        if not recipient or (ch == "email" and "@" not in recipient):
+            results.append({"channel": ch, "status": "skipped",
+                            "reason": f"no {'email address' if ch == 'email' else 'phone number'} on file"})
+            continue
+        r = _dispatch(ch, recipient, body, subject)
+        _log_message(channel=ch, recipient=recipient, message=body, status=r["status"],
+                     provider_message_id=r.get("provider_message_id", ""), patient_id=patient_id,
+                     actor_id=user.get("sub"), campaign_name=payload.kind)
+        entry = {"channel": ch, "status": r["status"]}
+        if r.get("stub"):
+            entry["stub"] = True
+        results.append(entry)
+        any_sent = any_sent or r["status"] == "sent"
+
+    audit_event("patient_notified",
+                {"kind": payload.kind, "channels": channels,
+                 "results": [f"{x['channel']}:{x['status']}" for x in results]},
+                actor_id=user.get("sub"), subject_type="patient", subject_id=str(patient_id))
+    return {"ok": any_sent, "patient_id": patient_id, "message": body, "results": results}
+
+
 @router.post("/bulk", status_code=201)
 def bulk_send(payload: BulkSend, user=Depends(verify_jwt)):
     """Send the same message to multiple recipients."""
@@ -229,7 +326,7 @@ def bulk_send(payload: BulkSend, user=Depends(verify_jwt)):
     results = []
     sent = failed = 0
     for recipient in payload.recipients:
-        r = _send_via_at(recipient, payload.message, payload.channel)
+        r = _dispatch(payload.channel, recipient, payload.message)
         _log_message(
             channel=payload.channel,
             recipient=recipient,
@@ -312,7 +409,7 @@ def send_appointment_reminders(payload: ReminderTrigger, user=Depends(verify_jwt
             provider=slot.get("doctor_name", ""),
             name=f"{p.get('first_name', '')} {p.get('last_name', '')}".strip(),
         )
-        r = _send_via_at(phone, msg, "sms")
+        r = _dispatch("sms", phone, msg)
         _log_message(
             channel="sms",
             recipient=phone,

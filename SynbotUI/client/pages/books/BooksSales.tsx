@@ -5,7 +5,7 @@ import { WhtPicker } from "@/components/books/wht";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { DrillLink, SageTag } from "@/components/books/kit";
-import { AlertTriangle, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CreditCard, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -613,6 +613,17 @@ function CustomerStatement() {
       {isLoading && <Loading />}<ErrorNote error={error} />
       {data && (
         <div className="space-y-3 text-sm">
+          {data.is_patient && Number(data.card_credit) > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs dark:border-emerald-500/40 dark:bg-emerald-500/10">
+              <CreditCard className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              <span>
+                Patient card credit (available, not yet applied): <strong><Amount value={data.card_credit} /></strong> ·
+                Open bills still due: <strong><Amount value={data.open_bills} /></strong>. The card is only drawn down
+                when the cashier records a <strong>"Patient card"</strong> payment on a bill — it is not applied to a bill
+                on its own.
+              </span>
+            </div>
+          )}
           <div className="flex justify-between"><span>Balance brought forward {fmtDate(range.from)}</span><Amount value={data.opening_balance} bold /></div>
           <Table>
             <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Document</TableHead><TableHead>Details</TableHead><TableHead className="text-right">Debit</TableHead><TableHead className="text-right">Credit</TableHead><TableHead className="text-right">Balance</TableHead></TableRow></TableHeader>
@@ -746,8 +757,46 @@ function InvoiceRegister({ onOpen }: { onOpen: (id: string) => void }) {
 
 /** Every customer is a ledger: the books since go-live (audited), each patient's Hope history, and HMOs / companies
  *  before go-live (Hope billing less Sage receipts). The three are never added together. */
+/** The patients billed under one HMO / company, each with their share and a drill to their own full ledger. */
+function PayerPatients({ payer, onPatient }: { payer: Dict; onPatient: (p: Dict) => void }) {
+  const [q, setQ] = useState("");
+  const { data, isLoading, error } = useBooks<Dict>(["payer-patients", payer.payer_id, q], "/ledgers/payer-patients",
+    { payer_id: payer.payer_id, search: q || undefined });
+  const rows: Dict[] = data?.rows ?? [];
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Patients under {payer.name}{data ? ` · ${data.count}` : ""}
+        </p>
+        <Input className="h-8 max-w-[200px]" placeholder="Patient name or MRN" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {isLoading && <Loading />}<ErrorNote error={error} />
+      {data && (rows.length === 0 ? <Empty>No patients billed under this payer.</Empty> : (
+        <div className="max-h-[52vh] overflow-auto">
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>Patient</TableHead><TableHead className="text-right">Billed</TableHead>
+              <TableHead className="text-right">Received</TableHead><TableHead className="text-right">Balance</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>{rows.map((r) => (
+              <TableRow key={r.patient_id} className="cursor-pointer hover:bg-muted/50" onClick={() => onPatient(r)}>
+                <TableCell><span className="font-medium">{r.name}</span>
+                  <span className="block text-xs text-muted-foreground">{r.mrn}{r.lines ? ` · ${r.lines} line(s)` : ""}</span></TableCell>
+                <TableCell className="text-right"><Amount value={r.billed} /></TableCell>
+                <TableCell className="text-right"><Amount value={r.received} blankZero /></TableCell>
+                <TableCell className={`text-right font-semibold ${r.status === "OWING" ? "text-red-600" : r.status === "IN_CREDIT" ? "text-blue-600" : "text-green-600"}`}><Amount value={r.balance} /></TableCell>
+              </TableRow>
+            ))}</TableBody>
+          </Table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => void }) {
-  const [source, setSource] = useState("books");
+  const [source, setSource] = useState(currentCompany() === "SCN" ? "books" : "patients");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [type, setType] = useState("");
@@ -759,9 +808,10 @@ function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => voi
     { source, search: search || undefined, status: status || undefined, party_type: type || undefined });
   const rows: Dict[] = data?.rows ?? [];
   const label: Record<string, string> = { OWING: "Owing", PAID: "Paid in full", IN_CREDIT: "In credit" };
-  // Hope's history and the pre-go-live HMO balances are Royan Hospital's; Scancare's books show their own ledgers only
+  // Two clean categories for Royan: each patient is one continuous account (Hope history + Roy Books together), and
+  // HMOs & companies are their own ledgers. Scancare keeps its own Roy Books customers.
   const SOURCES: [string, string][] = currentCompany() === "SCN" ? [["books", "Scancare customers"]]
-    : [["books", "Roy Books (since go-live)"], ["hope", "Patients · Hope history"], ["payers", "HMOs & companies · before go-live"]];
+    : [["patients", "Patients"], ["payers", "HMOs & companies"]];
   return (
     <Section title={<>Customer ledgers {source === "books" && data && <span className="text-sm font-normal text-muted-foreground">· {naira(data.owing)} owed to us{Number(data.in_credit) > 0 ? ` · ${naira(data.in_credit)} held in credit` : ""}</span>}</>}
              actions={<CsvButton filename={`customer-ledgers-${source}.csv`} rows={rows} />}>
@@ -781,11 +831,11 @@ function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => voi
       {source === "books" && view === "sage" ? <CustomerLedgerSage search={search} type={type} onJournal={undefined} /> : <>
       {data?.note && <p className="mb-3 text-xs text-muted-foreground">{data.note}</p>}
       <div className="mb-3 flex flex-wrap gap-2">
-        <Input className="h-9 max-w-xs" placeholder={source === "payers" ? "HMO or company" : "Patient, MRN, HMO or company"} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input className="h-9 max-w-xs" placeholder={source === "payers" ? "HMO or company" : source === "patients" ? "Patient name or MRN" : "Patient, MRN, HMO or company"} value={search} onChange={(e) => setSearch(e.target.value)} />
         <select className="h-9 rounded-md border bg-background px-2 text-sm" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Everyone</option><option value="OWING">Owing</option><option value="PAID">Paid in full</option><option value="IN_CREDIT">In credit</option>
         </select>
-        {source !== "hope" && (
+        {source !== "patients" && (
           <select className="h-9 rounded-md border bg-background px-2 text-sm" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">Patients, HMOs & companies</option>{source === "books" && <option value="PATIENT">Patients</option>}<option value="HMO">HMOs</option><option value="CORPORATE">Companies</option>
           </select>
@@ -803,7 +853,7 @@ function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => voi
           </TableRow></TableHeader>
           <TableBody>{rows.map((r, n) => (
             <TableRow key={`${r.id ?? r.patient_id ?? r.payer_id}-${n}`} className={source !== "books" ? "cursor-pointer hover:bg-muted/50" : ""}
-                      onClick={() => source === "hope" ? setPatient(r) : source === "payers" ? setPayer(r) : undefined}>
+                      onClick={() => source === "patients" ? setPatient(r) : source === "payers" ? setPayer(r) : undefined}>
               <TableCell>{source === "books" ? <DrillLink to={{ type: "customer", id: String(r.id), label: r.name }}>{r.name}</DrillLink> : <span className="font-medium">{r.name}</span>}
                 <span className="block text-xs text-muted-foreground">{String(r.party_type ?? "").toLowerCase()}{r.mrn ? ` · ${r.mrn}` : ""}{r.invoices ? ` · ${r.invoices} bill(s)` : ""}</span></TableCell>
               <TableCell className="text-right"><Amount value={r.invoiced} /></TableCell>
@@ -845,6 +895,8 @@ function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => voi
             </Table>
             {Number(payer.unapplied) > 0 && <p className="text-xs text-muted-foreground">{naira(payer.unapplied)} received beyond what Hope billed (capitation, advances or receipts for pre-Hope years).</p>}
             {payer.oldest_open && <p className="text-xs text-muted-foreground">Oldest open month: {fmtDate(payer.oldest_open)}.</p>}
+            {payer.id && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setLedgerOf(payer); setPayer(null); }}>Full ledger (Sage + Roy Books)</Button>}
+            {payer.payer_id && <PayerPatients payer={payer} onPatient={(p) => { setPatient({ patient_id: p.patient_id, name: p.name }); setPayer(null); }} />}
           </div>
         )}
       </DetailSheet>

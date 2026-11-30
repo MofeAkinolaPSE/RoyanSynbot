@@ -78,7 +78,7 @@ function displayName(p: { first_name: string; last_name: string; mrn: string }):
 // ─── Empty form ────────────────────────────────────────────────────────────────
 const emptyForm = {
   first_name: "", last_name: "", date_of_birth: "", gender: "",
-  phone: "", blood_group: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
+  phone: "", email: "", blood_group: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
   hmo_provider: "", hmo_id: "",
 };
 
@@ -392,6 +392,10 @@ export default function HospitalPatients() {
             <div className="space-y-1">
               <Label>Phone</Label>
               <Input value={form.phone} onChange={e => field("phone", e.target.value)} placeholder="+234 801 234 5678" />
+            </div>
+            <div className="space-y-1">
+              <Label>Email</Label>
+              <Input type="email" value={form.email} onChange={e => field("email", e.target.value)} placeholder="name@example.com — for result reminders" />
             </div>
             <div className="space-y-1">
               <Label>Blood Group</Label>

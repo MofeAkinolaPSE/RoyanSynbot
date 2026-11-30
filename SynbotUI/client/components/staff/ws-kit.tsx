@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock, ArrowUpRight, CheckCircle2, CircleDot, Clock, Coffee, HandHelping, Hourglass, ListChecks, Loader2,
   MessageSquare, Pause, Play, Plus, Send, Square, StickyNote, Undo2, UserRound, XCircle, Repeat, Flame, Sparkles, CornerDownLeft,
-  SlidersHorizontal, ShieldAlert, Trash2,
+  SlidersHorizontal, ShieldAlert, Trash2, BedDouble,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -492,12 +492,41 @@ export function TaskSheet({ taskId, onClose, onAsk }: { taskId: string | null; o
   const [mode, setMode] = useState<"" | "waiting" | "complete" | "handover">("");
   const [extra, setExtra] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setMode(""); setExtra(""); setComment(""); }, [taskId]);
+  const [admitBedId, setAdmitBedId] = useState("");
+  useEffect(() => { setMode(""); setExtra(""); setComment(""); setAdmitBedId(""); }, [taskId]);
+
+  // When the task is a doctor's admission request, the nurse admits the patient
+  // right here — pick a free bed and the patient is placed on the ward and drops
+  // off the OPD queue. The bed assignment IS the admission (same call the ward
+  // board uses), so there is no separate screen to finish it on.
+  const isAdmissionTask = !!t && t.entity_type === "admission_request" && t.status !== "completed" && t.status !== "cancelled";
+  const admitBedsQ = useQuery({
+    queryKey: ["ws-admit-beds", taskId],
+    queryFn: () => api.hospital.wards.availableBeds(),
+    enabled: isAdmissionTask,
+  });
+  const freeBeds: Dict[] = (admitBedsQ.data?.beds ?? []).filter((b: Dict) => !b.current_patient_id && b.status !== "maintenance");
 
   const act = async (fn: () => Promise<any>, ok?: string) => {
     setBusy(true);
     try { await fn(); if (ok) toast.success(ok); setMode(""); setExtra(""); refresh(); await q.refetch(); }
     catch (e: any) { toast.error(e?.message || "That did not work"); } finally { setBusy(false); }
+  };
+
+  const admitToBed = async () => {
+    if (!admitBedId || !t?.entity_id) return;
+    setBusy(true);
+    try {
+      await api.hospital.queue.decideAdmission(Number(t.entity_id), { accept: true, bed_id: Number(admitBedId) });
+      // The admission is done in its module; close the task so it leaves the board.
+      try { await api.workspace.setStatus(t.id, "completed", { note: "Admitted to a bed" }); } catch { /* best effort */ }
+      toast.success("Patient admitted — moved to the ward");
+      refresh();
+      onClose();
+      nav("/hospital/queue?kind=ipd");
+    } catch (e: any) {
+      toast.error(e?.message || "Could not admit the patient");
+    } finally { setBusy(false); }
   };
   const can = (s: string) => t?.transitions?.includes(s);
   const toggleStep = (i: number) => {
@@ -536,6 +565,27 @@ export function TaskSheet({ taskId, onClose, onAsk }: { taskId: string | null; o
             </div>
           )}
           {t.description && <p className="whitespace-pre-wrap rounded-lg bg-muted/40 p-3 text-sm">{t.description}</p>}
+          {isAdmissionTask && (
+            <div className="space-y-2 rounded-lg border border-teal-500/40 bg-teal-500/5 p-3">
+              <div className="flex items-center gap-1.5 text-sm font-medium"><BedDouble className="h-4 w-4 text-teal-600 dark:text-teal-400" />Admit this patient to a bed</div>
+              <p className="text-xs text-muted-foreground">Choosing a bed places the patient on the ward and moves them from OPD to the IPD workspace. The doctor's record follows them.</p>
+              <Select value={admitBedId} onValueChange={setAdmitBedId} disabled={busy}>
+                <SelectTrigger className="h-9"><SelectValue placeholder={admitBedsQ.isLoading ? "Loading free beds…" : "Choose a free bed…"} /></SelectTrigger>
+                <SelectContent>
+                  {freeBeds.length === 0 ? (
+                    <div className="px-2 py-3 text-center text-xs text-muted-foreground">No free beds available</div>
+                  ) : freeBeds.map((b: Dict) => (
+                    <SelectItem key={b.id} value={String(b.id)}>
+                      {[b.ward_name, b.room_name, `bed ${b.bed_number}`].filter(Boolean).join(" · ")}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button size="sm" className="w-full gap-1.5 bg-teal-600 hover:bg-teal-700" disabled={busy || !admitBedId} onClick={admitToBed}>
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BedDouble className="h-3.5 w-3.5" />}Admit &amp; move to IPD
+              </Button>
+            </div>
+          )}
           {t.link && (
             <Button variant="outline" size="sm" className="w-full justify-between" onClick={() => { onClose(); nav(t.link); }}>
               Open the record ({t.entity_label || "linked page"}) <ArrowUpRight className="h-4 w-4" />
