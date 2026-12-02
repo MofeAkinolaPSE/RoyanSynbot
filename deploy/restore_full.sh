@@ -67,8 +67,12 @@ echo "[4/7] recreate database and restore $DUMP (10-30 min)"
 DB 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -q \
       -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '"'"'$POSTGRES_DB'"'"' AND pid <> pg_backend_pid();" \
       -c "DROP DATABASE \"$POSTGRES_DB\";" -c "CREATE DATABASE \"$POSTGRES_DB\";"'
+# Skip one index: the GIN over every archived Hope row's payload (1.2M rows) crashed Postgres while being built
+# in two test restores (2026-12-02). Nothing queries inside the payload (the app reads the archive by
+# source_table, which keeps its own index), so the data is restored in full without it.
+DB 'pg_restore -l /dump-inbox/'"$DUMP"' | grep -v "INDEX public idx_royan_hope_ref_archive_payload " > /tmp/restore_full.list'
 # --exit-on-error: a clean restore prints nothing; any error stops here, loudly.
-DB 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-on-error /dump-inbox/'"$DUMP"
+DB 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-on-error -L /tmp/restore_full.list /dump-inbox/'"$DUMP"
 
 echo "[5/7] clear the build machine's logins and telemetry"
 DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q -f /dump-inbox/post_restore_cleanup.sql'
