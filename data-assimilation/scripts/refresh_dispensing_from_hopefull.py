@@ -28,7 +28,7 @@ import transformers.dispensing as t_dispensing
 from extractors.mysql_dump import parse_dump
 from loaders.db_loader import load_dispensing
 
-DUMP_PATH = str(Path(__file__).resolve().parent.parent / "datadump" / "latestdata" / "hopefull.sql.gz")
+from hope_paths import HOPE_DUMP_PATH as DUMP_PATH  # newest dump in data-dump/ (or $HOPE_DUMP_PATH)
 NAME_FIELDS = ("item_name", "name", "product_name", "generic_name", "brand_name", "description")
 
 

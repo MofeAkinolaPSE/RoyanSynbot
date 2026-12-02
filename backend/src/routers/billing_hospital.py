@@ -537,7 +537,17 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
     payments = db.table(TABLE_PAYMENTS).select("*").eq("billing_id", bill_id).order("received_at", desc=True).execute()
     claims = db.table(TABLE_INSURANCE_CLAIMS).select("*").eq("billing_id", bill_id).execute()
     items = db.table(TABLE_BILL_ITEMS).select("*").eq("billing_id", bill_id).execute()
-    return {"bill": bill, "items": items.data or [], "payments": payments.data or [], "claims": claims.data or []}
+    # billed_by / received_by hold the user id of whoever was signed in; show their name, not the id.
+    pays = payments.data or []
+    try:
+        people = _people([bill.get("billed_by")] + [p.get("received_by") for p in pays])
+    except Exception:
+        people = {}
+    who = lambda i: (people.get(str(i)) or {}).get("name") or (None if i in (None, "", "system") else str(i))
+    bill["billed_by_name"] = "Hope (imported)" if bill.get("billed_by") == "hope_sync" else who(bill.get("billed_by"))
+    for p in pays:
+        p["received_by_name"] = who(p.get("received_by"))
+    return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or []}
 
 
 @router.post("/bills/{bill_id}/payment")

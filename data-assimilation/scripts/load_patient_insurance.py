@@ -58,11 +58,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("load_patient_insurance")
 
-STAGING = str(Path(__file__).resolve().parent.parent / "staging" / "hope_staging.db")
+from staging.sqlite_store import _resolve_path  # noqa: E402  honours $STAGING_DB_PATH
+
+STAGING = str(_resolve_path(None))
 
 
 def _rows(conn, table):
-    for (blob,) in conn.execute('SELECT data FROM "%s"' % table):
+    # Latest staging run only (a table staged by several extracts has several runs).
+    for (blob,) in conn.execute(
+        'SELECT data FROM "%s" WHERE run_id = (SELECT run_id FROM "%s" ORDER BY id DESC LIMIT 1)' % (table, table)
+    ):
         yield json.loads(blob)
 
 

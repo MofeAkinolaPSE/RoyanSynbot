@@ -53,6 +53,15 @@ def _fetch(cur, sql: str, params: tuple = ()) -> List[Dict[str, Any]]:
     return [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
+# royan_staff has full_name + staff_number (no first/last/staff_code columns);
+# split here into the keys build_staff_lookup expects.
+_STAFF_COLS = (
+    "id, split_part(btrim(full_name), ' ', 1) AS first_name, "
+    "NULLIF(btrim(substr(btrim(full_name), length(split_part(btrim(full_name), ' ', 1)) + 1)), '') AS last_name, "
+    "staff_number AS staff_code"
+)
+
+
 def _load_master_table(conn, table: str, cols: str) -> List[Dict]:
     with conn.cursor() as cur:
         cur.execute(f"SELECT {cols} FROM public.{table}")
@@ -68,6 +77,7 @@ def _batch_update(
     ids_and_values: List[Tuple[int, int]],
     dry_run: bool = False,
     label: str = "",
+    val_type: str = "bigint",
 ) -> int:
     """Batch-update table.set_col = value WHERE pk_col = pk_id.
     Only writes if the column is currently NULL (additive-only).
@@ -94,7 +104,7 @@ def _batch_update(
             cur.execute(
                 f"""
                 UPDATE public.{table} t
-                SET {set_col} = v.new_val::bigint
+                SET {set_col} = v.new_val::{val_type}
                 FROM (VALUES {values_sql}) AS v(pk_id, new_val)
                 WHERE t.{pk_col} = v.pk_id::bigint
                   AND t.{set_col} IS NULL
@@ -151,7 +161,7 @@ def enrich_encounter_depts(conn, dry_run: bool = False) -> Dict[str, int]:
 
 def enrich_encounter_doctors(conn, dry_run: bool = False) -> Dict[str, int]:
     """Set royan_encounters.doctor_id WHERE doctor_id IS NULL."""
-    staff_rows = _load_master_table(conn, "royan_staff", "id, first_name, last_name, staff_code")
+    staff_rows = _load_master_table(conn, "royan_staff", _STAFF_COLS)
     lookup = build_staff_lookup(staff_rows)
 
     matched: List[Tuple[int, int]] = []
@@ -179,7 +189,7 @@ def enrich_encounter_doctors(conn, dry_run: bool = False) -> Dict[str, int]:
             else:
                 unmatched += 1
 
-    updated = _batch_update(conn, "royan_encounters", "id", "doctor_id", matched, dry_run, "enc:doctor")
+    updated = _batch_update(conn, "royan_encounters", "id", "doctor_id", matched, dry_run, "enc:doctor", val_type="uuid")
 
     result = {
         "matched": len(matched), "updated": updated,
@@ -232,7 +242,7 @@ def enrich_lab_catalog(conn, dry_run: bool = False) -> Dict[str, int]:
 
 def enrich_lab_ordered_by(conn, dry_run: bool = False) -> Dict[str, int]:
     """Set royan_lab_orders.ordered_by_id via ordered_by text → royan_staff."""
-    staff_rows = _load_master_table(conn, "royan_staff", "id, first_name, last_name, staff_code")
+    staff_rows = _load_master_table(conn, "royan_staff", _STAFF_COLS)
     lookup = build_staff_lookup(staff_rows)
 
     matched: List[Tuple[int, int]] = []
@@ -256,7 +266,7 @@ def enrich_lab_ordered_by(conn, dry_run: bool = False) -> Dict[str, int]:
             else:
                 unmatched += 1
 
-    updated = _batch_update(conn, "royan_lab_orders", "id", "ordered_by_id", matched, dry_run, "lab:ordered_by")
+    updated = _batch_update(conn, "royan_lab_orders", "id", "ordered_by_id", matched, dry_run, "lab:ordered_by", val_type="uuid")
 
     result = {"matched": len(matched), "updated": updated, "unmatched": unmatched}
     logger.info("enrich_lab_ordered_by: %s", result)
@@ -269,7 +279,7 @@ def enrich_lab_ordered_by(conn, dry_run: bool = False) -> Dict[str, int]:
 
 def enrich_rx_prescribed_by(conn, dry_run: bool = False) -> Dict[str, int]:
     """Set royan_prescriptions.prescribed_by_id via prescribed_by text → royan_staff."""
-    staff_rows = _load_master_table(conn, "royan_staff", "id, first_name, last_name, staff_code")
+    staff_rows = _load_master_table(conn, "royan_staff", _STAFF_COLS)
     lookup = build_staff_lookup(staff_rows)
 
     matched: List[Tuple[int, int]] = []
@@ -293,7 +303,7 @@ def enrich_rx_prescribed_by(conn, dry_run: bool = False) -> Dict[str, int]:
             else:
                 unmatched += 1
 
-    updated = _batch_update(conn, "royan_prescriptions", "id", "prescribed_by_id", matched, dry_run, "rx:prescribed_by")
+    updated = _batch_update(conn, "royan_prescriptions", "id", "prescribed_by_id", matched, dry_run, "rx:prescribed_by", val_type="uuid")
 
     result = {"matched": len(matched), "updated": updated, "unmatched": unmatched}
     logger.info("enrich_rx_prescribed_by: %s", result)

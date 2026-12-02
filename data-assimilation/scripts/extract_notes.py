@@ -15,9 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from extractors.mysql_dump import parse_dump
 from staging.sqlite_store import StagingStore
 
-DUMP_PATH = str(
-    Path(__file__).resolve().parent.parent / "Docs" / "NEw Dump" / "db_drmnigeria-20260125.sql.gz"
-)
+from hope_paths import HOPE_DUMP_PATH as DUMP_PATH  # newest dump in data-dump/ (or $HOPE_DUMP_PATH)
 
 TARGET_TABLES = {"notes", "note_diagnosis"}
 ENTITY_MAP = {"notes": "hope_notes", "note_diagnosis": "hope_note_diagnosis"}

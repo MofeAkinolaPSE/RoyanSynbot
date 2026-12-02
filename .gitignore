@@ -18,7 +18,18 @@ node_modules
 *.sql.gz
 *.sqlite
 *.db
-data-assimilation/staging/
+# Only the staged DATA — the staging/*.py code must be committed (it was lost
+# with the old laptop when this line ignored the whole folder).
+data-assimilation/staging/*.db
+data-assimilation/staging/*.db-*
+data-assimilation/logs/
+# Hope source dumps (11 GB .sql), go-live dumps, restore reports and safety
+# backups - patient data, never in git. The folder itself is kept (.gitkeep).
+data-dump/*
+!data-dump/.gitkeep
+# Environment variants (.env.local, .env.production) - .env alone is above
+.env.*
+!.env.example
 
 # Build artifacts
 dist/

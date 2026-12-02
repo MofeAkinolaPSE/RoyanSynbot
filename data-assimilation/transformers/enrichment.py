@@ -78,11 +78,11 @@ def build_staff_lookup(rows: List[Dict]) -> Dict[str, int]:
             # First entry wins — if two doctors share a single-name variant,
             # the full 'first last' match from a different encounter overrides.
             if v not in lookup:
-                lookup[v] = int(sid)
+                lookup[v] = sid  # royan_staff.id is a UUID - keep as-is
         # Also index by staff_code (e.g. 'CON001') in case Hope stored that
         code = str(row.get("staff_code") or "").strip().lower()
         if code and code not in lookup:
-            lookup[code] = int(sid)
+            lookup[code] = sid
     return lookup
 
 

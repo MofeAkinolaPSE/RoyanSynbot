@@ -549,7 +549,14 @@ def main() -> None:
 
     if args.source == "dump":
         from extractors.mysql_dump import parse_dump
-        raw_data = parse_dump(args.file)
+        from transformers.field_maps import TABLE_HINTS as _HINTS
+        # Only collect rows for tables some requested entity can resolve to
+        # (_resolve_entity_rows looks up exactly these names). Parsing all 506
+        # Hope tables held the whole 10.85 GB dump in memory -> out-of-memory
+        # on an 8 GB machine, and ~50x slower.
+        target_tables = {t.lower() for e in entities for t in (_HINTS.get(e, []) + [e])}
+        log.info("extract.tables", run_id=run_ctx.run_id, tables=", ".join(sorted(target_tables)))
+        raw_data = parse_dump(args.file, target_tables=target_tables)
     else:
         from extractors.csv_flat import extract_csv_folder
         raw_data = extract_csv_folder(args.folder)

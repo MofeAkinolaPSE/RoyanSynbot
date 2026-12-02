@@ -64,10 +64,10 @@ def main() -> None:
     print(f"tariff_standards: {len(tariff_raw)}, corporate_patient_details: {len(cpd_raw)}, "
           f"corporate_super_bills: {len(csb_raw)}")
 
-    print("Building canonical patient-id remap (Hope has multiple rows per MRN)...")
-    pid_canonical = _build_pid_canonical(store)
-    print(f"  {len(pid_canonical)} entries -> {len(set(pid_canonical.values()))} canonical ids")
-    cpd_raw = _remap_patient_ids(cpd_raw, pid_canonical)
+    # The in-memory canonical remap (_build_pid_canonical) transformed all
+    # 379k Hope patient rows and was OOM-killed in the 2.6 GB ETL container
+    # (2026-12-02). Not needed any more: load_patient_hmo_links resolves every
+    # Hope patient id through royan_hope_patient_alias (build_patient_alias).
 
     hmos = transform_hmos(tariff_raw)
     links = transform_patient_links(cpd_raw, csb_raw, tariff_raw)

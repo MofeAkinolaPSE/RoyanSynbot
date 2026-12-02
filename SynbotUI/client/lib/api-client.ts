@@ -1655,8 +1655,10 @@ export const api = {
       },
       deleteSlot: (id: string) => sendDelete<any>('/appointments/slots/' + id),
       book: (p: Record<string, any>) => sendJson<any>('/appointments/book', 'POST', p),
-      list: (params?: { date?: string; date_to?: string; status?: string; mine?: boolean }) => {
+      list: (params?: { date?: string; date_to?: string; status?: string; mine?: boolean; patient_id?: number; limit?: number }) => {
         const qs = new URLSearchParams();
+        if (params?.patient_id) qs.set('patient_id', String(params.patient_id));
+        if (params?.limit)   qs.set('limit',   String(params.limit));
         if (params?.mine)    qs.set('mine',    'true');
         if (params?.date)    qs.set('date',    params.date);
         if (params?.date_to) qs.set('date_to', params.date_to);

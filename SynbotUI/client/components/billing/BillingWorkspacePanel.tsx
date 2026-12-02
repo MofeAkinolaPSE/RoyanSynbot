@@ -421,7 +421,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   <Separator />
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Billing Info" />
-                    <DetailRow label="Billed by" value={bill.billed_by} mono />
+                    <DetailRow label="Billed by" value={bill.billed_by_name ?? bill.billed_by} />
                     <DetailRow label="Billed at" value={bill.billed_at ? fmtDate(bill.billed_at) : undefined} />
                     <DetailRow label="Notes"     value={bill.notes} />
                   </section>
@@ -460,7 +460,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                                   the receipt_number column comment. */}
                               <TableCell className="font-mono text-xs">{p.receipt_number ?? "—"}</TableCell>
                               <TableCell className="text-xs text-muted-foreground">{p.reference ?? "—"}</TableCell>
-                              <TableCell className="text-xs text-muted-foreground">{p.received_by ?? "—"}</TableCell>
+                              <TableCell className="text-xs text-muted-foreground">{p.received_by_name ?? p.received_by ?? "—"}</TableCell>
                               <TableCell className="w-[140px] whitespace-nowrap">
                                 {!voided && (
                                   <Button

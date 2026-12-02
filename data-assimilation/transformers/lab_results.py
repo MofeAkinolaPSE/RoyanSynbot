@@ -41,9 +41,12 @@ def _to_bool(value: Any) -> bool:
     return str(value or "").strip().lower() in _TRUE_ISH
 
 
-def transform(raw_rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def transform(raw_rows: List[Dict[str, Any]], seen_order_ids: Optional[set] = None) -> List[Dict[str, Any]]:
+    """Pass the same seen_order_ids set to every call when transforming in
+    chunks, so 'first real result per order' holds across chunk boundaries."""
     out = []
-    seen_order_ids: set = set()
+    if seen_order_ids is None:
+        seen_order_ids = set()
 
     for row in raw_rows:
         raw = {k.lower(): v for k, v in row.items()}

@@ -74,11 +74,14 @@ ALREADY_LOADED = {
     "surgeries", "surgery_categories", "surgery_subcategories",
     # confirmed empty shells -- deliberately not archived
     "guarantors", "guardians",
+    # 2026-12-01: dedicated loaders (load_icd10_codes, load_persons_only)
+    "master_icds",
 }
 
 
-def _staged_entities() -> list[str]:
-    con = sqlite3.connect("staging/hope_staging.db")
+def _staged_entities(db_path: str) -> list[str]:
+    # Same file StagingStore uses (honours STAGING_DB_PATH), not a cwd-relative guess.
+    con = sqlite3.connect(db_path)
     cur = con.cursor()
     cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'raw_hope_%'")
     out = []
@@ -124,22 +127,34 @@ def main() -> None:
     print(f"surgery_catalog: {seen:,} seen, {up:,} {'would upsert' if dry_run else 'upserted'}")
 
     # 3. Reference archive for everything else
-    to_archive = [e for e in _staged_entities() if e not in ALREADY_LOADED]
+    to_archive = [e for e in _staged_entities(str(store.path)) if e not in ALREADY_LOADED]
     print(f"\nArchiving {len(to_archive)} remaining staged entities:")
 
     total_seen = total_up = 0
+    # Chunked: holding a whole large table (raw + payloads) was OOM-killed in
+    # the 2.6 GB ETL container (2026-12-02). ids/seen carry across chunks so
+    # external_ids are identical to an unchunked run.
+    import gc
     for entity in to_archive:
-        rows = R(f"hope_{entity}")
-        if not rows:
+        seen = up = offset = 0
+        ids: dict = {}
+        for rows in store.iter_latest_run(f"hope_{entity}", chunk=20_000):
+            payloads = transform_reference_archive(entity, rows, seen=ids, start=offset)
+            offset += len(rows)
+            del rows
+            s, u = load_generic(
+                conn, "royan_hope_reference_archive", payloads,
+                dry_run=dry_run, require_patient=False,
+            )
+            seen += s
+            up += u
+            del payloads
+            gc.collect()
+        if not offset:
             continue
-        payloads = transform_reference_archive(entity, rows)
-        seen, up = load_generic(
-            conn, "royan_hope_reference_archive", payloads,
-            dry_run=dry_run, require_patient=False,
-        )
         total_seen += seen
         total_up += up
-        print(f"  {entity:38s} {up if not dry_run else seen:>8,} / {seen:>8,}")
+        print(f"  {entity:38s} {up if not dry_run else seen:>8,} / {seen:>8,}", flush=True)
 
     print(f"\nreference_archive TOTAL: {total_seen:,} seen, "
           f"{total_up:,} {'would upsert' if dry_run else 'upserted'}")

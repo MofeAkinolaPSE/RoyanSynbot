@@ -28,7 +28,9 @@ import {
   CalendarDays, Clock, RefreshCw, Loader2, Plus, CheckCircle2,
   UserCheck, UserX, XCircle, CalendarPlus, List, LayoutGrid,
   ChevronLeft, ChevronRight, Stethoscope, MapPin, Zap, CalendarSearch,
+  Phone, Mail, ExternalLink, ShieldCheck, History, Receipt,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
@@ -43,6 +45,14 @@ interface Appointment {
   patient_id?: string;
   patient_name?: string;
   patient_mrn?: string;
+  /** what the server actually sends (appointments._enrich) */
+  mrn?: string;
+  patient_phone?: string;
+  patient_email?: string;
+  patient?: { hmo_provider?: string; hmo_id?: string } | null;
+  slot_date?: string;
+  booked_at?: string;
+  reason?: string;
   slot_id?: string;
   appointment_type?: string;
   status?: string;
@@ -144,11 +154,18 @@ export default function HospitalAppointments() {
   const [bookOpen, setBookOpen]           = useState(false);
   const [cancelOpen, setCancelOpen]       = useState(false);
   const [detailOpen, setDetailOpen]       = useState(false);
+  const navigate = useNavigate();
   const [nextSlotOpen, setNextSlotOpen]   = useState(false);
   const [slotForm, setSlotForm]           = useState({ ...EMPTY_SLOT });
   const [bookForm, setBookForm]           = useState({ ...EMPTY_BOOK });
   const [cancelReason, setCancelReason]   = useState("");
   const [activeApt, setActiveApt]         = useState<Appointment | null>(null);
+  // The open patient's other appointments - history and what is still to come.
+  const patientHistoryQ = useQuery({
+    queryKey: ["appointments-patient", activeApt?.patient_id],
+    queryFn: () => api.hospital.appointments.list({ patient_id: Number(activeApt!.patient_id), limit: 20 }),
+    enabled: detailOpen && !!activeApt?.patient_id,
+  });
 
   // Week end date
   const weekEnd = addDays(weekStart, 6);
@@ -508,7 +525,8 @@ export default function HospitalAppointments() {
                         <TableRow key={apt.id} className="cursor-pointer hover:bg-muted/30"
                           onClick={() => openDetail(apt)}>
                           <TableCell className="font-mono text-xs">{apt.slot?.start_time ?? "—"}</TableCell>
-                          <TableCell className="font-mono text-xs">{apt.patient_id != null ? String(apt.patient_id).slice(0, 8) : "—"}</TableCell>
+                          <TableCell className="text-sm"><span className="font-medium">{apt.patient_name ?? apt.mrn ?? apt.patient_mrn ?? (apt.patient_id != null ? `#${apt.patient_id}` : "—")}</span>
+                            {apt.patient_name && (apt.mrn ?? apt.patient_mrn) && <span className="block font-mono text-[11px] text-muted-foreground">{apt.mrn ?? apt.patient_mrn}</span>}</TableCell>
                           <TableCell className="text-sm">{apt.slot?.provider_name ?? "—"}</TableCell>
                           <TableCell className="text-xs">{apt.slot?.department ?? "—"}</TableCell>
                           <TableCell className="capitalize text-xs">{apt.appointment_type?.replace(/_/g, " ") ?? "—"}</TableCell>
@@ -751,21 +769,63 @@ export default function HospitalAppointments() {
 
       {/* ── Appointment Detail Sheet ──────────────────────────────────── */}
       <Sheet open={detailOpen} onOpenChange={setDetailOpen}>
-        <SheetContent className={cn(PANEL_WIDTH.narrow, "space-y-4")}>
+        <SheetContent className={cn(PANEL_WIDTH.narrow, "space-y-4 overflow-y-auto")}>
           <SheetHeader>
             <SheetTitle>Appointment Details</SheetTitle>
           </SheetHeader>
-          {activeApt && (
+          {activeApt && (() => {
+            const mrn = activeApt.mrn ?? activeApt.patient_mrn;
+            const others = ((patientHistoryQ.data?.appointments ?? []) as Appointment[])
+              .filter((a) => String(a.id) !== String(activeApt.id));
+            return (
             <>
-              <div className="space-y-3">
+              {/* The patient: who they are, how to reach them, who pays, and where to go next. */}
+              <div className="rounded-lg border bg-muted/30 p-3 space-y-2">
+                <div>
+                  <p className="text-base font-semibold leading-tight">{activeApt.patient_name ?? "Unknown patient"}</p>
+                  <p className="font-mono text-xs text-muted-foreground">{mrn ?? `#${activeApt.patient_id ?? "—"}`}</p>
+                </div>
+                <div className="space-y-1 text-sm">
+                  {activeApt.patient_phone && (
+                    <a href={`tel:${activeApt.patient_phone}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+                      <Phone className="h-3.5 w-3.5 shrink-0" /> {activeApt.patient_phone}
+                    </a>
+                  )}
+                  {activeApt.patient_email && (
+                    <a href={`mailto:${activeApt.patient_email}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground truncate">
+                      <Mail className="h-3.5 w-3.5 shrink-0" /> {activeApt.patient_email}
+                    </a>
+                  )}
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    {activeApt.patient?.hmo_provider ? `HMO: ${activeApt.patient.hmo_provider}` : "Private (self-pay)"}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <Button size="sm" variant="outline" className="gap-1.5" disabled={!mrn}
+                    onClick={() => { if (mrn) { navigate(`/hospital/patients/${mrn}`); setDetailOpen(false); } }}>
+                    <ExternalLink className="h-3.5 w-3.5" /> Patient record
+                  </Button>
+                  <Button size="sm" variant="outline" className="gap-1.5" disabled={!activeApt.patient_id}
+                    onClick={() => { navigate(`/hospital/billing?patient_id=${activeApt.patient_id}`); setDetailOpen(false); }}>
+                    <Receipt className="h-3.5 w-3.5" /> Bills
+                  </Button>
+                </div>
+              </div>
+
+              {/* This appointment */}
+              <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <AptBadge status={activeApt.ui_status ?? activeApt.status} />
                   <span className="text-xs text-muted-foreground capitalize">
-                    {activeApt.appointment_type?.replace(/_/g, " ")}
+                    {(activeApt.appointment_type ?? activeApt.reason)?.replace(/_/g, " ")}
                   </span>
                 </div>
-
-                <div className="space-y-2 text-sm">
+                <div className="space-y-1.5 text-sm">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                    {activeApt.slot_date ?? activeApt.slot?.date ?? "—"}
+                  </div>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Clock className="h-3.5 w-3.5 shrink-0" />
                     {activeApt.slot?.start_time ?? "—"}
@@ -779,16 +839,36 @@ export default function HospitalAppointments() {
                     <MapPin className="h-3.5 w-3.5 shrink-0" />
                     {activeApt.slot?.department ?? "—"}
                   </div>
+                  {activeApt.booked_at && (
+                    <p className="text-xs text-muted-foreground">Booked {new Date(activeApt.booked_at).toLocaleString("en-GB")}</p>
+                  )}
                   {activeApt.notes && (
-                    <p className="text-xs text-muted-foreground border-t border-border/50 pt-2 mt-2">
-                      {activeApt.notes}
-                    </p>
+                    <p className="text-xs text-muted-foreground border-t border-border/50 pt-2 mt-2">{activeApt.notes}</p>
                   )}
                 </div>
+              </div>
 
-                <p className="text-xs font-mono text-muted-foreground">
-                  Patient: {activeApt.patient_id ?? "—"}
+              {/* Their other appointments */}
+              <div className="space-y-1.5">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <History className="h-3.5 w-3.5" /> Other appointments
                 </p>
+                {patientHistoryQ.isLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                ) : others.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">None on record.</p>
+                ) : (
+                  <ul className="max-h-48 space-y-1 overflow-y-auto pr-1">
+                    {others.slice(0, 12).map((a) => (
+                      <li key={a.id} className="flex items-center justify-between gap-2 rounded border px-2 py-1 text-xs">
+                        <span className="min-w-0 truncate">
+                          {a.slot_date ?? "—"} {a.slot?.start_time ? `· ${String(a.slot.start_time).slice(0, 5)}` : ""} · {a.slot?.provider_name ?? "—"}
+                        </span>
+                        <AptBadge status={a.ui_status ?? a.status} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
               <Separator />
@@ -826,7 +906,8 @@ export default function HospitalAppointments() {
                 )}
               </div>
             </>
-          )}
+            );
+          })()}
         </SheetContent>
       </Sheet>
 

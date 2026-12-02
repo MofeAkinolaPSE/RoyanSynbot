@@ -430,7 +430,7 @@ export default function AdminClinicalExplorer() {
         <Database className="h-5 w-5 text-blue-500" />
         <h1 className="text-lg font-semibold">Clinical Data Explorer</h1>
         <span className="ml-4 text-xs text-muted-foreground flex items-center gap-1">
-          <ExternalLink className="h-3 w-3" /> Reconstruct and verify the complete patient story — Synbot Data Intelligence Layer.
+          <ExternalLink className="h-3 w-3" /> Reconstruct and verify the complete patient story — ROY Data Intelligence Layer.
         </span>
       </div>
       <Tabs value={activeTab} onValueChange={setActiveTab}>

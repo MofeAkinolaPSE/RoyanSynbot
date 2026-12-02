@@ -98,11 +98,14 @@ def load_fact_billings(conn, run_date: date, dry_run: bool = False) -> int:
             b.encounter_id,
             e.department_id,
             DATE(b.billed_at)                        AS bill_date,
-            COALESCE(b.total_amount, 0)              AS total_billed,
-            COALESCE(b.amount_paid, 0)               AS total_paid,
-            COALESCE(b.hmo_amount, 0)                AS hmo_covered_amount,
+            -- royan_billing has subtotal/discount/hmo_covered, not
+            -- total_amount/amount_paid/hmo_amount; paid = live payments.
+            COALESCE(b.subtotal, 0) - COALESCE(b.discount, 0) AS total_billed,
+            COALESCE((SELECT SUM(p.amount) FROM public.royan_payments p
+                      WHERE p.billing_id = b.id AND p.voided_at IS NULL), 0) AS total_paid,
+            COALESCE(b.hmo_covered, 0)               AS hmo_covered_amount,
             b.payment_method,
-            (COALESCE(b.hmo_amount, 0) > 0)         AS hmo_covered,
+            (COALESCE(b.hmo_covered, 0) > 0)        AS hmo_covered,
             b.status                                  AS bill_status,
             b.id                                      AS source_bill_id,
             now()                                     AS loaded_at
@@ -410,9 +413,9 @@ def compute_daily_kpis(conn, run_date: date, dry_run: bool = False) -> int:
 
         # ── revenue_collected ────────────────────────────────────────────────
         cur.execute("""
-            SELECT COALESCE(SUM(amount_paid), 0) AS revenue
-            FROM public.royan_billing
-            WHERE DATE(billed_at) = %s
+            SELECT COALESCE(SUM(amount), 0) AS revenue
+            FROM public.royan_payments
+            WHERE DATE(received_at) = %s AND voided_at IS NULL
         """, (run_date,))
         row = cur.fetchone()
         _upsert_kpi("revenue_collected", float(row["revenue"] or 0), "NGN")
@@ -420,11 +423,12 @@ def compute_daily_kpis(conn, run_date: date, dry_run: bool = False) -> int:
         # ── revenue by department ────────────────────────────────────────────
         cur.execute("""
             SELECT e.department_id, d.code AS dept_code,
-                   COALESCE(SUM(b.amount_paid), 0) AS revenue
-            FROM public.royan_billing b
+                   COALESCE(SUM(p.amount), 0) AS revenue
+            FROM public.royan_payments p
+            JOIN public.royan_billing b ON b.id = p.billing_id
             JOIN public.royan_encounters e ON e.id = b.encounter_id
             LEFT JOIN public.royan_departments d ON d.id = e.department_id
-            WHERE DATE(b.billed_at) = %s
+            WHERE DATE(p.received_at) = %s AND p.voided_at IS NULL
             GROUP BY e.department_id, d.code
         """, (run_date,))
         for dept_row in cur.fetchall():
@@ -544,7 +548,11 @@ def run_gold_etl(conn, run_date: Optional[date] = None, dry_run: bool = False) -
             if not dry_run:
                 try:
                     conn.rollback()
-                    _log_etl_run(conn, run_date, table_name, 0, 0, 0, "error", str(exc))
+                    # royan_gold_etl_runs.status allows success|partial|failed;
+                    # 'error' violated the check and aborted the transaction
+                    # for every table after the first failure.
+                    _log_etl_run(conn, run_date, table_name, 0, 0, 0, "failed", str(exc))
+                    conn.commit()
                 except Exception:
                     pass
 

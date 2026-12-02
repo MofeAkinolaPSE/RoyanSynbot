@@ -41,9 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from extractors.mysql_dump import parse_dump
 from staging.sqlite_store import StagingStore
 
-DUMP_PATH = str(
-    Path(__file__).resolve().parent.parent / "Docs" / "NEw Dump" / "db_drmnigeria-20260125.sql.gz"
-)
+from hope_paths import HOPE_DUMP_PATH as DUMP_PATH  # newest dump in data-dump/ (or $HOPE_DUMP_PATH)
 
 TARGET_TABLES = {
     # --- Known coverage gap: radiology orders (only 41% ever loaded) ---
@@ -62,7 +60,7 @@ TARGET_TABLES = {
     "ndc_masters",
     # --- Orders / clinical activity ---
     "patient_orders", "order_data_masters", "order_sentences",
-    "ambulatory_result_outboxes", "hl7_messages",
+    "ambulatory_result_outboxes",  # hl7_messages: skipped, see etl_policy
     # --- Lab reference ---
     "test_groups", "specimen_types", "micro_organisms", "multiple_lab_masters",
     "laboratory_aoe_codes",

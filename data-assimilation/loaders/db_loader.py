@@ -69,11 +69,33 @@ def get_conn(database_url: str) -> psycopg2.extensions.connection:
 # Patient ID / HMO resolution helpers
 # ---------------------------------------------------------------------------
 
+_ALIAS_AVAILABLE: Optional[bool] = None
+
+
 def _patient_id_by_external(cur, hope_patient_id: str) -> Optional[int]:
+    """Resolve a Hope patients.id to royan_patients.id.
+
+    Hope has one patients row per registration (379k rows / 67k people); only
+    one of those ids is royan_patients.external_id. Child records may point at
+    any of them, so fall back to royan_hope_patient_alias (every Hope id ->
+    patient, built by scripts/build_patient_alias.py). Without it ~88% of
+    visit history was silently skipped (2026-12-01).
+    """
+    global _ALIAS_AVAILABLE
+    pid = str(hope_patient_id)
     cur.execute(
         "SELECT id FROM royan_patients WHERE external_source = %s AND external_id = %s LIMIT 1",
-        (EXTERNAL_SOURCE, str(hope_patient_id)),
+        (EXTERNAL_SOURCE, pid),
     )
+    row = cur.fetchone()
+    if row:
+        return row[0]
+    if _ALIAS_AVAILABLE is None:
+        cur.execute("SELECT to_regclass('public.royan_hope_patient_alias') IS NOT NULL")
+        _ALIAS_AVAILABLE = bool(cur.fetchone()[0])
+    if not _ALIAS_AVAILABLE:
+        return None
+    cur.execute("SELECT patient_id FROM royan_hope_patient_alias WHERE hope_patient_id = %s", (pid,))
     row = cur.fetchone()
     return row[0] if row else None
 
@@ -126,11 +148,18 @@ def _patient_id_map(cur) -> Dict[str, int]:
     loaders but costs one round trip per row -- untenable for the 183K-row
     vitals and 419K-row billing backfills. ~61K entries, trivial in memory.
     """
+    out: Dict[str, int] = {}
+    cur.execute("SELECT to_regclass('public.royan_hope_patient_alias') IS NOT NULL")
+    if cur.fetchone()[0]:
+        # every Hope patients.id (one per registration), see _patient_id_by_external
+        cur.execute("SELECT hope_patient_id, patient_id FROM royan_hope_patient_alias")
+        out.update((str(h), p) for h, p in cur.fetchall())
     cur.execute(
         "SELECT external_id, id FROM royan_patients WHERE external_source = %s AND external_id IS NOT NULL",
         (EXTERNAL_SOURCE,),
     )
-    return {str(ext_id): pid for ext_id, pid in cur.fetchall()}
+    out.update((str(ext_id), pid) for ext_id, pid in cur.fetchall())
+    return out
 
 
 def _staff_id_by_external(cur, hope_staff_id: str) -> Optional[str]:
@@ -2348,6 +2377,11 @@ def log_run(conn, entity: str, rows_seen: int, rows_upserted: int,
 # Operations events loader (Gold layer)
 # ---------------------------------------------------------------------------
 
+_OPS_STATUSES = {"open", "in_progress", "resolved", "closed", "cancelled", "scheduled", "completed"}
+_OPS_STATUS_MAP = {"ordered": "scheduled", "reported": "completed", "verified": "closed",
+                   "abandoned": "cancelled", "pending": "open", "done": "completed"}
+
+
 def load_operations_events(
     conn,
     rows: List[Dict],
@@ -2366,6 +2400,12 @@ def load_operations_events(
             # Convert metadata dict → JSON string if needed
             if "metadata" in clean and isinstance(clean["metadata"], dict):
                 clean["metadata"] = json.dumps(clean["metadata"], default=str)
+            # royan_operations_events_status_check allows only the generic set;
+            # radiology/theatre transformers emit their own vocabulary (2026-12-01:
+            # 64,685 radiology rows all rejected).
+            st = clean.get("status")
+            if st and st not in _OPS_STATUSES:
+                clean["status"] = _OPS_STATUS_MAP.get(st, "open")
 
             cols = list(clean.keys())
             vals = [clean[c] for c in cols]

@@ -671,7 +671,7 @@ export default function HMOAdmin() {
         <TabsContent value="hope" className="space-y-4">
           <div>
             <p className="text-sm text-muted-foreground">
-              Pull data from the Hope legacy HMS into Synbot. Read-only — no changes are written back.
+              Pull data from the Hope legacy HMS into ROY. Read-only — no changes are written back.
             </p>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

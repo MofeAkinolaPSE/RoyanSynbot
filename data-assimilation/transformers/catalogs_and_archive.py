@@ -81,6 +81,7 @@ def transform_surgery_catalog(
 
 def transform_reference_archive(
     source_table: str, raw_rows: List[Dict[str, Any]],
+    seen: Optional[Dict[str, int]] = None, start: int = 0,
 ) -> List[Dict[str, Any]]:
     """One archive row per source row, full payload as jsonb.
 
@@ -89,9 +90,12 @@ def transform_reference_archive(
     row id is absent or non-unique, the row's ordinal position is used so
     external_id stays unique and deterministic across re-runs.
     """
+    # When chunking, pass the same `seen` dict and the running row offset as
+    # `start` so external_ids match an unchunked run exactly.
     out = []
-    seen: Dict[str, int] = {}
-    for idx, row in enumerate(raw_rows, 1):
+    if seen is None:
+        seen = {}
+    for idx, row in enumerate(raw_rows, start + 1):
         row_id = safe_str(row.get("id"))
         key = row_id if row_id and row_id != "0" else f"row{idx}"
         n = seen.get(key, 0)

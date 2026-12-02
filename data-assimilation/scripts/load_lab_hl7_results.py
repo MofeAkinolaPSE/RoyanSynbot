@@ -42,15 +42,9 @@ def main() -> None:
     dry_run = args.dry_run
 
     store = StagingStore()
-    hl7_raw = store.read_latest_run("hope_lab_hl7_results")
     params_raw = store.read_latest_run("hope_lab_parameters")
-    print(f"laboratory_hl7_results: {len(hl7_raw)} raw, laboratory_parameters: {len(params_raw)} raw")
-
     parameter_catalog = _build_parameter_catalog(params_raw)
-    print(f"  resolved {len(parameter_catalog)} parameter names from catalog")
-
-    payloads = transform(hl7_raw, parameter_catalog=parameter_catalog)
-    print(f"lab_hl7_results: {len(payloads)} payloads ready")
+    print(f"laboratory_parameters: {len(params_raw)} raw, resolved {len(parameter_catalog)} parameter names")
 
     conn = None
     if not dry_run:
@@ -58,7 +52,18 @@ def main() -> None:
         conn = get_conn(DATABASE_URL)
         print("Connected to PostgreSQL.")
 
-    seen, upserted = load_lab_hl7_results(conn, payloads, dry_run=dry_run)
+    # 1.25M rows held at once (raw + payloads) was OOM-killed in the 2.6 GB ETL
+    # container (2026-12-02); the transform is per-row and the load upserts,
+    # so chunking changes nothing but memory.
+    seen = upserted = raw_total = 0
+    for chunk in store.iter_latest_run("hope_lab_hl7_results", chunk=100_000):
+        raw_total += len(chunk)
+        payloads = transform(chunk, parameter_catalog=parameter_catalog)
+        s, u = load_lab_hl7_results(conn, payloads, dry_run=dry_run)
+        seen += s
+        upserted += u
+        print(f"  {raw_total:,} raw read - {seen:,} seen, {upserted:,} upserted", flush=True)
+    print(f"laboratory_hl7_results: {raw_total} raw")
     if conn and not dry_run:
         log_run(conn, "lab_hl7_results", seen, upserted)
     print(f"lab_hl7_results: {seen} seen, {upserted} {'would upsert' if dry_run else 'upserted'} "

@@ -46,9 +46,7 @@ from staging.sqlite_store import StagingStore
 # Three Phase A loads failed silently because no driver configured logging.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
-DUMP_PATH = str(
-    Path(__file__).resolve().parent.parent / "Docs" / "NEw Dump" / "db_drmnigeria-20260125.sql.gz"
-)
+from hope_paths import HOPE_DUMP_PATH as DUMP_PATH  # newest dump in data-dump/ (or $HOPE_DUMP_PATH)
 
 INVENTORY_PATH = (
     Path(__file__).resolve().parent.parent.parent

@@ -486,7 +486,30 @@ ls -lh /opt/royan/data-dump/
 
 ---
 
-### Step 9B — Restore the Patient Data
+### Step 9B — Restore the Patient Data (full restore — use this)
+
+> **Changed 2026-12-02.** Script: `deploy/restore_full.sh` (with `post_restore_cleanup.sql`, `keep_accounts_save.sql`, `keep_accounts_merge.sql` beside it). The data-only restore further down (kept below as "Step 9B-legacy" for reference) was tested against the go-live dump and **loses data**: the Hope patient-id map (379k rows, a table only the ETL creates), all 64,685 radiology events, most of the service/lab/diagnosis catalogs, and Roy Books rows that collide with migration seeds. Use the full restore instead — it makes the database an exact copy of the one the dump was taken from, then clears only what belongs to the build machine.
+
+```bash
+cd /opt/royan/RoyanSynbot/deploy
+bash restore_full.sh synbot_health_ready_20261202.dump
+```
+
+**Order matters: update the code on this server first** (pull the latest version and `docker compose up -d --build`), so the database schema matches the machine that made the dump — then run the restore.
+
+It stops the backend and portal, saves a safety backup of the current database (`pre_restore_<time>.dump`), **saves every sign-in on this server** (`keep_accounts_<time>.dump`), drops and recreates the database, restores the dump in full (schema + data, stops on the first error), runs `post_restore_cleanup.sql`, **puts this server's sign-ins back**, and starts the backend again. Takes 10–30 minutes.
+
+- **Sign-ins are kept.** Every login on this server comes back exactly as it was — same email, same password, same roles, active/inactive, open sessions, module access, preferences and staff-registration history. Nobody has to re-register or reset a password. Each login is re-attached to its staff record in the new data (matched by id, then Hope id, then email, then staff number); staff with no match are added. If any login cannot be re-attached, the merge rolls back entirely and the script stops with the rollback command (`keep_accounts_merge.sql`).
+- `post_restore_cleanup.sql` removes only the **build machine's** logins plus its telemetry: self-healing and digital-twin state, the audit log, ETL job bookkeeping (incl. its 417k-row dead-letter queue), KPI snapshots and AI-agent caches. Clinical, financial, inventory, catalog and template data is untouched.
+- The superadmin in this server's `deploy/.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`) is kept if it already exists here, or created on start if not.
+- **Records entered on this server since go-live (patients registered, bills, notes…) are replaced by the dump** — only sign-ins are carried over. The safety backup `pre_restore_<time>.dump` keeps everything; tell the developer before restoring if real patient work has been done here, so it can be carried across too.
+- Verified on the build machine with `data-assimilation/export_dump.ps1`: 315 tables identical to the source; the 19 that differ are exactly the ones the cleanup empties (report: `data-dump/restore_check_20261202.md`).
+
+Then skip to **Step 10** — Step 9C is not needed after a full restore (the dump carries the sequence positions).
+
+---
+
+### Step 9B-legacy — data-only restore (superseded, do not use for the 2026-12-02 dump)
 
 > **This step runs exactly ONCE. Check first if it already ran.** A data-only restore is not safe to re-run — it always tries to `INSERT` every row again, so running it twice against a database that already has the data produces a duplicate-key error on *every real table*, not just the 8 reference tables. Before doing anything below, check:
 > ```bash

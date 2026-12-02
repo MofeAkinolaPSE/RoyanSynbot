@@ -190,6 +190,13 @@ def parse_dump(
 def _line_closes_stmt(line: str) -> bool:
     """Return True if *line* contains a semicolon that terminates a statement
     (i.e. the ';' is not inside a quoted string)."""
+    # Fast path: mysqldump writes each extended INSERT on ONE line ending in
+    # ");" and escapes newlines inside strings as \n, so such a line always
+    # closes its statement. Without this, every INSERT line — including the
+    # ~500 tables we skip — was scanned char-by-char in Python (~1 MB/s on the
+    # 10.85 GB Hope dump, ~3 h per pass).
+    if line.rstrip().endswith(");"):
+        return True
     in_q = False
     i = 0
     s = line

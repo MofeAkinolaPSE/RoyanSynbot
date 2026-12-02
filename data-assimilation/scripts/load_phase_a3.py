@@ -43,16 +43,10 @@ from loaders.db_loader import get_conn, load_generic, load_encounter_notes, log_
 
 
 def _build_pid_canonical(store: StagingStore) -> dict[str, str]:
-    patients_raw = store.read_latest_run("patients")
-    patients_transformed = t_patients.transform(patients_raw)
-    mrn_to_canonical = {p["mrn"]: p["external_id"] for p in patients_transformed}
-    pid_canonical: dict[str, str] = {}
-    for r in patients_raw:
-        pk = str(r.get("id") or r.get("patientid") or "")
-        mrn = str(r.get("patient_id") or "")
-        if pk and mrn and mrn in mrn_to_canonical:
-            pid_canonical[pk] = mrn_to_canonical[mrn]
-    return pid_canonical
+    # From royan_hope_patient_alias (DB) - the in-memory rebuild of all 379k
+    # Hope patient rows was OOM-killed in the ETL container (see hope_ids.py).
+    from hope_ids import canonical_pid_map
+    return canonical_pid_map()
 
 
 def _remap(rows: list[dict], pid_canonical: dict[str, str]) -> list[dict]:

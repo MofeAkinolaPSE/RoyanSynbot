@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from extractors.mysql_dump import parse_dump
 from staging.sqlite_store import StagingStore
 
-DUMP_PATH = str(Path(__file__).resolve().parent.parent / "datadump" / "latestdata" / "hopefull.sql.gz")
+from hope_paths import HOPE_DUMP_PATH as DUMP_PATH  # newest dump in data-dump/ (or $HOPE_DUMP_PATH)
 
 # group -> {hope dump table: staging entity name}
 GROUPS = {

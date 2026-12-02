@@ -15,12 +15,22 @@ import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/repor
  * A Scancare bill prints on Scancare's letterhead - it is Scancare's sale, in Scancare's books.
  */
 
-const COMPANIES: Record<string, { name: string; short: string; logo?: string }> = {
-  ROYAN: { name: "ROYAN HOSPITAL", short: "Royan Hospital", logo: "/royan-logo.png" },
-  SCANCARE: { name: "SCANCARE", short: "Scancare" },
+// Each company prints on its OWN letterhead: logo, address and contacts. A Scancare document carries nothing of
+// Royan's (same details as Scancare's result reports, components/reports/ResultReport.tsx).
+const COMPANIES: Record<string, { name: string; short: string; logo: string; address: string; contacts: string[] }> = {
+  ROYAN: {
+    name: "ROYAN HOSPITAL", short: "Royan Hospital", logo: "/royan-logo.png",
+    address: "72, Aina Street, Ojodu, Lagos",
+    contacts: ["+234 700 DIAL ROYAN", "+234 700 342 76926", "+234 813 240 49706", "+234 1 342 2834",
+               "info@royanhospital.com", "www.royanhospital.com"],
+  },
+  SCANCARE: {
+    name: "SCANCARE DIAGNOSTIC CENTRE", short: "Scancare", logo: "/scancare-logo.png",
+    address: "74, Aina Street, off Ogunnisi Road, Ojodu Berger, Lagos",
+    contacts: ["+234 700 722 62273", "+234 700 SCANCARE", "info@scancarenigeria.com", "www.scancarenigeria.com"],
+  },
 };
-const ADDRESS = "72, Aina Street, Ojodu, Lagos";
-const PHONES = ["+234 700 DIAL ROYAN", "+234 700 342 76926", "+234 813 240 49706", "+234 1 342 2834"];
+const companyOf = (c: string) => COMPANIES[c] ?? COMPANIES.ROYAN;
 
 const CATEGORY_LABEL: Record<string, string> = {
   lab: "Laboratory Charges", pharmacy: "Pharmacy Charges", drug: "Pharmacy Charges", radiology: "Radiology Charges",
@@ -40,20 +50,19 @@ const method = (m?: string) => ({ pos: "Debit Card", card: "Debit Card", transfe
   ?? String(m ?? "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 function Letterhead({ company }: { company: string }) {
-  const c = COMPANIES[company] ?? COMPANIES.ROYAN;
+  const c = companyOf(company);
   return (
-    <div className="flex items-start justify-between pb-3 mb-3">
-      <div className="flex items-center gap-3">
-        {c.logo && <img src={c.logo} alt={c.short} className="h-14 w-14 object-contain" />}
-        <div>
-          <h1 className="text-xl font-bold tracking-widest">{c.name}</h1>
-          <p className="text-xs text-gray-600">{ADDRESS}</p>
+    <div className="flex items-start justify-between gap-6 border-b-2 border-gray-800 pb-3 mb-4">
+      <div className="flex items-center gap-3 min-w-0">
+        {/* the logo carries the brand; the name is kept for screen readers and as a fallback */}
+        <img src={c.logo} alt={c.short} className="h-16 w-auto max-w-[220px] object-contain" />
+        <div className="min-w-0">
+          <h1 className="sr-only">{c.name}</h1>
+          <p className="text-xs text-gray-600">{c.address}</p>
         </div>
       </div>
-      <div className="text-right text-xs text-gray-700 leading-tight">
-        {PHONES.map((p) => <p key={p}>{p}</p>)}
-        <p>info@royanhospital.com</p>
-        <p>www.royanhospital.com</p>
+      <div className="shrink-0 text-right text-xs text-gray-700 leading-snug whitespace-nowrap">
+        {c.contacts.map((p) => <p key={p}>{p}</p>)}
       </div>
     </div>
   );
@@ -170,29 +179,38 @@ export default function HospitalInvoice() {
           </div>
         </div>
 
-        <table className="w-full border-collapse text-sm mb-3">
-          <thead>
-            <tr>
-              <th className={`${cell} text-left w-12`}>Sr. No.</th>
+        {/* Fixed column widths: the item column takes the slack; code, rate, qty and amount never wrap. */}
+        <table className="w-full table-fixed border-collapse text-sm mb-3">
+          <colgroup>
+            <col className="w-[7%]" />
+            <col />
+            <col className="w-[16%]" />
+            <col className="w-[15%]" />
+            <col className="w-[8%]" />
+            <col className="w-[17%]" />
+          </colgroup>
+          <thead className="bg-gray-100">
+            <tr className="whitespace-nowrap">
+              <th className={`${cell} text-center`}>S/N</th>
               <th className={`${cell} text-left`}>Item</th>
-              <th className={`${cell} text-left w-24`}>CGHS Code No.</th>
-              <th className={`${cell} text-right w-24`}>Rate</th>
-              <th className={`${cell} text-right w-12`}>Qty.</th>
-              <th className={`${cell} text-right w-28`}>Amount</th>
+              <th className={`${cell} text-left`}>Code</th>
+              <th className={`${cell} text-right`}>Rate (₦)</th>
+              <th className={`${cell} text-center`}>Qty</th>
+              <th className={`${cell} text-right`}>Amount (₦)</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td className={cell} /><td className={`${cell} font-semibold italic`} colSpan={5}>{admitted ? "Inpatient Charges" : "Conservative Charges"}</td></tr>
+            <tr><td className={`${cell} font-semibold italic`} colSpan={6}>{admitted ? "Inpatient Charges" : "Outpatient Charges"}</td></tr>
             {grouped.length === 0 ? (
               <tr><td colSpan={6} className={`${cell} text-center text-gray-500`}>No charges recorded</td></tr>
             ) : grouped.map((g, i) => (
-              <tr key={i}>
-                <td className={cell}>{i + 1}</td>
-                <td className={`${cell} uppercase`}>{g.label}</td>
-                <td className={`${cell} font-mono text-xs`}>{g.code ?? ""}</td>
-                <td className={`${cell} text-right`}>{g.rate === null ? "" : plain(g.rate)}</td>
-                <td className={`${cell} text-right`}>{g.qty === null ? "-" : g.qty}</td>
-                <td className={`${cell} text-right`}>{plain(g.amount)}</td>
+              <tr key={i} className="align-top">
+                <td className={`${cell} text-center`}>{i + 1}</td>
+                <td className={`${cell} uppercase break-words`}>{g.label}</td>
+                <td className={`${cell} font-mono text-xs whitespace-nowrap overflow-hidden text-ellipsis`} title={g.code ?? ""}>{g.code ?? ""}</td>
+                <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{g.rate === null ? "" : plain(g.rate)}</td>
+                <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>{g.qty === null ? "-" : g.qty}</td>
+                <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
               </tr>
             ))}
             <tr className="font-semibold">
@@ -222,12 +240,12 @@ export default function HospitalInvoice() {
           </table>
         </div>
 
-        <div className="flex items-end justify-between text-sm">
-          <p className="font-semibold">Signature of Patient : <span className="inline-block w-48 border-b border-black" /></p>
-          <div className="border border-gray-500 px-4 pt-2 pb-1 text-center min-w-[340px]">
-            <p className="font-bold">{(COMPANIES[company] ?? COMPANIES.ROYAN).name}</p>
+        <div className="space-y-6 text-sm">
+          <p className="font-semibold">Signature of Patient : <span className="inline-block w-56 border-b border-black" /></p>
+          <div className="border border-gray-500 px-4 pt-2 pb-2 text-center">
+            <p className="font-bold">For {companyOf(company).name}</p>
             {/* until staff signatures are on file, each signatory's name and role stand in for the signature */}
-            <div className="mt-3 grid grid-cols-4 gap-3 text-xs">
+            <div className="mt-3 grid grid-cols-4 gap-6 text-xs">
               {([["bill_manager", "Bill Manager"], ["cashier", "Cashier"], ["med_supdt", "Med. Supdt."], ["authorised", "Authorised Signatory"]] as const).map(([k, label]) => (
                 <Signatory key={k} label={label} person={data.signatories?.[k]} />
               ))}
@@ -245,9 +263,9 @@ function Signatory({ label, person }: { label: string; person?: { name?: string;
   return (
     <div className="flex min-w-0 flex-col items-center text-center">
       <div className="flex min-h-[34px] w-full flex-col justify-end border-b border-gray-600 pb-0.5">
-        {person?.name && <span className="truncate font-semibold normal-case" title={person.name}>{person.name}</span>}
+        {person?.name && <span className="font-semibold normal-case leading-tight break-words" title={person.name}>{person.name}</span>}
         {(person?.title || person?.staff_number) && (
-          <span className="truncate text-xs font-normal text-gray-700">{[person.title, person.staff_number].filter(Boolean).join(" · ")}</span>
+          <span className="text-[11px] font-normal leading-tight text-gray-700 break-words">{[person.title, person.staff_number].filter(Boolean).join(" · ")}</span>
         )}
       </div>
       <span className="mt-0.5 font-normal">{label}</span>
@@ -352,7 +370,7 @@ function ClaimsForm({ f }: { f: any }) {
       <Toolbar label="Print claims form" brand={brand} onBrand={setBrand} />
       <Sheet narrow>
         <h1 className="text-center text-xl font-semibold tracking-wide">{company} CLAIMS FORM</h1>
-        <p className="mb-4 text-center text-xs uppercase text-gray-600">{ADDRESS}</p>
+        <p className="mb-4 text-center text-xs uppercase text-gray-600">{companyOf(brand).address}</p>
         <div className="space-y-1.5 text-sm">
           {field("Name of HMO", f.hmo_name)}
           {field("Patient's Name", f.patient_name)}

@@ -123,7 +123,7 @@ export function LabTestPanel({
           subline={
             test.external_source
               ? "Migrated from Hope"
-              : "Added in Synbot"
+              : "Added in ROY"
           }
         />
       }

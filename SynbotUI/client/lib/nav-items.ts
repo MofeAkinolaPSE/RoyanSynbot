@@ -442,7 +442,7 @@ const PAGES: NavItem[] = [
 
   // ── AI & Tools ─────────────────────────────────────────────────────
   {
-    label: "Ask Synbot",
+    label: "Ask Roy",
     icon: MessageSquare,
     href: "/synbot",
     badge: "AI",
@@ -567,7 +567,7 @@ const SECTIONS: NavItem[] = [
     "Workflows, system health, the automated agents and settings.",
     [child("Workflow"), child("Reliability Console"), child("Agent Stack"), child("Settings")]),
 
-  page("Ask Synbot"),
+  page("Ask Roy"),
 ];
 
 export const NAV_ITEMS: NavItem[] = [

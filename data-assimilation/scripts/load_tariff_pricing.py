@@ -44,14 +44,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("load_tariff_pricing")
 
-STAGING = str(Path(__file__).resolve().parent.parent / "staging" / "hope_staging.db")
+from staging.sqlite_store import _resolve_path  # noqa: E402  honours $STAGING_DB_PATH
+
+STAGING = str(_resolve_path(None))
 PRIVATE_STANDARD = "7"          # Hope's self-pay tariff
 CAT_RADIOLOGY = "3"
 CAT_LABORATORY = "26"
 
 
 def _rows(conn, table):
-    for (blob,) in conn.execute('SELECT data FROM "%s"' % table):
+    # Latest staging run only: several extracts stage the same Hope table
+    # (tariff_lists is staged by three), so reading every run multiplies rows.
+    for (blob,) in conn.execute(
+        'SELECT data FROM "%s" WHERE run_id = (SELECT run_id FROM "%s" ORDER BY id DESC LIMIT 1)' % (table, table)
+    ):
         yield json.loads(blob)
 
 
