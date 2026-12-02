@@ -67,6 +67,13 @@ def last_invoice(conn, entity_id: str) -> Optional[Dict[str, Any]]:
                        FROM royan_billing b LEFT JOIN royan_patients p ON p.id = b.patient_id
                        WHERE COALESCE(b.entity,'ROYAN') = %s AND b.voided_at IS NULL AND b.external_source IS NULL
                        ORDER BY b.billed_at DESC NULLS LAST, b.id DESC LIMIT 1""", (company,))
+    if not bill and company == "ROYAN" and q1(conn, "SELECT to_regclass('public.royan_billing_summaries') AS r")["r"]:
+        # before the first bill raised here: Hope's last invoice (final_billings), the hospital's own numbering
+        bill = q1(conn, """SELECT h.bill_number AS number, h.bill_date::date AS date, h.total_amount AS total,
+                                  'h' || h.id::text AS id, h.bill_date AS billed_at,
+                                  NULLIF(trim(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')), '') AS customer
+                           FROM royan_billing_summaries h LEFT JOIN royan_patients p ON p.id = h.patient_id
+                           WHERE h.bill_number IS NOT NULL ORDER BY h.bill_date DESC, h.id DESC LIMIT 1""")
     if roy and bill and roy.get("date") and bill.get("date") and bill["date"] > roy["date"]:
         roy = None
     if roy:
