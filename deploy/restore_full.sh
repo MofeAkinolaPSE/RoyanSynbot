@@ -35,6 +35,11 @@ PUT post_restore_cleanup.sql
 PUT keep_accounts_save.sql
 PUT keep_accounts_merge.sql
 
+# Only the app services this server actually has (some servers run no portal).
+APP=$(docker compose config --services | grep -xE 'backend|portal' | tr '
+' ' ')
+[ -n "$APP" ] || { echo "no backend service found in docker-compose.yml"; exit 1; }
+
 STAMP=$(date +%Y%m%d_%H%M)
 BACKUP="pre_restore_$STAMP.dump"
 KEEP="keep_accounts_$STAMP.dump"
@@ -44,12 +49,12 @@ on_error() {
   echo "   The database as it was before:   /dump-inbox/$BACKUP"
   echo "   This server's accounts alone:     /dump-inbox/$KEEP"
   echo "   To go back to before:  docker compose exec -T db sh -c 'dropdb -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\" && createdb -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\" && pg_restore -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" --no-owner --no-acl /dump-inbox/$BACKUP'"
-  echo "   then: docker compose start backend portal"
+  echo "   then: docker compose start $APP"
 }
 trap on_error ERR
 
-echo "[1/7] stopping backend and portal"
-docker compose stop backend portal
+echo "[1/7] stopping $APP"
+docker compose stop $APP
 
 echo "[2/7] safety backup of the current database -> $BACKUP"
 DB 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -Z6 -f /dump-inbox/'"$BACKUP"
@@ -73,8 +78,8 @@ DB 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-
 DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /dump-inbox/keep_accounts_merge.sql'
 DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT email, roles, is_active FROM royan_users ORDER BY created_at;"'
 
-echo "[7/7] starting backend and portal"
-docker compose start backend portal
+echo "[7/7] starting $APP"
+docker compose start $APP
 trap - ERR
 
 echo
