@@ -137,6 +137,22 @@ BEGIN
   END LOOP;
 END $$;
 
+-- bill/receipt counters: keep the higher of this server's and the dump's, so no printed number is reissued
+DO $$
+DECLARE r record; cur bigint; called boolean;
+BEGIN
+  IF to_regclass('keep_accounts.seqs') IS NULL THEN RETURN; END IF;
+  FOR r IN SELECT * FROM keep_accounts.seqs LOOP
+    IF to_regclass('public.' || r.name) IS NULL OR r.last_value IS NULL OR r.last_value < 1 THEN CONTINUE; END IF;
+    EXECUTE format('SELECT last_value, is_called FROM public.%I', r.name) INTO cur, called;
+    IF NOT called THEN cur := cur - 1; END IF;
+    IF r.last_value > cur THEN
+      PERFORM setval('public.' || r.name, r.last_value, true);
+      INSERT INTO keep_accounts.report VALUES ('counter ' || r.name || ' kept at this server''s value', r.last_value);
+    END IF;
+  END LOOP;
+END $$;
+
 SELECT step, n FROM keep_accounts.report;
 
 COMMIT;

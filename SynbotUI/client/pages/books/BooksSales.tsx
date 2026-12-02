@@ -91,7 +91,7 @@ function InvoiceList({ onOpen }: { onOpen: (id: string) => void }) {
       {isLoading && <Loading />}<ErrorNote error={error} />
       {data && (data.items.length === 0 ? <Empty>No invoices in this period.</Empty> : (
         <Table>
-          <TableHeader><TableRow><TableHead>Invoice</TableHead><TableHead>Date</TableHead><TableHead>Patient / payer</TableHead><TableHead>Due</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Invoice</TableHead><TableHead>Date</TableHead><TableHead>Patient / payer · MRN</TableHead><TableHead>Due</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
           <TableBody>
             {data.items.map((i: Dict) => (
               <TableRow key={i.id} className="cursor-pointer hover:bg-muted/50" onClick={() => onOpen(i.id)}>
@@ -740,9 +740,12 @@ function InvoiceRegister({ onOpen }: { onOpen: (id: string) => void }) {
             <TableHead className="text-right">Paid / credited</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead><TableHead>Raised in</TableHead></TableRow></TableHeader>
           <TableBody>{data.items.map((r: Dict) => (
             <TableRow key={`${r.link}-${r.id}`} className="cursor-pointer hover:bg-muted/50"
-                      onClick={() => (r.link === "sageinvoice" ? drill?.open({ type: "sageinvoice", id: r.id, label: r.number }) : onOpen(r.id))}>
+                      onClick={() => (r.link === "bill" ? (window.location.hash = `#/hospital/billing/${r.id}/invoice`)
+                        : r.link === "hopebill" ? (r.mrn ? (window.location.hash = `#/hospital/patients/${encodeURIComponent(r.mrn)}`) : undefined)
+                        : r.link === "sageinvoice" ? drill?.open({ type: "sageinvoice", id: r.id, label: r.number }) : onOpen(r.id))}>
               <TableCell className="font-mono text-xs">{r.number}</TableCell><TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
-              <TableCell className="max-w-[240px] truncate">{r.customer_id ? <DrillLink to={{ type: "customer", id: String(r.customer_id), label: r.customer }}>{r.customer}</DrillLink> : r.customer}</TableCell>
+              <TableCell className="max-w-[240px] truncate">{r.customer_id ? <DrillLink to={{ type: "customer", id: String(r.customer_id), label: r.customer }}>{r.customer}</DrillLink> : r.customer}
+                {r.mrn && <div className="font-mono text-[11px] text-muted-foreground">{r.mrn}</div>}</TableCell>
               <TableCell className="text-right"><Amount value={r.amount} /></TableCell><TableCell className="text-right"><Amount value={r.paid} blankZero /></TableCell>
               <TableCell className="text-right"><Amount value={r.balance} blankZero /></TableCell>
               <TableCell><span className={`rounded px-1.5 py-0.5 text-xs ${r.status === "void" ? "bg-red-500/15 text-red-700" : r.status === "open" ? "bg-amber-500/15 text-amber-700" : "bg-muted"}`}>{r.status}</span></TableCell>

@@ -26,5 +26,19 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Document-number counters (bills, receipts): the client keeps numbering where IT got to, so a number already
+-- printed on a bill or receipt here is never issued again after the restore.
+CREATE TABLE keep_accounts.seqs (name text PRIMARY KEY, last_value bigint);
+DO $$
+DECLARE s text; v bigint; called boolean;
+BEGIN
+  FOREACH s IN ARRAY ARRAY['royan_bill_seq','royan_receipt_seq','scancare_bill_seq','scancare_receipt_seq'] LOOP
+    IF to_regclass('public.' || s) IS NOT NULL THEN
+      EXECUTE format('SELECT last_value, is_called FROM public.%I', s) INTO v, called;
+      INSERT INTO keep_accounts.seqs VALUES (s, CASE WHEN called THEN v ELSE v - 1 END);
+    END IF;
+  END LOOP;
+END $$;
+
 SELECT 'saved logins' AS what, count(*) FROM keep_accounts.users
 UNION ALL SELECT 'saved staff profiles linked to a login', count(*) FROM keep_accounts.staff;

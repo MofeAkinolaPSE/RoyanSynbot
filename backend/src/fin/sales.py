@@ -840,40 +840,83 @@ def _as_date(v: Any) -> Optional[dt.date]:
 
 def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date, *, search: Optional[str] = None,
                      customer_id: Any = None, status: Optional[str] = None, limit: int = 500, offset: int = 0) -> Dict[str, Any]:
-    """Sage's invoices (Invoice Register, 2010 - its last export) and Roy Books' own - hospital bills posted to the
-    books, HMO shares, invoices raised in the books, drafts and voids - newest first, each with what has been paid or
+    """The hospital's invoices - bills raised after a service or visit (posted to the books or not), Hope's invoice
+    history, HMO shares, invoices raised in the books, drafts and voids - newest first, each with what has been paid or
     credited and what is left. A strip on top answers the morning question: the last invoice raised and the next
     number. status: open | paid | credit | void | draft."""
     from src.fin import numbering
     p_roy: List[Any] = [entity_id, date_from, date_to]
-    p_sage: List[Any] = [entity_id, date_from, date_to]
-    wr, ws = [], []
+    wr: List[str] = []
     if customer_id:
         wr.append("i.customer_id=%s")
         p_roy.append(int(customer_id))
-        ws.append("s.customer_id=%s")
-        p_sage.append(int(customer_id))
     if search:
         wr.append("(i.invoice_number ILIKE %s OR c.name ILIKE %s OR i.reference ILIKE %s)")
         p_roy += [f"%{search}%"] * 3
-        ws.append("(s.invoice_number ILIKE %s OR s.customer_name ILIKE %s)")
-        p_sage += [f"%{search}%"] * 2
     roy = f"""SELECT i.id::text AS id, 'invoice' AS link, i.invoice_number AS number, i.invoice_date AS date, i.due_date,
-                     i.customer_id, c.name AS customer, i.total AS amount, i.amount_settled AS paid, i.total - i.amount_settled AS balance,
+                     i.customer_id, c.name AS customer,
+                     (SELECT pp.mrn FROM royan_billing bb JOIN royan_patients pp ON pp.id = bb.patient_id
+                       WHERE i.source_type IN ('BILLING','BILLING_HMO') AND bb.id::text = i.source_id) AS mrn,
+                     i.total AS amount, i.amount_settled AS paid, i.total - i.amount_settled AS balance,
                      CASE WHEN i.status='VOID' THEN 'void' WHEN i.status='DRAFT' THEN 'draft'
                           WHEN i.total - i.amount_settled <= 0 THEN 'paid' ELSE 'open' END AS status,
                      CASE i.source_type WHEN 'BILLING' THEN 'Hospital bill' WHEN 'BILLING_HMO' THEN 'Hospital bill (HMO share)'
                           ELSE 'Roy Books' END AS raised_in, i.created_at
               FROM fin_sales_invoices i LEFT JOIN fin_v_customers c ON c.id=i.customer_id
               WHERE i.legal_entity_id=%s AND i.invoice_date BETWEEN %s AND %s {''.join(' AND ' + x for x in wr)}"""
-    sage = f"""SELECT s.id::text, 'sageinvoice', COALESCE(s.invoice_number, '(no number)'), s.invoice_date, s.invoice_date,
-                      s.customer_id, COALESCE(c.name, s.customer_name), s.amount, s.amount_received, s.amount - s.amount_received,
-                      CASE WHEN s.amount < 0 THEN 'credit' WHEN s.amount - s.amount_received <= 0 THEN 'paid' ELSE 'open' END,
-                      'Sage', NULL::timestamptz
-               FROM fin_sage_invoices s LEFT JOIN fin_v_customers c ON c.id=s.customer_id
-               WHERE s.legal_entity_id=%s AND s.invoice_date BETWEEN %s AND %s {''.join(' AND ' + x for x in ws)}"""
-    union = f"SELECT * FROM ({roy} UNION ALL {sage}) u"
-    params = p_roy + p_sage
+    # The hospital's own invoices, not Sage's (Sage stays on the ledger side / Report Center):
+    #  - bills raised in this system after a service or visit (royan_billing, RHB-/SCB-), paid from their receipts,
+    #    unless already listed above as the book invoice they were posted to;
+    #  - for Royan, Hope's invoice history (final_billings -> royan_billing_summaries): the hospital's real numbers
+    #    (e.g. BL26-L01/97) with Hope's own total, discount and amount paid, 2016 to go-live.
+    # Hope's per-service lines (royan_billing rows HOPE-<n>) are not invoices and are not listed.
+    company = _billing_company(conn, entity_id)
+    name = "NULLIF(trim(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')), '')"
+    p_bill: List[Any] = [company, date_from, date_to, entity_id]
+    wb = []
+    if customer_id:
+        wb.append("FALSE")   # bills are not tied to a books customer
+    if search:
+        wb.append(f"(b.bill_number ILIKE %s OR {name} ILIKE %s OR p.mrn ILIKE %s)")
+        p_bill += [f"%{search}%"] * 3
+    bills = f"""SELECT b.id::text, 'bill', b.bill_number, b.billed_at::date, b.billed_at::date,
+                       NULL::bigint, {name}, p.mrn,
+                       COALESCE(b.subtotal,0) - COALESCE(b.discount,0), COALESCE(pay.paid,0),
+                       COALESCE(b.subtotal,0) - COALESCE(b.discount,0) - COALESCE(pay.paid,0),
+                       CASE WHEN b.voided_at IS NOT NULL OR b.status IN ('void','voided','cancelled') THEN 'void'
+                            WHEN COALESCE(b.subtotal,0) - COALESCE(b.discount,0) - COALESCE(pay.paid,0) <= 0 THEN 'paid'
+                            ELSE 'open' END,
+                       'Hospital bill', b.billed_at
+                FROM royan_billing b
+                LEFT JOIN royan_patients p ON p.id = b.patient_id
+                LEFT JOIN (SELECT billing_id, SUM(amount) AS paid FROM royan_payments
+                           WHERE voided_at IS NULL AND billing_id IS NOT NULL GROUP BY billing_id) pay ON pay.billing_id = b.id
+                WHERE b.external_source IS NULL AND COALESCE(b.entity,'ROYAN') = %s
+                  AND b.billed_at::date BETWEEN %s AND %s
+                  AND NOT EXISTS (SELECT 1 FROM fin_sales_invoices i WHERE i.legal_entity_id = %s
+                                  AND i.source_type IN ('BILLING','BILLING_HMO') AND i.source_id = b.id::text)
+                  {''.join(' AND ' + x for x in wb)}"""
+    params_h: List[Any] = [company, date_from, date_to]
+    wh = []
+    if customer_id:
+        wh.append("FALSE")
+    if search:
+        wh.append(f"(h.bill_number ILIKE %s OR {name} ILIKE %s OR p.mrn ILIKE %s)")
+        params_h += [f"%{search}%"] * 3
+    hope = f"""SELECT 'h' || h.id::text, 'hopebill', COALESCE(h.bill_number, '(no number)'), h.bill_date::date, h.bill_date::date,
+                      NULL::bigint, {name}, p.mrn,
+                      COALESCE(h.total_amount,0) - COALESCE(h.discount,0), COALESCE(h.amount_paid,0),
+                      GREATEST(COALESCE(h.total_amount,0) - COALESCE(h.discount,0) - COALESCE(h.amount_paid,0), 0),
+                      -- historical record: always 'closed' - shown for reference (where the hospital's money came
+                      -- from), never counted as still open and never actionable
+                      'closed',
+                      'Hope (before go-live)', h.bill_date
+               FROM royan_billing_summaries h
+               LEFT JOIN royan_patients p ON p.id = h.patient_id
+               WHERE %s = 'ROYAN' AND h.bill_date::date BETWEEN %s AND %s
+               {''.join(' AND ' + x for x in wh)}"""
+    union = f"SELECT * FROM ({roy} UNION ALL {bills} UNION ALL {hope}) u"
+    params = p_roy + p_bill + params_h
     if status:
         union += " WHERE u.status = ANY(%s)"
         params = params + [status.split(",")]
@@ -884,4 +927,10 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
     return {"items": rows, "total": totals["n"], "invoiced": totals["invoiced"], "still_open": totals["open"],
             "open_count": totals["n_open"], "date_from": date_from, "date_to": date_to,
             "last_invoice": numbering.last_invoice(conn, entity_id),
-            "next_invoice_number": numbering.next_preview(conn, entity_id, "SALES_INVOICE")}
+            "next_invoice_number": numbering.next_bill_number_preview(conn, entity_id)}
+
+
+def _billing_company(conn, entity_id: str) -> str:
+    """royan_billing.entity for a legal entity: Scancare's books (code SCN) hold SCANCARE bills, everything else ROYAN."""
+    r = q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,))
+    return "SCANCARE" if (r or {}).get("code") == "SCN" else "ROYAN"

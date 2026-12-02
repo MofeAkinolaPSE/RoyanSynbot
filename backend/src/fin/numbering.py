@@ -58,12 +58,42 @@ def last_invoice(conn, entity_id: str) -> Optional[Dict[str, Any]]:
                       FROM fin_sales_invoices i LEFT JOIN fin_v_customers c ON c.id=i.customer_id
                       WHERE i.legal_entity_id=%s AND i.status NOT IN ('DRAFT') AND i.invoice_number NOT LIKE '%%-VOID%%'
                       ORDER BY i.created_at DESC LIMIT 1""", (entity_id,))
+    # The latest hospital bill of this company (incl. the Hope history) - a bill is the hospital's invoice, whether or
+    # not it has been posted to the books yet. Sage's register is no longer the reference.
+    company = "SCANCARE" if (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code") == "SCN" else "ROYAN"
+    bill = q1(conn, """SELECT b.bill_number AS number, b.billed_at::date AS date, b.subtotal AS total, b.id::text AS id,
+                              b.billed_at,
+                              NULLIF(trim(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')), '') AS customer
+                       FROM royan_billing b LEFT JOIN royan_patients p ON p.id = b.patient_id
+                       WHERE COALESCE(b.entity,'ROYAN') = %s AND b.voided_at IS NULL AND b.external_source IS NULL
+                       ORDER BY b.billed_at DESC NULLS LAST, b.id DESC LIMIT 1""", (company,))
+    if not bill and company == "ROYAN" and q1(conn, "SELECT to_regclass('public.royan_billing_summaries') AS r")["r"]:
+        # before the first bill raised here: Hope's last invoice (final_billings), the hospital's own numbering
+        bill = q1(conn, """SELECT h.bill_number AS number, h.bill_date::date AS date, h.total_amount AS total,
+                                  'h' || h.id::text AS id, h.bill_date AS billed_at,
+                                  NULLIF(trim(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')), '') AS customer
+                           FROM royan_billing_summaries h LEFT JOIN royan_patients p ON p.id = h.patient_id
+                           WHERE h.bill_number IS NOT NULL ORDER BY h.bill_date DESC, h.id DESC LIMIT 1""")
+    if roy and bill and roy.get("date") and bill.get("date") and bill["date"] > roy["date"]:
+        roy = None
     if roy:
         return {**roy, "source": "roy"}
-    sage = q1(conn, """SELECT invoice_number AS number, invoice_date AS date, customer_name AS customer, amount AS total,
-                              id::text AS id FROM fin_sage_invoices WHERE legal_entity_id=%s AND invoice_number IS NOT NULL
-                       ORDER BY invoice_date DESC, row_no DESC LIMIT 1""", (entity_id,))
-    return {**sage, "source": "sage"} if sage else None
+    if bill:
+        bill.pop("billed_at", None)
+        return {**bill, "source": "bill"}
+    return None
+
+
+def next_bill_number_preview(conn, entity_id: str) -> str:
+    """The number the next hospital bill of this company will take - RHB-YYYY-nnnnnn (Royan) or SCB-YYYY-nnnnnn
+    (Scancare), the same series generate_bill_number() / generate_scancare_bill_number() issue. Nothing is reserved."""
+    scn = (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code") == "SCN"
+    seq, prefix = ("scancare_bill_seq", "SCB") if scn else ("royan_bill_seq", "RHB")
+    if not q1(conn, "SELECT to_regclass(%s) AS r", (f"public.{seq}",))["r"]:
+        return next_preview(conn, entity_id, "SALES_INVOICE")
+    s = q1(conn, f"SELECT last_value, is_called, to_char(now(), 'YYYY') AS y FROM public.{seq}")
+    n = int(s["last_value"]) + (1 if s["is_called"] else 0)
+    return f"{prefix}-{s['y']}-{n:06d}"
 
 
 def release_if_last(conn, ctx, doc_type: str, number: str, table: str, column: str, row_id: str) -> Optional[str]:
