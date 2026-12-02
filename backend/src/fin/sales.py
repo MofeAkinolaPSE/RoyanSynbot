@@ -840,8 +840,7 @@ def _as_date(v: Any) -> Optional[dt.date]:
 
 def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date, *, search: Optional[str] = None,
                      customer_id: Any = None, status: Optional[str] = None, limit: int = 500, offset: int = 0) -> Dict[str, Any]:
-    """The hospital's invoices - bills raised after a service or visit (posted to the books or not), Hope's invoice
-    history, HMO shares, invoices raised in the books, drafts and voids - newest first, each with what has been paid or
+    """The hospital's invoices - bills raised after a service or visit (posted to the books or not), HMO shares, invoices raised in the books, drafts and voids - newest first, each with what has been paid or
     credited and what is left. A strip on top answers the morning question: the last invoice raised and the next
     number. status: open | paid | credit | void | draft."""
     from src.fin import numbering
@@ -867,9 +866,9 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
     # The hospital's own invoices, not Sage's (Sage stays on the ledger side / Report Center):
     #  - bills raised in this system after a service or visit (royan_billing, RHB-/SCB-), paid from their receipts,
     #    unless already listed above as the book invoice they were posted to;
-    #  - for Royan, Hope's invoice history (final_billings -> royan_billing_summaries): the hospital's real numbers
-    #    (e.g. BL26-L01/97) with Hope's own total, discount and amount paid, 2016 to go-live.
-    # Hope's per-service lines (royan_billing rows HOPE-<n>) are not invoices and are not listed.
+    # Only invoices carry an invoice number (RHB-/SCB-), so only they are listed. Hope's history has bill numbers
+    # (BL26-L01/97, often none) and no invoice numbers - it stays in the database and on each patient's record, not
+    # here (user decision 2026-12-02: the register shows invoice numbers, as on the client server).
     company = _billing_company(conn, entity_id)
     name = "NULLIF(trim(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')), '')"
     p_bill: List[Any] = [company, date_from, date_to, entity_id]
@@ -896,27 +895,8 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
                   AND NOT EXISTS (SELECT 1 FROM fin_sales_invoices i WHERE i.legal_entity_id = %s
                                   AND i.source_type IN ('BILLING','BILLING_HMO') AND i.source_id = b.id::text)
                   {''.join(' AND ' + x for x in wb)}"""
-    params_h: List[Any] = [company, date_from, date_to]
-    wh = []
-    if customer_id:
-        wh.append("FALSE")
-    if search:
-        wh.append(f"(h.bill_number ILIKE %s OR {name} ILIKE %s OR p.mrn ILIKE %s)")
-        params_h += [f"%{search}%"] * 3
-    hope = f"""SELECT 'h' || h.id::text, 'hopebill', COALESCE(h.bill_number, '(no number)'), h.bill_date::date, h.bill_date::date,
-                      NULL::bigint, {name}, p.mrn,
-                      COALESCE(h.total_amount,0) - COALESCE(h.discount,0), COALESCE(h.amount_paid,0),
-                      GREATEST(COALESCE(h.total_amount,0) - COALESCE(h.discount,0) - COALESCE(h.amount_paid,0), 0),
-                      -- historical record: always 'closed' - shown for reference (where the hospital's money came
-                      -- from), never counted as still open and never actionable
-                      'closed',
-                      'Hope (before go-live)', h.bill_date
-               FROM royan_billing_summaries h
-               LEFT JOIN royan_patients p ON p.id = h.patient_id
-               WHERE %s = 'ROYAN' AND h.bill_date::date BETWEEN %s AND %s
-               {''.join(' AND ' + x for x in wh)}"""
-    union = f"SELECT * FROM ({roy} UNION ALL {bills} UNION ALL {hope}) u"
-    params = p_roy + p_bill + params_h
+    union = f"SELECT * FROM ({roy} UNION ALL {bills}) u"
+    params = p_roy + p_bill
     if status:
         union += " WHERE u.status = ANY(%s)"
         params = params + [status.split(",")]
