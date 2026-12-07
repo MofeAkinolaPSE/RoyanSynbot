@@ -235,8 +235,8 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
           <p className="text-xs text-muted-foreground">
             {how === "personal" && !f.personal_email.trim() ? "Add their personal email above. " : ""}
             {how === "none" ? "" : temp
-              ? "A temporary password is emailed with their sign-in email and the app's address; it stops working after 3 days if unused. "
-              : "The email has their sign-in email, this password and the app's address. "}
+              ? "A temporary password is emailed with their sign-in email; it stops working after 3 days if unused. "
+              : "The email has their sign-in email and this password. "}
             {temp ? "They choose their own password the first time they sign in." : "To change their password later, they come to IT."}
           </p>
         </div>
@@ -435,10 +435,10 @@ function SendDetailsDialog({ user, onClose, onDone, temp }: { user: UserRecord |
           <DialogTitle>Send sign-in details</DialogTitle>
           <DialogDescription>
             {temp
-              ? <>{user?.full_name || user?.email} gets an email with their sign-in email ({user?.email}), a new temporary password and the
-                  app's address. They choose their own password when they sign in. You will not see the password.</>
-              : <>{user?.full_name || user?.email} gets an email with their sign-in email ({user?.email}), the password you type below and
-                  the app's address. That becomes their password.</>}
+              ? <>{user?.full_name || user?.email} gets an email with their sign-in email ({user?.email}) and a new temporary password.
+                  They choose their own password when they sign in. You will not see the password.</>
+              : <>{user?.full_name || user?.email} gets an email with their sign-in email ({user?.email}) and the password you type below.
+                  That becomes their password.</>}
           </DialogDescription>
         </DialogHeader>
         {!temp && (

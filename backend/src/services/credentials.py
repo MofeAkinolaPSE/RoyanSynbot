@@ -75,11 +75,6 @@ def temp_password() -> str:
             return pwd
 
 
-def app_url(origin: Optional[str] = None) -> Optional[str]:
-    base = (os.getenv("PUBLIC_APP_URL") or os.getenv("APP_URL") or "").strip() or (origin or "").strip()
-    return base.rstrip("/") or None
-
-
 def set_personal_email(user_id: str, email: Optional[str]) -> Dict[str, Any]:
     from src.services.staff_workspace import ensure_profile
     email = (email or "").strip().lower() or None
@@ -96,25 +91,25 @@ def set_personal_email(user_id: str, email: Optional[str]) -> Dict[str, Any]:
     return {"personal_email": email}
 
 
-def _body(name: str, sign_in: str, pwd: str, url: Optional[str], hours: int, temporary: bool) -> str:
-    where = f"Open {url} on a computer or phone" if url else "Open the Royan Hospital app"
+def _body(name: str, sign_in: str, pwd: str, hours: int, temporary: bool) -> str:
+    # No app address and no "open the app" paragraph (user, 7 Dec 2026): staff open the app from the shortcut IT
+    # set up, and its address is not sent out by email for now.
     head = (f"Dear {name},\n\n"
             "Your account on the Royan Hospital system is ready. These are your sign-in details:\n\n"
             f"    Sign-in email:  {sign_in}\n"
             f"    {'Temporary password' if temporary else 'Password'}:  {pwd}\n\n")
     if temporary:
         days = f"{hours // 24} days" if hours % 24 == 0 and hours >= 48 else f"{hours} hours"
-        middle = (f"{where} and sign in with them. You will then be asked to choose your own password.\n\n"
+        middle = ("When you first sign in with them, you will be asked to choose your own password.\n\n"
                   f"The temporary password works only until you change it, and stops working after {days} if it is not used. "
                   "If it has expired, ask the IT team to send new sign-in details.\n\n"
                   "Keep these details to yourself, and delete this email once you have chosen your password. ")
     else:
-        middle = (f"{where} and sign in with them. If you need to change your password, contact the IT team.\n\n"
-                  "Keep these details to yourself and do not share your password with anyone, including colleagues. ")
+        middle = ("Keep these details to yourself and do not share your password with anyone, including colleagues. ")
     return head + middle + "Royan Hospital will never ask you for your password by phone or message.\n\nRoyan Hospital IT"
 
 
-def send(user_id: str, to: str, actor: Dict[str, Any], origin: Optional[str] = None, password: Optional[str] = None) -> Dict[str, Any]:
+def send(user_id: str, to: str, actor: Dict[str, Any], password: Optional[str] = None) -> Dict[str, Any]:
     """Email the sign-in details. `to` is 'personal' or 'work'. With temporary passwords off (the default), `password`
     is the one IT chose and becomes their password; with them on, the server makes a temporary one."""
     from fastapi import HTTPException
@@ -154,7 +149,7 @@ def send(user_id: str, to: str, actor: Dict[str, Any], origin: Optional[str] = N
         name = (u["full_name"] or "").strip() or "colleague"
         try:
             messaging.send_email(dest, "Your Royan Hospital sign-in details",
-                                 _body(name, u["email"], pwd, app_url(origin), hours, temporary))
+                                 _body(name, u["email"], pwd, hours, temporary))
         except Exception as exc:
             raise CredentialError(502, f"The email could not be sent, so the password was not changed: {exc}")
     forget_cached_users()

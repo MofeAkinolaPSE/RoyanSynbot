@@ -194,7 +194,8 @@ def send_one(form_id: int, patient_id: int, channel: str, message: Optional[str]
     text = render(text, p["first_name"], f"{p['first_name'] or ''} {p['last_name'] or ''}", p["mrn"]).replace("{link}", link_for(base, token))
     r = _dispatch(channel, to, text, f["title"] + " - Royan Hospital", link_label=FEEDBACK_LINK_LABEL)
     _log_message(channel, to, text, r["status"], r.get("provider_message_id", ""), patient_id=p["id"],
-                 actor_id=str(user.get("sub") or "") or None, campaign_name="feedback_form")
+                 actor_id=str(user.get("sub") or "") or None, campaign_name="feedback_form",
+                 error=r.get("error"))
     if r["status"] != "sent":
         raise FeedbackError(502, r.get("error") or "Not sent")
     return {"ok": True, "to": to, "channel": channel}

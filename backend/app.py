@@ -6521,7 +6521,7 @@ async def send_user_credentials(request: Request, user_id: str, payload: SendCre
     require_role(request, "admin")
     rate_limit(request, key=f"send-credentials:{request.state.user.get('sub')}", limit=20)
     from src.services import credentials
-    out = await run_in_threadpool(_cred_call, credentials.send, user_id, payload.to, request.state.user, request.headers.get("origin"),
+    out = await run_in_threadpool(_cred_call, credentials.send, user_id, payload.to, request.state.user,
                              payload.password)
     audit_event("user_credentials_sent", {"target_user_id": user_id, "to": out["to"], "reason": payload.reason},
                 actor_id=request.state.user.get("sub"), action="admin_send_credentials", outcome="success",

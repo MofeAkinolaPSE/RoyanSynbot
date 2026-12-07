@@ -516,11 +516,15 @@ export function MessagingSetupStrip({ setup }: { setup: any }) {
     </div>
   );
   const credit = setup.sms_credit; // working / running low / problem - never the balance itself (user, 6 Dec)
-  const smsOk = !!setup.sms?.configured && credit?.ok !== false && !credit?.low;
+  // Termii sends nothing from a sender ID that is not active on the key's account (Dec 2026: Royinfo was "pending",
+  // every SMS failed, and this line still said "working").
+  const sender = setup.sms?.sender;
+  const smsOk = !!setup.sms?.configured && credit?.ok !== false && !credit?.low && sender?.ok !== false;
   return (
     <div className="grid gap-2 md:grid-cols-2">
       {item(smsOk, "SMS",
         !setup.sms?.configured ? "not set up (Termii key missing)"
+          : sender?.ok === false ? `not working - ${sender.problem}`
           : credit?.ok === false ? credit.problem
           : credit?.low ? "working - SMS credit is running low, ask IT to top up"
           : "working")}
