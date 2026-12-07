@@ -169,7 +169,7 @@ def _send(channel: str, to: Optional[str], text: str, subject: Optional[str], pa
     res = _dispatch(channel, to, text, subject)
     try:
         _log_message(channel, to, text, res.get("status", "failed"), res.get("provider_message_id", ""),
-                     actor_id=sender_id or None, campaign_name="doctor_prompt")
+                     actor_id=sender_id or None, campaign_name="doctor_prompt", error=res.get("error"))
     except Exception as exc:
         logger.warning("doctor prompt log failed: %s", exc)
     out = {"status": res.get("status", "failed"), "to": to}

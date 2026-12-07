@@ -395,6 +395,9 @@ export default function DigitalEngagement() {
                             {l.status === "failed" ? <XCircle className="w-3 h-3 mr-1 inline" /> : null}
                             {l.status}
                           </Badge>
+                          {/* why it was not sent (Dec 2026: every SMS failed with no reason shown) */}
+                          {(l as any).error && l.status !== "sent" &&
+                            <p className="mt-1 max-w-[260px] text-xs text-red-700 dark:text-red-400">{(l as any).error}</p>}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{l.campaign_name || "—"}</TableCell>
                       </TableRow>
@@ -581,13 +584,15 @@ export default function DigitalEngagement() {
               {(["sms", "email"] as const).map(c => {
                 const onFile = selectedSendPatient ? (c === "email" ? selectedSendPatient.email : selectedSendPatient.phone) : null;
                 const off = c === "sms" ? !setupData?.sms?.configured : !setupData?.email?.configured;
+                const senderProblem = c === "sms" && (setupData as any)?.sms?.sender?.ok === false;
                 return (
                   <button key={c} type="button"
                     onClick={() => setSendForm(f => ({ ...f, channel: c, recipient: onFile ?? (selectedSendPatient ? "" : f.recipient) }))}
                     className={cn("rounded-md border px-3 py-2 text-left text-sm", sendForm.channel === c ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50")}>
                     {c === "sms" ? "SMS" : "Email"}
                     <span className="block text-[11px] text-muted-foreground">
-                      {off ? "not set up yet" : selectedSendPatient ? (onFile ? "on file" : "none on file") : ""}
+                      {off ? "not set up yet" : senderProblem ? "not working - sender ID not active on Termii"
+                        : selectedSendPatient ? (onFile ? "on file" : "none on file") : ""}
                     </span>
                   </button>
                 );

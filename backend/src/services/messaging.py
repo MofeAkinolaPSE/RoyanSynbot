@@ -5,7 +5,9 @@ Settings, all in deploy/.env and read when a message is sent (a rebuild/restart 
   TERMII_API_KEY     Termii secret key (termii.com > Settings > API token)
   TERMII_SENDER_ID   The sender ID Termii approved, e.g. "Royinfo" (what the patient sees as the sender)
   TERMII_CHANNEL     "dnd" (default: reaches numbers on Do-Not-Disturb; needs the DND route on the Termii account)
-                     or "generic". When "dnd" is refused, the message is retried once on "generic".
+                     or "generic". When the DND route itself is refused, the message is retried once on "generic";
+                     an account problem (sender ID not active, no credit, wrong key) is never retried - it fails
+                     with the reason in plain words, and the reason is kept on Message Logs.
   EMAIL_FROM         The address emails come from, e.g. royanhospital.results@gmail.com
   EMAIL_PASS         For Gmail: a 16-letter App Password (not the account password)
   SMTP_HOST          smtp.gmail.com for Gmail
@@ -60,6 +62,67 @@ def email_configured() -> bool:
     return bool(f and p)
 
 
+# Termii refusals that are about the account, not the route or the number: retrying on another route cannot help.
+ACCOUNT_PROBLEM = re.compile(r"SENDER_ID|sender id|insufficient|balance|api[_ ]?key|unauthori[sz]ed|authentication|"
+                             r"username and password|daily user sending limit|quota", re.I)
+
+_SENDER_CACHE: dict[str, Any] = {}
+_SENDER_TTL = 600
+
+
+def sender_status(force: bool = False) -> Optional[dict[str, Any]]:
+    """The configured sender ID as Termii's account sees it: {"sender_id", "status": active|pending|...|not_found,
+    "ok", "problem"?}. None when SMS is not set up; {"status": None} when Termii cannot be reached. Cached 10 minutes.
+
+    Termii sends nothing from a sender ID that is not "active" on the account the API key belongs to (Dec 2026: Royinfo
+    was approved on paper but still "pending" on the key's workspace, so every SMS failed while the screen said working)."""
+    import time
+    key, sender = _env("TERMII_API_KEY"), _env("TERMII_SENDER_ID", "RoyanHosp")
+    if not key:
+        return None
+    hit = _SENDER_CACHE.get(sender)
+    if hit and not force and time.time() - hit[0] < _SENDER_TTL:
+        return hit[1]
+    try:
+        r = requests.get(f"{TERMII_BASE_URL}/sender-id", params={"api_key": key, "size": 100}, timeout=10)
+        body = r.json() if r.ok else {}
+        rows = (body.get("content") or body.get("data") or []) if isinstance(body, dict) else (body or [])
+        rows = [x for x in rows if isinstance(x, dict)]
+    except Exception as exc:  # noqa: BLE001 - shown as "could not check", never breaks a page
+        logger.warning("Termii sender-id check failed: %s", exc)
+        return {"sender_id": sender, "status": None, "ok": None}
+    exact = [x for x in rows if x.get("sender_id") == sender]
+    other_case = [x for x in rows if (x.get("sender_id") or "").lower() == sender.lower() and x not in exact]
+    if exact:
+        st = str(exact[0].get("status") or "").lower() or None
+        out = {"sender_id": sender, "status": st, "ok": st == "active"}
+        if st != "active":
+            out["problem"] = (f"Termii has not activated the sender ID '{sender}' on this account yet (status: {st}). "
+                              "No SMS can be sent until Termii marks it active.")
+    elif other_case:
+        out = {"sender_id": sender, "status": "not_found", "ok": False,
+               "problem": f"The sender ID is spelt '{other_case[0].get('sender_id')}' on Termii but '{sender}' in the settings "
+                          "(TERMII_SENDER_ID). It must match exactly, including capital letters."}
+    else:
+        out = {"sender_id": sender, "status": "not_found", "ok": False,
+               "problem": f"The sender ID '{sender}' is not registered on the Termii account this API key belongs to."}
+    _SENDER_CACHE[sender] = (time.time(), out)
+    return out
+
+
+def _plain_termii_error(text: str) -> str:
+    """Termii's refusal in words staff can act on."""
+    m = re.search(r"SENDER_ID_NOT_APPROVED: sender ID '([^']+)' is (\w+)", text or "")
+    if m:
+        return (f"Termii has not activated the sender ID '{m.group(1)}' on this account yet (status: {m.group(2).lower()}). "
+                "No SMS can be sent until Termii marks it active - ask IT.")
+    if re.search(r"insufficient|balance", text or "", re.I):
+        return "The SMS account has run out of credit - ask IT to top up Termii."
+    if re.search(r"api[_ ]?key|unauthori[sz]ed|authentication", text or "", re.I):
+        return "Termii did not accept the API key - ask IT to check TERMII_API_KEY."
+    return text
+
+
 def status() -> dict[str, Any]:
     """What the screens show about the set-up (never the secrets)."""
     f, _ = _smtp_cfg()
@@ -109,7 +172,7 @@ def _termii_post(payload: dict[str, Any]) -> dict[str, Any]:
     except ValueError:
         body = {"message": resp.text[:200]}
     if resp.status_code >= 400 or (isinstance(body, dict) and str(body.get("code", "ok")).lower() not in ("ok", "")):
-        raise SendError(str((body or {}).get("message") or f"Termii returned {resp.status_code}"))
+        raise SendError(_plain_termii_error(str((body or {}).get("message") or f"Termii returned {resp.status_code}")))
     return body if isinstance(body, dict) else {"raw": body}
 
 
@@ -127,7 +190,9 @@ def send_sms(to_phone: str, message: str) -> dict[str, Any]:
     try:
         return _termii_post(payload)
     except SendError as exc:
-        if channel != "dnd":
+        # Only a refusal of the DND route itself is worth one try on "generic"; an account problem fails on every route,
+        # and retrying used to replace the real reason with the generic route's.
+        if channel != "dnd" or ACCOUNT_PROBLEM.search(str(exc)) or "activated the sender ID" in str(exc) or "credit" in str(exc):
             raise
         logger.warning("Termii refused the DND route (%s); retrying on generic", exc)
         return {**_termii_post({**payload, "channel": "generic"}), "route": "generic"}

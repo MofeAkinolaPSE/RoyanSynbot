@@ -245,7 +245,7 @@ Code state: **NEW** = not built · **PARTLY** = some of it exists · **BUILT, NO
   - It must be a real address and must not be the sign-in email.
 - [x] **5.2 "Send sign-in details" button on User Access.** *Walkthrough; rec 153, 159.* Emails a one-time temporary password, changed at first sign-in. **Done 6 Dec.**
   - *Rec 153:* "give the user access page a button where you can forward their signing credentials directly to their email from the app."
-  - **What it sends.** The button on each user, or "How they get their password" when creating one, emails the sign-in email, a new temporary password (e.g. `Royan-kq7m-4hx2!`) and the app's address (`PUBLIC_APP_URL`, else the address in use). It goes to the personal or the sign-in email.
+  - **What it sends.** The button on each user, or "How they get their password" when creating one, emails the sign-in email, a new temporary password (e.g. `Royan-kq7m-4hx2!`) and the app's address (`PUBLIC_APP_URL`, else the address in use). It goes to the personal or the sign-in email. **7 Dec 2026: the app's address and the "Open ... and sign in" paragraph were removed from this email at the client's request; staff open the app from the shortcut IT set up.**
   - **Password handling.**
     - The admin never sees the password, and only its hash is stored.
     - It is saved only if the email was accepted, so a failed send leaves the old password working.

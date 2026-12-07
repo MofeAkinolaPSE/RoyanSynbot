@@ -1359,7 +1359,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Send sign-in details",
         body:
-          "Send sign-in details emails the person their sign-in address, their password and the app's address - to their personal email from HR, or their work email. IT types the password; it is saved only if the email was accepted, so a failed send never locks anyone out. Sending signs them out everywhere else. Use it again to reset a forgotten password.",
+          "Send sign-in details emails the person their sign-in address and their password - to their personal email from HR, or their work email. The app's address is not in the email; staff open the app from the shortcut IT set up. IT types the password; it is saved only if the email was accepted, so a failed send never locks anyone out. Sending signs them out everywhere else. Use it again to reset a forgotten password.",
         anchor: "users-send-signin",
         action: "observe",
         caution: true,

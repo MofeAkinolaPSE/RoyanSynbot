@@ -153,6 +153,7 @@ def _log_message(
     template_id: Optional[int] = None,
     actor_id: Optional[str] = None,
     campaign_name: Optional[str] = None,
+    error: Optional[str] = None,
 ) -> dict:
     row = {
         "channel":             channel,
@@ -167,6 +168,7 @@ def _log_message(
     if template_id:   row["template_id"]   = template_id
     if actor_id:      row["sent_by"]       = actor_id
     if campaign_name: row["campaign_name"] = campaign_name
+    if error and status != "sent": row["error"] = str(error)[:300]   # why it was not sent (Message Logs)
 
     try:
         result = db.table(TABLE_NOTIFICATION_LOGS).insert(row).execute()
@@ -193,6 +195,7 @@ def send_message(payload: SendMessage, user=Depends(verify_jwt)):
         message=payload.message,
         status=result["status"],
         provider_message_id=result.get("provider_message_id", ""),
+        error=result.get("error"),
         patient_id=payload.patient_id,
         appointment_id=payload.appointment_id,
         template_id=payload.template_id,
@@ -247,7 +250,7 @@ def notify_patient(patient_id: int, payload: PatientNotify, user=Depends(verify_
         r = _dispatch(ch, recipient, body, subject)
         _log_message(channel=ch, recipient=recipient, message=body, status=r["status"],
                      provider_message_id=r.get("provider_message_id", ""), patient_id=patient_id,
-                     actor_id=user.get("sub"), campaign_name=payload.kind)
+                     actor_id=user.get("sub"), campaign_name=payload.kind, error=r.get("error"))
         entry = {"channel": ch, "status": r["status"]}
         if r.get("stub"):
             entry["stub"] = True
@@ -281,6 +284,7 @@ def bulk_send(payload: BulkSend, user=Depends(verify_jwt)):
             message=payload.message,
             status=r["status"],
             provider_message_id=r.get("provider_message_id", ""),
+            error=r.get("error"),
             actor_id=user.get("sub"),
             campaign_name=payload.campaign_name,
         )
@@ -364,6 +368,7 @@ def send_appointment_reminders(payload: ReminderTrigger, user=Depends(verify_jwt
             message=msg,
             status=r["status"],
             provider_message_id=r.get("provider_message_id", ""),
+            error=r.get("error"),
             patient_id=appt["patient_id"],
             appointment_id=appt["id"],
             actor_id=user.get("sub"),
@@ -575,7 +580,10 @@ def messaging_setup(user=Depends(verify_jwt)):
             except (TypeError, ValueError):
                 low = False
             credit = {"ok": True, "low": low}
-    return {**messaging.status(), "sms_credit": credit, "limits": campaigns.limits()}
+    out = messaging.status()
+    if out["sms"]["configured"]:
+        out["sms"]["sender"] = messaging.sender_status()   # active / pending / not on this account (cached 10 min)
+    return {**out, "sms_credit": credit, "limits": campaigns.limits()}
 
 
 class TestSend(BaseModel):

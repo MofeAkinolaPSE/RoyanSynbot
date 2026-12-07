@@ -132,9 +132,9 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
             sender_id if len(sender_id) == 36 else None, sender_name))
         try:
             ex(conn, """INSERT INTO royan_notification_logs (channel, recipient, message, status, provider_message_id, patient_id,
-                                                             sent_by, campaign_name, sent_at)
-                        VALUES ('email', %s, %s, %s, '', %s, %s, 'results_email', now())""",
-               (to, subject, state, p["id"], sender_id or None))
+                                                             sent_by, campaign_name, error, sent_at)
+                        VALUES ('email', %s, %s, %s, '', %s, %s, 'results_email', %s, now())""",
+               (to, subject, state, p["id"], sender_id or None, error))
         except Exception as exc:
             logger.warning("results email log failed: %s", exc)
     if state == "failed":

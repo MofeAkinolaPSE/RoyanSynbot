@@ -27,7 +27,8 @@ logger = logging.getLogger(__name__)
 EMAIL_SQL = r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$"
 LAST_VISIT = {"30": "30 days", "90": "90 days", "180": "180 days", "365": "365 days"}
 # The provider refusing the account, not the number: pause the campaign and keep everyone waiting, don't fail them all.
-ACCOUNT_PROBLEM = re.compile(r"SENDER_ID|sender id|insufficient|balance|api[_ ]?key|unauthori[sz]ed|authentication|username and password|daily user sending limit|quota", re.I)
+# An account problem stops a campaign; the plain-words versions ("activated the sender ID", "credit") count too.
+ACCOUNT_PROBLEM = re.compile(r"SENDER_ID|sender id|insufficient|balance|credit|api[_ ]?key|unauthori[sz]ed|authentication|username and password|daily user sending limit|quota", re.I)
 
 
 class CampaignError(Exception):
@@ -316,7 +317,8 @@ def send_test(channel: str, to: str, message: str, subject: Optional[str]) -> Di
     _check(channel, "test", message, subject if channel == "email" else None)
     text = render(message, "Oluwaseun", "Oluwaseun Adebayo", "RH26-12345")
     r = _dispatch(channel, to.strip(), text, ("[TEST] " + (subject or "")).strip())
-    _log_message(channel, to.strip(), text, r["status"], r.get("provider_message_id", ""), campaign_name="campaign_test")
+    _log_message(channel, to.strip(), text, r["status"], r.get("provider_message_id", ""), campaign_name="campaign_test",
+                 error=r.get("error"))
     if r["status"] != "sent":
         raise CampaignError(502, r.get("error") or "The test could not be sent")
     return {"ok": True, "to": to.strip(), "text": text}
@@ -452,7 +454,8 @@ def tick() -> Dict[str, Any]:
                 ex(conn, "UPDATE royan_campaign_recipients SET status = %s, error = %s, sent_at = now() WHERE id = %s",
                    (state, (res.get("error") or "")[:300] or None, r["id"]))
                 _log_message(channel, r["recipient"], text, res["status"], res.get("provider_message_id", ""),
-                             patient_id=r["patient_id"], actor_id=c["created_by"], campaign_name=c["name"])
+                             patient_id=r["patient_id"], actor_id=c["created_by"], campaign_name=c["name"],
+                             error=res.get("error"))
             handled = {r["id"] for r, _, _ in results}
             leftover = [r["id"] for r in batch if r["id"] not in handled]
             if leftover:
