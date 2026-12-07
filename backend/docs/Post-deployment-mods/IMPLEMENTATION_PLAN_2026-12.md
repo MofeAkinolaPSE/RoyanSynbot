@@ -1,0 +1,727 @@
+# Post-training upgrade plan and tracker — December 2026
+
+Sources: training and department recordings 149–160 (2 Dec 2026), `q&S requirement.txt`, Staff request meetings 1–2,
+and the walkthrough notes of 4 Dec. Each item says where it came from and what already exists, so nothing that is
+already built gets rebuilt.
+
+Status: `[x]` done · `[~]` in progress · `[ ]` not started.
+Code state: **NEW** = not built · **PARTLY** = some of it exists · **BUILT, NOT ENFORCED** = exists but not wired up.
+
+## Progress
+
+| Phase | Items | Done |
+|---|---:|---:|
+| 0 — Environment and data | 3 | 2 |
+| 1 — Training fixes | 5 | 5 |
+| 2 — Front desk and visit flow | 5 | 5 |
+| 3 — Department queues | 5 | 5 |
+| 4 — Alerts and notifications | 5 | 5 |
+| 5 — User access | 2 | 2 |
+| 6 — Pharmacy, stores, finance | 8 | 8 |
+| 7 — Activity reports | 2 | 2 |
+| 8 — Quality and Safety | 8 | 7 |
+| 9 — ScanCare PACS | 1 | 0 |
+| **Total** | **44** | **41** |
+
+---
+
+## Phase 0 — Environment and data
+
+- [x] **0.1 Restore the hospital data.** `synbot_health_ready_20261202.dump` via `deploy/restore_full.sh`, 4 Dec. 67,381 patients, 1,090,762 encounters, 277,779 bills, 421 services; backend healthy.
+- [x] **0.2 Fix new-install startup.** DB healthcheck (`deploy/docker-compose.yml`), migration baseline (`backend/scripts/apply_migrations.py`), migration 168. *Not committed yet.*
+- [ ] **0.3 Email and Termii credentials.** Done with the user in Phase 4 (item 4.5).
+
+## Phase 1 — Things that broke or went missing in training
+
+- [x] **1.1 "You haven't paid" pop-up never appeared.** *Rec 149, 150; walkthrough.* **BUILT, NOT ENFORCED.** Pay-first is on in the data (`private_outpatient`, since 1 Dec). The training laptop probably ran without it. The check before the doctor (`require_visit_clearance`) is never called, and was switched off on purpose on 14 Oct. New rule from 2 Dec: vitals → **pay consultation** → doctor → **pay for ordered services** → services. Work: hold call-in and consult-start until the front-desk bill is paid (not for emergency, HMO, RHS or admitted patients); show "Pay first" on the queue; replace the small toast with a proper pop-up on every block (lab, scan, pharmacy, doctor). **Done 4 Dec:** `_hold_until_paid` in `queue_clinical.py` on call-in and consult-start; "Pay first" badge on the queue; `askNotice` pop-up via `lib/pay-first.ts`. Tested live on the restored data: vitals allowed, unpaid → blocked (402), emergency → allowed, paid → allowed. Browser pop-up still to be seen by the user.
+- [x] **1.2 Doctor's results card missing.** *Walkthrough; rec 156.* **PARTLY.** "Investigations Outstanding" and "Results to Review" are on My Dashboard → My patients only. Work: verify live with a doctor login; add them to the Workstation and My Workspace → My Day; add a "result is back" item in the workspace. **Done 4 Dec:** nothing had deleted the card; it only lived on My Dashboard. New `MyInvestigationsCard` on the Workstation (results back / still out, chase after 7 days); new My Day feed `clinical.my_results` ("Result back", "CRITICAL result", "Still out - chase"). Tested live: order listed for the orderer; result → My Day item; critical → flagged. User to confirm on screen with a doctor login.
+- [x] **1.3 Invoice registry shows bill numbers.** *Rec 155.* Show `RHB…` invoice numbers, not `BL26…` bill numbers. **Waiting on the user (4 Dec):** `RHB-` is this system's own number and the registry already shows it for every bill raised here. The `BL26-…` rows are Hope's history, which has no invoice number at all (checked `final_billings` and the Hope export). The local copy has only 5 RHB bills, so its newest rows are Hope's; the client server has weeks of live RHB bills. **Done 5 Dec (user chose: keep the old bills, label them):** register has a "Bills from" filter (All / This system RHB-SCB / Hope history BL), default All; Hope rows labelled "Hope bill no. (before go-live)". New bills keep RHB- (recommended to the user; finance to confirm). Tested: All 228 = 5 + 223.
+- [x] **1.4 Pharmacy dispense page doesn't list the drugs.** *Rec 160.* Show every prescribed line. **Done 4 Dec:** the dispense panel lists "All drugs on this visit" (drug, dose, frequency, duration, quantity, status); click to switch drugs; the panel resets for each drug. The local copy has no live prescriptions, so to be checked on screen with a real order.
+- [x] **1.5 OPD queue stays "lab ordered" after the result is in.** *Staff meeting 2.* Verify on the restored data and fix. **Done 4 Dec:** labs were already handled; scans were not. Ending a consultation now counts scans still out; a reported scan moves the visit on; a visit waits until every lab AND scan is back. Tested live: lab back + scan out → still waiting; scan reported → results ready.
+
+## Phase 2 — Front desk and visit flow
+
+- [x] **2.1 RHS (Royan Hospital Staff) as a third payer.** *Walkthrough; rec 150.* **Done 5 Dec.** Migration 260 lets a visit be paid by a staff scheme (`payer_type=staff`, `payer_hmo_id`). The front desk has a third button "RHS (Staff)" with the scheme list (ROYAN, PLACEWARE, SCANCARE STAFF), and scheme members get it by default. The scheme pays the whole bill at its own prices, so pay-first does not hold the patient. The queue, billing and HMO desk show "RHS · scheme", and the monthly report gives a staff total. Also fixed: an HMO member who chooses to pay privately is now billed privately. Tested live: staff bill scheme ₦6,000 / patient ₦0; HMO member as private: patient ₦6,000; an unknown scheme is refused.
+- [x] **2.2 Encounter types from the hospital's real services.** *Walkthrough; rec 159.* **Done 5 Dec.** Migration 261 adds visit types as rows in `royan_visit_purposes`: doctor consultation, specialist clinic, antenatal, immunisation, procedure, wound dressing, lab / scan only. `encounter_type` stays the care setting, because billing and pay-first read any type other than outpatient as an admission. The front desk picks the visit type and, for a service visit, the vaccines, dressing or procedure from the catalogue (26 vaccines, 3 dressings, 153 procedures). The queue shows a badge for any visit that is not a consultation.
+- [x] **2.3 Fee rules per visit type.** *Rec 159; walkthrough.* **Done 5 Dec.** Each visit type has its own rule (whether registration and consultation are charged, which services can be picked). New-patient registration (N7,500) was never set, so no new patient was charged; it is now. Specialist clinics were quoted at N0 because only General Practice had a fee; 25 of 28 specialties are now linked to their first-visit, follow-up and review fees (Neurosurgery, Plastic Surgery and Dental have no item in the catalogue). ANC: the N75,000 booking once per pregnancy (280 days), then follow-ups. Vaccines are billed per vaccine with no consultation. Dressings and lab-only visits pay no registration. Emergency and admitted patients are still never held. Tested live: consultation N6,000; cardiology N50,000; new patient + 2 vaccines N17,000; ANC N75,000 then N0 follow-up; lab-only N0; wrong picks refused.
+  - *Follow-up 5 Dec (user's decisions):*
+    - Registration stays on immunisation and antenatal visits (and procedure, if it comes back).
+    - **Front desk only picks the visit type, never the tests, scans or vaccines** (user, second decision 5 Dec; migration 264). "Lab test only" and "Scan only (ScanCare)" put the patient on a "Sent from the front desk" list on the Laboratory and ScanCare pages. The attendant adds the tests or scans the patient asks for, then presses "Send to cashier": lab tests go on the Royan bill, scans on the ScanCare bill. No registration or consultation. After payment the sample is taken or the scan done from the normal worklist. Tested: 2 malaria tests ₦12,000 RHB; abdominopelvic ultrasound ₦6,000 SCB.
+    - Immunisation and dressing: the desk picks the visit type only; the nurse adds the vaccine or dressing (immunisation in 3.1).
+    - **Procedure taken off the desk** until the client says who books procedures (open question).
+    - Dressing stays without registration for now (to confirm with the client); there is no waive-registration button.
+    - **Fee schedule page → "Visit types and what the front desk charges":** finance switches registration, consultation, specialist-clinic and offered-at-desk per visit type. The doctor consultation type cannot be switched off.
+- [x] **2.4 Show the consultation fee when a doctor or specialist is picked.** *Walkthrough; rec 157, 159.* **Done 5 Dec.**
+  - The doctor picker shows each doctor's first-visit fee and where it comes from: their own fee, else their specialty's, else General Practice. This is the same order the bill uses; tested that picker and quote agree (₦50,000 on the Cardiology tariff, ₦45,000 own fee).
+  - All 98 doctors have no specialty on file, so all show the GP fee until finance sets a doctor's specialty or own fee on the fee schedule page.
+  - **Visiting consultant / outside procedure:** typed in at the desk with its fee and added to the front-desk bill. Tested ₦6,000 + ₦80,000 + ₦25,000 = ₦111,000.
+  - For HMO / RHS patients, typed-in charges go on the claim, so the HMO desk confirms cover.
+- [x] **2.5 Doctor "on seat" status (optional).** *Rec 159.* **Done 5 Dec.** "On seat" already existed (room, clock, roster, not on leave). Added a separate signed in / not signed in mark (active in Roy in the last few minutes) on the doctor picker, on the chosen doctor and on the consulting-room board.
+- *Found while testing (5 Dec):* the laptop restore left the `clinical_app` role with no grants, so the clinical module (stent reminders) failed with "permission denied". Fixed by migration 263, which re-applies the grants and changes nothing where they already exist.
+
+## Phase 3 — Department queues and dashboards
+
+- [x] **3.1 Immunisation queue and dashboard.** *Walkthrough; rec 159.* Today's list; front desk adds baby or mother; the dose due is shown; clicking it opens the record pop-up filled in; the nurse confirms; the record updates and immunisation stock goes down by one dose. **Done 5 Dec.**
+  - **Immunisation page → "Today's immunisation queue":** everyone checked in for Immunisation, showing their last dose, the dose due next or the oldest one missed, the doses given today and the amount owed.
+  - **Open record:** opens the child's vaccination card for that visit. The dose pop-up ticks only what is due now (overdue up to 90 days, or due within 14 days), not the whole backlog. Each dose has a "Billed as" choice, pre-filled from the vaccine's usual price item (migration 266 map: 15 vaccines), or "record only".
+  - Recording the doses bills them on the visit (HMO / RHS cover applies). The existing store deduction then takes each dose off the immunisation store, but that store has no vaccines stocked on this database, so nothing is deducted until it is stocked.
+  - **Finish:** needs at least one dose recorded and nothing owed. The doses given become the visit summary.
+  - Tested: Polio + Rotavirus = ₦27,000 RHB, Vit A recorded but not charged (no price); Finish refused while unpaid, allowed after payment.
+  - Hep A, DTaP-IPV / TdaP-IPV boosters and Vit A have no price-list item, and BCG is ₦0. The team can now price them themselves (next note).
+  - *Follow-up 5 Dec (user): prices kept by the department.* **Vaccine prices** panel on the Immunisation page and in the Immunisation store. Each vaccine on the schedule is listed with what it is billed as and its price; unpriced ones come first.
+    - Typing a price changes the price-list item for every patient from then on; bills already raised keep their old price.
+    - A vaccine with no item gets one ("HEP A - IMMUNISATION"). "Bill as…" links a vaccine to an existing item instead.
+    - Who can change prices: admin, finance, management, nurse, ops, store and pharmacy roles.
+    - Every change is logged with the old price, the new price and who made it (migration 268, `royan_service_price_changes`). The panel shows the last change.
+    - Other department stock (lab, urology) is not billed per item, so those prices stay on the fee schedule.
+  - *Follow-up 5 Dec (user): Procedure is back at the front desk, from a short list.* Clients come in just for circumcision or dressing.
+    - The desk picks from a list finance keeps on the fee schedule page (Visit types → Procedure → add or remove items). It starts with circumcision (newborn) and minor and major wound dressing.
+    - Picking an item is required, and the backend refuses items not on the list. The picks are billed at the desk, and the clinical queue badge shows "Procedure: circumcision newborn".
+    - "Wound dressing" is no longer its own visit type; it is a procedure. New patients now pay registration on it, because Procedure charges registration. This can be switched off on the fee schedule page.
+    - Tested: ₦30,000 circumcision bill; nothing picked → 422; item not on the list → 422.
+- [x] **3.2 Antenatal queue.** *Rec 159.* **Done 5 Dec.**
+  - **MCH / Ob-Gyn page → "Today's antenatal queue":** everyone checked in for Antenatal. For a mother with an active ANC record it shows weeks pregnant today, EDD, G/P, risk factors and her previous ANC visit with BP. A mother not yet booked shows "Not booked for ANC yet".
+  - **Book ANC:** opens the registration form filled in with her and this visit, then goes straight to her ANC workspace. **Open ANC record:** opens the workspace for this visit; the visit form pre-fills today's weeks. The ANC visit recorded there is tied to the hospital visit (migration 267).
+  - EDD is now worked out from the LMP (+280 days) when only the LMP is entered.
+  - **Finish:** needs today's ANC visit recorded and nothing owed. Weeks, BP and next visit date become the visit summary.
+  - Tested: check-in bills the ₦75,000 booking (plus ₦7,500 registration for a new patient); Finish refused before the visit (422) and while unpaid (409), allowed after payment; the visit closes and leaves the queue.
+- [x] **3.3 Surgical theatre queue and dashboard.** *Walkthrough; rec 159.* **Done 5 Dec.**
+  - *Done 5 Dec (user):* procedures are a doctor's plan, not a front-desk visit type. The Plan's "Procedure" picker (and the theatre form on the encounter panel) now lists the priced procedures from the fee schedule first (e.g. CIRCUMCISION NEWBORN ₦30,000); the surgery catalogue has no prices. The booked theatre case records the procedure (migration 265) and is billed with the patient's other orders at "Send to cashier". Tested: ₦30,000 billed.
+  - **Surgical Theatre page → "Today's theatre queue":** a board with five columns: Waiting, Pre-op, In theatre, Recovery, Done today.
+    - Who is on it: cases booked for today, cases booked earlier and still not done (flagged with their date), anything in progress, and cases finished today. Emergencies and urgent cases are listed first.
+    - Each card shows the patient, the procedure, the surgeon, arrived or not, the amount owed, admitted or day case, and the waiting time or time in theatre.
+    - The KPI cards now count today's board instead of all-time totals.
+  - **One button per card for the next step.** When a step needs a record first, the button opens that record (pre-op checklist, operative notes, post-op record). The backend now also refuses "into theatre" without a pre-op checklist; recovery and completion already needed their records.
+  - **Front desk procedures join the board.** A Procedure check-in books each theatre item picked (e.g. circumcision) as a case for today, already billed at the desk, and "Send to cashier" does not bill it again. Dressings are not theatre items and stay with the nurses.
+  - **Send home (day cases):** needs the case completed, the post-op record saying discharge criteria are met, and nothing owed. The procedure, medication and follow-up date become the visit summary. Admitted patients show "Back to the ward".
+  - Tested: circumcision + dressing check-in → 1 theatre case, ₦35,000 desk bill, no double charge; into theatre without the checklist → 409; send home refused (criteria not met, then unpaid), then allowed after payment; a case booked 3 Dec shows as overdue.
+- [x] **3.4 Specialist clinic queues by specialty.** *Walkthrough.* In place of templates only. **Done 5 Dec.**
+  - The clinic the front desk picks for a "Specialist clinic" visit is now kept on the visit (migration 269, `clinic_specialty`). Before, it only priced the bill. General Practice stays the ordinary OPD queue.
+  - *Revised 5 Dec (user): each clinic has its own dashboard and queue, not a link to the OPD queue.* **Specialist Clinics page → "Clinic dashboard & queue"** (the first tab; the note templates and notes are now the second and third tabs).
+    - Pick a clinic: clinics with patients today are tabs with their count; any other clinic is in the picker.
+    - Six metric cards for the clinic: waiting, with the doctor, after the doctor (results, pharmacy, cashier), seen today, longest wait (with the average), and money owed now.
+    - The clinic's own queue: ticket, patient, stage, doctor and room, time waiting, owed, and the next step, done on this page: Vitals, Doctor (opens the doctor's panel), Review results, At cashier, Discharge. "Seen today" is listed below.
+    - The patient is on both queues: OPD (badge "Specialist: Urology") and their clinic's.
+  - Not covered: appointments can't be split by clinic yet. Appointment slots only say "OPD", and no doctor has a specialty recorded (98 doctors). Once doctors' specialties are filled in, booked appointments can show on their clinic too.
+  - Tested: a Cardiology check-in (₦50,000) is kept on the visit, shows on the Cardiology tile as waiting, then with the doctor; it is on the Cardiology queue and not on ENT; a GP visit has no clinic.
+  - Tested again after the rework: a Urology check-in is on both the Urology clinic queue and the OPD queue, and the Urology counts follow it.
+- [x] **3.5 "Patient waiting for admission" card on the nurse dashboard.** *Walkthrough.* Verify and fix. **Done 5 Dec.**
+  - **The card was there, but nobody could be admitted: the database had no wards, rooms or beds.** They are empty in the go-live dump itself, so the bed list was always empty and the Wards page had nothing to show. Hope's ward history (stays, ward charges) did come across.
+  - **Migration 270 loads Royan's ward set-up exactly as Hope holds it (Hope export, 1 Dec):** 5 wards, 17 rooms, 37 beds. First Floor Room101-108 (10 beds); Ground Floor General ward R1/R2 and Room1-3 (12); Stepdown Unit (1); NEONATAL (7); COT (7 of Hope's 10 cots; 3 are switched off in Hope). Each room's nightly price comes from the ward price list.
+    - The NEONATAL "Neonatal" room has no price yet; the price list has "Neonatal Room1-4" at ₦10,000. Finance sets it on the Wards page.
+    - Who is in each bed is **not** loaded. Hope's beds table has the occupants as of 1 Dec, but loading them now would start room charges for patients who may have gone home. Take occupancy from a fresh Hope export on cut-over day.
+  - **Card fixes:**
+    - **Bed choices** show ward, room, bed and nightly price ("First Floor · Room104 · bed 2 · ₦22,500/night"). The bed list was not reading `room_id`, so no room name or price showed before.
+    - **"Admit without assigning a bed" is removed.** It marked the request admitted but left the patient in no bed: off the card and never on IPD. The backend now refuses an admit with no bed, and the request waits on the card until a bed is free.
+    - **New requests pop up:** a notice appears when one arrives, not just a quiet refresh.
+    - After admitting, the notice says where the patient went, and the OPD queue and bed list refresh.
+  - Tested: doctor requests (a second press returns the same ticket) → on the card with reason, urgency and preferred ward → nurse admits to a bed → bed occupied, visit becomes inpatient, off OPD, on IPD, off the card; admit without a bed → 422 and the request stays; decline → patient stays on OPD.
+  - *Follow-up 5 Dec (user): a patient registered as Inpatient at the front desk landed on the OPD queue.* The IPD queue counts only patients in a bed, and the OPD queue only dropped patients in a bed, so a desk inpatient without a bed fell onto OPD.
+    - A desk Inpatient registration now raises an admission request automatically. Urgency follows the desk priority, and the reason is "Admitted at the front desk: <complaint>". The patient is kept off the OPD queue.
+    - The IPD queue now opens with "patients waiting admission". The nurse picks a bed there (or on the nurse dashboard), and the patient's IPD panel opens by itself.
+    - The desk ticket says "Sent to the IPD queue, waiting for a bed", and "View Queue" opens the IPD queue.
+    - Migration 271 raises the request for desk inpatients registered before the fix (one on the laptop: IPD-001).
+    - Patients a doctor asks to admit stay on OPD until a bed is chosen, as before.
+    - Tested: desk inpatient IPD-002 (urgent) → not on OPD, waiting admission → bed Ground Floor, General ward R1, bed 1 → on IPD; an ordinary outpatient is unaffected.
+    - Ward occupancy is not loaded from Hope; it will come from the go-live export (user, 5 Dec).
+  - *Follow-up 5 Dec (user): wards and the IPD side panel.*
+    - **Ward first, then bed.** The admission card (nurse dashboard and top of the IPD queue) now says "Choose ward & bed". It picks the ward first, showing each ward's free beds and pre-selecting the preferred ward, then a room and bed with its nightly price.
+    - **Doctor's side from the ward.** The bed panel (Wards page and IPD queue) now has "Doctor's notes" and "Prescribe", which open the doctor's panel for the stay. It already had the nursing record (vitals, notes, flowsheet, fluid balance, care plans, MAR, charges), surgery, lab and scan orders, and the full record.
+    - Checked: an admitted patient shows on the Wards page in their bed (First Floor, Room104, bed 1, with name, MRN and visit), and the ward's occupancy count goes up.
+    - **Deployment:** the ward set-up (migration 270) and the desk-inpatient fix (271) are code. They run when the backend starts on the client server, so no new dump is needed for them. Bed occupancy comes with the go-live Hope export.
+
+## Phase 4 — Alerts and notifications
+
+- [x] **4.1 Critical lab results.** *Rec 156 (PCV 15% example); walkthrough.* A result outside the reference range is flagged red and the ordering doctor and the ward nurse are alerted at once. Normal results arrive as a plain "result is back". **Done 5 Dec.**
+  - **When a result is critical.** Either the scientist presses the red "Critical - alert the doctor & nurse" button (while entering the result, or afterwards on a saved result), or a line is beyond its critical limits. Migration 272 adds starting limits on Laboratory > Reference ranges: PCV below 20 or above 60, haemoglobin below 7 or above 20, potassium below 2.5 or above 6.5, sodium below 120 or above 160, glucose below 2.5 or above 25 mmol/L (45 and 450 mg/dL), platelets below 20 or above 1000, white cells below 2 or above 30. **The lab lead should confirm these.** Hope's names are recognised ("Hct/ Pcv", "Wbc", "Hb"...). Units are ignored except for glucose, because Hope's are often wrong: potassium is stored as "mg/dl". Calcium is left out because Hope mixes mg/dL and mmol/L under one name.
+  - **Who is alerted.** The doctor who ordered the test (or else the doctor who saw the patient, or else the doctors on duty). If the patient is on a ward, the patient's assigned nurse and the nurses on duty (clocked in) are alerted too, or every nurse if nobody is clocked in. The scientist who raised the alert is not.
+  - **What they see.** A red pop-up on whatever page they are on, with a chime, at once. It shows the patient, the ward and bed, the critical lines, and who else it went to. It stays until they press "I have seen this" (with an optional note such as "transfusion ordered"). "Remind me in 5 min" only hides it for five minutes. It also goes to their inbox.
+  - **The lab sees the follow-up.** The result panel and the Critical Results list show who it was sent to, who has seen it and when, and who has not. After 15 minutes unseen it turns red: "call the ward / doctor". Re-saving a result does not send a second alert while the first is still open.
+  - **Every result.** Lines outside the normal range are red with H/L as they are typed, and on the saved result. A result that is not critical sends the ordering doctor a plain "Result back: FBC - patient" note in their inbox, marked "(out of range)" when it is.
+  - Fixed on the way: a result the template marked critical never raised anything, because only the button was checked.
+  - Tested live: PCV 15 alerted the doctor only, and the pop-up cleared on acknowledgement. Re-saving did not send a second alert. Normal electrolytes sent "Result back". Potassium 7.0 in "mg/dl" was caught. Glucose was read correctly in both scales: 40 with a 70-110 range is critical, 3.0 with a 3.9-6.1 range is not, 2.0 is. PCV 25 was out of range but not critical. The red button worked both while entering and after saving. A ward patient's alert named the ward and bed.
+  - Note: there are no nurse logins on the laptop, so the nurse side was checked by code path only. On the client server, nurses get alerts when they are clocked in.
+- [x] **4.2 "Prompt doctor" button.** *Walkthrough.* Front desk or nurse sends the doctor an in-app alert plus email or SMS: patient waiting, urgent result, needs attention. **Done 5 Dec.**
+  - **Where.** A "Prompt" button on every patient on the OPD queue, the IPD queue and each specialist clinic's queue, and "Prompt doctor" in the bed panel on the Wards page.
+  - **What the sender picks.** Why: patient waiting, urgent result, needs attention, or other (with a note). Which doctor: the patient's own doctor by default, or anyone on seat today. How: in the app, by SMS, by email. Channels the doctor can't be reached on are greyed out ("no login", "no phone on file"). Earlier prompts on the visit and the answers are listed in the same box, so nobody prompts twice blind.
+  - **The doctor's side.** A card in the corner of whatever page they are on, with a chime. It shows the patient, the ward and bed or the clinic and ticket, the note, and who sent it. It does not block the screen, so a consultation is not interrupted. One tap answers: Coming now, In 10 min, Seen, Can't come. The answer pops up for the sender at once and lands in their inbox. "Can't come" is flagged so they prompt someone else.
+  - **Guards.** The same doctor can't be prompted about the same patient again for 3 minutes while unanswered. A doctor who can't be reached any of the chosen ways is refused with the reason. Only the doctor prompted can answer. A closed visit can't be prompted.
+  - **SMS and email** use the hospital's Termii and SMTP settings (item 4.5). Until those are set, the sender is told "not set up yet" rather than "sent". On the laptop, email failed with "Connection unexpectedly closed", so the SMTP settings need finishing in 4.5. **No staff record has a phone number yet (0 of 100)**, so HR needs to add doctors' phone numbers for SMS. Many Hope-imported doctors have no login either, so for them SMS is the only way.
+  - Migration 273 (royan_doctor_prompts). The IPD queue rows now carry the doctor's id, so the prompt defaults to the patient's doctor there too.
+  - Tested live: no doctor assigned → asked to choose. "Other" with no note → refused. A doctor unreachable on the chosen channels → refused with the reason. A prompt reached the doctor's pop-up and inbox only. A repeat within 3 min → refused. An answer from someone else → refused. The doctor's "In 10 min" reached the sender. The answered prompt left the pop-up. With no doctor chosen, the assigned doctor was used. A closed visit → refused. A ward patient's prompt named the ward and bed.
+- [x] **4.3 Send results to the patient by email.** *Rec 156.* One click; extend the existing "Notify patient" to attach the report. **Done 5 Dec.**
+  - **One click from the report.** "Email to patient" sits beside Print in the report viewer, so it is there wherever a result is opened: lab panel, scan panel, doctor's results, the critical-alert pop-up. The patient's email is filled in, so it is usually just Send. If there is none, staff type it and it is saved to the record for next time. Only 2,424 of 67,381 patients have an email today. An optional message can be added.
+  - **What the patient gets.** The report as a PDF on the Royan or Scancare letterhead (whichever is chosen on screen), the same layout as the printed report: patient block, department heading, value, units, normal range, and High/Low/Critical in bold red. A short covering email names the tests, the patient ID and the right phone number, and carries a privacy line.
+  - **Guards.** Only verified results go out (lab: every test resulted and verified; scan: reported and verified by the radiologist). The email address is checked. Every send, including failures, is recorded (migration 274), and the box shows "Sent to … on … by …". If email is not set up on the server, nothing is sent and staff are told so.
+  - Also GET /notifications/results/pdf gives the same PDF, to check it or send it another way.
+  - Tested live: unverified lab and scan → refused. No email on file → asked for one. A bad address → refused. With SMTP stubbed, the send produced the PDF attachment and covering email, saved the email to the patient, and logged it. The letterhead override changed the brand, filename and phone. The real SMTP on the laptop failed ("Connection unexpectedly closed"), and that was recorded as failed and shown. Both PDFs were checked by eye.
+  - The Notify patient dialog is unchanged (messages and reminders). Results go from the report viewer instead, because that is where the result is being looked at.
+- [x] **4.3a My details on My Account** *(client request, 5 Dec, with 4.3).* Every member of staff fills in their own phone number and essentials in Workspace > My Account, next to My signature, and it is written straight onto their HR record, so HR does not type it in.
+  - Phone (required, checked and stored as dialled, e.g. 08031234567 or +234…), second phone, date of birth, gender, home address, next of kin (name, relationship, phone). Clinical staff also give their specialty and licence number (MDCN / council). The sign-in email is shown but only IT changes it, because that is where credentials are sent.
+  - HR's people list and profile show the phone and specialty. The profile has a "Filled in by …" block with the rest.
+  - A doctor can turn off "patient prompts by SMS". Prompts (4.2) then go in the app and by email only.
+  - Until the phone is filled in, a reminder banner on the Workspace links to My Account.
+  - This is how doctors' phone numbers will be collected for 4.2: none of the 100 staff records had one.
+  - Tested live: blank or bad phone, an impossible date of birth, and a bad next-of-kin phone → refused. Saving updated the HR record (phone, specialty, licence, next of kin). The doctor at once became reachable by SMS for prompts. Opting out removed SMS.
+- [x] **4.4 Discharge summary.** *Rec 156.* Generated from the encounter; the doctor can edit it or write their own. **Done 5 Dec.**
+  - Every discharge box (OPD queue, doctor's panel, specialist clinic, patient profile, ward bed) has **"Draft from this visit"**. It writes the summary from the visit: patient and allergies, visit type and dates, ward and bed, doctor, complaint, diagnoses, history and examination from the notes, last vitals, each investigation (abnormal values spelled out, otherwise "within normal limits"; unverified results marked), scan impressions, procedures, medicines and the plan. Hope's `<br />` and `\r\n` text is cleaned.
+  - The doctor edits it or types their own. "Condition at discharge" and "Follow-up" are left as **[to complete]** (follow-up is filled from the post-op record when there is one). Discharge is refused (screen and server, 422) until the gaps are filled in or deleted.
+  - Results not back yet are listed in an amber note in the box and at the end of the summary ("Results still awaited at discharge"). Discharge is not blocked by them, because send-outs can take days; the client asked that discharge come after results, so this can be made a hard stop if they prefer.
+  - **Print discharge summary** on the visit story opens the saved summary as a PDF on the Royan letterhead, with who discharged and when.
+  - The doctor's panel used to ask for the summary in a one-line prompt (default "Discharged from OPD."); it now opens the full box. The ward's summary stays optional (nurses free beds too), but a draft with gaps is still refused.
+  - Tested live: an OPD visit (note, vitals, FBC with low PCV, malaria parasite unverified, LFT and scan pending, two medicines) drafted correctly; discharge with gaps → 422, filled in → discharged; PDF checked visually. An inpatient visit showed ward/room/bed, the appendicectomy and "Surgical clinic 19 Dec 2026" from the post-op record; ward discharge with gaps → 422.
+- [~] **4.5 Email and Termii setup, with the user.** *User note, 4 Dec.* Gmail app password or the hospital mailbox; Termii key and sender ID; one test email and one test SMS. **Built 5 Dec. Waiting on Termii to approve the sender ID and on the Gmail app password.**
+  - **Set-up.**
+    - SMS goes through Termii; email goes through SMTP (Gmail).
+    - Settings are read when a message is sent. Template placeholders count as not set.
+    - Digital Engagement shows whether SMS and email are ready, plus the Termii sender and balance (no secrets).
+    - New optional settings: `TERMII_CHANNEL`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `SMTP_USER`, and port 465. All are documented in `deploy/.env.example`.
+  - **Nothing is logged as "sent" unless it was.**
+    - A message on a channel that isn't set up used to be logged as "sent". It is now logged as "not sent", with the reason.
+    - Termii's own refusal reason is shown and logged.
+    - Numbers are converted to 234… for Termii. Hope stores them as "(080) 312-34567".
+  - **WhatsApp removed** (client: SMS and email only) from Send message, templates, the log filters and Notify patient. The server refuses it.
+  - **Patient phones restored from Hope.**
+    - The go-live import brought 674 of 67,381 phone numbers. Hope's `persons.mobile` has 66,376.
+    - `scripts/backfill_hope_patient_phones.py` reads them from the Hope dump and matches them to patients by MRN. All 67,378 matched, and 99.96% have the same first name.
+    - It fills only blank phones, and only where the first name agrees. Every change is recorded in `royan_patient_contact_backfill`; `--undo` reverses it.
+    - On the laptop it filled 65,609. **66,281 patients can now get an SMS** (52,828 different numbers, because families share). 2,424 patients have an email.
+    - **To do on the client server:** run the script against the dump there.
+  - **Patient email** can now be edited from the patient profile ("Edit Patient Information"); before, only registration had it. The contact card shows it.
+  - **Send message.**
+    - Pick the patient from a search, and the phone or email on file fills in.
+    - Choose SMS or email. The dialog shows what is on file and what is set up.
+    - Email has a subject field; SMS shows a parts counter.
+  - **Bulk messages.** This is the tab Digital Engagement now opens on. It replaces the old dialog where numbers were typed in.
+    - Choose SMS or email; each shows how many patients can be reached.
+    - Filters: search, gender, age range, last visit (30 days to never) and payer (self-pay, any HMO, or a named HMO).
+    - **Select all N matching** with one click, then untick anyone. Or press Clear and pick people one by one.
+    - Write the campaign name, optionally start from a template, then the message. `{first_name}`, `{name}` and `{mrn}` are filled in per person. A preview shows how it reads, with the character and SMS-part count.
+    - **Send test** to yourself first. Then a summary (people, total SMS parts, Termii balance, time to send) and a confirmation.
+    - Families sharing a phone or email get one message. People on the **opt-out list** (managed on the same tab) and inactive patients are left out.
+  - **No overload.**
+    - One background worker (leader only) sends each campaign in small batches every 10 seconds.
+    - Default limits: 30 SMS a batch and at most 3,000 an hour; 10 emails a batch and at most 400 a day. A free Gmail account allows about 500 a day, and result emails need room too. The limits can be changed in `.env`.
+    - A big campaign just takes longer. The 37,494 people seen in the last 90 days would take about 12.5 hours.
+    - Campaigns can be paused, resumed or cancelled at any time. Progress (sent, failed, waiting) refreshes on screen.
+    - If SMS or email stops being set up, or the provider refuses the account (sender not approved, no credit, bad key), the campaign **pauses** with the reason instead of failing everyone. Press Resume after fixing it.
+    - Messages caught mid-batch by a restart go back into the queue.
+    - Audience counts read a stored 234… phone column (migration 276), so counting over 66,000 patients takes 0.1 s instead of 5 s.
+  - Q&S (`quality_assurance`) can open Digital Engagement, for the 8.8 feedback forms.
+  - **Tested live.**
+    - Working: set-up status and balance; audience counts and filters; preview (37,494 people, about 12.5 hours).
+    - Refused as intended: an email campaign while email isn't set up (503), and WhatsApp.
+    - Opt-out takes the person off the list, and removing it brings them back. Cancelling skips the messages still waiting.
+    - The test patient **"Test Messaging" RH26-67406** has the user's phone and email.
+    - **A real SMS to the user's number was refused by Termii: "SENDER_ID_NOT_APPROVED: sender ID Royinfo is PENDING".** Nothing was charged (balance ₦2,755.70), and the campaign paused with that reason, as designed.
+  - **Joint test, 5 Dec evening.**
+    - Email (Gmail `royanhospital1@gmail.com`) works: the test went to the user.
+    - Termii's dashboard showed Royinfo as Approved, but its API (same key, same workspace) still reports `status: pending`, and sending with it is refused.
+    - A diagnostic SMS with the workspace's active sender "wareinfo" was accepted ("Successfully Sent") on the **generic** route, so the key and number format are fine. The **DND route is not configured** on the workspace ("Route not configured ... route=DND"). Set `TERMII_CHANNEL=generic` until Termii enables DND; numbers on Do-Not-Disturb won't receive messages on generic.
+    - Ask Termii support to (1) sync Royinfo to active and (2) enable the DND route.
+    - The user did not get the SMS (Airtel reported "Expired"); they are taking it up with Termii on Monday 7 Dec. The email arrived in **spam**.
+  - **Emails, after the spam result (5 Dec).** Every email now goes as HTML plus plain text, with Date, Message-ID, a "From: Royan Hospital" display name, and `List-Unsubscribe` on bulk. A line at the end gives the date and time it was sent (Lagos time). Gmail-to-Gmail from a new account will still often land in spam. What fixes it: send from a hospital-domain mailbox with SPF, DKIM and DMARC (Google Workspace, or a transactional sender such as Brevo, using the same SMTP settings), grow volume slowly, and have early recipients mark "Not spam". Leave `EMAIL_REPLY_TO` empty so replies come back to the mailbox the app reads.
+  - **Replies inbox (client, 5 Dec: "nobody wants to go to the email to pick their feedback").** Built and tested.
+    - The server reads the hospital mailbox over IMAP every 2 minutes (leader only; `INBOX_POLL_SECONDS`), and Digital Engagement > **Replies** shows the messages.
+      - Each message is matched to the patient by email. Quoted history is stripped.
+      - The tab shows an unread badge and a "Check now" button.
+    - Staff answer from the page. The answer goes out as a proper reply (In-Reply-To), and the conversation is kept.
+    - Bounces are listed separately, and the dead address is put on the opt-out list. Automatic mail is filed under "Other". A reply with the subject "unsubscribe" opts the person out.
+    - Tested against the real Gmail mailbox: two Google notices were read and filed. Synthetic bounce, reply, duplicate and unsubscribe messages were all handled correctly, then deleted.
+    - Files: `services/replies_inbox.py`, migration 277, `components/engagement/RepliesInbox.tsx`.
+  - **Left for the joint test:**
+    - When Termii has fixed the sender ID and route: Send test SMS.
+    - The user replies to the feedback email sent to them on 5 Dec, and the reply shows in Replies. Then answer it from the platform.
+    - Email a lab result to RH26-67406, and run a one-person email campaign.
+
+## Phase 5 — User access
+
+- [x] **5.1 Secondary (personal) email per staff member.** *Walkthrough; rec 153.* Sign-in email stays `@royanhospital.com`. **Done 6 Dec.**
+  - New column `royan_staff.personal_email` (migration 278). `royan_staff.email` still mirrors the sign-in email, which other code relies on.
+  - Where it is set:
+    - User Access: when creating a user, and in "Send sign-in details".
+    - HR profile edit, and shown on the profile.
+    - The staff member's own My Account > My details.
+  - It must be a real address and must not be the sign-in email.
+- [x] **5.2 "Send sign-in details" button on User Access.** *Walkthrough; rec 153, 159.* Emails a one-time temporary password, changed at first sign-in. **Done 6 Dec.**
+  - *Rec 153:* "give the user access page a button where you can forward their signing credentials directly to their email from the app."
+  - **What it sends.** The button on each user, or "How they get their password" when creating one, emails the sign-in email, a new temporary password (e.g. `Royan-kq7m-4hx2!`) and the app's address (`PUBLIC_APP_URL`, else the address in use). It goes to the personal or the sign-in email.
+  - **Password handling.**
+    - The admin never sees the password, and only its hash is stored.
+    - It is saved only if the email was accepted, so a failed send leaves the old password working.
+    - Sending signs the person out everywhere.
+    - An unused temporary password stops working after 72 hours (`TEMP_PASSWORD_HOURS`). Signing in with it then says "ask IT to send new sign-in details".
+  - **First sign-in.** The token carries `pwc`. The server refuses every call except `/auth/password`, sign-out and refresh. The app shows only "Choose your own password", with the rules ticking off as they type. New users and admin resets also start with "must change"; the reset dialog has a switch to turn that off.
+  - **User Access shows each person's state:** "Sign-in details sent to … on … · not signed in yet", or "Temporary password expired unused".
+  - **Fixed along the way.** Sign-in reads users through a 30-second shared cache. So after an admin reset or a deactivation, the old password and the switched-off account kept working for up to 30 seconds. Every password change and deactivation now clears that cache.
+  - **Tested live:** create (typed password and emailed), the block before changing, wrong, weak and same password, the change, sign-in with the new password, a failed send leaving the password unchanged, the email text, expiry, admin reset, My details, and deactivation taking effect at once. Test accounts were deleted.
+  - **Left for the user:** create a test user with their own email as the personal email, press "Send sign-in details", and sign in from the email.
+  - **Changed 6 Dec (user): IT sets the password.** The client wants his IT person to choose each password and email it as it is; staff go to IT to change it later.
+    - New users always get a password typed by IT. "Email them their sign-in details?" offers: personal email, sign-in email, or no.
+    - "Send sign-in details" asks for the password to send. That becomes their password.
+    - No change is forced at sign-in. The email says to contact IT to change it.
+    - The temporary-password way is kept, switched off: `SIGN_IN_TEMP_PASSWORDS=on` brings it back for another hospital, with no code change. Tested both ways.
+
+## Phase 6 — Pharmacy, stores, procurement and finance
+
+- [x] **6.1 Supplier invoice in reorder / receive stock.** *Rec 160; walkthrough.* Invoice number, amount, date, supplier and upload. Becomes a supplier bill in Purchases & Payables and the supplier ledger.
+  - Done 6 Dec. The receive forms have a "Supplier's invoice" box: supplier (picked from the list), invoice no., date, amount, and a photo or PDF (10 MB). It appears in the department stores' Receive dialog and in the pharmacy's receive-batch and add-drug forms.
+  - If the receipt went into the books and the supplier is on the list, a supplier bill is posted right away. The bill clears GRNI for the stock value. Anything over the stock value, such as delivery, goes to purchase expense. It then shows in Purchases & Payables and the supplier ledger.
+  - Otherwise the invoice is saved for Finance. That covers Lab and Urology stores (not in the books) and suppliers not on the list. Finance sees it under Purchases & Payables > "From the stores", can open the photo, and can link it to a bill.
+  - Guards: the same supplier and invoice number is refused before any stock moves, as is an amount below the stock value. An amount with no unit cost sets the unit cost.
+  - Migration 280. nginx allows 12 MB on `/stock/stores/invoices/`.
+- [x] **6.2 Procurement & Stores shows recent orders per store.** *Walkthrough.* Keep the Suppliers sub-page.
+  - Done 6 Dec. A new "By store" tab on Procurement & Stores has one card per store (Pharmacy, Lab, Immunisation, Urology, Ward, Theatre, Physiotherapy, Central stores). Each card shows open and overdue orders, the last delivery and the value received in 30 days. Under that are the last 8 orders, with status, supplier, what arrived and the bill or invoice, and the last 8 deliveries. An "Open store" button goes to the store. Chips at the top narrow it to one store.
+  - Pharmacy deliveries are Hope's GRNs plus batches received here, with the 6.1 invoice. A delivery dated after today (GRN/26-17382, typed as 12 Oct 2027) is left out of "recent".
+  - Store-role users now land on this view only. The pharmacy plan and orders need procurement access, which they don't have. The Suppliers tab and the "Supplier records" sub-page are unchanged.
+  - Endpoint `GET /procurement/by-store` (`stock_orders.by_store`), about 0.25 s.
+  - **Round 2 (user review, 6 Dec): drill-down and data checks.** Checked against the minutes:
+    - MD (rec 150): "the cost of the drugs that goes to HMO … private … RHS" and "what payers consume the different types of drugs".
+    - Staff meeting 2: "what went to HMO and at what cost".
+    - Rec 160: the invoice amount and upload go to Finance, plus the bin card's in/out movements.
+  - **By store.** A KPI strip (stock on the shelves, received in 30 days, orders open, data checks). Each store card shows shelf value, items, 30-day receipts, expired value and a 6-month deliveries bar. Every delivery and order row is clickable, with chips for GRN, invoice, bill, "with Finance" and "check".
+  - **Delivery side panel** (`GET /procurement/delivery?ref=`, `services/stock_story.py`):
+    - The money: cost, dispensed at cost, charged to patients, margin, not yet used, and a progress bar.
+    - The supplier: 12-month deliveries, spend, what we owe.
+    - The invoice and bill (status, paid, balance, the photo), or why there is none.
+    - "What came in": batch, expiry ("expired on arrival" in red), dispensed, left, patients.
+    - "Where it went" by payer: units, patients, cost, charged, margin, share. Clicking a payer filters the patient list.
+    - "Where it went" by department and by month.
+    - The patients who got it, each opening their record.
+    - Department stores show what the stock was used for and every move since it arrived.
+  - **Tracing.** Batches received here are exact: dispensings carry `batch_id` through FEFO. Hope deliveries are an estimate, the first units of the drug dispensed after the delivery up to the quantity delivered. Hope's batch code is the product code, and its purchase records are incomplete (amoxiclav has no GRN after Jan 2026, yet about 2,000 a month were dispensed). The panel says which. The payer is the visit's payer, or Hope's bill payer for that patient and day.
+    - Example: GRN/26-17403, ACT tablets, ₦270,000. All 2,160 went to 197 patients. HMO cost ₦215,250 and was charged ₦108,248; private cost ₦42,000 and was charged ₦134,400.
+  - **Order side panel** (`GET /procurement/order/{pharmacy|store}/{id}`): the steps requested, approved, placed and received, with who and when, and a link to the delivery.
+  - **Data checks** (migration 281 `royan_data_flags`, `services/data_flags.py`, `GET /controls/data-flags`, `POST …/{id}/dismiss`, `POST …/check`):
+    - What is checked:
+      - deliveries dated in the future (GRN/26-17382);
+      - stock expired before it arrived, last 12 months (16 batches, e.g. Piroxicam exp 2020 received 2 Dec 2026);
+      - supplier invoices dated ahead;
+      - invoices with Finance over 7 days;
+      - store receipts with no cost.
+    - Each flag names the roles it affects. Admin sees all.
+    - Where flags show:
+      - a "Records to check" card on the Admin dashboard;
+      - in everyone's notification bell, filtered by role;
+      - at the top of By store, and on the delivery row and panel.
+    - "Show" opens the record. "Not a problem" needs a reason. A flag clears itself when the data is fixed.
+    - Checks run at most every 10 minutes, when a page asks.
+- [x] **6.3 Same quick-add pattern on every departmental store.** *Walkthrough.* **Done 6 Dec.**
+  - Every store page now has the Immunisation-style **Quick add** card: items the store is known to use that are not on its shelf, as chips. A click opens Add item with the name, code and last known cost filled in, so staff set only the quantity and expiry. Searchable, grouped, open by default while the store is empty. (`dept_stock.usage`, `QuickAddCard` in `DeptStorePages.tsx`.)
+  - Where each list comes from. Hope recorded every dispensing's visit as "Pharmacy", so a department's use is read from where the patient was when it was dispensed, over the last year:
+    - Immunisation: vaccines given (as before).
+    - Ward: dispensed during a ward stay.
+    - Theatre: dispensed on the day of the patient's surgery (Hope "Surgery" charges and theatre cases).
+    - Urology: dispensed on the day of a urology consultation or procedure. Physiotherapy: on the day of a physiotherapy visit. Both also read go-live visits by clinic.
+    - Then, for every clinical store and Lab, the hospital's 41 consumables from the formulary.
+    - Central stores: the consumables and the 143 items the department stores stock.
+  - Lab has no record of which reagents it used, so its list is the consumables only; its Hope items are already on the page as cards.
+- [x] **6.4 Cashier end-of-day totals: cash, POS, transfer.** *Rec 157.* **Done 6 Dec.**
+  - Hospital Billing has a new **End of day** tab (`/hospital/billing?tab=day`). A cashier sees what they took on the day, split into cash in the drawer, POS and transfer, with every receipt listed. They can step back to earlier days and print the page to sit beside their book.
+  - What counts as money taken:
+    - Bill payments by method. POS and card count together.
+    - Money loaded onto a patient's card (admission deposits), counted on the day it was loaded.
+    - Refunds the cashier gave are taken off the cash.
+  - Listed but not counted: bills paid from a patient card, HMO and waiver settlements, and voided receipts.
+  - **The count.** The cashier enters what they counted for each method. The difference shows as they type, and a note is required if it doesn't match. The expected figures are frozen when the count is submitted. A later void shows as "changed since the count" and does not quietly rewrite the closed day.
+  - **Accounts** (finance, admin, management, ops, auditor) see every cashier for the day: a split per cashier, the hospital's cash/POS/transfer totals with Royan and Scancare shown separately, and each count's status and difference. Finance or an admin marks a count reviewed, or queries it back to the cashier with a note; a reviewed day is locked until reopened. Finance and admins are notified of each count, and the cashier of a query.
+  - Before go-live days show Hope's tills by Hope user number. Accounts' period reports (Cashier Collections, Daily Revenue) are unchanged.
+  - Files: migration `283_cashier_day_close.sql` (`royan_cashier_day_closes`), `services/cashier_day.py`, `routers/cashier_day.py` (`/billing_hospital/day/...`), `components/billing/CashierDayPanel.tsx`.
+- [x] **6.5 Drug cost by payer.** *Rec 150.* HMO, private, RHS and the other payer group named in rec 150.
+  - Done 6 Dec on the executive overview: "Pharmacy stock: what came in and which payers it went to" (`GET /dashboard/stock-payers`, `services/stock_consumption.py`, cached 30 min, about 4 s to build).
+  - Payer groups: Private, HMO, Corporate, Staff (RHS), Other.
+  - What the panel shows:
+    - Figures: deliveries recorded, dispensed at cost, charged, margin.
+    - A monthly stacked bar of stock out by payer, switchable between at cost and as charged, with recorded deliveries as a dashed line on the same ₦ axis.
+    - A table by payer: share, cost, charged, margin, dispensings.
+    - The 12 costliest drugs stacked by payer.
+  - Click-through (`GET /dashboard/stock-payers/detail?month=&payer=&formulary_id=`): any bar, payer row or drug opens a side panel with:
+    - totals and the payer split;
+    - drugs, which narrow further on click;
+    - HMOs and corporates by name;
+    - the patients who used the most, each opening their record;
+    - for a month, the deliveries that came in, each opening the delivery story from 6.2.
+  - Colours are the validated reference palette, light and dark CVD-checked. The old payer colours failed CVD.
+  - Data, Dec 2025 to Nov 2026:
+    - ₦112M out at cost, ₦256M charged.
+    - Private patients took about 60% of the cost, HMO about 37%.
+    - Only ₦48M of deliveries were recorded in Hope, so purchases outside goods-received are missing. The panel says so.
+- [x] **6.6 Revenue by department × payer.** *Rec 150.* **Done 6 Dec.**
+  - The executive overview's "Revenue by department" panel is now **Revenue by department and payer** (`RevenuePayersPanel.tsx`, `GET /dashboard/revenue-payers`, `services/revenue_by_payer.py`). Each department's billed revenue is split Private, HMO, Corporate, Staff (RHS) and Other.
+  - Period: this month, 3 months, 12 months (the default), last year, or any dates. Each build takes under a second.
+  - Two views: ₦ billed, or each payer's share of the department. A table sits under the chart with each department's share of revenue and the share paid by payers.
+  - Click a department to open:
+    - its month-by-month split;
+    - its top 40 services by payer;
+    - the HMOs, companies and staff schemes billed, with patients and lines.
+  - **Basis, and how it differs from before.** Each charge counts against the payer it was billed to at the time:
+    - Hope's charge lines up to the cutover, at gross less discount.
+    - After that, the hospital's own bill lines, with each bill's discount shared across its lines and void bills left out.
+    - Before, HMO against private was decided by the patient's cover today, so a patient who joined an HMO had all their earlier visits counted as HMO, and corporate and staff schemes didn't show at all.
+  - "Other" is Scancare referrals paid by Royan (about ₦2M a year, radiology) plus lines with no payer recorded.
+  - What the data shows, and the panel says so:
+    - In 2026 every surgery line was priced on the private tariff (₦266.7M), so surgery shows no HMO share.
+    - Hope recorded pharmacy as one "Pharmacy sale" line per sale, so the Pharmacy drill-down points to the 6.5 panel for drugs by payer.
+  - The Reports page's "HMO vs Private" tab is unchanged: the new endpoint is limited to roles that can open the executive overview (admin, management, finance).
+- [x] **6.7 Stock spend → consumption by payer and by department.** *Rec 150 ("what payers consume the different types of drugs"); Staff meeting 2 ("what went to HMO and at what cost, what went to private"); user, 5 Dec.* A chart on the executive overview: money spent on stock (e.g. ₦4M of pharmacy, lab or vaccine stock) and where it went, at cost.
+  1. By payer: private, HMO and RHS, traced from dispensing → prescription → visit → payer at the batch unit cost. Exact from go-live; Hope's 686,818 dispensings have no batch, so earlier months use the average batch cost. **Done 6 Dec with 6.5** (the executive chart). Part 2, by department, waits for store issues to be recorded.
+  2. By department: stock given to patients (by the visit's department) and stock issued in bulk to wards, theatre, A&E and lab. **Done 6 Dec** (see below).
+  3. Stock still on the shelf, expired or written off. **Done 6 Dec.**
+
+  Drill down from department to item. **Done.**
+  - Parts 2 and 3 are a new executive panel, **Stock by department, and what is left** (`StockDepartmentsPanel.tsx`, `GET /dashboard/stock-departments`, `services/stock_departments.py`). It sits under the 6.5 payer panel, covers the same 12 months, and is cached for 30 minutes (about 5 s to build).
+  - **Given to patients.** These are the same at-cost dispensings as 6.5, placed in the department the patient was in that day, in this order:
+    1. Theatre: a surgery charge or theatre case that day.
+    2. Wards: inside a ward stay.
+    3. A&E: an emergency charge that day.
+    4. Urology or physiotherapy: a visit or procedure that day.
+    5. The go-live visit's department.
+    6. Otherwise, the pharmacy counter (outpatients).
+    Each department is split by payer.
+  - Dec 2025 to Nov 2026, ₦112.1M at cost (charged ₦255.7M):
+    - Outpatients ₦56.8M, 59% of it HMO.
+    - Wards ₦52.8M, 85% of it private.
+    - Theatre ₦2.1M, Urology ₦0.3M, A&E and physiotherapy small.
+  - **Used from department stores and written off.** These come from each store's own ledger (issues, expired, damaged), so bulk issues to wards, theatre, A&E and lab count once the stores record them. Nothing is recorded yet, and the panel says so.
+  - **On the shelf now, at cost: ₦24.3M**, split in date, expiring within 90 days, expired, no expiry recorded, and recalled or quarantined:
+    - Pharmacy ₦17.7M. ₦6.6M of it has no expiry recorded; Hope's shelf records are valued at the drug's average delivery cost.
+    - Lab ₦3.0M, of which ₦1.4M is expired.
+    - Urology ₦3.5M, mostly with no expiry recorded.
+    - 35 batches have no cost and count as nothing.
+  - Click a department for its top 60 items, with the payer split, cost and charge, plus its store's movements.
+- [x] **6.8 Recalls, Pharmacy Quality Control and medication incidents.** *User, 6 Dec (after reviewing the Roy Books recall sheet; modelled on ACE's invoice-linked recalls).* **Done 6 Dec.**
+  - The old recall searched the books' batch table, which is empty for the hospital, so it could never find anything. Replaced everywhere (Pharmacy QC › Recalls, Roy Books › Stock › Recalls) by one workspace (`components/recalls/RecallWorkspace.tsx`, `services/pharmacy_recalls.py`, migration 282).
+  - Open a recall from a batch, or search an invoice (hospital bill RHB-/SCB-, or Hope pharmacy sale SB-) by number, patient, MRN or phone, open it, and recall the batch of a drug line.
+  - Opening freezes the batch (`royan_inventory_batches.status`; dispensing skips it) and traces every dispensing to its patient and invoice. Go-live batches are exact; Hope only kept a reused batch code, so a Hope delivery is traced from its GRN date to the next delivery of the same code, the code's shelf record is frozen too, and the panel says it is an estimate. Dates can be widened.
+  - Lines: contact status, add an invoice by hand, take one off (with a reason), change quantity or price. Return: credits the invoice (bill reduction or refund through the bill's adjustment trail, posted to the books; Hope invoices listed for Finance, who are notified) and puts the stock back into the frozen batch. Return to supplier (Finance told to raise the debit note), close (releases the shelf record), void (only before anything moved; releases the batch).
+  - The recall shows on the bill (bill panel › detail and corrections) and on any invoice opened from the recall.
+  - Pharmacy QC cleaned up: the missing-facts tile counted the same 207 batches twice (414); recalls tile and tab; incidents list with drug, batch, patient and recall; **Report medication incident** on the page (pick the dispensing from the invoice search, or a drug found on the shelf).
+  - Quality & Safety: pharmacists can now report and follow incidents; medication incidents carry drug, batch, dispensing, error type, stage and whether it reached the patient; each incident opens in a panel (also from links: `/hospital/quality?incident=`) with the recall it led to, or **Recall this batch**. Medication and serious incidents, recalls and refunds notify the roles concerned (bell › Recalls & incidents, and the staff inbox).
+  - nginx: refreshing or opening a link to an app page that starts like an API prefix (/procurement, /finance/books/…, /quality-control) returned a JSON 404; page loads now fall back to the app.
+
+## Phase 7 — Activity reports (numbers only, no patient names)
+
+- [x] **7.1 Drill-down report.** *Walkthrough; rec 151; Staff meeting 1.* Month → patients → payer (Private, HMO, RHS) → service or diagnosis (malaria, typhoid, surgery…). Includes deliveries, surgeries and immunisations by vaccine (e.g. BCG). Generate a report from any chart. **Done 6 Dec.**
+  - New page **Reports › Hospital activity** (`/reports/activity`; `pages/ActivityReport.tsx`, `GET /hospital-reports/activity` and `/trend`, `services/activity_report.py`).
+    - Numbers only, never names. Everyone who writes reports can open it, front desk included.
+    - Pick a month (default: last full month) or any dates up to two years, and All payers or one payer.
+    - About 0.7 s for a month.
+  - Each section shows Total, Private, HMO, Corporate, Staff (RHS) and Not recorded:
+    - **Attendance:** visits, patients seen, new patients, consultations, admissions, lab tests, radiology examinations.
+    - **Patients by department.**
+    - **Diagnoses:** 25 common conditions, malaria and typhoid first.
+    - **Maternity:** antenatal bookings, all deliveries, normal, vacuum, caesarean, twin, episiotomies.
+    - **Surgeries:** patients operated on, then each procedure.
+    - **Immunisations:** people immunised, visits, then each vaccine (BCG, OPV, IPV, Hep B, Penta, PCV, Rota, measles, yellow fever...). A combined entry like "BCG-HBV-OPV" counts once for each vaccine.
+  - Any row opens its 12 months by payer, as a chart and a table, to print. The page prints and downloads as CSV.
+  - **Write up the month** (finance, management, admin, QA) opens the composer's monthly hospital report. That report now also gathers the activity: new patients, malaria, deliveries, surgeries and immunised as facts, plus a "Clinical activity by payer" table.
+  - **Sources.**
+    - Hope's 1.09M encounters carry no visit date (they were created per lab request and so on), so Hope history is read from its dated charge lines: visit, service, procedure, payer.
+    - Go-live activity comes from the hospital's own visits, lab and radiology orders, and theatre cases.
+    - Diagnoses are the doctor's written assessment on the clinical note (Hope and go-live), matched by name. The history text isn't used, because it holds negatives such as "no fever". About 45% of notes have an assessment.
+    - The payer of a diagnosis, vaccine or admission is the payer of the patient's charges or visit that day.
+  - November 2026, as a check:
+    - 3,536 visits from 2,412 patients (HMO 1,331); 214 new patients; 124 admissions.
+    - 259 malaria patients; 5 deliveries (3 normal, 2 caesarean); 15 patients operated on.
+    - 32 people immunised, including 11 BCG doses.
+- [x] **7.2 Monthly and end-of-year reports; Word export that keeps its layout.** *Rec 152; Staff meeting 1.* **Done 7 Dec.**
+  - **Why the Word export was "a straight line of text".** Every composed report ends with the facts and tables it was written from, as markdown tables, and the old builder had no table support. Each row came out as a line of `| a | b | c |`.
+  - **The fix.** One renderer for every Word download (`services/word_export.py`; the composer and library download, and the old agent export, all go through it):
+    - real Word tables, with a shaded header row repeated on every page, fixed column widths, right-aligned numbers and banding;
+    - Word heading styles, so the navigation pane and a table of contents work;
+    - real numbered and nested lists, paragraphs kept whole, indented quotes, bold and italic;
+    - A4, a Royan Hospital letterhead and "Page n of m" on every page.
+    - Checked by rendering sample documents to PDF (LibreOffice) and looking at every page.
+  - **Monthly and end-of-year activity reports in Word, with no AI writing.** Hospital activity now has a **Year** option and a **Word** button, for a month, a year or any dates, all payers or one (`GET /hospital-reports/activity/docx`):
+    - The month: at a glance, then every section as a table by payer.
+    - The year: landscape, at a glance, the key figures month by month (visits, patients, new patients, consultations, admissions, lab, radiology, malaria, typhoid, respiratory, hypertension, antenatal, deliveries, caesareans, surgeries, immunised), then every section for the year.
+    - A month takes about 1 s, a year about 11 s the first time. Activity counts are cached (6 h for finished periods, 10 min for running ones).
+  - **Annual hospital report** in the composer (type `annual`, subject "a year"; finance, management, admin, QA). From the activity page: **Write up the year**. What it gathers:
+    - billing by month and payer;
+    - billing by department and payer;
+    - activity month by month;
+    - clinical activity by payer;
+    - incidents;
+    - every key figure against the same dates the year before.
+    It notes when the year is not over and where Hope's billing ends. About 20 s to gather the first time, about 3 s after.
+  - 2025 as a check: billed ₦986.6M (2024: ₦695.7M); 37,077 visits (2024: 33,252); 12,884 patients; 43 deliveries (2024: 53).
+
+## Phase 8 — Quality and Safety (QMS)
+
+*From `q&S requirement.txt`; rec 152, 154, 155. Extends the existing Quality pages.*
+
+- [x] **8.1 QA dashboard.** Pending and resolved issues, inspections due, open complaints. Done 7 Dec.
+  - **Page:** *Quality & Compliance → QA Dashboard* (`/quality/dashboard`). Open to QA, management, admin and ops.
+  - **Four tiles**, each opening the list behind it. Counts are read from the records the work is done in, nothing typed twice:
+    - **Pending issues:** open incidents, repairs (corrective and emergency equipment jobs), open complaints, and feedback rated 2 or below that nobody has reviewed.
+    - **Resolved issues** in the last 7, 30 or 90 days, or 12 months.
+    - **Inspections due** within 7 days, and anything overdue: facility audits, and equipment servicing and calibration.
+    - **Open complaints**, with overdue and high-priority counts.
+  - **On the page:**
+    - a "Needs attention" list: overdue items, plus serious incidents and high-priority complaints;
+    - raised vs resolved, week by week, over twelve weeks;
+    - a by-department table that opens each department's issues;
+    - recent activity.
+  - **Complaints register** (new; migration 284, `royan_qa_complaints`):
+    - **Logging:** any member of staff can log a complaint, from the QA page or the new button on Front Desk. It's numbered CMP-YYYY-NNNN.
+    - **Due dates:** high priority 2 days, medium 7, low 14.
+    - **Actions:** assign (person and due date), resolve (how it was resolved is required), close, reopen (a reason is required), add a note.
+    - **Trail:** `royan_qa_events` records who did what and when. It's built to be shared with 8.2 and 8.4.
+    - **Confidentiality:** the register and complaint details are for QA, management and admin only. Ops sees that a complaint exists, not what it says.
+    - **Poor feedback:** a reply rated 2 or below can be raised as a complaint; the feedback reply is then marked actioned.
+  - **Alerts:**
+    - A new complaint alerts QA. A high-priority one also alerts management. With no QA account, admin is alerted instead.
+    - Whoever logged a complaint is told when it is resolved.
+    - Overdue items show in the QA manager's workspace as "Quality issues overdue".
+  - **Data so far:** none. There are no incidents, maintenance jobs, audits or complaints recorded yet, so every count is zero and the page says where each record comes from.
+- [x] **8.2 Daily inspections.** Standard checklists, before-and-after photos. Done 7 Dec.
+  - **Page:** *Quality & Compliance → Inspections* (`/quality/inspections`). Migration 285.
+  - **Who can use it:**
+    - Inspecting and fixing findings: QA, admin, ops, management and nurses (ward sisters do the daily ward round).
+    - Setting up checklists and rounds, and checking fixes: QA and admin.
+  - **Six standard checklists**, editable, and QA can add more. Safety items are marked.
+    - Ward daily: 21 items.
+    - Toilet and washroom: 15.
+    - Department daily: 16.
+    - Hand hygiene and infection prevention spot check: 11.
+    - Theatre daily: 13.
+    - Emergency trolley check: 11.
+  - **Rounds:** which checklist is done where (any ward, toilet block or department), daily, weekly or monthly. A round with no inspection in its period is due; once past its period it is overdue.
+  - **The inspection:**
+    - Each item is answered pass, fail or not applicable, with big buttons for a phone.
+    - A failed item needs a comment, and can have up to 4 "before" photos from the camera. Photos are shrunk to about 1600 px on the phone before upload and kept in the database.
+    - Answers save automatically. An unfinished round is reopened rather than started twice. A submitted inspection is locked.
+    - It is scored as passed ÷ (passed + failed) and numbered INS-YYYY-NNNN.
+  - **Findings:** every failed item becomes a finding.
+    - Safety items are high priority, due the next day. Anything else is due in 3 days.
+    - Assign it, mark it fixed (what was done is required, with an "after" photo), then QA checks the fix or reopens it.
+    - Each finding keeps its trail in `royan_qa_events`.
+  - **Alerts:**
+    - A failed inspection alerts QA. A failed safety item also alerts management.
+    - A fixed finding alerts the inspector and QA to check it.
+  - **QA dashboard:**
+    - Rounds due today or overdue count in "Inspections due".
+    - Open findings count as pending issues.
+    - Submitted inspections count as inspections done.
+    - The department table has a findings column.
+    - Overdue rounds and findings reach the QA workspace.
+  - **To start:** QA adds the rounds (Rounds and checklists tab). None are set up yet, so nothing shows as due until they are.
+- [x] **8.3 Monitoring.** Incidents, maintenance, complaints, staff compliance (punctuality, dress, conduct), infection prevention, department scorecards. Done 7 Dec.
+  - **Page:** *Quality & Compliance → Monitoring* (`/quality/monitoring`). Open to QA, management, admin and ops. Migration 286.
+  - **Period:** last 3, 6 or 12 months, this year, or chosen dates, with month-by-month charts. Each tab links to the page where the work is done.
+  - **Department scorecards** (the default tab). Each department or ward is rated on:
+    - inspection score;
+    - overdue findings;
+    - incidents (serious);
+    - complaints (overdue);
+    - observed staff compliance;
+    - punctuality;
+    - hospital-acquired infections;
+    - overdue repairs.
+
+    Each measure is green, amber or red against stated thresholds. The department takes its worst rating and says why. Clicking a department lists the inspections, findings, incidents, complaints, observations and repairs behind it.
+  - **Incidents:** reported, serious, open, days to close, medication errors that reached a patient; by month, category, severity and ward.
+  - **Maintenance:**
+    - Faults reported and fixed, days to fix, and what is past its fix-by date.
+    - Servicing done on time.
+    - By kind of fault and by location.
+    - Repeat faults (the same item twice or more), which make the case for a replacement request (8.7).
+    - **Report a fault** button: what, kind (AC, plumbing, electrical…), where, urgency, fix-by date. It goes on the existing maintenance list.
+  - **Complaints:** received, open and overdue, days to resolve, resolved on time; by category, department and channel.
+  - **Staff compliance:**
+    - **Punctuality is measured, not typed:** each rota shift (`royan_staff_shifts`) against the person's first clock-in that day (`staff_time_sessions`). Over 15 minutes late counts as late; no clock-in counts as missed. The rota and clock-ins are both empty so far, and the page says so.
+    - **Observations** (new table `royan_qa_staff_observations`): dress code, ID card, conduct, hand hygiene, punctuality and other, recorded as met or not met.
+      - Who can record: QA, management, ops, nurses and HR.
+      - When the standard isn't met, a note on what was seen and the action taken are required.
+      - A written warning or a referral to HR alerts HR.
+    - Lists staff who fall short twice or more.
+  - **Infection prevention:**
+    - Infection events and the hospital-acquired ones, resistant organisms; by type, ward and organism.
+    - Hand hygiene measured two ways: hand-hygiene items in inspections, and observations.
+    - IPC spot checks and their average score.
+  - **Data so far:** none in any source, so every count is zero until records come in.
+- [x] **8.4 Corrective and preventive action (CAPA) tracker.** Owners, deadlines, escalation to management, audit trail, alerts when resolved or overdue. Done 7 Dec.
+  - **Page:** *Quality & Compliance → Corrective actions* (`/quality/capa`). Migration 287.
+    - QA, management, admin and ops see every action and can raise one.
+    - Anyone else can open the page but sees only the actions they own. It isn't in their menu; they reach it from their workspace ("Your corrective actions") or a notification.
+  - **Raising one:**
+    - From the record that caused it: a complaint, an inspection finding, or any issue on the QA dashboard (incident, repair, servicing, audit, inspection). The **Raise a corrective action** button fills in the problem, department, priority and a deadline (high 7 days, medium 14, low 30). It warns if one was already raised from that record.
+    - Or on its own.
+    - Each action records: corrective or preventive, the problem, root cause, plan, owner, deadline, and optional steps.
+    - The owner is a staff login (so they're told, reminded and can update it), or just a name that QA follows up.
+  - **Life of an action:**
+    - Open, then in progress, then done. Done needs a note on what was done, and every step ticked.
+    - QA then checks whether it worked. If it did, they close it as effective. If not, they send it back with the reason and a new deadline.
+    - QA or management can escalate it, change the owner or deadline, or cancel it with a reason.
+    - Every step goes on the trail (`royan_qa_events`): who, what and when.
+  - **Alerts and escalation** (a server sweep every 15 minutes; each alert fires once):
+    - The owner is reminded 2 days before the deadline.
+    - The day after the deadline, the owner and QA are told it's overdue.
+    - It's escalated to management automatically: high priority the day after the deadline, others 3 days after.
+    - The owner is told when it's closed or sent back. QA is told when it's marked done.
+    - Complaints and inspection findings past their due date now also get a one-off overdue alert to QA.
+  - **Figures on the page:** not done, overdue, escalated, waiting for a check, and the share closed as effective in the last 90 days (and how many on time).
+  - **Also:** open corrective actions count as pending issues on the QA dashboard, and overdue ones reach the QA workspace.
+  - **Tested** with made-up records, which were then removed:
+    - the full lifecycle, including send back and close;
+    - the sweep (alerts once, never twice), permissions and filters.
+  - **Data so far:** none.
+- [x] **8.5 Audits, training records, policies and SOPs library.** Done 7 Dec. Migration 288.
+  - **Quality audits** (*Quality & Compliance → Quality audits*, `/quality/audits`; QA, management, admin, ops):
+    - Built on the existing facility audits table, so the QA dashboard, calendar, monitoring and report library still read one list. Audits scheduled the old way on Audits & Maintenance still work.
+    - Plan an audit from a template. Five templates are seeded: medical records documentation (12 criteria), medication management (11), patient safety (10), infection prevention (10), consent and patient rights (8). QA can edit them or add more.
+    - Conduct it: grade each criterion as conforms, observation, minor or major non-conformity, or not applicable, with the evidence. Grading saves automatically.
+    - Complete it: every criterion graded, a note on what was found for each non-conformity or observation, and a summary. The score is the share of applicable criteria that conform. QA is told when it's done; management too if there is a major non-conformity.
+    - Each non-conformity has a "Raise a corrective action" button, pre-filled from that criterion (major → high priority). The action is then shown against it.
+    - "Write up the report" opens the report library, which now includes the graded criteria and the corrective actions.
+    - QA is told once when a planned audit passes its date without being completed.
+  - **Training records** (*Training records*, `/quality/training`; QA, HR, management and admin record, ops can view; everyone sees "My training"):
+    - **Topics:** 11 seeded, each with how often it must be renewed. Nothing is required until QA ticks who must have each one (everyone, or staff roles such as doctor or nurse).
+    - **Sessions:** date, hours, facilitator, venue, who it was for; invite people, mark attendance (attended, absent, excused) and scores. A record is valid until the date plus the topic's renewal period.
+    - **Training done elsewhere:** recorded with the certificate (PDF or photo).
+    - **Who is up to date:** each active staff member against each required topic (up to date, due within 30 days, expired, not done), with a percentage per topic.
+    - People not on the staff register (most nurses and support staff, for now) can be recorded by name. They count in attendance but not in the up-to-date figures.
+    - Staff whose login is linked to a staff record see their required training in their workspace ("Your training due").
+  - **Policies & SOPs** (*Policies & SOPs*, `/quality/policies`; every member of staff reads published documents; QA, management and admin keep them):
+    - Policies, SOPs, guidelines, protocols and forms with a reference (POL-001, SOP-001…), category, department (or hospital-wide), owner, version and review period.
+    - Uploaded as PDF, Word, Excel or a photo (kept in the database), or pasted as text. Searchable by title and text.
+    - Draft → published → retired. New versions keep the old ones on record.
+    - A review date is set on publishing. QA is told when it falls within 30 days. "Reviewed - no change" moves the date on.
+    - Optional "I have read and understood this": staff are notified, it appears in their workspace until they confirm, and is asked again for each new version. QA sees who has read it.
+  - **Tested** with made-up records, which were then removed: an audit planned, graded, completed and scored, with a corrective action from one criterion and the report write-up; training sessions, attendance, a certificate and the up-to-date figures; a policy drafted, published, read, revised, reviewed and retired; the reminders fire once. Every list is empty and no training is marked required.
+- [x] **8.6 The ten QA reports** from the requirements document. Done 7 Dec. No migration.
+  - The ten reports are in the report composer under a new **Quality assurance** group, and on the QA Dashboard's **QA reports** menu. Each one opens at "choose the day / week / month". The same four steps as every other report: choose the type, the period, review the figures, then have it written.
+    - **Daily inspection** (a day): inspections, scores, failed items, findings raised and fixed, rounds missed, incidents and complaints that day.
+    - **Weekly departmental** (a week, Monday to Sunday): the same by department, with the trend.
+    - **Monthly QA**, **Maintenance & defects**, **Complaints & feedback** (includes patient feedback ratings), **Incidents**, **Infection control**, **Staff compliance** (includes punctuality), **CAPA**, and **For management** (a month each).
+    - **For management** compares 14 indicators with last month and with a target, each rated green, amber or red.
+  - Figures come only from the system: inspections, rounds, findings, complaints, feedback, incidents, maintenance, infection records, staff compliance, corrective actions, audits and training. Anything missing is listed as "not recorded", and a month still in progress says so. The writer is told never to fill gaps.
+  - Only QA, management, ops and admin can see or write them.
+  - **Download the figures (Word)** on the review step gives the gathered figures as a Word file with no AI writing. This works for every report type, not only QA, and still works if the writing service is down.
+  - Files: `services/qa_reports.py` (new), wired into `services/report_subjects.py`, `services/record_reports.py`, `routers/report_guide.py` (`GET /reports/dossier/docx`), `pages/ReportComposer.tsx`, `pages/QADashboard.tsx`.
+  - **Tested**:
+    - All ten reports for this month and last month on empty data.
+    - Then with a made-up inspection (with a failed item), complaint and corrective action, which were then removed and the ID counters reset.
+    - Nurses are refused (403), and a bad period gives 400.
+    - The Word download works for each report.
+    - One management report was written by the AI. It reported only what was recorded and said which figures were missing. That report was then deleted.
+- [x] **8.7 Equipment and item requests to finance**, with the quotation attached. *Rec 152.* Done 7 Dec. Migration 289.
+  - **Page:** *Requests to finance* (`/requests`).
+    - Every member of staff has it in *My Workspace*. Finance, management, admin and auditors find it under *Finance → Requests from departments*.
+    - Anyone can raise a request and sees their own. Finance, management and admin decide. Auditors, ops and QA see every request.
+  - **A request has:**
+    - What it is for, the type (medical equipment, repair or part, furniture, IT, supplies, building, service, other), the department, how urgent it is, and the date it is needed by.
+    - The items, each with a quantity and unit cost, and the estimated total.
+    - Why it is needed.
+    - The quotation(s) and photos: PDF, Word, Excel or images, up to 10 MB each, kept in the database. A supplier and amount can go with each file. More can be added later, including the invoice, receipt or delivery note.
+  - **The steps:**
+    - The request is sent, and finance is told.
+    - Finance can approve it, choosing a quotation. The amount and supplier fill in from that quotation, and the cheapest is offered first.
+    - Finance can instead ask a question; the requester answers and it goes back to finance.
+    - Or finance declines it, and must give a reason.
+    - After approval, finance records the order or payment (supplier and reference). The requester, or finance, marks it delivered when it arrives.
+    - The requester can change the request until finance decides, and can withdraw it until it is ordered.
+    - Every step, and every message between the two sides, is on the request's thread. The other side is told each time.
+  - **Reminders:** finance is told once when a request has waited too long for a decision: 4 hours if it is an emergency, 1 day if urgent, 5 days if routine. The register marks it "late".
+  - **Workspace:**
+    - For finance: requests to decide, and approved requests to order.
+    - For the requester: finance's questions, and items to confirm have arrived.
+  - **Started from another record:** a "Request to finance" button on:
+    - repair jobs (Audits & Maintenance, and the QA Dashboard's issue list). It fills in the item and says how many times it was repaired in the last 12 months.
+    - corrective actions. The action's history records the request being raised, approved, declined and delivered, and the action lists its requests.
+    - inspection findings.
+  - **Register:** figures at the top for requests waiting for finance (with their value), questions asked, approved but not yet ordered, on order, and approved this month. Filters by status, department and search.
+  - Files: `migrations/289_finance_requests.sql`, `services/finance_requests.py`, `routers/finance_requests.py` (`/finance/requests`, so the server proxy needs no change), `pages/FinanceRequests.tsx`; buttons in `CAPA.tsx`, `AuditsMaintenance.tsx`, `QADashboard.tsx`, `Inspections.tsx`.
+  - **Tested** with made-up requests, which were then removed and the ID counters reset:
+    - Checked: required fields, file types, staff seeing only their own requests, and only finance approving.
+    - A request was taken through a question and answer, a change, a second quotation, approval with the cheaper quote, the order, a message and delivery.
+    - Declining needs a reason. Withdrawing works. The overdue reminder fires once.
+    - Requests were started from a repair job (repeat count shown) and from a corrective action (noted on its history).
+    - The page and the API work through the real web server.
+- [~] **8.8 Patient feedback.** **Built on 5 Dec with 4.5. On 6 Dec patient links moved to a Google Apps Script relay, which is tested. To go live, someone does the Google setup on the client server (`deploy/feedback-relay/README.md`).**
+  - What was built:
+    - Digital Engagement > **Feedback**:
+      - Forms editor: stars, multiple choice, yes/no and comment questions, at most 15. Questions can't be removed once answered.
+      - "Send to a patient", using the phone or email on file.
+      - Results: sent, answered, to review, average rating and a star chart.
+      - Answers list with review notes, and filters for "To review" and "1-2 stars only".
+    - Bulk messages can attach a form, and each person gets their own `{link}`.
+    - The default form is "How was your visit?".
+  - How the link works:
+    - The link is `/f/<token>`, a random 16-character one-time token. Only its hash is stored, and it expires after 30 days.
+    - It is served as a small standalone page (`SynbotUI/public/feedback.html`, frontend nginx `location /f/`), not the app.
+    - The page makes one call to load and one to submit, to `/quality/feedback/public/{token}`.
+    - Rate limits: 30 a minute per IP, 10 per link, 600 a minute overall.
+  - A 1- or 2-star answer alerts every Q&S user.
+  - Tested:
+    - Validation, one-time use (410), unknown link (404), rate limit (429 after 10), results, review, and the page through nginx.
+    - A real form email went to the user's test address.
+  - Files: `services/feedback.py`, `routers/feedback.py`, `components/engagement/FeedbackForms.tsx`.
+  - **6 Dec (user): links must never show the app's address.**
+    - Links are now built only from `FEEDBACK_PUBLIC_URL`, a feedback-only address. With it empty, sending is refused, and nothing ever falls back to the app's own address.
+    - **The user chose a Google Apps Script relay** (the same pattern as the PSE website), so the only address patients see is Google's:
+      - The patient opens `script.google.com/.../exec?t=<request>.<form>.<expiry day>.<signature>`.
+        - The signature is HMAC-SHA256 with `FEEDBACK_RELAY_SECRET`, so Google checks a link without contacting the hospital.
+        - The token holds no name, phone or MRN.
+      - Answers wait in a Google Sheet.
+      - Every `FEEDBACK_SYNC_SECONDS` (120) the app makes an outbound call that:
+        - sends the forms,
+        - collects answers and "opened" events,
+        - acknowledges what it collected last time, and Google deletes those rows.
+      - In relay mode the app's own `/f/` and `/quality/feedback/public/*` routes return 404.
+    - Files:
+      - `deploy/feedback-relay/` (`Code.gs`, `Form.html`, `appsscript.json` and `README.md`, the setup walkthrough).
+      - Migration 279 (`royan_feedback_relay_state`).
+      - `relay_sync` in `services/feedback.py`.
+      - The leader loop in `app.py`.
+      - `POST /quality/feedback/sync`.
+      - The relay strip with "Collect answers now" on the Feedback tab.
+    - Tested against a fake relay that mirrors `Code.gs`, 26 checks:
+      - Python signatures verify, tampered and expired links are refused, and an answered link is refused.
+      - Answers and opens are collected against the right patient, and the acknowledgement deletes them on Google.
+      - A replayed or unknown answer is skipped.
+      - A wrong secret is recorded with the secret masked, and an unreachable relay causes no crash.
+    - A link is about 145 characters, so one SMS costs about 2 units. Free Gmail accounts show Google's "created by a Google Apps Script user" line.
+    - **Use one relay per server** (request numbers overlap).
+    - **The user tested it on 6 Dec and it works** (email received, form opened on Google).
+    - **The user asked that emails never show the full link.**
+      - `messaging._html` turns a link on its own line into a button, "Click here to share your feedback" for feedback emails and "Click here" otherwise.
+      - A link inside a sentence becomes the words "click here".
+      - The plain-text part keeps the address for mail apps that can't show HTML.
+      - SMS can't hide a link, so it keeps the full address.
+  - **6 Dec (user): Digital Engagement round 2.**
+    - **After-discharge queue** on the Feedback tab: "Discharged - ready for feedback".
+      - Shows patients whose encounter was discharged today, yesterday or in the last 7 days. Every discharge path (queue, OPD, clinics, wards) closes the encounter, so all of them appear.
+      - Each row shows Not sent, Sending…, Sent by SMS or email (opened), Answered, or No phone or email.
+      - Per-patient SMS and Email buttons.
+      - "Send to all not sent" runs as one SMS-or-email campaign, so it is batched and respects opt-outs.
+      - Patients waiting in a queued campaign count as sending, so nobody is queued twice.
+      - Code: `feedback.discharge_queue` and `send_queue`; `GET /quality/feedback/queue`, `POST /quality/feedback/queue/send`.
+    - **Bulk messages:**
+      - The channel cards now count with the current filters. The payer filter always worked: only 387 patients with a phone have an HMO, so "Self-pay" barely moved the number, and the cards ignored filters.
+      - New third channel, **"SMS or email"**: one message per patient, by SMS when the record has a mobile, otherwise by email. It is stored as two linked campaigns, "<name> (SMS)" and "<name> (email)", and the email half excludes anyone the SMS half reaches.
+    - **Termii balance hidden.** `/notifications/setup` returns only `sms_credit {ok, low}` (`SMS_LOW_CREDIT`, default 2000). The page shows "working" or "running low, ask IT to top up".
+    - **SMS links.** An SMS can't hide a link behind words.
+      - Optional `FEEDBACK_SHORT_URL` points at a free Cloudflare Worker redirect (`deploy/feedback-relay/short-link-worker.js`; steps in its README). The SMS then shows a short neutral link of about 80 characters instead of the Google address.
+      - The default SMS text was shortened, so with a short link it is usually 1 unit.
+  - **6 Dec: patient search fix**, found while testing. A patient's exact name didn't come up:
+    - "test patient" matched hundreds of records. The search kept the first 40 in surname order and only then ranked them, so an exact match whose surname sorted late was never shown.
+    - `_search_patients_by_term` now ranks in SQL before the limit: exact MRN, phone or HMO ID; exact full name in either order; word-start matches; then contains.
+    - Phone searches use `phone_intl`, so 0708… and +234 708… give the same result.
+    - The Clinical Follow-up search and the AI assistant's patient lookup now use the same search.
+    - Editing a patient now sets `updated_at`.
+    - The laptop `.env` has a secret and an empty `FEEDBACK_PUBLIC_URL`. The client server needs its own secret and its own Google setup.
+  - **6 Dec: sidebar.**
+    - New folder "Billing, Cashier & HMO" holds Billing & Cashier and the HMO Desk & Coverage. Finance keeps the books.
+    - Digital Engagement moved from Management to Quality & Compliance. Patient Relations moved to "Billing, Cashier & HMO", as the user agreed.
+  - Original note: QA emails a feedback link; a small standalone page with stars and a comment; one-time link, no sign-in, nothing else in the system reachable. *Rec 154, 155.*
+  - *User, 5 Dec:* QA sends the forms by SMS or email from Digital Engagement (Q&S can now open it) and gets the answers back. The public must not be able to load the system:
+    - each link is a signed, one-time token;
+    - the form is a static page that makes one call to load and one to submit;
+    - submissions are rate-limited per token and per IP;
+    - repeated clicks cost nothing, because there are no heavy queries behind the link.
+  - Sent as a campaign, so it goes out in batches.
+
+## Phase 9 — ScanCare PACS (later)
+
+- [ ] **9.1 PACS integration.** Pull images by MRN. Waits for the PACS recording transcripts, screenshots and connection details.

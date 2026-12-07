@@ -21,13 +21,15 @@ import {
 import {
   Activity, Users, Clock, AlertTriangle, RefreshCw, Loader2,
   ClipboardCheck, Stethoscope, LogOut, Plus, LayoutGrid, List,
-  Syringe, PhoneCall, HeartPulse, UserCog, FlaskConical, ScanLine, FileCheck2,
+  Syringe, PhoneCall, HeartPulse, BellRing, UserCog, FlaskConical, ScanLine, FileCheck2,
   ReceiptText, Pill, BedDouble
 } from "lucide-react";
+import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { PatientCprsPanel } from "@/components/PatientCprsPanel";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
 import { api } from "@/lib/api-client";
+import { showVisitHold } from "@/lib/pay-first";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
@@ -40,10 +42,14 @@ import { InpatientQueue } from "@/components/opd/InpatientQueue";
 import { BedWorkspacePanel } from "@/components/wards/BedWorkspacePanel";
 import { NoteEntryButtons } from "@/components/shared/NoteEntryButtons";
 import { NursingWorkspacePanel } from "@/components/nursing/NursingWorkspacePanel";
+import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Encounter {
   id: string;
+  clinic_specialty?: string | null;   // item 3.4: the specialist clinic chosen at the desk
+  visit_purpose?: string | null;      // items 2.2 / 2.3: what the patient came for
+  visit_services?: number[] | null;   // the items picked at the desk (procedure visits)
   patient_id?: string | number;
   status: string;
   department?: string;
@@ -69,7 +75,7 @@ interface Encounter {
   /** What the patient still owes on this visit (bills less receipts; the HMO's share excluded). */
   amount_owed?: number;
   /** "hmo" when a live policy exists, else "private". Derived server-side. */
-  payer_type?: "hmo" | "private";
+  payer_type?: "hmo" | "private" | "staff";
   /** Set when a private outpatient must pay at the cashier before the next service. */
   pay_first?: { owed: number; bills: string[] } | null;
   insurance?: { membership_id?: string; plan_name?: string; hmo_name?: string } | null;
@@ -166,6 +172,9 @@ export default function ClinicalQueue() {
   );
   const [ipdBed, setIpdBed] = useState<any | null>(null);
   const [filter, setFilter] = useState<string>(() => searchParams.get("status") ?? "all");
+  // Item 3.4: one specialist clinic's queue (?clinic=Cardiology), opened from the Specialist Clinics page.
+  const clinic = searchParams.get("clinic") || undefined;
+  const clearClinic = () => { const next = new URLSearchParams(searchParams); next.delete("clinic"); setSearchParams(next, { replace: true }); };
 
   // Keep the URL in step, so the filtered view is shareable and survives reload.
   useEffect(() => {
@@ -195,6 +204,7 @@ export default function ClinicalQueue() {
   const [opdPanelInitialTab, setOpdPanelInitialTab] = useState<string | undefined>(undefined);
   // The nursing record is a different panel from the doctor's, not a tab on it.
   const [nursePanelEnc, setNursePanelEnc] = useState<any | null>(null);
+  const [promptEnc, setPromptEnc] = useState<Encounter | null>(null);   // item 4.2: prompt the doctor
   const [callRoomEnc, setCallRoomEnc] = useState<Encounter | null>(null);
   const [billEnc, setBillEnc] = useState<Encounter | null>(null);
   const [selectedRoom, setSelectedRoom] = useState("Consulting Room 1");
@@ -220,19 +230,23 @@ export default function ClinicalQueue() {
   // Waiting" tile can link somewhere that shows exactly the patients it
   // counted — linking to a single status would land the reader on a list
   // shorter than the number they clicked.
+  // Names of what a procedure visit came for (circumcision, wound dressing), from the visit types the desk offers.
+  const { data: purposesData } = useQuery({ queryKey: ["visit-purposes"], queryFn: () => api.hospital.billing.visitPurposes(), staleTime: 600_000 });
+  const serviceName: Record<number, string> = {};
+  for (const p of purposesData?.purposes ?? []) for (const s of p.services ?? []) serviceName[Number(s.id)] = s.name;
   const { data, isLoading, refetch, isFetching } = useQuery({
-    queryKey: ["clinical-queue", filter],
+    queryKey: ["clinical-queue", filter, clinic ?? ""],
     queryFn: () =>
       api.hospital.queue.list(
         filter === "all" || filter === WAITING_FILTER
-          ? { active_only: true, exclude_inpatients: true }
-          : { status: filter, exclude_inpatients: true },
+          ? { active_only: true, exclude_inpatients: true, clinic }
+          : { status: filter, exclude_inpatients: true, clinic },
       ),
     refetchInterval: 30_000,
   });
   const { data: dischargedData } = useQuery({
-    queryKey: ["clinical-queue", "discharged"],
-    queryFn: () => api.hospital.queue.list({ status: "discharged" }),
+    queryKey: ["clinical-queue", "discharged", clinic ?? ""],
+    queryFn: () => api.hospital.queue.list({ status: "discharged", clinic }),
     refetchInterval: 60_000,
   });
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -299,7 +313,10 @@ export default function ClinicalQueue() {
       // "Start Consultation" opens the workspace panel inline — no navigation away.
       if (startedEnc) setOpdPanelEnc(startedEnc);
     },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await showVisitHold(e)) return;
+      toast({ title: "Error", description: e.message, variant: "destructive" });
+    },
   });
 
   // ICD-10 live search
@@ -427,7 +444,10 @@ export default function ClinicalQueue() {
       setCallRoomEnc(null);
       void qc.invalidateQueries({ queryKey: ["clinical-queue"] });
     },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await showVisitHold(e)) return;
+      toast({ title: "Error", description: e.message, variant: "destructive" });
+    },
   });
 
   const assignNurseMut = useMutation({
@@ -454,6 +474,7 @@ export default function ClinicalQueue() {
         await api.hospital.queue.consult(enc.id, { doctor_id: enc.doctor_id || undefined });
         void qc.invalidateQueries({ queryKey: ["clinical-queue"] });
       } catch (e: any) {
+        if (await showVisitHold(e)) return;
         toast({ title: "Could not start the consultation", description: e.message, variant: "destructive" });
         return;
       }
@@ -517,6 +538,10 @@ export default function ClinicalQueue() {
                 title="Nursing note" onClick={() => setNursePanelEnc({ ...enc, patient_mrn: enc.mrn })}>
           <HeartPulse className="h-3.5 w-3.5" /> Nurse
         </Button>
+        <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/50 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400")}
+                title="Prompt the doctor: patient waiting, urgent result, needs attention" data-tour-id="queue-prompt" onClick={() => setPromptEnc(enc)}>
+          <BellRing className="h-3.5 w-3.5" /> Prompt
+        </Button>
       </div>
     );
   };
@@ -528,12 +553,18 @@ export default function ClinicalQueue() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">{queueKind === "ipd" ? "IPD Workspace" : "OPD Workspace"}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{queueKind === "ipd" ? "IPD Workspace" : "OPD Workspace"}{clinic && queueKind !== "ipd" ? ` · ${clinic} clinic` : ""}</h1>
             <ShowMeHow only={["journey-nurse", "journey-doctor", "journey-hospital"]} />
           </div>
           <p className="text-sm text-foreground/80">{queueKind === "ipd"
             ? "Patients on the wards: their beds, doctor's rounds and nursing care"
             : "Today's outpatients in order: vitals → doctor → cashier → services → discharge"}</p>
+          {clinic && queueKind !== "ipd" && (
+            <p className="mt-1 flex items-center gap-2 text-sm">
+              <Badge variant="outline" className="border-violet-400 text-violet-800 dark:text-violet-300">Only the {clinic} clinic</Badge>
+              <button type="button" className="text-xs text-primary underline" onClick={clearClinic}>Show everyone</button>
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {/* OPD / IPD. First control on the row because it changes what the
@@ -769,7 +800,21 @@ export default function ClinicalQueue() {
                       )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {enc.payer_type === "hmo" || enc.hmo_provider ? (
+                      {/* what the patient came for, when it is not a doctor's consultation (items 2.2 / 2.3) */}
+                      {enc.visit_purpose && enc.visit_purpose !== "consultation" && (
+                        <Badge variant="outline" className="mr-1 text-xs whitespace-nowrap border-violet-400 text-violet-800 dark:text-violet-300">
+                          {({ specialist: "Specialist", antenatal: "ANC", immunisation: "Immunisation", procedure: "Procedure",
+                             dressing: "Dressing", investigation: "Lab / scan only", lab: "Lab only", scan: "Scan only" } as Record<string, string>)[enc.visit_purpose] ?? enc.visit_purpose}
+                          {enc.clinic_specialty ? `: ${enc.clinic_specialty}` : ""}
+                          {enc.visit_purpose === "procedure" && (enc.visit_services ?? []).length > 0 &&
+                            `: ${(enc.visit_services as number[]).map((id) => serviceName[Number(id)] ?? "").filter(Boolean).join(", ").toLowerCase()}`}
+                        </Badge>
+                      )}
+                      {/* the payer chosen at the front desk wins (the backend falls back to the policy for old visits) */}
+                      {enc.payer_type === "staff" ? (
+                        <Badge variant="outline" className="text-xs whitespace-nowrap border-sky-400 text-sky-800 dark:text-sky-300"
+                          title="Royan Hospital Staff - billed to the staff scheme">RHS · Staff</Badge>
+                      ) : enc.payer_type === "hmo" || (!enc.payer_type && enc.hmo_provider) ? (
                         <>
                           <Badge variant="outline" className="text-xs whitespace-nowrap">
                             {enc.insurance?.hmo_name ?? enc.hmo_provider ?? "HMO"}
@@ -1081,9 +1126,11 @@ export default function ClinicalQueue() {
         </DialogContent>
       </Dialog>
 
+      <PromptDoctorDialog enc={promptEnc} open={!!promptEnc} onOpenChange={(o) => { if (!o) setPromptEnc(null); }} />
+
       {/* ── Discharge Dialog ───────────────────────────────────────────── */}
       <Dialog open={dischargeOpen} onOpenChange={setDischargeOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Discharge Patient</DialogTitle>
             <DialogDescription>Encounter {String(activeEnc?.id ?? "").slice(0, 8)}</DialogDescription>
@@ -1101,11 +1148,8 @@ export default function ClinicalQueue() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1">
-              <Label>Discharge Summary <span className="text-red-500">*</span></Label>
-              <Textarea value={dischargeForm.discharge_summary} onChange={e => setDischargeForm(f => ({ ...f, discharge_summary: e.target.value }))} placeholder="Clinical summary, follow-up instructions..." rows={4} required />
-              <p className="text-xs text-muted-foreground">Required — discharge can't be confirmed without a summary.</p>
-            </div>
+            <DischargeSummaryEditor encounterId={activeEnc?.id} value={dischargeForm.discharge_summary}
+              onChange={(t) => setDischargeForm(f => ({ ...f, discharge_summary: t }))} />
             {dischargeNotesCheck && !dischargeHasNote && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm flex items-center justify-between gap-2">
                 <span className="text-amber-600">No clinical note on file yet — required before discharge.</span>
@@ -1128,7 +1172,7 @@ export default function ClinicalQueue() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDischargeOpen(false)}>Cancel</Button>
             <Button className="bg-green-600 hover:bg-green-700"
-              disabled={dischargeMut.isPending || !dischargeForm.discharge_summary.trim()}
+              disabled={dischargeMut.isPending || !dischargeForm.discharge_summary.trim() || summaryUnfinished(dischargeForm.discharge_summary)}
               onClick={() => dischargeMut.mutate()}>
               {dischargeMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Confirm Discharge
             </Button>

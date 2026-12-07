@@ -255,98 +255,67 @@ def _batch_patient_cards(patients: list[dict]) -> list[dict]:
 
 
 def _search_patients_by_term(term: str, limit: int) -> list[dict]:
-    """Search patients by name/MRN/phone/HMO ID.
+    """Search patients by name, MRN, phone or HMO ID, best match first.
 
-    NOTE on ordering: every query below appends "id" as a secondary sort key
-    after the natural sort column. Postgres gives no ordering guarantee among
-    rows tied on the primary sort column (e.g. dozens of patients sharing the
-    exact last_name "AKINOLA") — without a tiebreaker, which rows survive a
-    LIMIT cutoff is arbitrary and can change between queries as autovacuum/
-    ANALYZE alter the scan plan, silently dropping a real match from results
-    that previously included it. This was caught in production (2026-07): a
-    patient who appeared in search one day was gone from it the next, despite
-    the row being fully intact — a pagination bug, not data loss.
+    Ranking happens in the database BEFORE the limit (fixed 6 Dec 2026). The old version fetched the first 40 matches in
+    surname order and only then ranked them, so with a common word ("test patient" matches hundreds of records) an exact
+    match whose surname sorted late was cut off and never shown. Order now:
+      0 exact MRN / phone / HMO ID
+      1 exact full name (either order, spacing and case ignored)
+      2 every word starts a word in the name ("ade bol" -> "ADEKUNLE BOLA")
+      3 the name starts with what was typed
+      4 every word appears somewhere in the name
+      5 MRN / phone / HMO ID contains it
+    ties: A-Z by first name, then surname, then id (stable, so paging never drops a row).
     """
-    safe = term.strip()
+    import re
+    from src.fin.db import q as _q, tx as _tx
+
+    safe = " ".join(term.split())[:100]
     if not safe:
         return []
-    columns = "id,mrn,first_name,last_name,date_of_birth,gender,phone,email,address,next_of_kin_name,next_of_kin_phone,father_name,place_of_birth,hmo_provider,hmo_id,is_active,blood_group,genotype,allergies,registered_at"
-    parts = safe.split()
+    def _like(s: str) -> str:
+        return "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    words = safe.lower().split()[:6]
+    digits = "" if any(ch.isalpha() for ch in safe) else "".join(ch for ch in safe if ch.isdigit())
 
-    seen_ids: set = set()
-    deduped: list[dict] = []
-
-    def _add_rows(rows: list[dict]) -> None:
-        for r in rows:
-            key = r.get("id") or r.get("mrn")
-            if key not in seen_ids:
-                seen_ids.add(key)
-                deduped.append(r)
-
-    # For multi-word input (e.g. "MOFE AKINOLA"), run a precise AND-across-words
-    # match FIRST and give it its own limit — every word must appear somewhere
-    # in first_name/last_name. True full-name matches are rare, so this query
-    # is never at risk of being truncated out by ties on a much more common
-    # single field (e.g. a shared surname) the way the broader OR query below
-    # can be.
-    if len(parts) >= 2:
-        try:
-            q = db.table(TABLE_PATIENTS).select(columns)
-            for word in parts:
-                q = q.or_(f"first_name.ilike.%{word}%,last_name.ilike.%{word}%")
-            exact = q.order("last_name").order("id").limit(limit * 2).execute()
-            _add_rows(exact.data or [])
-        except Exception:
-            pass
-
-    # Broader single-field OR match — catches MRN/phone/HMO ID hits and
-    # partial/fuzzy name matches the precise query above wouldn't.
-    if len(deduped) < limit:
-        conditions = [
-            f"mrn.ilike.%{safe}%",
-            f"first_name.ilike.%{safe}%",
-            f"last_name.ilike.%{safe}%",
-            f"phone.ilike.%{safe}%",
-            f"hmo_id.ilike.%{safe}%",
-        ]
-        if len(parts) >= 2:
-            for word in parts:
-                conditions += [
-                    f"first_name.ilike.%{word}%",
-                    f"last_name.ilike.%{word}%",
-                ]
-        try:
-            result = (
-                db.table(TABLE_PATIENTS)
-                .select(columns)
-                .or_(",".join(conditions))
-                .order("last_name")
-                .order("id")   # deterministic tiebreak — see docstring
-                .limit(limit * 2)   # fetch extra so re-ranking has enough to pick from
-                .execute()
-            )
-            _add_rows(result.data or [])
-        except Exception:
-            # Fallback: single OR query across all fields (1 query, not 5)
-            try:
-                fallback_or = f"mrn.ilike.%{safe}%,first_name.ilike.%{safe}%,last_name.ilike.%{safe}%,phone.ilike.%{safe}%,hmo_id.ilike.%{safe}%"
-                resp = db.table(TABLE_PATIENTS).select(columns).or_(fallback_or).order("id").limit(limit * 2).execute()
-                _add_rows(resp.data or [])
-            except Exception:
-                pass
-
-    rows = deduped
-
-    # Re-rank multi-word results: patients matching ALL parts in their combined
-    # name rank first, so "TOBILOBA OGUNTOSIN" surfaces before incidental hits.
-    if len(parts) >= 2:
-        words_lower = [w.lower() for w in parts]
-        def _score(r: dict) -> int:
-            combined = f"{r.get('first_name', '')} {r.get('last_name', '')}".lower()
-            return 0 if all(w in combined for w in words_lower) else 1
-        rows = sorted(rows, key=_score)
-
-    return rows[:limit]
+    name = "lower(regexp_replace(trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')), '\\s+', ' ', 'g'))"
+    rname = "lower(regexp_replace(trim(coalesce(last_name, '') || ' ' || coalesce(first_name, '')), '\\s+', ' ', 'g'))"
+    word_conds = " AND ".join(["(first_name ILIKE %s OR last_name ILIKE %s)"] * len(words))
+    word_args: list = []
+    for w in words:
+        word_args += [_like(w), _like(w)]
+    id_conds = "mrn ILIKE %s OR phone ILIKE %s OR hmo_id ILIKE %s"
+    id_args = [_like(safe)] * 3
+    intl = ""
+    if len(digits) >= 6:            # 0708..., +234 708..., (070) 8... all find the same phone
+        local = digits[3:] if digits.startswith("234") else digits.lstrip("0")
+        intl = "234" + local
+        id_conds += " OR phone_intl LIKE %s"      # phone_intl is the digits-only 234... form, filled for every phone
+        id_args += [_like(local)]
+    prefix_re = "".join(f"(?=.*\\m{re.escape(w)})" for w in words)   # each word starts a word in the name
+    sql = f"""
+        SELECT id, mrn, first_name, last_name, date_of_birth, gender, phone, email, address, next_of_kin_name,
+               next_of_kin_phone, father_name, place_of_birth, hmo_provider, hmo_id, is_active, blood_group, genotype,
+               allergies, registered_at
+        FROM (
+            SELECT *,
+                   CASE WHEN lower(mrn) = %s OR lower(coalesce(hmo_id, '')) = %s
+                             OR (%s <> '' AND phone_intl = %s) THEN 0
+                        WHEN {name} = %s OR {rname} = %s THEN 1
+                        WHEN {name} ~ %s THEN 2
+                        WHEN {name} LIKE %s THEN 3
+                        WHEN {word_conds} THEN 4
+                        ELSE 5 END AS _rank
+            FROM royan_patients
+            WHERE ({word_conds}) OR {id_conds}
+        ) m
+        ORDER BY _rank, upper(first_name), upper(last_name), id
+        LIMIT %s"""
+    low = safe.lower()
+    args = [low, low, intl, intl, low, low, prefix_re, _like(low)[1:]] + word_args + word_args + id_args + [limit]
+    with _tx() as conn:
+        return _q(conn, sql, args)
 
 
 # Per-patient aggregation now lives in services/patient_context.py (the SDIL
@@ -583,7 +552,9 @@ def update_patient(mrn: str, payload: PatientUpdate, user=Depends(verify_jwt)):
     updates.pop("blood_type", None)
 
     try:
-        db.table(TABLE_PATIENTS).update(updates).eq("id", patient["id"]).execute()
+        from datetime import datetime, timezone
+        stamped = {**updates, "updated_at": datetime.now(timezone.utc).isoformat()}   # "last updated" follows edits
+        db.table(TABLE_PATIENTS).update(stamped).eq("id", patient["id"]).execute()
     except Exception as exc:
         logger.error("Patient update failed for MRN=%s: %s", mrn, exc)
         raise HTTPException(status_code=500, detail="Update failed")

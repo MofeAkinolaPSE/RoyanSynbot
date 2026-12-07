@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { LetterheadSwitch, type Brand } from "./LetterheadSwitch";
+import { EmailResultsButton } from "./EmailResultsButton";
 
 type Dict = Record<string, any>;
 type Kind = "lab" | "scan";
@@ -292,6 +293,10 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
           </DialogTitle>
           <div className="flex items-center gap-3">
             {r && <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} />}
+            {r && (
+              <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)}
+                disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
+            )}
             <Button size="sm" className="gap-1.5" disabled={!r} onClick={() => printReport(sheet.current, title)}>
               <Printer className="h-3.5 w-3.5" /> Print
             </Button>

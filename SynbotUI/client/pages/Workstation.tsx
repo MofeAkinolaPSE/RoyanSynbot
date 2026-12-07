@@ -23,6 +23,7 @@ import { canViewByRoles, getNavEntryByHref } from "@/lib/nav-access";
 import { WORKSTATION_FEATURED, resolvePrimaryRole, type RoleKey } from "@/lib/workstation-config";
 import { QuickAccessCard } from "@/components/workstation/QuickAccessCard";
 import { MetricTile } from "@/components/workstation/MetricTile";
+import { MyInvestigationsCard } from "@/components/doctor/MyInvestigationsCard";
 import { cn } from "@/lib/utils";
 
 const OPS_VIEW_ROLES: RoleKey[] = ["admin", "management", "ops", "receptionist"];
@@ -282,6 +283,10 @@ export default function Workstation() {
           </CardContent>
         </Card>
       )}
+
+      {/* Labs and scans this person ordered: back, and still out (training, 2 Dec 2026). Doctors always see it;
+          anyone else who has placed orders (an admin covering a clinic) sees it once they have some. */}
+      {roles.includes("doctor") ? <MyInvestigationsCard /> : (primaryRole === "admin" || primaryRole === "management") && <MyInvestigationsCard hideWhenEmpty />}
 
       {isLeader && execQ.data && (() => {
         const x: any = execQ.data;

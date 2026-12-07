@@ -35,7 +35,9 @@ def users(limit: int = 500) -> List[Dict[str, Any]]:
     with tx() as conn:
         rows = q(conn, """SELECT u.id::text AS id, u.email, u.roles, u.is_active, u.created_at, u.updated_at,
                                  s.id::text AS staff_id, s.full_name, s.department AS unit, s.designation AS job_title,
-                                 s.role AS staff_role
+                                 s.role AS staff_role, s.personal_email, u.must_change_password, u.credentials_sent_at,
+                                 u.credentials_sent_to, u.password_changed_at, u.temp_password_expires_at,
+                                 (u.must_change_password AND u.temp_password_expires_at < now()) AS temp_password_expired
                           FROM royan_users u
                           LEFT JOIN royan_staff s ON s.user_id=u.id AND s.quarantined_at IS NULL
                           ORDER BY u.created_at DESC LIMIT %s""", (limit,))

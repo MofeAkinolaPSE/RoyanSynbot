@@ -21,10 +21,31 @@ import { CONSULTING_ROOMS } from "./ConsultingRoomBoard";
 export type DoctorToday = {
   id: string; full_name: string; department?: string; specialty?: string; room?: string | null;
   on_clock: boolean; rostered: boolean; on_leave: boolean; on_seat: boolean; waiting: number; starts?: string; ends?: string;
+  // signed in to Roy and active in the last few minutes (item 2.5)
+  online?: boolean;
+  // the first-visit fee the desk will charge: own fee, else the specialty's, else General Practice (item 2.4)
+  consultation_fee?: number | string | null; fee_specialty?: string | null; own_fee?: boolean;
 };
 
 export function useDoctorsToday() {
   return useQuery({ queryKey: ["doctors-today"], queryFn: () => api.hospital.queue.doctorsToday(), refetchInterval: 60_000 });
+}
+
+/** Item 2.5: is the doctor actually signed in right now (not just rostered or given a room)? */
+function SignedIn({ d }: { d: DoctorToday }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-xs", d.online ? "text-emerald-600" : "text-muted-foreground")}
+          title={d.online ? "Signed in to Roy now" : "Not signed in to Roy at the moment"}>
+      <span className={cn("h-1.5 w-1.5 rounded-full", d.online ? "bg-emerald-500" : "bg-muted-foreground/40")} />
+      {d.online ? "signed in" : "not signed in"}
+    </span>
+  );
+}
+
+/** Item 2.4: what the desk will charge for a first visit with this doctor. */
+function fee(d: DoctorToday) {
+  if (d.consultation_fee === null || d.consultation_fee === undefined) return null;
+  return `₦${Number(d.consultation_fee).toLocaleString()}${d.own_fee ? " (own fee)" : d.fee_specialty ? ` · ${d.fee_specialty}` : ""}`;
 }
 
 function status(d: DoctorToday) {
@@ -56,6 +77,7 @@ export function DoctorPicker({ value, onChange }: { value: string; onChange: (d:
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{chosen.full_name}</div>
           <div className="text-xs text-muted-foreground">{chosen.room ?? "no room assigned"} · {chosen.waiting} waiting for them today</div>
+          <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"><SignedIn d={chosen} />{fee(chosen) && <span>· first visit {fee(chosen)}</span>}</div>
         </div>
         <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Change doctor" onClick={() => onChange(null)}><X className="h-3.5 w-3.5" /></Button>
       </div>
@@ -87,6 +109,7 @@ export function DoctorPicker({ value, onChange }: { value: string; onChange: (d:
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm">{d.full_name}</div>
                     <div className={cn("truncate text-xs", st.cls)}>{st.label}{d.specialty ? <span className="text-muted-foreground"> · {d.specialty}</span> : null}</div>
+                    <div className="flex items-center gap-1.5 truncate text-xs text-muted-foreground"><SignedIn d={d} />{fee(d) && <span className="truncate">· {fee(d)}</span>}</div>
                   </div>
                   {d.waiting > 0 && <Badge variant="outline" className="shrink-0 text-xs">{d.waiting}</Badge>}
                 </button>
@@ -141,6 +164,7 @@ export function RoomBoard() {
                 {held ? (
                   <>
                     <span className="min-w-0 flex-1 truncate text-sm">{held.full_name}{held.waiting ? <span className="text-xs text-muted-foreground"> · {held.waiting} waiting</span> : null}</span>
+                    <SignedIn d={held} />
                     <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={`Free ${room}`} disabled={clear.isPending}
                             onClick={() => { const id = idFor(room); if (id) clear.mutate(id); }}><X className="h-3.5 w-3.5" /></Button>
                   </>

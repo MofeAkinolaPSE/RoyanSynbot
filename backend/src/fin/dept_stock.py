@@ -97,16 +97,96 @@ def catalog(conn, department: Optional[str] = None, q_text: Optional[str] = None
     return rows
 
 
+# Quick-add (6.3): what each store is known to use, so no store starts as a blank page. Hope recorded every dispensing's
+# visit as "Pharmacy", so a department's use is read from where the patient was when it was dispensed: on a ward stay,
+# on the day of their surgery, on the day of a urology or physiotherapy visit (Hope's charge lines, and go-live visits).
+_UROLOGY = r"(\murolog|cystoscop|uretero|urethr|prostat|turp|lithotrip|nephrostom|orchid|hydrocele|vasectom|circumcis|catheter)"
+_PHYSIO = r"physio"
+_DAY_SOURCES = {
+    "THEATRE": ("on the day of their surgery",
+                """SELECT patient_id, charge_date AS day FROM fin_hope_charges WHERE category = 'Surgery'
+                   UNION SELECT patient_id, scheduled_date FROM royan_theatre_cases WHERE scheduled_date IS NOT NULL"""),
+    "UROLOGY": ("on the day of a urology visit or procedure",
+                f"""SELECT patient_id, charge_date FROM fin_hope_charges WHERE service ~* '{_UROLOGY}'
+                    UNION SELECT patient_id, created_at::date FROM royan_encounters
+                    WHERE COALESCE(clinic_specialty, '') ~* 'urolog' OR COALESCE(department, '') ~* 'urolog'"""),
+    "PHYSIOTHERAPY": ("on the day of a physiotherapy visit",
+                      f"""SELECT patient_id, charge_date FROM fin_hope_charges WHERE service ~* '{_PHYSIO}' OR category ~* '{_PHYSIO}'
+                          UNION SELECT patient_id, created_at::date FROM royan_encounters
+                          WHERE COALESCE(clinic_specialty, '') ~* 'physio' OR COALESCE(department, '') ~* 'physio'"""),
+}
+_CLINICAL = {"WARD", "THEATRE", "UROLOGY", "PHYSIOTHERAPY", "LAB", "CENTRAL_STORES"}
+_ITEM = """trim(f.generic_name || CASE WHEN COALESCE(f.strength,'') <> '' AND f.generic_name NOT ILIKE '%%' || f.strength || '%%'
+                                     THEN ' ' || f.strength ELSE '' END)"""
+_COST = """COALESCE(NULLIF(f.unit_cost, 0), (SELECT b.unit_cost FROM royan_inventory_batches b WHERE b.formulary_id = f.id
+                                             AND b.unit_cost > 0 ORDER BY b.received_at DESC NULLS LAST LIMIT 1))"""
+
+
+def _used(conn, department: str) -> List[Dict[str, Any]]:
+    """Drugs and consumables dispensed to this department's patients in the last year, consumables first."""
+    if department == "WARD":
+        why = "to patients on a ward"
+        found = """SELECT d.formulary_id, d.quantity_dispensed, d.dispensed_at FROM royan_dispensing d
+                   WHERE d.dispensed_at >= now() - interval '365 days' AND d.formulary_id IS NOT NULL
+                     AND EXISTS (SELECT 1 FROM royan_ward_stay_history w WHERE w.patient_id = d.patient_id
+                                 AND d.dispensed_at >= w.admitted_at AND d.dispensed_at < COALESCE(w.discharged_at, now()))"""
+    elif department in _DAY_SOURCES:
+        why, days = _DAY_SOURCES[department]
+        found = f"""WITH days AS (SELECT DISTINCT patient_id, day FROM ({days}) x(patient_id, day)
+                                  WHERE patient_id IS NOT NULL AND day >= current_date - 365)
+                    SELECT d.formulary_id, d.quantity_dispensed, d.dispensed_at FROM days
+                    JOIN royan_dispensing d ON d.patient_id = days.patient_id
+                     AND d.dispensed_at >= days.day AND d.dispensed_at < days.day + 1
+                    WHERE d.formulary_id IS NOT NULL"""
+    else:
+        return []
+    rows = q(conn, f"""
+        WITH used AS ({found})
+        SELECT {_ITEM} AS item, f.code AS item_code, {_COST} AS unit_cost, f.category AS kind,
+               COUNT(*) AS given, SUM(u.quantity_dispensed) AS quantity, MAX(u.dispensed_at)::date AS last_given
+        FROM used u JOIN royan_drug_formulary f ON f.id = u.formulary_id
+        GROUP BY f.id ORDER BY (f.category = 'consumable') DESC, COUNT(*) DESC LIMIT 60""")
+    for r in rows:
+        r["group"], r["why"] = "used", f"Dispensed {why} in the last year"
+    return rows
+
+
 def usage(conn, department: str) -> Dict[str, Any]:
-    """What the department used: for Immunisation, the vaccines given (from the vaccination records)."""
-    if department != "IMMUNISATION":
-        return {"rows": []}
-    rows = q(conn, """SELECT regexp_replace(upper(trim(vaccine_name)), '[[:space:]]+', ' ', 'g') AS item, COUNT(*) AS given,
-                             COUNT(*) FILTER (WHERE date_given >= current_date - 90) AS last_90_days,
-                             COUNT(*) FILTER (WHERE date_given >= date_trunc('year', current_date)) AS this_year,
-                             MAX(date_given) AS last_given
-                      FROM royan_immunisation WHERE trim(COALESCE(vaccine_name,'')) <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 60""")
-    return {"title": "Vaccines given", "rows": rows}
+    """What a store is known to use, for its quick-add list: Immunisation the vaccines given; the clinical stores what
+    was dispensed to their patients, then the hospital's consumables; Central stores what the other stores stock."""
+    department = department.upper()
+    if department == "IMMUNISATION":
+        rows = q(conn, """SELECT regexp_replace(upper(trim(vaccine_name)), '[[:space:]]+', ' ', 'g') AS item, COUNT(*) AS given,
+                                 COUNT(*) FILTER (WHERE date_given >= current_date - 90) AS last_90_days,
+                                 COUNT(*) FILTER (WHERE date_given >= date_trunc('year', current_date)) AS this_year,
+                                 MAX(date_given) AS last_given, 'used' AS "group"
+                          FROM royan_immunisation WHERE trim(COALESCE(vaccine_name,'')) <> '' GROUP BY 1 ORDER BY 2 DESC LIMIT 60""")
+        return {"title": "Vaccines from the records", "rows": rows,
+                "groups": {"used": "These vaccines have been given here but are not on the shelf yet."}}
+    rows = _used(conn, department)
+    groups: Dict[str, str] = {}
+    if rows:
+        groups["used"] = rows[0]["why"] + " but not on this store's shelf."
+    if department in _CLINICAL:
+        seen = {r["item"].upper() for r in rows}
+        cons = [r for r in q(conn, f"""SELECT {_ITEM} AS item, f.code AS item_code, {_COST} AS unit_cost, f.category AS kind
+                                       FROM royan_drug_formulary f WHERE f.category = 'consumable' AND f.is_active IS NOT FALSE
+                                       ORDER BY 1""") if r["item"].upper() not in seen]
+        for r in cons:
+            r["group"] = "consumable"
+        rows += cons
+        groups["consumable"] = "The hospital's consumables (from the pharmacy formulary)."
+    if department == "CENTRAL_STORES":
+        other = q(conn, """SELECT DISTINCT ON (upper(item_name)) item_name AS item, item_code, unit_cost, department AS kind
+                           FROM royan_department_stock WHERE is_active AND department <> 'CENTRAL_STORES'
+                             AND trim(COALESCE(item_name,'')) <> '' ORDER BY upper(item_name), updated_at DESC NULLS LAST""")
+        for r in other:
+            r["group"] = "other_store"
+        rows += other
+        groups["other_store"] = "Stocked in the department stores, which Central stores supplies."
+    titles = {"WARD": "Used on the wards", "THEATRE": "Used in theatre", "UROLOGY": "Used in urology",
+              "PHYSIOTHERAPY": "Used in physiotherapy", "LAB": "Laboratory consumables", "CENTRAL_STORES": "Items to stock centrally"}
+    return {"title": titles.get(department, "Known items"), "rows": rows, "groups": groups}
 
 
 def moves(conn, stock_id: int) -> List[Dict[str, Any]]:
@@ -321,6 +401,17 @@ def reorder_receive(conn, ctx, rid: int, data: Dict[str, Any]) -> Dict[str, Any]
     if rq <= 0:
         raise invalid("Enter the quantity received")
     cost = money(data["unit_cost"]) if data.get("unit_cost") not in (None, "") else None
+    amount = data.get("invoice_amount")
+    if cost is None and amount not in (None, ""):          # only the invoice total given: that is the unit cost
+        cost = money(Decimal(str(amount)) / rq)
+
+    # 0) The supplier's invoice (item 6.1), checked before anything moves so a mistake stops the whole receipt.
+    from src.fin import supplier_invoices
+    inv_no = (data.get("supplier_invoice_number") or "").strip()
+    sup_id = data.get("supplier_id") or None
+    goods = money(rq * cost) if cost is not None else None
+    checked = (supplier_invoices.check(conn, supplier_id=sup_id, supplier_name=data.get("supplier_name") or r.get("supplier_name"),
+                                       invoice_number=inv_no, amount=amount, goods_value=goods) if inv_no else None)
 
     # 1) Stock onto the shelf (its own batch) — the standard receive posting (DR inventory / CR GRNI if in books).
     added = add_item(conn, ctx, {
@@ -329,21 +420,16 @@ def reorder_receive(conn, ctx, rid: int, data: Dict[str, Any]) -> Dict[str, Any]
         "manufacture_date": data.get("manufacture_date"), "quantity": rq, "unit_cost": cost,
         "reason": f"Reorder #{r['id']} received"})
 
-    # 2) The supplier bill (clears GRNI → AP) — only when we have a supplier, an invoice number, a cost,
-    #    and the store is in the books (otherwise there is no GRNI balance to clear).
-    bill_id = bill_number = None
-    sup_id = data.get("supplier_id") or None
-    inv_no = (data.get("supplier_invoice_number") or "").strip()
+    # 2) The invoice: posted as the supplier bill (clears GRNI → AP) when the store is in the books and the supplier is
+    #    on file; otherwise kept for Finance, file included.
+    bill_id = bill_number = invoice = None
     in_books = bool((q1(conn, "SELECT bool_or(in_books) b FROM royan_department_stock WHERE department=%s", (r["department"],)) or {}).get("b"))
-    if sup_id and inv_no and cost is not None and in_books:
-        from src.fin import purchases
-        grni = rules.account(conn, ctx.entity_id, "GOODS_RECEIVED_NOT_INVOICED")
-        bill = purchases.create_bill(conn, ctx, {
-            "supplier_id": sup_id, "supplier_invoice_number": inv_no,
-            "bill_date": data.get("bill_date") or dt.date.today(),
-            "lines": [{"line_type": "EXPENSE", "account_id": str(grni["id"]), "quantity": rq, "unit_cost": cost,
-                       "description": f"{r['department'].title()} store: {r['item_name']} (reorder #{r['id']})"}]})
-        bill_id, bill_number = bill["id"], bill.get("bill_number")
+    if checked:
+        invoice = supplier_invoices.record(
+            conn, ctx, department=r["department"], source_type="STORE_REORDER", source_id=str(r["id"]), checked=checked,
+            invoice_date=data.get("bill_date") or data.get("invoice_date"), goods_value=goods, receipt_in_books=in_books,
+            item_summary=f"{r['department'].title()} store: {rq:g} x {r['item_name']} (reorder #{r['id']})")
+        bill_id, bill_number = invoice["bill_id"], invoice["bill_number"]
 
     ex(conn, """UPDATE royan_store_reorder_requests SET status='received', received_at=now(), received_qty=%s,
                 unit_cost=%s, supplier_id=%s, bill_id=%s, decided_by=%s WHERE id=%s""",
@@ -353,6 +439,7 @@ def reorder_receive(conn, ctx, rid: int, data: Dict[str, Any]) -> Dict[str, Any]
     out = reorder_get(conn, rid)
     out["stock_id"] = added.get("id")
     out["bill_number"] = bill_number
+    out["invoice"] = invoice
     return out
 
 

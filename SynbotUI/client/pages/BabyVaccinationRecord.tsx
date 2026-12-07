@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +47,8 @@ type DoseRow = {
   next_due_date: string;
   reaction: string;
   isOther?: boolean;
+  // what the dose is billed as: "" = the vaccine's usual price-list item, "0" = record only, else a service id
+  service_id?: string;
 };
 
 const emptyOtherRow: DoseRow = {
@@ -68,6 +70,8 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export default function BabyVaccinationRecord() {
   const { patientId } = useParams<{ patientId: string }>();
+  // Opened from today's immunisation queue: the doses are given (and billed) on that visit.
+  const encounterId = new URLSearchParams(useLocation().search).get("encounter") || undefined;
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -100,6 +104,14 @@ export default function BabyVaccinationRecord() {
     [schedule],
   );
 
+  const billingQ = useQuery({ queryKey: ["vaccine-billing"], queryFn: () => api.hospital.mch.vaccineBilling(), staleTime: 600_000 });
+  const vaccineServices = billingQ.data?.services ?? [];
+  const mappedService = (name: string) => {
+    const m = billingQ.data?.map ?? {};
+    const k = Object.keys(m).find((x) => x.toLowerCase() === name.trim().toLowerCase());
+    return k && m[k] ? String(m[k]) : "";
+  };
+
   const doseMut = useMutation({
     mutationFn: (rows: DoseRow[]) => api.hospital.mch.logImmunisation(
       patientId!,
@@ -113,10 +125,19 @@ export default function BabyVaccinationRecord() {
           site: rest.site || undefined,
           next_due_date: rest.next_due_date || undefined,
           reaction: rest.reaction || undefined,
+          encounter_id: encounterId ? Number(encounterId) : undefined,
+          service_id: rest.service_id ? Number(rest.service_id) : undefined,
         })),
     ),
     onSuccess: (res: any) => {
-      toast({ title: `${res?.count ?? "Immunisation"} dose(s) recorded` });
+      const b = res?.bill;
+      toast({
+        title: `${res?.count ?? "Immunisation"} dose(s) recorded`,
+        description: b?.bill ? `Bill ${b.bill.bill_number}: ₦${Number(b.bill.patient_balance ?? 0).toLocaleString()} to pay at the cashier`
+          : b?.error ? b.error : undefined,
+      });
+      if (b?.unpriced?.length) toast({ title: "Not charged - no price set", description: b.unpriced.join(", ") });
+      qc.invalidateQueries({ queryKey: ["immunisation-queue"] });
       setDoseOpen(false);
       qc.invalidateQueries({ queryKey: ["baby-schedule", patientId] });
       qc.invalidateQueries({ queryKey: ["baby-immunisation-history", patientId] });
@@ -126,9 +147,13 @@ export default function BabyVaccinationRecord() {
   });
 
   const openDoseDialog = () => {
+    // Ticked: only what is due now (overdue, or due within 14 days). A child with a long backlog must not be
+    // recorded - and billed - for every missed dose at once; the nurse ticks what is actually given.
+    const soon = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
     const due = schedule.filter(s => s.status === "overdue" || s.status === "upcoming");
     setDoseRows(due.map(s => ({
-      checked: true,
+      checked: s.status === "overdue" ? (s.days_overdue ?? 0) <= 90 : !!s.due_date && s.due_date <= soon,
+      service_id: mappedService(s.vaccine_name),
       vaccine_name: s.vaccine_name,
       dose_number: "",
       date_given: todayIso(),
@@ -355,6 +380,19 @@ export default function BabyVaccinationRecord() {
                           className="bg-background border-border text-foreground text-sm h-8" />
                       </div>
                     ))}
+                    {/* Item 3.1: what the dose is billed as on today's visit (pre-filled from the vaccine's usual item). */}
+                    <div className="col-span-2 space-y-1">
+                      <Label className="text-xs text-muted-foreground">Billed as</Label>
+                      <select className="h-8 w-full rounded-md border bg-background px-2 text-sm"
+                        value={row.service_id ?? ""}
+                        onChange={e => setDoseRows(rows => rows.map((r, j) => j === i ? { ...r, service_id: e.target.value } : r))}>
+                        <option value="">{mappedService(row.vaccine_name) ? "Usual price for this vaccine" : "No usual price - pick one, or record only"}</option>
+                        <option value="0">Record only - no charge (given free or elsewhere)</option>
+                        {vaccineServices.map((s) => (
+                          <option key={s.id} value={String(s.id)}>{s.name}{Number(s.base_price) ? ` · ₦${Number(s.base_price).toLocaleString()}` : " · no price set"}</option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
               </div>

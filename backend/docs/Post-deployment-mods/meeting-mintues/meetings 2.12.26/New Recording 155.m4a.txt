@@ -1,0 +1,71 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+And then they can, just a small page, they can just put their feedback. Yeah, yeah, yeah. And stop the system.
+
+Because we already can, not all the time. What we need to have is access a particular page on the system. And I don't know if that's risky or not.
+
+It would just be a kind of a page. It would be a light start middle page that is not going to get to the rest of the system. It's just a simple page.
+
+It can be a, maybe a page for you that will be having the storage or grabbing the list of feedbacks. Okay, so it would be like in the two folders. That would be a period, it won't be a list.
+
+It would be in quality and safety anyways. Okay. Under quality control, not the one.
+
+Quality control. Under quality control. She would be the one that would click it and send a list for feedback.
+
+Okay. So you don't send it to a, all the patients in here. It would be a periodic sort of thing.
+
+Okay. So you can walk on in one of those. You can also just keep walking on it.
+
+No problem. Then we will link it. Let's see if it works.
+
+What's loading? I've not looked at the dump yet. It's still loading. Let me check it first.
+
+Let me keep an eye on it. Okay. It's still loading.
+
+Because I don't think this is the latest dump. So if any work we're doing now has to be- Like how many weeks? Like 20 minutes. 20 minutes.
+
+20 minutes, 20 to 30 minutes. Two tests. Hello, ma'am.
+
+Hey, good to see you. Yeah, I'm here too, though. Checking on you.
+
+Oh. Oh. I said I will create the payment system and when you come tomorrow we will talk about it.
+
+It cost me one hour. If you can solve that issue today, let's solve it tomorrow. Alright, no problem. 
+
+We will see tomorrow. No problem. I will call you tomorrow.
+
+Alright, no problem. Okay, I will call you tomorrow. Alright.
+
+Yes, yes. Hold up, so I took a look at the... Those are the general ones. Yeah.
+
+The other thing to look at, I think, was the server currently shows, right? And that shows the invoice number, not the bill number. The invoice number with RHB, so on and so forth. But what the local app is showing me now is a bill number.
+
+Bill, BL26. I don't want the bill number. I want an invoice number.
+
+And that, I think, explains why you're not finding those numbers in some invoices. So pay attention to the invoice number, not the bill number. Do you get it? So let's rework that real quick before the dump is done, in a sense.
+
+The first image shows you what's on the client server. And that's the way you should look. The second image shows you what's on our local server.
+
+And I don't want that. I want the invoice numbers showing on the invoice registry, not the bill numbers. Yeah, that's it.
+
+Yeah, that's it. Yeah. Yeah, that's it.
+
+I'll wait for you. So you can send an email. Yeah, so that I can complete.
+
+I want you to start creating the accounts. OK. I can open it.
+
+I can open it. Let me see if I can. I have to check if I've done the email setup first.
+
+OK. We're talking about that email. Yeah.
+
+So there's a back end. Because I need to set up on Google first. Then I'm going to connect Google to the app so that I can send the email.
+
+So I'm not sure if I've set that up yet. Yeah. Let's try and do it now.
+
+Try it. OK. I'll check it out.
+
+Let's try it out. Let's try it out. I'll set up that.
+
+I'll set up that. Yeah. Let's set up that.
+
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)

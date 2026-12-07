@@ -354,6 +354,10 @@ async def submit_report(order_id: int, payload: ReportSubmit, user=Depends(verif
             "order_id": order_id,
             "modality": order.get("modality"),
         })
+        # The visit waits for every lab AND scan; the last one back moves it on (4 Dec 2026 - a reported scan
+        # used to leave the OPD queue saying "lab ordered").
+        from src.routers.lab import _advance_encounter_after_result
+        _advance_encounter_after_result(order.get("encounter_id"))
     return {"ok": True, "order_id": order_id, "tat_minutes": tat_minutes}
 
 

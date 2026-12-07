@@ -349,3 +349,156 @@ def summary() -> Dict[str, Any]:
             "requested": int(o["requested"] or 0), "approved": int(o["approved"] or 0), "ordered": int(o["ordered"] or 0),
             "overdue_orders": int(o["overdue"] or 0), "purchases_12m": s["spend_12m"], "purchases_to": s["purchases_to"],
             "active_suppliers": s["active_12m"], "owed_suppliers": s["owed"]}
+
+
+# ---------------------------------------------------------------------------
+# Recent orders and deliveries per store (item 6.2). Each delivery and order carries a key that opens its story
+# (services/stock_story.py): hope:<GRN>, batch:<id>, move:<id>; orders pharmacy/<id> or store/<id>.
+# ---------------------------------------------------------------------------
+
+_STORE_ORDER_STATUS = {"requested": "requested", "approved": "approved", "ordered": "with supplier",
+                       "received": "received", "cancelled": "cancelled"}
+
+
+def by_store(limit: int = 8) -> Dict[str, Any]:
+    """Every store Royan runs: what it holds, what it spent, its open orders and data flags, its latest orders and
+    deliveries (newest first) and six months of deliveries by value. A delivery dated after today is a typing mistake in
+    the source: it is left out of "recent" and flagged (services/data_flags.py)."""
+    t = dt.date.today()
+    six = (t.replace(day=1) - dt.timedelta(days=160)).replace(day=1)
+    with tx() as conn:
+        stores = q(conn, "SELECT code, name FROM royan_stores WHERE is_active ORDER BY sort, name")
+        flags = {r["department"]: r for r in q(conn, """
+            SELECT department, COUNT(*) AS n, COUNT(*) FILTER (WHERE severity <> 'info') AS warn
+            FROM royan_data_flags WHERE status='OPEN' GROUP BY department""")}
+        flag_refs = {r["ref"] for r in q(conn, """SELECT ref FROM royan_data_flags WHERE status='OPEN'
+                                                 UNION SELECT 'hope:' || (detail->>'grn') FROM royan_data_flags
+                                                 WHERE status='OPEN' AND detail->>'grn' IS NOT NULL""")}
+
+        # Pharmacy -------------------------------------------------------------------------------------------
+        ph_orders = q(conn, f"{_ORDER_SQL} ORDER BY r.created_at DESC LIMIT %s", (limit,))
+        ph_counts = q1(conn, """SELECT COUNT(*) FILTER (WHERE status IN ('recommended','approved','ordered')) AS open,
+                                       COUNT(*) FILTER (WHERE status='ordered' AND expected_date < %s) AS overdue
+                                FROM royan_replenishment_requests""", (t,))
+        ph_deliv = q(conn, """
+            (SELECT 'hope:' || grn_number AS key, grn_number AS ref, received_date AS date, MAX(supplier_name) AS supplier,
+                    MAX(supplier_invoice) AS invoice_number, COUNT(*) AS lines, SUM(amount) AS amount,
+                    (array_agg(description ORDER BY amount DESC NULLS LAST))[1] AS first_item, NULL::text AS bill_number,
+                    NULL::text AS invoice_status, 'Hope' AS source
+             FROM fin_hist_purchase_lines WHERE received_date <= %(t)s AND grn_number IS NOT NULL
+             GROUP BY grn_number, received_date ORDER BY received_date DESC, grn_number DESC LIMIT %(n)s)
+            UNION ALL
+            (SELECT 'batch:' || b.id, b.batch_number, b.received_at, COALESCE(i.supplier_name, b.supplier), i.invoice_number, 1,
+                    COALESCE(i.amount, b.quantity_received * b.unit_cost),
+                    COALESCE(f.generic_name, f.brand_name, f.code) || ' x ' || trim(to_char(b.quantity_received, 'FM999G999G990D999')),
+                    fb.bill_number, i.status, 'Royan'
+             FROM royan_inventory_batches b
+             LEFT JOIN royan_drug_formulary f ON f.id=b.formulary_id
+             LEFT JOIN royan_supplier_invoices i ON i.source_type='PHARMACY_BATCH' AND i.source_id=b.id::text
+             LEFT JOIN fin_supplier_bills fb ON fb.id=i.bill_id
+             WHERE b.external_source IS NULL AND b.received_at <= %(t)s
+             ORDER BY b.received_at DESC, b.id DESC LIMIT %(n)s)""", {"t": t, "n": limit})
+        ph_stats = q1(conn, """SELECT MAX(received_date) AS last, SUM(amount) FILTER (WHERE received_date > %(t)s::date - 30) AS v30,
+                                      COUNT(DISTINCT grn_number) FILTER (WHERE received_date > %(t)s::date - 30) AS n30,
+                                      COUNT(DISTINCT supplier_id) FILTER (WHERE received_date > %(t)s::date - 90) AS sup90
+                               FROM fin_hist_purchase_lines WHERE received_date <= %(t)s""", {"t": t})
+        ph_months = q(conn, """SELECT to_char(received_date, 'YYYY-MM') AS month, SUM(amount) AS value FROM fin_hist_purchase_lines
+                               WHERE received_date >= %s AND received_date <= %s GROUP BY 1 ORDER BY 1""", (six, t))
+        ph_shelf = q1(conn, """SELECT COALESCE(SUM(quantity_on_hand * unit_cost),0) AS value, COUNT(DISTINCT formulary_id) AS items,
+                                      COALESCE(SUM(quantity_on_hand * unit_cost) FILTER (WHERE expiry_date < current_date),0) AS expired
+                               FROM royan_inventory_batches WHERE quantity_on_hand > 0""")
+        names = _names(conn, [r["created_by"] for r in ph_orders])
+
+        # Department stores --------------------------------------------------------------------------------
+        st_orders = q(conn, """
+            SELECT * FROM (
+                SELECT r.id, r.department, r.item_name, r.requested_qty, r.unit, r.urgency, r.status, r.requested_by,
+                       r.requested_at, r.received_at, r.received_qty, r.unit_cost,
+                       COALESCE(s.name, r.supplier_name) AS supplier, b.bill_number, i.invoice_number, i.status AS invoice_status,
+                       row_number() OVER (PARTITION BY r.department ORDER BY r.requested_at DESC) AS rn
+                FROM royan_store_reorder_requests r
+                LEFT JOIN suppliers s ON s.id=r.supplier_id
+                LEFT JOIN fin_supplier_bills b ON b.id=r.bill_id
+                LEFT JOIN royan_supplier_invoices i ON i.source_type='STORE_REORDER' AND i.source_id=r.id::text) x
+            WHERE rn <= %s ORDER BY requested_at DESC""", (limit,))
+        st_counts = {r["department"]: r for r in q(conn, """
+            SELECT department, COUNT(*) FILTER (WHERE status IN ('requested','approved','ordered')) AS open
+            FROM royan_store_reorder_requests GROUP BY department""")}
+        st_deliv = q(conn, """
+            SELECT * FROM (
+                SELECT m.id, m.department, m.created_at::date AS date, d.item_name, m.quantity, m.value, m.reason, m.created_by,
+                       COALESCE(rs.name, rr.supplier_name) AS supplier, i.id AS invoice_id, i.invoice_number, i.status AS invoice_status, fb.bill_number,
+                       row_number() OVER (PARTITION BY m.department ORDER BY m.created_at DESC, m.id DESC) AS rn
+                FROM royan_department_stock_moves m JOIN royan_department_stock d ON d.id=m.stock_id
+                LEFT JOIN royan_store_reorder_requests rr ON m.reason = 'Reorder #' || rr.id || ' received'
+                LEFT JOIN suppliers rs ON rs.id = rr.supplier_id
+                LEFT JOIN royan_supplier_invoices i ON i.source_type='STORE_REORDER' AND i.source_id = rr.id::text
+                LEFT JOIN fin_supplier_bills fb ON fb.id = rr.bill_id
+                WHERE m.move_type='RECEIVE') x
+            WHERE rn <= %s ORDER BY date DESC, id DESC""", (limit,))
+        st_stats = {r["department"]: r for r in q(conn, """
+            SELECT department, MAX(created_at)::date AS last, SUM(value) FILTER (WHERE created_at > now() - interval '30 days') AS v30,
+                   COUNT(*) FILTER (WHERE created_at > now() - interval '30 days') AS n30
+            FROM royan_department_stock_moves WHERE move_type='RECEIVE' GROUP BY department""")}
+        st_months = q(conn, """SELECT department, to_char(created_at, 'YYYY-MM') AS month, SUM(value) AS value
+                               FROM royan_department_stock_moves WHERE move_type='RECEIVE' AND created_at >= %s GROUP BY 1, 2 ORDER BY 2""", (six,))
+        st_shelf = {r["department"]: r for r in q(conn, """
+            SELECT department, COALESCE(SUM(quantity * COALESCE(unit_cost,0)),0) AS value, COUNT(DISTINCT item_name) FILTER (WHERE quantity > 0) AS items,
+                   COALESCE(SUM(quantity * COALESCE(unit_cost,0)) FILTER (WHERE expiry_date < current_date),0) AS expired
+            FROM royan_department_stock WHERE is_active GROUP BY department""")}
+
+    def months(rows) -> List[Dict[str, Any]]:
+        have = {r["month"]: _f(r["value"]) for r in rows}
+        out, m = [], six
+        while m <= t:
+            k = m.strftime("%Y-%m")
+            out.append({"month": k, "value": round(have.get(k, 0.0), 2)})
+            m = (m.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        return out
+
+    def card(code, name, *, open_, overdue, stats, shelf, orders_, deliv, month_rows):
+        fl = flags.get(code) or {}
+        return {"code": code, "name": name, "open": int(open_ or 0), "overdue": int(overdue or 0),
+                "last_delivery": (stats or {}).get("last"), "received_30d": round(_f((stats or {}).get("v30")), 2),
+                "deliveries_30d": int((stats or {}).get("n30") or 0),
+                "stock_value": round(_f((shelf or {}).get("value")), 2), "items": int((shelf or {}).get("items") or 0),
+                "expired_value": round(_f((shelf or {}).get("expired")), 2),
+                "flags": int(fl.get("n") or 0), "flags_warn": int(fl.get("warn") or 0),
+                "months": months(month_rows), "orders": orders_, "deliveries": deliv}
+
+    out = []
+    for s in stores:
+        code = s["code"]
+        if code == "PHARMACY":
+            orders_ = [{"key": f"pharmacy/{r['id']}", "id": r["id"], "item": r["drug"], "qty": _f(r["requested_qty"]), "unit": r["unit"],
+                        "status": r["status"], "status_label": STATUS_LABEL.get(r["status"], r["status"]), "urgency": r["urgency"],
+                        "supplier": r["supplier"], "date": r["created_at"], "received_at": r["fulfilled_at"],
+                        "received_qty": _f(r["received_qty"]) if r["received_qty"] is not None else None,
+                        "by": names.get(str(r["created_by"]), r["created_by"] if r["created_by"] and len(str(r["created_by"])) != 36 else None),
+                        "overdue": bool(r["status"] == "ordered" and r["expected_date"] and r["expected_date"] < t)}
+                       for r in ph_orders]
+            deliv = sorted(ph_deliv, key=lambda r: (r["date"] or dt.date.min, r["key"]), reverse=True)[:limit]
+            deliv = [{**r, "amount": round(_f(r["amount"]), 2), "lines": int(r["lines"] or 0), "flagged": r["key"] in flag_refs} for r in deliv]
+            out.append(card(code, s["name"], open_=ph_counts["open"], overdue=ph_counts["overdue"], stats=ph_stats, shelf=ph_shelf,
+                            orders_=orders_, deliv=deliv, month_rows=ph_months))
+            continue
+        orders_ = [{"key": f"store/{r['id']}", "id": r["id"], "item": r["item_name"], "qty": _f(r["requested_qty"]), "unit": r["unit"],
+                    "status": r["status"], "status_label": _STORE_ORDER_STATUS.get(r["status"], r["status"]), "urgency": r["urgency"],
+                    "supplier": r["supplier"], "date": r["requested_at"], "received_at": r["received_at"],
+                    "received_qty": _f(r["received_qty"]) if r["received_qty"] is not None else None, "by": r["requested_by"],
+                    "bill_number": r["bill_number"], "invoice_number": r["invoice_number"], "invoice_status": r["invoice_status"],
+                    "overdue": False}
+                   for r in st_orders if r["department"] == code]
+        deliv = [{"key": f"move:{r['id']}", "source": "Royan", "ref": None, "date": r["date"], "supplier": r["supplier"],
+                  "invoice_number": r["invoice_number"], "invoice_status": r["invoice_status"], "bill_number": r["bill_number"], "lines": 1,
+                  "amount": round(_f(r["value"]), 2), "first_item": f"{r['item_name']} x {_f(r['quantity']):g}", "by": r["created_by"],
+                  "flagged": f"move:{r['id']}" in flag_refs or f"invoice:{r['invoice_id']}" in flag_refs}
+                 for r in st_deliv if r["department"] == code]
+        out.append(card(code, s["name"], open_=(st_counts.get(code) or {}).get("open"), overdue=0, stats=st_stats.get(code),
+                        shelf=st_shelf.get(code), orders_=orders_, deliv=deliv,
+                        month_rows=[r for r in st_months if r["department"] == code]))
+    return {"stores": out, "as_of": t,
+            "totals": {"stock_value": round(sum(s["stock_value"] for s in out), 2), "received_30d": round(sum(s["received_30d"] for s in out), 2),
+                       "deliveries_30d": sum(s["deliveries_30d"] for s in out), "open": sum(s["open"] for s in out),
+                       "overdue": sum(s["overdue"] for s in out), "flags": sum(s["flags"] for s in out),
+                       "suppliers_90d": int(ph_stats["sup90"] or 0)}}

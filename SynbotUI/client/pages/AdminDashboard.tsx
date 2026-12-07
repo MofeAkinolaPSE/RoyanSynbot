@@ -21,6 +21,7 @@ import { AlertBanner } from "@/components/AlertBanner";
 import { OnlineStaffCard } from "@/components/dashboard/OnlineStaffCard";
 import { cn } from "@/lib/utils";
 import { NeedsAttentionCard } from "@/components/admin/NeedsAttentionCard";
+import { FlagsPanel } from "@/components/procurement/StoreStory";
 
 function fmtCurrency(n: number) {
   return `₦${Number(n || 0).toLocaleString("en-NG")}`;
@@ -127,6 +128,10 @@ export default function AdminDashboard() {
           while each one sits here, and it renders even when empty so the
           workflow can be found before it is urgent. */}
       <NeedsAttentionCard />
+
+      {/* Data checks: records the system found that look wrong (a delivery dated in the future, stock that expired before
+          it arrived, an invoice left with Finance). Admin sees every one; each clears itself once the record is fixed. */}
+      <FlagsPanel />
 
       {/* Row 1 — Hospital Census */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">

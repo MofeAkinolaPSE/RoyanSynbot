@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<!--
+  Patient feedback form (item 8.8). Opened from the one-time link in an SMS or email: /f/<token>.
+  A small static page on purpose (no app bundle, no sign-in): it loads fast on a phone and the server only does two
+  small lookups per patient, rate-limited (see backend/src/services/feedback.py).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Royan Hospital - Your feedback</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  :root { --blue: #1957A3; --ink: #171717; --muted: #6b7280; --line: #e5e7eb; --bg: #f5f7fb; --star: #f5b301; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 16px 14px 40px; }
+  header { display: flex; align-items: center; gap: 10px; margin: 4px 0 14px; }
+  header img { height: 40px; }
+  header span { font-weight: 600; color: var(--blue); }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  h1 { font-size: 1.3rem; margin: 0 0 6px; }
+  .intro { color: var(--muted); margin: 0 0 8px; }
+  .q { padding: 14px 0; border-top: 1px solid var(--line); }
+  .q:first-of-type { border-top: 0; }
+  .label { font-weight: 600; margin-bottom: 8px; }
+  .req { color: #c0392b; }
+  .stars { display: flex; gap: 4px; }
+  .stars button { background: none; border: 0; padding: 2px; font-size: 2.2rem; line-height: 1; color: #d1d5db; cursor: pointer; }
+  .stars button.on { color: var(--star); }
+  .hint { font-size: .8rem; color: var(--muted); margin-top: 2px; min-height: 1.1em; }
+  .opts { display: flex; flex-direction: column; gap: 8px; }
+  .opts.row { flex-direction: row; }
+  .opt { flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; background: #fff; text-align: left; font: inherit; cursor: pointer; }
+  .opt.on { border-color: var(--blue); background: #eaf1fb; color: var(--blue); font-weight: 600; }
+  textarea { width: 100%; min-height: 110px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; resize: vertical; }
+  .send { width: 100%; margin-top: 16px; padding: 14px; border: 0; border-radius: 10px; background: var(--blue); color: #fff; font: 600 1rem system-ui, sans-serif; cursor: pointer; }
+  .send:disabled { opacity: .6; }
+  .err { color: #c0392b; margin-top: 10px; }
+  .done { text-align: center; padding: 30px 10px; }
+  .done .big { font-size: 3rem; }
+  footer { text-align: center; color: var(--muted); font-size: .8rem; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><img src="/royan-logo.png" alt=""><span>Royan Hospital</span></header>
+  <div class="card" id="app"><p class="intro">Loading…</p></div>
+  <footer>Your answers go to Royan Hospital's Quality team only.</footer>
+</div>
+<script>
+(function () {
+  var app = document.getElementById("app");
+  var m = location.pathname.match(/\/f\/([A-Za-z0-9_-]{8,64})\/?$/) || location.hash.match(/\/f\/([A-Za-z0-9_-]{8,64})/);
+  var token = m && m[1];
+  var api = "/quality/feedback/public/" + token;
+  var answers = {}, form = null;
+  var WORDS = ["", "Very poor", "Poor", "Okay", "Good", "Excellent"];
+
+  function el(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    for (var k in attrs || {}) { if (k === "text") e.textContent = attrs[k]; else if (k === "onclick") e.onclick = attrs[k]; else e.setAttribute(k, attrs[k]); }
+    (kids || []).forEach(function (c) { if (c) e.appendChild(c); });
+    return e;
+  }
+  function message(big, title, text) {
+    app.innerHTML = "";
+    app.appendChild(el("div", { "class": "done" }, [el("div", { "class": "big", text: big }), el("h1", { text: title }), text ? el("p", { "class": "intro", text: text }) : null]));
+  }
+  function fail(status, detail) {
+    if (status === 410 && /already/i.test(detail || "")) return message("✔", "Thank you", "We already have your answers.");
+    if (status === 410) return message("⌛", "This link has expired", "Thank you for thinking of us.");
+    if (status === 429) return message("⏳", "Please wait a moment", "Then refresh this page.");
+    message("✖", detail || "This link is not valid", "Please check you opened the whole link from your message.");
+  }
+
+  function question(qn) {
+    var box = el("div", { "class": "q" });
+    box.appendChild(el("div", { "class": "label" }, [document.createTextNode(qn.label + " "), qn.required ? el("span", { "class": "req", text: "*" }) : null]));
+    if (qn.type === "stars") {
+      var row = el("div", { "class": "stars", role: "radiogroup" }), hint = el("div", { "class": "hint" });
+      for (var i = 1; i <= 5; i++) (function (n) {
+        row.appendChild(el("button", { type: "button", "aria-label": n + " of 5", onclick: function () {
+          answers[qn.id] = n;
+          Array.prototype.forEach.call(row.children, function (b, j) { b.className = j < n ? "on" : ""; });
+          hint.textContent = WORDS[n];
+        }, text: "★" }));
+      })(i);
+      box.appendChild(row); box.appendChild(hint);
+    } else if (qn.type === "choice" || qn.type === "yesno") {
+      var opts = qn.type === "yesno" ? [["Yes", true], ["No", false]] : (qn.options || []).map(function (o) { return [o, o]; });
+      var wrap = el("div", { "class": "opts" + (qn.type === "yesno" ? " row" : "") });
+      opts.forEach(function (o) {
+        wrap.appendChild(el("button", { type: "button", "class": "opt", text: o[0], onclick: function (ev) {
+          answers[qn.id] = o[1];
+          Array.prototype.forEach.call(wrap.children, function (b) { b.className = "opt"; });
+          ev.currentTarget.className = "opt on";
+        } }));
+      });
+      box.appendChild(wrap);
+    } else {
+      var ta = el("textarea", { maxlength: "2000", placeholder: "Type here (optional)" });
+      ta.oninput = function () { answers[qn.id] = ta.value; };
+      box.appendChild(ta);
+    }
+    return box;
+  }
+
+  function render() {
+    app.innerHTML = "";
+    app.appendChild(el("h1", { text: form.title }));
+    var hello = form.first_name ? "Dear " + form.first_name + ", " : "";
+    if (form.intro || hello) app.appendChild(el("p", { "class": "intro", text: hello + (form.intro || "") }));
+    form.questions.forEach(function (qn) { app.appendChild(question(qn)); });
+    var err = el("div", { "class": "err" });
+    var btn = el("button", { type: "button", "class": "send", text: "Send my answers" });
+    btn.onclick = function () {
+      err.textContent = "";
+      var missing = form.questions.filter(function (qn) { return qn.required && (answers[qn.id] === undefined || answers[qn.id] === ""); })[0];
+      if (missing) { err.textContent = "Please answer: " + missing.label; return; }
+      btn.disabled = true; btn.textContent = "Sending…";
+      fetch(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: answers }) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return [r.status, b]; }); })
+        .then(function (x) {
+          if (x[0] === 200) return message("✔", "Thank you!", "Your answers have reached our Quality team. We read every one.");
+          if (x[0] === 422) { err.textContent = x[1].detail || "Please check your answers."; btn.disabled = false; btn.textContent = "Send my answers"; return; }
+          fail(x[0], x[1].detail);
+        })
+        .catch(function () { err.textContent = "No connection. Please try again."; btn.disabled = false; btn.textContent = "Send my answers"; });
+    };
+    app.appendChild(btn); app.appendChild(err);
+  }
+
+  if (!token) return fail(404);
+  fetch(api).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return [r.status, b]; }); })
+    .then(function (x) { if (x[0] !== 200) return fail(x[0], x[1].detail); form = x[1]; render(); })
+    .catch(function () { message("⚠", "No connection", "Please check your internet and refresh this page."); });
+})();
+</script>
+</body>
+</html>

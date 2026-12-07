@@ -16,8 +16,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api-client";
+import { StockPayersPanel } from "@/components/executive/StockPayersPanel";
+import { StockDepartmentsPanel } from "@/components/executive/StockDepartmentsPanel";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
-import { RevenueSplitTab } from "@/components/billing/RevenueSplitTab";
+import { RevenuePayersPanel } from "@/components/executive/RevenuePayersPanel";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 
 type Dict = Record<string, any>;
@@ -277,10 +279,22 @@ export default function Executive() {
         </Panel>
       </div>
 
-      {/* 2b. revenue by department - which units are earning, private vs HMO, over any period */}
-      <Panel title="Revenue by department" icon={Boxes} to="/reports" linkLabel="Full revenue report"
-             note="Each service line (lab, radiology, pharmacy, consultation…) earns; compare them and the payer split over any period.">
-        <RevenueSplitTab />
+      {/* 2b. revenue by department x payer (6.6, rec 150: "the department versus the different payers") */}
+      <Panel title="Revenue by department and payer" icon={Boxes} to="/finance/books/reports" linkLabel="Payer reports"
+             note="What each department billed, split private, HMO, corporate and staff (RHS) by the payer each charge was billed to. Click a department for its months, services and HMOs.">
+        <div data-tour-id="exec-revenue-payers"><RevenuePayersPanel /></div>
+      </Panel>
+
+      {/* 2b-ii. pharmacy stock in, and which payers it went to (rec 150: the cost of drugs that goes to HMO, private, RHS) */}
+      <Panel title="Pharmacy stock: what came in and which payers it went to" icon={Boxes} to="/procurement?tab=stores" linkLabel="Every delivery"
+             note="At cost and as charged, by month, payer and drug. Click any bar, payer or drug for the patients, HMOs and deliveries behind it.">
+        <div data-tour-id="exec-stock-payers"><StockPayersPanel /></div>
+      </Panel>
+
+      {/* 2b-iii. the same stock by department, and what is left on the shelf (6.7 parts 2 and 3) */}
+      <Panel title="Stock by department, and what is left" icon={Boxes} to="/procurement?tab=stores" linkLabel="Stores"
+             note="Where stock went at cost: each department's patients, the department stores' own use, write-offs; and what is still on the shelf. Click a department for its items.">
+        <div data-tour-id="exec-stock-departments"><StockDepartmentsPanel /></div>
       </Panel>
 
       {/* 2c. where the money goes - the expense side, from the ledger */}

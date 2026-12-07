@@ -1,0 +1,55 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+I'm trying to show you there was a point where you can see the lab that has pending orders on your workstation to see, yeah, usually you'll be able to interact with it. I can't seem to point that out right now. So now, this message part, we can chat with, let's say the nurses at the nursing station there.
+
+Provided they have signing credentials, you can reach out to them. That workstation, are you able to chat with the lab also? Yes. Is there any other things, so we have other departments, we have the... You can also chat with pharmacy. 
+
+Yeah, so we have the lab diagnostics that has seen the recent test that you requested. Hello, good afternoon. I'm not here, please hold on. 
+
+Thank you. I think that covers this for the doctors. Once you see that entire workflow, yeah, so from the queue, this is, once you can interact with the patient over here.
+
+Is there anything you think we should add? What else do you want us to add? Is there anything you want to add over here? You can see one graph here. Is there anything else you want us to add? My only concern is that radiology, which is already added, and ability to send results to patients, do I hear you mean? Yes, of course, that should be available. So, when the lab gets, when the results are ready, just forward to email, and it should be easy for them because if it's not straightforward for them, they won't do it.
+
+Well, it should be like a glitch. Just forward to patients, find the email, and it should be easy for them because if it's not straightforward for them, they won't do it. I hope that's all.
+
+I think we're going to be completing the radiology thing. So, all these discharge summaries, is it? Discharge. Okay, that will come only after all the services that we provided to, but yeah, I can, if you want a discharge summary, we can set that up as well.
+
+The doctor should be able to discharge the patient. It will only come after all the services that you requested for have been returned. But I will add a discharge summary because naturally once you are done with the patient and all the results come in.
+
+So, the discharge summary, is it that the doctor will write the full discharge summary or summarize the discharge directly? If you want it to be automated, everything that's happened in that encounter is summarized in the discharge summary, we can do that as well. So, you can also make it automated and something that the council writes? Yes, if you want to write it as possible. So, it should come in both ways, automated.
+
+If we check the automated, if it's something you are comfortable with. If it's regenerated. If you have points, you'll have your own.
+
+Alright, well, I can show you something else, but it's only if you really need it, is what I'm trying to say. Like what? On the hours. Can you show me on that workspace as well? Yeah, the workspace is direct, once you see your schedule, the appointment and the task.
+
+Usually, you should be able to see when the test comes out. Right, I will fix that. So, usually when the test is done, you should see on your workspace that the test is done and you can view the test there again.
+
+So, I'll fix that as well. And this is the pharmacy, so you can see all your. Okay, so the pharmacy stop.
+
+We'll get your test, this is the pharmacy inventory. So, pharmacy stop, so when you click on medication, you know if it's available, the numbers that are available and all those things. Yes, so you'll have access to the pharmacy stop if you want.
+
+Okay, so there are some lab results that, for example, it's a blood level that is very low, 19% is alarming. Is there a way that the lab can alert us, flag it on the system? We can do that, but ideally there was a page, or there should be a page where you see the results as soon as it's ready. So, sometimes it may not even be on the system.
+
+So, if there's maybe an alarm that, maybe there's an alert button that the lab can press, so anybody on the system can, you know, even if you're not on it or something, I don't know. Okay. You get what I'm saying? Let's say they did PCV now, for example, and it's 15%, and that's his emergency.
+
+So, there should be a way that they can alert even the doctor or the nurse that this PCV, there's something, there's maybe a red button or something. It's when they enter the results. Once they enter the results, you should show me, we print it out.
+
+Okay. Because sometimes, you know, sometimes if we send a patient on the ward, we send them, for example, PCV, and it's low. Sometimes, because they are busy, they might not even remember to call the doctor, and doctors are busy.
+
+They just enter the results and forget about it. And we don't see the results until maybe it's late. So, we have the time to see.
+
+Once there's any critical level of a patient's level, there should be a pop-up or a notification pop-up that it's possible. Okay, that's no problem. So, we notify you in our workspace.
+
+Yeah, your workspace immediately that this needs your attention. It's very easy to get attention. Yeah, no problem.
+
+So, it's amazing for everybody. Oh, this person, you can check. Yeah, take your time, maybe wait for five minutes.
+
+Until it's complete. Ah, okay. No problem.
+
+I think we are okay. Yeah, pretty much. I think we are okay.
+
+Thank you. Thank you very much, sir. No problem.
+
+Thank you. Thank you very much.
+
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)

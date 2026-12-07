@@ -264,7 +264,7 @@ export function PersonSheet({ personKey, onClose, canEdit }: { personKey: string
   useEffect(() => { setEdit(false); }, [personKey]);
   useEffect(() => { if (p) setF({ name: p.name, department: p.department, unit: p.unit ?? "", job_title: p.job_title ?? "", phone: p.phone ?? "",
     start_date: p.start_date ?? "", weekly_hours: String(p.weekly_hours ?? 40), monthly_gross: String(p.monthly_gross ?? 0),
-    employment_type: p.employment_type ?? "full_time" }); }, [p]);
+    employment_type: p.employment_type ?? "full_time", personal_email: p.personal?.personal_email ?? "" }); }, [p]);
   const save = async () => {
     setBusy(true);
     try {
@@ -297,6 +297,7 @@ export function PersonSheet({ personKey, onClose, canEdit }: { personKey: string
               <div className="space-y-1"><Label className="text-xs">Unit / department</Label><Input value={f.unit} placeholder="e.g. Gynaecology, OPD" onChange={(e) => setF({ ...f, unit: e.target.value })} /></div>
               <div className="space-y-1"><Label className="text-xs">Job title</Label><Input value={f.job_title} onChange={(e) => setF({ ...f, job_title: e.target.value })} /></div>
               <div className="space-y-1"><Label className="text-xs">Phone</Label><Input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+              <div className="space-y-1"><Label className="text-xs">Personal email</Label><Input type="email" value={f.personal_email} onChange={(e) => setF({ ...f, personal_email: e.target.value })} placeholder="e.g. Gmail" /></div>
               <div className="space-y-1"><Label className="text-xs">Employment</Label>
                 <Select value={f.employment_type} onValueChange={(v) => setF({ ...f, employment_type: v })}><SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>{[["full_time", "Full time"], ["part_time", "Part time"], ["contract", "Contract"], ["locum", "Locum"]].map(([k, l]) => <SelectItem key={k} value={k}>{l}</SelectItem>)}</SelectContent></Select></div>
@@ -308,6 +309,7 @@ export function PersonSheet({ personKey, onClose, canEdit }: { personKey: string
           ) : (
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-lg bg-muted/40 p-3 text-xs">
               <dt className="text-muted-foreground">Phone</dt><dd>{p.phone ?? "—"}</dd>
+              <dt className="text-muted-foreground">Personal email</dt><dd className="truncate">{p.personal?.personal_email ?? "—"}</dd>
               <dt className="text-muted-foreground">Staff no.</dt><dd>{p.staff_number ?? "—"}</dd>
               <dt className="text-muted-foreground">Unit</dt><dd>{p.unit ?? "—"}{p.specialty ? ` · ${p.specialty}` : ""}</dd>
               <dt className="text-muted-foreground">Employment</dt><dd>{(p.employment_type ?? "—").replace("_", " ")}{p.on_leave ? " · on leave today" : ""}</dd>
@@ -316,6 +318,24 @@ export function PersonSheet({ personKey, onClose, canEdit }: { personKey: string
               <dt className="text-muted-foreground">Contracted</dt><dd>{p.weekly_hours}h / week</dd>
               <dt className="text-muted-foreground">Access</dt><dd>{p.has_login ? (p.roles ?? []).join(", ") : "no login"}</dd>
             </dl>
+          )}
+          {p.personal && (
+            <div className="rounded-lg border p-3 text-xs">
+              <p className="mb-1.5 font-medium">
+                Filled in by {p.name?.split(" ")[0] ?? "the staff member"}
+                {p.personal.updated_at && ` · ${new Date(p.personal.updated_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`}
+              </p>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+                {p.personal.license_number && <><dt className="text-muted-foreground">Licence no.</dt><dd>{p.personal.license_number}</dd></>}
+                {p.personal.alt_phone && <><dt className="text-muted-foreground">Second phone</dt><dd>{p.personal.alt_phone}</dd></>}
+                {p.personal.date_of_birth && <><dt className="text-muted-foreground">Date of birth</dt>
+                  <dd>{new Date(p.personal.date_of_birth).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</dd></>}
+                {p.personal.gender && <><dt className="text-muted-foreground">Gender</dt><dd className="capitalize">{p.personal.gender}</dd></>}
+                {p.personal.address && <><dt className="text-muted-foreground">Address</dt><dd>{p.personal.address}</dd></>}
+                {(p.personal.next_of_kin_name || p.personal.next_of_kin_phone) && <><dt className="text-muted-foreground">Next of kin</dt>
+                  <dd>{[p.personal.next_of_kin_name, p.personal.next_of_kin_relationship && `(${p.personal.next_of_kin_relationship})`, p.personal.next_of_kin_phone].filter(Boolean).join(" ")}</dd></>}
+              </dl>
+            </div>
           )}
           <div className="grid grid-cols-4 gap-2 text-center">
             {[["Open tasks", p.work.open_tasks], ["Done this week", p.work.done_week], ["Done 30 days", p.work.done_30d], ["Requests answered", p.work.requests_answered_30d]].map(([l, v]) => (

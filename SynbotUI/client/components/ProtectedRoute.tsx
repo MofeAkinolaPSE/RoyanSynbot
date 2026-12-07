@@ -2,9 +2,10 @@ import { PropsWithChildren } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { canViewByRoles, resolveRouteRoles } from "@/lib/nav-access";
+import { ChooseOwnPassword } from "./ChooseOwnPassword";
 
 const ProtectedRoute = ({ children }: PropsWithChildren) => {
-  const { isAuthenticated, isLoading, roles } = useAuth();
+  const { isAuthenticated, isLoading, roles, mustChangePassword } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -17,6 +18,11 @@ const ProtectedRoute = ({ children }: PropsWithChildren) => {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  // Item 5.2: signed in with a temporary password - nothing else opens until they choose their own.
+  if (mustChangePassword) {
+    return <ChooseOwnPassword />;
   }
 
   // Access rules are derived from nav-items.ts (the sidebar's own source of

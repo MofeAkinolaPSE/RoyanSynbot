@@ -447,7 +447,9 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
   );
 }
 
-export function DeptAdd({ open, dept, onClose, initialName }: { open: boolean; dept: string; onClose: () => void; initialName?: string }) {
+export function DeptAdd({ open, dept, onClose, initialName, initialItem }: { open: boolean; dept: string; onClose: () => void; initialName?: string;
+  /** From a quick-add chip: the name, code and last known cost are filled in. */
+  initialItem?: { item_name: string; item_code?: string | null; unit_cost?: number | string | null } }) {
   const qc = useQueryClient();
   const api = useContext(StoreApiContext);
   const blank = { department: dept, item_name: "", item_code: "", batch_number: "", manufacture_date: "", expiry_date: "", quantity: "", unit_cost: "", reorder_level: "" };
@@ -456,6 +458,11 @@ export function DeptAdd({ open, dept, onClose, initialName }: { open: boolean; d
   // Opened from a "known item" chip (e.g. a vaccine from the records) — start with its name filled in
   // so staff pick a quantity and receive it instead of retyping the name.
   useEffect(() => { if (open && initialName) setF((p) => ({ ...p, item_name: initialName })); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [open, initialName]);
+  useEffect(() => {
+    if (open && initialItem) setF((p) => ({ ...p, item_name: initialItem.item_name, item_code: initialItem.item_code ?? p.item_code,
+      unit_cost: initialItem.unit_cost != null ? String(Math.round(Number(initialItem.unit_cost) * 100) / 100) : p.unit_cost }));
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [open, initialItem]);
   // Known items, so staff pick from what is already in the system instead of retyping (ACE-style, the same
   // CatalogCombobox the clinical order panels use): choosing one prefills the code, unit cost and reorder level.
   const pick = (c: Dict) => setF((prev) => ({ ...prev, item_name: c.item_name ?? prev.item_name, item_code: c.item_code ?? prev.item_code,

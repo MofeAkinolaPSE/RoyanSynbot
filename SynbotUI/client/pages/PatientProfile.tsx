@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  User, Phone, MapPin, Heart, Droplets, AlertTriangle,
+  User, Phone, Mail, MapPin, Heart, Droplets, AlertTriangle,
   ShieldCheck, ShieldOff, Clock, Stethoscope, FlaskConical, Pill,
   Receipt, Activity, Plus, CalendarPlus, MessageSquare, UserCheck,
   ChevronRight, FileText, Loader2, ListChecks, ShieldAlert, CheckCircle2,
@@ -50,6 +50,7 @@ import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
 import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
 import { RecordTable, CellStack, type RecordColumn } from "@/components/patient/RecordTable";
+import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -450,7 +451,7 @@ export default function PatientProfile() {
   const [allergyForm, setAllergyForm] = useState({ allergen: "", severity: "moderate", reaction: "" });
   const [editPatientOpen, setEditPatientOpen] = useState(false);
   const [editPatientForm, setEditPatientForm] = useState({
-    phone: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
+    phone: "", email: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
     blood_group: "", genotype: "", allergies: "",
     father_name: "", place_of_birth: "",
   });
@@ -961,6 +962,7 @@ export default function PatientProfile() {
   const openEditPatient = () => {
     setEditPatientForm({
       phone: patient.phone ?? "",
+      email: patient.email ?? "",
       address: patient.address ?? "",
       next_of_kin_name: patient.next_of_kin_name ?? "",
       next_of_kin_phone: patient.next_of_kin_phone ?? "",
@@ -982,6 +984,7 @@ export default function PatientProfile() {
       // CHECK constraints that reject an empty string but allow NULL; see
       // update_patient()'s exclude_unset handling on the backend).
       phone: editPatientForm.phone || null,
+      email: editPatientForm.email.trim() || null,
       address: editPatientForm.address || null,
       next_of_kin_name: editPatientForm.next_of_kin_name || null,
       next_of_kin_phone: editPatientForm.next_of_kin_phone || null,
@@ -1196,6 +1199,7 @@ export default function PatientProfile() {
             </CardHeader>
             <CardContent className="space-y-3 px-4 pb-4">
               <InfoRow label="Phone" value={patient.phone} icon={Phone} />
+              <InfoRow label="Email" value={patient.email} icon={Mail} />
               <InfoRow label="Address" value={patient.address} icon={MapPin} />
               <InfoRow label="Next of Kin" value={patient.next_of_kin_name} icon={User} />
               <InfoRow label="NOK Phone" value={patient.next_of_kin_phone} icon={Phone} />
@@ -2820,6 +2824,14 @@ export default function PatientProfile() {
                 />
               </div>
               <div className="space-y-1">
+                <Label>Email</Label>
+                <Input type="email"
+                  value={editPatientForm.email}
+                  onChange={e => setEditPatientForm(f => ({ ...f, email: e.target.value }))}
+                  placeholder="name@example.com (results and messages)"
+                />
+              </div>
+              <div className="space-y-1">
                 <Label>Blood Group</Label>
                 <Select value={editPatientForm.blood_group || undefined} onValueChange={v => setEditPatientForm(f => ({ ...f, blood_group: v }))}>
                   <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
@@ -3115,7 +3127,7 @@ export default function PatientProfile() {
 
       {/* ── Discharge Dialog ───────────────────────────────────────────── */}
       <Dialog open={dischargeOpen} onOpenChange={setDischargeOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Discharge Patient</DialogTitle>
             <DialogDescription>{fullName} — Encounter {String(data?.active_encounter?.id ?? "").slice(0, 8)}</DialogDescription>
@@ -3133,21 +3145,14 @@ export default function PatientProfile() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1">
-              <Label>Discharge Summary *</Label>
-              <Textarea
-                value={dischargeForm.discharge_summary}
-                onChange={e => setDischargeForm(f => ({ ...f, discharge_summary: e.target.value }))}
-                placeholder="Clinical summary, follow-up instructions..."
-                rows={4}
-              />
-            </div>
+            <DischargeSummaryEditor encounterId={data?.active_encounter?.id} value={dischargeForm.discharge_summary}
+              onChange={(t) => setDischargeForm(f => ({ ...f, discharge_summary: t }))} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDischargeOpen(false)}>Cancel</Button>
             <Button
               className="bg-green-600 hover:bg-green-700"
-              disabled={dischargeMut.isPending || !dischargeForm.discharge_summary.trim()}
+              disabled={dischargeMut.isPending || !dischargeForm.discharge_summary.trim() || summaryUnfinished(dischargeForm.discharge_summary)}
               onClick={() => dischargeMut.mutate()}
             >
               {dischargeMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

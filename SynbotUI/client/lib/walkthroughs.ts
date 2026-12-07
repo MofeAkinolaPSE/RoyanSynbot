@@ -67,25 +67,26 @@ export type Walkthrough = {
 // discharge. Anything that writes to a real record stays observe-only.
 export const WALKTHROUGHS: Walkthrough[] = [
   // ───────────────────────────────────────────────────────────────────────────
+  // ───────────────────────────────────────────────────────────────────────────
   {
     id: "journey-hospital",
     title: "Follow a patient through Royan",
-    summary: "One visit, end to end: front desk, vitals, doctor, cashier, lab, Scancare, pharmacy, discharge - and where it lands in the books.",
+    summary: "One visit, end to end: front desk, vitals, paying for the consultation, the doctor, paying for what was ordered, lab, Scancare, pharmacy, discharge - and where it lands in the books.",
     roles: ["management", "admin"],
     homeRoute: "/executive",
-    estMinutes: 6,
+    estMinutes: 7,
     steps: [
       {
         title: "The patient arrives at the Front Desk",
-        body: "The desk searches for the patient (or registers them), chooses the payer - Private or HMO - picks a doctor who is on seat today and issues a queue ticket.",
+        body: "The desk finds the patient (or registers them), picks the Visit type - doctor consultation, specialist clinic, antenatal, immunisation, procedure, lab test only or scan only - and the Payer: Private, HMO / Insurance or RHS (Staff). The fee for the chosen doctor or clinic shows before the ticket is issued.",
         navigateTo: "/hospital/front-desk",
-        anchor: "frontdesk-rooms",
+        anchor: "frontdesk-visit-type",
         action: "observe",
-        cue: "Each morning the desk puts every doctor in a consulting room here.",
+        cue: "The visit type decides what the front-desk bill holds.",
       },
       {
-        title: "Vitals, then the doctor",
-        body: "On Queue & Flow the patient waits for vitals; the nurse records them and the patient moves to Ready for doctor. Nobody pays before seeing the doctor.",
+        title: "Vitals, then the consultation is paid",
+        body: "On Queue & Flow the nurse takes vitals. A private outpatient then pays for the consultation at the cashier before the doctor can call them in - the queue shows Pay first at cashier. Emergencies, HMO, RHS and admitted patients are never held.",
         navigateTo: "/hospital/queue",
         anchor: "queue-stages",
         action: "click",
@@ -93,15 +94,15 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "The consultation",
-        body: "The doctor sees the patient on My Dashboard, writes the SOAP note with an ICD-10 diagnosis, and orders lab tests, scans and drugs from the Orders tab.",
+        body: "The doctor sees the patient on My Dashboard, writes the SOAP note with a diagnosis, and orders lab tests, scans, drugs or a procedure. Anyone can press Prompt on the queue to call the doctor to a waiting patient.",
         navigateTo: "/hospital/doctor",
         anchor: "doctor-my-patients",
         action: "observe",
         cue: "A doctor's patients for today.",
       },
       {
-        title: "The cashier",
-        body: "After the doctor the patient pays for the consultation and what was ordered. HMO patients pay only for what the HMO team marked not covered.",
+        title: "The patient pays for what was ordered",
+        body: "Lab, Scancare and the pharmacy only serve a private patient once their bill is paid. HMO and RHS patients pay only for what the HMO desk marked not covered. Each cashier closes the day on End of day.",
         navigateTo: "/hospital/billing",
         anchor: "billing-bills-tab",
         action: "observe",
@@ -109,24 +110,23 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Lab, Scancare and pharmacy",
-        body: "Once the bill is paid, the lab takes the sample, Scancare does the scan and the pharmacy dispenses. Results come back to the doctor as the printed Scancare report.",
+        body: "The lab takes the sample, Scancare does the scan and the pharmacy dispenses. A critical result raises a red alert on the doctor's and ward nurse's screens at once; a verified result can be emailed to the patient.",
         navigateTo: "/hospital/lab",
         anchor: "lab-worklist",
         action: "observe",
         cue: "The lab's order queue.",
       },
       {
-        title: "HMO patients",
-        body: "The HMO Desk checks what each HMO covers before the claims form goes out; the patient signs the form on the signature pad.",
-        navigateTo: "/hospital/hmo",
-        anchor: "hmo-desk-tab",
-        action: "observe",
-        cue: "Today's HMO patients.",
+        title: "Admission, theatre, clinics",
+        body: "A doctor's admission request waits on the Nursing Station until a nurse chooses a ward and bed. Theatre runs its own board for the day, and each specialist clinic has its own queue, as do immunisation and antenatal.",
       },
       {
         title: "Discharge and the books",
-        body: "The patient leaves from Done - pay & discharge on the queue. Every bill, payment, HMO claim and dispensed drug has already posted to Roy Books; the Executive Overview shows the day.",
+        body: "The doctor drafts the discharge summary from the visit and discharges. Every bill, payment, HMO claim and dispensed drug has already posted to Roy Books; this page shows the day, revenue by department and payer, and where the stock went.",
         navigateTo: "/executive",
+        anchor: "exec-revenue-payers",
+        action: "observe",
+        cue: "Revenue by department and payer.",
       },
     ],
   },
@@ -135,14 +135,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "find-register-patient",
     title: "Serving a patient at the front desk",
-    summary: "Put doctors in rooms, find or register the patient, check them in to a doctor, answer pharmacy approvals.",
+    summary: "Put doctors in rooms, find or register the patient, choose the visit type and payer, see the fee, check them in, and send them to vitals and the cashier.",
     roles: ["receptionist", "ops", "nurse", "admin", "management"],
     homeRoute: "/hospital/front-desk",
-    estMinutes: 4,
+    estMinutes: 6,
     steps: [
       {
         title: "Before the first patient: doctors to rooms",
-        body: "As each doctor arrives, click Assign a doctor next to a room on Consulting rooms today and type their name. Only doctors on seat are offered at check-in.",
+        body: "As each doctor arrives, click Assign a doctor next to a room on Consulting rooms today and type their name. Only doctors on seat are offered at check-in; a green dot shows who is signed in to Roy right now.",
         navigateTo: "/hospital/front-desk",
         anchor: "frontdesk-rooms",
         action: "observe",
@@ -157,26 +157,48 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Not found? Try another spelling, then New patient",
-        body: "Try a different spelling or the phone number first - a duplicate record splits the patient's history in two. Only then click New patient at the top, register them, and come back to check them in.",
+        body: "Try a different spelling or the phone number first - a duplicate record splits the patient's history in two. Only then click New patient at the top, register them, and come back to check them in. A new patient pays the registration fee on their first visit.",
       },
       {
-        title: "Choose payer, doctor and priority",
-        body: "Pick the visit type and the Payer: Private, or HMO / Insurance (the card number fills from their record). Choose the doctor - each shows their room and how many are waiting - then the Priority and the complaint.",
+        title: "Pick the visit type",
+        body: "Doctor consultation, Specialist clinic (then choose the clinic - its own fee applies), Antenatal, Immunisation, Procedure (then pick from the short list, e.g. circumcision or wound dressing), Lab test only or Scan only. You never pick tests, scans or vaccines here: the lab, Scancare or the nurse add them.",
+        anchor: "frontdesk-visit-type",
+        action: "observe",
+        cue: "What the patient came for decides the bill.",
+      },
+      {
+        title: "Choose the payer",
+        body: "Private, HMO / Insurance (the membership number fills from their record - correct it if the card differs) or RHS (Staff) for Royan, Placeware and Scancare staff schemes. HMO and RHS bills go to the scheme at its own prices, so the patient is not held at the cashier.",
+      },
+      {
+        title: "Choose the doctor and see the fee",
+        body: "Each doctor shows their room, how many are waiting and their consultation fee. To pay at the cashier shows the total before you issue the ticket. + Visiting consultant or outside procedure adds a typed-in charge with its fee.",
         anchor: "frontdesk-doctor",
         action: "click",
         cue: "Click to see the doctors on seat",
       },
       {
         title: "Click Register Encounter & Issue Ticket",
-        body: "The patient goes on the queue with a number and appears on the chosen doctor's dashboard. If the button reads Already on the queue, they are already checked in today.",
+        body: "The patient goes on the queue with a number. Ticket Issued tells you where they go next: for a private patient, Send the patient to the cashier before the doctor - Print invoice gives them the bill. If the button reads Already on the queue, they are checked in today.",
         anchor: "frontdesk-register",
         action: "observe",
         caution: true,
         cue: "This creates a real registration. Look, then come back.",
       },
       {
-        title: "Where the patient goes next",
-        body: "Vitals with the nurse, then the doctor. They pay at the cashier after the doctor, not here. Display board at the top shows the waiting room their number and room.",
+        title: "Lab-only and scan-only patients",
+        body: "They go on the Sent from the front desk list at the Laboratory or Scancare, where the attendant adds the tests or scans and sends them to the cashier. No registration or consultation is charged.",
+      },
+      {
+        title: "Inpatients",
+        body: "Choosing Inpatient Admission as the care setting raises an admission request automatically: the patient goes to the IPD queue to wait for a bed, not to OPD.",
+      },
+      {
+        title: "A patient is unhappy? Log a complaint",
+        body: "Log a complaint records it for Quality Assurance with the patient, what it is about and the priority. QA is told at once and answers within 2 days for high priority.",
+        anchor: "frontdesk-complaint",
+        action: "click",
+        cue: "Click Log a complaint to see the form (Cancel closes it)",
       },
       {
         title: "Pharmacy approvals",
@@ -192,10 +214,10 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "journey-nurse",
     title: "Serving a patient as a nurse",
-    summary: "Take the patient's vitals, send them to the doctor, and look after admissions and the nursing record.",
+    summary: "Take vitals, send the patient on (paying first where needed), prompt a doctor, answer critical alerts and admit patients to a ward and bed.",
     roles: ["nurse", "ops", "admin", "management"],
     homeRoute: "/hospital/queue",
-    estMinutes: 3,
+    estMinutes: 5,
     steps: [
       {
         title: "Find the patients waiting for vitals",
@@ -213,17 +235,28 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Vitals",
       },
       {
-        title: "Save & Confirm Vitals",
-        body: "Fill in what you measured and save. The doctor sees the vitals in the consultation at once, and the patient moves to Ready for doctor.",
+        title: "Save & Confirm Vitals, then the cashier",
+        body: "The doctor sees the vitals at once. A private outpatient whose consultation is not paid shows Pay first at cashier: send them to pay, and the doctor can call them in once it is paid. HMO, RHS, emergency and admitted patients go straight on.",
       },
       {
-        title: "Send the patient to the doctor",
-        body: "The patient's chosen doctor sees them on My Dashboard. If no doctor was chosen at the desk, Doctor on the patient's row assigns one.",
+        title: "Call the doctor to a patient: Prompt",
+        body: "Prompt on the patient's row sends the doctor a pop-up: patient waiting, urgent result, needs attention or other. Choose the doctor and how - in the app, SMS or email - and their answer (Coming now, In 10 min, Seen, Can't come) pops up for you.",
+        anchor: "queue-prompt",
+        action: "observe",
+        cue: "Prompt is on each patient's row.",
       },
       {
-        title: "Admissions and the ward",
-        body: "When a doctor requests an admission it appears at the Nursing Station. On Wards & Beds pick a free bed and Confirm Admission; Free Bed after discharge.",
+        title: "A red alert: a critical result",
+        body: "When the lab marks a result critical, a red pop-up appears on whatever page you are on, with a chime: the patient, the ward and bed, and the values. Press I have seen this (add what you are doing about it). Remind me in 5 min only hides it for five minutes.",
+      },
+      {
+        title: "Admit a patient: choose ward and bed",
+        body: "A doctor's admission request waits on the Nursing Station (and at the top of the IPD queue). Choose ward & bed: pick the ward, then a room and bed with its nightly price. Choosing the bed admits the patient and starts the room charge.",
         navigateTo: "/hospital/nurse",
+      },
+      {
+        title: "Patients on the ward",
+        body: "On Wards & Beds click a bed for the patient's panel: the nursing record (vitals, notes, flowsheet, fluid balance, care plans, MAR), Doctor's notes, Prescribe, Prompt doctor, orders and discharge.",
       },
       {
         title: "The nursing record",
@@ -236,14 +269,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "journey-doctor",
     title: "Seeing a patient as a doctor",
-    summary: "From your dashboard to the note, orders, the cashier and the results - one patient end to end.",
+    summary: "From your dashboard to the note, orders, results, critical alerts, prompts and the discharge summary - one patient end to end.",
     roles: ["doctor", "admin", "management"],
     homeRoute: "/hospital/doctor",
-    estMinutes: 5,
+    estMinutes: 6,
     steps: [
       {
         title: "Your patients for today",
-        body: "My patients shows today's appointments, the patients checked in to you, results to review and who you have finished. The nurse's vitals are already recorded.",
+        body: "My patients shows today's appointments, the patients checked in to you, results to review and who you have finished. A private patient can be called in once their consultation is paid; the nurse's vitals are already recorded.",
         navigateTo: "/hospital/doctor",
         anchor: "doctor-my-patients",
         action: "observe",
@@ -255,40 +288,108 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Write the note",
-        body: "Notes: Subjective, Objective, Assessment, Plan. Each section stays open while you type; Continue moves you on. Add diagnosis searches in words and fills the ICD-10 code. The note's own Show me how covers it in detail.",
+        body: "Notes: Subjective, Objective, Assessment, Plan. Add diagnosis searches in words and fills the ICD-10 code. The note's own Show me how covers it in detail.",
       },
       {
         title: "Order what the patient needs",
-        body: "Orders: Order Lab Test, Order Radiology, Order Medication, Book Surgery. An HMO patient shows what their HMO covers at the top; Request HMO approval asks for a service it does not.",
+        body: "Orders: Order Lab Test, Order Radiology, Order Medication, Book Surgery (priced procedures from the fee schedule are listed first). An HMO patient shows what their HMO covers; Request HMO approval asks for a service it does not.",
         anchor: "consult-orders-tab",
         action: "click",
         cue: "Click Orders",
       },
       {
         title: "End the consultation",
-        body: "End consultation sends the patient on: they pay at the cashier, then go to lab, Scancare or the pharmacy. End - see again with results brings them back to you when the results are in.",
+        body: "End consultation sends the patient to pay for what you ordered, then to lab, Scancare or the pharmacy. End - see again with results brings them back to you when every lab and scan result is in.",
         anchor: "consult-end",
         action: "observe",
         caution: true,
         cue: "This moves the patient on. Look, do not press during training.",
       },
       {
-        title: "Review the results",
-        body: "Returned results show on My Dashboard and in the consultation's Results tab, each with View report - the printable Scancare report sheet.",
+        title: "Results come to you",
+        body: "My investigations on the Workstation and Results to review on My Dashboard show results back and tests still out (chase after 7 days). A normal result also lands in your inbox as Result back.",
         anchor: "consult-results-tab",
         action: "click",
         cue: "Click Results",
       },
       {
+        title: "Critical results and prompts pop up",
+        body: "A critical result is a red pop-up with a chime on whatever page you are on: press I have seen this. A nurse's or desk's Prompt is a card in the corner that does not block your screen: answer Coming now, In 10 min, Seen or Can't come with one tap.",
+      },
+      {
         title: "Open a result as the printed report",
-        body: "View report shows the result with the patient's details on the Scancare letterhead; Print prints it. Print all lab results gives the visit on one sheet.",
+        body: "View report shows the result on the letterhead; Print prints it, and Email to patient sends it as a PDF once it is verified.",
         anchor: "view-report",
         action: "click",
         cue: "Click View report",
       },
+      {
+        title: "Discharge with a summary",
+        body: "Every discharge box has Draft from this visit: it writes the summary from the notes, results, procedures and medicines. Fill in the [to complete] parts (condition at discharge, follow-up) or delete them - discharge is refused until you do. Print discharge summary on the visit story gives the PDF.",
+      },
     ],
   },
-
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "cashier-payment",
+    title: "Serving a patient at the cashier",
+    summary: "Take the consultation before the doctor and the orders after, print the receipt, release the services, handle HMO not-covered items.",
+    roles: ["cashier", "finance", "admin", "management"],
+    homeRoute: "/hospital/billing",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Two visits to you",
+        body: "A private outpatient comes to you twice: after vitals to pay the consultation (the front desk's bill - the doctor cannot call them in until it is paid), and after the doctor for the tests, scans and drugs ordered. HMO and RHS patients only pay for what is not covered.",
+      },
+      {
+        title: "Find the patient's bill",
+        body: "Bills lists every bill - Royan's and, separately, Scancare's. Search by name, MRN or bill number.",
+        navigateTo: "/hospital/billing",
+        anchor: "billing-bills-tab",
+        action: "click",
+        cue: "Click Bills",
+      },
+      {
+        title: "Open the bill",
+        body: "Click the patient's bill. It shows each service, what the HMO or staff scheme covers (if any), what the patient owes and what is paid.",
+      },
+      {
+        title: "Record Payment",
+        body: "The amount owed is filled in. Choose Cash, POS, Transfer or Card and save, then Receipt or Print Invoice for the patient. Once paid, the doctor, lab, Scancare and the pharmacy can serve them.",
+        anchor: "billing-record-payment",
+        action: "observe",
+        caution: true,
+        cue: "This records real money. Look, do not press during training.",
+      },
+      {
+        title: "Part payment",
+        body: "If the patient can only pay part and must be seen now, Release services lets lab, scan and pharmacy go ahead; the balance stays on their account.",
+      },
+      {
+        title: "HMO patients",
+        body: "An HMO visit's bill shows What the HMO covers. A service the HMO team marked not covered is the patient's to pay here; Request HMO approval asks the HMO team to get it approved instead.",
+        anchor: "hmo-services-check",
+        action: "observe",
+        cue: "Only on an HMO patient's bill.",
+      },
+      {
+        title: "Corrections",
+        body: "A discount is requested here and approved by an administrator. A wrong bill is voided with a reason; its orders can then be billed again.",
+      },
+      {
+        title: "Close your day: End of day",
+        body: "End of day shows what you took today split into Cash, POS and Transfer, with every receipt. Count your drawer, enter what you counted for each method and submit; if it does not match, a note is required. Previous day / Next day step through days and Print gives a sheet for your book.",
+        anchor: "billing-day-tab",
+        action: "click",
+        cue: "Click End of day",
+      },
+      {
+        title: "Accounts review the counts",
+        body: "Finance and management see every cashier for the day with the hospital's cash, POS and transfer totals (Royan and Scancare separately). They Mark reviewed, or Query it back to you with a note. A reviewed day is locked until reopened for a recount.",
+      },
+    ],
+  },
   // ───────────────────────────────────────────────────────────────────────────
   {
     id: "soap-note",
@@ -468,53 +569,6 @@ export const WALKTHROUGHS: Walkthrough[] = [
 
   // ───────────────────────────────────────────────────────────────────────────
   {
-    id: "cashier-payment",
-    title: "Serving a patient at the cashier",
-    summary: "The patient comes from the doctor: take the payment, print the receipt, release the services, handle HMO not-covered items.",
-    roles: ["cashier", "finance", "admin", "management"],
-    homeRoute: "/hospital/billing",
-    estMinutes: 3,
-    steps: [
-      {
-        title: "Find the patient's bill",
-        body: "The patient comes to you after the doctor. Bills lists every bill; the consultation and everything ordered are on it - Royan's and, separately, Scancare's.",
-        navigateTo: "/hospital/billing",
-        anchor: "billing-bills-tab",
-        action: "click",
-        cue: "Click Bills",
-      },
-      {
-        title: "Open the bill",
-        body: "Click the patient's bill. It shows each service, what the HMO covers (if any), what the patient owes and what is paid.",
-      },
-      {
-        title: "Record Payment",
-        body: "The amount owed is filled in. Choose Cash, POS, Transfer or Card and save, then Receipt or Print Invoice for the patient. Once paid, lab, Scancare and the pharmacy can serve them.",
-        anchor: "billing-record-payment",
-        action: "observe",
-        caution: true,
-        cue: "This records real money. Look, do not press during training.",
-      },
-      {
-        title: "Part payment",
-        body: "If the patient can only pay part and must be seen now, Release services lets lab, scan and pharmacy go ahead; the balance stays on their account.",
-      },
-      {
-        title: "HMO patients",
-        body: "An HMO visit's bill shows What the HMO covers. A service the HMO team marked not covered is the patient's to pay here; Request HMO approval asks the HMO team to get it approved instead.",
-        anchor: "hmo-services-check",
-        action: "observe",
-        cue: "Only on an HMO patient's bill.",
-      },
-      {
-        title: "Corrections",
-        body: "A discount is requested here and approved by an administrator. A wrong bill is voided with a reason; its orders can then be billed again.",
-      },
-    ],
-  },
-
-  // ───────────────────────────────────────────────────────────────────────────
-  {
     id: "hmo-services",
     title: "Serving an HMO patient",
     summary: "Check what the HMO covers, answer approval requests, and get the claims form signed and checked.",
@@ -556,10 +610,10 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "lab-verify",
     title: "Serving a patient in the lab",
-    summary: "From the doctor's order to the sample, the result, verification and the printed report.",
+    summary: "From the doctor's order (or a front-desk walk-in) to the sample, the result, critical alerts, verification, the printed report and emailing it.",
     roles: ["lab", "admin", "management"],
     homeRoute: "/hospital/lab",
-    estMinutes: 4,
+    estMinutes: 6,
     steps: [
       {
         title: "The order arrives",
@@ -570,9 +624,15 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Order Queue",
       },
       {
+        title: "Walk-ins sent from the front desk",
+        body: "A patient checked in for Lab test only is on Sent from the front desk. Add the tests the patient asks for, then Send to cashier: the tests go on the Royan bill, and after payment you take the sample from the normal worklist.",
+        anchor: "frontdesk-walkins",
+        action: "observe",
+        cue: "Lab-only patients from the front desk.",
+      },
+      {
         title: "Lab stock lives in the department store",
-        body:
-          "The Lab stock button opens the Laboratory's own store — reagents, test strips and consumables. You receive deliveries, record what a run used, count the shelf and write off expired stock there. It is the same stock finance sees in Roy Books.",
+        body: "The Lab stock button opens the Laboratory's own store — reagents, test strips and consumables. You receive deliveries (with the supplier's invoice), record what a run used, count the shelf and write off expired stock there.",
         anchor: "lab-stock-button",
         action: "observe",
         cue: "Click Lab stock to open the Laboratory store.",
@@ -597,10 +657,24 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Type only the values",
-        body: "Enter the observed value on each line and Save Result. Values outside the range print in red. Edit lines unlocks the lines for an exception.",
+        body: "Enter the observed value on each line and Save Result. A value outside the normal range turns red with H or L as you type. Edit lines unlocks the lines for an exception.",
         anchor: "lab-result-lines",
         action: "observe",
         cue: "One value per line.",
+      },
+      {
+        title: "A critical value alerts the doctor and nurse",
+        body: "A value beyond the critical limits (set on the Reference ranges tab, e.g. PCV below 20) alerts the ordering doctor - and the ward nurses if the patient is admitted - with a red pop-up at once. Press Critical - alert the doctor & nurse to raise it yourself for anything else. Still phone if nobody acknowledges it.",
+        anchor: "lab-critical-button",
+        action: "observe",
+        cue: "This button marks the result critical when you save.",
+      },
+      {
+        title: "Follow the alert",
+        body: "The result and the Critical Results list show who was alerted, who has seen it and when. After 15 minutes unseen it turns red: call the ward or the doctor.",
+        anchor: "lab-result-entry",
+        action: "click",
+        cue: "Click Turnaround & Critical",
       },
       {
         title: "Click Verify & Authenticate to release the result",
@@ -612,18 +686,11 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Verifying releases the result to the doctor. Do not verify a real result during training.",
       },
       {
-        title: "The printed report",
-        body: "View report shows the result on the Scancare report sheet with the patient's details; Print prints it for the patient.",
+        title: "Print or email the report",
+        body: "View report shows the result on the letterhead; Print prints it. Email to patient (beside Print) sends it as a PDF to the email on file - type one in if there is none, and it is saved for next time. Only verified results can be sent.",
         anchor: "view-report",
         action: "click",
         cue: "Click View report",
-      },
-      {
-        title: "Critical values",
-        body: "Turnaround & Critical flags values outside the critical range. Phone the requesting doctor as well; the flag does not replace the call.",
-        anchor: "lab-result-entry",
-        action: "click",
-        cue: "Click Turnaround & Critical",
       },
     ],
   },
@@ -632,7 +699,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "scancare-report",
     title: "Serving a patient at Scancare",
-    summary: "From the doctor's request (or a walk-in) to the scan, the pre-filled report, verification and the printed report.",
+    summary: "From the doctor's request, a front-desk walk-in or a walk-in study to the scan, the pre-filled report, verification, printing and emailing it.",
     roles: ["radiology", "admin", "management"],
     homeRoute: "/hospital/radiology",
     estMinutes: 4,
@@ -644,6 +711,13 @@ export const WALKTHROUGHS: Walkthrough[] = [
         anchor: "radiology-worklist-tab",
         action: "click",
         cue: "Click Worklist",
+      },
+      {
+        title: "Scan-only patients from the front desk",
+        body: "A patient checked in for Scan only is on Sent from the front desk. Add the scans they ask for and Send to cashier: they go on the Scancare bill. After payment, do the scan from the worklist.",
+        anchor: "frontdesk-walkins",
+        action: "observe",
+        cue: "Scan-only patients from the front desk.",
       },
       {
         title: "Do the scan",
@@ -665,8 +739,8 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Verifying finalizes the report. Do not verify a real report during training.",
       },
       {
-        title: "The printed report",
-        body: "View report (print) shows the scan on the Scancare report sheet; Print prints it for the patient. The doctor sees the same report.",
+        title: "Print or email the report",
+        body: "View report (print) shows the scan on the Scancare report sheet; Print prints it. Email to patient sends it as a PDF once it is verified. The doctor sees the same report.",
         anchor: "view-report",
         action: "click",
         cue: "Click View report",
@@ -678,7 +752,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "dispensing",
     title: "Serving a patient at the pharmacy",
-    summary: "The prescription arrives, you check it, dispense what the doctor prescribed and keep stock right.",
+    summary: "The prescription arrives, you check every drug on the visit, dispense what the doctor prescribed and keep stock right.",
     roles: ["pharmacist", "admin", "management"],
     homeRoute: "/hospital/pharmacy",
     estMinutes: 4,
@@ -693,7 +767,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Open the patient's prescription",
-        body: "It opens on Dispense. Drug, dose, route and frequency are exactly as the doctor chose them.",
+        body: "It opens on Dispense. All drugs on this visit lists every line the doctor prescribed - drug, dose, frequency, duration, quantity and status. Click a line to switch to that drug.",
       },
       {
         title: "Check what is filled in",
@@ -709,7 +783,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Click Dispense",
-        body: "Stock is taken from the batch and the dispensing posts to the books. An allergy or interaction warning stops you first; Override & Dispense records your reason.",
+        body: "Stock is taken from the batch and the dispensing posts to the books. An allergy or interaction warning stops you first; Override & Dispense records your reason. A batch under recall is skipped automatically.",
         anchor: "pharmacy-dispense-button",
         action: "observe",
         caution: true,
@@ -721,10 +795,143 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Keep stock right",
-        body: "Inventory Workspace shows live stock, batches, expiry dates and low-stock flags; the Reorder plan says what to order.",
+        body: "Inventory Workspace shows live stock, batches, expiry dates and low-stock flags; the Reorder plan says what to order. Recalls and medication incidents are on Pharmacy Quality Control.",
         anchor: "pharmacy-inventory-link",
         action: "click",
         cue: "Click Inventory Workspace",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "immunisation-queue",
+    title: "Running the immunisation clinic",
+    summary: "Today's immunisation queue: open the child's card, give and bill the doses due, finish the visit, and keep vaccine prices right.",
+    roles: ["nurse", "admin", "management", "ops"],
+    homeRoute: "/hospital/immunisation",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Who is waiting",
+        body: "Today's immunisation queue lists everyone the front desk checked in for Immunisation: their last dose, the dose due next (or the oldest one missed), the doses given today and the amount owed.",
+        navigateTo: "/hospital/immunisation",
+        anchor: "immunisation-queue",
+        action: "click",
+        cue: "Click a patient's row",
+      },
+      {
+        title: "Open record",
+        body: "Open record opens the child's vaccination card for this visit. The dose pop-up ticks only what is due now - overdue up to 90 days or due within 14 days - not the whole backlog.",
+      },
+      {
+        title: "Billed as",
+        body: "Each dose has a Billed as choice, filled in from the vaccine's usual price item, or Record only. Recording the doses bills them on the visit (HMO and RHS cover apply) and takes each dose off the Immunisation store.",
+      },
+      {
+        title: "The parent pays, then Finish",
+        body: "Send the parent to the cashier. Finish needs at least one dose recorded and nothing owed; the doses given become the visit summary and the child leaves the queue.",
+      },
+      {
+        title: "Vaccine prices",
+        body: "The Vaccine prices panel lists each vaccine with what it is billed as and its price, unpriced ones first. Typing a new price changes it for every patient from then on (bills already raised keep their price); Bill as… links a vaccine to an existing price item. Every change is logged with who made it.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "antenatal-queue",
+    title: "Running the antenatal clinic",
+    summary: "Today's antenatal queue: book a new mother, open her ANC record, record the visit and finish.",
+    roles: ["nurse", "doctor", "admin", "management"],
+    homeRoute: "/hospital/mch",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Who is waiting",
+        body: "Today's antenatal queue lists every mother checked in for Antenatal: weeks pregnant today, EDD, G/P, risk factors and her last ANC visit with BP. A mother not yet booked shows Not booked for ANC yet.",
+        navigateTo: "/hospital/mch",
+        anchor: "antenatal-queue",
+        action: "click",
+        cue: "Click a mother's row",
+      },
+      {
+        title: "Book ANC for a new mother",
+        body: "Book ANC opens the registration form filled in with her and this visit, then her ANC workspace. Enter the LMP and the EDD is worked out (LMP + 280 days). The booking fee is charged once per pregnancy at check-in.",
+      },
+      {
+        title: "Open ANC record",
+        body: "For a booked mother, Open ANC record opens her workspace for this visit; the visit form fills in today's weeks. Record the visit there - it is tied to today's hospital visit.",
+      },
+      {
+        title: "Finish",
+        body: "Finish needs today's ANC visit recorded and nothing owed. Weeks, BP and the next visit date become the visit summary.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "theatre-board",
+    title: "Running today's theatre list",
+    summary: "The theatre board: move each case from waiting through pre-op, theatre and recovery, with the record each step needs, and send day cases home.",
+    roles: ["doctor", "nurse", "admin", "management", "ops"],
+    homeRoute: "/hospital/theatre",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Today's theatre queue",
+        body: "Five columns: Waiting, Pre-op, In theatre, Recovery, Done today. Cases booked for today, earlier cases not yet done (flagged with their date), anything in progress and today's finished cases. Emergencies and urgent cases are first.",
+        navigateTo: "/hospital/theatre",
+        anchor: "theatre-queue",
+        action: "click",
+        cue: "Click a case card",
+      },
+      {
+        title: "Read a card",
+        body: "Each card shows the patient, the procedure, the surgeon, whether they have arrived, the amount owed, admitted or day case, and the waiting time or time in theatre.",
+      },
+      {
+        title: "One button for the next step",
+        body: "Start pre-op, Into theatre, To recovery, Completed. When a step needs a record first, the button opens it: Pre-op checklist before theatre, Operative notes before recovery, Post-op record before completion. Into theatre is refused without the checklist.",
+      },
+      {
+        title: "Front-desk procedures join the board",
+        body: "A Procedure check-in (e.g. circumcision) books the case for today, already billed at the desk, so it is not billed again.",
+      },
+      {
+        title: "Send home or back to the ward",
+        body: "A day case goes home with Send home: the case must be completed, the post-op record must say discharge criteria are met, and nothing owed. Admitted patients show Back to the ward.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "specialist-clinic",
+    title: "Running a specialist clinic",
+    summary: "Each clinic's own dashboard and queue: who is waiting, with the doctor, after the doctor, and the next step for each patient.",
+    roles: ["doctor", "nurse", "admin", "management", "ops"],
+    homeRoute: "/hospital/specialist",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Clinic dashboard & queue",
+        body: "The first tab. Clinics with patients today are tabs with their count; any other clinic is in the picker. The front desk sends patients here by choosing Specialist clinic and the clinic.",
+        navigateTo: "/hospital/specialist",
+      },
+      {
+        title: "Six numbers for the clinic",
+        body: "Waiting, with the doctor, after the doctor (results, pharmacy, cashier), seen today, longest wait (with the average) and money owed now.",
+      },
+      {
+        title: "The next step on each patient",
+        body: "Each row shows the ticket, stage, doctor and room, time waiting and amount owed, with the next step done here: Vitals, Doctor (opens the doctor's panel), Review results, At cashier, Discharge.",
+      },
+      {
+        title: "Also on OPD",
+        body: "The patient is on both queues: their clinic's and OPD (badge Specialist: Urology, for example). Note templates and Clinic notes are the other two tabs.",
       },
     ],
   },
@@ -778,15 +985,15 @@ export const WALKTHROUGHS: Walkthrough[] = [
     ],
   },
 
+
   // ───────────────────────────────────────────────────────────────────────────
-  // Finance — Roy Books. These were missing: finance had no "Show me how" at all.
   {
     id: "roy-books-tour",
     title: "Find your way around Roy Books",
-    summary: "What each tab in the finance books is for — Control Tower, Billing, Receivables, Stock, the ledger and the statements.",
+    summary: "What each tab in the finance books is for - Control Tower, Billing, Receivables, Stock, Purchases (with the stores' supplier invoices), the ledger and the statements.",
     roles: ["finance", "accountant", "admin", "management"],
     homeRoute: "/finance/books",
-    estMinutes: 3,
+    estMinutes: 4,
     steps: [
       {
         title: "Control Tower is the finance home",
@@ -798,74 +1005,87 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "This is the tab you are on now.",
       },
       {
-        title: "Billing & Cashier — take a payment",
+        title: "Billing & Cashier - payments and End of day",
         body:
-          "Billing & Cashier is where the cashier finds a patient's bill, takes the payment and prints the receipt. It opens inside the books, so you stay in finance.",
+          "Billing & Cashier is the cashier's page inside the books. Its End of day tab is where you review each cashier's count of cash, POS and transfer: Mark reviewed, or Query it back with a note.",
         anchor: "books-nav-billing",
-        action: "observe",
-        cue: "Click it when you want to bill or take a payment.",
+        action: "click",
+        cue: "Click Billing & Cashier",
       },
       {
-        title: "Receivables — who owes you",
+        title: "Receivables - who owes you",
         body:
           "Receivables lists every patient and every HMO with a balance. Open an HMO to see all the patients under it and each one's account.",
         anchor: "books-nav-sales",
         action: "observe",
       },
       {
-        title: "Stock — what is on the shelves and in the books",
+        title: "Stock - shelves and their value",
         body:
-          "Stock shows pharmacy and every department store: what is on the shelf, what it is worth, what has expired, and every movement. The next walkthrough, 'Receive, use and count stock', covers it in full.",
+          "Stock shows pharmacy and every department store: what is on the shelf, what it is worth, what has expired, and every movement. 'Receive, use and count stock' covers it in full.",
         anchor: "books-nav-stock",
         action: "observe",
       },
       {
+        title: "Supplier invoices from the stores",
+        body:
+          "When a store receives a delivery it records the supplier's invoice (number, date, amount and a photo). Those arrive in Purchases & Payables › From the stores for you to check against the delivery and turn into the supplier's bill. A supplier typed in by hand (not on the list) is flagged for you to add.",
+      },
+      {
         title: "Journals & Ledger, and the Statements",
         body:
-          "Journals & Ledger is every posting behind the numbers — each bill, payment and stock movement writes one. Financial Statements gives the Trial Balance, P&L and Balance Sheet from those postings.",
+          "Journals & Ledger is every posting behind the numbers - each bill, payment and stock movement writes one. Financial Statements gives the Trial Balance, P&L and Balance Sheet from those postings.",
         anchor: "books-nav-ledger",
         action: "observe",
       },
       {
-        title: "That is the shape of the books",
+        title: "The rest of the books",
         body:
-          "Purchases & Payables (suppliers), Banking, Report Center, Fixed Assets, Close & Controls and Setup each have their own tab. Open any of them the same way.",
+          "Banking, Report Center, Fixed Assets, Close & Controls and Setup each have their own tab. Requests from departments (in the Finance folder) is where departments ask you to pay for things - see 'Requests to finance'.",
         anchor: "books-nav-statements",
         action: "observe",
       },
     ],
   },
 
-  // Department / finance stock — teaches the Adjust panel the user found unclear.
+  // ───────────────────────────────────────────────────────────────────────────
   {
     id: "dept-stock",
     title: "Receive, use and count stock",
-    summary: "How a department store works: add an item, record what happened to it (received, used, counted, expired), and put the store in the books.",
+    summary: "How a department store works: quick-add a known item, receive a delivery with the supplier's invoice, record what was used, count the shelf, write off expired stock.",
     roles: ["finance", "accountant", "admin", "management", "pharmacist", "nurse", "lab", "store"],
     homeRoute: "/hospital/stores",
-    estMinutes: 4,
+    estMinutes: 5,
     steps: [
       {
         title: "Open a store",
         body:
-          "Department Stores is its own folder in the sidebar. The Overview lists every store — Laboratory, Immunisation, Urology, Ward, Theatre and so on — each as a card with what is on its shelves, what has expired, and whether it is in the books. Click a store (or its sidebar entry) to open it.",
+          "Department Stores is its own folder in the sidebar. The Overview lists every store - Laboratory, Immunisation, Urology, Ward, Theatre and so on - with what is on its shelves, what has expired and whether it is in the books. Click a store to open it.",
         navigateTo: "/hospital/stores",
         action: "observe",
         cue: "Click a store card, or a store under Department Stores in the sidebar.",
       },
       {
-        title: "Add an item to the store",
+        title: "Quick add: items the store already uses",
         body:
-          "Inside a store, Add item records something new on the shelf: the item, its batch, when it was made and when it expires, how many there are and the unit cost. Use it when a product is on the shelf but not yet in the system.",
-        anchor: "stock-add-item",
+          "Quick add lists the items this store has used before but has none of on the shelf, most used first. Click one and the form opens with its name, code and last cost filled in - just set the quantity and expiry. It is the same on every store.",
+        anchor: "store-quick-add",
         navigateTo: "/hospital/stores/immunisation",
+        action: "click",
+        cue: "Click Quick add",
+      },
+      {
+        title: "Add an item that is new",
+        body:
+          "Add item records something new on the shelf: the item, batch, manufacture and expiry dates, quantity and unit cost. Use it only when the item is not in Quick add.",
+        anchor: "stock-add-item",
         action: "observe",
         cue: "Click Add item to open the form.",
       },
       {
         title: "Open an item to record a change",
         body:
-          "Each item on the shelf is a card in this grid. Click one to open its panel — Detail, Stock (its batches), Pricing, Trend, Bin card and Adjust / Receive. 'Adjust' does not only mean 'fix a mistake': it is where you record anything that happened — a delivery came in, stock was used, you counted the shelf, or something expired.",
+          "Each item on the shelf is a card. Click one to open its panel - Detail, Stock (batches), Pricing, Trend, Bin card and Adjust / Receive. 'Adjust' is where you record anything that happened: a delivery, stock used, a count, an expiry.",
         anchor: "store-item-grid",
         action: "observe",
         cue: "Click any item card here, then open its Adjust / Receive tab.",
@@ -873,15 +1093,23 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Say what happened",
         body:
-          "In the panel, 'What happened' is the key choice. Received adds a delivery to the shelf. Used / issued takes stock off. Counted sets the shelf to the number you counted. Expired or Damaged writes stock off. Enter the quantity and a short reason, then Save movement.",
+          "'What happened' is the key choice. Received adds a delivery. Used / issued takes stock off. Counted sets the shelf to what you counted. Expired or Damaged writes stock off. Enter the quantity and a short reason, then Save movement.",
         anchor: "stock-move-type",
         action: "observe",
-        cue: "This is inside the Adjust panel — pick what happened, then Save movement.",
+        cue: "Pick what happened, then Save movement.",
+      },
+      {
+        title: "A delivery comes with the supplier's invoice",
+        body:
+          "When you receive a delivery, fill in Supplier's invoice: pick the supplier from the list (or type the name - Finance will add it), the invoice number, date and amount, and attach a photo or scan (PDF, JPG or PNG, up to 10 MB). It goes to Finance with the delivery so the supplier is paid for exactly what arrived.",
+        anchor: "supplier-invoice",
+        action: "observe",
+        cue: "Shown when you receive a delivery.",
       },
       {
         title: "Expired stock sits on its own",
         body:
-          "Anything past its expiry date is pulled out into this red 'Expired stock' list at the bottom of the store. Click a row to write it off (Adjust › Expired) or, if the date was wrong, correct it (Adjust › Received with the right expiry). Clearing this list is part of counting a store.",
+          "Anything past its expiry date is pulled into the red 'Expired stock' list at the bottom. Click a row to write it off (Adjust › Expired) or, if the date was wrong, correct it. Clearing this list is part of counting a store.",
         anchor: "store-expired",
         action: "observe",
         cue: "Click any row here to write it off or fix its date.",
@@ -889,15 +1117,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Running low? Prompt a reorder",
         body:
-          "An item at or below its reorder level shows a 'Prompt reorder' button on its card. Press it to raise a request on the store's reorder queue; when the stock arrives you Receive it against a supplier, and — if the store is in the books — that receipt becomes a supplier bill in Roy Books automatically, so nothing is counted twice.",
+          "An item at or below its reorder level shows 'Prompt reorder' on its card. It raises a request on the store's reorder queue, which Procurement sees on its By store tab. Something that is not stock (a repair, equipment)? Use Requests to finance instead.",
         anchor: "store-item-grid",
         action: "observe",
-        cue: "A low item's card shows a 'Prompt reorder' button.",
       },
       {
         title: "Put the store in the books",
         body:
-          "This 'In the books' tile tells you whether the store's value is in the accounts. A store starts off NOT in the books. Once it has been counted and the expired stock written off, finance presses 'Put in the books' in Roy Books › Stock. From then on every movement posts a journal automatically, so the shelf and the accounts always agree.",
+          "The 'In the books' tile says whether the store's value is in the accounts. Once a store is counted and its expired stock written off, finance presses 'Put in the books' in Roy Books › Stock. From then on every movement posts a journal automatically.",
         anchor: "store-kpis",
         action: "observe",
         cue: "The 'In the books' status shows in this metric row.",
@@ -905,11 +1132,11 @@ export const WALKTHROUGHS: Walkthrough[] = [
     ],
   },
 
-  // Pharmacy inventory — the card page had no walkthrough (P16).
+  // ───────────────────────────────────────────────────────────────────────────
   {
     id: "pharmacy-inventory",
     title: "Keep pharmacy stock right",
-    summary: "Add and refill drugs, receive deliveries with batch and dates, read the demand trend, and act on the reorder and expiry alerts.",
+    summary: "Add and refill drugs, receive deliveries with the supplier's invoice, read the demand trend, and act on the reorder and expiry alerts.",
     roles: ["pharmacist", "admin", "management"],
     homeRoute: "/hospital/pharmacy/inventory",
     estMinutes: 4,
@@ -917,24 +1144,24 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "The headline numbers are shortcuts",
         body:
-          "The cards across the top are live: how many drugs you hold, the stock value, Critical and Warning items, what is expiring soon and reorders waiting. Each card is clickable — Critical jumps to the critical items, Expiring Soon opens the expired list, Pending Reorders opens the reorder queue.",
+          "The cards across the top are live: drugs held, stock value, Critical and Warning items, expiring soon and reorders waiting. Each card is clickable and jumps to what it counts.",
         navigateTo: "/hospital/pharmacy/inventory",
         anchor: "inventory-kpis",
         action: "observe",
         cue: "Click a card to go straight to what it counts.",
       },
       {
-        title: "Find a drug",
+        title: "The five tabs",
         body:
-          "The Stock tab shows every drug as a card — what is on hand, how many batches and the nearest expiry. Filter by category or risk tier, or search by name. Trending, Replenishment, Expired and Report are the other tabs.",
+          "Stock shows every drug as a card - on hand, batches and nearest expiry; filter by category or risk tier, or search. Trending, Replenishment, Expired and Report are the other tabs.",
         anchor: "inventory-tabs",
-        action: "observe",
-        cue: "Stock, Trending, Replenishment, Expired, Report.",
+        action: "click",
+        cue: "Click Replenishment",
       },
       {
         title: "Add a new drug",
         body:
-          "Add Drug registers a drug the catalogue does not have yet, with its first batch — quantity, unit cost, when it was made and when it expires. Start typing a name you already stock and it offers to restock that one instead of creating a duplicate.",
+          "Add Drug registers a drug the catalogue does not have yet, with its first batch. Start typing a name you already stock and it offers to restock that one instead of creating a duplicate.",
         anchor: "inventory-add-drug",
         action: "observe",
         cue: "Click Add Drug to open the form.",
@@ -942,7 +1169,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Refill a drug you already have",
         body:
-          "Each drug is a card in this grid. On a card, press Refill — it opens the drug straight on Receive Stock. Enter the new batch, quantity and dates; 'Fill from last delivery' copies the supplier and price from the last one. The shelf and the books update together.",
+          "On a drug's card, press Refill - it opens on Receive Stock. Enter the batch, quantity and dates; 'Fill from last delivery' copies the supplier and price. Fill in the supplier's invoice (number, date, amount and a photo) so Finance can pay it. The shelf and the books update together.",
         anchor: "inventory-stock-grid",
         action: "observe",
         cue: "Each card here has a Refill button.",
@@ -950,78 +1177,73 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Read the demand trend",
         body:
-          "Click a drug card to open it, then open the Trend tab. It charts how much has gone out over 30 days, 90 days or a full year, so you can see demand building before the drug runs out.",
+          "Open a drug card, then its Trend tab: how much has gone out over 30 days, 90 days or a year, so you see demand building before the drug runs out.",
         anchor: "inventory-stock-grid",
         action: "observe",
-        cue: "Open a drug card, then its Trend tab.",
       },
       {
-        title: "Reorder and expiry",
+        title: "Reorder, expiry and recalls",
         body:
-          "A drug below its reorder level shows a Reorder button on its card that raises a replenishment request. Expired stock is pulled onto its own Expired tab — write it off there. Vaccines are counted in the Immunisation department store, not here; the Vaccines filter links across to it.",
+          "A drug below its reorder level shows Reorder on its card. Expired stock is on its own Expired tab - write it off there. Recalls and medication incidents live on Pharmacy Quality Control. Vaccines are counted in the Immunisation department store, not here.",
         anchor: "inventory-stock-grid",
         action: "observe",
-        cue: "Low drugs show a Reorder button on their card.",
       },
     ],
   },
 
-  // Fee Schedule / pricing — new emphasis after the pricing work (P15/P16).
+  // ───────────────────────────────────────────────────────────────────────────
   {
     id: "fee-schedule",
-    title: "Set prices and doctors' fees",
-    summary: "Set the consultation price per specialty and each doctor's fee, the registration charge and the pay-first rule — and understand the one-off services table.",
+    title: "Set prices, doctors' fees and visit types",
+    summary: "Consultation prices per specialty, each doctor's fee, the registration charge, pay-first, and what each front-desk visit type charges.",
     roles: ["admin", "finance", "management"],
     homeRoute: "/admin/fee-schedule",
-    estMinutes: 3,
+    estMinutes: 4,
     steps: [
       {
         title: "Consultation prices, one row per specialty",
         body:
-          "This table sets what the front desk charges for a consultation in each specialty — a first visit, a follow-up, and how many days still count as a follow-up. Type a new figure in a row and press Save on that row; the cashier and the books use it straight away.",
+          "This table sets what the front desk charges for a consultation in each specialty - a first visit, a follow-up, and how many days still count as a follow-up. Type a figure and press Save on that row; the cashier and the books use it at once.",
         navigateTo: "/admin/fee-schedule",
         anchor: "fee-specialty-table",
-        action: "observe",
-        cue: "Edit a price in a row, then press that row's Save button.",
+        action: "click",
+        cue: "Click a price in any row",
       },
       {
         title: "Doctors inherit their specialty's fee",
         body:
-          "This is the Doctors table. Each doctor's specialty is matched from their staff record; the fee boxes show that specialty's price greyed in. Leave them blank to charge the specialty price — it keeps up if the price changes later. Type a fee only where a doctor charges differently, then press Save on that row; that fee then goes on the bill instead.",
+          "In the Doctors table each doctor's specialty comes from their staff record. Leave the fee blank to charge the specialty price; type a fee only where a doctor charges differently, then Save that row. Doctors appear here once registered in HR with the doctor role.",
         anchor: "fee-doctors-table",
         action: "observe",
         cue: "Blank = the specialty price; type + Save to override one doctor.",
       },
       {
-        title: "Doctors appear from HR",
+        title: "Registration charge and pay-first",
         body:
-          "You never add a doctor here by hand — they appear in this table automatically once registered in HR with the doctor role. Set their specialty in HR and the matched fee follows.",
-        anchor: "fee-doctors-table",
+          "Set the new-patient registration charge and whether lab, scan and pharmacy wait for payment - the pay-first rule. 'Upload price list' loads many specialty prices from a spreadsheet at once.",
+        anchor: "fee-reg-payfirst",
         action: "observe",
       },
       {
-        title: "Registration charge and pay-first",
+        title: "What each visit type charges",
         body:
-          "Here at the top you set the new-patient registration charge (type the amount and Save) and, beside it, whether lab, scan and pharmacy wait for payment — the pay-first rule. 'Upload price list' loads many specialty prices from a spreadsheet at once.",
-        anchor: "fee-reg-payfirst",
-        action: "observe",
-        cue: "Set the registration amount and the pay-first rule here.",
+          "The visit types table is what the front desk picks from: General consultation, Specialist clinic, Antenatal, Immunisation, Procedure, Lab test only, Scan only and the rest. For each one tick whether new patients pay registration, whether a consultation fee applies, and whether the desk must pick a specialist clinic. Anything else billed with it (e.g. the antenatal booking fee) is listed beside it.",
       },
       {
         title: "The 'Other services' table",
         body:
-          "This card explains the table right below it: it is only for one-off services you price by hand — a dressing, a medical report, a certificate. It is empty until you add one, and that is normal. Lab, scan and drug prices live on their own pages, not here.",
+          "Only for one-off services priced by hand - a dressing, a medical report, a certificate. It is empty until you add one, and that is normal. Lab, scan, drug and vaccine prices live on their own pages.",
         anchor: "fee-other-services",
         action: "observe",
       },
     ],
   },
 
-  // Human Resources — the page had no walkthrough.
+  // ───────────────────────────────────────────────────────────────────────────
   {
     id: "hr-overview",
     title: "Run Human Resources",
-    summary: "The six HR tabs — overview, staff directory, timesheets, shift roster, leave and payroll — and where each number comes from.",
+    summary: "The six HR tabs - overview, staff directory, timesheets, shift roster, leave and payroll - and where each number comes from.",
     roles: ["hr", "admin", "management"],
     homeRoute: "/hr",
     estMinutes: 3,
@@ -1029,59 +1251,639 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Everything HR in six tabs",
         body:
-          "Human Resources reads what staff record in their own workspace — clock-ins, leave requests, hours — so the numbers here are live, not re-keyed. The six tabs run left to right: Overview, Staff directory, Timesheets, Shift roster, Leave and Payroll.",
+          "Human Resources reads what staff record in their own workspace - clock-ins, leave requests, hours, and their own details from My details - so the numbers here are live, not re-keyed.",
         anchor: "hr-tabs",
         navigateTo: "/hr",
         action: "observe",
         cue: "The tabs are along the top of the page.",
       },
       {
-        title: "Overview — today at a glance",
-        body:
-          "Click the Overview tab. It shows who is on seat, hours so far, who is on leave, and anything needing a decision. Click any person on this page to open their full record.",
+        title: "Overview - today at a glance",
+        body: "Who is on seat, hours so far, who is on leave, and anything needing a decision. Click any person to open their full record.",
         anchor: "hr-tab-overview",
         action: "click",
         cue: "Click the Overview tab.",
       },
       {
-        title: "Staff directory — the people",
+        title: "Staff directory - the people",
         body:
-          "Click Staff directory. It lists every staff record — role, department, contact and status. To add someone new, use 'Add staff record' at the top right (HR and admin only).",
+          "Every staff record - role, department, contact and status. Staff fill in their own phone, personal email, address, date of birth and next of kin in My workspace › My details, so you do not re-key them. 'Add staff record' adds someone new.",
         anchor: "hr-tab-directory",
         action: "click",
         cue: "Click the Staff directory tab.",
       },
       {
-        title: "Timesheets — hours worked",
-        body:
-          "Click Timesheets. These are the hours each person recorded from their workspace clock, by day and week. HR can correct an entry here, and the total feeds payroll.",
+        title: "Timesheets - hours worked",
+        body: "Hours each person recorded from their workspace clock, by day and week. HR can correct an entry; the total feeds payroll.",
         anchor: "hr-tab-timesheets",
         action: "click",
         cue: "Click the Timesheets tab.",
       },
       {
         title: "Shift roster",
-        body:
-          "Click Shift roster to see who is rostered when. An approved leave shows here automatically.",
+        body: "Who is rostered when. Approved leave shows here automatically.",
         anchor: "hr-tab-shifts",
         action: "click",
         cue: "Click the Shift roster tab.",
       },
       {
-        title: "Leave — approve or decline",
-        body:
-          "Click Leave. These are the requests staff raised from their workspace. Approve or decline each one here; an approved leave then shows on the roster and the overview.",
+        title: "Leave - approve or decline",
+        body: "Requests staff raised from their workspace. Approve or decline each one; an approved leave then shows on the roster and the overview.",
         anchor: "hr-tab-leave",
         action: "click",
         cue: "Click the Leave tab.",
       },
       {
-        title: "Payroll — what everyone is paid",
-        body:
-          "Click Payroll. It builds each period's run from the hours and the staff records and posts the cost to Roy Books. Accounting reviews it before anyone is paid.",
+        title: "Payroll - what everyone is paid",
+        body: "Builds each period's run from the hours and staff records and posts the cost to Roy Books. Accounting reviews it before anyone is paid.",
         anchor: "hr-tab-payroll",
         action: "click",
         cue: "Click the Payroll tab.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "my-details",
+    title: "Keep your own details up to date",
+    summary: "Fill in your phone, personal email, address and next of kin yourself, so HR has them right.",
+    homeRoute: "/workspace",
+    estMinutes: 2,
+    steps: [
+      {
+        title: "My details is on your workspace",
+        body:
+          "Open My workspace. My details shows what HR holds about you and what is still missing - phone number (and a second phone), personal email, home address, date of birth, gender and next of kin. Your sign-in email is shown but set by IT.",
+        navigateTo: "/workspace",
+        anchor: "my-details",
+        action: "click",
+        cue: "Click My details",
+      },
+      {
+        title: "Fill in what is missing and save",
+        body:
+          "Type in what is missing or out of date and save. It updates your HR record directly - no form to hand in. Your role and department are set by HR and admin, not here.",
+      },
+      {
+        title: "Also on your workspace",
+        body:
+          "Clock in and out, request leave, see your tasks and notifications, read the policies assigned to you, see your training, and follow any Requests to finance you raised.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "user-access",
+    title: "Give staff their logins",
+    summary: "Create a login, set the roles that decide what someone sees, and send them their sign-in details.",
+    roles: ["admin"],
+    homeRoute: "/admin/users",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Every login in one list",
+        body:
+          "User Access lists every login with its roles and whether it is active. The numbers at the top count active logins, clinical staff, admins and logins without an HR profile (fix those in HR).",
+        navigateTo: "/admin/users",
+      },
+      {
+        title: "New user",
+        body:
+          "New user creates a login: name, email, phone and roles. The roles decide the menu, the pages and the Show me how guides that person sees - a nurse sees the nursing pages, the QA officer sees Quality.",
+        anchor: "users-new",
+        action: "click",
+        cue: "Click New user",
+      },
+      {
+        title: "Send sign-in details",
+        body:
+          "Send sign-in details emails the person their sign-in address, their password and the app's address - to their personal email from HR, or their work email. IT types the password; it is saved only if the email was accepted, so a failed send never locks anyone out. Sending signs them out everywhere else. Use it again to reset a forgotten password.",
+        anchor: "users-send-signin",
+        action: "observe",
+        caution: true,
+        cue: "This sends a real message to the staff member.",
+      },
+      {
+        title: "Deactivate, do not delete",
+        body: "When someone leaves, Deactivate their login. Their past work stays on record under their name.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "digital-engagement",
+    title: "Message patients and read their feedback",
+    summary: "Bulk messages, single messages, patient replies, and the feedback forms patients fill after a visit.",
+    roles: ["admin", "management", "ops", "quality_assurance"],
+    homeRoute: "/hospital/engagement",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Six tabs",
+        body: "Bulk messages, Replies, Feedback, Message Logs, Templates and Telemedicine.",
+        navigateTo: "/hospital/engagement",
+        anchor: "engagement-tabs",
+        action: "click",
+        cue: "Click Bulk messages",
+      },
+      {
+        title: "Bulk messages",
+        body:
+          "1. Who gets it: filter by gender, age, last visit (e.g. seen in the last 3 months, not seen for over a year) and payer (self-pay, any HMO). The count of who will get it shows as you filter. 2. The message: name the campaign, start from a template or write it, and optionally attach a feedback form. Send a test to yourself first, then start it. Opted-out patients are left out; a campaign can be paused and resumed.",
+        caution: true,
+      },
+      {
+        title: "One patient",
+        body: "Send Message on a patient's chart (or Notify patient on many pages) sends to one person. Every message sent is on Message Logs.",
+      },
+      {
+        title: "Replies",
+        body: "When a patient replies to an email, it lands on Replies with the patient matched. Answer from there; the number on the tab is what is unread.",
+      },
+      {
+        title: "Feedback forms",
+        body:
+          "Quality & Safety sends a short feedback link by SMS or email - to one patient, or attached to a bulk campaign. The patient answers a few questions on their phone, no sign-in. Answers arrive on the Feedback tab with the scores and comments. A rating of 2 or below shows on the QA Dashboard as poor feedback to follow up.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "procurement-by-store",
+    title: "Follow orders and deliveries by store",
+    summary: "The reorder plan, stock orders, and each store's deliveries - supplier, invoice, where the stock went - with the data checks.",
+    roles: ["finance", "admin", "management", "ops", "store", "pharmacist", "auditor"],
+    homeRoute: "/procurement",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Four tabs",
+        body:
+          "Reorder plan says what to order from measured use. Stock orders follows each order from requested to received. By store is every store's shelf, spend, orders and deliveries. Suppliers is the supplier list.",
+        navigateTo: "/procurement",
+        anchor: "procurement-tabs",
+        action: "click",
+        cue: "Click By store",
+      },
+      {
+        title: "A store's story",
+        body: "Pick a store to see its shelf value, what it spent, orders still open and its latest deliveries.",
+      },
+      {
+        title: "Click a delivery",
+        body:
+          "The side panel shows what came in, the supplier, the invoice (with its photo) and the bill in the books, then where the stock went: which patients, under which payer, at what cost and what was charged.",
+      },
+      {
+        title: "Data checks",
+        body:
+          "Data checks at the top lists records that look wrong - a delivery with no invoice, a price far from the last one, stock issued with no patient. Each shows on the delivery it is about; fix the record, and it clears.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "executive-payers",
+    title: "Read the executive dashboard",
+    summary: "Revenue by department and payer, pharmacy stock by payer, stock by department, and where the money goes.",
+    roles: ["admin", "management", "finance", "auditor"],
+    homeRoute: "/executive",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Revenue by department and payer",
+        body:
+          "What each department billed, split private, HMO, corporate and staff (RHS) by the payer each charge was billed to. Click a department for its months, services and HMOs.",
+        navigateTo: "/executive",
+        anchor: "exec-revenue-payers",
+        action: "click",
+        cue: "Click a department",
+      },
+      {
+        title: "Pharmacy stock and its payers",
+        body: "What came into the pharmacy and which payers it went to, at cost and as charged, by month. Click any bar, payer or drug for the patients, HMOs and deliveries behind it.",
+        anchor: "exec-stock-payers",
+        action: "observe",
+      },
+      {
+        title: "Stock by department, and what is left",
+        body: "Where stock went at cost - each department's patients, the stores' own use, write-offs - and what is still on the shelf. Click a department for its items.",
+        anchor: "exec-stock-departments",
+        action: "observe",
+      },
+      {
+        title: "Where the money goes",
+        body: "The expense side from the ledger: cost of sales and operating expenses. Each panel's link opens the full page behind it.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "pharmacy-quality",
+    title: "Recalls, incidents and expiry checks",
+    summary: "Pharmacy Quality Control: expired and expiring stock, missing facts, medication incidents and drug recalls.",
+    roles: ["pharmacist", "admin", "management", "quality_assurance"],
+    homeRoute: "/quality-control",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Five checks",
+        body:
+          "Expired stock still on the shelf, stock expiring within 90 days, batches missing expiry or cost, medication incidents open, and recalls open. Each has its tab.",
+        navigateTo: "/quality-control",
+      },
+      {
+        title: "Report a medication incident",
+        body:
+          "A wrong drug, dose or patient, a near miss, a reaction: report it here with what happened and the patient if there was one. It goes to the QA officer and stays open until closed.",
+        anchor: "qc-report-incident",
+        action: "click",
+        cue: "Click Report medication incident",
+      },
+      {
+        title: "Open a recall",
+        body:
+          "When a manufacturer, NAFDAC or the supplier recalls a batch - or a complaint shows a bad batch - open a recall from the batch, or search a patient's invoice and recall the batch of one of its drugs. Give the class (I serious, II reversible, III unlikely to harm). The batch is frozen at once - it can no longer be dispensed - and every patient who received it is traced with their invoice.",
+        anchor: "recall-open",
+        action: "observe",
+        caution: true,
+        cue: "This blocks a real batch.",
+      },
+      {
+        title: "Work the recall",
+        body: "Mark each patient contacted, returned, unreachable or not needed. A return credits the patient's hospital bill and puts the stock back in the frozen batch; an old Hope sale becomes a refund or credit for Finance to settle. Send the stock back to the supplier, then close the recall. A recall opened by mistake can be voided (releasing the batch) until something has been credited or returned.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "activity-report",
+    title: "Hospital activity for a month or a year",
+    summary: "Patients seen, admissions, deliveries, theatre cases, immunisations and more - download it, or write it up as a report.",
+    roles: ["admin", "management", "ops", "quality_assurance", "finance", "auditor"],
+    homeRoute: "/reports/activity",
+    estMinutes: 2,
+    steps: [
+      {
+        title: "Pick a month or a year",
+        body: "Choose the month, or a whole year, to see the hospital's activity: patients seen, new registrations, admissions, deliveries, theatre cases, immunisations, and the trend over the months before.",
+        navigateTo: "/reports/activity",
+      },
+      {
+        title: "Take it with you",
+        body: "Print, CSV (for a spreadsheet) or Word gives you the same figures to share.",
+      },
+      {
+        title: "Write it up",
+        body: "Write up the month (or the year) opens the report composer with these figures in, so you only write the commentary.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "write-report",
+    title: "Write a report",
+    summary: "Pick a report type, let Roy draft it from the figures, edit, and download the figures or the report in Word.",
+    roles: ["admin", "management", "ops", "quality_assurance", "doctor", "finance", "auditor"],
+    homeRoute: "/reports/new",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Pick what the report is about",
+        body:
+          "Choose the report type and its subject - a patient, a department, a month. The QA reports (daily, weekly and monthly quality reports, complaints, incidents, inspections, audits, training, corrective actions) are here too, and on the QA Dashboard's QA reports menu.",
+        navigateTo: "/reports/new",
+      },
+      {
+        title: "The figures come first",
+        body:
+          "The report is built from the hospital's own records. Download the figures (Word) gives you just those figures, laid out, if you want to write it yourself.",
+        anchor: "report-figures",
+        action: "click",
+        cue: "Click Download the figures (Word)",
+      },
+      {
+        title: "Draft, edit, keep",
+        body: "Roy drafts each section from the figures. Read and edit every section - you sign it, not Roy. Reports already written on this subject are listed so nothing is written twice.",
+      },
+    ],
+  },
+
+  // ─── Quality & Safety (8.1-8.7) ────────────────────────────────────────────
+  {
+    id: "qa-dashboard",
+    title: "The QA Dashboard and complaints",
+    summary: "The hospital's quality position on one page - pending and resolved issues, inspections due, complaints - and how to log a complaint and run the QA reports.",
+    roles: ["quality_assurance", "admin", "management", "ops"],
+    homeRoute: "/quality/dashboard",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Four numbers, read from the real records",
+        body:
+          "Pending issues, resolved issues, inspections due and open complaints. Nothing is typed in twice: incidents, repairs, audits, complaints, poor feedback (rated 2 or below) and inspection findings are counted from the pages where the work is done. Click a number for the list behind it.",
+        navigateTo: "/quality/dashboard",
+        anchor: "qa-kpis",
+        action: "click",
+        cue: "Click Pending issues",
+      },
+      {
+        title: "Each issue opens where it is worked",
+        body:
+          "Every row in the list says what it is (incident, repair, complaint, poor feedback, inspection finding) and opens on its own page. A repair that needs money has To finance, which raises a request to finance already linked to the job.",
+      },
+      {
+        title: "Log a complaint",
+        body:
+          "Anyone can log a patient's complaint - the front desk takes most. Pick the patient (or type a name), the channel (in person, phone, email, letter, feedback form), the department and what happened. The person who logs it sees only the reference; the register is confidential to QA, management and admin.",
+        anchor: "qa-log-complaint",
+        action: "observe",
+        cue: "Log a complaint opens the form.",
+      },
+      {
+        title: "Follow a complaint to the end",
+        body:
+          "A complaint goes Open, Investigating, Resolved (with the response to the patient), then Closed. A complaint past its due date alerts QA once. If something must change, raise a corrective action from it.",
+      },
+      {
+        title: "QA reports",
+        body:
+          "QA reports writes the daily, weekly and monthly quality reports and the reports on complaints, incidents, inspections, audits, training and corrective actions, from the records. Pick one to open it in Write a report; Download the figures (Word) gives you the numbers on their own.",
+        anchor: "qa-reports-menu",
+        action: "observe",
+        cue: "Pick a report from this menu.",
+      },
+    ],
+  },
+
+  {
+    id: "qa-inspections",
+    title: "Daily inspections",
+    summary: "Inspection rounds, standard checklists, scoring, findings with before-and-after photos, and checking the fix.",
+    roles: ["quality_assurance", "admin", "management", "ops", "nurse"],
+    homeRoute: "/quality/inspections",
+    estMinutes: 5,
+    steps: [
+      {
+        title: "Today: what is due",
+        body:
+          "Today lists the rounds due now - which checklist, where, how often - and inspections in progress (Continue). A round with no inspection in its period is due; past it, overdue. Due rounds count on the QA Dashboard.",
+        navigateTo: "/quality/inspections",
+        anchor: "inspections-tabs",
+        action: "click",
+        cue: "Click Today",
+      },
+      {
+        title: "Start an inspection",
+        body:
+          "Start an inspection (or Start on a due round): pick the area and checklist. Answer every item Pass, Fail or N/A, with a comment, and take a 'before' photo of anything wrong - photos are shrunk on the phone before upload. Critical items are safety items.",
+      },
+      {
+        title: "Submit: the score and the findings",
+        body:
+          "Submitting scores it (passed out of passed + failed) and turns every failed item into a finding with a due date. Open findings count as pending issues.",
+      },
+      {
+        title: "Fix and check the finding",
+        body:
+          "On Findings, the person responsible records what was done with an 'after' photo; QA checks the fix and closes it. A finding past its due date alerts QA. Needs money? Request to finance from the finding. Needs more than a quick fix? Raise a corrective action.",
+        anchor: "inspections-kpis",
+        action: "observe",
+        cue: "Open findings, fixed-to-check and overdue are counted here.",
+      },
+      {
+        title: "Set up rounds and checklists",
+        body:
+          "QA and admin keep the checklists (sections, items, which are critical) and the rounds (checklist, area, daily / weekly / monthly) on Rounds and checklists. History has every past inspection with its score.",
+      },
+    ],
+  },
+
+  {
+    id: "qa-monitoring",
+    title: "Monitoring and department scorecards",
+    summary: "Incidents, maintenance, complaints, staff compliance and infection prevention over a period, with a green / amber / red scorecard per department.",
+    roles: ["quality_assurance", "admin", "management", "ops"],
+    homeRoute: "/quality/monitoring",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Pick a period, read the tabs",
+        body:
+          "Monitoring reads everything recorded elsewhere over the period you choose: Department scorecards, Incidents, Maintenance, Complaints, Staff compliance and Infection prevention.",
+        navigateTo: "/quality/monitoring",
+        anchor: "monitoring-tabs",
+        action: "click",
+        cue: "Click Department scorecards",
+      },
+      {
+        title: "Scorecards: every red has a reason",
+        body:
+          "Each measure is rated green, amber or red against set thresholds; the department's rating is its worst measure, so you can always trace a red to the measure behind it.",
+      },
+      {
+        title: "Staff compliance",
+        body:
+          "Punctuality is measured: each rota shift against that person's first clock-in that day (late, or missed if no clock-in). Dress code, ID cards, conduct and hand hygiene are observed - Record an observation (QA, a lead nurse or HR) with Yes / No.",
+      },
+      {
+        title: "Maintenance and faults",
+        body: "Report a fault logs broken equipment for the maintenance team; the Maintenance tab shows how many and how fast they were fixed.",
+      },
+    ],
+  },
+
+  {
+    id: "qa-capa",
+    title: "Corrective actions",
+    summary: "Raise an action, give it an owner and a deadline, follow it to done, and check it worked.",
+    homeRoute: "/quality/capa",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Your actions and everyone's",
+        body:
+          "The numbers count actions not done, overdue, escalated, done and waiting to be checked, and judged effective. Owners see their own actions; QA, management and admin see all.",
+        navigateTo: "/quality/capa",
+        anchor: "capa-kpis",
+        action: "observe",
+        cue: "Click a number to filter the list.",
+      },
+      {
+        title: "Raise an action",
+        body:
+          "Raise an action: what must change, why, the owner, the deadline and the priority. Raise it from an incident, complaint, inspection finding or audit non-conformity and it stays linked to it.",
+        anchor: "capa-raise",
+        action: "click",
+        cue: "Click Raise an action",
+      },
+      {
+        title: "The owner does it",
+        body:
+          "The owner is reminded before the deadline, told when it is overdue, and it is escalated to management if it stays overdue (high priority the first day). Note adds progress; Mark done says what was done. Needs a purchase? Request to finance from the action.",
+      },
+      {
+        title: "QA checks it worked",
+        body:
+          "Done is not closed. QA judges it: Effective closes it; Not effective sends it back with the reason. Owner / deadline reassigns it; Escalate sends it up by hand; Cancel action needs a reason. Every step is kept in its history.",
+      },
+    ],
+  },
+
+  {
+    id: "qa-audits",
+    title: "Quality audits",
+    summary: "Plan an audit from a template, grade each criterion with evidence, raise actions for non-conformities, write it up.",
+    roles: ["quality_assurance", "admin", "management", "ops"],
+    homeRoute: "/quality/audits",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Plan an audit",
+        body:
+          "Plan an audit: pick a template (its criteria are copied onto the audit and can be changed for this one), the department, the date and the auditor.",
+        navigateTo: "/quality/audits",
+        anchor: "audits-plan",
+        action: "click",
+        cue: "Click Plan an audit",
+      },
+      {
+        title: "Conduct it",
+        body:
+          "Grade each criterion - Conforms, Observation (conforms, with room to improve), Minor or Major non-conformity, or not applicable - with the evidence. A non-conformity needs evidence.",
+      },
+      {
+        title: "Complete: score and actions",
+        body:
+          "Completing needs every criterion graded. The score is the share of applicable criteria that conform. Each non-conformity can raise a corrective action linked to it. Reopen to correct it reopens a completed audit with a note.",
+        anchor: "audits-kpis",
+        action: "observe",
+        cue: "Overdue, next 30 days, average score and non-conformities.",
+      },
+      {
+        title: "Templates and write-ups",
+        body:
+          "Templates keeps the standard audits. A completed audit can be written up in Write a report. Audits planned the old way on Audits & Maintenance open here read-only.",
+        anchor: "audits-tabs",
+        action: "observe",
+      },
+    ],
+  },
+
+  {
+    id: "qa-training",
+    title: "Training records",
+    summary: "Who is up to date on required training, sessions with attendance, training done elsewhere, and your own record.",
+    homeRoute: "/quality/training",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Who is up to date",
+        body:
+          "For each required topic, each staff member is up to date, due soon, expired or never done - from their latest attended record and how often the topic must be renewed.",
+        navigateTo: "/quality/training",
+        anchor: "training-tabs",
+        action: "click",
+        cue: "Click Who is up to date",
+      },
+      {
+        title: "Record a session",
+        body:
+          "Session records a training: topic, date, trainer and who attended. Staff not yet on the staff register can be added by name; they count in attendance but not in the matrix.",
+      },
+      {
+        title: "Training done elsewhere",
+        body: "Training done elsewhere records a course someone did outside, with its certificate.",
+      },
+      {
+        title: "Topics and My training",
+        body:
+          "Topics sets what training exists, how often it is renewed and which roles must have it (QA, HR, admin, management). Everyone sees their own record on My training.",
+        anchor: "training-kpis",
+        action: "observe",
+        cue: "Up to date, expired or not done, sessions and attendance.",
+      },
+    ],
+  },
+
+  {
+    id: "qa-policies",
+    title: "Policies & SOPs",
+    summary: "Read the hospital's policies and procedures, confirm you have read them, and (for QA) keep them current.",
+    homeRoute: "/quality/policies",
+    estMinutes: 2,
+    steps: [
+      {
+        title: "Every policy in one place",
+        body:
+          "Every member of staff can read the published policies and SOPs: Open reads it, Download saves the file. 'For you to read' counts the ones waiting for you.",
+        navigateTo: "/quality/policies",
+        anchor: "policies-kpis",
+        action: "click",
+        cue: "Click For you to read",
+      },
+      {
+        title: "Confirm you have read it",
+        body:
+          "Where a policy asks for it, press 'I have read and understood this' after reading. A new version asks again; QA sees who has and who has not.",
+      },
+      {
+        title: "Keeping them (QA, management, admin)",
+        body:
+          "Add a document starts a draft; upload versions, publish it, retire it. Publishing sets the next review date, and QA is told when a review falls due.",
+        anchor: "policies-add",
+        action: "observe",
+        cue: "Only QA, management and admin see Add a document.",
+      },
+    ],
+  },
+
+  {
+    id: "requests-to-finance",
+    title: "Requests to finance",
+    summary: "Ask finance to pay for something - a repair, equipment, supplies - with quotations, then follow it to approval, order and delivery.",
+    homeRoute: "/requests",
+    estMinutes: 4,
+    steps: [
+      {
+        title: "Anyone can ask",
+        body:
+          "Requests to finance is in everyone's menu (finance: Finance › Requests from departments). The numbers show what is waiting for finance, questions asked, approved to order, on order and approved this month.",
+        navigateTo: "/requests",
+        anchor: "requests-kpis",
+        action: "observe",
+        cue: "Click a number to filter the list.",
+      },
+      {
+        title: "New request",
+        body:
+          "New request: a title, the category, your department, the urgency (routine, urgent, emergency), when it is needed, the items with quantities and prices (Add a line), and why. Attach the quotations - photos or PDFs, up to 10 MB each. Raised from a repair, corrective action, inspection finding or audit, it stays linked to it.",
+        anchor: "requests-new",
+        action: "click",
+        cue: "Click New request",
+      },
+      {
+        title: "Finance decides",
+        body:
+          "Finance opens the request: Approve (with the amount and the chosen quotation), Decline with a reason, or Ask a question. Finance is reminded if a request waits too long - 4 hours for an emergency, a day if urgent, 5 days if routine.",
+        caution: true,
+      },
+      {
+        title: "Answer finance",
+        body: "If finance asks a question you are notified; Answer finance replies in the request's thread. Change edits it while it is still waiting; Withdraw cancels it.",
+      },
+      {
+        title: "Ordered, then delivered",
+        body:
+          "Finance marks it Ordered / paid with the supplier and order reference, and the department marks it Delivered with a note, attaching the invoice, receipt or delivery photo. The linked repair or action shows the request's progress.",
       },
     ],
   },

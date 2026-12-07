@@ -5,11 +5,13 @@ type TokenResponse = {
   token_type: string;
   expires_in: number;
   roles: string[];
+  must_change_password?: boolean;
 };
 
 class AuthClient {
   private accessToken: string | null = null;
   private roles: string[] = [];
+  private mustChange = false;   // item 5.2: signed in with a temporary password
   private refreshPromise: Promise<boolean> | null = null;
   private lastAuthError: string | null = null;
 
@@ -27,6 +29,11 @@ class AuthClient {
 
   getRoles(): string[] {
     return this.roles;
+  }
+
+  /** Signed in with a temporary password: the only thing allowed is choosing their own (the server enforces it). */
+  mustChangePassword(): boolean {
+    return this.mustChange;
   }
 
   getLastAuthError(): string | null {
@@ -59,7 +66,10 @@ class AuthClient {
     });
     if (!res.ok) {
       this.lastAuthError = `login_failed:${res.status}`;
-      throw new Error("Invalid credentials");
+      let detail = "";
+      try { detail = ((await res.json()) as { detail?: string })?.detail ?? ""; } catch { /* keep the generic message */ }
+      // Only a few messages are worth showing as they are (an expired temporary password); the rest stay generic.
+      throw new Error(/temporary password/i.test(detail) ? detail : "Invalid credentials");
     }
     const data = (await res.json()) as TokenResponse;
     this.applyTokenResponse(data);
@@ -129,12 +139,14 @@ class AuthClient {
   private applyTokenResponse(data: TokenResponse): void {
     this.accessToken = data.access_token;
     this.roles = Array.isArray(data.roles) ? data.roles : [];
+    this.mustChange = !!data.must_change_password;
     this.lastAuthError = null;
   }
 
   clear(): void {
     this.accessToken = null;
     this.roles = [];
+    this.mustChange = false;
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("auth:expired"));
     }

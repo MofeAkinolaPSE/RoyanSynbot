@@ -22,6 +22,7 @@ import {
 import { useAuth } from "@/components/AuthProvider";
 import { DayPanel, InboxPanel, MessagesPanel, ProgressPanel, TeamPanel, WorkPanel, WsActions, WsCtx } from "@/components/staff/ws-panels";
 import { SignatureManager } from "@/components/staff/SignatureManager";
+import { MyDetailsCard, useMyDetails } from "@/components/staff/MyDetailsCard";
 
 const TABS = [
   { key: "day", label: "My Day", icon: Home },
@@ -75,6 +76,7 @@ export function WorkspaceView({ lead = [], title }: { lead?: LeadTab[]; title?: 
   const { roles } = useAuth();
   const canSetRules = roles.some((r) => ["admin", "management", "hr"].includes(r));
 
+  const myDetails = useMyDetails();   // nudge to add a phone number (5 Dec)
   const goto = (t: string) => { params.set("tab", t); params.delete("with"); setParams(params, { replace: true }); };
   const actions: WsActions = useMemo(() => ({
     openTask: (id) => setTaskId(id),
@@ -145,6 +147,12 @@ export function WorkspaceView({ lead = [], title }: { lead?: LeadTab[]; title?: 
           ))}
         </div>
 
+        {myDetails.data && !myDetails.data.phone && tab !== "account" && (
+          <button type="button" onClick={() => goto("account")}
+            className="w-full rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-left text-sm text-amber-800 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300">
+            Add your phone number in <b>My Account</b> - it goes to HR and is how the hospital reaches you.
+          </button>
+        )}
         {leadTab && leadTab.render()}
         {tab === "day" && (day.isLoading ? <Loader2 className="mx-auto mt-10 h-6 w-6 animate-spin text-muted-foreground" /> :
           day.error ? <p className="text-sm text-destructive">Could not load your day: {(day.error as any)?.message}</p> :
@@ -156,6 +164,8 @@ export function WorkspaceView({ lead = [], title }: { lead?: LeadTab[]; title?: 
         {tab === "progress" && <ProgressPanel />}
         {tab === "account" && (
           <div className="max-w-xl">
+            <MyDetailsCard />
+            <div className="mt-4" />
             <SignatureManager />
           </div>
         )}

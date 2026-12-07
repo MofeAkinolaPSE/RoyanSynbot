@@ -15,7 +15,8 @@ BEGIN;
 -- a generic low/medium/high/critical scale can't represent).
 ALTER TABLE public.royan_incident_reports
     DROP CONSTRAINT IF EXISTS royan_incident_reports_severity_check,
-    DROP CONSTRAINT IF EXISTS royan_incident_reports_status_check;
+    DROP CONSTRAINT IF EXISTS royan_incident_reports_status_check,
+    DROP CONSTRAINT IF EXISTS royan_incident_reports_category_check;
 
 ALTER TABLE public.royan_incident_reports
     ALTER COLUMN severity SET DEFAULT 'minor',

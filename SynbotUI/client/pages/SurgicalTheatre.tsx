@@ -1,3 +1,4 @@
+import { TheatreQueue } from "@/components/theatre/TheatreQueue";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -77,6 +78,9 @@ export default function SurgicalTheatre() {
     refetchInterval: 30_000,
   });
   const stats = statsData ?? {};
+  // Item 3.3: the KPI cards count today's board (shares its cache with the queue below).
+  const { data: queueData, refetch: refetchQueue } = useQuery({ queryKey: ["theatre-queue"], queryFn: () => api.hospital.theatre.queue(), refetchInterval: 30_000 });
+  const today_ = queueData?.counts ?? {};
 
   const cases: TheatreCase[] = casesData?.cases || [];
   const schedule: TheatreCase[] = scheduleData?.schedule || [];
@@ -84,11 +88,11 @@ export default function SurgicalTheatre() {
   // KPIs — sourced from /theatre/stats, not client-side filters over a
   // possibly status/urgency-filtered worklist.
   const kpi = {
-    scheduled:  stats.scheduled  ?? 0,
-    in_theatre: stats.in_theatre ?? 0,
-    recovery:   stats.recovery   ?? 0,
-    completed:  stats.completed  ?? 0,
-    emergency:  stats.emergency  ?? 0,
+    scheduled:  (today_.scheduled ?? 0) + (today_.pre_op ?? 0),
+    in_theatre: today_.in_theatre ?? 0,
+    recovery:   today_.recovery   ?? 0,
+    completed:  today_.completed  ?? 0,
+    emergency:  today_.emergency  ?? stats.emergency ?? 0,
   };
 
   function openPanel(c: TheatreCase, initialTab?: string) {
@@ -140,7 +144,7 @@ export default function SurgicalTheatre() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" className="border-border"
-            onClick={() => { refetchCases(); refetchSchedule(); refetchStats(); }}>
+            onClick={() => { refetchCases(); refetchSchedule(); refetchStats(); refetchQueue(); }}>
             <RefreshCw className="w-4 h-4 mr-1" /> Refresh
           </Button>
         </div>
@@ -149,10 +153,10 @@ export default function SurgicalTheatre() {
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         {[
-          { label: "Scheduled",  value: kpi.scheduled,  icon: CalendarDays, color: "text-slate-600",  bg: "bg-slate-50" },
+          { label: "Waiting today", value: kpi.scheduled,  icon: CalendarDays, color: "text-slate-600",  bg: "bg-slate-50" },
           { label: "In Theatre", value: kpi.in_theatre, icon: Scissors,     color: "text-sky-700",   bg: "bg-sky-50" },
           { label: "Recovery",   value: kpi.recovery,   icon: HeartPulse,   color: "text-blue-700",  bg: "bg-blue-50" },
-          { label: "Completed",  value: kpi.completed,  icon: CheckCircle2, color: "text-green-700", bg: "bg-green-50" },
+          { label: "Done today", value: kpi.completed,  icon: CheckCircle2, color: "text-green-700", bg: "bg-green-50" },
           { label: "Emergency",  value: kpi.emergency,  icon: AlertTriangle,color: kpi.emergency > 0 ? "text-red-600" : "text-muted-foreground", bg: kpi.emergency > 0 ? "bg-red-50" : "bg-muted/30" },
         ].map(k => (
           <Card key={k.label} className={cn("border-border", k.bg)}>
@@ -168,6 +172,8 @@ export default function SurgicalTheatre() {
           </Card>
         ))}
       </div>
+
+      <TheatreQueue onOpen={(c, tab) => openPanel(c, tab)} />
 
       {/* Tabs */}
       <Tabs defaultValue="cases">

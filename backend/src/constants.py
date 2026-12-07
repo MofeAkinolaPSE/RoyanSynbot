@@ -164,8 +164,8 @@ TABLE_NOTIFICATION_LOGS      = "royan_notification_logs"
 TABLE_SMS_TEMPLATES          = "royan_sms_templates"
 TABLE_TELEMEDICINE_SESSIONS  = "royan_telemedicine_sessions"
 
-NOTIFICATION_CHANNELS_ALLOWED = {"sms", "whatsapp", "email"}
-NOTIFICATION_STATUS_ALLOWED   = {"queued", "sent", "delivered", "failed"}
+NOTIFICATION_CHANNELS_ALLOWED = {"sms", "email"}   # WhatsApp dropped 5 Dec (client: SMS and email only)
+NOTIFICATION_STATUS_ALLOWED   = {"queued", "sent", "delivered", "failed", "not_sent", "skipped"}
 TELEMEDICINE_STATUS_ALLOWED   = {"scheduled", "active", "completed", "cancelled", "no_show"}
 
 # --- Hospital Phase 7 — Quality / Safety + HR ---

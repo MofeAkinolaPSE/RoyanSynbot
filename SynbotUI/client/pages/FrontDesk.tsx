@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Search, UserCheck, Ticket, Users, Clock, Activity, RefreshCw, ChevronRight, ConciergeBell, Stethoscope, UserPlus } from "lucide-react";
+import { Loader2, Search, UserCheck, Ticket, Users, Clock, Activity, RefreshCw, ChevronRight, ConciergeBell, Stethoscope, UserPlus, MessageSquareWarning } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useToast } from "@/hooks/use-toast";
@@ -23,6 +23,7 @@ import { DoctorPicker, RoomBoard, useDoctorsToday } from "@/components/frontdesk
 import { PageHeader } from "@/components/workspace/PageHeader";
 import { KpiStrip } from "@/components/workspace/KpiStrip";
 import { PharmacyApprovalsCard } from "@/components/frontdesk/PharmacyApprovalsCard";
+import { LogComplaintDialog } from "@/pages/QADashboard";
 
 const DEPARTMENTS = [
   "OPD", "A&E", "Maternity", "Surgery", "Inpatient Ward",
@@ -36,6 +37,8 @@ const ENCOUNTER_TYPES = [
   { value: "maternity",   label: "Maternity" },
   { value: "surgical",    label: "Surgical" },
 ];
+
+type ExtraKind = "visiting_consultant" | "outside_procedure";
 
 const PRIORITIES = [
   { value: "normal",    label: "Normal", color: "text-green-700 dark:text-green-400" },
@@ -60,17 +63,30 @@ export default function FrontDesk() {
   const [searchQuery, setSearchQuery]       = useState("");
   const [debouncedQ, setDebouncedQ]         = useState("");
   const [selectedPatient, setSelectedPatient] = useState<any>(null);
+  // 8.1: most complaints are made at the desk - logged here, they reach quality assurance at once
+  const [complaintOpen, setComplaintOpen] = useState(false);
   const [showForm, setShowForm]             = useState(false);
   const [issuedTicket, setIssuedTicket]     = useState<{ queue_number?: string; encounter: any; bill?: any } | null>(null);
   // Stage billing: the front desk bills registration (new patients) + the consultation before the doctor.
   const [specialty, setSpecialty]           = useState("auto");
   const [visitKind, setVisitKind]           = useState("auto");
+  // What the patient came for (items 2.2 / 2.3): decides the bill - consultation, specialist clinic, antenatal,
+  // immunisation (per vaccine), procedure, dressing, lab / scan only - and, for a service visit, what was picked.
+  const [purposeCode, setPurposeCode]       = useState("consultation");
+  // A procedure visit: what the patient came for, from the short list finance keeps (circumcision, wound dressing).
+  const [deskServiceIds, setDeskServiceIds] = useState<number[]>([]);
+  // Item 2.4: visiting consultants and outside procedures, typed in with their fee.
+  const [extras, setExtras]                 = useState<{ kind: ExtraKind; description: string; amount: string }[]>([]);
+  const validExtras = extras.filter((x) => x.description.trim().length >= 3 && Number(x.amount) > 0);
+  const extrasTotal = validExtras.reduce((s, x) => s + Number(x.amount), 0);
   const [priority, setPriority]             = useState("normal");
   // Payer chosen at registration. Asked for twice: "they need to be able to
   // select whether the patient is private or HMO". Defaulted from the policy on
   // file rather than making the clerk remember, but always overridable — a
   // patient with cover can still elect to pay privately.
-  const [payerType, setPayerType]           = useState<"private" | "hmo">("private");
+  // private | HMO | RHS (Royan Hospital Staff - a staff scheme, claimed, never paid at the till; training 2 Dec 2026)
+  const [payerType, setPayerType]           = useState<"private" | "hmo" | "staff">("private");
+  const [staffSchemeId, setStaffSchemeId]   = useState<string>("");
   const [membershipId, setMembershipId]     = useState("");
   // Where the patient is going: the doctor (royan_staff.id) and room, chosen from doctors on seat today.
   const [doctorId, setDoctorId]             = useState("");
@@ -157,24 +173,46 @@ export default function FrontDesk() {
     policies.find((x: any) => x.status === "active") ??
     null;
 
-  // Default the payer to what the record says, once, when the policy arrives.
+  const schemesQ = useQuery({ queryKey: ["staff-schemes"], queryFn: () => api.hospital.queue.staffSchemes(), staleTime: 600_000 });
+  const staffSchemes = schemesQ.data?.schemes ?? [];
+  const policyIsStaffScheme = !!primaryPolicy && staffSchemes.some((s) => String(s.id) === String(primaryPolicy.hmo_id));
+
+  // Default the payer to what the record says, once, when the policy arrives: a staff-scheme member is RHS.
   useEffect(() => {
     if (!selectedPatient) return;
-    if (primaryPolicy) {
+    if (primaryPolicy && policyIsStaffScheme) {
+      setPayerType("staff");
+      setStaffSchemeId(String(primaryPolicy.hmo_id));
+      setMembershipId(primaryPolicy.membership_id ?? "");
+    } else if (primaryPolicy) {
       setPayerType("hmo");
       setMembershipId(primaryPolicy.membership_id ?? "");
     } else {
       setPayerType("private");
       setMembershipId("");
     }
-  }, [primaryPolicy?.id, selectedPatient?.id]);
+  }, [primaryPolicy?.id, selectedPatient?.id, policyIsStaffScheme]);
 
   const tariffsQ = useQuery({ queryKey: ["consultation-tariffs"], queryFn: () => api.hospital.billing.consultationTariffs(), staleTime: 300_000 });
+  const purposesQ = useQuery({ queryKey: ["visit-purposes"], queryFn: () => api.hospital.billing.visitPurposes(), staleTime: 600_000 });
+  const purposes = purposesQ.data?.purposes ?? [];
+  const purpose = purposes.find((p) => p.code === purposeCode);
+  const missingChoice = (purpose?.needs_specialty && specialty === "auto") ? "Choose the specialist clinic"
+    : (purpose?.desk_service_ids?.length && deskServiceIds.length === 0) ? "Choose the procedure"
+    : null;
+  const choosePurpose = (code: string) => {
+    setPurposeCode(code);
+    setDeskServiceIds([]);
+    const p = purposes.find((x) => x.code === code);
+    if (p?.default_department) setForm((f) => ({ ...f, department: p.default_department }));
+  };
   const quoteQ = useQuery({
-    queryKey: ["fd-consult-quote", selectedPatient?.id, form.department, doctorId, specialty, visitKind],
+    queryKey: ["fd-consult-quote", selectedPatient?.id, form.department, doctorId, specialty, visitKind, purposeCode, deskServiceIds.join(",")],
     queryFn: () => api.hospital.billing.consultationQuote({
       patient_id: selectedPatient!.id, department: form.department, doctor_id: doctorId || undefined,
       specialty: specialty === "auto" ? undefined : specialty, kind: visitKind === "auto" ? undefined : visitKind,
+      purpose: purposeCode,
+      service_ids: deskServiceIds.length ? deskServiceIds.join(",") : undefined,
     }),
     enabled: !!selectedPatient?.id && showForm,
   });
@@ -188,12 +226,16 @@ export default function FrontDesk() {
         encounter_type: form.encounter_type,
         chief_complaint: form.chief_complaint || undefined,
         payer_type: payerType,
-        membership_id: payerType === "hmo" ? (membershipId.trim() || undefined) : undefined,
+        membership_id: payerType !== "private" ? (membershipId.trim() || undefined) : undefined,
+        payer_hmo_id: payerType === "staff" && (staffSchemeId || staffSchemes[0]?.id) ? Number(staffSchemeId || staffSchemes[0]?.id) : undefined,
         priority,
         doctor_id: doctorId || undefined,
         consulting_room: room || undefined,
         consultation_specialty: specialty === "auto" ? undefined : specialty,
         visit_kind: visitKind === "auto" ? undefined : visitKind,
+        visit_purpose: purposeCode,
+        service_ids: deskServiceIds.length ? deskServiceIds : undefined,
+        extra_charges: validExtras.length ? validExtras.map((x) => ({ kind: x.kind, description: x.description.trim(), amount: Number(x.amount) })) : undefined,
       }),
     onSuccess: (data) => {
       const enc = data?.encounter ?? data;
@@ -228,6 +270,8 @@ export default function FrontDesk() {
     setRoom("");
     setSpecialty("auto");
     setVisitKind("auto");
+    setPurposeCode("consultation");
+    setExtras([]);
   };
 
   return (
@@ -238,8 +282,10 @@ export default function FrontDesk() {
           <ShowMeHow only={["find-register-patient"]} />
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/patients", { state: { fromFrontDesk: true } })}><UserPlus className="h-3.5 w-3.5" />New patient</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/display")}><Activity className="h-3.5 w-3.5" />Display board</Button>
+          <Button variant="outline" size="sm" className="gap-1.5" data-tour-id="frontdesk-complaint" onClick={() => setComplaintOpen(true)}><MessageSquareWarning className="h-3.5 w-3.5" />Log a complaint</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { void refetchKpi(); void doctorsQ.refetch(); void approvalsQ.refetch(); }}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
         </>} />
+      <LogComplaintDialog open={complaintOpen} onClose={() => setComplaintOpen(false)} />
 
       <KpiStrip items={[
         { label: "Waiting now", value: kpis.patients_waiting ?? 0, icon: Users, sub: "registered or triaged today",
@@ -355,6 +401,49 @@ export default function FrontDesk() {
                     ({String(activeEncounter.status).replace(/_/g, " ")}). They must be discharged before a new one can be registered.
                   </div>
                 )}
+                {/* What the patient came for - decides the bill (items 2.2 / 2.3). */}
+                <div className="space-y-1.5">
+                  <Label data-tour-id="frontdesk-visit-type">Visit type</Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {purposes.map((p) => (
+                      <button
+                        key={p.code}
+                        type="button"
+                        title={p.description ?? undefined}
+                        onClick={() => choosePurpose(p.code)}
+                        className={cn(
+                          "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                          purposeCode === p.code
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border text-muted-foreground hover:bg-muted/40",
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                  {purpose?.description && <p className="text-xs text-muted-foreground">{purpose.description}</p>}
+                  {!!purpose?.desk_service_ids?.length && (
+                    <div className="space-y-1 rounded-md border border-dashed p-2">
+                      <p className="text-xs font-medium">Which procedure?</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(purpose.services ?? []).map((s) => {
+                          const on = deskServiceIds.includes(Number(s.id));
+                          return (
+                            <button key={s.id} type="button"
+                              onClick={() => setDeskServiceIds((ids) => on ? ids.filter((x) => x !== Number(s.id)) : [...ids, Number(s.id)])}
+                              className={cn("rounded-md border px-2.5 py-1 text-xs transition-colors",
+                                on ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted/40")}>
+                              {s.name} · {Number(s.base_price) ? `₦${Number(s.base_price).toLocaleString()}` : "no price"}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {deskServiceIds.length === 0 && <p className="text-xs text-amber-700">Pick what the patient came for.</p>}
+                    </div>
+                  )}
+                </div>
+
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <Label>Department</Label>
@@ -366,7 +455,7 @@ export default function FrontDesk() {
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label>Encounter Type</Label>
+                    <Label>Care setting</Label>
                     <Select value={form.encounter_type} onValueChange={v => setForm(f => ({ ...f, encounter_type: v }))}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -381,22 +470,48 @@ export default function FrontDesk() {
                 <div className="space-y-1.5">
                   <Label>Payer</Label>
                   <div className="flex gap-2">
-                    {(["private", "hmo"] as const).map((t) => (
+                    {(["private", "hmo", "staff"] as const).map((t) => (
                       <button
                         key={t}
                         type="button"
                         onClick={() => setPayerType(t)}
+                        title={t === "staff" ? "Royan Hospital Staff - billed to the staff scheme, not paid at the till" : undefined}
                         className={cn(
-                          "flex-1 rounded-md border px-3 py-1.5 text-xs font-medium capitalize transition-colors",
+                          "flex-1 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
                           payerType === t
                             ? "border-primary bg-primary/10 text-primary"
                             : "border-border text-muted-foreground hover:bg-muted/40",
                         )}
                       >
-                        {t === "hmo" ? "HMO / Insurance" : "Private"}
+                        {t === "hmo" ? "HMO / Insurance" : t === "staff" ? "RHS (Staff)" : "Private"}
                       </button>
                     ))}
                   </div>
+
+                  {payerType === "staff" && (
+                    <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2.5">
+                      <Label className="text-xs">Staff scheme</Label>
+                      <select
+                        className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+                        value={staffSchemeId || String(staffSchemes[0]?.id ?? "")}
+                        onChange={(e) => setStaffSchemeId(e.target.value)}
+                      >
+                        {staffSchemes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                      <Label className="text-xs">Staff / membership number (optional)</Label>
+                      <Input
+                        value={membershipId}
+                        onChange={(e) => setMembershipId(e.target.value)}
+                        placeholder="e.g. staff number"
+                        className="h-8 font-mono text-xs"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        {policyIsStaffScheme
+                          ? "This patient is on a staff scheme - filled from their record."
+                          : "Billed at the staff scheme's prices and claimed against the scheme - nothing is paid at the till."}
+                      </p>
+                    </div>
+                  )}
 
                   {payerType === "hmo" && (
                     <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2.5">
@@ -480,7 +595,7 @@ export default function FrontDesk() {
 
                 {/* What the patient pays before seeing the doctor (pre-filled; the specialty / visit type can be changed). */}
                 <div className="space-y-2 rounded-md border bg-muted/30 p-3">
-                  <div className="grid grid-cols-2 gap-3">
+                  {(purpose?.charge_consultation ?? true) && <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs">Consultation</Label>
                       <Select value={specialty} onValueChange={setSpecialty}>
@@ -505,18 +620,64 @@ export default function FrontDesk() {
                         </SelectContent>
                       </Select>
                     </div>
-                  </div>
+                  </div>}
+                  {purpose?.needs_specialty && specialty === "auto" && (
+                    <p className="text-xs text-amber-600">Choose the specialist clinic above - its own fee applies.</p>
+                  )}
                   {quoteQ.isLoading ? <p className="text-xs text-muted-foreground">Working out the fee…</p> : quote && (
                     <div className="space-y-0.5 text-xs">
-                      {quote.new_patient && quote.registration && (
-                        <div className="flex justify-between"><span>{quote.registration.name} (new patient)</span><span>₦{Number(quote.registration.base_price).toLocaleString()}</span></div>
+                      {(quote.lines ?? []).map((l: any, i: number) => (
+                        <div key={i} className="flex justify-between">
+                          <span>{l.description}{l.source === "registration" ? " (new patient)" : ""}{l.entity === "SCANCARE" ? " · ScanCare bill" : ""}</span>
+                          <span>₦{Number(l.amount).toLocaleString()}</span>
+                        </div>
+                      ))}
+                      {extras.filter((x) => x.description.trim() && Number(x.amount) > 0).map((x, i) => (
+                        <div key={`x${i}`} className="flex justify-between">
+                          <span>{x.kind === "visiting_consultant" ? "Visiting consultant" : "Outside procedure"}: {x.description}</span>
+                          <span>₦{Number(x.amount).toLocaleString()}</span>
+                        </div>
+                      ))}
+                      {(quote.lines ?? []).length === 0 && extrasTotal === 0 && (
+                        <p className="text-muted-foreground">
+                          {purposeCode === "lab" ? "Nothing to pay at the desk - the lab adds the tests and the patient pays for those."
+                            : purposeCode === "scan" ? "Nothing to pay at the desk - ScanCare adds the scans and bills them."
+                            : purposeCode === "immunisation" ? "The nurse adds each vaccine given at the immunisation desk."
+                            : "Nothing to pay at the desk yet."}
+                        </p>
                       )}
-                      <div className="flex justify-between"><span>{quote.consultation?.description ?? "Consultation"}</span><span>₦{Number(quote.consultation?.unit_price ?? 0).toLocaleString()}</span></div>
-                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>To pay at the cashier</span><span>₦{Number(quote.total ?? 0).toLocaleString()}</span></div>
+                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>To pay at the cashier</span><span>₦{(Number(quote.total ?? 0) + extrasTotal).toLocaleString()}</span></div>
                       {payerType === "hmo" && <p className="text-muted-foreground">HMO patient: the bill goes to the HMO for what the plan covers.</p>}
+                      {payerType === "staff" && <p className="text-muted-foreground">RHS (staff): the bill goes to the staff scheme at its own prices - the amount above is the list price.</p>}
                       {quote.consultation?.doctor_fee && <p className="text-muted-foreground">The doctor's own consultation fee.</p>}
                     </div>
                   )}
+
+                  {/* Item 2.4: a visiting consultant's fee or a procedure by an outside team, typed in with its price. */}
+                  <div className="space-y-1.5 border-t pt-2">
+                    {extras.map((x, i) => (
+                      <div key={i} className="flex items-center gap-1.5">
+                        <select className="h-8 rounded-md border bg-background px-1.5 text-xs" value={x.kind}
+                          onChange={(e) => setExtras((xs) => xs.map((y, j) => (j === i ? { ...y, kind: e.target.value as ExtraKind } : y)))}>
+                          <option value="visiting_consultant">Visiting consultant</option>
+                          <option value="outside_procedure">Outside procedure</option>
+                        </select>
+                        <Input className="h-8 flex-1 text-xs" placeholder={x.kind === "visiting_consultant" ? "Consultant's name and specialty" : "Procedure and who does it"}
+                          value={x.description} onChange={(e) => setExtras((xs) => xs.map((y, j) => (j === i ? { ...y, description: e.target.value } : y)))} />
+                        <Input className="h-8 w-28 text-xs" type="number" min={0} placeholder="₦ fee"
+                          value={x.amount} onChange={(e) => setExtras((xs) => xs.map((y, j) => (j === i ? { ...y, amount: e.target.value } : y)))} />
+                        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Remove charge"
+                          onClick={() => setExtras((xs) => xs.filter((_, j) => j !== i))}>✕</Button>
+                      </div>
+                    ))}
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs"
+                      onClick={() => setExtras((xs) => [...xs, { kind: "visiting_consultant", description: "", amount: "" }])}>
+                      + Visiting consultant or outside procedure
+                    </Button>
+                    {extras.length > 0 && payerType !== "private" && (
+                      <p className="text-xs text-amber-600">Typed-in charges for HMO / RHS patients go on the claim - the HMO desk confirms they are covered.</p>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-1">
@@ -532,7 +693,8 @@ export default function FrontDesk() {
                 <Button
                   data-tour-id="frontdesk-register"
                   className="w-full"
-                  disabled={openEncounterMut.isPending || !!activeEncounter}
+                  disabled={openEncounterMut.isPending || !!activeEncounter || !!missingChoice}
+                  title={missingChoice ?? undefined}
                   onClick={() => openEncounterMut.mutate()}
                 >
                   {openEncounterMut.isPending
@@ -566,12 +728,24 @@ export default function FrontDesk() {
                       onClick={() => window.open(`#/hospital/billing/${issuedTicket.bill.bill.id}/invoice`, "_blank")}>Print invoice</Button>
                   </div>
                 )}
+                {(issuedTicket.bill?.also ?? []).map((b: any) => b?.bill && (
+                  <div key={b.bill.id} className="rounded-md border bg-background px-3 py-2 text-left text-sm">
+                    <p className="font-medium">Bill {b.bill.bill_number} · ₦{Number(b.bill.patient_balance ?? 0).toLocaleString()} to pay</p>
+                    <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs"
+                      onClick={() => window.open(`#/hospital/billing/${b.bill.id}/invoice`, "_blank")}>Print invoice</Button>
+                  </div>
+                ))}
                 {issuedTicket.bill?.error && <p className="text-xs text-amber-600">{issuedTicket.bill.error}</p>}
+                {issuedTicket.encounter?.encounter_type === "inpatient" && (
+                  <p className="rounded-md border border-teal-500/40 bg-teal-500/10 p-2 text-xs text-teal-800 dark:text-teal-300">
+                    Sent to the IPD queue, waiting for a bed. The nurses pick the bed (nurse dashboard or the IPD queue); the patient does not go to the OPD queue.
+                  </p>
+                )}
                 <div className="flex gap-2 pt-2">
                   <Button variant="outline" className="flex-1" onClick={resetAll}>
                     Register Another
                   </Button>
-                  <Button variant="outline" className="flex-1" onClick={() => navigate("/hospital/queue")}>
+                  <Button variant="outline" className="flex-1" onClick={() => navigate(issuedTicket.encounter?.encounter_type === "inpatient" ? "/hospital/queue?kind=ipd" : "/hospital/queue")}>
                     View Queue
                   </Button>
                 </div>

@@ -261,7 +261,9 @@ export default function PharmacyDispensing() {
           PHARMACY WORKSPACE PANEL — opens inline on row click, no navigation
       ════════════════════════════════════════════════════════════════════ */}
       {panelRx && (
-        <PharmacyWorkspacePanel prescription={panelRx} initialTab={panelInitialTab} onClose={closePanel} />
+        // key: switching drugs starts a clean panel (no dispense form or safety alert carried over from the last drug)
+        <PharmacyWorkspacePanel key={panelRx.id} prescription={panelRx} initialTab={panelInitialTab} onClose={closePanel}
+          onSwitch={(rx) => setPanelRx(rx)} />
       )}
     </motion.div>
   );

@@ -900,16 +900,17 @@ _HMO_DESK_ENCOUNTERS = """
     SELECT e.id, e.queue_number, e.status, e.encounter_type, e.created_at, e.discharge_at, e.consulting_doctor,
            e.chief_complaint, e.claim_signature_url, e.claim_signed_at, e.claim_signed_by,
            e.hmo_verified_at, e.hmo_verified_by, e.hmo_verify_note,
-           p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.gender, p.date_of_birth,
-           COALESCE(h.name, NULLIF(trim(p.hmo_provider), '')) AS hmo_name, pi.hmo_id,
+           p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.gender, p.date_of_birth, e.payer_type,
+           COALESCE(sh.name, h.name, NULLIF(trim(p.hmo_provider), '')) AS hmo_name, COALESCE(sh.id, pi.hmo_id) AS hmo_id,
            COALESCE(pi.membership_id, e.membership_id, p.hmo_id::text) AS membership_id
     FROM royan_encounters e
     JOIN royan_patients p ON p.id = e.patient_id
     LEFT JOIN LATERAL (SELECT * FROM royan_patient_insurance i WHERE i.patient_id = p.id AND i.status = 'active'
                        ORDER BY i.is_primary DESC, i.id LIMIT 1) pi ON true
     LEFT JOIN royan_hmos h ON h.id = pi.hmo_id
+    LEFT JOIN royan_hmos sh ON sh.id = e.payer_hmo_id AND e.payer_type = 'staff'   -- RHS: the staff scheme pays
     WHERE e.external_source IS NULL   -- the live queue only, never Hope's imported visits
-      AND (e.payer_type = 'hmo' OR (e.payer_type IS NULL AND (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL)))
+      AND (e.payer_type IN ('hmo', 'staff') OR (e.payer_type IS NULL AND (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL)))
       AND (e.status <> 'discharged' OR e.discharge_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') - make_interval(days => %s)) AT TIME ZONE 'Africa/Lagos')
       AND (%s::int IS NULL OR e.id = %s::int)
     ORDER BY (e.status = 'discharged'), e.created_at

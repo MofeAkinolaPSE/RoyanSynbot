@@ -47,7 +47,8 @@ describe("navigation guardrail", () => {
       "/finance/reports/ar/:bucket", // parameterised detail route
       "/hospital/hr",               // redirects to /hr after the two HR pages were merged; kept so existing links and bookmarks still resolve
       "/hospital/nursing",          // redirects to /hospital/nurse after Nursing Station and Nurse Dashboard were merged; same reasoning
-      "/hospital/hmo/desk",         // HMO Desk became the first tab of HMO Desk & Coverage (/hospital/hmo); same reasoning
+      "/hospital/hmo/desk",
+      "/hospital/billing",          // the cashier's page; the sidebar opens the same page inside Roy Books (/finance/books/billing), and the queue, desk and tours link here         // HMO Desk became the first tab of HMO Desk & Coverage (/hospital/hmo); same reasoning
       // The old Finance group's pages duplicated Roy Books screens; they redirect there so old links and bookmarks still resolve.
       "/finance/analytics",         // -> Roy Books Control Tower
       "/finance/reports",           // -> Roy Books Report Center
@@ -63,7 +64,9 @@ describe("navigation guardrail", () => {
       (route) => !excludedFromSidebar.has(route) && !route.includes(":")
     );
 
-    const sidebarMissingInApp = [...sidebarRoutes].filter((route) => !appRoutes.has(route));
+    // /hospital/stores/:dept serves /hospital/stores/lab, /hospital/stores/ward, ...
+    const appPatterns = [...appRoutes].map((r) => new RegExp("^" + r.replace(/:[^/]+/g, "[^/]+") + "$"));
+    const sidebarMissingInApp = [...sidebarRoutes].filter((route) => !appPatterns.some((re) => re.test(route)));
     const orphanAppRoutes = appRoutesForSidebar.filter((route) => !sidebarRoutes.has(route));
 
     expect(

@@ -26,6 +26,7 @@ import { PatientBillingHistory } from "@/components/billing/PatientBillingHistor
 import { WardRatesCard } from "@/components/billing/WardRatesCard";
 import { RoomRatesCard } from "@/components/billing/RoomRatesCard";
 import { DiscountApprovalsCard } from "@/components/billing/DiscountApprovalsCard";
+import { CashierDayPanel } from "@/components/billing/CashierDayPanel";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Bill {
@@ -85,7 +86,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
 
   // Honour ?tab= so a link can open straight on a patient's account (the HMO desk's "Open full account" lands here,
   // not on the Bills worklist) or their claims.
-  const initialTab = ["bills", "claims", "history", "unbilled"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "bills";
+  const initialTab = ["bills", "claims", "history", "unbilled", "day"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "bills";
   const [tab, setTab] = useState(initialTab);
   const [billFilter, setBillFilter]     = useState("all");
   // Royan and Scancare are separate companies: the hospital's bills by default, Scancare's on request
@@ -237,6 +238,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{unbilled.length}</span>
             )}
           </TabsTrigger>
+          {!patientIdFilter && <TabsTrigger value="day" data-tour-id="billing-day-tab">End of day</TabsTrigger>}
         </TabsList>
 
         {/* Bills tab */}
@@ -306,6 +308,10 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                               {(b as any).payer_type === "hmo" ? (
                                 <span className="mt-0.5 inline-flex w-fit items-center rounded border border-violet-400 bg-violet-50 px-1.5 py-0.5 text-xs font-semibold text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">
                                   HMO · {(b as any).hmo_name ?? "insured"}{(b as any).membership_id ? ` · ${(b as any).membership_id}` : ""}
+                                </span>
+                              ) : (b as any).payer_type === "staff" ? (
+                                <span className="mt-0.5 inline-flex w-fit items-center rounded border border-sky-400 bg-sky-50 px-1.5 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-500/15 dark:text-sky-300">
+                                  RHS · {(b as any).hmo_name ?? "Staff scheme"}
                                 </span>
                               ) : (b as any).payer_type === "private" ? (
                                 <span className="mt-0.5 w-fit text-xs font-medium text-foreground/70">Private</span>
@@ -469,6 +475,11 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
             from before go-live. The Bills worklist deliberately hides those. */}
         <TabsContent value="history" className="space-y-4">
           <PatientBillingHistory initialPatientId={patientIdFilter} />
+        </TabsContent>
+
+        {/* Cashier end of day: cash / POS / transfer taken, counted against the drawer (6.4) */}
+        <TabsContent value="day" className="space-y-4">
+          <CashierDayPanel />
         </TabsContent>
       </Tabs>
 

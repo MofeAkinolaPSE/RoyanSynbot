@@ -19,6 +19,7 @@ Endpoints:
 from __future__ import annotations
 
 import logging
+import datetime as dt
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -53,6 +54,7 @@ class TheatreCaseCreate(BaseModel):
     patient_id: int
     theatre_name: Optional[str] = None          # e.g. "Theatre 1", "Day Surgery"
     procedure_name: str = Field(..., min_length=1, max_length=500)
+    service_id: Optional[int] = None             # the priced catalogue procedure (billing) - from the Plan picker
     case_type: Optional[str] = None              # general | regional | local
     urgency: str = "elective"
     scheduled_date: Optional[str] = None         # ISO date
@@ -291,6 +293,8 @@ def advance_status(case_id: int, payload: StatusAdvance, user=Depends(verify_jwt
             status_code=409,
             detail=f"Cannot transition '{current}' → '{payload.status}'. Allowed: {TRANSITIONS.get(current)}",
         )
+    if payload.status == "in_theatre" and not case.get("pre_op_checklist"):
+        raise HTTPException(status_code=409, detail="Cannot go into theatre - the pre-op checklist must be completed first (Pre-Op tab)")
     if payload.status == "recovery" and not case.get("operative_notes"):
         raise HTTPException(status_code=409, detail="Cannot move to recovery — operative notes must be recorded first (Op Notes tab)")
     if payload.status == "completed" and not case.get("post_op_notes"):
@@ -434,3 +438,91 @@ def daily_schedule(
     schedule = list(result.data or [])
     _enrich_patients(schedule)
     return {"schedule": schedule, "date": date, "count": len(schedule)}
+
+
+# ---------------------------------------------------------------------------
+# Item 3.3: today's theatre queue (the dashboard on the Surgical Theatre page)
+# ---------------------------------------------------------------------------
+_STAGES = ("scheduled", "pre_op", "in_theatre", "recovery", "completed")
+
+
+@router.get("/queue")
+def theatre_queue(day: Optional[str] = Query(None, description="ISO date; default today"), user=Depends(verify_jwt)):
+    """Everyone for theatre today, by stage: booked for today (or booked earlier and not yet done), in pre-op, in
+    theatre, in recovery, and finished today. Each case carries whether the patient has arrived (a visit open today,
+    or admitted), what is owed on the visit, whether the pre-op checklist is done, and how long it has waited."""
+    from src.fin.db import q as _q, tx as _tx
+    from src.routers.mch_obgyn import _visit_owed
+    d = day or dt.date.today().isoformat()
+    with _tx() as conn:
+        rows = _q(conn, """
+            SELECT t.id, t.encounter_id, t.patient_id, t.procedure_name, t.service_id, t.theatre_name, t.case_type, t.urgency,
+                   t.scheduled_date, t.start_time, t.actual_start_time, t.actual_end_time, t.surgeon_id, t.anaesthetist_id,
+                   t.status, t.notes, t.created_at, (t.pre_op_checklist IS NOT NULL) AS pre_op_done,
+                   (t.operative_notes IS NOT NULL) AS op_notes_done, (t.post_op_notes IS NOT NULL) AS post_op_done,
+                   p.mrn AS patient_mrn, trim(coalesce(p.first_name,'') || ' ' || coalesce(p.last_name,'')) AS patient_name,
+                   p.gender AS patient_gender, p.date_of_birth AS patient_dob,
+                   e.status AS visit_status, e.encounter_type, e.visit_purpose, e.created_at AS checked_in_at, e.payer_type,
+                   (e.status NOT IN ('discharged','cancelled','completed')
+                    AND (e.encounter_type <> 'outpatient' OR e.created_at::date = %(d)s::date)) AS arrived,
+                   s.base_price AS price
+            FROM royan_theatre_cases t
+            JOIN royan_patients p ON p.id = t.patient_id
+            LEFT JOIN royan_encounters e ON e.id = t.encounter_id
+            LEFT JOIN royan_service_catalog s ON s.id = t.service_id
+            WHERE t.status <> 'cancelled' AND (
+                  t.scheduled_date = %(d)s::date
+               OR t.status IN ('pre_op', 'in_theatre', 'recovery')
+               OR (t.status = 'scheduled' AND t.scheduled_date < %(d)s::date)
+               OR (t.status = 'scheduled' AND t.scheduled_date IS NULL)
+               OR (t.status = 'completed' AND t.actual_end_time::date = %(d)s::date))
+            ORDER BY CASE t.urgency WHEN 'emergency' THEN 0 WHEN 'urgent' THEN 1 ELSE 2 END,
+                     t.scheduled_date NULLS FIRST, t.start_time NULLS LAST, t.id""", {"d": d})
+        for r in rows:
+            r["owed"] = _visit_owed(conn, r["encounter_id"]) if r.get("encounter_id") else 0.0
+            r["overdue"] = bool(r["status"] == "scheduled" and r.get("scheduled_date") and str(r["scheduled_date"]) < d)
+            # a day case (outpatient procedure visit) goes home from here once done and paid
+            r["day_case"] = r.get("encounter_type") == "outpatient"
+            r["can_send_home"] = bool(r["status"] == "completed" and r["day_case"]
+                                      and r.get("visit_status") not in ("discharged", "cancelled", "completed"))
+    by = {s: [r for r in rows if r["status"] == s] for s in _STAGES}
+    return {
+        "date": d,
+        "stages": by,
+        "counts": {**{s: len(v) for s, v in by.items()},
+                   "emergency": sum(1 for r in rows if r["urgency"] == "emergency" and r["status"] != "completed"),
+                   "not_arrived": sum(1 for r in rows if r["status"] == "scheduled" and not r["arrived"]),
+                   "overdue": sum(1 for r in rows if r["overdue"]),
+                   "owed": sum(1 for r in rows if r["owed"] > 0.009 and r["status"] != "completed")},
+    }
+
+
+@router.post("/queue/{case_id}/send-home")
+def send_day_case_home(case_id: int, user=Depends(verify_jwt)):
+    """A day case (a procedure visit, not an admission) goes home once the case is completed and nothing is owed.
+    The procedure and the post-op plan become the visit summary. Admitted patients go back to the ward instead."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    from src.routers.mch_obgyn import _close_service_visit
+    with _tx() as conn:
+        c = _q1(conn, """SELECT t.id, t.status, t.procedure_name, t.post_op_notes, t.encounter_id, e.status AS visit_status,
+                                e.encounter_type FROM royan_theatre_cases t LEFT JOIN royan_encounters e ON e.id=t.encounter_id
+                         WHERE t.id=%s""", (case_id,))
+        if not c:
+            raise HTTPException(status_code=404, detail="Theatre case not found")
+        if c["status"] != "completed":
+            raise HTTPException(status_code=409, detail="Complete the case first (post-op record, then Completed)")
+        if c.get("encounter_type") != "outpatient":
+            raise HTTPException(status_code=409, detail="An admitted patient goes back to the ward, not home from theatre")
+        if c.get("visit_status") in ("discharged", "cancelled", "completed"):
+            return {"ok": True, "already": True}
+        post = c.get("post_op_notes") or {}
+        if not post.get("discharge_criteria_met"):
+            raise HTTPException(status_code=409, detail="The post-op record does not say the discharge criteria are met")
+        parts = [f"Medication: {post['post_op_medications']}" if post.get("post_op_medications") else None,
+                 f"Follow-up {post['follow_up_date']}" if post.get("follow_up_date") else None,
+                 f"Complications: {post['complications']}" if post.get("complications") else None]
+        summary = f"Day case: {c['procedure_name']}" + "".join(f". {p}" for p in parts if p)
+        _close_service_visit(conn, c["encounter_id"], summary)
+    audit_event("theatre_day_case_home", {"case_id": case_id}, actor_id=user.get("sub"),
+                subject_type="encounter", subject_id=str(c["encounter_id"]))
+    return {"ok": True, "summary": summary}

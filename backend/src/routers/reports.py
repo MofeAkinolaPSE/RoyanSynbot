@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import io
 import logging
-import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -62,133 +61,14 @@ class ReportResponse(BaseModel):
 
 # ── DOCX builder ─────────────────────────────────────────────────────────────
 
-def _add_markdown_runs(paragraph, text: str, size_pt: int = 10) -> None:
-    """Render inline **bold** / *italic* into an existing paragraph.
-
-    THE BUG THIS FIXES, reported as "the Word export was mumbled, it's just a
-    straight line of text": only the body-text branch parsed inline markup. The
-    numbered-list and bullet branches called add_run() on the raw string, so
-    every list item rendered its asterisks literally --
-
-        **Chronic Data Completeness Failure**: Across all **7 patient records**...
-
-    -- and since the report is mostly numbered findings, most of the document
-    came out full of asterisks instead of bold text.
-
-    Import from docx is done by the caller; this only needs Pt/RGBColor.
-    """
-    from docx.shared import Pt, RGBColor
-
-    for part in re.split(r"(\*\*.*?\*\*|\*.*?\*)", text):
-        if not part:
-            continue
-        if part.startswith("**") and part.endswith("**") and len(part) > 4:
-            run = paragraph.add_run(part[2:-2])
-            run.bold = True
-            run.font.size = Pt(size_pt)
-        elif part.startswith("*") and part.endswith("*") and len(part) > 2:
-            run = paragraph.add_run(part[1:-1])
-            run.italic = True
-            run.font.size = Pt(max(size_pt - 1, 7))
-            run.font.color.rgb = RGBColor(0x66, 0x66, 0x66)
-        else:
-            run = paragraph.add_run(part)
-            run.font.size = Pt(size_pt)
-
-
 def _build_report_docx(full_report: str, section_title: str, report_type: str) -> bytes:
-    """
-    Convert a markdown-style report text to a branded .docx file.
-    Handles: # H1, ## H2, numbered lists, bold **text**, italic *text*, --- separators.
-    Returns raw bytes ready for StreamingResponse.
-    """
+    """A report's markdown as a laid-out Word document (services/word_export.py, 7.2): real tables, headings, lists,
+    letterhead and page numbers. Every Word download goes through here."""
     try:
-        from docx import Document as DocxDocument
-        from docx.shared import Pt, RGBColor, Inches
-        from docx.enum.text import WD_ALIGN_PARAGRAPH
+        from src.services.word_export import markdown_docx
     except ImportError:
         raise RuntimeError("python-docx is not installed on the server")
-
-    doc = DocxDocument()
-
-    # ── Page layout: A4 ──────────────────────────────────────────────────────
-    section = doc.sections[0]
-    section.page_width  = int(21.0 * 914400 / 25.4)   # A4 in EMU
-    section.page_height = int(29.7 * 914400 / 25.4)
-    section.left_margin   = int(2.54 * 914400 / 2.54)  # 1 inch
-    section.right_margin  = int(2.54 * 914400 / 2.54)
-    section.top_margin    = int(2.00 * 914400 / 2.54)
-    section.bottom_margin = int(2.00 * 914400 / 2.54)
-
-    # ── Brand header ─────────────────────────────────────────────────────────
-    header_para = doc.add_paragraph()
-    header_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = header_para.add_run("ROYAN HOSPITAL — INTELLIGENCE REPORT")
-    run.bold = True
-    run.font.size = Pt(11)
-    run.font.color.rgb = RGBColor(0x2D, 0x6A, 0x4F)
-
-    meta = doc.add_paragraph()
-    meta.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    meta.add_run(
-        f"Generated: {datetime.utcnow().strftime('%B %d, %Y at %H:%M UTC')}  |  "
-        f"Type: {report_type.replace('_', ' ').title()}"
-    ).font.size = Pt(8)
-
-    doc.add_paragraph("─" * 80)
-
-    # ── Parse and render report lines ────────────────────────────────────────
-    lines = full_report.split("\n")
-    for line in lines:
-        stripped = line.strip()
-
-        if stripped.startswith("# "):
-            # Top-level heading
-            p = doc.add_heading(stripped[2:], level=1)
-            p.runs[0].font.color.rgb = RGBColor(0x1E, 0x3A, 0x5F)
-
-        elif stripped.startswith("## "):
-            # Section heading
-            p = doc.add_heading(stripped[3:], level=2)
-            p.runs[0].font.color.rgb = RGBColor(0x2D, 0x6A, 0x4F)
-
-        elif stripped.startswith("---"):
-            doc.add_paragraph("─" * 80)
-
-        elif re.match(r"^\d+\.", stripped):
-            # Numbered list item
-            p = doc.add_paragraph(style="List Number")
-            _add_markdown_runs(p, stripped[stripped.index(".") + 1:].strip())
-
-        elif stripped.startswith("* ") or stripped.startswith("- "):
-            # Bullet list
-            p = doc.add_paragraph(style="List Bullet")
-            _add_markdown_runs(p, stripped[2:])
-
-        elif stripped == "":
-            doc.add_paragraph("")
-
-        else:
-            # Body paragraph — handle inline **bold** and *italic*
-            p = doc.add_paragraph()
-            p.paragraph_format.space_after = Pt(4)
-            _add_markdown_runs(p, stripped)
-
-    # ── Footer ───────────────────────────────────────────────────────────────
-    doc.add_paragraph("")
-    footer_p = doc.add_paragraph()
-    footer_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    fr = footer_p.add_run(
-        "This report was generated by Roy — Royan Hospital AI Intelligence. "
-        "For business use only. Not a substitute for professional regulatory advice."
-    )
-    fr.italic = True
-    fr.font.size = Pt(8)
-    fr.font.color.rgb = RGBColor(0x99, 0x99, 0x99)
-
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+    return markdown_docx(full_report, section_title or "Report", kind=(report_type or "report").replace("_", " ").title())
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────

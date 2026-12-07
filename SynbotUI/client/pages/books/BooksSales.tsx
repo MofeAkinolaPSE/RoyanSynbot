@@ -715,9 +715,11 @@ function InvoiceRegister({ onOpen }: { onOpen: (id: string) => void }) {
   const [params] = useSearchParams();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState(params.get("status") ?? "");
+  // Hope's old bills (BL26-...) stay in the register for finance, but can be told apart or set aside (5 Dec 2026)
+  const [source, setSource] = useState("");
   const [range, setRange] = useState({ from: monthStart(), to: today() });
-  const { data, isLoading, error } = useBooks<any>(["invoice-register", search, status, range], "/sales/invoice-register",
-    { search: search || undefined, status: status || undefined, from: range.from, to: range.to, limit: 1000 });
+  const { data, isLoading, error } = useBooks<any>(["invoice-register", search, status, source, range], "/sales/invoice-register",
+    { search: search || undefined, status: status || undefined, source: source || undefined, from: range.from, to: range.to, limit: 1000 });
   const last = data?.last_invoice;
   return (
     <Section title={`Invoice register${data ? ` (${data.total})` : ""}`} actions={<CsvButton filename={`invoice-register-${range.from}-${range.to}.csv`} rows={data?.items} />}>
@@ -730,7 +732,9 @@ function InvoiceRegister({ onOpen }: { onOpen: (id: string) => void }) {
       )}
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <div className="flex-1"><FilterBar search={{ value: search, onChange: setSearch, placeholder: "Invoice no., patient / payer" }}
-          selects={[{ label: "Status", value: status, onChange: setStatus, options: Object.entries(REG_STATUS).map(([value, label]) => ({ value, label })) }]} /></div>
+          selects={[{ label: "Status", value: status, onChange: setStatus, options: Object.entries(REG_STATUS).map(([value, label]) => ({ value, label })) },
+                    { label: "Bills from", placeholder: "All bills", value: source, onChange: setSource, options: [
+                      { value: "app", label: "This system (RHB / SCB)" }, { value: "hope", label: "Hope history (BL)" }] }]} /></div>
         <DateRange from={range.from} to={range.to} onChange={(f, t) => setRange({ from: f ?? range.from, to: t })} />
       </div>
       {isLoading && <Loading />}<ErrorNote error={error} />
@@ -743,7 +747,9 @@ function InvoiceRegister({ onOpen }: { onOpen: (id: string) => void }) {
                       onClick={() => (r.link === "bill" ? (window.location.hash = `#/hospital/billing/${r.id}/invoice`)
                         : r.link === "hopebill" ? (r.mrn ? (window.location.hash = `#/hospital/patients/${encodeURIComponent(r.mrn)}`) : undefined)
                         : r.link === "sageinvoice" ? drill?.open({ type: "sageinvoice", id: r.id, label: r.number }) : onOpen(r.id))}>
-              <TableCell className="font-mono text-xs">{r.number}</TableCell><TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
+              <TableCell className="font-mono text-xs">{r.number}
+                {r.link === "hopebill" && <div className="font-sans text-[11px] text-muted-foreground">Hope bill no. (before go-live)</div>}</TableCell>
+              <TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
               <TableCell className="max-w-[240px] truncate">{r.customer_id ? <DrillLink to={{ type: "customer", id: String(r.customer_id), label: r.customer }}>{r.customer}</DrillLink> : r.customer}
                 {r.mrn && <div className="font-mono text-[11px] text-muted-foreground">{r.mrn}</div>}</TableCell>
               <TableCell className="text-right"><Amount value={r.amount} /></TableCell><TableCell className="text-right"><Amount value={r.paid} blankZero /></TableCell>

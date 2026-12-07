@@ -39,13 +39,17 @@ REPORT_TYPES: List[Dict[str, Any]] = [
      "about": "One encounter written up from its record. A draft until the clinician approves it.", "needs_signoff": True},
     {"type": "monthly", "name": "Monthly hospital report", "group": "Management", "kinds": ["period"],
      "about": "A month: billing by payer and department, visits, admissions, pharmacy, incidents."},
+    {"type": "annual", "name": "Annual hospital report", "group": "Management", "kinds": ["year"],
+     "about": "A year: billing by payer and department month by month, activity (visits, diagnoses, deliveries, surgeries, immunisations), incidents, against the year before."},
     {"type": "executive", "name": "Executive report", "group": "Management", "kinds": ["current"],
      "about": "The hospital now: money, patients, pharmacy, quality, people and what needs attention."},
 ]
+from src.services import qa_reports  # noqa: E402  (the ten QA reports, 8.6)
+REPORT_TYPES += qa_reports.TYPES
 TYPE_BY_KEY = {t["type"]: t for t in REPORT_TYPES}
-KIND_LABEL = {"incident": "an incident", "audit": "an audit", "maintenance": "a maintenance job", "payer": "an HMO / corporate payer",
+KIND_LABEL = {**qa_reports.KIND_LABEL, "incident": "an incident", "audit": "an audit", "maintenance": "a maintenance job", "payer": "an HMO / corporate payer",
               "patient": "a patient", "drug": "a drug", "stock_order": "a stock order", "encounter": "an encounter",
-              "period": "a month", "current": "the hospital today"}
+              "period": "a month", "year": "a year", "current": "the hospital today"}
 # who may write which kind (the record's own page decides who may see it; this mirrors that)
 KIND_ROLES = {
     "incident": {"quality_assurance", "nurse", "doctor", "ops", "management", "admin"},
@@ -57,7 +61,9 @@ KIND_ROLES = {
     "stock_order": {"pharmacist", "ops", "finance", "management", "admin"},
     "encounter": {"doctor", "nurse", "admin"},
     "period": {"finance", "management", "admin", "quality_assurance"},
+    "year": {"finance", "management", "admin", "quality_assurance"},
     "current": {"finance", "management", "admin"},
+    "qa_day": qa_reports.QA_ROLES, "qa_week": qa_reports.QA_ROLES, "qa_month": qa_reports.QA_ROLES,
 }
 
 
@@ -188,17 +194,36 @@ def _dossier_audit(id_: str):
         hist = q(c, """SELECT scheduled_date, status, score FROM royan_facility_audits WHERE department IS NOT DISTINCT FROM %s
                        AND id::text<>%s ORDER BY scheduled_date DESC LIMIT 10""", (r["department"], id_))
         names = _names(c, [r["created_by"]])
+        capas = q(c, """SELECT ref, title, owner_name, due_on, status FROM royan_qa_capas WHERE source_type='audit' AND source_id=%s
+                         ORDER BY id""", (id_,))
     t = dt.date.today()
     overdue = r["status"] in ("scheduled", "in_progress") and r["scheduled_date"] and r["scheduled_date"] < t
-    return _dossier("audit", id_, r["audit_title"], f"{r['department'] or ''} · {r['status']}",
-                    [("Department", r["department"]), ("Risk level", r["risk_level"]), ("Scheduled for", r["scheduled_date"]),
-                     ("Status", f"{r['status']}{' - OVERDUE' if overdue else ''}"), ("Started", r["started_at"]),
-                     ("Completed", r["completed_at"]), ("Score", r["score"]), ("Scheduled by", _who(names, r["created_by"]))],
-                    [("Findings", r["findings"]), ("Recommendations", r["recommendations"])],
-                    [_table("Earlier audits of this department", ["Date", "Status", "Score"],
-                            [[h["scheduled_date"], h["status"], h["score"]] for h in hist])],
+    crit, res = r.get("criteria") or [], r.get("results") or {}
+    grade = {"conforms": "Conforms", "observation": "Observation", "minor": "Minor non-conformity", "major": "Major non-conformity",
+             "na": "Not applicable"}
+    tables = []
+    if crit:
+        tables.append(_table("Criteria and findings", ["Section", "Criterion", "Result", "Evidence"],
+                             [[x["section"], x["text"], grade.get((res.get(x["id"]) or {}).get("grade") or "", "Not graded"),
+                               (res.get(x["id"]) or {}).get("evidence") or ""] for x in crit]))
+        tables.append(_table("Result counts", ["Result", "Number"],
+                             [["Conforms", r.get("conforming")], ["Observation", r.get("observations")], ["Minor non-conformity", r.get("minor_nc")],
+                              ["Major non-conformity", r.get("major_nc")], ["Not applicable", r.get("not_applicable")]]))
+    if capas:
+        tables.append(_table("Corrective actions raised", ["Reference", "Action", "Owner", "Deadline", "Status"],
+                             [[k["ref"], k["title"], k["owner_name"], k["due_on"], k["status"].replace("_", " ")] for k in capas]))
+    tables.append(_table("Earlier audits of this department", ["Date", "Status", "Score"],
+                         [[h["scheduled_date"], h["status"], h["score"]] for h in hist]))
+    return _dossier("audit", id_, (f"{r['ref']}: " if r.get("ref") else "") + r["audit_title"], f"{r['department'] or ''} · {r['status']}",
+                    [("Department", r["department"]), ("Type", (r.get("audit_type") or "facility").replace("_", " ")),
+                     ("Scope", r.get("scope")), ("Auditor", r.get("auditor_name")), ("Risk level", r["risk_level"]),
+                     ("Scheduled for", r["scheduled_date"]), ("Status", f"{r['status']}{' - OVERDUE' if overdue else ''}"),
+                     ("Started", r["started_at"]), ("Completed", r["completed_at"]), ("Completed by", r.get("completed_by")),
+                     ("Score (% of applicable criteria that conform)", r["score"]), ("Scheduled by", _who(names, r["created_by"]))],
+                    [("Summary", r.get("summary")), ("Findings", r["findings"]), ("Recommendations", r["recommendations"])],
+                    tables,
                     _gaps([("Findings", r["findings"]), ("Recommendations", r["recommendations"]), ("Score", r["score"])]),
-                    [("Audits & maintenance", "/hospital/audits-maintenance")])
+                    [("Quality audits", f"/quality/audits?audit={id_}")])
 
 
 def _list_maintenance(search: str):
@@ -486,6 +511,7 @@ def _dossier_period(pid: str):
         totals = q1(c, """SELECT SUM(gross - discount) FILTER (WHERE payer_type<>'INTERNAL') AS billed,
                                  SUM(gross - discount) FILTER (WHERE payer_type IN ('HMO','CORPORATE')) AS hmo,
                                  SUM(gross - discount) FILTER (WHERE payer_type='PRIVATE') AS private,
+                                 SUM(gross - discount) FILTER (WHERE payer_type='STAFF') AS staff,
                                  SUM(discount) AS discounts, COUNT(DISTINCT visit_id) AS visits, COUNT(DISTINCT patient_id) AS patients
                           FROM fin_v_hope_charges WHERE charge_date BETWEEN %s AND %s""", (a, b))
         prev_a = (a - dt.timedelta(days=1)).replace(day=1)
@@ -499,22 +525,162 @@ def _dossier_period(pid: str):
         adm = q1(c, "SELECT COUNT(*) AS n FROM royan_ward_stay_history WHERE admitted_at::date BETWEEN %s AND %s", (a, b)) \
             if q1(c, "SELECT 1 FROM information_schema.columns WHERE table_name='royan_ward_stay_history' AND column_name='admitted_at'") else None
     gaps = []
+    # the month's clinical activity (7.1): numbers only - diagnoses, deliveries, surgeries, immunisations, by payer
+    act_rows, act = [], {}
+    try:
+        from src.services import activity_report
+        rep = activity_report.report(month=pid)
+        act = rep["headline"]
+        act_rows = _activity_rows(rep)
+        gaps += _activity_note(act_rows)
+    except Exception:
+        gaps.append("The month's clinical activity (diagnoses, deliveries, surgeries, immunisations) could not be counted")
     if to and b > to:
         gaps.append(f"Hope billing is loaded only to {_d(to)} - this month is {'partly' if a <= to else 'not'} covered")
     if adm is None:
         gaps.append("Admissions for the month could not be counted from the ward history")
     return _dossier("period", pid, f"Monthly hospital report - {a:%B %Y}", f"{_d(a)} to {_d(b)}",
                     [("Billed (excluding internal)", _n(totals["billed"])), ("To HMOs & corporates", _n(totals["hmo"])),
-                     ("To private patients", _n(totals["private"])), ("Discounts given", _n(totals["discounts"])),
+                     ("To private patients", _n(totals["private"])), ("To staff schemes (RHS)", _n(totals["staff"])),
+                     ("Discounts given", _n(totals["discounts"])),
                      ("Visits billed", totals["visits"]), ("Patients billed", totals["patients"]),
                      ("Billed the month before", _n(prev["billed"])), ("Billed the same month last year", _n(ly["billed"])),
                      ("Dispensings / units dispensed", f"{disp['n'] or 0} / {_f(disp['qty']):,.0f}"),
-                     ("Admissions", adm["n"] if adm else None), ("Incidents reported", sum(i["n"] for i in inc))],
+                     ("Admissions", adm["n"] if adm else None), ("Incidents reported", sum(i["n"] for i in inc)),
+                     ("New patients registered", act.get("attendance.new")), ("Patients diagnosed with malaria", act.get("diagnoses.malaria")),
+                     ("Deliveries", act.get("maternity.deliveries")), ("Patients operated on", act.get("surgeries._all")),
+                     ("Children and adults immunised", act.get("immunisations._people"))],
                     tables=[_table("Billing by department and payer", ["Department", "Visits", "Private", "HMO", "Corporate", "Staff", "Total"],
                                    [[r["department"], r["visits"], _n(r.get("private")), _n(r.get("hmo")), _n(r.get("corporate")),
                                      _n(r.get("staff")), _n(r.get("total"))] for r in mix]),
+                            _table("Clinical activity by payer (numbers only)", ACT_COLUMNS,
+                                   act_rows),
                             _table("Incidents", ["Category", "Severity", "Count"], [[i["category"], i["severity"], i["n"]] for i in inc])],
-                    gaps=gaps, links=[("HMO vs private report", "/finance/books/reports?r=payer-mix")])
+                    gaps=gaps, links=[("HMO vs private report", "/finance/books/reports?r=payer-mix"),
+                                      ("Hospital activity", f"/reports/activity?month={pid}")])
+
+
+ACT_COLUMNS = ["Section", "Item", "Total", "Private", "HMO", "Corporate", "Staff", "Payer not recorded"]
+
+
+def _activity_rows(rep):
+    """Every counted item of the activity report, by name (each diagnosis, operation and vaccine with a count),
+    with all five payer columns so each row adds up to its total."""
+    return [[s["title"], r["label"], r["total"], r["private"], r["hmo"], r["corporate"], r["staff"], r["other"]]
+            for s in rep["sections"] for r in s["rows"] if r["total"]]
+
+
+def _compare_rows(now, before):
+    """Every counted item - each diagnosis, delivery type, operation and vaccine - this period and the period before."""
+    def flat(rep):
+        return {(s["title"], r["label"]): r["total"] for s in rep["sections"] for r in s["rows"]}
+    a, b = flat(now), flat(before)
+    out = []
+    for s in now["sections"]:
+        if s["title"].startswith("Patients by department"):
+            continue
+        keys = [k for k in a if k[0] == s["title"]] + [k for k in b if k[0] == s["title"] and k not in a]
+        for k in keys:
+            x, y = a.get(k, 0), b.get(k, 0)
+            if x or y:
+                out.append([k[0], k[1], x, y, f"{x - y:+,}" + (f" ({round(100 * (x - y) / y)}%)" if y else "")])
+    return out
+
+
+def _activity_note(rows):
+    """Patients are counted once in the total but under every payer they came under in the period, so a row's payer
+    columns can add up to more than its total - say so, so neither the writer nor the reader takes it for an error."""
+    if any(int(r[2]) < sum(int(x) for x in r[3:]) for r in rows):
+        return ["Clinical activity counts patients: someone seen under more than one payer in the period (say privately, "
+                "then under an HMO) is counted under each of those payers but once in the total, so payer columns can "
+                "add up to more than the total"]
+    return []
+
+
+def _list_years(search: str):
+    t = dt.date.today()
+    out = []
+    for y in range(t.year, 2016, -1):
+        if search and search not in str(y):
+            continue
+        out.append({"id": str(y), "title": str(y), "subtitle": "so far, to today" if y == t.year else "full year",
+                    "date": dt.date(y, 1, 1), "status": ""})
+    return out
+
+
+def _dossier_year(yid: str):
+    """A year (7.2): billing by payer and department, month by month; the year's activity; incidents; the year before."""
+    from src.services import activity_report, revenue_by_payer
+    if not re.fullmatch(r"\d{4}", yid or ""):
+        raise ValueError("Choose a year (YYYY)")
+    a, b, label = activity_report.period(yid, None, None)
+    pa, pb = a.replace(year=a.year - 1), b.replace(year=b.year - 1)
+    gaps = []
+    rev = revenue_by_payer.summary(a, b)
+    prev = revenue_by_payer.summary(pa, pb)
+    with tx() as c:
+        months = q(c, f"""{revenue_by_payer._LINES}
+                         SELECT to_char(day, 'YYYY-MM') AS m, {revenue_by_payer._split_cols()}, COUNT(DISTINCT patient_id) AS patients
+                         FROM lines GROUP BY 1 ORDER BY 1""", {"frm": a, "to": b})
+        inc = q(c, """SELECT category, severity, COUNT(*) AS n FROM royan_incident_reports
+                      WHERE COALESCE(incident_date, created_at::date) BETWEEN %s AND %s GROUP BY 1,2 ORDER BY 3 DESC""", (a, b))
+        hope_to = q1(c, "SELECT MAX(charge_date) AS d FROM fin_hope_charges")["d"]
+    act, act_prev, bm, compare = {}, {}, {"months": [], "rows": []}, []
+    try:
+        # the three year-long counts run side by side (each in its own connection), about a third of the time in turn
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            f_now = pool.submit(activity_report.report, yid)
+            f_prev = pool.submit(activity_report.report, None, pa, pb, None,
+                                 ["attendance", "maternity", "surgeries", "immunisations", "diagnoses"])
+            f_months = pool.submit(activity_report.by_month, a, b)
+            rep_, rep_prev, bm = f_now.result(), f_prev.result(), f_months.result()
+        act, act_prev = rep_["headline"], rep_prev["headline"]
+        compare = _compare_rows(rep_, rep_prev)
+        act_rows = _activity_rows(rep_)
+        gaps += _activity_note(act_rows)
+    except Exception:
+        act_rows = []
+        gaps.append("The year's clinical activity could not be counted")
+    if b.year == dt.date.today().year:
+        gaps.append(f"{yid} is not over: figures run to {_d(b)}, and the year before is compared over the same dates")
+    if hope_to and a <= hope_to < b:
+        gaps.append(f"Hope's billing runs to {_d(hope_to)}; the hospital's own bills are counted after that")
+    t, tp = rev["totals"], prev["totals"]
+    g = lambda k: act.get(k) or 0
+    gp = lambda k: act_prev.get(k) or 0
+    return _dossier("year", yid, f"Annual hospital report - {label}", f"{_d(a)} to {_d(b)}",
+                    [("Billed", _n(t["total"])), ("Billed, same dates the year before", _n(tp["total"])),
+                     ("Private", _n(t["private"])), ("HMO", _n(t["hmo"])), ("Corporate", _n(t["corporate"])), ("Staff (RHS)", _n(t["staff"])),
+                     *[(f"{lbl} share of billing", f"{round(100 * _f(t[k]) / _f(t['total']), 1) if _f(t['total']) else 0}%")
+                       for k, lbl in (("private", "Private"), ("hmo", "HMO"), ("corporate", "Corporate"), ("staff", "Staff (RHS)"))],
+                     ("Share paid by payers (HMO, corporate, staff)", f"{t['payer_share']}%"),
+                     ("HMO share of billing, the year before", f"{round(100 * _f(tp['hmo']) / _f(tp['total']), 1) if _f(tp['total']) else 0}%"),
+                     ("Visits", f"{g('attendance.visits'):,} (year before {gp('attendance.visits'):,})"),
+                     ("Patients seen", f"{g('attendance.patients'):,} (year before {gp('attendance.patients'):,})"),
+                     ("New patients registered", f"{g('attendance.new'):,} (year before {gp('attendance.new'):,})"),
+                     ("Admissions", f"{g('attendance.admissions'):,} (year before {gp('attendance.admissions'):,})"),
+                     ("Patients diagnosed with malaria", f"{g('diagnoses.malaria'):,} (year before {gp('diagnoses.malaria'):,})"),
+                     ("Deliveries", f"{g('maternity.deliveries'):,} (year before {gp('maternity.deliveries'):,})"),
+                     ("Patients operated on", f"{g('surgeries._all'):,} (year before {gp('surgeries._all'):,})"),
+                     ("Children and adults immunised", f"{g('immunisations._people'):,} (year before {gp('immunisations._people'):,})"),
+                     ("Incidents reported", sum(i["n"] for i in inc))],
+                    tables=[_table("Billing by month and payer", ["Month", "Private", "HMO", "Corporate", "Staff", "Total", "Patients"],
+                                   [[m["m"], _n(m["private"]), _n(m["hmo"]), _n(m["corporate"]), _n(m["staff"]),
+                                     _n(sum(_f(m[k]) for k in ("private", "hmo", "corporate", "staff", "internal", "other"))), m["patients"]]
+                                    for m in months]),
+                            _table("Billing by department and payer", ["Department", "Private", "HMO", "Corporate", "Staff", "Total", "Share of revenue"],
+                                   [[r["department"], _n(r["private"]), _n(r["hmo"]), _n(r["corporate"]), _n(r["staff"]), _n(r["total"]),
+                                     f"{r['share']}%"] for r in rev["departments"]]),
+                            _table("Activity month by month", ["Item", *bm["months"]],
+                                   [[r["label"], *[r["values"].get(m, 0) for m in bm["months"]]] for r in bm["rows"]]),
+                            _table("The year against the year before (same dates; numbers only)",
+                                   ["Section", "Item", label, "Year before", "Change"], compare),
+                            _table("Clinical activity by payer for the year (numbers only)", ACT_COLUMNS,
+                                   act_rows),
+                            _table("Incidents", ["Category", "Severity", "Count"], [[i["category"], i["severity"], i["n"]] for i in inc])],
+                    gaps=gaps, links=[("Hospital activity for the year", f"/reports/activity?month={yid}"),
+                                      ("Revenue by department and payer", "/executive")])
 
 
 def _dossier_current():
@@ -545,13 +711,14 @@ def _dossier_current():
 LISTERS: Dict[str, Callable[[str], List[Dict[str, Any]]]] = {
     "incident": _list_incidents, "audit": _list_audits, "maintenance": _list_maintenance, "payer": _list_payers,
     "patient": _list_patients, "drug": _list_drugs, "stock_order": _list_stock_orders, "encounter": _list_encounters,
-    "period": _list_periods,
+    "period": _list_periods, "year": _list_years,
     "current": lambda s: [{"id": "now", "title": "The hospital today", "subtitle": "all departments", "date": dt.date.today(), "status": ""}],
+    **qa_reports.LISTERS,
 }
 DOSSIERS: Dict[str, Callable[[str], Dict[str, Any]]] = {
     "incident": _dossier_incident, "audit": _dossier_audit, "maintenance": _dossier_maintenance, "payer": _dossier_payer,
     "patient": _dossier_patient, "drug": _dossier_drug, "stock_order": _dossier_stock_order, "encounter": _dossier_encounter,
-    "period": _dossier_period, "current": lambda _id: _dossier_current(),
+    "period": _dossier_period, "year": _dossier_year, "current": lambda _id: _dossier_current(),
 }
 
 
@@ -572,6 +739,8 @@ def dossier(roles, report_type: str, kind: str, id_: str) -> Dict[str, Any]:
     t = TYPE_BY_KEY.get(report_type)
     if not t or kind not in t["kinds"]:
         raise ValueError(f"A {t['name'] if t else report_type} is not written about {KIND_LABEL.get(kind, kind)}")
+    if report_type in qa_reports.BUILDERS:
+        return qa_reports.BUILDERS[report_type](str(id_))
     return DOSSIERS[kind](str(id_))
 
 
@@ -636,9 +805,19 @@ SECTIONS: Dict[str, List[Dict[str, str]]] = {
     "period": [
         _S("summary", "Summary", "The month in one paragraph: billing, HMO vs private, visits, against the month before and a year earlier."),
         _S("billing", "Billing by Department and Payer", "Walk through the table: which departments and payers drove the month."),
-        _S("activity", "Clinical & Pharmacy Activity", "Visits, admissions, dispensing."),
+        _S("activity", "Clinical & Pharmacy Activity", "Visits, new patients, admissions, dispensing; the commonest diagnoses (malaria, typhoid...), deliveries (normal and caesarean), surgeries and immunisations by vaccine, with the payer split. Numbers only, never names."),
         _S("quality", "Quality & Safety", "Incidents reported by category and severity."),
         _S("notes", "Points to Note & Recommendations", "Gaps in the data, risks and specific actions."),
+    ],
+    "year": [
+        _S("summary", "Summary", "The year in one paragraph: billing and its payer mix, patients and visits, against the year before (same dates)."),
+        _S("billing", "Billing by Month, Department and Payer", "How the year moved month by month; which departments and payers drove it; the HMO / private / staff / corporate shares."),
+        _S("activity", "Clinical Activity", "Visits, new patients, admissions; the commonest diagnoses (malaria, typhoid, respiratory...); deliveries (normal and caesarean); surgeries; immunisations - each against the year before where given. Numbers only, never names."),
+        _S("quality", "Quality & Safety", "Incidents reported by category and severity. If none were reported, say so plainly in one sentence."),
+        _S("notes", "Points to Note & Recommendations for the Year Ahead",
+           "First, trends worth acting on (from the comparison with the year before and the month-by-month figures). Then specific "
+           "actions for management about running the hospital - services, payers, clinical patterns, record-keeping on the wards. "
+           "Last, a short list of the gaps in the data. Never recommend changes to this report or to how it was gathered."),
     ],
     "current": [
         _S("summary", "Summary", "The hospital today in one paragraph, stating the dates the data reaches."),
@@ -651,7 +830,7 @@ SECTIONS: Dict[str, List[Dict[str, str]]] = {
 
 
 def sections_for(report_type: str, kind: str) -> List[Dict[str, str]]:
-    return SECTIONS.get(kind) or SECTIONS["period"]
+    return qa_reports.SECTIONS.get(report_type) or SECTIONS.get(kind) or SECTIONS["period"]
 
 
 def dossier_markdown(d: Dict[str, Any]) -> str:

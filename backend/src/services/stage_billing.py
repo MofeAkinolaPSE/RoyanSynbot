@@ -89,21 +89,110 @@ def consultation_quote(conn, encounter: Dict[str, Any], specialty: Optional[str]
             "doctor_fee": doc_fee is not None}
 
 
+# ── What the patient came for (items 2.2 / 2.3) ──────────────────────────────────────────────────────────────────
+# royan_visit_purposes holds the fee rule for each kind of visit. Every encounter has one (default: consultation).
+
+def visit_purposes(conn) -> List[Dict[str, Any]]:
+    """The visit types the front desk offers, each with its fee rule and the catalogue services it can pick from."""
+    return visit_purpose_rows(conn, active_only=True)
+
+
+def visit_purpose_rows(conn, active_only: bool = True) -> List[Dict[str, Any]]:
+    rows = q(conn, f"SELECT * FROM royan_visit_purposes {'WHERE is_active' if active_only else ''} ORDER BY sort, label")
+    for p in rows:
+        p["services"] = purpose_services(conn, p)
+        for k in ("initial_service_id", "follow_up_service_id"):
+            p[k.replace("_id", "")] = _service(conn, p.get(k))
+    return rows
+
+
+def purpose(conn, code: Optional[str]) -> Dict[str, Any]:
+    row = q1(conn, "SELECT * FROM royan_visit_purposes WHERE code=%s AND is_active", (code or "consultation",))
+    if not row:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=422, detail=f"Unknown visit type '{code}'")
+    return row
+
+
+def purpose_services(conn, p: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The services the desk can pick for this visit type (vaccines, dressings, procedures). Scans are never picked
+    here: they go on Scancare's own bill when ordered."""
+    if p.get("desk_service_ids"):   # a short list finance keeps (procedures: circumcision, wound dressing)
+        return q(conn, """SELECT id, service_code, name, base_price, category FROM royan_service_catalog
+                          WHERE COALESCE(is_active, true) AND category <> 'imaging' AND id = ANY(%s) ORDER BY name""",
+                 (list(p["desk_service_ids"]),))
+    if not p.get("service_category") and not p.get("service_name_like"):
+        return []
+    return q(conn, """SELECT id, service_code, name, base_price, category FROM royan_service_catalog
+                      WHERE COALESCE(is_active, true) AND category <> 'imaging'
+                        AND ((%s::text IS NOT NULL AND category = %s) OR name ILIKE ANY(COALESCE(%s::text[], '{}')))
+                      ORDER BY name""", (p.get("service_category"), p.get("service_category"), p.get("service_name_like")))
+
+
+def _package_item(conn, encounter: Dict[str, Any], p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A booking fee paid once in a window (ANC: once per pregnancy), then the follow-up item."""
+    if not p.get("initial_service_id"):
+        return None
+    booked = q1(conn, """SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+                         WHERE i.patient_id=%s AND i.service_id=%s AND b.status <> 'void' AND i.source_id <> %s
+                           AND b.billed_at > now() - (%s || ' days')::interval LIMIT 1""",
+                (encounter["patient_id"], p["initial_service_id"], str(encounter["id"]), str(p.get("follow_up_days") or 280)))
+    svc = _service(conn, p.get("follow_up_service_id") if booked else p["initial_service_id"]) or _service(conn, p["initial_service_id"])
+    if not svc:
+        return None
+    return {"service_id": svc["id"], "service_code": svc["service_code"], "description": svc["name"],
+            "category": svc.get("category") or "consultation", "quantity": 1, "unit_price": float(svc["base_price"] or 0),
+            "source": "visit_package", "source_id": str(encounter["id"])}
+
+
 def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] = None, kind: Optional[str] = None,
-                     include_registration: Optional[bool] = None) -> List[Dict[str, Any]]:
+                     include_registration: Optional[bool] = None, service_ids: Optional[List[int]] = None,
+                     extras: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """The front desk bill for this visit type: registration (new patients, where the visit type charges it), the
+    consultation (doctor and specialist visits), the ANC booking / follow-up, and each service the desk picked."""
+    p = purpose(conn, encounter.get("visit_purpose"))
     items: List[Dict[str, Any]] = []
-    new = is_new_patient(conn, encounter["patient_id"], encounter["id"]) if include_registration is None else include_registration
-    if new:
+    if include_registration is None:
+        include_registration = bool(p["charge_registration"]) and is_new_patient(conn, encounter["patient_id"], encounter["id"])
+    if include_registration:
         reg = _service(conn, _setting(conn, "registration_service_id"))
         if reg:
             items.append({"service_id": reg["id"], "service_code": reg["service_code"], "description": reg["name"],
                           "category": "misc", "quantity": 1, "unit_price": float(reg["base_price"]),
                           "source": "registration", "source_id": str(encounter["patient_id"])})
-    if not q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='consultation' AND source_id=%s", (str(encounter["id"]),)):
+    if p["charge_consultation"] and not q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='consultation' AND source_id=%s",
+                                           (str(encounter["id"]),)):
         c = consultation_quote(conn, encounter, specialty, kind)
         items.append({"service_id": c["service_id"], "service_code": c["service_code"], "description": c["description"],
                       "category": "consultation", "quantity": 1, "unit_price": c["unit_price"],
                       "source": "consultation", "source_id": str(encounter["id"])})
+    if not q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='visit_package' AND source_id=%s", (str(encounter["id"]),)):
+        pkg = _package_item(conn, encounter, p)
+        if pkg:
+            items.append(pkg)
+    if service_ids:
+        allowed = {int(s["id"]): s for s in purpose_services(conn, p)}
+        for sid in dict.fromkeys(int(x) for x in service_ids):
+            svc = allowed.get(sid)
+            if not svc:
+                from fastapi import HTTPException
+                raise HTTPException(status_code=422, detail=f"Service {sid} is not offered for a {p['label'].lower()} visit")
+            key = f"{encounter['id']}:{sid}"
+            if q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='front_desk_service' AND source_id=%s", (key,)):
+                continue
+            items.append({"service_id": sid, "service_code": svc["service_code"], "description": svc["name"],
+                          "category": svc.get("category") or "misc", "quantity": 1, "unit_price": float(svc["base_price"] or 0),
+                          "source": "front_desk_service", "source_id": key})
+    # Item 2.4: a visiting consultant's fee or an outside procedure, typed in at the desk with its price.
+    for n, x in enumerate(extras or [], 1):
+        key = f"{encounter['id']}:x{n}"
+        if q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='front_desk_extra' AND source_id=%s", (key,)):
+            continue
+        label = {"visiting_consultant": "Visiting consultant", "outside_procedure": "Outside procedure"}.get(x.get("kind") or "", "")
+        items.append({"service_id": None, "service_code": None,
+                      "description": f"{label}: {x['description']}" if label else x["description"],
+                      "category": "consultation" if x.get("kind") == "visiting_consultant" else "procedure", "quantity": 1,
+                      "unit_price": float(x["amount"]), "source": "front_desk_extra", "source_id": key})
     return items
 
 
@@ -153,6 +242,21 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         scancare.append({"description": o["test_name"] or o["modality"] or "Imaging", "category": "imaging", "quantity": 1,
                          "unit_price": float(o["base_price"] or 0), "source": "radiology_order", "source_id": str(o["id"]),
                          "priced": o["base_price"] is not None})
+    # Procedures the doctor planned (booked as theatre cases): priced from the catalogue procedure picked, else by name.
+    for o in q(conn, """SELECT t.id, t.procedure_name, s.base_price, s.id AS service_id
+                        FROM royan_theatre_cases t
+                        LEFT JOIN LATERAL (SELECT sc.id, sc.base_price FROM royan_service_catalog sc
+                                           WHERE sc.id = t.service_id OR (t.service_id IS NULL AND sc.category = 'procedure'
+                                                 AND upper(sc.name) = upper(t.procedure_name))
+                                           ORDER BY (sc.id = t.service_id) DESC NULLS LAST LIMIT 1) s ON TRUE
+                        WHERE t.encounter_id=%s AND COALESCE(t.status,'') NOT IN ('cancelled')""", (encounter_id,)):
+        if ("theatre_case", str(o["id"])) in billed:
+            continue
+        if o["service_id"] and ("front_desk_service", f"{encounter_id}:{o['service_id']}") in billed:
+            continue   # booked at the front desk (Procedure visit) and already on the desk bill
+        royan.append({"service_id": o["service_id"], "description": o["procedure_name"] or "Procedure", "category": "procedure", "quantity": 1,
+                      "unit_price": float(o["base_price"] or 0), "source": "theatre_case", "source_id": str(o["id"]),
+                      "priced": o["base_price"] is not None})
     for p in q(conn, """SELECT id, drug_name, formulary_id, quantity FROM royan_prescriptions
                         WHERE encounter_id=%s AND external_source IS NULL AND COALESCE(status,'') NOT IN ('cancelled','returned')""",
                (encounter_id,)):
@@ -165,18 +269,20 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
 
 
 def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optional[str] = None, kind: Optional[str] = None,
-                    include_registration: Optional[bool] = None) -> Optional[Dict[str, Any]]:
-    """The front desk bill: registration (new patients) + consultation. Nothing to bill -> None."""
+                    include_registration: Optional[bool] = None, service_ids: Optional[List[int]] = None,
+                    extras: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+    """The front desk bill for the visit type (see front_desk_items). Nothing to bill -> None."""
     from src.routers.billing_hospital import create_coverage_bill
     with tx() as conn:
         enc = q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (encounter_id,))
         if not enc:
             return None
-        items = front_desk_items(conn, enc, specialty, kind, include_registration)
+        items = front_desk_items(conn, enc, specialty, kind, include_registration, service_ids, extras)
+        label = purpose(conn, enc.get("visit_purpose"))["label"]
     if not items:
         return None
     return create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration",
-                                notes="Front desk: registration and consultation")
+                                notes=f"Front desk: {label}")
 
 
 def bill_orders(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]:

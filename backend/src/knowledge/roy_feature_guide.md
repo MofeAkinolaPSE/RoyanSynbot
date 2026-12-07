@@ -48,22 +48,25 @@ id: navigation
 menu: Sidebar (left side of every page)
 route: none
 roles: everyone
-keywords: menu, sidebar, navigate, navigation, lost, can't find, cannot find, missing page, don't see, not on my menu, home, tour, take the tour, onboarding, sign out, log out, logout, dark mode, light mode, theme, show me how, help button, training, walkthrough, folder, folders, where did it go, moved, new menu
+keywords: menu, sidebar, navigate, navigation, lost, can't find, cannot find, missing page, don't see, not on my menu, home, tour, take the tour, onboarding, sign out, log out, logout, dark mode, light mode, theme, show me how, help button, training, walkthrough, guide, folder, folders, where did it go, moved, new menu
 
-- The sidebar is a short list of folders, grouped by the job you do. Click a folder to open it:
-  - **My Workspace**: your own day. Doctors see **My Dashboard**, nurses see **Nursing Station**, everyone else sees **Tasks, inbox & messages**; plus **Appointments**, **My Schedule** and the **Hospital Calendar**.
+- **ROY Workstation** is home, at the top. Below it the folders are A to Z; click one to open it. The main ones:
+  - **Billing, Cashier & HMO**: Billing & Cashier, HMO Desk & Coverage, Patient Relations.
+  - **Clinical Services**: Lab & Diagnostics, Surgical Theatre, Specialist Clinics, MCH / OB-GYN, Immunisation. **Scancare (Radiology)** is its own entry.
+  - **Department Stores**: Overview, Laboratory, Immunisation, Urology, Ward, Theatre, Physiotherapy, Central stores.
+  - **Finance**: Roy Books (Royan Hospital), Scancare Books, Receivables, Credit Control, Purchases & Payables, Stock & Pharmacy Valuation, Banking, Journals & Ledger, Financial Statements, Report Center, Fixed Assets, Close & Controls, Fee Schedule, Payment Gateway, Setup, Requests from departments.
+  - **HR**.
+  - **Management**: Executive Overview, Admin Dashboard, Clinical Data Explorer. **Hospital Calendar** is its own entry.
+  - **My Workspace**: doctors see **My Dashboard**, nurses **Nursing Station**, everyone else **Tasks, inbox & messages**; plus **Requests to finance**, **Appointments** and **My Schedule**.
   - **Patients & Flow**: Front Desk, Patients (PCE), Queue & Flow, Wards & Beds.
-  - **Clinical Services**: Lab & Diagnostics, Radiology, Surgical Theatre, Specialist Clinics, MCH / OB-GYN, Immunisation.
   - **Pharmacy**: Dispensing, Inventory, Quality Control, Reorder plan & orders, Supplier records.
-  - **Quality & Compliance**: Quality & Safety, Audits & Maintenance, Compliance.
-  - **Reports**: Write a report, Report library, Analytics.
-  - **Management**: Executive Overview, Admin Dashboard, Patient Relations, Digital Engagement, Clinical Data Explorer.
-  - **Roy Books**, **HR**, **Users & Access** (User Access, Staff Registrations, Audit Log) and **System**.
+  - **Quality & Compliance**: QA Dashboard, Inspections, Monitoring, Corrective actions, Quality audits, Training records, Policies & SOPs, Quality & Safety, Audits & Maintenance, Compliance (NDPA / HEFAMAA), Digital Engagement.
+  - **Reports**: Write a report, Report library, Hospital activity, Analytics.
+  - **Users & Access** (User Access, Staff Registrations, Audit Log) and **System**.
 - Your sidebar only shows what your role opens. If a page a colleague mentions is missing, your role does not include it. Ask an administrator to change your access in **Users & Access > User Access**.
-- **ROY Workstation** at the top is home. Click it any time you are lost.
-- To replay the introduction tour: click the **⋮** button next to "Roy" at the bottom of the sidebar, then **Take the tour again**.
+- **Show me how** is in the top bar of every page. It lists the step-by-step guides for the page you are on first, then every other guide for your role. A guide opens the right page and highlights each button; some steps ask you to click, and steps that would change a real record only point at the button.
+- To replay the introduction tour of your day: click the **⋮** button next to "Roy" at the bottom of the sidebar, then **Take the tour again**.
 - The same **⋮** menu has **Settings** (admins), **Light mode / Dark mode** and **Sign out**.
-- **Show me how** buttons give a guided walkthrough on Front Desk, Lab & Diagnostics, Pharmacy > Dispensing, the nursing record, and the SOAP note.
 
 ## ROY Workstation (home page)
 id: workstation
@@ -75,20 +78,22 @@ keywords: workstation, home, home page, start page, landing page, main page, das
 - Your home page. The panels show what is happening across the hospital now.
 - **Live Queue** jumps to the live patient queue. **Open** on any panel opens its full page.
 - Click **Refresh** to reload the figures.
-- **Training**: the first time you sign in, a short tour walks you through a typical day in your role (management and admin see the whole hospital). Replay it any time: your name at the bottom of the menu, then **Take the tour again**. **Show me how** on Front Desk, Queue & Flow, My Dashboard, Lab, Scancare, Pharmacy, Billing & Cashier, the HMO Desk, the nursing record and the Executive Overview follows a patient through that department step by step on the real page.
+- **Training**: the first time you sign in, a short tour walks you through a typical day in your role (management and admin see the whole hospital). Replay it any time: the **⋮** next to Roy at the bottom of the menu, then **Take the tour again**. **Show me how** in the top bar of every page walks you through a task on the real page.
 
-## My Workspace (your day, tasks, messages, leave)
+## My Workspace (your day, tasks, messages, leave, your details)
 id: my-workspace
 menu: My Workspace > Tasks, inbox & messages (doctors: My Dashboard; nurses: Nursing Station)
 route: /workspace
 roles: everyone
-keywords: my workspace, workspace, my day, my work, tasks, task, to do, todo, reminder, reminders, note, inbox, requests, messages, message a colleague, chat with colleague, team, progress, work clock, clock in, clock out, time tracker, leave, apply for leave, request leave, staff dashboard, collaboration
+keywords: my workspace, workspace, my day, my work, tasks, task, to do, todo, reminder, reminders, note, inbox, requests, messages, message a colleague, chat with colleague, team, progress, work clock, clock in, clock out, time tracker, leave, apply for leave, request leave, staff dashboard, collaboration, my details, my profile, update my phone, change my address, next of kin, personal email, my information, hr details
 
 Your own day: **My Day**, **My Work**, **Inbox**, **Messages**, **Team**, **Progress**.
-- Doctors and nurses do not have a separate page: these tabs are built into **My Dashboard** (doctors) and **Nursing Station** (nurses), after the **My patients** / **Nursing station** tab. Everyone else opens **My Workspace > Tasks, inbox & messages**.
+- Doctors and nurses do not have a separate page: these tabs are built into **My Dashboard** (doctors) and **Nursing Station** (nurses). Everyone else opens **My Workspace > Tasks, inbox & messages**.
 - Add something: click **Task**, **Reminder** or **Note** at the top. Ask a colleague for something: **Ask** (it lands in their Inbox). **Message** opens a conversation. **Leave** requests leave.
-- Work for your role (patients waiting, results to review, stock to act on, HMO follow-ups) appears under **My Day**. **Take it** turns one into your task; it closes by itself when the record is dealt with.
+- Work for your role (patients waiting, results to review, stock to act on, HMO follow-ups, requests to finance you raised) appears under **My Day**. **Take it** turns one into your task; it closes by itself when the record is dealt with.
 - Time worked is on the **Progress** tab. The work clock (Start work / Break / End work) is on My Day.
+- **My details**: your phone number (and a second phone), personal email, home address, date of birth, gender and next of kin. Fill in what is missing and save - it updates your HR record directly. Your sign-in email, role and department are set by IT/HR, not here.
+- Need something paid for (a repair, equipment, supplies)? **My Workspace > Requests to finance** (see that section).
 
 ## Admin Dashboard
 id: admin-dashboard
@@ -105,11 +110,14 @@ id: doctor-dashboard
 menu: My Workspace > My Dashboard
 route: /hospital/doctor
 roles: doctor, admin, management
-keywords: my dashboard, doctor dashboard, my patients, patients waiting for me, my appointments, today's appointments, results to review, lab results to review, image results, begin consultation, telemedicine, video call, join call, virtual consult
+keywords: my dashboard, doctor dashboard, my patients, patients waiting for me, my appointments, today's appointments, results to review, lab results to review, image results, begin consultation, telemedicine, video call, join call, virtual consult, my investigations, what i ordered, outstanding results, critical result, critical alert, red alert, popup, prompt, nurse prompted me
 
 My Dashboard is a doctor's whole day on one page. The first tab, **My patients**, is the clinical view; the other tabs are your workspace (**My Day**, **My Work**, **Inbox**, **Messages**, **Team**, **Progress**).
 - **My patients** shows today's appointments, your active encounters, lab and imaging results to review, and patients completed today.
-- Start a consultation: click **Begin** next to the patient. Telemedicine: **Join** next to the video appointment.
+- **My investigations**: everything you ordered - still out, or back - so nothing is missed.
+- Start a consultation: click **Begin** next to the patient. Telemedicine: **Join** next to the video appointment. A private outpatient must pay the consultation at the cashier before you can call them in (the queue shows **Pay first at cashier**).
+- **Critical results**: when the lab saves a critical value (or presses **Critical - alert the doctor & nurse**), a red pop-up appears for the ordering doctor at once, on any page. Open it and acknowledge it; the lab sees who has seen it.
+- **Prompts**: a nurse can **Prompt** you about a waiting patient, an urgent result or a patient needing attention; it pops up the same way.
 - A patient appears here when the front desk checks them in to you, or when they are assigned to you at **Start Consultation** on the queue.
 - Your appointments and schedule are in the same folder: **My Workspace > Appointments / My Schedule**.
 
@@ -118,30 +126,38 @@ id: nursing-station
 menu: My Workspace > Nursing Station
 route: /hospital/nurse, /hospital/nursing
 roles: nurse, admin, ops, doctor, management, physiotherapist
-keywords: nursing station, nurse station, nurse dashboard, ward round, handover, admission requests, critical flags, inpatients, waiting for nurse, bedside, vitals, nursing notes, flowsheet, observation chart, fluid balance, care plan, mar, medication administration
+keywords: nursing station, nurse station, nurse dashboard, ward round, handover, admission requests, critical flags, inpatients, waiting for nurse, bedside, vitals, nursing notes, flowsheet, observation chart, fluid balance, care plan, mar, medication administration, choose ward, choose bed, critical result, critical alert, prompt the doctor
 
 The Nursing Station is a nurse's whole day on one page. The first tab, **Nursing station**, is the ward; the other tabs are your workspace (**My Day**, **My Work**, **Inbox**, **Messages**, **Team**, **Progress**).
 - The ward tab shows admission requests waiting on you, **Waiting for Nurse**, **Inpatients**, **Beds Available** and **Critical Flags**.
+- An admission request: **Choose ward & bed**, then confirm the admission.
 - Record vitals quickly: click **Vitals** on the patient, fill in, then **Save & Confirm Vitals**.
+- Critical lab results for an admitted patient pop up in red for the ward's nurses as well as the doctor. Open and acknowledge them.
+- Need the doctor? **Prompt** on the queue alerts them: patient waiting, urgent result, needs attention.
 - Open a patient for their nursing record: **Detail**, **Notes**, **Vitals**, **Flowsheet**, **Fluid Balance**, **Care Plans**, **MAR** and **Charges**. Nursing notes are free text; you are never forced through a diagnosis.
-- Guided walkthrough: **Show me how** inside the nursing record.
+- Guided walkthrough: **Show me how** in the top bar.
 
 ## Front Desk: checking a patient in
 id: front-desk
 menu: Patients & Flow > Front Desk
 route: /hospital/front-desk, /hospital/display
 roles: admin, ops, receptionist, management, nurse
-keywords: front desk, reception, check in, check-in, checkin, register visit, register encounter, issue ticket, ticket, queue number, walk-in, walk in, arrival, arrived, new visit, display board, queue display, tv screen, doctor on seat, which doctor, assign room, consulting room, room board, pharmacy approval, approve drug, priority, assign a doctor, doctor to a room, doctors today, on seat
+keywords: front desk, reception, check in, check-in, checkin, register visit, register encounter, issue ticket, ticket, queue number, walk-in, walk in, arrival, arrived, new visit, display board, queue display, tv screen, doctor on seat, which doctor, assign room, consulting room, room board, pharmacy approval, approve drug, priority, assign a doctor, doctor to a room, doctors today, on seat, visit type, purpose of visit, specialist clinic, antenatal, immunisation visit, procedure, circumcision, lab test only, scan only, rhs, staff patient, royan staff, staff scheme, consultation fee, how much, registration fee, complaint, log a complaint, patient complaint, unhappy patient
 
 1. Search for the patient by name, phone or MRN. Try more than one spelling before deciding they are new; **New patient** at the top opens registration.
-2. Pick the patient, then the visit type and department.
-3. Choose the **Payer**: **Private** or **HMO / Insurance** (the membership number is filled from their record).
-4. **Doctor** (optional): the list shows doctors on seat today - in a consulting room, clocked in, or on today's roster - with their room and how many patients are waiting for them. Search finds any doctor; **All doctors** shows everyone. Choosing a doctor fills in their consulting room. Leave it empty to send the patient to triage first.
-5. Set the **Priority** (**Normal**, **Urgent** or **Emergency**) and the chief complaint, then **Register Encounter & Issue Ticket**. A patient sent to a doctor appears on that doctor's **My Dashboard** at once.
-- **Consulting rooms today** (right): as each doctor arrives, click **Assign a doctor** next to a room and type their name. That puts them on seat for check-in. The cross frees the room.
-- **Pharmacy approvals waiting** is always on the right. When pharmacy asks the desk to approve a drug it appears there: tick to approve, cross to reject.
+2. Pick the patient, then the **visit type**: General consultation, **Specialist clinic** (choose the clinic, so its own fee applies), **Antenatal**, **Immunisation**, **Procedure** (e.g. circumcision - booked on today's theatre list, already billed), **Lab test only** or **Scan only**. The fee for that visit is shown before you issue the ticket; new patients also pay registration where the visit type says so (set by Finance on the Fee Schedule).
+3. Choose the **Payer**: **Private**, **HMO / Insurance** (the membership number is filled from their record), or **RHS (Staff)** for Royan Hospital staff - billed to the staff scheme, never paid at the till.
+4. **Doctor** (optional): doctors on seat today with their room and how many are waiting. Choosing a doctor fills in their consulting room. Leave it empty to send the patient to triage first.
+5. Set the **Priority** (**Normal**, **Urgent** or **Emergency**) and the chief complaint, then **Register Encounter & Issue Ticket**.
+- **Who pays when**: a private outpatient pays the consultation at the cashier after vitals and before the doctor (the queue shows **Pay first at cashier**), then pays for what the doctor ordered afterwards.
+- **Lab test only / Scan only**: the patient goes straight to the lab or Scancare, who add the tests and send them to the cashier.
+- **Antenatal / Immunisation**: the patient appears on that clinic's queue for today (MCH / OB-GYN, Immunisation).
+- **Log a complaint**: takes down a patient's complaint for Quality & Safety - patient, how they complained, department and what happened. You see only the reference number afterwards; the register is confidential.
+- **Consulting rooms today** (right): as each doctor arrives, click **Assign a doctor** next to a room and type their name. The cross frees the room.
+- **Pharmacy approvals waiting** is always on the right: tick to approve, cross to reject.
 - If the button says **Already on the queue**, the patient already has an open visit. Do not register them twice.
 - **Display board** opens the waiting-room screen.
+- Guided walkthroughs: **Show me how** in the top bar (Find or register a patient, A patient's journey).
 
 ## PCE / Patients: finding or registering a patient
 id: patients
@@ -181,18 +197,20 @@ id: queue
 menu: Patients & Flow > Queue & Flow
 route: /hospital/queue
 roles: admin, ops, nurse, doctor, management, physiotherapist
-keywords: queue, queue and flow, patient flow, waiting list, triage, triage level, vitals, call patient, call into room, consulting room, start consultation, assign doctor, consult, workspace, generate bill, discharge, discharge patient, send home, open encounter, results ready, billing pending, pay first, when does the patient pay, pay before, to pay
+keywords: queue, queue and flow, patient flow, waiting list, triage, triage level, vitals, call patient, call into room, consulting room, start consultation, assign doctor, consult, workspace, generate bill, discharge, discharge patient, send home, open encounter, results ready, billing pending, pay first, when does the patient pay, pay before, to pay, prompt, prompt the doctor, remind the doctor
 
 Each patient row shows the next action for their current stage:
-- **Awaiting triage**: click **Triage**, choose the level (**Immediate (Red)**, **Urgent (Orange)**, **Less Urgent**, **Non Urgent**), then **Confirm Triage**.
+- **Awaiting triage**: click **Triage**, choose the level, then **Confirm Triage**.
 - **Triaged**: click **Vitals** to record vitals (**Save & Confirm Vitals**), or **Consult** to send them to a doctor.
+- **Pay first at cashier**: a private outpatient has not paid the consultation yet. The button opens Billing; the doctor cannot call them in until it is paid.
 - **Nurse assessment**: click **Call**, pick the room, then **Call into [room]**.
-- **Called**: click **Start**. In the **Start Consultation** dialog, pick the doctor. This is what puts the patient on that doctor's My Dashboard.
+- **Called**: click **Start**. In the **Start Consultation** dialog, pick the doctor.
 - **Consulting, lab or pharmacy**: click **Workspace** to reopen the consultation.
-- **Billing pending**: click **Generate Bill**, or **Discharge** to choose the destination (**Home**, **Admit to Ward**, **Referred**, and so on) and **Confirm Discharge**.
+- **Billing pending**: click **Generate Bill**, or **Discharge** to choose the destination and **Confirm Discharge**.
+- **Prompt** (bell) alerts the patient's doctor: patient waiting, urgent result, needs attention. It pops up on the doctor's screen.
 - Open a visit for someone not yet on the queue: **Open Encounter** at the top.
-- The stages, in order: registered, triaged, nurse assessment, called, consulting, lab ordered, pharmacy, billing pending, discharged.
-- When the patient pays: the visit goes **vitals, then the doctor, then the cashier, then services**. Nobody is held for payment before vitals or the consultation. After seeing the doctor the patient pays at the cashier for the consultation and what was ordered; lab, Scancare and pharmacy then wait for that payment before they take the sample, start the scan or dispense. HMO, staff, admitted and emergency patients are not held at the till.
+- When the patient pays: a private outpatient pays the **consultation after vitals, before the doctor**, then pays for what was ordered after the doctor; lab, Scancare and pharmacy wait for that payment before they take the sample, start the scan or dispense. HMO, RHS (staff), admitted and emergency patients are not held at the till.
+- Specialist-clinic patients show here too, with a badge (e.g. **Specialist: Urology**); their clinic has its own queue on Specialist Clinics.
 
 ## The consultation workspace
 id: consultation
@@ -304,108 +322,128 @@ id: lab
 menu: Clinical Services > Lab & Diagnostics
 route: /hospital/lab
 roles: admin, ops, nurse, doctor, lab, management
-keywords: lab, laboratory, lab worklist, worklist, lab orders, order queue, sample, specimen, collect specimen, receive specimen, reject specimen, result, enter result, record result, verify, verify result, authenticate, release result, amend result, send out, reference range, test catalogue, turnaround, tat, critical value, critical result, stat, result template, view report, lab report, print result, print lab result, result sheet, upload report, scancare report
+keywords: lab, laboratory, lab worklist, worklist, lab orders, order queue, sample, specimen, collect specimen, receive specimen, reject specimen, result, enter result, record result, verify, verify result, authenticate, release result, amend result, send out, reference range, test catalogue, turnaround, tat, critical value, critical result, critical alert, alert the doctor, stat, result template, view report, lab report, print result, print lab result, result sheet, upload report, email result, send result to patient, email to patient, lab only, walk-in lab, sent from the front desk, lab stock
 
 Tabs: **Order Queue**, **Test Catalogue**, **Reference Ranges**, **Turnaround & Critical**.
-Doctors' orders land on **Order Queue** immediately. STAT and urgent sort to the top. Open an order, then:
-1. **Collect Specimen**, then **Receive Specimen** (or **Reject Specimen** with a reason).
-2. **Record Result**. The test's lines are already there - investigation, units and normal range, from its template (built from Royan's own past results, e.g. Urinalysis: Colour, Turbidity/Clarity, pH, Urobilinogen, Protein ...; Electrolytes: Sodium 135 - 150 mg/dl ...). Type only the observed values. The lines are locked; **Edit lines** unlocks them for an exception, **Add line** adds one. Values outside the range print in red.
-3. **Verify & Authenticate**. This releases the result to the doctor, who cannot see it until you verify.
-- **View report** shows the result as the Scancare report (letterhead, patient details, BIOCHEMISTRY / HAEMATOLOGY / CHEMISTRY heading, investigation, value, units, normal range, signatories) with **Print**. Results are not uploaded as files any more; the report is built from what was entered. Only a test sent to an outside lab can have that lab's own file attached.
+Doctors' orders land on **Order Queue** immediately. STAT and urgent sort to the top.
+- **Sent from the front desk**: patients checked in for **Lab test only**. **Add test** for what they ask for, then **Send to cashier** - the tests go on the Royan bill; after payment take the sample from the normal worklist.
+Open an order, then:
+1. **Collect Specimen**, then **Receive Specimen** (or **Reject Specimen** with a reason). Unpaid private orders are held until the patient pays.
+2. **Record Result**. The test's lines are already there - investigation, units and normal range. Type only the observed values. **Edit lines** unlocks them for an exception, **Add line** adds one. Values outside the range turn red with H or L.
+3. **Critical values**: a value beyond the critical limits (set on **Reference Ranges**) alerts the ordering doctor - and the ward nurses if the patient is admitted - with a red pop-up at once. **Critical - alert the doctor & nurse** raises it yourself for anything else. **Turnaround & Critical** shows who was alerted and who has seen it; after 15 minutes unseen it turns red - phone the ward or the doctor.
+4. **Verify & Authenticate**. This releases the result to the doctor, who cannot see it until you verify.
+- **View report** shows the result on the letterhead with **Print**. **Email to patient** (beside Print) sends a verified result as a PDF to the patient's email; type one in if there is none and it is saved for next time.
 - Wrong verified result: **Amend Result**. It keeps the original on record.
 - Sending a test to an outside lab: **Send Out**.
-- Critical values are flagged on **Turnaround & Critical**. Still phone the requesting doctor.
-- Reusable result layouts: **Result Templates**.
-- Guided walkthrough: **Show me how** at the top of the page.
+- **Lab stock** opens the Laboratory's department store (reagents, strips, consumables).
+- Guided walkthrough: **Show me how** in the top bar.
 
 ## Pharmacy: dispensing
 id: pharmacy-dispensing
 menu: Pharmacy > Dispensing
 route: /hospital/pharmacy
 roles: admin, ops, nurse, doctor, pharmacist, management
-keywords: pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer
+keywords: pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs
 
 Tabs: **Prescriptions** and **Returns**.
-- Prescriptions arrive automatically when a doctor signs the note (or prescribes from the Orders / Prescribe tab). Open one: it opens on **Dispense** with the quantity the doctor prescribed and the drug's unit price (from the patient's bill or the price list) already filled in. Check them, choose the batch (Auto FEFO is recommended) and click **Dispense**. Change the quantity for a part supply.
+- Prescriptions arrive automatically when a doctor signs the note or prescribes. Open one: it opens on **Dispense** with the quantity the doctor prescribed and the drug's unit price filled in.
+- **All drugs on this visit** lists every line the doctor prescribed - drug, dose, frequency, duration, quantity and status. Click a line to switch to that drug.
+- Check, choose the batch (Auto FEFO is recommended), tick **Counselling given**, and click **Dispense**. Change the quantity for a part supply. A batch under recall is never offered.
 - If an allergy or interaction warning appears, **Override & Dispense** records your reason.
-- Return: **Record Return**. Price reduction: **Request Discount** (sent for approval).
-- **Capture Signature** records the collector's signature.
+- Return: **Record Return**. Price reduction: **Request Discount** (sent for approval). **Capture Signature** records the collector's signature.
 - Allergy lists start empty for migrated patients. Empty means never recorded, not "no allergies". Ask the patient.
 - **Inventory Workspace** opens stock.
-- Guided walkthrough: **Show me how** at the top of the page.
+- Guided walkthrough: **Show me how** in the top bar.
 
 ## Pharmacy: inventory and stock
 id: pharmacy-inventory
 menu: Pharmacy > Inventory
 route: /hospital/pharmacy/inventory
 roles: admin, ops, nurse, doctor, pharmacist, management
-keywords: inventory, stock, stock level, drug stock, out of stock, low stock, expired, expiry, expiring, batch, batches, replenishment, reorder, trending, stock report, stock value, pricing, margin, cost price, sale price
+keywords: inventory, stock, stock level, drug stock, out of stock, low stock, expired, expiry, expiring, batch, batches, replenishment, reorder, trending, stock report, stock value, pricing, margin, cost price, sale price, refill, receive stock, delivery, supplier invoice, invoice photo
 
 Tabs: **Stock**, **Expired Stock**, **Replenishment**, **Trending**, **Report**.
-- Filter by **Drugs**, **Consumables**, **Vaccines**; status shows **Critical**, **Warning**, **Monitor**, **Adequate**.
-- Batches and expiry dates are on each item. Per-batch cost, sale price and margin are on the drug's **Pricing** tab.
-- What to reorder: the **Replenishment** tab here, or **Procurement & Stores > Reorder plan & orders**.
+- The cards at the top are shortcuts: Critical, Expiring Soon and Pending Reorders open what they count.
+- **Add Drug** registers a new drug with its first batch. **Refill** on a drug's card opens **Receive Stock** for a delivery: batch, quantity, dates; **Fill from last delivery** copies the supplier and price.
+- **Supplier's invoice** on a delivery: pick the supplier (or type the name - Finance adds it), invoice number, date and amount, and attach a photo or scan (PDF, JPG, PNG, up to 10 MB). It goes to Finance (Purchases & Payables > From the stores) so the supplier is paid for what arrived.
+- Batches and expiry dates are on each item. Per-batch cost, sale price and margin are on the drug's **Pricing** tab; demand over 30 days, 90 days or a year on **Trend**.
+- What to reorder: the **Replenishment** tab, or **Pharmacy > Reorder plan & orders**.
+- Vaccines are counted in the Immunisation department store, not here.
 
 ## Pharmacy: quality control
 id: quality-control
 menu: Pharmacy > Quality Control
 route: /quality-control
 roles: admin, ops, pharmacist, management, quality_assurance
-keywords: quality control, qc, deviation, batch release, register batch, recall, initiate recall, cold chain, temperature log, log reading, approve batch, reject batch, escalate, expired batch, dispose, disposal, missing expiry, medication error, medication incident
+keywords: quality control, qc, deviation, batch release, register batch, recall, open a recall, initiate recall, drug recall, nafdac recall, recalled batch, cold chain, temperature log, log reading, approve batch, reject batch, escalate, expired batch, dispose, disposal, missing expiry, medication error, medication incident, report medication incident
 
-Pharmacy quality control on the live batches.
+Tabs: **Expired stock**, **Expiring soon**, **Missing expiry / cost**, **Medication incidents**, **Recalls**.
 - **Expired stock**: batches past expiry still on the shelf. Dispose of them here (quantity and reason are recorded for NAFDAC).
 - **Expiring soon**: everything that expires in the next 90 days, soonest first.
-- **Missing expiry / cost**: batches with no expiry date (they cannot be watched for expiry) or no unit cost (left out of the stock value). Correct them on Pharmacy > Inventory.
-- **Medication incidents**: incidents in the medication-error category, each with **Report**. Record a new one on Quality & Safety.
-- **Recalls**: opened on the batch in Roy Books > Stock, which freezes it and traces every patient who received it.
+- **Missing expiry / cost**: batches with no expiry date or no unit cost. Correct them on Pharmacy > Inventory.
+- **Report medication incident**: a wrong drug, dose or patient, a near miss, a reaction. It goes on **Medication incidents** and counts on the QA Dashboard.
+- **Recalls > Open a recall**: from the batch (search batch number or drug), or from a patient's invoice (search the invoice number, name, MRN or phone, pick the drug). Give the source (manufacturer, NAFDAC, supplier, internal, complaint) and class (I serious, II reversible, III unlikely to harm). The batch is **frozen at once** - it can no longer be dispensed - and every patient who received it is traced with their invoice.
+- Work the recall: mark each patient contacted, returned, unreachable or not needed. A return credits the patient's hospital bill and puts the stock back into the frozen batch; an old Hope sale (SB-) becomes a refund or credit for Finance. Send stock back to the supplier, then close the recall. A recall opened by mistake can be voided (releasing the batch) until something has been credited or returned.
+- Guided walkthrough: **Show me how** > Recalls, incidents and expiry checks.
 
 ## Radiology
 id: radiology
-menu: Clinical Services > Radiology
+menu: Scancare (Radiology)
 route: /hospital/radiology
 roles: admin, ops, nurse, doctor, radiology, management
-keywords: radiology, imaging, x-ray, xray, ultrasound, scan, ct, mri, echo, ecg, radiology worklist, radiology report, submit report, verify report, finalize report, amend report, start scan, schedule scan, modality, print scan, scan report, view report, scancare report
+keywords: radiology, imaging, x-ray, xray, ultrasound, scan, ct, mri, echo, ecg, radiology worklist, radiology report, submit report, verify report, finalize report, amend report, start scan, schedule scan, modality, print scan, scan report, view report, scancare report, walk-in study, scan only, sent from the front desk, email scan report, email to patient
 
-Tabs: **Worklist** and **TAT & Volume**.
-Open a request, then **Schedule**, **Start Scan**, **Submit Report**, and **Verify & Finalize**.
-- The report form opens already written: Scancare's standard report for that exact study (its latest normal report of the same type), with this order's indication. Every measurement is blanked to **___** - fill them in for this patient and change whatever differs. Saving with blanks left asks first. **Reset to standard** reloads it; **Common phrases for this study** adds a phrase with one click.
+Tabs: **Dashboard**, **Billing & cashier**, **Worklist**, **Not yet billed**, **TAT & Volume**.
+- Doctors' requests are on **Worklist**. **Walk-in study** registers a patient who comes straight to Scancare.
+- **Sent from the front desk**: patients checked in for **Scan only**. **Add scan**, then **Send to cashier** - they go on the Scancare bill.
+- Open a request, then **Schedule**, **Start Scan**, **Submit Report**, and **Verify & Finalize**. Unpaid private studies are held until the patient pays.
+- The report form opens already written: Scancare's standard report for that study with this order's indication. Every measurement is blanked to **___** - fill them in and change whatever differs. **Common phrases for this study** adds a phrase with one click.
 - Change a finalized report: **Amend Report**.
-- **View report (print)** shows the scan as Scancare's printed report (letterhead, patient details, ULTRASOUND / X-RAY / CT / MRI REPORT heading, the report, impression) with **Print**.
-- Older imaging and reports are on the patient's chart, not on this worklist.
+- **View report (print)** shows Scancare's printed report with **Print**; **Email to patient** sends it as a PDF once verified.
+- Guided walkthrough: **Show me how** in the top bar.
 
 ## Surgical Theatre
 id: theatre
 menu: Clinical Services > Surgical Theatre
 route: /hospital/theatre
 roles: admin, ops, nurse, doctor, management
-keywords: theatre, surgery, operation, surgical list, theatre schedule, book surgery, pre-op, checklist, who checklist, anaesthetic record, operative notes, op note, recovery, post-op, post op
+keywords: theatre, surgery, operation, surgical list, theatre schedule, theatre queue, theatre board, today's theatre, book surgery, pre-op, checklist, who checklist, anaesthetic record, operative notes, op note, recovery, post-op, post op, send home, day case, back to the ward, procedure, circumcision
 
-Tabs: **Daily Schedule** and **All Cases**.
-- Book a case from the consultation (**Book Surgery**), choosing from the procedure catalogue.
-- Run the case in order: **Start Pre-Op** and **Save Checklist**, **Move to Theatre**, **Save Anaesthetic Record**, **Record Operative Notes**, **Send to Recovery**, **Record Post-Op Notes** (then **Save Post-Op Record**), **Mark Completed**.
-- **Verify Operative Notes** locks them. Change them afterwards with **Amend Operative Notes**.
+**Today's theatre queue** is a board with five columns: **Waiting**, **Pre-op**, **In theatre**, **Recovery**, **Done today**. It holds today's cases, earlier cases not yet done (flagged with their date), anything in progress and today's finished cases; emergencies and urgent cases first.
+- Each card: patient, procedure, surgeon, arrived or **Not arrived**, amount owed, **Admitted** or day case, and the wait or time in theatre.
+- One button moves the case on: **Start pre-op**, **Into theatre**, **To recovery**, **Completed**. If a record is needed first the button opens it: **Pre-op checklist** before theatre, **Operative notes** before recovery, **Post-op record** before completion. Into theatre is refused without the checklist.
+- A **Procedure** check-in at the front desk (e.g. circumcision) books the case for today, already billed there.
+- Day case: **Send home** needs the case completed, the post-op record saying discharge criteria are met, and nothing owed. Admitted patients show **Back to the ward**.
+- Book a case from the consultation (**Book Surgery**). **Verify Operative Notes** locks them; change them afterwards with **Amend Operative Notes**.
+- Guided walkthrough: **Show me how** > Running today's theatre list.
 
 ## Specialist Clinics
 id: specialist-clinics
 menu: Clinical Services > Specialist Clinics
 route: /hospital/specialist
 roles: admin, ops, nurse, doctor, management
-keywords: specialist clinic, specialist note, specialty template, cardiology clinic, specialist consultation, clinic template
+keywords: specialist clinic, specialist note, specialty template, cardiology clinic, urology clinic, specialist consultation, clinic template, clinic queue, clinic dashboard, who is waiting in the clinic
 
-- Structured note templates by specialty. Choose the specialty and patient, then **Write Note**.
-- Use these where a clinic has its own format instead of the general SOAP note.
+Tabs: **Clinic dashboard & queue**, **Note templates**, **Clinic notes**.
+- Clinics with patients today are tabs with their count; any other clinic is in **Another clinic…**. The front desk sends patients here by choosing **Specialist clinic** and the clinic.
+- Six numbers: waiting, with the doctor, after the doctor (results, pharmacy, cashier), seen today, longest wait (with the average) and owed now.
+- Each row shows ticket, stage, doctor and room, time waiting and amount owed, with the **Next step** done here: **Vitals**, **Doctor**, **Review results**, **At cashier**, **Discharge**.
+- The patient is also on Queue & Flow, with a badge (e.g. **Specialist: Urology**).
+- Structured notes by specialty: choose the specialty and patient, then **Write Note**.
 
 ## MCH / OB-GYN (antenatal, delivery, newborn)
 id: mch
 menu: Clinical Services > MCH / OB-GYN
 route: /hospital/mch
 roles: admin, ops, nurse, doctor, management
-keywords: mch, maternity, antenatal, anc, anc visit, pregnancy, pregnant, booking visit, edd, delivery, record delivery, labour, birth, newborn, baby, newborn assessment, miscarriage, obstetrics, gynaecology, ob-gyn
+keywords: mch, maternity, antenatal, anc, anc visit, anc queue, antenatal queue, book anc, booking, booking visit, booking fee, pregnancy, pregnant, edd, lmp, delivery, record delivery, labour, birth, newborn, baby, newborn assessment, miscarriage, obstetrics, gynaecology, ob-gyn
 
-Tabs: **ANC Register** and **Delivery Stats**.
-- Antenatal visit: open the mother, then **Log Visit** and **Save Visit**.
-- Delivery: **Record Delivery**. Then **+ Newborn Assessment** and **Save Assessment**. Registering the baby creates their own patient record linked to the mother.
+- **Today's antenatal queue**: every mother checked in for Antenatal - weeks pregnant today, EDD, G/P, risk factors and her last ANC visit with BP.
+  - **Not booked for ANC yet**: **Book ANC** opens the registration form filled in with her and this visit, then her ANC workspace. Enter the LMP and the EDD is worked out. The booking fee is charged once per pregnancy at check-in.
+  - Booked: **Open ANC record** opens her workspace for this visit; record the visit there.
+  - **Finish** needs today's ANC visit recorded and nothing owed; weeks, BP and the next visit date become the visit summary.
+- Tabs: **ANC Register** and **Delivery Stats**.
+- Delivery: **Record Delivery**, then **+ Newborn Assessment** and **Save Assessment**. Registering the baby creates their own patient record linked to the mother.
 - Outcomes: **Mark Referred** or **Mark Miscarriage**.
 
 ## Immunisation
@@ -413,38 +451,46 @@ id: immunisation
 menu: Clinical Services > Immunisation
 route: /hospital/immunisation, /hospital/immunisation/:patientId
 roles: admin, ops, nurse, doctor, management
-keywords: immunisation, immunization, vaccine, vaccination, vaccines due, overdue vaccines, baby vaccines, record dose, register baby, vaccination schedule, epi
+keywords: immunisation, immunization, vaccine, vaccination, vaccines due, overdue vaccines, baby vaccines, record dose, register baby, vaccination schedule, epi, immunisation queue, vaccine price, vaccine prices, how much is the vaccine, billed as, finish visit
 
-- Filters: **All**, **Due Soon**, **Overdue**, **On Schedule**, **Complete**, **No record**.
-- New child: **New Baby**, then **Register Baby**.
-- Record a vaccine: **View Record** on the child, then **Record Dose(s)** and **Save Dose(s)**. Off-schedule vaccines: **Add Other Vaccine**.
+- **Today's immunisation queue**: everyone checked in for Immunisation, with their last dose, the dose due next (or the oldest missed), doses given today and the amount owed.
+  - **Open record** opens the child's card for this visit. The dose pop-up ticks only what is due now (overdue up to 90 days or due within 14 days).
+  - Each dose has **Billed as** - filled in from the vaccine's usual price item - or **Record only**. Recording bills the doses on the visit (HMO and RHS cover apply) and takes each dose off the Immunisation store.
+  - The parent pays at the cashier; **Finish** needs a dose recorded and nothing owed.
+- **Vaccine prices**: each vaccine with what it is billed as and its price, unpriced first. A new price applies to every patient from then on (bills already raised keep theirs); **Bill as…** links a vaccine to an existing price item. Every change is logged.
+- Filters: **All**, **Due Soon**, **Overdue**, **On Schedule**, **Complete**, **No record**. New child: **New Baby**, then **Register Baby**. Off-schedule vaccines: **Add Other Vaccine**.
+- Guided walkthrough: **Show me how** > Running the immunisation clinic.
 
 ## Wards & Beds
 id: wards-beds
 menu: Patients & Flow > Wards & Beds
 route: /hospital/wards
 roles: admin, ops, nurse, doctor, management, physiotherapist
-keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, transfer, inpatient, bed maintenance, reserve bed, add ward, add bed
+keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, choose ward, choose bed, transfer, inpatient, bed maintenance, reserve bed, add ward, add bed, discharge summary
 
 Tabs: **Ward Overview** and **Bed Detail**.
-- Admitting: the doctor clicks **Request Admission** in the consultation. Then pick a free bed here and click **Confirm Admission**.
+- Admitting: the doctor clicks **Request Admission** in the consultation. The nurse chooses the ward and bed (**Choose ward & bed** on the Nursing Station, or a free bed here) and confirms the admission.
 - Bed status: **Mark Available**, **Mark Maintenance**, **Mark Reserved**. Emptying a bed after discharge: **Free Bed**.
-- From an occupied bed: **Vitals**, **Notes**, **Nursing record**, **Full record**.
+- From an occupied bed: **Vitals**, **Notes**, **Nursing record**, **Full record**, and the **Discharge summary** (written by the doctor, printed for the patient).
 - New wards and beds: **Add Ward** and **Add Bed**.
 
 ## Billing & Cashier
 id: billing
-menu: Roy Books > Billing & Cashier
-route: /hospital/billing, /hospital/billing/:billId/invoice
+menu: Billing, Cashier & HMO > Billing & Cashier
+route: /hospital/billing, /hospital/billing/:billId/invoice, /finance/books/billing
 roles: admin, auditor, cashier, finance, hmo
-keywords: bill, billing, generate bill, create bill, invoice, print invoice, receipt, payment, take payment, record payment, cashier, pay, outstanding, balance, waive, write off, hmo claim, submit claim, claims, disputed bill, partial payment
+keywords: bill, billing, generate bill, create bill, invoice, print invoice, receipt, payment, take payment, record payment, cashier, pay, outstanding, balance, waive, write off, hmo claim, submit claim, claims, disputed bill, partial payment, release services, end of day, close my day, cash count, count the drawer, balance the till, cashier report, daily takings, reconcile cash, pos, transfer, mark reviewed, query count, consultation fee, pay first
 
-Tabs: **Bills** and **HMO Claims**.
-- Create a bill: on **Queue & Flow**, a patient in billing pending has **Generate Bill**. Add items with **Add Line (Consultation / Procedure / Misc)**, then **Generate Bill**.
-- Take payment: open the bill, click **Record Payment**, then **Save**. Then **Receipt** or **Print Invoice**.
-- HMO patients: **Submit HMO Claim**. An HMO visit's bill also shows **What the HMO covers**: a service the HMO team marked not covered is the patient's to pay here; if the patient needs it covered, **Request HMO approval** with the reason.
-- Adjustments (need authority): **Waive** or **Write Off**.
-- Doctors and nurses do not see this page. They hand over at the Generate Bill step on the queue.
+Tabs: **Bills**, **HMO Claims**, **End of day**.
+- **Two visits to the cashier**: a private outpatient pays the consultation after vitals (the doctor cannot call them in before), and pays for the tests, scans and drugs ordered after the doctor. HMO and RHS (staff) patients pay only what is not covered. Royan and Scancare bills are separate.
+- Take payment: open the bill, click **Record Payment** (the amount owed is filled in; Cash, POS, Transfer or Card), then **Receipt** or **Print Invoice**.
+- Part payment: **Release services** lets lab, scan and pharmacy go ahead; the balance stays on the account.
+- HMO patients: **What the HMO covers** on the bill; a not-covered service is the patient's to pay, or **Request HMO approval**. **Submit HMO Claim** sends the claim.
+- Corrections: a discount is requested and approved by an administrator; a wrong bill is voided with a reason. **Waive** / **Write Off** need authority.
+- **End of day** (cashier): what you took today split into **Cash**, **POS** and **Transfer**, with every receipt. Count your drawer, enter each count and **Submit my count**; a difference needs a note. **Previous day / Next day** step through days; **Print** gives a sheet for your book.
+- **End of day** (finance, management): **All cashiers** for the day with the hospital's totals (Royan and Scancare separately). **Mark reviewed**, or **Query** it back to the cashier with a note; a queried cashier submits a recount. A reviewed day is locked until reopened.
+- Doctors and nurses do not see this page.
+- Guided walkthrough: **Show me how** > Serving a patient at the cashier.
 
 ## HMO & Coverage
 id: hmo
@@ -476,25 +522,32 @@ Tabs: **Incidents**, **Infection Control**, **HEFAMAA**.
 
 ## Reports
 id: reports
-menu: Reports > Write a report / Report library / Analytics
-route: /reports/new, /reports/library, /hospital/reports
-roles: admin, management, finance, quality_assurance, doctor, nurse, pharmacist, ops, receptionist
-keywords: report, write a report, write report, create report, report library, saved reports, download report, word document, analytics, encounter report, incident report write-up, hmo account report, monthly report
+menu: Reports > Write a report / Report library / Hospital activity / Analytics
+route: /reports/new, /reports/library, /reports/activity, /hospital/reports
+roles: admin, management, finance, quality_assurance, doctor, nurse, pharmacist, ops, receptionist, auditor, store, cashier, hmo
+keywords: report, write a report, write report, create report, report library, saved reports, download report, word document, analytics, encounter report, incident report write-up, hmo account report, monthly report, hospital activity, activity report, monthly activity, yearly activity, annual report, statistics, how many patients, figures, download the figures, qa report, quality report, daily qa report, weekly qa report, monthly qa report, complaints report
 
-- **Write a report** (/reports/new): pick the report type and the one record it is about (an incident, an audit, an HMO, a drug, an encounter, a month). Review the information gathered, then generate. **Download Word** saves it.
+- **Write a report** (/reports/new): pick the report type and the one record it is about (an incident, an audit, an HMO, a drug, an encounter, a month). Review what was gathered, then generate; read and edit every section. **Download Word** saves it. **Download the figures (Word)** gives just the figures, laid out, to write it yourself. Reports already written on the same subject are listed.
+- **QA reports**: the daily, weekly and monthly quality reports and the reports on complaints, incidents, inspections, audits, training and corrective actions. Pick them here, or from **QA reports** on the QA Dashboard.
+- **Hospital activity** (/reports/activity): choose a month or a whole year - patients seen, registrations, admissions, deliveries, theatre cases, immunisations and the trend. **Print**, **CSV**, **Word**; **Write up the month** (or year) opens Write a report with these figures.
 - **Report library**: reports already written. Open one or **Download Word**.
 - **Analytics** (admin, management, finance, quality assurance): hospital-wide charts.
 - The server decides which record types your role can report on.
 
-## Digital Engagement (SMS, reminders, telemedicine)
+## Digital Engagement (bulk messages, replies, patient feedback)
 id: engagement
-menu: Management > Digital Engagement
+menu: Quality & Compliance > Digital Engagement
 route: /hospital/engagement
-roles: admin, ops, management
-keywords: sms, bulk sms, text message, reminder, send reminders, campaign, message template, telemedicine session, schedule session, video consult, patient communication, message logs
+roles: admin, ops, management, quality_assurance
+keywords: sms, bulk sms, bulk message, bulk email, text message, reminder, send reminders, campaign, message template, telemedicine session, schedule session, video consult, patient communication, message logs, replies, patient replied, inbox, feedback, feedback form, patient feedback, survey, rating, satisfaction, opt out, unsubscribe
 
-- Messages: **Send Message**, **Bulk SMS**, **Send Reminders**. Reusable wording: **New Template**, then **Save Template**. What was sent: **Message Logs**.
+Tabs: **Bulk messages**, **Replies**, **Feedback**, **Message Logs**, **Templates**, **Telemedicine**.
+- **Bulk messages**: 1. Who gets it - filter by gender, age, last visit (e.g. seen in the last 3 months, not seen for over a year) and payer (self-pay, any HMO); the count shows as you filter. 2. The message - name the campaign, start from a template or write it, choose SMS, email or both, and optionally **Attach a feedback form**. **Send a test to yourself first**, then start it. Opted-out patients are left out; a campaign can be paused and resumed.
+- One patient: **Send Message** on their chart, or **Notify patient** on many pages. Everything sent is on **Message Logs**.
+- **Replies**: patients' email replies, matched to the patient. Answer from there; the tab shows the unread count.
+- **Feedback**: Quality & Safety sends a short feedback link by SMS or email - to one patient or with a bulk campaign. The patient answers a few questions on their phone with no sign-in; each link works once and expires after 30 days. Answers arrive here with scores and comments. A rating of 2 or below shows on the QA Dashboard as poor feedback to follow up.
 - Telemedicine: **New Session** or **Schedule Session**. Doctors join from **My Dashboard** with **Join**.
+- Guided walkthrough: **Show me how** > Message patients and read their feedback.
 
 ## Audits & Maintenance
 id: audits-maintenance
@@ -524,11 +577,14 @@ Where the hospital stands for HEFAMAA and NDPA, read live from the records.
 id: executive
 menu: Management > Executive Overview
 route: /executive, /executive/summary
-roles: admin, management, finance
-keywords: executive, executive overview, control centre, control center, kpis, hospital performance, profit, cash, revenue overview, what needs attention, executive report, board
+roles: admin, management, finance, auditor
+keywords: executive, executive overview, control centre, control center, kpis, hospital performance, profit, cash, revenue overview, what needs attention, executive report, board, revenue by department, revenue by payer, hmo vs private, rhs revenue, staff scheme, stock by payer, drug cost by payer, stock by department, what is left on the shelf, where the money goes
 
-- The hospital on one page: billing (HMO vs private), profit and cash from Roy Books, what HMOs owe, today's patients and beds, pharmacy stock, quality, and staff.
-- A ranked list shows what needs attention. Every figure opens the page that owns it.
+- The hospital on one page: billing (HMO vs private), profit and cash from Roy Books, what HMOs owe, today's patients and beds, pharmacy stock, quality, and staff. A ranked list shows what needs attention; every figure opens the page that owns it.
+- **Revenue by department and payer**: what each department billed, split private, HMO, corporate and staff (RHS). Click a department for its months, services and HMOs.
+- **Pharmacy stock: what came in and which payers it went to**: at cost and as charged, by month, payer and drug. Click any bar, payer or drug for the patients, HMOs and deliveries behind it.
+- **Stock by department, and what is left**: where stock went at cost (each department's patients, the stores' own use, write-offs) and what is still on the shelf.
+- **Where the money goes**: cost of sales and operating expenses from the ledger.
 - **Executive report** produces a written summary.
 
 ## Roy Books (finance hub)
@@ -536,7 +592,7 @@ id: roy-books
 menu: Roy Books > Control Tower, Receivables, Purchases & Payables, Stock & Pharmacy Valuation, Banking, Journals & Ledger, Financial Statements, Report Center, Fixed Assets, Close & Controls, Setup
 route: /finance/books, /finance/books/sales, /finance/books/purchases, /finance/books/stock, /finance/books/banking, /finance/books/ledger, /finance/books/statements, /finance/books/reports, /finance/books/assets, /finance/books/close, /finance/books/setup
 roles: admin, finance, management, pharmacist, quality_assurance
-keywords: roy books, books, finance, accounting, one-off payee, payee, pay to the order of, pay someone without a supplier, invoice number, which invoice number, start invoicing, continue numbering, ledger, general ledger, journal, journals, journals by type, sales journal, cash receipts journal, cash disbursements journal, purchase journal, general journal, cost of goods sold journal, fixed assets journal, trial balance, profit and loss, p&l, balance sheet, financial statements, receivables, payables, supplier payment, vendor payment, pay supplier, one-off payment, pay someone, payment window, bank, banking, bank reconciliation, fixed assets, assets in the books, depreciation, asset register, month end, period close, year end, budget, chart of accounts, sage, control tower, valuation, invoice register, last invoice, next invoice number, record receipt, void invoice, delete entry, delete journal, data issues, stock count, opening stock, csv, export
+keywords: roy books, books, from the stores, supplier invoices, store invoices, scancare books, finance, accounting, one-off payee, payee, pay to the order of, pay someone without a supplier, invoice number, which invoice number, start invoicing, continue numbering, ledger, general ledger, journal, journals, journals by type, sales journal, cash receipts journal, cash disbursements journal, purchase journal, general journal, cost of goods sold journal, fixed assets journal, trial balance, profit and loss, p&l, balance sheet, financial statements, receivables, payables, supplier payment, vendor payment, pay supplier, one-off payment, pay someone, payment window, bank, banking, bank reconciliation, fixed assets, assets in the books, depreciation, asset register, month end, period close, year end, budget, chart of accounts, sage, control tower, valuation, invoice register, last invoice, next invoice number, record receipt, void invoice, delete entry, delete journal, data issues, stock count, opening stock, csv, export
 
 Bills, cashier payments, HMO claims and pharmacy stock post here automatically once the go-live date is set. Sage's history (2010 to its last export) is in the same ledger, so any report can start in 2010 and end today.
 - **Control Tower**: finance overview. A yellow banner means **Data issues** are open.
@@ -544,6 +600,9 @@ Bills, cashier payments, HMO claims and pharmacy stock post here automatically o
 - **Void an invoice**: open it and press **Void**; you are asked for a reason. Stock and postings are reversed. If it was the last number issued, the next invoice reuses the number and the voided one is renamed "-VOID".
 - **Purchases & Payables**: **Pay supplier** opens the Payment window (like Sage's Payments screen): tick **Pay** on the bills being paid; the **Apply to expenses / assets** tab codes amounts to an expense or a fixed-asset account (it shows the asset account's value before and after). **One-off payment** pays anyone with no supplier record ("Pay to the order of"). A bill's panel has **Pay this bill**.
 - **Stock & Pharmacy Valuation**: **Ledger · books · shelf** compares the inventory accounts, Roy Books' valued stock and the pharmacy's shelves; **Stock counts** shows every batch on the shelf (expiry, cost, last counted) before counting.
+- **From the stores** (Purchases & Payables): the supplier invoices the stores and pharmacy recorded with their deliveries (with the invoice photo), to check against the delivery and turn into the supplier's bill. A supplier typed in by hand is flagged for you to add.
+- **Billing & Cashier > End of day**: review each cashier's count (Mark reviewed, or Query it back).
+- **Requests from departments** (Finance folder): see Requests to finance.
 - **Banking**: bank accounts and reconciliation.
 - **Journals & Ledger**: **Journal entries** (each journal; Sage's general-journal entries tagged Sage), **Journals by type** (Sales, Cash Receipts, Cash Disbursements, Purchases, Cost of Goods Sold, General, Inventory Adjustments, Fixed Assets - Sage's column layout, any period), **General ledger** (one account in Sage's layout: monthly beginning balance, every line, running balance; search as you type), **Trial balance**, **Chart of accounts** (balance at any date from the whole ledger, entries, first and last entry; click a balance for its lines).
 - **Delete entry**: open a journal posted by mistake and press **Delete entry** (asks for a reason). The exact reversal is posted on the same date, every report returns to how it was, and the pair disappears from the ledger detail (it stays in Journal entries and the audit trail). Documents (invoices, receipts, payments) are voided instead.
@@ -566,12 +625,16 @@ keywords: credit control, ar, accounts receivable, aging, ageing, overdue, debto
 
 ## Fee Schedule and Payment Gateway
 id: fees-payments
-menu: Roy Books > Fee Schedule, Roy Books > Payment Gateway
+menu: Finance > Fee Schedule, Finance > Payment Gateway
 route: /admin/fee-schedule, /admin/payments
 roles: admin, finance
-keywords: fee schedule, price list, tariff, service price, consultation fee, add service, change price, payment gateway, online payment, card payment, verify payment, paystack, flutterwave
+keywords: fee schedule, price list, tariff, service price, consultation fee, doctor fee, doctor's fee, specialty fee, follow-up fee, registration fee, registration charge, pay first, pay-first, visit type, visit types, what does the front desk charge, add service, change price, payment gateway, online payment, card payment, verify payment, paystack, flutterwave
 
-- **Fee Schedule**: the hospital price list. **Add Service** for a new item.
+- **Consultation prices by specialty**: first visit, follow-up, and how many days still count as a follow-up. Edit a row and **Save** it; the front desk and cashier use it at once. **Upload price list** loads many from a spreadsheet.
+- **Doctors**: each doctor's specialty comes from HR. Leave the fee blank to charge the specialty price; type a fee and **Save** only where a doctor charges differently. Doctors appear here once registered in HR with the doctor role.
+- **Registration charge and pay-first**: the new-patient registration amount, and whether lab, scan and pharmacy wait for payment.
+- **Visit types**: what the front desk picks from (General consultation, Specialist clinic, Antenatal, Immunisation, Procedure, Lab test only, Scan only...). For each: **New patients pay registration**, **Consultation fee**, **Pick a specialist clinic**, and anything else billed with it (e.g. the antenatal booking fee).
+- **Other services**: one-off services priced by hand (a dressing, a medical report). Lab, scan, drug and vaccine prices live on their own pages (vaccines: Immunisation > Vaccine prices).
 - **Payment Gateway**: online payments. **Initiate Payment**, then **Verify** to confirm one arrived.
 
 ## HR
@@ -579,23 +642,28 @@ id: hr
 menu: HR
 route: /hr, /hospital/hr
 roles: admin, hr, management
-keywords: hr, human resources, staff records, staff directory, add staff, shift, shifts, roster, shift roster, leave approval, timesheet, timesheets, payroll, salary, payslip
+keywords: hr, human resources, staff records, staff directory, add staff, shift, shifts, roster, shift roster, leave approval, timesheet, timesheets, payroll, salary, payslip, staff details, missing details, next of kin
 
 Tabs: **Overview**, **Staff directory**, **Shift roster**, **Leave**, **Timesheets**, **Payroll**.
 - New employee: **Add staff record**.
-- Staff request their own leave from **My Workspace > Leave**. HR approves it here on **Leave**.
+- Staff fill in their own phone, personal email, address, date of birth and next of kin in **My Workspace > My details**; it updates their record here.
+- Staff request their own leave from **My Workspace > Leave**. HR approves it here on **Leave**; it shows on the roster.
+- The shift roster is also what Monitoring uses to measure punctuality against clock-ins.
 - Payroll posts to Roy Books.
+- Training records (who is up to date on required training) are on **Quality & Compliance > Training records**; HR can record and manage them.
 
 ## Procurement & Stores
 id: procurement
 menu: Pharmacy > Reorder plan & orders / Supplier records
 route: /procurement, /operations/suppliers
-roles: admin, ops, pharmacist, finance, quality_assurance, management
-keywords: procurement, purchase, purchase order, stock order, order stock, reorder, reorder plan, what to order, supplier, suppliers, add supplier, supplier metrics, stores, delivery, receive stock
+roles: auditor, store, admin, ops, pharmacist, finance, quality_assurance, management
+keywords: procurement, purchase, purchase order, stock order, order stock, reorder, reorder plan, what to order, supplier, suppliers, add supplier, supplier metrics, stores, delivery, deliveries, receive stock, by store, store story, where did the stock go, data checks, records that look wrong
 
-Tabs on Reorder plan & orders: **Reorder plan**, **Stock orders**, **Suppliers**.
-- **Reorder plan** works out what to order from actual pharmacy use: **Order now**, **Order soon**, **Enough**, **May expire before use**.
+Tabs on Reorder plan & orders: **Reorder plan**, **Stock orders**, **By store**, **Suppliers**.
+- **Reorder plan** works out what to order from actual use: **Order now**, **Order soon**, **Enough**, **May expire before use**.
 - **Stock orders** run from request to delivery and close by themselves when the stock is received.
+- **By store**: pick a store for its shelf value, spend, open orders and latest deliveries. Click a delivery for what came in, the supplier, the invoice (with its photo) and the bill in the books, then where the stock went - which patients, under which payer, at what cost and what was charged.
+- **Data checks**: records that look wrong (e.g. a delivery dated in the future, a drug that expired before it arrived, an invoice waiting over a week, stock received with no cost). Each shows on the delivery it is about; fix the record and it clears.
 - **Supplier records** (admin and ops): **Add Supplier**, then **Create**. Performance: **View Metrics**.
 
 ## Patient Relations (HMO and corporate payers)
@@ -613,14 +681,15 @@ id: admin-users
 menu: Users & Access > User Access / Staff Registrations / Audit Log
 route: /admin/users, /admin/registrations
 roles: admin
-keywords: user access, new user, create account, add user, staff account, role, change role, permissions, access, reset password, forgot password, password, staff registration, approve registration, approve staff, reject registration, sign up, register account, duplicate staff, hr record, link login, already in hr, approve, registered, registration, approve doctor, new staff, onboarding staff
+keywords: user access, new user, create account, add user, staff account, role, change role, permissions, access, reset password, forgot password, password, staff registration, approve registration, approve staff, reject registration, sign up, register account, duplicate staff, hr record, link login, already in hr, approve, registered, registration, approve doctor, new staff, onboarding staff, send sign-in details, send login details, email password, login details
 
 - New staff account: **User Access**, then **New user**. Tick every role the person needs (access is the union); the preview shows exactly which menus they will see. A reason is required.
-- Ticking every role (a chief) opens every page and every menu entry. Roles only add access: holding Doctor or Auditor alongside Admin or Management takes nothing away - the full workspace stays, appointments are not narrowed to one doctor, and read-only applies only to an account whose sole role is Auditor.
-- Change someone's access: **Edit access**. Password: **Password**. Deactivate: **Deactivate**.
-- Self-registered staff: **Staff Registrations**, then **Approve** or **Reject**. When approving, the system looks for the person in HR first: if HR already has them (same email, or the same name), the login is attached to that existing record - HR never holds the same person twice. Only someone genuinely new gets a new HR record.
-- Every login has its HR record from the start, so the person appears in HR and on the Team tab straight away.
-- Forgotten password (non-admins): ask an administrator to reset it.
+- **Send sign-in details** emails the person their sign-in address, their password and the app's address - to their personal email from HR, or the work email. IT types the password; it is saved only if the email was accepted, so a failed send never locks anyone out. Sending signs them out everywhere else. Use it again to reset a forgotten password.
+- Ticking every role (a chief) opens every page and every menu entry. Roles only add access.
+- Change someone's access: **Edit access**. Password: **Password**. Deactivate: **Deactivate** (their past work stays on record).
+- Self-registered staff: **Staff Registrations**, then **Approve** or **Reject**. When approving, the system looks for the person in HR first; HR never holds the same person twice.
+- The QA officer needs the **quality_assurance** role for the Quality pages; the stores team needs **store**.
+- Forgotten password (non-admins): ask an administrator.
 
 ## Administration: system tools
 id: admin-tools
@@ -635,6 +704,145 @@ keywords: workflow, automation, reliability, reliability console, errors, system
 - **Workflow** (admin): automated processes.
 - **Agent Stack** (admin, management): the background agents and what each monitors.
 - **Settings** (admin): profile, preferences and notifications.
+
+## QA Dashboard and the complaints register
+id: qa-dashboard
+menu: Quality & Compliance > QA Dashboard
+route: /quality/dashboard
+roles: admin, ops, management, quality_assurance
+keywords: qa dashboard, quality dashboard, quality assurance, qa, pending issues, resolved issues, inspections due, open complaints, complaint, complaints, complaints register, log a complaint, patient complaint, poor feedback, qa reports, quality report, daily report, weekly report, monthly report
+
+The hospital's quality position on one page. Every number is counted from the record where the work is done - nothing is typed in twice.
+- **Pending issues**, **Resolved issues**, **Inspections due**, **Open complaints**. Click a number for the list; each row (incident, repair, servicing, facility audit, complaint, poor feedback rated 2 or below, inspection finding) opens on its own page.
+- A repair that needs money: **To finance** raises a request to finance linked to the job.
+- **Log a complaint**: anyone can log one (the front desk too). Patient, channel (in person, phone, email, letter, feedback form), department, what happened. The register and its detail are confidential to QA, management and admin; the person who logged it sees only the reference.
+- A complaint goes **Open**, **Investigating**, **Resolved** (with the response to the patient), **Closed**. Past its due date QA is alerted once. Raise a corrective action from it if something must change.
+- **QA reports** menu: daily, weekly and monthly quality reports and reports on complaints, incidents, inspections, audits, training and corrective actions; each opens in Write a report.
+- Guided walkthrough: **Show me how** > The QA Dashboard and complaints.
+
+## Inspections (daily rounds, checklists, findings)
+id: qa-inspections
+menu: Quality & Compliance > Inspections
+route: /quality/inspections
+roles: admin, ops, management, quality_assurance, nurse
+keywords: inspection, inspections, daily inspection, ward round inspection, checklist, round, rounds, inspection due, start an inspection, finding, findings, failed item, before photo, after photo, fix, fixed, check the fix, inspection score
+
+Tabs: **Today**, **Findings**, **History**, **Rounds and checklists**.
+- **Today**: rounds due now (which checklist, where, how often) and inspections in progress (**Continue**). A round with no inspection in its period is due; after it, overdue.
+- **Start an inspection**: pick the area and checklist. Answer every item **Pass**, **Fail** or **N/A**, with a comment and a "before" photo of anything wrong (photos are shrunk on the phone). Critical items are safety items.
+- Submitting scores it (passed out of passed + failed) and turns every failed item into a **finding** with a due date. Open findings count as pending issues on the QA Dashboard.
+- **Findings**: the person responsible records what was done with an "after" photo; QA checks the fix and closes it. Overdue findings alert QA. A finding can raise a request to finance or a corrective action.
+- **Rounds and checklists** (QA and admin): keep the checklists (sections, items, critical items) and rounds (checklist, area, daily / weekly / monthly). **Add round**.
+- Guided walkthrough: **Show me how** > Daily inspections.
+
+## Monitoring (department scorecards, compliance)
+id: qa-monitoring
+menu: Quality & Compliance > Monitoring
+route: /quality/monitoring
+roles: admin, ops, management, quality_assurance
+keywords: monitoring, scorecard, scorecards, department scorecard, rag, red amber green, which department, incidents trend, maintenance response, complaints trend, staff compliance, punctuality, late, lateness, missed shift, dress code, id card, conduct, hand hygiene, observation, record an observation, infection prevention, report a fault
+
+Tabs: **Department scorecards**, **Incidents**, **Maintenance**, **Complaints**, **Staff compliance**, **Infection prevention**. Pick the period at the top.
+- Reads everything recorded elsewhere: how many, where, how fast it was dealt with, and which department needs attention.
+- **Department scorecards**: each measure green, amber or red against set thresholds; the department's rating is its worst measure, so every red traces to its cause.
+- **Staff compliance**: punctuality is measured - each rota shift against that person's first clock-in (more than the allowed minutes late = late; no clock-in = missed). Dress code, ID cards, conduct and hand hygiene are observed: **Record an observation** (QA, a lead nurse, HR) with **Yes / No**.
+- **Report a fault** logs broken equipment for maintenance.
+
+## Corrective actions (CAPA)
+id: qa-capa
+menu: Quality & Compliance > Corrective actions
+route: /quality/capa
+roles: everyone
+keywords: corrective action, corrective actions, capa, preventive action, action plan, raise an action, owner, deadline, overdue action, escalate, escalated, mark done, effective, not effective, my actions
+
+- Owners see their own actions; QA, management and admin see all. The numbers count not done, overdue, escalated, done and waiting to be checked, and effective.
+- **Raise an action** (QA, management, admin): what must change, why, owner, deadline, priority. Raised from an incident, complaint, inspection finding or audit non-conformity it stays linked to it.
+- Automatic follow-up: the owner is reminded before the deadline, owner and QA are told when it is overdue, and it is escalated to management if it stays overdue (high priority: the first day).
+- The owner: **Note** for progress, **Mark done** with what was done. Needs a purchase? **Request to finance** from the action.
+- QA checks it: **Effective** closes it; **Not effective** sends it back with the reason. **Owner / deadline** reassigns; **Escalate** sends it up by hand; **Cancel action** needs a reason. Every step is kept.
+
+## Quality audits
+id: qa-audits
+menu: Quality & Compliance > Quality audits
+route: /quality/audits
+roles: admin, ops, management, quality_assurance
+keywords: quality audit, internal audit, audit plan, plan an audit, audit template, criteria, criterion, conforms, observation, non-conformity, nonconformity, minor, major, audit score, reopen audit
+
+Tabs: **Audits** and **Templates**.
+- **Plan an audit**: pick a template (its criteria are copied onto the audit and can be changed for this one), department, date and auditor.
+- Conduct it: grade each criterion **Conforms**, **Observation** (conforms, room to improve), **Minor** or **Major non-conformity**, or not applicable, with the evidence. A non-conformity needs evidence.
+- Complete it: every criterion graded. The score is the share of applicable criteria that conform. Each non-conformity can raise a corrective action. **Reopen to correct it** reopens a completed audit with a note.
+- A completed audit can be written up in Write a report. Audits planned the old way on Audits & Maintenance open here read-only.
+
+## Training records
+id: qa-training
+menu: Quality & Compliance > Training records
+route: /quality/training
+roles: everyone
+keywords: training, training records, staff training, required training, mandatory training, who is up to date, expired training, training session, attendance, certificate, training done elsewhere, training topic, my training, cpd
+
+Tabs: **Who is up to date**, **Sessions**, **Topics**, **My training**.
+- **Who is up to date**: each staff member per required topic - up to date, due soon, expired or never - from their latest attended record and how often the topic is renewed.
+- **Session** records a training: topic, date, trainer, attendance. People not yet on the staff register can be added by name (they count in attendance, not in the matrix).
+- **Training done elsewhere** records an outside course with its certificate.
+- **Topics** (QA, HR, admin, management): what training exists, how often it is renewed and which roles must have it.
+- Everyone sees their own record on **My training**.
+
+## Policies & SOPs
+id: qa-policies
+menu: Quality & Compliance > Policies & SOPs
+route: /quality/policies
+roles: everyone
+keywords: policy, policies, sop, sops, standard operating procedure, procedure document, hospital policy, guideline, protocol, read policy, i have read, acknowledge, add a document, publish policy, review date
+
+- Every member of staff can read the published policies and SOPs: **Open** or **Download**. **For you to read** counts the ones waiting for you.
+- Where a policy asks for it, press **I have read and understood this** after reading. A new version asks again; QA sees who has and has not.
+- QA, management and admin keep them: **Add a document** (a draft), upload versions, publish, retire. Publishing sets the next review date; QA is told when a review falls due.
+
+## Requests to finance (purchases, repairs, quotations)
+id: finance-requests
+menu: My Workspace > Requests to finance (finance: Finance > Requests from departments)
+route: /requests
+roles: everyone
+keywords: request to finance, requests to finance, finance request, purchase request, ask finance, need money, buy, buy equipment, repair cost, quotation, quotations, quote, approve purchase, approval, requisition, order, ordered, delivered, requests from departments
+
+Anyone can ask finance to pay for something - a repair, equipment, supplies, a service.
+- **New request**: title, category, department, urgency (**routine**, **urgent**, **emergency**), when it is needed, items with quantities and prices (**Add a line**), and why. Attach quotations - photos or PDFs, up to 10 MB each.
+- From a repair (QA Dashboard **To finance**, Audits & Maintenance), a corrective action, an inspection finding or an audit, the request is linked and the job shows its progress.
+- Finance, management and admin decide: **Approve** (amount and the chosen quotation), **Decline** with a reason, or **Ask a question**. Finance is reminded if a request waits too long - 4 hours for an emergency, a day if urgent, 5 days if routine.
+- The requester: **Answer finance** to a question; **Change** while it is waiting; **Withdraw** to cancel.
+- Then finance marks **Ordered / paid** (supplier and order reference) and the department marks **Delivered** with a note, attaching the invoice, receipt or delivery photo.
+- The numbers at the top: waiting for finance, questions asked, approved to order, on order, approved this month.
+- This is for things that are not stock. Stock is reordered from the store (Prompt reorder) or the pharmacy.
+
+## Department Stores
+id: department-stores
+menu: Department Stores > Overview / Laboratory / Immunisation / Urology / Ward / Theatre / Physiotherapy / Central stores
+route: /hospital/stores, /hospital/stores/:dept
+roles: finance, admin, management, pharmacist, nurse, lab, store, auditor, ops
+keywords: department store, department stores, store, stores, lab store, ward store, theatre store, immunisation store, central store, consumables, reagents, quick add, add item, receive delivery, supplier invoice, used, issued, count, stock count, counted, expired, write off, prompt reorder, in the books, bin card
+
+- **Overview** lists every store with what is on its shelves, what has expired and whether it is in the books. Click a store to open it.
+- **Quick add**: items the store used before but has none of on the shelf. Click one - name, code and last cost are filled in - and set the quantity and expiry.
+- **Add item** for something new: item, batch, dates, quantity, unit cost.
+- Click an item for its panel (Detail, Stock, Pricing, Trend, Bin card, **Adjust / Receive**). **What happened**: **Received** (a delivery), **Used / issued**, **Counted** (sets the shelf to your count), **Expired** or **Damaged**. Then **Save movement**.
+- Receiving a delivery: fill in **Supplier's invoice** (supplier, invoice number, date, amount, photo up to 10 MB). It goes to Finance with the delivery.
+- **Expired stock** is listed in red at the bottom: write it off or correct the date.
+- **Prompt reorder** on a low item raises a reorder that Procurement sees on **By store**.
+- **In the books**: finance puts a counted store in the books (Roy Books > Stock); from then every movement posts automatically.
+- Guided walkthrough: **Show me how** > Receive, use and count stock.
+
+## Clinical Follow-up (granted module)
+id: clinical-followup
+menu: Clinical Follow-up (only for accounts it is switched on for)
+route: /clinical-followup
+roles: everyone
+keywords: clinical follow-up, follow up, follow-up episode, call back, call-back, ready for call back, outstanding investigations, stent, stents, stent registry, stent removal, ureteral stent
+
+- Switched on per person on **User Access** - not a role. Even an administrator sees it only once it is turned on for their account.
+- **Follow-ups**: an episode is one planned follow-up that depends on several investigations. It stays **Waiting** until every required test is final, then moves to **Ready** for call-back by itself. **New follow-up** starts one. **Contact early…** needs a reason and is recorded; **Log contact**, **Complete**, **Notify patient**.
+- **Stent registry**: each stent with side, size, insertion and planned removal; due-soon and overdue stents are flagged.
+- Settings (admin): stent reminder days, signed off clinically.
 
 ## Things the system does not do
 id: not-available
@@ -652,3 +860,7 @@ Say these plainly when asked:
 - Roy cannot prescribe, order tests, discharge, admit, book appointments or create bills from chat. Those are done on their pages.
 - You cannot see pages outside your role. An administrator changes access in **User Access**.
 - A verified lab result or finalized radiology report is not deleted. It is amended (**Amend Result** / **Amend Report**) and the original stays on record.
+- The complaints register is confidential: staff who log a complaint see only its reference number. QA, management and admin see the register.
+- Only finance, management and admin approve requests to finance. A requester cannot approve their own.
+- A recall cannot be deleted. One opened by mistake is voided (releasing the batch) only before anything has been credited or returned.
+- A cashier's reviewed End of day count cannot be changed unless finance reopens it for a recount.

@@ -3,7 +3,7 @@
  * add a task and complete it, and Progress moves; clock out, and the hours land in HR.
  */
 import { createContext, ReactNode, useContext, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
@@ -48,6 +48,7 @@ const LEVEL_TONE: Record<string, string> = {
 
 export function DayPanel({ day, prefs }: { day: Dict; prefs: Dict }) {
   const ws = useWs();
+  const navigate = useNavigate();
   const complete = useComplete();
   const refresh = useWsRefresh();
   const c = day.counts;
@@ -56,6 +57,7 @@ export function DayPanel({ day, prefs }: { day: Dict; prefs: Dict }) {
     if (n.link_type === "task") ws.openTask(n.link_id);
     else if (n.link_type === "request") ws.openRequest(n.link_id);
     else if (n.link_type === "message") ws.chat(n.link_id);
+    else if (n.link_type === "url" && n.link_id) navigate(n.link_id);
   };
   return (
     <div className="space-y-4">
@@ -287,6 +289,7 @@ const INBOX_FILTERS: [string, string][] = [["all", "All"], ["action", "Action re
 
 export function InboxPanel() {
   const ws = useWs();
+  const navigate = useNavigate();
   const refresh = useWsRefresh();
   const [flt, setFlt] = useState("all");
   const n = useQuery({ queryKey: ["ws", "inbox", flt], queryFn: () => api.workspace.inbox(flt) });
@@ -297,6 +300,7 @@ export function InboxPanel() {
     if (x.link_type === "task") ws.openTask(x.link_id);
     else if (x.link_type === "request") ws.openRequest(x.link_id);
     else if (x.link_type === "message") ws.chat(x.link_id);
+    else if (x.link_type === "url" && x.link_id) navigate(x.link_id);
   };
   const incoming: Dict[] = r.data?.incoming ?? [];
   const outgoing: Dict[] = r.data?.outgoing ?? [];

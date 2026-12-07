@@ -21,6 +21,7 @@ import {
 } from "@/components/books/kit";
 import { books, Dict, fmtDate, monthStart, naira, num, today } from "@/lib/books-api";
 import { askText } from "@/lib/ask";
+import { RecallsPanel } from "@/components/recalls/RecallWorkspace";
 
 const REASONS = ["DAMAGE", "EXPIRY", "SHORTAGE", "EXCESS", "COUNT_CORRECTION", "DATA_CORRECTION", "OTHER"];
 
@@ -71,18 +72,16 @@ export default function BooksStock() {
         <TabsContent value="costs"><UnitCostsPanel /></TabsContent>
         <TabsContent value="counts"><div className="space-y-4"><CountOverview onStart={() => open("new", "count")} /><CountList onOpen={(id) => open("count", id)} /></div></TabsContent>
         <TabsContent value="loans"><LoanList onOpen={(id) => open("loan", id)} /></TabsContent>
-        <TabsContent value="recalls"><RecallList onOpen={(id) => open("recall", id)} onNew={() => open("new", "recall")} /></TabsContent>
+        <TabsContent value="recalls"><RecallsPanel /></TabsContent>
       </Tabs>
       <DeptAdjust item={storeItem} onClose={() => setStoreItem(null)} />
       <AdjustmentForm open={params.get("new") === "adjustment"} prefill={prefill} onClose={(id) => { setPrefill(null); open("new", null); if (id) open("adjustment", id); }} />
       <LoanForm open={params.get("new") === "loan"} onClose={() => open("new", null)} />
       <CountStart open={params.get("new") === "count"} onClose={(id) => { open("new", null); if (id) open("count", id); }} />
-      <RecallForm open={params.get("new") === "recall"} onClose={(id) => { open("new", null); if (id) open("recall", id); }} />
       <AdjustmentDetail id={params.get("adjustment")} onClose={() => open("adjustment", null)} />
       <CountSheet id={params.get("count")} onClose={() => open("count", null)} />
       <LoanDetail id={params.get("loan")} onClose={() => open("loan", null)} />
-      <BatchTrace id={params.get("batch")} onClose={() => open("batch", null)} onRecall={() => open("new", "recall")} />
-      <RecallDetail id={params.get("recall")} onClose={() => open("recall", null)} />
+      <BatchTrace id={params.get("batch")} onClose={() => open("batch", null)} onRecall={() => { const p = new URLSearchParams(params); p.delete("batch"); p.set("tab", "recalls"); p.set("new", "recall"); setTab("recalls"); setParams(p, { replace: true }); }} />
       <ItemMovements sku={params.get("item")} onClose={() => open("item", null)} />
     </BooksShell>
   );
@@ -702,90 +701,6 @@ function BatchTrace({ id, onClose, onRecall }: { id: string | null; onClose: () 
     </DetailSheet>
   );
 }
-
-function RecallList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: () => void }) {
-  const { data, isLoading, error } = useBooks<Dict[]>(["recalls"], "/inventory/recalls");
-  return (
-    <Section title="Recalls" actions={<Button size="sm" variant="outline" onClick={onNew}>Open recall</Button>}>
-      {isLoading && <Loading />}<ErrorNote error={error} />
-      {data && (data.length === 0 ? <Empty>No recalls.</Empty> : (
-        <Table>
-          <TableHeader><TableRow><TableHead>Recall</TableHead><TableHead>Opened</TableHead><TableHead>Item / batch</TableHead><TableHead>Reason</TableHead><TableHead className="text-right">Customers</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
-          <TableBody>{data.map((r) => (
-            <TableRow key={r.id} className="cursor-pointer hover:bg-muted/50" onClick={() => onOpen(r.id)}>
-              <TableCell className="font-mono text-xs">{r.recall_number}</TableCell><TableCell className="whitespace-nowrap">{fmtDate(r.opened_at)}</TableCell>
-              <TableCell className="font-mono text-xs">{r.sku} · {r.batch_number}</TableCell><TableCell className="max-w-[220px] truncate text-xs">{r.reason}</TableCell>
-              <TableCell className="text-right">{r.customers}</TableCell><TableCell><StatusBadge status={r.status} /></TableCell>
-            </TableRow>
-          ))}</TableBody>
-        </Table>
-      ))}
-    </Section>
-  );
-}
-
-function RecallForm({ open, onClose }: { open: boolean; onClose: (id?: string) => void }) {
-  const qc = useQueryClient();
-  const [batch, setBatch] = useState<Dict | null>(null);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { if (!open) { setBatch(null); setReason(""); } }, [open]);
-  const submit = async () => {
-    setBusy(true);
-    const r = await act(() => books.post("/inventory/recalls", { batch_id: batch?.id, reason }), "Recall opened — batch frozen");
-    setBusy(false);
-    if (r) { qc.invalidateQueries({ queryKey: ["books"] }); onClose(r.id); }
-  };
-  return (
-    <DetailSheet size="wide" open={open} onOpenChange={(o) => !o && onClose()} title="Open a recall"
-                 description="Freezes the batch (it can no longer be sold) and lists every customer who received it."
-                 footer={<Button variant="destructive" disabled={busy || !batch || !reason.trim()} onClick={submit}>{busy ? "Opening…" : "Open recall"}</Button>}>
-      <div className="space-y-3">
-        <BatchPick value={batch} onChange={setBatch} />
-        <div className="space-y-1"><Label className="text-xs">Reason</Label><Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Manufacturer recall notice ref …" /></div>
-      </div>
-    </DetailSheet>
-  );
-}
-
-function RecallDetail({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { data: r, isLoading, error, refetch } = useBooks<Dict>(["recall", id], `/inventory/recalls/${id}`, undefined, !!id);
-  const update = async (item: Dict, patch: Dict) => { if (await act(() => books.patch(`/inventory/recalls/${id}/items/${item.id}`, patch))) refetch(); };
-  const close = async () => {
-    const notes = await askText("Closing notes (optional)") ?? undefined;
-    if (await act(() => books.post(`/inventory/recalls/${id}/close`, { notes }), "Recall closed")) refetch();
-  };
-  const isOpen = r?.status === "OPEN";
-  return (
-    <DetailSheet size="wide" open={!!id} onOpenChange={(o) => !o && onClose()} title={r ? `Recall ${r.recall_number}` : ""} description={r ? `${r.sku} ${r.product_name ?? ""} · batch ${r.batch_number}` : ""}
-                 footer={isOpen ? <Button variant="outline" onClick={close}>Close recall</Button> : undefined}>
-      {isLoading && <Loading />}<ErrorNote error={error} />
-      {r && (
-        <div className="space-y-3 text-sm">
-          <div className="flex items-center gap-2"><StatusBadge status={r.status} /><span className="text-muted-foreground">{r.reason} · still in stock {num(r.on_hand?.quantity)}</span></div>
-          <CsvButton filename={`recall-${r.recall_number}.csv`} rows={r.items} />
-          {r.items.length === 0 ? <Empty>No customer received this batch.</Empty> : (
-            <Table>
-              <TableHeader><TableRow><TableHead>Customer</TableHead><TableHead className="text-right">Supplied</TableHead><TableHead className="w-20">Returned</TableHead><TableHead>Contact</TableHead></TableRow></TableHeader>
-              <TableBody>{r.items.map((i: Dict) => (
-                <TableRow key={i.id}>
-                  <TableCell><div><DrillLink to={{ type: "customer", id: String(i.customer_id ?? ""), label: i.customer_name }}>{i.customer_name}</DrillLink></div><div className="max-w-[180px] truncate font-mono text-xs text-muted-foreground">{i.invoice_number}</div></TableCell>
-                  <TableCell className="text-right">{num(i.quantity_sold)}</TableCell>
-                  <TableCell>{isOpen ? <Input className="h-8" type="number" defaultValue={i.quantity_returned} onBlur={(e) => e.target.value !== String(i.quantity_returned) && update(i, { quantity_returned: e.target.value })} /> : num(i.quantity_returned)}</TableCell>
-                  <TableCell>{isOpen ? (
-                    <select className="h-8 rounded-md border bg-background px-1 text-xs" value={i.contact_status} onChange={(e) => update(i, { contact_status: e.target.value })}>
-                      {["PENDING", "CONTACTED", "RETURNED", "NOT_RETURNED"].map((s) => <option key={s} value={s}>{s.replace(/_/g, " ").toLowerCase()}</option>)}
-                    </select>) : <StatusBadge status={i.contact_status} />}</TableCell>
-                </TableRow>
-              ))}</TableBody>
-            </Table>
-          )}
-        </div>
-      )}
-    </DetailSheet>
-  );
-}
-
 
 /** The three figures that must agree once the books are live: the inventory accounts in the ledger, the stock Roy Books
  *  values, and what is on the pharmacy's shelves. */

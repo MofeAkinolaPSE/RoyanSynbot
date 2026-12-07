@@ -1,0 +1,195 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+Okay, start. Okay. Okay.
+
+Okay, so... Okay. Okay. Okay, so averages.
+
+Okay. So I will... Okay, so... But what we can do is... Yeah, so we can... Okay, it's like a pay as dash point. Yes.
+
+Okay. So different categories. We also have... Sorry, hold on.
+
+I don't know what you mean. Yeah, so avenues. We'll look at the finance.
+
+Okay. Yeah, we'll look at the finance and... There's a way to create the either HMO, a new HMO provider and all of that. So yeah.
+
+So create the other categories, different types of pay. Okay. So I'll just go on.
+
+So once you've assigned the doctor, depending on the consulting room, you can now click the doctor that's on seats. Determine the patient's priority. Yes.
+
+Yes. To... Alright. Naturally, they're billing for the doctor's services is already automated.
+
+So you see the bill for the consultation and the doctor's service. So it says... Example, the day like Thursday, when the surgeon comes for like an hour. Okay.
+
+Before he comes, you know, we don't assign a GP to doctors. Only when he comes, GP exits. And we say exit between work hours and then start... No, doctor, yes, you can.
+
+So you just need to click this cancel button. So it's easy to just do that. So if you just click exit, yeah, just click exit.
+
+Yes. You remove the doctor from that particular room and you can assign a different doctor to it. Yeah, so you can add that as well.
+
+I'm sorry. There's no... Sorry. So you just create a new... Okay.
+
+So let's assume... I'll go on. So let's assume this patient is private and not HMO. But you can see, because this particular patient has a HMO, a company, and he has the HMO, we'll leave it on private just now.
+
+But this is just to show that the HMO is automatic. And then you see that patient's particular HMO. So we'll leave it on private, assuming that I'm going to pay for it.
+
+And then we'll register it. We'll register the patient to the queue. Because we restarted the system today.
+
+Restoration. Yeah. So we'll start the... Okay.
+
+So this is the new patient we added. So we can see the distinction. We can see that the patient is waiting for their vitals to be taken.
+
+So which is the next step? So all the nurse has to do is click on vitals. The pop-up shows up and they impute the information. So I'm just going to put some random data just to illustrate the point.
+
+So we save the vitals. And once that's done, the doctor's button comes up. Now this is where the patient moves into the particular doctor.
+
+Yes. Yes. Okay, so you don't want to confuse me.
+
+Yeah, anybody can click that vitals button. Yeah, so anybody can click it. Because you have access to the queue.
+
+And you can interact with it. And so once the vitals is done, you click doctor's side panel. I apologise for the slight delay.
+
+We updated the system this morning, so it's just buffering again. So I'll just show this again. So once the doctor clicks that button, the notes side panel pops up.
+
+And this is where the doctor can now impute the information as per their findings. So like I said, we included the initial template. And we also included a copy forward button.
+
+And what that is, is if a patient has, let's say, on Monday seen a doctor, and they already made the assessment as SOAP notes, right, we can copy forward that note. So that instead of having to write all the observation from scratch, they can just copy it forward. And then you can see everything again and make any modifications that you want to make.
+
+So we also have the templates where you can select particular templates based on what the patient's complaints are. It could be this, or let's try something more. So if you click on ADHD, you can see the templates.
+
+And naturally what happens is if you apply that particular template, it will fill into the subjective, objective, assessment, and plan boxes. So naturally it's easier to impute your notes per the patient's problems. And what comes next is your plan.
+
+So after you've done your subjective, objective, and assessment notes, your plan is to determine what you need for that particular patient. So what we're going to do is we're going to make prescribed medication. So I will pick Amoxiclav.
+
+Sorry, sir? Okay. So click Amoxiclav. Right.
+
+Dosage, the route, how often. So we pick four times daily for how long. Seven days.
+
+And it's capsules or tablets, right? So you add that to the patient's plan. And naturally it will pop up on the pharmacy's dashboard. So we'll also do a lab order.
+
+And we can do... So we can... Blood culture. So we can do this. Determine the, in any of that context, information you want to add.
+
+And add that to the patient's plan as well. And then we can add a radiology order as well. So it could be CT.
+
+So we can do a CT scan. And add that to the patient's plan as well. All right.
+
+So once this is done... Okay, so we need to add an assessment, which is the diagnosis. So I will pick up one once it shows up. So just pick abdominal or pelvis.
+
+All right. And apply that to the selection. So now you can see this is the person's ICD note.
+
+Okay. So we need to fill in the chief complaint. All right.
+
+So once you have filled all the different MPO cards, you can now sign the notes. So this is where the doctor signs the notes, confirming that the patient can go forward. All right.
+
+So the notes have been saved. Now the doctor can now end consultation or request admission, depending on what they need. All right.
+
+So we'll end consultation right now. All right. So... Yes.
+
+So I'll show you the doctor's dashboard. You can see... Naturally, the doctor has a page where you can see all the recent results that have happened. And when it's ready, it will pop up on the dashboard as well.
+
+I do apologise for this delay. We just needed to update the system before this training. So while the notes... I'll show you that the doctor's... Now this patient is waiting for results.
+
+If we go to... Sorry. Is that Sharon? Is that Sharon? Yeah. Yeah.
+
+All right. So we'll go to the lab, which is on that clinic called Cyberstudios. What's up? Is there any time? I think there's no time.
+
+Because I've been signed out from the group yesterday. I do apologise for that delay. I want to guarantee that it won't happen when you start to use the software.
+
+Now, so... In the laboratory, we can see that this has been tested and requested with GlobCulture. So naturally, the lab attendant can click. So let me just walk you through what the lab attendant's dashboard looks like.
+
+So you have... Here we have the order queue. You have the turnaround and criticals. So this is the information that the lab attendant will have access to.
+
+Maybe a text catalogue and your reference range. So once you click on the particular patient's test that's been requested... The side panel pops up. You see the test that's been requested.
+
+And then you have the option to send it to an external lab. So you collect the sample. Sorry.
+
+You collect the specimen. Right? Determine whatever specimen you intend to collect. Blood.
+
+So I think it's a urine. The container. The volume of that specimen.
+
+And the label of that specimen. So we click. And then collect the specimen.
+
+This is after whatever specimen has been collected. And then you move on to the results. It's up to you, sir.
+
+Well, currently it's not there. But you can impute those information. So it's up to you.
+
+It's how you want it. No problem, sir. So once the specimen has been received... And once the results are out, you can impute the results for that particular test.
+
+So it's either the observed value, negative or positive. Once we're done with processing your data, you should see the normal range in the units. Or for all the different types of tests.
+
+So you can put... You can put negative. Add any clinical notes. And save that result.
+
+You can also add an inline. So if there's any other things you want to add, other things you've identified, you can do that. So you can either edit the results or view that report.
+
+So this is what the lab result would look like. It's fine. It's fine.
+
+Super! So you can upgrade the results. That's very smart. What does that say? It tells us to make a new sample.
+
+Okay, that's okay. This is... Yeah, so you just use the template. So you verify and authenticate once that's done.
+
+To confirm that this was the result that you have put through. So once that's done, you can see that the patient annulment resulted. Resulted.
+
+I was hoping I could show you... Alright, so let's move on to the next department. So now we just looked at the lab and diagnosis. And we walked through the workflow for the lab.
+
+We also requested a scan care radiology test for that particular patient. Now this is a scan care dashboard. Where you have your dashboard, your billing and cashier, your work list, not bill, TAT and volume.
+
+Sorry, just bear with me. Let me try to identify why this isn't working. Okay.
+
+I do apologise, folks. Oh, so here it is. So it's just a slight delay, but it should work as it's needed.
+
+So this is the scan care dashboard. And then you can look at basically your metrics cards. What studies are in today? What's in progress? The average time? What hasn't been billed? You have your scan care books, which is separate from the rest of the hospital.
+
+And your bills. So if you look at the work list, you currently have a... Yeah, so a new test, a new order came in. And this is for that particular patient.
+
+And it's the same, basically it's the same workflow for all the different departments, right? You start the scan. And you record your findings. So again, we've added a template, so it's easier for you to just compute the information for the new findings as well.
+
+So recently, we talked about the PACS, which is where we're going to try to integrate this application with that database. So you can pull out the images and view them on this software. So this is what the result will look like.
+
+You can view the report as well. Okay, no problem. So we have to walk to the nurse's station, and I'll get into that.
+
+So we verify and finalise as well, just to save the data. And then that's done. So this is a test that has been done today.
+
+Well, if you have granted access to the lab result page, yes, you can view the lab results if needed. So we also now move to pharmacy. So this is the admin page, where you can look at... So let's look at the pharmacy.
+
+Now in the pharmacy, you can see that this was a new request that came in, the Amoxicloud. And then all you need to do is click on that particular item. And then based on what the doctor prescribed, you see the quantity of the drugs to give, the unit price, the date.
+
+So you can just click there and add the batch number of that particular drug. But naturally, what we'll do is, once the inventory is up, once you have your items, you can add the batch number, manufacturing date, and expiring date to that particular item. So naturally, automatically, it will come up here.
+
+So all the pharmacists need to do now is dispense. That is, once they have given the particular patient the drugs, then that's all. So this has been dispensed today and it's done.
+
+Oh, sorry, I missed that. So if you go to the finance folder, you have your... Yes, so that was my... I was supposed to go there before I started the lab. So naturally, after the doctors, you go to your billing.
+
+And you should see that patient's bill right here. Yeah, before they see doctor. I thought it was after the doctor has made... Yeah.
+
+Okay. Yes. Yes.
+
+Okay. Yeah. Yeah.
+
+So I just want to confirm is that... Because it's only after the doctor has made consultation that you can determine if they need drugs. Okay. Oh, so it's two payments that they made.
+
+Okay. Okay. And consultation, okay.
+
+Okay. Yes. Subsidy.
+
+Okay. Okay, to pay again. Okay.
+
+Okay. Okay. Consultation.
+
+Okay. You will get subsidy. Okay.
+
+So basically, they're going to pay twice once they come in and take consultation. Okay. Yeah, so the way the system works out is that... No.
+
+No. I understand subs. What I've designed for this is once the patient comes in and they register for consultation, and if the new patient they register, the next step for them is to see the doctor, right? If the doctor not determines what are the services the patient will need, then after that, before they get to the services, they go and pay for those services.
+
+So that's what I've designed right now. But what you're telling me now is that you want it to be... Once they come in for registration and consultation, they pay first. Before the doctor can tell them.
+
+And then after the doctor is attending to them, they go and pay for the services the doctor has said they need. Okay. Okay.
+
+Okay. So you need to be able to pay for that service before... Okay. Okay.
+
+Okay, I understand. So we're working on that as well. So the way it is now, this is... It's supposed to be 12, sorry? It's supposed to be 12.
+
+Yeah, it's 11 o'clock. Do it. Oh, right.
+
+And so... It's... I'm not saying you should... I'm talking about... It's true. It should be 12 o'clock, it's clear. We'll also... You have to do it, but...
+
+(This file is longer than 30 minutes. Go Unlimited at https://turboscribe.ai/ to transcribe files up to 10 hours long.)

@@ -117,6 +117,8 @@ class ANCVisitCreate(BaseModel):
     next_visit_date: Optional[str] = None
     clinician_id: Optional[str] = None
     notes: Optional[str] = None
+    # Item 3.2: the hospital visit this ANC visit was recorded on (default: the mother's open visit)
+    encounter_id: Optional[int] = None
 
     model_config = {"extra": "ignore"}
 
@@ -197,6 +199,10 @@ class ImmunisationRecord(BaseModel):
     next_due_date: Optional[str] = None
     reaction: Optional[str] = None
     notes: Optional[str] = None
+    # Item 3.1: the immunisation visit the dose was given on (default: the patient's open visit) and what it is billed as
+    # (default: the vaccine's mapped price-list item, royan_vaccine_service_map). service_id 0 = record only, no charge.
+    encounter_id: Optional[int] = None
+    service_id: Optional[int] = None
 
     model_config = {"extra": "ignore"}
 
@@ -382,6 +388,9 @@ def register_anc(payload: ANCCreate, user=Depends(verify_jwt)):
     data = payload.model_dump(exclude_none=True)
     data["registered_by"] = user.get("sub") or "system"
     data["status"] = "active"
+    # EDD by Naegele's rule (LMP + 280 days) when the midwife gives only the LMP.
+    if not data.get("edd") and _as_date(data.get("lmp")):
+        data["edd"] = (_as_date(data["lmp"]) + timedelta(days=280)).isoformat()
 
     try:
         result = db.table(TABLE_ANC_RECORDS).insert(data).execute()
@@ -461,6 +470,14 @@ def log_visit(anc_id: int, payload: ANCVisitCreate, user=Depends(verify_jwt)):
     data["recorded_by"] = user.get("sub") or "system"
     if "visit_date" not in data:
         data["visit_date"] = _now()[:10]
+    if not data.get("encounter_id"):
+        # Recorded from the ANC register rather than today's queue: still belongs to her open visit, if she has one.
+        from src.fin.db import q1 as _q1, tx as _tx
+        with _tx() as conn:
+            open_visit = _q1(conn, """SELECT id FROM royan_encounters WHERE patient_id=%s AND external_source IS NULL
+                                      AND status NOT IN ('discharged','cancelled') ORDER BY id DESC LIMIT 1""", (anc["patient_id"],))
+        if open_visit:
+            data["encounter_id"] = open_visit["id"]
 
     try:
         result = db.table(TABLE_ANC_VISITS).insert(data).execute()
@@ -647,6 +664,27 @@ def log_immunisation(
     if not records:
         raise HTTPException(status_code=422, detail="At least one immunisation record is required")
 
+    # Item 3.1: doses given on today's visit are billed on it. The visit is the one named, else the patient's open
+    # live visit; the price is the item picked, else the vaccine's mapped item. No visit -> recorded, not billed.
+    from src.fin.db import q1 as _q1, tx as _tx
+    with _tx() as conn:
+        visit = None
+        named = next((r.encounter_id for r in records if r.encounter_id), None)
+        if named:
+            visit = _q1(conn, "SELECT id FROM royan_encounters WHERE id=%s AND patient_id=%s", (named, patient_id))
+            if not visit:
+                raise HTTPException(status_code=422, detail="That visit is not this patient's")
+        else:
+            visit = _q1(conn, """SELECT id FROM royan_encounters WHERE patient_id=%s AND external_source IS NULL
+                                 AND status NOT IN ('discharged','cancelled') ORDER BY id DESC LIMIT 1""", (patient_id,))
+        mapped = {}
+        for rec in records:
+            if rec.service_id is None:
+                m = _q1(conn, "SELECT service_id FROM royan_vaccine_service_map WHERE lower(vaccine_name)=lower(%s)", (rec.vaccine_name,))
+                mapped[id(rec)] = (m or {}).get("service_id")
+            else:
+                mapped[id(rec)] = rec.service_id or None   # 0 = record only
+
     rows = []
     for rec in records:
         row = rec.model_dump(exclude_none=True)
@@ -654,6 +692,12 @@ def log_immunisation(
         row["administered_by"] = rec.administered_by or user.get("sub") or "system"
         if "date_given" not in row:
             row["date_given"] = _now()[:10]
+        row["encounter_id"] = (visit or {}).get("id")
+        row["service_id"] = mapped.get(id(rec))
+        if row["encounter_id"] is None:
+            row.pop("encounter_id")
+        if row["service_id"] is None:
+            row.pop("service_id")
         rows.append(row)
 
     try:
@@ -672,7 +716,39 @@ def log_immunisation(
             subject_id=str(row.get("id") or ""),
         )
         _decrement_immunisation_store(rec.vaccine_name, patient_id)
-    return {"ok": True, "records": saved, "count": len(saved)}
+    bill = _bill_doses(patient_id, (visit or {}).get("id"), saved, user)
+    return {"ok": True, "records": saved, "count": len(saved), **({"bill": bill} if bill else {})}
+
+
+def _bill_doses(patient_id: int, encounter_id: Optional[int], saved: list[dict], user: dict) -> Optional[dict]:
+    """Item 3.1: one bill for the doses just given on this visit, priced from the price list (HMO / RHS cover applies
+    through the visit's payer). Best-effort: a billing failure never loses the clinical record."""
+    if not encounter_id:
+        return None
+    try:
+        from src.fin.db import q1 as _q1, tx as _tx
+        from src.routers.billing_hospital import create_coverage_bill
+        items, unpriced = [], []
+        with _tx() as conn:
+            for r in saved:
+                if not r.get("service_id"):
+                    unpriced.append(r.get("vaccine_name"))
+                    continue
+                if _q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='immunisation' AND source_id=%s", (str(r["id"]),)):
+                    continue
+                s = _q1(conn, "SELECT id, service_code, name, base_price FROM royan_service_catalog WHERE id=%s", (r["service_id"],))
+                if not s or not float(s["base_price"] or 0):
+                    unpriced.append(r.get("vaccine_name"))
+                    continue
+                items.append({"service_id": s["id"], "service_code": s["service_code"],
+                              "description": f"{s['name']} ({r.get('vaccine_name')}{' dose ' + str(r['dose_number']) if r.get('dose_number') else ''})",
+                              "category": "pharmacy", "quantity": 1, "unit_price": float(s["base_price"]),
+                              "source": "immunisation", "source_id": str(r["id"])})
+        out = create_coverage_bill(encounter_id, patient_id, items, user, stage="services", notes="Vaccines given") if items else {}
+        return {**out, "unpriced": unpriced} if (out or unpriced) else None
+    except Exception as exc:
+        logger.exception("Billing the doses for patient %s failed: %s", patient_id, exc)
+        return {"error": "The doses are recorded, but the bill could not be created - the cashier can raise it."}
 
 
 def _decrement_immunisation_store(vaccine_name: Optional[str], patient_id: int) -> None:
@@ -763,6 +839,257 @@ def get_vaccine_schedule(
         return {"schedule": rows, "count": len(rows), "summary": summary}
 
     return {"schedule": rows, "count": len(rows)}
+
+
+@router.get("/immunisation-queue")
+def immunisation_queue(user=Depends(verify_jwt)):
+    """Item 3.1: today's immunisation queue - everyone the front desk checked in for "Immunisation" who is still in
+    the building (baby or mother), with the last dose on record, the next dose due (or the oldest one missed) and
+    what was given and billed on this visit."""
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        rows = _q(conn, """
+            SELECT e.id AS encounter_id, e.queue_number, e.status, e.payer_type, e.created_at,
+                   p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.gender, p.date_of_birth, p.mother_patient_id
+            FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
+            WHERE e.external_source IS NULL AND e.visit_purpose = 'immunisation'
+              AND e.status NOT IN ('discharged', 'cancelled') AND e.created_at > now() - interval '2 days'
+            ORDER BY e.created_at""")
+        schedule = _q(conn, "SELECT * FROM royan_vaccine_schedule ORDER BY age_days")
+        for r in rows:
+            r["patient_name"] = f"{r.pop('first_name') or ''} {r.pop('last_name') or ''}".strip()
+            given = _q(conn, """SELECT vaccine_name, dose_number, date_given::text AS date_given, encounter_id FROM royan_immunisation
+                                WHERE patient_id=%s ORDER BY date_given DESC, id DESC""", (r["patient_id"],))
+            r["last_dose"] = given[0] if given else None
+            r["given_today"] = [g["vaccine_name"] for g in given if g.get("encounter_id") == r["encounter_id"]]
+            _, summary = _compute_immunisation_status(_as_date(r["date_of_birth"]), given, schedule)
+            r["next_due"] = summary.get("next_due")
+            r["oldest_overdue"] = summary.get("oldest_overdue")
+            r["overall_status"] = summary.get("overall_status")
+            r["owed"] = _visit_owed(conn, r["encounter_id"])
+    return {"queue": rows, "count": len(rows)}
+
+
+def _visit_owed(conn, encounter_id: int) -> float:
+    """What the patient still has to pay on this visit (bills not paid, not released by the cashier)."""
+    from src.fin.db import q1 as _q1
+    row = _q1(conn, """SELECT COALESCE(SUM(b.patient_balance - COALESCE((SELECT SUM(amount) FROM royan_payments pm
+                           WHERE pm.billing_id=b.id AND COALESCE(pm.status,'posted') <> 'void'), 0)), 0) AS owed
+                       FROM royan_billing b WHERE b.encounter_id=%s AND b.status IN ('pending','partial') AND b.released_at IS NULL""",
+               (encounter_id,))
+    return round(float((row or {}).get("owed") or 0), 2)
+
+
+def _close_service_visit(conn, encounter_id: int, summary: str) -> None:
+    """Close an immunisation / antenatal visit: nothing may be owed. The service given is the visit's summary."""
+    from src.fin.db import q1 as _q1
+    owed = _visit_owed(conn, encounter_id)
+    if owed > 0.009:
+        raise HTTPException(status_code=409, detail=f"₦{owed:,.2f} is still unpaid - the patient pays at the cashier first")
+    _q1(conn, "UPDATE royan_encounters SET status='discharged', discharge_at=now(), discharge_summary=%s WHERE id=%s RETURNING id",
+        (summary, encounter_id))
+
+
+@router.post("/immunisation-queue/{encounter_id}/finish")
+def finish_immunisation_visit(encounter_id: int, user=Depends(verify_jwt)):
+    """The nurse closes an immunisation visit: at least one dose recorded on it and nothing left to pay. The doses
+    given are the visit's summary - an immunisation visit has no doctor's note."""
+    from src.fin.db import q as _q, q1 as _q1, tx as _tx
+    with _tx() as conn:
+        enc = _q1(conn, "SELECT id, status, visit_purpose FROM royan_encounters WHERE id=%s", (encounter_id,))
+        if not enc or enc["visit_purpose"] != "immunisation":
+            raise HTTPException(status_code=404, detail="Not an immunisation visit")
+        if enc["status"] in ("discharged", "cancelled"):
+            return {"ok": True, "already": True}
+        doses = _q(conn, "SELECT vaccine_name, dose_number FROM royan_immunisation WHERE encounter_id=%s ORDER BY id", (encounter_id,))
+        if not doses:
+            raise HTTPException(status_code=422, detail="Record the dose given before finishing the visit")
+        summary = "Immunisation: " + ", ".join(f"{d['vaccine_name']}{' dose ' + str(d['dose_number']) if d.get('dose_number') else ''}" for d in doses)
+        _close_service_visit(conn, encounter_id, summary)
+    audit_event("immunisation_visit_finished", {"doses": len(doses)}, actor_id=user.get("sub"),
+                subject_type="encounter", subject_id=str(encounter_id))
+    return {"ok": True, "summary": summary}
+
+
+# ---------------------------------------------------------------------------
+# Item 3.2: today's antenatal queue
+# ---------------------------------------------------------------------------
+
+def _gestation_weeks(lmp, edd) -> Optional[int]:
+    """Weeks pregnant today, from the LMP, else from the EDD (40 weeks)."""
+    today = date.today()
+    lmp, edd = _as_date(lmp), _as_date(edd)
+    if lmp:
+        return max(0, (today - lmp).days // 7)
+    if edd:
+        return max(0, 40 - (edd - today).days // 7)
+    return None
+
+
+@router.get("/antenatal-queue")
+def antenatal_queue(user=Depends(verify_jwt)):
+    """Everyone the front desk checked in for "Antenatal" who is still in the building: her current pregnancy's ANC
+    record (or that she still needs booking), weeks pregnant today, EDD, her last ANC visit and its BP, whether
+    today's ANC visit is recorded, and what is owed (the booking fee is billed once per pregnancy at the desk)."""
+    from src.fin.db import q as _q, q1 as _q1, tx as _tx
+    with _tx() as conn:
+        rows = _q(conn, """
+            SELECT e.id AS encounter_id, e.queue_number, e.status, e.payer_type, e.created_at,
+                   p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.date_of_birth
+            FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
+            WHERE e.external_source IS NULL AND e.visit_purpose = 'antenatal'
+              AND e.status NOT IN ('discharged', 'cancelled') AND e.created_at > now() - interval '2 days'
+            ORDER BY e.created_at""")
+        for r in rows:
+            r["patient_name"] = f"{r.pop('first_name') or ''} {r.pop('last_name') or ''}".strip()
+            anc = _q1(conn, """SELECT id, patient_id, status, gravida, para, lmp, edd, risk_factors, blood_group, rhesus
+                               FROM royan_anc_records WHERE patient_id=%s AND status='active' ORDER BY id DESC LIMIT 1""",
+                      (r["patient_id"],))
+            if anc:
+                anc["patient_name"], anc["mrn"] = r["patient_name"], r["mrn"]
+                anc["weeks"] = _gestation_weeks(anc.get("lmp"), anc.get("edd"))
+                if not anc.get("edd") and _as_date(anc.get("lmp")):
+                    anc["edd"] = (_as_date(anc["lmp"]) + timedelta(days=280)).isoformat()
+                last = _q1(conn, """SELECT visit_date, gestational_age_weeks, bp_systolic, bp_diastolic, next_visit_date
+                                    FROM royan_anc_visits WHERE anc_id=%s AND encounter_id IS DISTINCT FROM %s
+                                    ORDER BY visit_date DESC, id DESC LIMIT 1""", (anc["id"], r["encounter_id"]))
+                r["last_visit"] = last
+            r["anc"] = anc
+            r["recorded_today"] = bool(_q1(conn, "SELECT 1 FROM royan_anc_visits WHERE encounter_id=%s", (r["encounter_id"],)))
+            r["owed"] = _visit_owed(conn, r["encounter_id"])
+    return {"queue": rows, "count": len(rows)}
+
+
+@router.post("/antenatal-queue/{encounter_id}/finish")
+def finish_antenatal_visit(encounter_id: int, user=Depends(verify_jwt)):
+    """Close an antenatal visit once today's ANC visit is recorded and nothing is owed."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    with _tx() as conn:
+        enc = _q1(conn, "SELECT id, status, visit_purpose FROM royan_encounters WHERE id=%s", (encounter_id,))
+        if not enc or enc["visit_purpose"] != "antenatal":
+            raise HTTPException(status_code=404, detail="Not an antenatal visit")
+        if enc["status"] in ("discharged", "cancelled"):
+            return {"ok": True, "already": True}
+        v = _q1(conn, """SELECT gestational_age_weeks, bp_systolic, bp_diastolic, next_visit_date FROM royan_anc_visits
+                         WHERE encounter_id=%s ORDER BY id DESC LIMIT 1""", (encounter_id,))
+        if not v:
+            raise HTTPException(status_code=422, detail="Record today's ANC visit before finishing")
+        parts = [f"{v['gestational_age_weeks']} weeks" if v.get("gestational_age_weeks") else None,
+                 f"BP {v['bp_systolic']}/{v['bp_diastolic']}" if v.get("bp_systolic") else None,
+                 f"next visit {v['next_visit_date']}" if v.get("next_visit_date") else None]
+        summary = "Antenatal visit" + (": " + ", ".join(p for p in parts if p) if any(parts) else "")
+        _close_service_visit(conn, encounter_id, summary)
+    audit_event("antenatal_visit_finished", {}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    return {"ok": True, "summary": summary}
+
+
+@router.get("/vaccine-billing")
+def vaccine_billing_options(user=Depends(verify_jwt)):
+    """What a dose is billed as: the vaccines on the price list and, per schedule vaccine, the item it maps to."""
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        services = _q(conn, """SELECT id, name, base_price FROM royan_service_catalog
+                               WHERE COALESCE(is_active, true) AND (name ILIKE '%%VACCINE%%' OR name ILIKE '%%IMMUNOGLOBULIN%%' OR name = 'HPV'
+                                    OR id IN (SELECT service_id FROM royan_vaccine_service_map WHERE service_id IS NOT NULL))
+                               ORDER BY name""")
+        mapping = _q(conn, "SELECT vaccine_name, service_id FROM royan_vaccine_service_map")
+    return {"services": services, "map": {m["vaccine_name"]: m["service_id"] for m in mapping}}
+
+
+
+# ---------------------------------------------------------------------------
+# Client follow-up on 3.1: vaccine prices kept by the immunisation team
+# ---------------------------------------------------------------------------
+# Who may set a vaccine's price: finance as before, and the immunisation / store staff who run the stock.
+_PRICE_SETTERS = {"admin", "finance", "management", "nurse", "ops", "store", "stores", "pharmacist", "pharmacy"}
+
+
+class VaccinePriceSet(BaseModel):
+    price: Optional[float] = Field(None, ge=0)      # the new price; None keeps the item's price (e.g. only re-linking)
+    service_id: Optional[int] = None                # bill this vaccine as an existing price-list item
+    reason: Optional[str] = Field(None, max_length=300)
+
+
+@router.get("/vaccine-prices")
+def vaccine_prices(user=Depends(verify_jwt)):
+    """Every vaccine on the schedule with what it is billed as and its price. A vaccine with no item, or an item at
+    ₦0, is listed as unpriced: doses of it are recorded but not charged until a price is set here."""
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        rows = _q(conn, """
+            WITH v AS (SELECT DISTINCT vaccine_name FROM royan_vaccine_schedule
+                       UNION SELECT vaccine_name FROM royan_vaccine_service_map)
+            SELECT v.vaccine_name, s.id AS service_id, s.name AS service_name, s.base_price AS price,
+                   m.updated_by, m.updated_at,
+                   (SELECT jsonb_build_object('old_price', c.old_price, 'new_price', c.new_price, 'changed_by', c.changed_by,
+                                              'changed_at', c.changed_at)
+                      FROM royan_service_price_changes c WHERE c.service_id = s.id ORDER BY c.changed_at DESC LIMIT 1) AS last_change
+            FROM v LEFT JOIN royan_vaccine_service_map m ON m.vaccine_name = v.vaccine_name
+                   LEFT JOIN royan_service_catalog s ON s.id = m.service_id
+            ORDER BY (COALESCE(s.base_price, 0) > 0), v.vaccine_name""")
+    for r in rows:
+        r["price"] = float(r["price"]) if r.get("price") is not None else None
+        r["unpriced"] = not r["price"]
+    roles = {str(x).lower() for x in (user.get("roles") or [])}
+    return {"vaccines": rows, "unpriced": sum(1 for r in rows if r["unpriced"]), "can_edit": bool(roles & _PRICE_SETTERS)}
+
+
+@router.put("/vaccine-prices/{vaccine_name}")
+def set_vaccine_price(vaccine_name: str, payload: VaccinePriceSet, user=Depends(verify_jwt)):
+    """Set what a vaccine costs. If it already has a price-list item, that item's price changes (for every patient
+    from now on; bills already raised keep their price). If it has none, a price-list item is created for it - or it
+    is linked to an existing item. Every change is logged with the old and new price."""
+    import re
+    from src.fin.db import q1 as _q1, tx as _tx
+    roles = {str(x).lower() for x in (user.get("roles") or [])}
+    if not roles & _PRICE_SETTERS:
+        raise HTTPException(status_code=403, detail="Your role cannot change vaccine prices")
+    if payload.price is None and payload.service_id is None:
+        raise HTTPException(status_code=422, detail="Give a price or the price-list item to bill it as")
+    who = user.get("email") or user.get("sub") or "staff"
+    with _tx() as conn:
+        known = _q1(conn, """SELECT 1 FROM royan_vaccine_schedule WHERE vaccine_name=%s
+                             UNION SELECT 1 FROM royan_vaccine_service_map WHERE vaccine_name=%s""", (vaccine_name, vaccine_name))
+        if not known:
+            raise HTTPException(status_code=404, detail=f"'{vaccine_name}' is not on the vaccine schedule")
+        if payload.service_id is not None:
+            svc = _q1(conn, "SELECT id, name, base_price FROM royan_service_catalog WHERE id=%s AND COALESCE(is_active, true)",
+                      (payload.service_id,))
+            if not svc:
+                raise HTTPException(status_code=422, detail="That price-list item does not exist")
+        else:
+            svc = _q1(conn, """SELECT s.id, s.name, s.base_price FROM royan_vaccine_service_map m
+                               JOIN royan_service_catalog s ON s.id = m.service_id WHERE m.vaccine_name=%s""", (vaccine_name,))
+        created = False
+        if not svc:
+            name = f"{vaccine_name.upper()} - IMMUNISATION"
+            code = "VAC-" + re.sub(r"[^A-Z0-9]+", "-", vaccine_name.upper()).strip("-")
+            svc = _q1(conn, """INSERT INTO royan_service_catalog (service_code, name, category, base_price)
+                               VALUES (%s, %s, 'pharmacy', %s)
+                               ON CONFLICT (service_code) DO UPDATE SET is_active = true, base_price = EXCLUDED.base_price, updated_at = now()
+                               RETURNING id, name, base_price""", (code, name, payload.price or 0))
+            created = True
+            _q1(conn, """INSERT INTO royan_service_price_changes (service_id, old_price, new_price, reason, changed_by)
+                         VALUES (%s, NULL, %s, %s, %s) RETURNING id""",
+                (svc["id"], svc["base_price"], payload.reason or f"New price item for {vaccine_name}", who))
+        old = float(svc["base_price"] or 0)
+        if payload.price is not None and not created and float(payload.price) != old:
+            _q1(conn, "UPDATE royan_service_catalog SET base_price=%s, updated_at=now() WHERE id=%s RETURNING id",
+                (payload.price, svc["id"]))
+            _q1(conn, """INSERT INTO royan_service_price_changes (service_id, old_price, new_price, reason, changed_by)
+                         VALUES (%s, %s, %s, %s, %s) RETURNING id""",
+                (svc["id"], old, payload.price, payload.reason or f"Vaccine price ({vaccine_name})", who))
+        _q1(conn, """INSERT INTO royan_vaccine_service_map (vaccine_name, service_id, updated_by, updated_at)
+                     VALUES (%s, %s, %s, now())
+                     ON CONFLICT (vaccine_name) DO UPDATE SET service_id = EXCLUDED.service_id,
+                         updated_by = EXCLUDED.updated_by, updated_at = now() RETURNING vaccine_name""",
+            (vaccine_name, svc["id"], who))
+        row = _q1(conn, "SELECT id, name, base_price FROM royan_service_catalog WHERE id=%s", (svc["id"],))
+    audit_event("vaccine_price_set", {"vaccine": vaccine_name, "service_id": row["id"], "old_price": old if not created else None,
+                                      "new_price": float(row["base_price"]), "created_item": created},
+                actor_id=user.get("sub"), subject_type="service", subject_id=str(row["id"]))
+    return {"ok": True, "vaccine_name": vaccine_name, "service_id": row["id"], "service_name": row["name"],
+            "price": float(row["base_price"]), "created_item": created}
 
 
 # ---------------------------------------------------------------------------

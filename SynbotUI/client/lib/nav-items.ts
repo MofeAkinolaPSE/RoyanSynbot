@@ -8,6 +8,7 @@ import {
   Workflow,
   Shield,
   ShieldCheck,
+  ClipboardCheck,
   Thermometer,
   Bot,
   ClipboardList,
@@ -33,6 +34,9 @@ import {
   Boxes,
   BookOpen,
   Inbox,
+  GraduationCap,
+  ScrollText,
+  HandCoins,
 } from "lucide-react";
 
 export type NavChild = {
@@ -282,14 +286,76 @@ const PAGES: NavItem[] = [
     label: "Digital Engagement",
     icon: MsgSquare,
     href: "/hospital/engagement",
-    roles: ["admin", "ops", "management"],
+    roles: ["admin", "ops", "management", "quality_assurance"],
     tourDescription: "Patient-facing communication — reminders, follow-ups and campaigns.",
+  },
+  {
+    label: "QA Dashboard",
+    icon: ClipboardCheck,
+    href: "/quality/dashboard",
+    roles: ["admin", "ops", "management", "quality_assurance"],
+    tourDescription: "The quality position on one page: pending and resolved issues, inspections due and open complaints, read from the incident, maintenance, audit, complaint and feedback records. Log and follow up patient complaints here.",
+  },
+  {
+    label: "Inspections",
+    icon: ClipboardList,
+    href: "/quality/inspections",
+    roles: ["admin", "ops", "management", "quality_assurance", "nurse"],
+    tourDescription: "Daily ward, toilet and department inspections against standard checklists. Answer each item pass, fail or not applicable, photograph what is wrong, and follow every finding until it is fixed and checked.",
+  },
+  {
+    label: "Monitoring",
+    icon: Activity,
+    href: "/quality/monitoring",
+    roles: ["admin", "ops", "management", "quality_assurance"],
+    tourDescription: "How each department is doing (red, amber, green scorecards), and incidents, maintenance, complaints, staff compliance (punctuality, dress, conduct) and infection prevention over time. Report a fault or record a staff observation here.",
+  },
+  {
+    // Anyone may open it (the server shows each person only the actions they own, linked from their workspace);
+    // the menu (showFor on its child below) shows it to the people who raise and check them.
+    label: "Corrective actions",
+    icon: ClipboardCheck,
+    href: "/quality/capa",
+    roles: [],
+    tourDescription: "Corrective and preventive actions (CAPA): each with an owner, a deadline, the root cause and the plan. Owners are reminded before the deadline; overdue actions are escalated to management. QA checks each one worked before closing it.",
+  },
+  {
+    label: "Quality audits",
+    icon: ClipboardList,
+    href: "/quality/audits",
+    roles: ["admin", "ops", "management", "quality_assurance"],
+    tourDescription: "Internal audits against a standard (medical records, medication, patient safety, infection prevention, consent): plan them, grade each criterion with the evidence, and raise a corrective action for every non-conformity.",
+  },
+  {
+    // Anyone may open it to see their own training ("My training"); the menu shows it to QA, HR and management.
+    label: "Training records",
+    icon: GraduationCap,
+    href: "/quality/training",
+    roles: [],
+    tourDescription: "Staff training and attendance: sessions held and who came, training done elsewhere with certificates, and who is up to date with the training required of their role.",
+  },
+  {
+    // Every member of staff reads the hospital's policies and SOPs here.
+    label: "Policies & SOPs",
+    icon: ScrollText,
+    href: "/quality/policies",
+    roles: [],
+    tourDescription: "The hospital's approved policies, SOPs, guidelines and forms, always the current version. Confirm you have read the ones that ask for it.",
+  },
+  {
+    // 8.7 (rec 152): any department asks finance for equipment or items, with the quotation attached; finance decides
+    // here. Open to everyone; in the menu under My Workspace for all, and under Finance for the people who decide.
+    label: "Requests to finance",
+    icon: HandCoins,
+    href: "/requests",
+    roles: [],
+    tourDescription: "Ask finance for equipment or items with the quotation attached, and follow the answer, the order and the delivery. Finance approves, asks or declines here.",
   },
   {
     label: "Quality & Safety",
     icon: ShieldCheck,
     href: "/hospital/quality",
-    roles: ["admin", "ops", "nurse", "doctor", "management", "quality_assurance"],
+    roles: ["admin", "ops", "nurse", "doctor", "pharmacist", "management", "quality_assurance"],
     tourDescription: "Incident reporting, infection control and HEFAMAA compliance. Report anything here rather than informally; the record is what protects the hospital and the staff involved.",
   },
   {
@@ -302,6 +368,7 @@ const PAGES: NavItem[] = [
     children: [
       { label: "Write a report", href: "/reports/new" },
       { label: "Report library", href: "/reports/library" },
+      { label: "Hospital activity", href: "/reports/activity" },
       { label: "Analytics", href: "/hospital/reports", roles: ["admin", "management", "finance", "quality_assurance"] },
     ],
   },
@@ -366,6 +433,8 @@ const PAGES: NavItem[] = [
       { label: "Fee Schedule",            href: "/admin/fee-schedule",       roles: ["admin", "finance"] },
       { label: "Payment Gateway",         href: "/admin/payments",           roles: ["admin", "finance"] },
       { label: "Setup",                   href: "/finance/books/setup",      roles: ["admin", "finance", "management"] },
+      // 8.7: the same page as My Workspace > Requests to finance, listed here for those who decide on them.
+      { label: "Requests from departments", href: "/requests", roles: [], showFor: ["admin", "finance", "management", "auditor"] },
     ],
   },
   {
@@ -505,6 +574,10 @@ function folder(label: string, icon: React.ElementType, tourDescription: string,
 const diary = page("Diary").children ?? [];
 const pharmacy = page("Pharmacy");
 const procurement = page("Procurement & Stores").children ?? [];
+// User, 6 Dec: HMO, billing and the cashier get their own folder; Finance keeps the pure finance work.
+const FRONT_OF_HOUSE_MONEY = ["/finance/books/billing", "/hospital/hmo"];
+const financeChildren = page("Finance").children ?? [];
+const billingHmo = financeChildren.filter((c) => FRONT_OF_HOUSE_MONEY.includes(c.href));
 
 // The sidebar: home (ROY Workstation) first, then every section A-Z so people can find what they are looking for
 // (Oct 2026). Pages inside a section keep the order they are listed in below.
@@ -518,6 +591,7 @@ const SECTIONS: NavItem[] = [
       child("My Dashboard", { roles: ["doctor", "admin", "management"], showFor: ["doctor"] }),
       child("Nursing Station", { showFor: ["nurse", "physiotherapist"] }),
       child("My Workspace", { label: "Tasks, inbox & messages", hideFor: ["doctor", "nurse", "physiotherapist"] }),
+      child("Requests to finance", { hideFor: ["admin", "finance", "management", "auditor"] }),
       // Appointments and My Schedule are personal: a doctor sees the patients booked to them, and My
       // Schedule is your own appointments, tasks and events. The whole hospital is the Hospital Calendar.
       ...diary.map((d) => ({ ...d, roles: d.roles ?? page("Diary").roles })),
@@ -541,14 +615,24 @@ const SECTIONS: NavItem[] = [
   page("Department Stores"),
 
   folder("Quality & Compliance", ShieldCheck,
-    "Incidents, infection control and HEFAMAA, facility audits and equipment maintenance, and regulatory compliance evidence.",
-    [child("Quality & Safety"), child("Audits & Maintenance"), child("Compliance & Audits", { label: "Compliance (NDPA / HEFAMAA)" })]),
+    "Incidents, infection control and HEFAMAA, facility audits and equipment maintenance, regulatory compliance evidence, and what patients tell us: feedback forms, bulk messages and their replies.",
+    [child("QA Dashboard"), child("Inspections"), child("Monitoring"), child("Corrective actions", { showFor: ["admin", "ops", "management", "quality_assurance"] }),
+     child("Quality audits"), child("Training records", { showFor: ["admin", "ops", "management", "quality_assurance", "hr"] }), child("Policies & SOPs"),
+     child("Quality & Safety"), child("Audits & Maintenance"), child("Compliance & Audits", { label: "Compliance (NDPA / HEFAMAA)" }),
+     // Moved here from Management (user, 6 Dec): Q&S runs the feedback forms and reads the replies.
+     child("Digital Engagement")]),
+
+  folder("Billing, Cashier & HMO", Receipt,
+    "Patient bills and cashier payments, the HMO desk (cover checks, approvals and claims) and Patient Relations, the HMO and corporate payer accounts. Its own home, apart from the books (user, 6 Dec).",
+    [...billingHmo.map((c) => ({ ...c, roles: c.roles ?? page("Finance").roles })),
+     // The HMO and corporate payer accounts (what each owes, follow-ups) - user, 6 Dec.
+     child("Patient Relations")]),
 
   page("Reports"),
 
   folder("Management", BarChart3,
-    "The hospital at a glance for management: the executive overview, the admin dashboard, HMO and corporate accounts, patient engagement and the clinical data explorer.",
-    [child("Executive Overview"), child("Admin Dashboard"), child("Patient Relations"), child("Digital Engagement"), child("Clinical Data Explorer")]),
+    "The hospital at a glance for management: the executive overview, the admin dashboard and the clinical data explorer.",
+    [child("Executive Overview"), child("Admin Dashboard"), child("Clinical Data Explorer")]),
 
   // Standalone: everything happening across the hospital, for management and the teams that run it.
   { ...page("Hospital Calendar"), roles: ["admin", "management", "ops", "quality_assurance", "hr", "finance"] },
@@ -556,7 +640,7 @@ const SECTIONS: NavItem[] = [
   // A dedicated, entitlement-gated module (not a role folder) — only users granted it on User Access see it.
   page("Clinical Follow-up"),
   page("Scancare (Radiology)"),
-  page("Finance"),
+  { ...page("Finance"), children: financeChildren.filter((c) => !FRONT_OF_HOUSE_MONEY.includes(c.href)) },
   page("HR"),
 
   folder("Users & Access", Shield,

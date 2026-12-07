@@ -92,6 +92,26 @@ def validate_pgvector_preflight(conn, migration_files: list[pathlib.Path]):
         print("Enabled extension: vector")
 
 
+def initialized_by_postgres_entrypoint(conn) -> bool:
+    """True when the schema exists but this runner has never tracked it.
+
+    deploy/docker-compose.yml mounts backend/migrations at /docker-entrypoint-initdb.d, so on a brand-new
+    volume Postgres itself runs every migration at first boot, without recording any of them. Re-running
+    them all here would replay old migrations over the finished schema, and the ones that are not
+    idempotent (168, 198, ...) crash the backend. Every restore path keeps schema_migrations, so a
+    database with tables but no tracking table can only have come from that first boot.
+    """
+    with conn.cursor() as cur:
+        cur.execute("SELECT to_regclass('public.schema_migrations') IS NULL")
+        tracking_missing = cur.fetchone()[0]
+        cur.execute(
+            "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = 'public' AND table_type = 'BASE TABLE')"
+        )
+        has_tables = cur.fetchone()[0]
+    return tracking_missing and has_tables
+
+
 def ensure_migrations_table(conn):
     with conn.cursor() as cur:
         cur.execute(
@@ -158,7 +178,16 @@ def main():
     try:
         print_server_fingerprint(conn)
         validate_pgvector_preflight(conn, files)
+        baseline = initialized_by_postgres_entrypoint(conn)
         ensure_migrations_table(conn)
+        if baseline:
+            print(
+                "Schema was built by Postgres's first-boot init scripts; recording all "
+                f"{len(files)} migrations as applied without re-running them."
+            )
+            for f in files:
+                record_applied(conn, f.name)
+            return
         for f in files:
             name = f.name
             if already_applied(conn, name):

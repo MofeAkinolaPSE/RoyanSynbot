@@ -1,0 +1,150 @@
+The things I need to be on the hospital portal as a quality assurance
+As the Quality Assurance (QA) Manager at Royan Hospital, your hospital portal should give you access to everything you need to monitor service quality, patient safety, staff compliance, facility standards and departmental performance.
+
+You should have a dedicated Quality Assurance Dashboard on the hospital portal, where you can monitor and document the hospital's activities without depending on verbal reports.
+
+Here is what I recommend should be included.
+
+1. Quality Assurance Dashboard
+QA Department Overview
+12
+Pending issues
+
+28
+Resolved issues
+
+8
+Inspections due
+
+5
+Open complaints
+
+Illustrative dashboard layout, not actual hospital data.
+2. Essential features you should have access to
+Portal feature
+
+What you should be able to do
+
+Daily Inspection Reports
+
+Record daily ward, toilet and departmental inspections
+
+Incident Reports
+
+Document accidents, errors and safety concerns
+
+Maintenance Reports
+
+Report faulty equipment, ACs, plumbing and electrical issues
+
+Patient Complaints
+
+View, track and monitor patient complaints
+
+Staff Compliance
+
+Monitor staff punctuality, dress code and conduct
+
+Infection Prevention
+
+Monitor hygiene, handwashing and infection-control practices
+
+Departmental Monitoring
+
+Inspect and assess each department
+
+Corrective Action Tracker
+
+Monitor issues until they are resolved
+
+Audit Reports
+
+Conduct and document internal quality audits
+
+Training Records
+
+Track staff training and attendance
+
+Patient Feedback
+
+Review patient satisfaction and service delivery
+
+Policies and SOPs
+
+Access hospital policies and standard operating procedures
+
+3. Important reports you should be able to generate
+As QA Manager, you should be able to generate:
+
+Daily Quality Assurance Inspection Report.
+
+Weekly Departmental Inspection Report.
+
+Monthly Quality Assurance Report.
+
+Maintenance and Facility Defect Report.
+
+Patient Complaint and Feedback Report.
+
+Incident and Adverse Event Report.
+
+Infection Prevention and Control Report.
+
+Staff Compliance Report.
+
+Corrective and Preventive Action (CAPA) Report.
+
+Monthly Quality Performance Report for Management.
+
+4. Access and permissions you should request
+You should have:
+
+A dedicated QA login/profile.
+
+Permission to view all hospital departments.
+
+Permission to submit inspection findings.
+
+Permission to upload pictures as evidence.
+
+Permission to raise and track maintenance requests.
+
+Permission to view patient complaints and feedback, with appropriate confidentiality restrictions.
+
+Permission to monitor corrective actions and their deadlines.
+
+Permission to generate and download reports.
+
+Access to relevant hospital policies and SOPs.
+
+Notifications when reported issues are resolved or overdue.
+
+5. Additional features I strongly recommend
+These will make your work easier:
+
+Real-time notifications: Alert you when a department reports a problem.
+
+Picture evidence: Attach before-and-after pictures to inspection reports.
+
+Escalation system: Escalate unresolved issues to management.
+
+Departmental scorecards: See how each department performs.
+
+Inspection checklist: Use standard checklists instead of writing everything from scratch.
+
+Audit trail: See who reported, assigned and resolved each issue, and when.
+
+6. My recommendation
+Your portal should allow you to work from one central QA dashboard rather than moving from department to department to gather information.
+
+One important question:
+
+Is Royan Hospital currently developing a new hospital portal, or does the hospital already have an existing portal that you want the IT department to upgrade with QA features?
+
+I can help you prepare a professional Quality Assurance Portal Requirements Document to submit to the MD and IT department, so they know exactly what your department needs.
+
+Good
+Great. The key is to make the QA portal proactive, not just a place to record complaints. It should help you identify problems, track accountability, measure performance and demonstrate continuous improvement across Royan Hospital.
+
+
+

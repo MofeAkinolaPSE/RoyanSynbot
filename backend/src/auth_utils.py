@@ -55,7 +55,7 @@ def verify_password(password: str, hashed_password: str) -> bool:
         return False
 
 
-def create_access_token(user_id: str, roles: list[str], email: str | None = None) -> tuple[str, dt.datetime]:
+def create_access_token(user_id: str, roles: list[str], email: str | None = None, extra: dict | None = None) -> tuple[str, dt.datetime]:
     now = dt.datetime.now(dt.timezone.utc)
     exp = now + dt.timedelta(minutes=ACCESS_TOKEN_MINUTES)
     payload: dict[str, object] = {
@@ -66,6 +66,8 @@ def create_access_token(user_id: str, roles: list[str], email: str | None = None
     }
     if email:
         payload["email"] = email
+    if extra:
+        payload.update(extra)
     if JWT_AUDIENCE:
         payload["aud"] = JWT_AUDIENCE
     token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")

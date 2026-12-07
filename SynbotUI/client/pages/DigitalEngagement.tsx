@@ -29,6 +29,9 @@ import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { TelemedicineSessionPanel } from "@/components/engagement/TelemedicineSessionPanel";
 import { TELE_STATUS_COLORS } from "@/components/engagement/engagement-shared";
+import { BulkMessages, MessagingSetupStrip, smsParts } from "@/components/engagement/BulkMessages";
+import { RepliesInbox, useInboxUnread } from "@/components/engagement/RepliesInbox";
+import { FeedbackForms } from "@/components/engagement/FeedbackForms";
 
 const CHANNEL_COLORS: Record<string, string> = {
   sms:       "bg-blue-500/20 text-blue-700 dark:text-blue-400 border-blue-500/30",
@@ -41,6 +44,7 @@ const MSG_STATUS_COLORS: Record<string, string> = {
   delivered: "bg-teal-500/20 text-teal-700 dark:text-teal-400 border-teal-500/30",
   failed:    "bg-red-500/20 text-red-700 dark:text-red-400 border-red-500/30",
   queued:    "bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 border-yellow-500/30",
+  not_sent:  "bg-orange-500/20 text-orange-700 dark:text-orange-400 border-orange-500/30",
 };
 
 export default function DigitalEngagement() {
@@ -49,11 +53,11 @@ export default function DigitalEngagement() {
 
   // Send SMS
   const [sendOpen, setSendOpen] = useState(false);
-  const [sendForm, setSendForm] = useState({ channel: "sms", recipient: "", message: "", patient_id: "" });
+  const [sendForm, setSendForm] = useState({ channel: "sms", recipient: "", message: "", subject: "", patient_id: "" });
 
-  // Bulk SMS
-  const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkForm, setBulkForm] = useState({ channel: "sms", recipients: "", message: "", campaign_name: "" });
+  // Item 4.5: the page opens on bulk messages; the old typed-numbers bulk dialog is replaced by campaigns.
+  const [tab, setTab] = useState("bulk");
+  const inboxUnread = useInboxUnread();
 
   // Appointment reminder trigger
   const [reminderOpen, setReminderOpen] = useState(false);
@@ -105,6 +109,8 @@ export default function DigitalEngagement() {
   }
 
   // ── Queries ──────────────────────────────────────────────────────────────
+
+  const { data: setupData } = useQuery({ queryKey: ["messaging-setup"], queryFn: () => api.notifications.setup(), staleTime: 60_000 });
 
   const { data: notifStats } = useQuery({
     queryKey: ["notif-stats"],
@@ -166,7 +172,7 @@ export default function DigitalEngagement() {
   // ── Mutations ────────────────────────────────────────────────────────────
 
   function resetSendForm() {
-    setSendForm({ channel: "sms", recipient: "", message: "", patient_id: "" });
+    setSendForm({ channel: "sms", recipient: "", message: "", subject: "", patient_id: "" });
     setSendPatientQuery("");
     setSendPatientDebounced("");
     setSelectedSendPatient(null);
@@ -178,28 +184,14 @@ export default function DigitalEngagement() {
       patient_id: selectedSendPatient ? Number(selectedSendPatient.id) : undefined,
     }),
     onSuccess: (d) => {
-      toast({ title: `Message ${d.status}` });
+      if (d.status !== "sent") { toast({ title: d.status === "not_sent" ? "Not sent - this channel is not set up yet" : "Not sent", description: d.error ?? undefined, variant: "destructive" }); return; }
+      toast({ title: "Message sent" });
       setSendOpen(false);
       resetSendForm();
       qc.invalidateQueries({ queryKey: ["notif-logs"] });
       qc.invalidateQueries({ queryKey: ["notif-stats"] });
     },
-    onError: () => toast({ title: "Send failed", variant: "destructive" }),
-  });
-
-  const bulkMut = useMutation({
-    mutationFn: () => api.notifications.bulkSend({
-      ...bulkForm,
-      recipients: bulkForm.recipients.split(/[\n,]+/).map(s => s.trim()).filter(Boolean),
-    }),
-    onSuccess: (d) => {
-      toast({ title: `Bulk sent: ${d.sent} / ${d.total}` });
-      setBulkOpen(false);
-      setBulkForm({ channel: "sms", recipients: "", message: "", campaign_name: "" });
-      qc.invalidateQueries({ queryKey: ["notif-logs"] });
-      qc.invalidateQueries({ queryKey: ["notif-stats"] });
-    },
-    onError: () => toast({ title: "Bulk send failed", variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Not sent", description: e?.message, variant: "destructive" }),
   });
 
   const reminderMut = useMutation({
@@ -267,7 +259,7 @@ export default function DigitalEngagement() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-foreground">Digital Engagement</h1>
-            <p className="text-sm text-muted-foreground">SMS, WhatsApp, appointment reminders, and telemedicine</p>
+            <p className="text-sm text-muted-foreground">SMS and email to patients, appointment reminders and telemedicine</p>
           </div>
         </div>
         <div className="flex gap-2 flex-wrap justify-end">
@@ -280,8 +272,8 @@ export default function DigitalEngagement() {
             <Bell className="w-4 h-4 mr-1" /> Reminders
           </Button>
           <Button size="sm" variant="outline" className="border-blue-500/40 text-blue-700 dark:text-blue-400 hover:bg-blue-500/10"
-            onClick={() => setBulkOpen(true)}>
-            <Send className="w-4 h-4 mr-1" /> Bulk SMS
+            onClick={() => setTab("bulk")}>
+            <Send className="w-4 h-4 mr-1" /> Bulk messages
           </Button>
           <Button size="sm" className="bg-blue-600 hover:bg-blue-700"
             onClick={() => { resetSendForm(); setSendOpen(true); }}>
@@ -312,18 +304,37 @@ export default function DigitalEngagement() {
         ))}
       </div>
 
+      <MessagingSetupStrip setup={setupData} />
+
       {/* Tabs */}
-      <Tabs defaultValue="logs">
-        <TabsList className="bg-muted border border-border">
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList className="bg-muted border border-border" data-tour-id="engagement-tabs">
+          <TabsTrigger value="bulk">Bulk messages</TabsTrigger>
+          <TabsTrigger value="replies">
+            Replies{inboxUnread > 0 && <span className="ml-1.5 rounded-full bg-blue-600 px-1.5 text-[10px] font-semibold text-white">{inboxUnread}</span>}
+          </TabsTrigger>
+          <TabsTrigger value="feedback">Feedback</TabsTrigger>
           <TabsTrigger value="logs">Message Logs</TabsTrigger>
           <TabsTrigger value="templates">Templates</TabsTrigger>
           <TabsTrigger value="telemedicine">Telemedicine</TabsTrigger>
         </TabsList>
 
+        <TabsContent value="bulk" className="mt-4">
+          <BulkMessages setup={setupData} templates={templates} />
+        </TabsContent>
+
         {/* Message Logs Tab */}
+        <TabsContent value="replies" className="mt-4">
+          <RepliesInbox />
+        </TabsContent>
+
+        <TabsContent value="feedback" className="mt-4">
+          <FeedbackForms />
+        </TabsContent>
+
         <TabsContent value="logs" className="mt-4 space-y-4">
           <div className="flex gap-2 flex-wrap">
-            {["all", "sms", "whatsapp", "email"].map(c => (
+            {["all", "sms", "email"].map(c => (
               <button key={c}
                 onClick={() => setLogChannel(c)}
                 className={cn(
@@ -334,14 +345,14 @@ export default function DigitalEngagement() {
               </button>
             ))}
             <div className="ml-2 flex gap-2">
-              {["all", "sent", "delivered", "failed", "queued"].map(s => (
+              {["all", "sent", "failed", "not_sent"].map(s => (
                 <button key={s}
                   onClick={() => setLogStatus(s)}
                   className={cn(
                     "px-3 py-1 rounded-full text-xs border transition-colors",
                     logStatus === s ? "bg-indigo-600 border-indigo-500 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"
                   )}>
-                  {s === "all" ? "All Statuses" : s}
+                  {s === "all" ? "All Statuses" : s.replace("_", " ")}
                 </button>
               ))}
             </div>
@@ -529,131 +540,91 @@ export default function DigitalEngagement() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3 mt-2">
+            {/* Item 4.5: pick the patient and their number / email on file is used; nobody types numbers. */}
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Channel</Label>
-              <Select value={sendForm.channel}
-                onValueChange={v => setSendForm(p => ({ ...p, channel: v }))}>
-                <SelectTrigger className="bg-background border-border text-foreground h-8 text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent className="bg-popover border-border">
-                  {["sms", "whatsapp"].map(c => <SelectItem key={c} value={c} className="capitalize">{c.charAt(0).toUpperCase() + c.slice(1)}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Link to Patient (optional)</Label>
+              <Label className="text-xs text-muted-foreground">Patient</Label>
               {!selectedSendPatient ? (
                 <>
-                  <Input placeholder="Search patient by name, phone, or HMO ID…" value={sendPatientQuery}
+                  <Input placeholder="Search patient by name, MRN or phone…" value={sendPatientQuery} autoFocus
                     onChange={e => handleSendPatientQueryChange(e.target.value)}
                     className="bg-background border-border text-foreground text-sm h-8" />
                   {sendPatientSearching && <p className="text-xs text-muted-foreground">Searching…</p>}
                   {sendPatientResults.length > 0 && (
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto">
                       {sendPatientResults.map((p: any) => (
                         <button key={p.id} type="button"
                           className="w-full text-left rounded-md border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                           onClick={() => {
                             setSelectedSendPatient(p);
-                            if (p.phone) setSendForm(f => ({ ...f, recipient: p.phone }));
+                            const ch = p.phone ? "sms" : p.email ? "email" : sendForm.channel;
+                            setSendForm(f => ({ ...f, channel: ch, recipient: (ch === "email" ? p.email : p.phone) ?? "" }));
                           }}>
-                          <p className="font-medium text-sm">{p.first_name} {p.last_name}</p>
-                          <p className="text-muted-foreground">MRN: {p.mrn} · {p.phone ?? "no phone on file"}</p>
+                          <p className="font-medium text-sm">{p.first_name} {p.last_name} <span className="font-mono text-muted-foreground">{p.mrn}</span></p>
+                          <p className="text-muted-foreground">{p.phone ?? "no phone"} · {p.email ?? "no email"}</p>
                         </button>
                       ))}
                     </div>
                   )}
+                  <p className="text-[11px] text-muted-foreground">Or leave it and type a number or email below.</p>
                 </>
               ) : (
                 <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium">{selectedSendPatient.first_name} {selectedSendPatient.last_name}</p>
-                    <p className="text-xs text-muted-foreground font-mono">{selectedSendPatient.mrn}</p>
+                    <p className="text-xs text-muted-foreground font-mono">{selectedSendPatient.mrn} · {selectedSendPatient.phone ?? "no phone"} · {selectedSendPatient.email ?? "no email"}</p>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => setSelectedSendPatient(null)}>Change</Button>
+                  <Button variant="ghost" size="sm" onClick={() => { setSelectedSendPatient(null); setSendForm(f => ({ ...f, recipient: "" })); }}>Change</Button>
                 </div>
               )}
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(["sms", "email"] as const).map(c => {
+                const onFile = selectedSendPatient ? (c === "email" ? selectedSendPatient.email : selectedSendPatient.phone) : null;
+                const off = c === "sms" ? !setupData?.sms?.configured : !setupData?.email?.configured;
+                return (
+                  <button key={c} type="button"
+                    onClick={() => setSendForm(f => ({ ...f, channel: c, recipient: onFile ?? (selectedSendPatient ? "" : f.recipient) }))}
+                    className={cn("rounded-md border px-3 py-2 text-left text-sm", sendForm.channel === c ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-muted/50")}>
+                    {c === "sms" ? "SMS" : "Email"}
+                    <span className="block text-[11px] text-muted-foreground">
+                      {off ? "not set up yet" : selectedSendPatient ? (onFile ? "on file" : "none on file") : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Recipient Phone *</Label>
-              <Input value={sendForm.recipient}
+              <Label className="text-xs text-muted-foreground">{sendForm.channel === "email" ? "Email address *" : "Phone number *"}</Label>
+              <Input value={sendForm.recipient} type={sendForm.channel === "email" ? "email" : "tel"}
                 onChange={e => setSendForm(p => ({ ...p, recipient: e.target.value }))}
-                placeholder="+234..."
+                placeholder={sendForm.channel === "email" ? "name@example.com" : "0803 123 4567"}
                 className="bg-background border-border text-foreground text-sm h-8" />
             </div>
+            {sendForm.channel === "email" && (
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Subject *</Label>
+                <Input value={sendForm.subject} onChange={e => setSendForm(p => ({ ...p, subject: e.target.value }))}
+                  placeholder="e.g. Your appointment at Royan Hospital" className="bg-background border-border text-foreground text-sm h-8" />
+              </div>
+            )}
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Message *</Label>
               <Textarea value={sendForm.message}
                 onChange={e => setSendForm(p => ({ ...p, message: e.target.value }))}
-                className="bg-background border-border text-foreground text-sm h-24 resize-none"
+                className="bg-background border-border text-foreground text-sm h-28 resize-none"
                 placeholder="Type your message…" />
-              <p className="text-xs text-muted-foreground text-right">{sendForm.message.length}/160</p>
+              <p className="text-xs text-muted-foreground text-right">
+                {sendForm.message.length} characters{sendForm.channel === "sms" ? ` · ${smsParts(sendForm.message)} SMS part${smsParts(sendForm.message) === 1 ? "" : "s"}` : ""}
+              </p>
             </div>
           </div>
           <DialogFooter className="mt-4">
             <Button variant="outline" className="border-border" onClick={() => setSendOpen(false)}>Cancel</Button>
             <Button className="bg-blue-600 hover:bg-blue-700"
-              disabled={sendMut.isPending || !sendForm.recipient || !sendForm.message}
+              disabled={sendMut.isPending || !sendForm.recipient || !sendForm.message || (sendForm.channel === "email" && !sendForm.subject.trim())}
               onClick={() => sendMut.mutate()}>
               {sendMut.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Send className="w-4 h-4 mr-2" />}
               Send
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Bulk Send Dialog ─────────────────────────────────────────────────── */}
-      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
-        <DialogContent className="bg-card border-border text-foreground max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Send className="w-5 h-5 text-blue-400" />
-              Bulk SMS
-            </DialogTitle>
-            <DialogDescription className="text-muted-foreground">Send the same message to multiple recipients</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 mt-2">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Channel</Label>
-                <Select value={bulkForm.channel}
-                  onValueChange={v => setBulkForm(p => ({ ...p, channel: v }))}>
-                  <SelectTrigger className="bg-background border-border text-foreground h-8 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent className="bg-popover border-border">
-                    {["sms", "whatsapp"].map(c => <SelectItem key={c} value={c} className="capitalize">{c}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">Campaign Name</Label>
-                <Input value={bulkForm.campaign_name}
-                  onChange={e => setBulkForm(p => ({ ...p, campaign_name: e.target.value }))}
-                  className="bg-background border-border text-foreground text-sm h-8" />
-              </div>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Recipients (one per line or comma-separated) *</Label>
-              <Textarea value={bulkForm.recipients}
-                onChange={e => setBulkForm(p => ({ ...p, recipients: e.target.value }))}
-                className="bg-background border-border text-foreground text-sm h-24 resize-none font-mono"
-                placeholder="+2348012345678&#10;+2348098765432&#10;..." />
-              <p className="text-xs text-muted-foreground">
-                {bulkForm.recipients.split(/[\n,]+/).filter(s => s.trim()).length} recipients
-              </p>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Message *</Label>
-              <Textarea value={bulkForm.message}
-                onChange={e => setBulkForm(p => ({ ...p, message: e.target.value }))}
-                className="bg-background border-border text-foreground text-sm h-20 resize-none" />
-            </div>
-          </div>
-          <DialogFooter className="mt-4">
-            <Button variant="outline" className="border-border" onClick={() => setBulkOpen(false)}>Cancel</Button>
-            <Button className="bg-blue-700 hover:bg-blue-800"
-              disabled={bulkMut.isPending || !bulkForm.recipients || !bulkForm.message}
-              onClick={() => bulkMut.mutate()}>
-              {bulkMut.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-              Send to All
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -724,7 +695,7 @@ export default function DigitalEngagement() {
                   onValueChange={v => setTmplForm(p => ({ ...p, channel: v }))}>
                   <SelectTrigger className="bg-background border-border text-foreground h-8 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent className="bg-popover border-border">
-                    {["sms", "whatsapp", "email"].map(c => <SelectItem key={c} value={c} className="capitalize">{c}</SelectItem>)}
+                    {["sms", "email"].map(c => <SelectItem key={c} value={c} className="capitalize">{c}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

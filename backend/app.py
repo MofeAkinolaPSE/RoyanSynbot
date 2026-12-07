@@ -625,7 +625,16 @@ from src.routers.radiology import router as radiology_router
 from src.routers.theatre import router as theatre_router
 from src.routers.mch_obgyn import router as mch_router
 from src.routers.notifications import router as notifications_router
+from src.routers.feedback import router as feedback_router
 from src.routers.telemedicine import router as telemedicine_router
+from src.routers.qa_dashboard import router as qa_dashboard_router
+from src.routers.qa_inspections import router as qa_inspections_router
+from src.routers.qa_monitoring import router as qa_monitoring_router
+from src.routers.qa_capa import router as qa_capa_router
+from src.routers.qa_audits import router as qa_audits_router
+from src.routers.qa_training import router as qa_training_router
+from src.routers.qa_policies import router as qa_policies_router
+from src.routers.finance_requests import router as finance_requests_router
 from src.routers.quality_safety import router as quality_safety_router
 from src.routers.hr_shifts import router as hr_shifts_router
 from src.routers.hospital_reports import router as hospital_reports_router
@@ -643,6 +652,8 @@ app.include_router(wards_router)
 app.include_router(lab_router)
 app.include_router(pharmacy_dispensing_router)
 app.include_router(pharmacy_inventory_router)
+from src.routers.cashier_day import router as cashier_day_router
+app.include_router(cashier_day_router)  # cashier end of day (6.4)
 app.include_router(billing_hospital_router)
 app.include_router(appointments_router)
 app.include_router(coverage_router)
@@ -657,7 +668,16 @@ app.include_router(department_stores_router)
 app.include_router(theatre_router)
 app.include_router(mch_router)
 app.include_router(notifications_router)
+app.include_router(feedback_router)
 app.include_router(telemedicine_router)
+app.include_router(qa_dashboard_router)  # QA dashboard and complaints (8.1)
+app.include_router(qa_inspections_router)  # daily inspections (8.2)
+app.include_router(qa_monitoring_router)  # monitoring and scorecards (8.3)
+app.include_router(qa_capa_router)  # corrective and preventive actions (8.4)
+app.include_router(qa_audits_router)  # internal quality audits (8.5)
+app.include_router(qa_training_router)  # training records (8.5)
+app.include_router(qa_policies_router)  # policies and SOPs library (8.5)
+app.include_router(finance_requests_router)  # requests to finance with quotations (8.7)
 app.include_router(quality_safety_router)
 app.include_router(hr_shifts_router)
 # Staff Workspace (every member of staff) and the HR hub built on the same tables -
@@ -671,6 +691,13 @@ app.include_router(hr_hub_router)
 from src.routers.report_guide import ROUTERS as report_guide_routers
 for _r in report_guide_routers:
     app.include_router(_r)
+# Data checks: records that look wrong, shown to the roles they affect (migration 281).
+from src.routers.data_flags import router as data_flags_router
+app.include_router(data_flags_router)
+from src.routers.pharmacy_recalls import router as pharmacy_recalls_router
+app.include_router(pharmacy_recalls_router)
+from src.routers.activity_report import router as activity_report_router
+app.include_router(activity_report_router)  # activity report (7.1)
 app.include_router(hospital_reports_router)
 app.include_router(reports_router)
 app.include_router(payments_gateway_router)
@@ -777,6 +804,33 @@ async def _start_workspace_escalations():
 
 
 @app.on_event("startup")
+async def _start_qa_capa_sweep():
+    """Quality, every 15 minutes: CAPA reminders, overdue alerts and escalation to management; one-off overdue alerts
+    for complaints, inspection findings and planned audits; policies coming due for review. Each step is claimed with a
+    conditional update, so it fires once."""
+    from src.services.leader import is_leader
+    if not is_leader():   # background work runs in one worker only
+        return
+    try:
+        import asyncio
+        from src.services import finance_requests, qa_audits, qa_capa, qa_policies
+
+        async def _work():
+            await asyncio.sleep(60)
+            while True:
+                for sweep in (qa_capa.sweep, qa_audits.sweep, qa_policies.sweep, finance_requests.sweep):
+                    try:
+                        await asyncio.to_thread(sweep)
+                    except Exception:
+                        logging.getLogger(__name__).exception("QA sweep %s failed", sweep.__module__)
+                await asyncio.sleep(900)
+
+        asyncio.get_event_loop().create_task(_work())
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
 async def _start_books_posting_sweep():
     """Finance safety net: every 5 minutes, post any hospital bill / payment / dispense that was
     never posted to Roy Books (a dropped after_commit, e.g. a restart mid-save). Idempotent, so it
@@ -819,6 +873,92 @@ async def _start_kpi_watchdog():
             asyncio.create_task(watchdog.run_loop())
         except Exception:
             pass
+
+
+@app.on_event("startup")
+async def _start_campaign_sender():
+    """Item 4.5: bulk SMS / email campaigns go out a small batch at a time, under the hourly / daily ceilings
+    (services/campaigns.py). Leader only, so two workers never send the same message."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import campaigns as _c
+        await asyncio.sleep(20)
+        try:
+            await asyncio.to_thread(_c.recover)
+        except Exception:
+            logging.exception("campaign recover failed")
+        while True:
+            try:
+                out = await asyncio.to_thread(_c.tick)
+                if out:
+                    logging.info("campaign batch: %s", out)
+            except Exception:
+                logging.exception("campaign batch failed")
+            await asyncio.sleep(float(os.getenv("BULK_TICK_SECONDS", "10") or 10))
+
+    try:
+        asyncio.create_task(_loop())
+    except Exception:
+        pass
+
+@app.on_event("startup")
+async def _start_inbox_poller():
+    """Client, 5 Dec: patients' email replies are read from the hospital mailbox into the platform's Replies inbox
+    (services/replies_inbox.py). Leader only; does nothing until email is set up."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import replies_inbox as _r
+        await asyncio.sleep(45)
+        while True:
+            try:
+                out = await asyncio.to_thread(_r.poll)
+                if out and out.get("added"):
+                    logging.info("inbox: %s", out)
+            except Exception:
+                logging.exception("inbox poll failed")
+            await asyncio.sleep(max(30.0, float(os.getenv("INBOX_POLL_SECONDS", "120") or 120)))
+
+    try:
+        asyncio.create_task(_loop())
+    except Exception:
+        pass
+
+
+
+@app.on_event("startup")
+async def _start_feedback_relay_sync():
+    """Patient feedback through the Google relay (user, 6 Dec): collect answers from Google every couple of minutes,
+    outbound only (services/feedback.py:relay_sync). Leader only; does nothing until the relay is set up."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import feedback as _fb
+        await asyncio.sleep(60)
+        while True:
+            try:
+                if _fb.relay_mode():
+                    out = await asyncio.to_thread(_fb.relay_sync)
+                    if out.get("collected") or out.get("error"):
+                        logging.info("feedback relay: %s", out)
+            except Exception:
+                logging.exception("feedback relay sync failed")
+            await asyncio.sleep(max(30.0, float(os.getenv("FEEDBACK_SYNC_SECONDS", "120") or 120)))
+
+    try:
+        asyncio.create_task(_loop())
+    except Exception:
+        pass
 
 
 @app.on_event("startup")
@@ -4264,6 +4404,7 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     roles: list[str]
+    must_change_password: bool = False   # item 5.2: signed in with a temporary password; must choose their own first
 
 
 REFRESH_COOKIE_NAME = "refresh_token"
@@ -5960,7 +6101,16 @@ async def token(request: Request, response: Response, form_data: OAuth2PasswordR
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     roles = [r.strip().lower() for r in (user.get("roles") or []) if isinstance(r, str) and r.strip()]
-    access_token, access_exp = create_access_token(user_id=user["id"], roles=roles, email=user.get("email"))
+    from src.services.credentials import login_state
+    pw_state = await run_in_threadpool(login_state, str(user["id"]))
+    if pw_state.get("expired"):
+        asyncio.create_task(asyncio.to_thread(
+            audit_event, "auth_login_failed", {"email": username, "reason": "temporary_password_expired"}
+        ))
+        raise HTTPException(status_code=401, detail="Your temporary password has expired. Ask IT to send you new sign-in details.")
+    must_change = bool(pw_state.get("must_change"))
+    access_token, access_exp = create_access_token(user_id=user["id"], roles=roles, email=user.get("email"),
+                                                   extra={"pwc": True} if must_change else None)
     refresh_raw, refresh_hash, refresh_exp = create_refresh_token()
     refresh_exp_iso = refresh_exp.replace(microsecond=0).isoformat()
 
@@ -5982,6 +6132,7 @@ async def token(request: Request, response: Response, form_data: OAuth2PasswordR
         access_token=access_token,
         expires_in=max(expires_in, 0),
         roles=roles,
+        must_change_password=must_change,
     )
 
 
@@ -6031,7 +6182,10 @@ async def refresh_token(request: Request, response: Response):
         return _refresh_auth_error(401, "Invalid user")
 
     roles = user.get("roles") or []
-    access_token, access_exp = create_access_token(user_id=user["id"], roles=roles, email=user.get("email"))
+    from src.services.credentials import login_state
+    must_change = bool((await run_in_threadpool(login_state, str(user["id"]))).get("must_change"))
+    access_token, access_exp = create_access_token(user_id=user["id"], roles=roles, email=user.get("email"),
+                                                   extra={"pwc": True} if must_change else None)
     refresh_raw, refresh_hash, refresh_exp = create_refresh_token()
     refresh_exp_iso = refresh_exp.replace(microsecond=0).isoformat()
     new_token_id = insert_refresh_token(
@@ -6054,6 +6208,7 @@ async def refresh_token(request: Request, response: Response):
         access_token=access_token,
         expires_in=max(expires_in, 0),
         roles=roles,
+        must_change_password=must_change,
     )
 
 
@@ -6133,7 +6288,7 @@ def track_order(tracking_id: str):
 
 class UserCreate(BaseModel):
     email: str
-    password: str
+    password: str | None = None          # not needed when the sign-in details are emailed (item 5.2)
     roles: list[str] = ["viewer"]
     approval_reason: str | None = None
     attestation_text: str | None = None
@@ -6141,10 +6296,13 @@ class UserCreate(BaseModel):
     full_name: str | None = Field(None, max_length=200)
     unit: str | None = Field(None, max_length=120)
     job_title: str | None = Field(None, max_length=120)
+    personal_email: str | None = Field(None, max_length=200)   # item 5.1
+    send_credentials_to: str | None = None   # item 5.2: "personal" or "work" - email the sign-in details
 
 
 class UserPasswordUpdate(BaseModel):
     password: str
+    must_change: bool = True             # item 5.2: they choose their own at next sign-in
     approval_reason: str | None = None
     attestation_text: str | None = None
 
@@ -6173,7 +6331,10 @@ async def user_role_catalog(request: Request):
     """The roles User Access offers (with what each opens) and the HR units."""
     require_role(request, "admin")
     from src.services import user_access
-    return await run_in_threadpool(user_access.catalog)
+    from src.services.credentials import temp_mode
+    out = dict(await run_in_threadpool(user_access.catalog))
+    out["temp_passwords"] = temp_mode()   # item 5.2: which way "Send sign-in details" works on this server
+    return out
 
 
 @app.get("/users/directory")
@@ -6206,14 +6367,31 @@ async def create_new_user(request: Request, payload: UserCreate):
     """Create a new staff user."""
     require_role(request, "admin")
     email = normalize_email(payload.email)
-    validate_password_strength(payload.password)
+    from src.services import credentials as _cred
+    send_to = (payload.send_credentials_to or "").strip() or None
+    personal = (payload.personal_email or "").strip().lower() or None
+    if send_to:
+        from src.services.messaging import email_configured
+        if send_to not in ("personal", "work"):
+            raise HTTPException(status_code=422, detail="Send the sign-in details to 'personal' or 'work'")
+        if send_to == "personal" and not personal:
+            raise HTTPException(status_code=422, detail="Add their personal email, or send to their work email")
+        if not email_configured():
+            raise HTTPException(status_code=503, detail="Email is not set up on this server yet")
+    temporary = _cred.temp_mode()
+    if not (temporary and send_to):           # IT sets the password (the default); emailed as it is when asked
+        validate_password_strength(payload.password or "")
+    if personal and not _cred.EMAIL_RE.match(personal):
+        raise HTTPException(status_code=422, detail="The personal email does not look right")
     roles = normalize_roles(payload.roles)
 
     existing = get_user_by_email(email)
     if existing:
         raise HTTPException(status_code=409, detail="User already exists")
 
-    hashed = hash_password(payload.password)
+    # With temporary passwords on, an emailed account starts with a random password nobody knows; the email replaces it.
+    import secrets as _secrets
+    hashed = hash_password(_secrets.token_urlsafe(24) + "aA1!" if (temporary and send_to) else payload.password)
     user_id = create_user(email, hashed, roles)
     if not user_id:
         raise HTTPException(status_code=500, detail="Failed to create user")
@@ -6241,7 +6419,25 @@ async def create_new_user(request: Request, payload: UserCreate):
         approval_reason=payload.approval_reason,
         attestation_text=payload.attestation_text or "I attest this account provisioning action is authorized.",
     )
-    return {"id": user_id, "email": email, "roles": roles}
+    out = {"id": user_id, "email": email, "roles": roles}
+    # Items 5.1 / 5.2: the personal email, then the sign-in details by email. With temporary passwords on, a typed
+    # password is for the person to replace at first sign-in too.
+    if temporary:
+        from src.fin.db import ex as _ex, tx as _tx
+        with _tx() as _conn:
+            _ex(_conn, "UPDATE royan_users SET must_change_password = true WHERE id::text = %s", (str(user_id),))
+    if personal:
+        await run_in_threadpool(_cred.set_personal_email, str(user_id), personal)
+    if send_to:
+        try:
+            sent = await run_in_threadpool(_cred.send, str(user_id), send_to, request.state.user, request.headers.get("origin"),
+                                          None if temporary else payload.password)
+            out["credentials_sent_to"] = sent["to"]
+            audit_event("user_credentials_sent", {"target_user_id": str(user_id), "to": sent["to"], "on_create": True},
+                        actor_id=request.state.user.get("sub"), subject_type="user", subject_id=str(user_id))
+        except _cred.CredentialError as exc:
+            out["credentials_error"] = exc.detail
+    return out
 
 
 @app.put("/users/{user_id}/password")
@@ -6253,6 +6449,13 @@ def reset_user_password(request: Request, user_id: str, payload: UserPasswordUpd
     ok = update_user_password(user_id, hashed)
     if not ok:
         raise HTTPException(status_code=500, detail="Failed to update password")
+    from src.fin.db import ex as _ex, tx as _tx
+    from src.services.credentials import temp_mode as _temp_mode
+    with _tx() as _conn:   # item 5.2: an admin-set password is for the person to replace at next sign-in
+        _ex(_conn, """UPDATE royan_users SET must_change_password = %s, temp_password_expires_at = NULL WHERE id::text = %s""",
+            (bool(payload.must_change) and _temp_mode(), user_id))
+    from src.services.credentials import forget_cached_users
+    forget_cached_users()
     
     audit_event(
         "user_password_reset",
@@ -6273,6 +6476,69 @@ def reset_user_password(request: Request, user_id: str, payload: UserPasswordUpd
     return {"status": "ok"}
 
 
+
+
+# ---- Items 5.1 / 5.2: personal email and "Send sign-in details" -----------------
+
+class PersonalEmailUpdate(BaseModel):
+    personal_email: str | None = Field(None, max_length=200)
+
+
+class SendCredentials(BaseModel):
+    to: str = "personal"                 # personal | work
+    password: str | None = Field(None, max_length=200)   # the password IT chose (temporary passwords off)
+    reason: str | None = Field(None, max_length=500)
+
+
+class OwnPasswordChange(BaseModel):
+    current_password: str = Field(..., max_length=200)
+    new_password: str = Field(..., max_length=200)
+
+
+def _cred_call(fn, *a):
+    from src.services.credentials import CredentialError
+    try:
+        return fn(*a)
+    except CredentialError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@app.put("/users/{user_id}/personal-email")
+async def set_user_personal_email(request: Request, user_id: str, payload: PersonalEmailUpdate):
+    """The staff member's own email (Gmail etc.), for sign-in details and HR. The sign-in email does not change."""
+    require_role(request, "admin")
+    from src.services import credentials
+    out = await run_in_threadpool(_cred_call, credentials.set_personal_email, user_id, payload.personal_email)
+    audit_event("user_personal_email_set", {"target_user_id": user_id, "personal_email": out["personal_email"]},
+                actor_id=request.state.user.get("sub"), subject_type="user", subject_id=user_id)
+    return out
+
+
+@app.post("/users/{user_id}/send-credentials")
+async def send_user_credentials(request: Request, user_id: str, payload: SendCredentials):
+    """Email the person their sign-in email and password: the one IT typed (default), or a server-made temporary one
+    they must change at first sign-in (SIGN_IN_TEMP_PASSWORDS on). Signs them out everywhere else."""
+    require_role(request, "admin")
+    rate_limit(request, key=f"send-credentials:{request.state.user.get('sub')}", limit=20)
+    from src.services import credentials
+    out = await run_in_threadpool(_cred_call, credentials.send, user_id, payload.to, request.state.user, request.headers.get("origin"),
+                             payload.password)
+    audit_event("user_credentials_sent", {"target_user_id": user_id, "to": out["to"], "reason": payload.reason},
+                actor_id=request.state.user.get("sub"), action="admin_send_credentials", outcome="success",
+                reason_code="credential_recovery", subject_type="user", subject_id=user_id, approval_reason=payload.reason)
+    return out
+
+
+@app.post("/auth/password")
+async def change_own_password(request: Request, payload: OwnPasswordChange):
+    """Anyone signed in changes their own password. Required after signing in with a temporary password."""
+    user = verify_jwt(request)
+    rate_limit(request, key=f"me-password:{user.get('sub')}", limit=10)
+    from src.services import credentials
+    await run_in_threadpool(_cred_call, credentials.change_own, str(user.get("sub")), payload.current_password, payload.new_password)
+    audit_event("user_password_changed", {"user_id": user.get("sub")}, actor_id=user.get("sub"),
+                action="self_change_password", outcome="success", subject_type="user", subject_id=str(user.get("sub")))
+    return {"ok": True}
 @app.patch("/users/{user_id}/roles")
 async def set_user_roles(request: Request, user_id: str, payload: UserRolesUpdate):
     """Change what a person can open. Admin only, reason required, cannot remove your own admin.
@@ -6313,6 +6579,8 @@ def update_user_status(request: Request, user_id: str, payload: UserStatusUpdate
     ok = toggle_user_active(user_id, payload.is_active)
     if not ok:
         raise HTTPException(status_code=500, detail="Failed to update status")
+    from src.services.credentials import forget_cached_users
+    forget_cached_users()   # a switched-off account must stop signing in now, not in 30 seconds
 
     audit_event(
         "user_status_changed",

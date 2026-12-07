@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Boxes, Loader2, Truck, Wand2
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { SupplierInvoiceFields, afterReceive, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
 import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/hooks/use-toast";
 import { RiskTierBadge, DetailRow } from "@/components/pharmacy/pharmacy-shared";
@@ -37,6 +38,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
   const qc = useQueryClient();
   const [tab, setTab] = useState(initialTab ?? "detail");
   const [receiveForm, setReceiveForm] = useState({ ...emptyReceiveForm });
+  const [invoice, setInvoice] = useState<InvoiceState>(emptyInvoice); // item 6.1: the supplier's invoice with the delivery
   const [adjustingId, setAdjustingId] = useState<number | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -72,6 +74,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
       location: sg.location ?? f.location,
       expiry_date: sg.expiry_date ?? f.expiry_date,
     }));
+    if (sg.supplier) setInvoice((v) => (v.supplier_name ? v : { ...v, supplier_name: sg.supplier }));
   };
 
   const receiveMut = useMutation({
@@ -79,14 +82,16 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
       batch_number: receiveForm.batch_number,
       quantity_received: Number(receiveForm.quantity_received),
       unit_cost: receiveForm.unit_cost ? Number(receiveForm.unit_cost) : undefined,
-      supplier: receiveForm.supplier || undefined,
       location: receiveForm.location || undefined,
       expiry_date: receiveForm.expiry_date || undefined,
       manufacture_date: receiveForm.manufacture_date || undefined,
+      ...invoicePayload(invoice),
     }),
-    onSuccess: () => {
+    onSuccess: async (r: any) => {
       toast({ title: "Batch received" });
+      await afterReceive(r, invoice.file, (title, description, bad) => toast({ title, description, variant: bad ? "destructive" : undefined }));
       setReceiveForm({ ...emptyReceiveForm });
+      setInvoice(emptyInvoice());
       invalidateAll();
     },
     onError: (e: any) => toast({ title: "Failed to receive batch", description: e.message, variant: "destructive" }),
@@ -359,16 +364,14 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                         <Input type="date" value={receiveForm.manufacture_date} onChange={e => setReceiveForm(f => ({ ...f, manufacture_date: e.target.value }))} />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs">Supplier</Label>
-                        <Input value={receiveForm.supplier} onChange={e => setReceiveForm(f => ({ ...f, supplier: e.target.value }))} />
-                      </div>
-                      <div className="col-span-2 space-y-1">
                         <Label className="text-xs">Location</Label>
                         <Input value={receiveForm.location} onChange={e => setReceiveForm(f => ({ ...f, location: e.target.value }))} />
                       </div>
                     </div>
+                    <SupplierInvoiceFields value={invoice} onChange={setInvoice}
+                      goods={Number(receiveForm.quantity_received) * Number(receiveForm.unit_cost) || undefined} />
                     <Button size="sm" className="w-full gap-1.5"
-                      disabled={!receiveForm.batch_number.trim() || !receiveForm.quantity_received.trim() || receiveMut.isPending}
+                      disabled={!receiveForm.batch_number.trim() || !receiveForm.quantity_received.trim() || !invoiceReady(invoice, receiveForm.unit_cost) || receiveMut.isPending}
                       onClick={() => receiveMut.mutate()}>
                       {receiveMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Boxes className="h-3.5 w-3.5" />}
                       Receive Batch

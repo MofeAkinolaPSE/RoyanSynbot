@@ -26,6 +26,7 @@ import { AlertBanner } from "@/components/AlertBanner";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { RequestToFinanceButton } from "@/pages/FinanceRequests";
 
 // Small, per-file helper duplication (matches Compliance.tsx's own
 // statusBadge/severityBadge shape, extended for this schema's vocab).
@@ -340,6 +341,10 @@ export default function AuditsMaintenance() {
                         <TableCell>{statusBadge(m.status)}</TableCell>
                         <TableCell>
                           <div className="flex gap-1">
+                            {/* 8.7: a repair that needs a part or a replacement goes to finance with the quotation */}
+                            {["corrective", "emergency"].includes(m.maintenance_type) && (
+                              <RequestToFinanceButton sourceType="maintenance" sourceId={m.id} label="Request to finance" className="h-6 px-2 text-xs" />
+                            )}
                             {m.status === "pending" && (
                               <Button size="sm" className="h-6 text-xs px-2 bg-green-700 hover:bg-green-600"
                                 onClick={() => { setCompleteTaskId(m.id); setTaskCompleteForm({ ...emptyMaintenanceComplete }); }}>

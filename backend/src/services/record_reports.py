@@ -38,7 +38,8 @@ Rules - follow every one:
 3. Quote money exactly as given (Naira, ₦). Quote dates as given. Do not recompute totals that are given.
 4. Write in plain, professional British English. No filler, no "as an AI", no apologies.
 5. Clinical records: report what clinicians recorded. Never offer a diagnosis, prognosis or treatment advice of your own. Mark unverified results as unverified.
-6. Output Markdown only: one '## ' heading per section, in exactly the order and with exactly the titles given, each followed by its text. Tables may be used where they help. No title line, no appendix - those are added for you."""
+6. The record's tables are attached in full after the report. Quote the figures that matter and use short tables (at most about 15 rows) where they help; never copy a whole table across.
+7. Output Markdown only: one '## ' heading per section, in exactly the order and with exactly the titles given, each followed by its text. Tables may be used where they help. No title line, no appendix - those are added for you."""
 
 
 def _llm(system: str, user: str) -> str:
@@ -68,7 +69,7 @@ def _record_block(d: Dict[str, Any]) -> str:
         lines += ["", f"{t['label'].upper()}:", t["value"]]
     for t in d["tables"]:
         lines += ["", f"TABLE - {t['title']} (columns: {' | '.join(t['columns'])}):"]
-        lines += [" | ".join(str(c) for c in r) for r in t["rows"][:60]]
+        lines += [" | ".join(str(c) for c in r) for r in t["rows"][:200]]
     if d["gaps"]:
         lines += ["", "NOT RECORDED IN THE SYSTEM:"] + [f"- {g}" for g in d["gaps"]]
     return "\n".join(lines)
@@ -91,7 +92,7 @@ def generate(user: Dict[str, Any], report_type: str, kind: str, id_: str, notes:
         d["texts"].append({"label": "Notes from the person requesting the report", "value": notes.strip()})
     t = rs.TYPE_BY_KEY[report_type]
     sections = rs.sections_for(report_type, kind)
-    title = d["title"] if kind in ("period", "current") else f"{t['name']}: {d['title']}"
+    title = d["title"] if kind in ("period", "current", "year", "qa_day", "qa_week", "qa_month") else f"{t['name']}: {d['title']}"
     prompt = (f"Write the {t['name']} titled \"{title}\".\n\nSections, in this order:\n"
               + "\n".join(f"{i}. {s['title']} - {s['hint']}" for i, s in enumerate(sections, 1))
               + "\n\n" + _record_block(d))

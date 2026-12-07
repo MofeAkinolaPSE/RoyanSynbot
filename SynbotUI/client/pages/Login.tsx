@@ -27,8 +27,8 @@ const Login = () => {
     try {
       await login(email, password);
       navigate("/", { replace: true });
-    } catch {
-      setError("Invalid email or password. Please try again.");
+    } catch (e: any) {
+      setError(/temporary password/i.test(e?.message ?? "") ? e.message : "Invalid email or password. Please try again.");
     }
   };
 

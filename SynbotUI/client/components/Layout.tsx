@@ -2,6 +2,8 @@ import Sidebar from "./Sidebar";
 import FloatingChat from "./FloatingChat";
 import ProfileSetup from "./ProfileSetup";
 import { NotificationBell } from "./NotificationBell";
+import { CriticalResultAlert } from "./lab/CriticalResultAlert";
+import { DoctorPromptAlert } from "./opd/DoctorPromptAlert";
 import { ClockPill } from "./staff/ws-kit";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -99,6 +101,8 @@ const Layout = () => {
           <Outlet />
         </div>
       </main>
+      <CriticalResultAlert enabled={isAuthenticated} />
+      <DoctorPromptAlert enabled={isAuthenticated} />
       <FloatingChat />
       {showSetup && (
         <ProfileSetup

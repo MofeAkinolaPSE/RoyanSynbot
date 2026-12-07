@@ -8,7 +8,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -18,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
   User, FlaskConical, TestTube, Droplets, SendHorizonal, ShieldCheck,
-  History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2,
+  History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle,
 } from "lucide-react";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { api } from "@/lib/api-client";
@@ -56,6 +55,14 @@ const emptyResultForm = { result_value: "", result_unit: "", reference_range: ""
 type ParamRow = { name: string; value: string; unit: string; reference_range: string };
 const blankParam = (name = ""): ParamRow => ({ name, value: "", unit: "", reference_range: "" });
 
+/** H / L against the line's own normal range ("30 - 44"), as on the printed report; null when either is not a number. */
+const lineFlag = (value: string, range: string): "H" | "L" | null => {
+  const m = /^\s*([\d.]+)\s*[-–]\s*([\d.]+)/.exec(range || "");
+  const n = parseFloat((value || "").replace(/^[<>\s]+/, ""));
+  if (!m || Number.isNaN(n)) return null;
+  return n < Number(m[1]) ? "L" : n > Number(m[2]) ? "H" : null;
+};
+
 export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: LabWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -91,6 +98,15 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
     enabled: tab === "history",
   });
   const resultVersions: any[] = versionsData?.results ?? [];
+
+  // Item 4.1: the critical alert for this order - who it went to and who has seen it
+  const { data: alertData } = useQuery({
+    queryKey: ["lab-critical-alerts", "order", orderId],
+    queryFn: () => api.hospital.lab.criticalAlerts({ order_id: orderId }),
+    enabled: !!result?.is_critical,
+    refetchInterval: 30_000,
+  });
+  const orderAlert: any = alertData?.alerts?.[0] ?? null;
 
   const { data: historyData } = useQuery({
     queryKey: ["lab-panel-patient-history", order.patient_id],
@@ -141,6 +157,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
     void qc.invalidateQueries({ queryKey: ["lab-orders"] });
     void qc.invalidateQueries({ queryKey: ["lab-stats"] });
     void qc.invalidateQueries({ queryKey: ["lab-critical"] });
+    void qc.invalidateQueries({ queryKey: ["lab-critical-alerts"] });
   };
 
   const collectMut = useMutation({
@@ -191,10 +208,28 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
     };
   }
 
+  /** After saving: a critical result says who was alerted; anything else is a plain "saved". */
+  function announceResult(r: any, saved: string) {
+    if (!r?.result?.is_critical) { toast({ title: saved }); return; }
+    const n = r?.alert?.recipients?.length ?? 0;
+    toast({
+      title: n ? `Critical result - alert sent to ${n === 1 ? "the doctor" : `${n} staff`}` : "Critical result - no doctor found to alert",
+      description: [(r.critical_lines ?? []).join("; "), n ? "It stays on their screen until they acknowledge it." : "Call the doctor on duty."]
+        .filter(Boolean).join(" "),
+      variant: "destructive",
+    });
+  }
+
+  const alertNowMut = useMutation({
+    mutationFn: () => api.hospital.lab.alertCriticalNow(orderId),
+    onSuccess: (r: any) => { announceResult({ result: { is_critical: true }, alert: r.alert }, ""); invalidateAll(); },
+    onError: (e: any) => toast({ title: "Alert not sent", description: e.message, variant: "destructive" }),
+  });
+
   const resultMut = useMutation({
     mutationFn: () => api.hospital.lab.recordResult(orderId, buildResultPayload()),
-    onSuccess: () => {
-      toast({ title: "Result saved" });
+    onSuccess: (r: any) => {
+      announceResult(r, "Result saved");
       setResultMode("view");
       invalidateAll();
     },
@@ -203,8 +238,8 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
 
   const amendMut = useMutation({
     mutationFn: () => api.hospital.lab.amendResult(orderId, { ...buildResultPayload(), amendment_reason: amendReason }),
-    onSuccess: () => {
-      toast({ title: "Result amended" });
+    onSuccess: (r: any) => {
+      announceResult(r, "Result amended");
       setResultMode("view");
       invalidateAll();
     },
@@ -418,8 +453,58 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                           <p className="text-xs text-muted-foreground">Reference: {result.reference_range}</p>
                         )}
                         {result.notes && <p className="text-xs text-muted-foreground">{result.notes}</p>}
+                        {(result.result_data?.analytes ?? []).length > 0 && (
+                          <div className="mt-2 space-y-0.5 border-t pt-2">
+                            {(result.result_data.analytes as any[]).map((a: any, i: number) => {
+                              const f = a.is_critical ? "CRITICAL" : lineFlag(String(a.observed_value ?? ""), a.reference_range ?? "");
+                              return (
+                                <div key={i} className={cn("flex justify-between gap-2 text-xs", f && "font-semibold text-red-700 dark:text-red-400")}>
+                                  <span>{a.name}</span>
+                                  <span>
+                                    {a.observed_value}{a.unit ? ` ${a.unit}` : ""}
+                                    {a.reference_range && <span className="font-normal text-muted-foreground"> ({a.reference_range})</span>}
+                                    {f && ` ${f}`}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                         <p className="text-xs text-muted-foreground">Resulted by {result.resulted_by_name ?? result.resulted_by} · {elapsed(result.resulted_at)} ago</p>
                       </div>
+
+                      {result.is_critical ? (
+                        <div className="space-y-1 rounded-md border border-red-500/40 bg-red-500/5 p-2 text-xs">
+                          <p className="flex items-center gap-1.5 font-medium text-red-700 dark:text-red-400">
+                            <AlertTriangle className="h-3.5 w-3.5" />Critical alert
+                          </p>
+                          {!orderAlert ? <p className="text-muted-foreground">No alert on record for this result.</p> : (
+                            <>
+                              <p>
+                                Sent {orderAlert.minutes_ago < 1 ? "just now" : `${orderAlert.minutes_ago} min ago`} to{" "}
+                                {(orderAlert.sent_to ?? []).map((s: any) => s.name).join(", ") || "nobody - no doctor found"}
+                              </p>
+                              {(orderAlert.acks ?? []).map((a: any, i: number) => (
+                                <p key={i} className="text-green-700 dark:text-green-400">
+                                  Seen by {a.name}{a.at ? ` at ${new Date(a.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+                                  {a.note ? ` - "${a.note}"` : ""}
+                                </p>
+                              ))}
+                              {(orderAlert.unseen ?? []).length > 0 && (
+                                <p className={cn("font-medium", orderAlert.minutes_ago >= 15 ? "text-red-700 dark:text-red-400" : "text-amber-700")}>
+                                  Not seen yet: {orderAlert.unseen.join(", ")}{orderAlert.minutes_ago >= 15 ? " - call the ward / doctor" : ""}
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      ) : (
+                        <Button size="sm" variant="outline" className="w-full gap-1.5 border-red-400 text-red-700 hover:bg-red-50 dark:text-red-400"
+                          disabled={alertNowMut.isPending} onClick={() => alertNowMut.mutate()}>
+                          {alertNowMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                          Critical - alert the doctor & nurse now
+                        </Button>
+                      )}
 
                       {!result.verified_at && (
                         <Button size="sm" variant="outline" className="w-full" onClick={() => setResultMode("edit")}>
@@ -490,9 +575,17 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                               <Input className={cn("h-8 text-xs", linesLocked && "border-transparent bg-muted/60 font-medium")} value={p.name}
                                 readOnly={linesLocked} tabIndex={linesLocked ? -1 : 0} placeholder="Investigation"
                                 onChange={e => setParams(ps => ps.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
-                              <Input className="h-8 text-xs" value={p.value} autoFocus={i === 0}
-                                placeholder={p.reference_range ? `e.g. within ${p.reference_range}` : p.unit ? "Value" : "e.g. Negative"}
-                                onChange={e => setParams(ps => ps.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} />
+                              <div className="relative">
+                                <Input value={p.value} autoFocus={i === 0}
+                                  className={cn("h-8 text-xs", lineFlag(p.value, p.reference_range) && "border-red-500 pr-6 font-semibold text-red-700 dark:text-red-400")}
+                                  placeholder={p.reference_range ? `e.g. within ${p.reference_range}` : p.unit ? "Value" : "e.g. Negative"}
+                                  onChange={e => setParams(ps => ps.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} />
+                                {lineFlag(p.value, p.reference_range) && (
+                                  <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-red-600">
+                                    {lineFlag(p.value, p.reference_range)}
+                                  </span>
+                                )}
+                              </div>
                               <Input className={cn("h-8 text-xs", linesLocked && "border-transparent bg-muted/60")} value={p.unit}
                                 readOnly={linesLocked} tabIndex={linesLocked ? -1 : 0} placeholder={linesLocked ? "" : "Units"}
                                 onChange={e => setParams(ps => ps.map((x, j) => j === i ? { ...x, unit: e.target.value } : x))} />
@@ -508,11 +601,15 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                           <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => { setLinesLocked(false); setParams(ps => [...ps, blankParam()]); }}>
                             <Plus className="h-3.5 w-3.5" /> Add line
                           </Button>
-                          <div className="flex items-center gap-2">
-                            <Checkbox id="panel-is-critical" checked={resultForm.is_critical}
-                              onCheckedChange={v => setResultForm(f => ({ ...f, is_critical: !!v }))} />
-                            <Label htmlFor="panel-is-critical" className="cursor-pointer text-red-700 dark:text-red-400">Mark as Critical Result</Label>
-                          </div>
+                          <Button type="button" size="sm" variant={resultForm.is_critical ? "destructive" : "outline"}
+                            className={cn("w-full gap-1.5", !resultForm.is_critical && "border-red-400 text-red-700 hover:bg-red-50 dark:text-red-400")}
+                            data-tour-id="lab-critical-button" onClick={() => setResultForm(f => ({ ...f, is_critical: !f.is_critical }))}>
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            {resultForm.is_critical ? "Critical: the doctor and nurse are alerted when you save (click to undo)" : "Critical - alert the doctor & nurse"}
+                          </Button>
+                          <p className="text-xs text-muted-foreground">
+                            Red = outside the normal range. A value beyond the critical limits (Reference ranges tab) alerts the doctor and nurse by itself.
+                          </p>
                         </div>
                       )}
                       <div className="space-y-1">

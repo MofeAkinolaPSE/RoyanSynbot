@@ -7,6 +7,8 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   isLoading: boolean;
   roles: string[];
+  /** Signed in with a temporary password (item 5.2): show only "choose your password". */
+  mustChangePassword: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<boolean>;
@@ -31,6 +33,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
   const [isLoading, setIsLoading] = useState(!authClient.isAuthenticated());
   const [isAuthenticated, setIsAuthenticated] = useState(authClient.isAuthenticated());
   const [roles, setRoles] = useState<string[]>(authClient.getRoles());
+  const [mustChangePassword, setMustChange] = useState(authClient.mustChangePassword());
 
   const queryClient = useQueryClient();
   usePresenceHeartbeat(isAuthenticated);
@@ -43,6 +46,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       if (!active) return;
       setIsAuthenticated(false);
       setRoles([]);
+      setMustChange(false);
     };
     window.addEventListener("auth:expired", onAuthExpired as EventListener);
 
@@ -57,6 +61,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         const roleList = authClient.getRoles();
         setIsAuthenticated(ok || authClient.isAuthenticated());
         setRoles(roleList);
+        setMustChange(authClient.mustChangePassword());
         if (ok) {
           localStorage.setItem("synbot_config", JSON.stringify({
             apiBaseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || "",
@@ -84,6 +89,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         setIsAuthenticated(true);
         const roleList = authClient.getRoles();
         setRoles(roleList);
+        setMustChange(authClient.mustChangePassword());
         localStorage.setItem("synbot_config", JSON.stringify({
           apiBaseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || "",
           role: roleList[0] ?? "staff",
@@ -95,12 +101,14 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         localStorage.removeItem("synbot_config");
         setIsAuthenticated(false);
         setRoles([]);
+        setMustChange(false);
       },
       refresh: async () => {
         const ok = await authClient.refresh();
         const roleList = authClient.getRoles();
         setIsAuthenticated(ok || authClient.isAuthenticated());
         setRoles(roleList);
+        setMustChange(authClient.mustChangePassword());
         if (ok) {
           localStorage.setItem("synbot_config", JSON.stringify({
             apiBaseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() || "",
@@ -110,8 +118,9 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         return ok;
       },
       roles,
+      mustChangePassword,
     }),
-    [isAuthenticated, isLoading, roles, queryClient],
+    [isAuthenticated, isLoading, roles, mustChangePassword, queryClient],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

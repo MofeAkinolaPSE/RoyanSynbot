@@ -1,0 +1,100 @@
+/**
+ * The supplier's invoice, entered where stock is received (item 6.1; rec 160): supplier, invoice number, date, amount
+ * and a photo or scan. Used by the pharmacy's receive forms; the department stores' reorder dialog has the same fields.
+ * The server records it once and posts the supplier bill when the stock went into the books, otherwise keeps it for
+ * Finance (Purchases & Payables > Invoices from stores).
+ */
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { api } from "@/lib/api-client";
+
+export type InvoiceState = { supplier_id: string; supplier_name: string; number: string; date: string; amount: string; file: File | null };
+export const emptyInvoice = (): InvoiceState => ({
+  supplier_id: "", supplier_name: "", number: "", date: new Date().toISOString().slice(0, 10), amount: "", file: null,
+});
+
+/** The receive request's invoice fields (the supplier's name also fills the batch's free-text supplier). */
+export function invoicePayload(v: InvoiceState) {
+  return {
+    supplier: v.supplier_name.trim() || undefined,
+    supplier_id: v.supplier_id || undefined,
+    supplier_invoice_number: v.number.trim() || undefined,
+    invoice_date: v.number.trim() ? v.date || undefined : undefined,
+    invoice_amount: v.number.trim() && Number(v.amount) > 0 ? Number(v.amount) : undefined,
+  };
+}
+
+/** No invoice number = no invoice; with one, the supplier and an amount (or a unit cost) are needed. */
+export function invoiceReady(v: InvoiceState, unitCost?: string | number) {
+  return !v.number.trim() || (!!v.supplier_name.trim() && (Number(v.amount) > 0 || Number(unitCost) > 0));
+}
+
+/** After the receive call: attach the photo/scan and say where the invoice went. */
+export async function afterReceive(result: any, file: File | null, notify: (title: string, description?: string, bad?: boolean) => void) {
+  const inv = result?.invoice;
+  if (!inv) return;
+  if (file && inv.invoice_id) {
+    try { await api.hospital.supplierInvoices.upload(inv.invoice_id, file); }
+    catch (e: any) { notify("Invoice saved, but the photo did not attach", e?.message, true); }
+  }
+  notify(inv.status === "BILLED" ? `Bill ${inv.bill_number} posted to Purchases & Payables` : "Invoice saved for Finance", inv.status_note ?? undefined);
+}
+
+export function SupplierInvoiceFields({ value, onChange, goods }: { value: InvoiceState; onChange: (v: InvoiceState) => void; goods?: number }) {
+  const set = (p: Partial<InvoiceState>) => onChange({ ...value, ...p });
+  const [search, setSearch] = useState(value.supplier_name);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setSearch(value.supplier_name); }, [value.supplier_name]);
+  const sup = useQuery({
+    queryKey: ["store-suppliers", search],
+    queryFn: () => api.hospital.stores.get("/suppliers", { search }),
+    enabled: open && search.trim().length >= 2,
+    staleTime: 60_000,
+  });
+  const list: any[] = sup.data?.suppliers ?? [];
+  const amount = Number(value.amount) || 0;
+
+  return (
+    <div className="grid grid-cols-2 gap-3 rounded-md border p-3">
+      <div className="col-span-2">
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground" data-tour-id="supplier-invoice">Supplier's invoice</p>
+        <p className="text-[11px] text-muted-foreground">Enter the invoice that came with the delivery and attach a photo. It goes to Finance as a supplier bill. Leave the invoice number blank if there was none.</p>
+      </div>
+      <div className="relative col-span-2 space-y-1 sm:col-span-1">
+        <Label className="text-xs">Supplier</Label>
+        <Input value={search} placeholder="Search suppliers…"
+          onChange={(e) => { setSearch(e.target.value); setOpen(true); onChange({ ...value, supplier_id: "", supplier_name: e.target.value }); }}
+          onBlur={() => setTimeout(() => setOpen(false), 150)} />
+        {open && list.length > 0 && !value.supplier_id && (
+          <div className="absolute z-50 mt-1 max-h-40 w-full overflow-y-auto rounded-md border bg-popover shadow-md">
+            {list.map((s) => (
+              <button key={s.id} type="button" className="w-full px-3 py-1.5 text-left text-sm hover:bg-accent"
+                onMouseDown={() => { set({ supplier_id: String(s.id), supplier_name: s.name }); setOpen(false); }}>{s.name}</button>
+            ))}
+          </div>
+        )}
+        {value.supplier_id ? <p className="text-[11px] text-emerald-600 dark:text-emerald-400">On the supplier list.</p>
+          : value.supplier_name.trim().length >= 2 ? <p className="text-[11px] text-amber-600">Not picked from the list - Finance will add the supplier.</p> : null}
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Invoice no.</Label>
+        <Input value={value.number} onChange={(e) => set({ number: e.target.value })} />
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Invoice date</Label>
+        <Input type="date" value={value.date} onChange={(e) => set({ date: e.target.value })} />
+      </div>
+      <div className="space-y-1">
+        <Label className="text-xs">Invoice amount (₦)</Label>
+        <Input type="number" value={value.amount} onChange={(e) => set({ amount: e.target.value })} placeholder={goods ? String(goods) : "total on the invoice"} />
+        {!!goods && amount > goods && <p className="text-[11px] text-muted-foreground">₦{(amount - goods).toLocaleString()} over the stock value - booked as delivery / other charges.</p>}
+      </div>
+      <div className="col-span-2 space-y-1">
+        <Label className="text-xs">Photo or scan of the invoice (PDF, JPG, PNG - up to 10 MB)</Label>
+        <Input type="file" accept="application/pdf,image/*" capture="environment" onChange={(e) => set({ file: e.target.files?.[0] ?? null })} />
+      </div>
+    </div>
+  );
+}

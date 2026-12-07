@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import List, Optional
 
 import psycopg2.extras
 
@@ -264,7 +264,9 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
     for item, quote in zip(items, quotes):
         service = quote.get("service") or {}
         category = service.get("category") or item.get("category") or "misc"
-        payer_type = item.get("payer_type") or ("hmo" if (quote.get("insurance") or {}).get("active") else "private")
+        ins = quote.get("insurance") or {}
+        # staff (RHS) lines are claimed against the staff scheme like an HMO's, but reported as staff
+        payer_type = item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") else "private")
         item_rows.append({
             "billing_id": bill_id,
             "encounter_id": encounter_id,
@@ -381,7 +383,7 @@ def _attach_payer(bills: list[dict]) -> None:
     enc_ids = list({b["encounter_id"] for b in bills if b.get("encounter_id")})
     pat_ids = list({b["patient_id"] for b in bills if b.get("patient_id")})
     with _tx() as conn:
-        encs = {r["id"]: r for r in _q(conn, "SELECT id, payer_type, membership_id, encounter_type, bed_id FROM royan_encounters WHERE id = ANY(%s)",
+        encs = {r["id"]: r for r in _q(conn, "SELECT e.id, e.payer_type, e.membership_id, e.encounter_type, e.bed_id, sh.name AS scheme_name FROM royan_encounters e LEFT JOIN royan_hmos sh ON sh.id = e.payer_hmo_id WHERE e.id = ANY(%s)",
                                          (enc_ids,))} if enc_ids else {}
         ins = {r["patient_id"]: r for r in _q(conn, """
             SELECT DISTINCT ON (p.id) p.id AS patient_id, COALESCE(h.name, NULLIF(trim(p.hmo_provider), '')) AS hmo_name,
@@ -395,8 +397,9 @@ def _attach_payer(bills: list[dict]) -> None:
         i = ins.get(b.get("patient_id")) or {}
         payer = e.get("payer_type") or ("hmo" if (_num(b.get("hmo_covered"), 0.0) > 0 or i.get("has_policy")) else "private")
         b["payer_type"] = payer
-        b["hmo_name"] = i.get("hmo_name") if payer == "hmo" else None
-        b["membership_id"] = (e.get("membership_id") or i.get("membership_id")) if payer == "hmo" else None
+        # RHS (staff) bills show their staff scheme (ROYAN STAFF...); the scheme is on the visit, else ROYAN STAFF
+        b["hmo_name"] = i.get("hmo_name") if payer == "hmo" else (e.get("scheme_name") or "ROYAN STAFF") if payer == "staff" else None
+        b["membership_id"] = (e.get("membership_id") or i.get("membership_id")) if payer in ("hmo", "staff") else None
         # Inpatient vs outpatient, so the cashier can split the two billing queues.
         # A bill is inpatient when its encounter was admitted (type set to
         # inpatient) or linked to a bed; everything else is outpatient.
@@ -2073,23 +2076,96 @@ def front_desk_quote(encounter_id: int, specialty: Optional[str] = None, kind: O
                 "new_patient": sb.is_new_patient(conn, enc["patient_id"], encounter_id)}
 
 
-@router.get("/consultation-quote")
-def consultation_quote_for(patient_id: int, department: Optional[str] = None, doctor_id: Optional[str] = None,
-                           specialty: Optional[str] = None, kind: Optional[str] = None, user=Depends(verify_jwt)):
-    """Before the encounter exists: what registration + consultation will cost for this patient, clinic and doctor."""
+@router.get("/visit-purposes")
+def list_visit_purposes(user=Depends(verify_jwt)):
+    """The visit types the front desk offers (items 2.2 / 2.3), each with its fee rule and the services it can pick."""
     from src.fin.db import tx as _tx
     from src.services import stage_billing as sb
     with _tx() as conn:
-        fake = {"id": 0, "patient_id": patient_id, "department": department, "doctor_id": doctor_id}
-        c = sb.consultation_quote(conn, fake, specialty, kind)
+        return {"purposes": sb.visit_purposes(conn)}
+
+
+class VisitPurposeUpdate(BaseModel):
+    label: Optional[str] = Field(None, min_length=2)
+    description: Optional[str] = None
+    charge_registration: Optional[bool] = None
+    charge_consultation: Optional[bool] = None
+    needs_specialty: Optional[bool] = None
+    default_department: Optional[str] = None
+    is_active: Optional[bool] = None
+    desk_service_ids: Optional[List[int]] = None   # the short list the desk picks from (procedures)
+
+
+@router.get("/visit-purposes/all")
+def list_all_visit_purposes(user=Depends(verify_jwt)):
+    """Every visit type, switched off ones included - for the fee schedule page."""
+    from src.fin.db import tx as _tx
+    from src.services import stage_billing as sb
+    with _tx() as conn:
+        rows = sb.visit_purpose_rows(conn, active_only=False)
+    for r in rows:   # the page shows the rule; a short desk list (procedures) is shown and edited there
+        svcs = r.pop("services", [])
+        r["service_count"] = len(svcs)
+        r["desk_services"] = svcs if r.get("desk_service_ids") else []
+    return {"purposes": rows}
+
+
+@router.put("/visit-purposes/{code}")
+def update_visit_purpose(code: str, payload: VisitPurposeUpdate, user=Depends(require_role("admin", "finance", "management"))):
+    """Finance changes a visit type's fee rule: whether new patients pay registration, whether a consultation is
+    charged, whether it needs a specialist clinic, its department, or switches it off."""
+    from src.constants import HOSPITAL_DEPARTMENTS
+    from src.fin.db import q as _q, q1 as _q1, tx as _tx
+    data = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if data.get("default_department") and data["default_department"] not in HOSPITAL_DEPARTMENTS:
+        raise HTTPException(status_code=422, detail=f"Unknown department '{data['default_department']}'")
+    if code == "consultation" and data.get("is_active") is False:
+        raise HTTPException(status_code=422, detail="The doctor consultation visit type cannot be switched off")
+    with _tx() as conn:
+        if data.get("desk_service_ids") is not None:
+            ids = list(dict.fromkeys(int(x) for x in data["desk_service_ids"]))
+            found = {r["id"] for r in _q(conn, "SELECT id FROM royan_service_catalog WHERE id = ANY(%s) AND category <> 'imaging'", (ids,))}
+            if set(ids) - found:
+                raise HTTPException(status_code=422, detail=f"Not on the price list: {sorted(set(ids) - found)}")
+            data["desk_service_ids"] = ids
+        if not data:
+            row = _q1(conn, "SELECT * FROM royan_visit_purposes WHERE code=%s", (code,))
+        else:
+            sets = ", ".join(f"{k}=%s" for k in data)
+            row = _q1(conn, f"UPDATE royan_visit_purposes SET {sets}, updated_by=%s, updated_at=now() WHERE code=%s RETURNING *",
+                      list(data.values()) + [user.get("sub"), code])
+    if not row:
+        raise HTTPException(status_code=404, detail="Visit type not found")
+    _audit("visit_purpose_saved", data, user, "visit_purpose", code)
+    return row
+
+
+@router.get("/consultation-quote")
+def consultation_quote_for(patient_id: int, department: Optional[str] = None, doctor_id: Optional[str] = None,
+                           specialty: Optional[str] = None, kind: Optional[str] = None, purpose: Optional[str] = None,
+                           service_ids: Optional[str] = Query(None, description="comma-separated catalogue ids"),
+                           user=Depends(verify_jwt)):
+    """Before the encounter exists: what the front desk will bill for this patient and visit type - registration
+    (new patients), the consultation (doctor / specialist visits), the ANC booking or follow-up and each service
+    picked - line by line."""
+    from src.fin.db import tx as _tx
+    from src.services import stage_billing as sb
+    def _ids(s):
+        return [int(x) for x in (s or "").split(",") if x.strip().isdigit()]
+    ids = _ids(service_ids)
+    with _tx() as conn:
+        p = sb.purpose(conn, purpose)
+        fake = {"id": 0, "patient_id": patient_id, "department": department, "doctor_id": doctor_id, "visit_purpose": p["code"]}
+        c = sb.consultation_quote(conn, fake, specialty, kind) if p["charge_consultation"] else None
         new = sb.is_new_patient(conn, patient_id, 0)
-        reg = None
-        if new:
-            from src.fin.db import q1 as _q1
-            reg = _q1(conn, """SELECT s.name, s.base_price FROM royan_billing_settings k JOIN royan_service_catalog s ON s.id::text=k.value
-                               WHERE k.key='registration_service_id'""")
-        total = float(c["unit_price"]) + float((reg or {}).get("base_price") or 0)
-        return {"consultation": c, "new_patient": new, "registration": reg, "total": total}
+        lines = sb.front_desk_items(conn, fake, specialty, kind, None, ids)
+        reg = next(({"name": i["description"], "base_price": i["unit_price"]} for i in lines if i["source"] == "registration"), None)
+        out = [{"description": i["description"], "amount": float(i["unit_price"]) * float(i["quantity"]), "source": i["source"],
+                "entity": "ROYAN"} for i in lines]
+        total = round(sum(l["amount"] for l in out), 2)
+        return {"purpose": {"code": p["code"], "label": p["label"]}, "consultation": c, "new_patient": new,
+                "registration": reg, "lines": out,
+                "total": total}
 
 
 class ReleaseRequest(BaseModel):

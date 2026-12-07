@@ -226,6 +226,8 @@ def person(key: str) -> Dict[str, Any]:
     for s in sessions:
         end = s["ended_at"] or now()
         s["worked_seconds"] = int(max(0, (end - s["started_at"]).total_seconds() - s["break_seconds"]))
+    from src.services.my_details import personal_for_hr
+    p = {**p, "personal": personal_for_hr(p.get("staff_id"))}
     return {**p, "clock": None if not open_s else {"started_at": open_s["started_at"], "on_break": bool(open_s["break_started_at"]),
                                                    "worked_seconds": int(_worked_seconds(open_s))},
             "status": "working" if open_s else ("online" if p["user_id"] in online_ids() else "offline"),
@@ -240,7 +242,7 @@ def update_person(user: Dict[str, Any], key: str, data: Dict[str, Any]) -> Dict[
         staff_id = p["staff_id"] or ensure_profile(conn, p["user_id"])
         sets, vals = [], []
         # `department` is the team (derived from the HR record's role); `unit` is royan_staff.department
-        fields = {"name": "full_name", "unit": "department", "job_title": "designation", "phone": "phone",
+        fields = {"name": "full_name", "unit": "department", "job_title": "designation", "phone": "phone", "personal_email": "personal_email",
                   "start_date": "joined_at", "weekly_hours": "weekly_hours", "monthly_gross": "monthly_gross",
                   "employment_type": "employment_type"}
         for k, col in fields.items():
@@ -258,6 +260,11 @@ def update_person(user: Dict[str, Any], key: str, data: Dict[str, Any]) -> Dict[
                     raise ValueError("Monthly gross pay cannot be negative")
                 if k == "employment_type" and v not in ("full_time", "part_time", "contract", "locum"):
                     raise ValueError("Unknown employment type")
+                if k == "personal_email" and v:
+                    v = v.lower()
+                    from src.services.credentials import EMAIL_RE
+                    if not EMAIL_RE.match(v):
+                        raise ValueError("The personal email does not look right")
                 sets.append(f"{col}=%s"); vals.append(v)
         if data.get("department"):
             if data["department"] not in DEPARTMENTS:

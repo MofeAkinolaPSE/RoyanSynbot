@@ -97,7 +97,11 @@ services:
     networks:
       - royan_net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-royan}"]
+      # -h 127.0.0.1: check over TCP, not the Unix socket. On a fresh volume Postgres first runs the
+      # init scripts on a socket-only temp server; a socket check passes then, and services that
+      # wait for "healthy" (glitchtip-db-init, backend) get "Connection refused" over the network.
+      # -d: without it pg_isready probes a database named after the user, logging FATAL every 10s.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER:-royan} -d $${POSTGRES_DB:-royan_hospital}"]
       interval: 10s
       timeout: 5s
       retries: 10

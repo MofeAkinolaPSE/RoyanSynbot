@@ -187,3 +187,33 @@ def patch_tour_state(body: Dict[str, Any], user: dict = Depends(verify_jwt)):
     merged_tour_state = {**(profile.get("tour_state") or {}), **body}
     updated = update_my_profile(email, {"tour_state": merged_tour_state})
     return {"data": updated.get("tour_state") if updated else merged_tour_state}
+
+
+# ─── My details (client request, 5 Dec): staff fill in their own phone and essentials; HR reads them ─────────
+
+@router.get("/me/details")
+def get_my_details(user: dict = Depends(verify_jwt)):
+    from src.services.my_details import get_details
+    sub = str((user or {}).get("sub") or "")
+    if len(sub) != 36:
+        raise HTTPException(status_code=400, detail="This sign-in is not linked to a staff account")
+    try:
+        return get_details(sub)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.put("/me/details")
+def put_my_details(body: Dict[str, Any], user: dict = Depends(verify_jwt)):
+    from src.db import audit_event
+    from src.services.my_details import DetailsError, save_details
+    sub = str((user or {}).get("sub") or "")
+    if len(sub) != 36:
+        raise HTTPException(status_code=400, detail="This sign-in is not linked to a staff account")
+    try:
+        out = save_details(sub, body or {})
+    except DetailsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    audit_event("staff_details_self_updated", {"fields": sorted(k for k, v in (body or {}).items() if v not in (None, ""))},
+                actor_id=sub, subject_type="staff", subject_id=out["staff_id"])
+    return out

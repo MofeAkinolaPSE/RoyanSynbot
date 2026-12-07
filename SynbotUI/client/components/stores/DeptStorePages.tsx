@@ -1,3 +1,4 @@
+import { VaccinePrices } from "@/components/mch/VaccinePrices";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -14,6 +15,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { cn } from "@/lib/utils";
 import { StoreApiContext, DeptAdjust, DeptAdd, DEPT_LABEL } from "@/components/books/DepartmentStock";
 import { act } from "@/components/books/kit";
+import { toast } from "sonner";
+import { api as apiClient } from "@/lib/api-client";
 import { Dict, naira, num, fmtDate, today } from "@/lib/books-api";
 
 /** Read the department-store API provided by the page (the Department Stores page uses /stock/stores). */
@@ -249,24 +252,37 @@ function ReorderDialog({ dept, item, onClose, onDone }: { dept: string; item: It
 // ─── Reorder: receive a delivery (adds stock + posts the supplier bill) ─────
 function ReceiveDialog({ reorder, onClose, onDone }: { reorder: Dict | null; onClose: () => void; onDone: () => void }) {
   const api = useContext(StoreApiContext);
-  const [f, setF] = useState({ quantity: "", unit_cost: "", batch_number: "", manufacture_date: "", expiry_date: "", supplier_invoice_number: "", bill_date: today() });
+  const blank = () => ({ quantity: reorder?.requested_qty != null ? String(reorder.requested_qty) : "", unit_cost: "", batch_number: "", manufacture_date: "", expiry_date: "", supplier_invoice_number: "", invoice_amount: "", bill_date: today() });
+  const [f, setF] = useState(blank);
   const [supplierId, setSupplierId] = useState("");
   const [supplierText, setSupplierText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const key = reorder?.id ?? "";
-  useEffect(() => { setF({ quantity: reorder?.requested_qty != null ? String(reorder.requested_qty) : "", unit_cost: "", batch_number: "", manufacture_date: "", expiry_date: "", supplier_invoice_number: "", bill_date: today() }); setSupplierId(""); setSupplierText(reorder?.supplier_name ?? ""); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [key]);
+  useEffect(() => { setF(blank()); setSupplierId(""); setSupplierText(reorder?.supplier_name ?? ""); setFile(null); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [key]);
 
   const { data: supData } = useStore<Dict>("/suppliers", { search: supplierText || undefined }, !!reorder && supplierText.length >= 2);
   const suppliers: Dict[] = supData?.suppliers ?? [];
+  const goods = Number(f.quantity) * Number(f.unit_cost) || 0;
+  const hasInvoice = !!f.supplier_invoice_number.trim();
+  const invoiceReady = !hasInvoice || ((!!supplierId || !!supplierText.trim()) && (!!f.invoice_amount || !!f.unit_cost));
 
   const submit = async () => {
     if (!reorder) return;
     setBusy(true);
-    const r = await act(() => api.post(`/reorders/${reorder.id}/receive`, {
+    const r: any = await act(() => api.post(`/reorders/${reorder.id}/receive`, {
       quantity: f.quantity || undefined, unit_cost: f.unit_cost || undefined,
       batch_number: f.batch_number || undefined, manufacture_date: f.manufacture_date || undefined, expiry_date: f.expiry_date || undefined,
-      supplier_id: supplierId || undefined, supplier_invoice_number: f.supplier_invoice_number || undefined, bill_date: f.bill_date || undefined,
+      supplier_id: supplierId || undefined, supplier_name: !supplierId && supplierText.trim() ? supplierText.trim() : undefined,
+      supplier_invoice_number: f.supplier_invoice_number || undefined, invoice_amount: f.invoice_amount || undefined, bill_date: f.bill_date || undefined,
     }), "Delivery received");
+    if (r?.invoice?.invoice_id && file) {               // the scan / photo goes with the invoice record
+      await act(() => apiClient.hospital.supplierInvoices.upload(r.invoice.invoice_id, file), "Invoice attached");
+    }
+    if (r?.invoice) {
+      toast.message(r.invoice.status === "BILLED" ? `Bill ${r.invoice.bill_number} posted to Purchases & Payables` : "Invoice saved for Finance",
+        { description: r.invoice.status_note ?? undefined });
+    }
     setBusy(false);
     if (r) { onDone(); onClose(); }
   };
@@ -281,8 +297,8 @@ function ReceiveDialog({ reorder, onClose, onDone }: { reorder: Dict | null; onC
           <div className="space-y-1"><Label className="text-xs">Batch</Label><Input value={f.batch_number} onChange={(e) => setF({ ...f, batch_number: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Manufactured</Label><Input type="date" value={f.manufacture_date} onChange={(e) => setF({ ...f, manufacture_date: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Expiry</Label><Input type="date" value={f.expiry_date} onChange={(e) => setF({ ...f, expiry_date: e.target.value })} /></div>
-          <div className="col-span-2 border-t pt-2 mt-1"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Supplier bill (optional)</p>
-            <p className="text-[11px] text-muted-foreground">Pick the supplier and enter their invoice number to post the bill in Roy Books now. Leave blank to just take the stock in and enter the bill later.</p></div>
+          <div className="col-span-2 border-t pt-2 mt-1"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Supplier's invoice</p>
+            <p className="text-[11px] text-muted-foreground">Enter the invoice that came with the delivery and attach a photo or scan. It goes to Finance as a supplier bill - posted at once when this store is in the books. Leave the invoice number blank if there was no invoice.</p></div>
           <div className="space-y-1 relative">
             <Label className="text-xs">Supplier</Label>
             <Input value={supplierText} onChange={(e) => { setSupplierText(e.target.value); setSupplierId(""); }} placeholder="Search suppliers…" />
@@ -294,13 +310,25 @@ function ReceiveDialog({ reorder, onClose, onDone }: { reorder: Dict | null; onC
                 ))}
               </div>
             )}
-            {supplierId && <p className="text-[11px] text-emerald-600 dark:text-emerald-400">Supplier selected — the bill will post.</p>}
+            {supplierId && <p className="text-[11px] text-emerald-600 dark:text-emerald-400">On the supplier list.</p>}
+            {!supplierId && supplierText.trim().length >= 2 && <p className="text-[11px] text-amber-600">Not picked from the list - Finance will add the supplier.</p>}
           </div>
-          <div className="space-y-1"><Label className="text-xs">Supplier invoice no.</Label><Input value={f.supplier_invoice_number} onChange={(e) => setF({ ...f, supplier_invoice_number: e.target.value })} /></div>
+          <div className="space-y-1"><Label className="text-xs">Invoice no.</Label><Input value={f.supplier_invoice_number} onChange={(e) => setF({ ...f, supplier_invoice_number: e.target.value })} /></div>
+          <div className="space-y-1"><Label className="text-xs">Invoice date</Label><Input type="date" value={f.bill_date} onChange={(e) => setF({ ...f, bill_date: e.target.value })} /></div>
+          <div className="space-y-1">
+            <Label className="text-xs">Invoice amount (₦)</Label>
+            <Input type="number" value={f.invoice_amount} onChange={(e) => setF({ ...f, invoice_amount: e.target.value })} placeholder={goods ? String(goods) : "total on the invoice"} />
+            {goods > 0 && Number(f.invoice_amount) > goods && <p className="text-[11px] text-muted-foreground">₦{(Number(f.invoice_amount) - goods).toLocaleString()} over the stock value - booked as delivery / other charges.</p>}
+            {!f.unit_cost && Number(f.invoice_amount) > 0 && Number(f.quantity) > 0 && <p className="text-[11px] text-muted-foreground">Unit cost will be ₦{(Number(f.invoice_amount) / Number(f.quantity)).toLocaleString(undefined, { maximumFractionDigits: 2 })}.</p>}
+          </div>
+          <div className="col-span-2 space-y-1">
+            <Label className="text-xs">Photo or scan of the invoice (PDF, JPG, PNG - up to 10 MB)</Label>
+            <Input type="file" accept="application/pdf,image/*" capture="environment" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button disabled={busy || !f.quantity} onClick={submit}>{busy ? "Saving…" : "Receive"}</Button>
+          <Button disabled={busy || !f.quantity || !invoiceReady} onClick={submit}>{busy ? "Saving…" : "Receive"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -366,6 +394,65 @@ const FILTERS = [
   { value: "expiring", label: "Expiring ≤30d" },
 ];
 
+// ─── Quick-add: the same on every store ───────────────────────────────────
+const QUICK_ORDER = ["used", "consumable", "other_store"];
+const QUICK_SHOWN = 24;
+
+function QuickAddCard({ dept, title, groups, rows, onAdd, startOpen }: {
+  dept: string; title?: string; groups: Dict; rows: Dict[]; onAdd: (r: Dict) => void; startOpen: boolean;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const [all, setAll] = useState<Record<string, boolean>>({});
+  const [term, setTerm] = useState("");
+  const Icon = dept === "IMMUNISATION" ? Syringe : (STORE_ICON[dept] ?? Package);
+  const t = term.trim().toLowerCase();
+  const byGroup = QUICK_ORDER.map((g) => ({ g, items: rows.filter((r) => (r.group ?? "used") === g && (!t || String(r.item).toLowerCase().includes(t))) }))
+    .filter((x) => x.items.length > 0);
+  return (
+    <Card className="border-dashed">
+      <CardHeader className="pb-2">
+        <button className="flex w-full items-center justify-between gap-2 text-left" data-tour-id="store-quick-add" onClick={() => setOpen(!open)}>
+          <CardTitle className="flex items-center gap-2 text-sm font-semibold"><Icon className="h-4 w-4" /> Quick add · {title ?? "Known items"}
+            <span className="text-xs font-normal text-muted-foreground">{rows.length} not on the shelf</span></CardTitle>
+          <ChevronRight className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-90")} />
+        </button>
+        {open && <p className="text-xs text-muted-foreground">Click an item to add it to this store: its name{dept === "IMMUNISATION" ? "" : ", code and last cost"} are filled in, so just set the quantity and expiry.</p>}
+      </CardHeader>
+      {open && (
+        <CardContent className="space-y-3">
+          {rows.length > 12 && (
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <Input placeholder="Filter…" value={term} onChange={(e) => setTerm(e.target.value)} className="h-8 pl-8 text-sm" />
+            </div>
+          )}
+          {byGroup.length === 0 && <p className="text-xs text-muted-foreground">Nothing matches.</p>}
+          {byGroup.map(({ g, items }) => (
+            <div key={g}>
+              {groups[g] && <p className="mb-1.5 text-[11px] text-muted-foreground">{groups[g]}</p>}
+              <div className="flex flex-wrap gap-1.5">
+                {(all[g] || t ? items : items.slice(0, QUICK_SHOWN)).map((r) => (
+                  <button key={`${g}-${r.item}`} onClick={() => onAdd(r)}
+                          title={[r.given ? `${num(r.given)} times` : null, r.last_given ? `last ${fmtDate(r.last_given)}` : null, r.unit_cost ? naira(r.unit_cost) : null].filter(Boolean).join(" · ")}
+                          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors hover:border-primary hover:bg-primary/5">
+                    <Plus className="h-3 w-3 text-muted-foreground" />{r.item}
+                    {r.given ? <span className="tabular-nums text-muted-foreground">· {num(r.given)}</span> : null}
+                  </button>
+                ))}
+                {!t && items.length > QUICK_SHOWN && !all[g] && (
+                  <button onClick={() => setAll({ ...all, [g]: true })} className="rounded-full px-2.5 py-1 text-xs text-primary hover:underline">
+                    {items.length - QUICK_SHOWN} more
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </CardContent>
+      )}
+    </Card>
+  );
+}
+
 // ─── One store page ────────────────────────────────────────────────────────
 export function StorePage({ dept }: { dept: string }) {
   const qc = useQueryClient();
@@ -374,7 +461,7 @@ export function StorePage({ dept }: { dept: string }) {
   const [filter, setFilter] = useState("all");
   const [adjusting, setAdjusting] = useState<Dict | null>(null);
   const [adding, setAdding] = useState(false);
-  const [prefillName, setPrefillName] = useState<string | undefined>(undefined);
+  const [prefillItem, setPrefillItem] = useState<Dict | undefined>(undefined);
   const [reorderItem, setReorderItem] = useState<ItemGroup | null>(null);
 
   const { data: overview } = useStore<Dict>("/inventory/departments");
@@ -384,9 +471,9 @@ export function StorePage({ dept }: { dept: string }) {
   const { data: rowsData, isLoading, error } = useStore<Dict[]>(`/inventory/departments/${dept}`, { include_empty: true });
   const rows: Dict[] = rowsData ?? [];
 
-  // Immunisation: the vaccines we know from the records (what has been given) — shown as quick-add
-  // chips so this store is not a blank page even before anything is stocked.
-  const { data: usageData } = useStore<Dict>(`/inventory/departments/${dept}/usage`, undefined, dept === "IMMUNISATION");
+  // Quick-add (6.3): what this store is known to use - vaccines given, items dispensed to its patients, the hospital's
+  // consumables, what the other stores stock - as chips, so no store starts as a blank page.
+  const { data: usageData } = useStore<Dict>(`/inventory/departments/${dept}/usage`);
 
   const groups = useMemo(() => groupItems(rows), [rows]);
   const belowReorder = groups.filter((g) => g.reorder != null && g.qty <= g.reorder).length;
@@ -401,14 +488,12 @@ export function StorePage({ dept }: { dept: string }) {
 
   const label = DEPT_LABEL[dept] ?? dept;
 
-  // Known vaccines from the records that are not already on the shelf — the quick-add list.
-  const onShelf = new Set(groups.map((g) => g.name.trim().toUpperCase().replace(/\s+/g, " ")));
-  const knownVaccines: string[] = ((usageData?.rows as Dict[]) ?? [])
-    .map((r) => String(r.item || "").trim())
-    .filter((n) => n && !onShelf.has(n.toUpperCase().replace(/\s+/g, " ")))
-    .slice(0, 40);
+  // Known items that are not already on the shelf — the quick-add list.
+  const norm = (v: any) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+  const onShelf = new Set(groups.map((g) => norm(g.name)));
+  const known: Dict[] = ((usageData?.rows as Dict[]) ?? []).filter((r) => r.item && !onShelf.has(norm(r.item)));
 
-  const openAdd = (name?: string) => { setPrefillName(name); setAdding(true); };
+  const openAdd = (item?: Dict) => { setPrefillItem(item ? { item_name: String(item.item).trim(), item_code: item.item_code, unit_cost: item.unit_cost } : undefined); setAdding(true); };
 
   return (
     <div className="space-y-5">
@@ -451,25 +536,8 @@ export function StorePage({ dept }: { dept: string }) {
         </div>
       </div>
 
-      {/* Known vaccines from the records — quick-add so the Immunisation store is not a blank page */}
-      {knownVaccines.length > 0 && (
-        <Card className="border-dashed">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2"><Syringe className="h-4 w-4" /> Vaccines from the records</CardTitle>
-            <p className="text-xs text-muted-foreground">These vaccines have been given here but are not on the shelf yet. Click one to add it to the store (its name is filled in — just set the quantity and expiry).</p>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-wrap gap-1.5">
-              {knownVaccines.map((v) => (
-                <button key={v} onClick={() => openAdd(v)}
-                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors hover:border-primary hover:bg-primary/5">
-                  <Plus className="h-3 w-3 text-muted-foreground" />{v}
-                </button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      {/* Quick-add: what this store is known to use, not on the shelf yet */}
+      {known.length > 0 && <QuickAddCard dept={dept} title={usageData?.title} groups={usageData?.groups ?? {}} rows={known} onAdd={openAdd} startOpen={rows.length === 0} />}
 
       {/* Item cards */}
       {isLoading ? (
@@ -482,8 +550,8 @@ export function StorePage({ dept }: { dept: string }) {
           {rows.length === 0 ? `Nothing is on the ${label} shelves yet.` : "No items match."}
           {rows.length === 0 && (
             <p className="mt-1 text-xs">
-              {knownVaccines.length > 0
-                ? "Click a vaccine above to stock it, or use Add item."
+              {known.length > 0
+                ? "Click an item above to stock it, or use Add item."
                 : <>Add each item with <span className="font-medium">Add item</span> (or count the store).</>}
             </p>
           )}
@@ -525,8 +593,11 @@ export function StorePage({ dept }: { dept: string }) {
         </Card>
       )}
 
+      {/* What each vaccine is charged at: set here by the team that stocks them */}
+      {dept === "IMMUNISATION" && <VaccinePrices defaultOpen />}
+
       <DeptAdjust item={adjusting} onClose={() => setAdjusting(null)} />
-      <DeptAdd open={adding} dept={dept} initialName={prefillName} onClose={() => { setAdding(false); setPrefillName(undefined); }} />
+      <DeptAdd open={adding} dept={dept} initialItem={prefillItem as any} onClose={() => { setAdding(false); setPrefillItem(undefined); }} />
       <ReorderDialog dept={dept} item={reorderItem} onClose={() => setReorderItem(null)} onDone={() => qc.invalidateQueries({ queryKey: [api.prefix] })} />
     </div>
   );

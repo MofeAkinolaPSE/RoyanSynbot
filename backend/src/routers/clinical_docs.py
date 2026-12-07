@@ -1015,14 +1015,25 @@ def search_surgery_catalog(
     limit: int = Query(30, ge=1, le=100),
     user=Depends(verify_jwt),
 ):
-    """Named procedures with surgeon fees — powers the Plan 'Procedure' button."""
+    """Procedures for the Plan 'Procedure' button and the theatre booking form. The priced procedures in the service
+    catalogue come first (what the bill uses - `service_id` is set, `surgeon_fee` carries the price); the surgery
+    catalogue's names follow, unpriced (it has no fees), for anything the service list does not have."""
+    from src.fin.db import q as _q, tx as _tx
+    term = f"%{q.strip()}%" if q and q.strip() else "%"
     try:
-        query = db.table(TABLE_SURGERY_CATALOG).select(
-            "id,name,description,category_name,sub_category_name,surgeon_fee"
-        ).eq("is_active", True)
-        if q and q.strip():
-            query = query.ilike("name", f"%{q.strip()}%")
-        rows = query.order("name").limit(limit).execute().data or []
+        with _tx() as conn:
+            rows = _q(conn, """
+                SELECT * FROM (
+                  SELECT s.id, s.name, NULL::text AS description, 'Procedure' AS category_name, NULL::text AS sub_category_name,
+                         s.base_price AS surgeon_fee, s.id AS service_id, true AS priced
+                  FROM royan_service_catalog s
+                  WHERE s.category = 'procedure' AND COALESCE(s.is_active, true) AND s.name ILIKE %s
+                  UNION ALL
+                  SELECT c.id, c.name, c.description, c.category_name, c.sub_category_name, NULL, NULL, false
+                  FROM royan_surgery_catalog c
+                  WHERE c.is_active AND c.name ILIKE %s
+                    AND NOT EXISTS (SELECT 1 FROM royan_service_catalog s WHERE upper(s.name) = upper(c.name))
+                ) x ORDER BY NOT priced, name LIMIT %s""", (term, term, limit))
         return {"procedures": rows, "count": len(rows)}
     except Exception as exc:
         logger.error("Surgery catalog search failed: %s", exc)

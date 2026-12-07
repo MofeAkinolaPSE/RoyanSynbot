@@ -22,6 +22,7 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { ConsultationFees } from "@/components/billing/ConsultationFees";
+import { VisitTypeRules } from "@/components/billing/VisitTypeRules";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 
 const FEE_CATEGORIES = ["consultation", "procedure", "lab", "radiology", "pharmacy", "nursing", "theatre", "ward", "other"];
@@ -124,6 +125,8 @@ export default function FeeSchedule() {
       </div>
 
       <ConsultationFees />
+
+      <VisitTypeRules />
 
       {/* What the lower table is — it confused the client ("why is it empty?"). */}
       <Card data-tour-id="fee-other-services" className="border-dashed">

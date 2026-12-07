@@ -854,6 +854,50 @@ def _r_critical_results(user) -> List[Dict[str, Any]]:
                   r["resulted_at"], True, "/hospital/lab", "lab_result") for r in rows]
 
 
+def _r_my_results(user) -> List[Dict[str, Any]]:
+    """Investigations I ordered: results back in the last 3 days (critical ones flagged), and anything still out
+    after 7 days to chase. Training, 2 Dec 2026: "when the test is done, you should see on your workspace that the
+    test is done". Orders store ordered_by as the orderer's JWT sub."""
+    sub = str(user.get("sub") or "")
+    if not sub:
+        return []
+    with tx() as conn:
+        back = q(conn, f"""SELECT o.id, 'lab' AS kind, o.test_name AS label, r.resulted_at AS at,
+                                  (r.is_critical OR r.interpretation='critical') AS critical, {_PATIENT} AS patient, p.mrn
+                           FROM royan_lab_orders o JOIN royan_patients p ON p.id=o.patient_id
+                           JOIN LATERAL (SELECT resulted_at, is_critical, interpretation FROM royan_lab_results
+                                         WHERE lab_order_id=o.id ORDER BY resulted_at DESC NULLS LAST LIMIT 1) r ON true
+                           WHERE o.external_source IS NULL AND o.ordered_by=%s AND o.status='resulted'
+                             AND r.resulted_at > now() - interval '3 days'
+                           UNION ALL
+                           SELECT o.id, 'scan', concat_ws(' ', upper(o.modality), o.test_name), o.reported_at, false, {_PATIENT}, p.mrn
+                           FROM royan_radiology_orders o JOIN royan_patients p ON p.id=o.patient_id
+                           WHERE o.external_source IS NULL AND o.ordered_by=%s AND o.status='reported'
+                             AND o.reported_at > now() - interval '3 days'
+                           ORDER BY 5 DESC, 4 DESC""", (sub, sub))
+        out_ = q(conn, f"""SELECT o.id, 'lab' AS kind, o.test_name AS label, o.ordered_at AS at, {_PATIENT} AS patient, p.mrn
+                           FROM royan_lab_orders o JOIN royan_patients p ON p.id=o.patient_id
+                           WHERE o.external_source IS NULL AND o.ordered_by=%s AND o.status NOT IN ('resulted','cancelled')
+                             AND o.ordered_at < now() - interval '7 days'
+                           UNION ALL
+                           SELECT o.id, 'scan', concat_ws(' ', upper(o.modality), o.test_name), COALESCE(o.ordered_at, o.created_at), {_PATIENT}, p.mrn
+                           FROM royan_radiology_orders o JOIN royan_patients p ON p.id=o.patient_id
+                           WHERE o.external_source IS NULL AND o.ordered_by=%s
+                             AND COALESCE(o.status,'ordered') NOT IN ('reported','completed','cancelled')
+                             AND COALESCE(o.ordered_at, o.created_at) < now() - interval '7 days'
+                           ORDER BY 4""", (sub, sub))
+    items = [_item(f"{r['kind']}-{r['id']}",
+                   f"{'CRITICAL result' if r['critical'] else 'Result back'}: {r['label']} - {r['patient']}",
+                   f"{r['mrn']} · {'lab' if r['kind'] == 'lab' else 'imaging'} · back {_waited(_mins(r['at']))} ago",
+                   r["at"], bool(r["critical"]), "/hospital/doctor?tab=patients",
+                   "lab_order" if r["kind"] == "lab" else "radiology_order") for r in back]
+    items += [_item(f"{r['kind']}-{r['id']}", f"Still out - chase: {r['label']} - {r['patient']}",
+                    f"{r['mrn']} · ordered {_mins(r['at']) // 1440} days ago",
+                    r["at"], True, "/hospital/doctor?tab=patients",
+                    "lab_order" if r["kind"] == "lab" else "radiology_order") for r in out_]
+    return items
+
+
 def _r_triage(user) -> List[Dict[str, Any]]:
     """Patients registered today and not yet triaged."""
     with tx() as conn:
@@ -1082,9 +1126,54 @@ def _r_payroll_drafts(user) -> List[Dict[str, Any]]:
                   r["period"] < today().replace(day=1), "/hr?tab=payroll", "payroll") for r in rows]
 
 
+def _r_quality_overdue(user) -> List[Dict[str, Any]]:
+    """QA (8.1): complaints, incidents, repairs, audits and servicing past their due date, and poor feedback unanswered
+    after two days - so overdue issues reach the QA manager without anyone chasing (q&S requirement.txt s4)."""
+    from src.services import qa_dashboard
+    return [_item(f"{r['kind']}:{r['id']}", f"Overdue {r['kind_label'].lower()}: {r['title'][:80]}",
+                  f"{r['department']} · due {r['due']:%d %b}", r["due"], True, r["link"], f"qa_{r['kind']}")
+            for r in qa_dashboard.attention_items()]
+
+
+def _r_my_capas(user) -> List[Dict[str, Any]]:
+    """QA (8.4): the corrective actions this person owns, until they mark them done."""
+    from src.services import qa_capa
+    return [_item(f"capa:{r['id']}", f"{r['ref']}: {r['title'][:90]}",
+                  f"{r['status_label']} · due {r['due_on']:%d %b}" + (" · escalated to management" if r["escalated"] else ""),
+                  r["due_on"], r["overdue"], f"/quality/capa?capa={r['id']}", "qa_capa")
+            for r in qa_capa.my_open(user)]
+
+
+def _r_my_training(user) -> List[Dict[str, Any]]:
+    """QA (8.5): required training this person has never done, has let expire, or must renew within 30 days."""
+    from src.services import qa_training
+    word = {"never": "not done yet", "expired": "expired", "due": "expires soon"}
+    return [_item(f"training:{r['topic_id']}", f"Training {word[r['status']]}: {r['topic']}",
+                  f"Valid until {r['valid_until']:%d %b %Y}" if r["valid_until"] else "No record of it",
+                  r["valid_until"], r["status"] in ("never", "expired"), "/quality/training?tab=mine", "qa_training")
+            for r in qa_training.my_due(user)]
+
+
+def _r_policies_to_read(user) -> List[Dict[str, Any]]:
+    """QA (8.5): published policies and SOPs this person must confirm they have read."""
+    from src.services import qa_policies
+    return [_item(f"policy:{r['id']}", f"Please read: {r['title'][:90]}", f"{r['ref']} · version {r['version']}", None, False,
+                  f"/quality/policies?policy={r['id']}", "qa_policy")
+            for r in qa_policies.unread(user)]
+
+
+def _r_finance_requests(user) -> List[Dict[str, Any]]:
+    """8.7: requests to finance waiting on this person - finance's questions on your requests and items to confirm
+    arrived; for finance, requests to decide and approved ones to order."""
+    from src.services import finance_requests
+    return [_item(f"freq:{r['id']}:{i}", r["title"], r["detail"], r["due"], r["overdue"], r["link"], "finance_request")
+            for i, r in enumerate(finance_requests.waiting(user))]
+
+
 # key, label, team, level, roles (None = everyone; the rule itself is personal), personal (never cached)
 RULES: List[Dict[str, Any]] = [
     {"key": "clinical.my_patients", "label": "Patients waiting for you", "dept": "Doctors", "level": "action", "roles": CLINICIAN_ROLES, "fn": _r_my_patients, "personal": True},
+    {"key": "clinical.my_results", "label": "Your investigations: results back and still out", "dept": "Doctors", "level": "action", "roles": CLINICIAN_ROLES, "fn": _r_my_results, "personal": True},
     {"key": "clinical.critical_results", "label": "Critical results to review", "dept": "Doctors", "level": "critical", "roles": CLINICIAN_ROLES | NURSE_ROLES, "fn": _r_critical_results},
     {"key": "clinical.referrals", "label": "Referrals to accept", "dept": "Doctors", "level": "action", "roles": CLINICIAN_ROLES, "fn": _r_referrals, "personal": True},
     {"key": "nursing.triage", "label": "Patients awaiting triage", "dept": "Nursing", "level": "action", "roles": NURSE_ROLES, "fn": _r_triage},
@@ -1095,8 +1184,13 @@ RULES: List[Dict[str, Any]] = [
     {"key": "frontdesk.rx_approval", "label": "Prescriptions awaiting approval", "dept": "Front Desk", "level": "action", "roles": FRONTDESK_ROLES, "fn": _r_rx_approval},
     {"key": "stock.expired", "label": "Expired stock on the shelf", "dept": "Pharmacy", "level": "critical", "roles": STOCK_ROLES, "fn": _stock_rule(True)},
     {"key": "stock.expiring", "label": "Stock expiring within 60 days", "dept": "Pharmacy", "level": "info", "roles": STOCK_ROLES, "fn": _stock_rule(False)},
+    {"key": "quality.my_training", "label": "Your training due", "dept": "Quality", "level": "info", "roles": None, "fn": _r_my_training, "personal": True},
+    {"key": "quality.policies_to_read", "label": "Policies to read", "dept": "Quality", "level": "info", "roles": None, "fn": _r_policies_to_read, "personal": True},
+    {"key": "quality.my_capas", "label": "Your corrective actions", "dept": "Quality", "level": "action", "roles": None, "fn": _r_my_capas, "personal": True},
+    {"key": "quality.overdue", "label": "Quality issues overdue", "dept": "Quality", "level": "action", "roles": {"quality_assurance", "admin"}, "fn": _r_quality_overdue},
     {"key": "facilities.maintenance", "label": "Maintenance due", "dept": "Operations", "level": "action", "roles": OPS_ROLES, "fn": _r_maintenance},
     {"key": "relations.follow_ups", "label": "HMO / corporate follow-ups due", "dept": "Finance", "level": "action", "roles": FINANCE_ROLES, "fn": _r_payer_follow_ups, "personal": True},
+    {"key": "finance.requests", "label": "Requests to finance", "dept": "Finance", "level": "action", "roles": None, "fn": _r_finance_requests, "personal": True},
     {"key": "finance.discounts", "label": "Discounts to approve", "dept": "Finance", "level": "action", "roles": FINANCE_ROLES, "fn": _r_discounts},
     {"key": "finance.books_failed", "label": "Operations not in Roy Books", "dept": "Finance", "level": "action", "roles": BOOKS_ROLES, "fn": _r_books_failed},
     {"key": "finance.payroll_pay", "label": "Approved payroll to pay", "dept": "Finance", "level": "action", "roles": FINANCE_ROLES, "fn": _r_payroll_to_pay},
@@ -1354,6 +1448,7 @@ _INBOX_FILTERS = {
     "requests": "kind IN ('request','response')",
     "mentions": "kind IN ('mention','comment','message')",
     "updates": "level='info'",
+    "safety": "kind IN ('recall','incident')",
 }
 
 
