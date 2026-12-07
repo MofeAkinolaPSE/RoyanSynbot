@@ -161,7 +161,7 @@ export default function AdminUsers() {
       <TourPreview />
 
       <CreateUserSheet open={creating} onClose={() => setCreating(false)} catalog={catalog} units={catalogQ.data?.units ?? []} onDone={refresh} temp={temp} />
-      <EditAccessSheet user={editing} onClose={() => setEditing(null)} catalog={catalog} onDone={refresh} />
+      <EditAccessSheet user={editing} onClose={() => setEditing(null)} catalog={catalog} onDone={refresh} onSendDetails={setSendTarget} />
       <StatusDialog user={statusTarget} onClose={() => setStatusTarget(null)} onDone={refresh} />
       <PasswordDialog user={passwordTarget} onClose={() => setPasswordTarget(null)} onDone={refresh} temp={temp} />
       <SendDetailsDialog user={sendTarget} onClose={() => setSendTarget(null)} onDone={refresh} temp={temp} />
@@ -261,15 +261,30 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
   );
 }
 
-function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord | null; onClose: () => void; catalog: RoleDef[]; onDone: () => void }) {
+function EditAccessSheet({ user, onClose, catalog, onDone, onSendDetails }: {
+  user: UserRecord | null; onClose: () => void; catalog: RoleDef[]; onDone: () => void; onSendDetails: (u: UserRecord) => void;
+}) {
   const qc = useQueryClient();
   const [access, setAccess] = useState<Access>(emptyAccess);
   const roles = access.roles;
   const [reason, setReason] = useState("");
   const [forId, setForId] = useState<string | null>(null);
   const [cfWanted, setCfWanted] = useState<boolean | null>(null);
+  const [personal, setPersonal] = useState("");   // accounts made before item 5.2 have none: add it here
   const original: Access = useMemo(() => ({ roles: user?.roles ?? [], hidden: user?.hidden_pages ?? [], auto: [] }), [user]);
-  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); }
+  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); setPersonal(user.personal_email ?? ""); }
+  const personalOk = !personal.trim() || EMAIL_RE.test(personal.trim());
+  const personalChanged = (personal.trim().toLowerCase() || null) !== (user?.personal_email ?? null);
+  const saveEmail = () => api.users.setPersonalEmail(user!.id, personal.trim() || null);
+  const sendM = useMutation({
+    mutationFn: async () => { if (personalChanged) await saveEmail(); },
+    onSuccess: () => {
+      if (personalChanged) onDone();
+      const u = { ...user!, personal_email: personal.trim().toLowerCase() || null };
+      onClose(); onSendDetails(u);
+    },
+    onError: (e: any) => toast.error(errText(e, "Could not save the personal email")),
+  });
   const before = new Set(user?.roles ?? []);
   const added = roles.filter((r) => !before.has(r));
   const removed = (user?.roles ?? []).filter((r) => !roles.includes(r));
@@ -283,9 +298,12 @@ function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord 
   const pagesChanged = hiddenToSave(access).join("|") !== hiddenToSave(original).join("|");
   const rolesChanged = added.length + removed.length > 0 || pagesChanged;
   const changed = rolesChanged || cfChanged;
+  // A personal email on its own needs no reason (the send step asks for one); role and module changes still do.
+  const canSave = (changed || personalChanged) && personalOk && roles.length > 0 && (!changed || !!reason.trim());
 
   const m = useMutation({
     mutationFn: async () => {
+      if (personalChanged) await saveEmail();
       if (rolesChanged) await api.users.setRoles(user!.id, roles, reason.trim(), hiddenToSave(access));
       if (cfChanged) {
         if (cfValue) await api.clinicalFollowup.admin.grant(user!.id, reason.trim());
@@ -293,7 +311,7 @@ function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord 
       }
     },
     onSuccess: () => {
-      toast.success("Access updated - it applies when their session next refreshes");
+      toast.success(changed ? "Access updated - it applies when their session next refreshes" : "Personal email saved");
       qc.invalidateQueries({ queryKey: ["cf-grants"] });
       qc.invalidateQueries({ queryKey: ["clinical-followup-access"] });
       onDone(); onClose();
@@ -303,7 +321,24 @@ function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord 
   return (
     <DetailSheet open={!!user} onOpenChange={(o) => !o && onClose()} title="Edit access" icon={Shield}
                  description={user ? `${user.full_name || user.email} · ${user.email}` : undefined}
-                 footer={<Button disabled={!changed || !roles.length || !reason.trim() || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Saving..." : "Save access"}</Button>}>
+                 footer={<Button disabled={!canSave || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Saving..." : "Save access"}</Button>}>
+      <div className="space-y-2 rounded-lg border p-3">
+        <Label>Email and sign-in details</Label>
+        <div className="text-xs text-muted-foreground">Sign-in email: <span className="font-medium text-foreground">{user?.email}</span></div>
+        <Input type="email" value={personal} onChange={(e) => setPersonal(e.target.value)} placeholder="Personal email, e.g. their Gmail" />
+        {!personalOk && <p className="text-xs text-destructive">That email does not look right</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            {user?.credentials_sent_at
+              ? `Sign-in details last emailed to ${user.credentials_sent_to} on ${shortDate(user.credentials_sent_at)}.`
+              : "Their sign-in details have not been emailed yet."}
+          </p>
+          <Button size="sm" variant="outline" disabled={!user?.is_active || !personalOk || sendM.isPending} onClick={() => sendM.mutate()}>
+            <Mail className="mr-1.5 h-3.5 w-3.5" />Email sign-in details
+          </Button>
+        </div>
+        {!user?.is_active && <p className="text-xs text-muted-foreground">Activate this login before emailing sign-in details.</p>}
+      </div>
       <RolePicker catalog={catalog} value={access} onChange={setAccess} />
       {added.length + removed.length > 0 && (
         <div className="rounded-lg border p-3 text-xs">
