@@ -9,6 +9,8 @@ type AuthContextValue = {
   roles: string[];
   /** Signed in with a temporary password (item 5.2): show only "choose your password". */
   mustChangePassword: boolean;
+  /** Pages unticked for this person on User Access (their roles' template minus these is what they open). */
+  hiddenPages: string[];
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<boolean>;
@@ -119,6 +121,8 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       },
       roles,
       mustChangePassword,
+      // read with the roles: both come from the same sign-in / refresh response
+      hiddenPages: isAuthenticated ? authClient.getHiddenPages() : [],
     }),
     [isAuthenticated, isLoading, roles, mustChangePassword, queryClient],
   );

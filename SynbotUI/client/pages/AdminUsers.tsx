@@ -2,8 +2,9 @@
  * User Access - logins, their roles, and what each role opens (reportGUide.md s4).
  *
  * A person can hold several roles; access is the union. Roles come from one server catalogue
- * (backend/src/roles.py) and the "they will be able to open" preview uses the sidebar's own rule,
- * so neither can drift. Every login gets its HR profile on creation, so the person is in HR and on
+ * (backend/src/roles.py). Each role is a page template (client, 7 Dec 2026): ticking it ticks its pages, which
+ * the admin can then untick or add to (components/admin/RolePicker.tsx), using the sidebar's own rule so the
+ * checklist cannot drift from the menu. Every login gets its HR profile on creation, so the person is in HR and on
  * the Team tab at once. Every change records a reason in the audit log.
  */
 import { useMemo, useState } from "react";
@@ -24,7 +25,7 @@ import { PageHeader } from "@/components/workspace/PageHeader";
 import { KpiStrip } from "@/components/workspace/KpiStrip";
 import { FilterBar } from "@/components/workspace/FilterBar";
 import { DetailSheet } from "@/components/workspace/DetailSheet";
-import { AccessPreview, RolePicker, type RoleDef } from "@/components/admin/RolePicker";
+import { emptyAccess, hiddenToSave, PageAccess, RolePicker, type Access, type RoleDef } from "@/components/admin/RolePicker";
 import { TourPreview } from "@/components/tour/TourPreview";
 
 type UserRecord = {
@@ -33,6 +34,7 @@ type UserRecord = {
   // items 5.1 / 5.2
   personal_email?: string | null; must_change_password?: boolean; credentials_sent_at?: string | null;
   credentials_sent_to?: string | null; password_changed_at?: string | null; temp_password_expired?: boolean;
+  hidden_pages?: string[];   // pages unticked from their roles' template (7 Dec 2026)
 };
 
 const ATTESTATION = "I attest this access management action is authorized and policy-compliant.";
@@ -133,6 +135,7 @@ export default function AdminUsers() {
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">{u.roles.map((r) => <Badge key={r} variant={r === "admin" ? "default" : "secondary"} className="text-xs">{labelOf(r)}</Badge>)}</div>
+                      {!!u.hidden_pages?.length && <div className="mt-1 text-xs text-muted-foreground">{u.hidden_pages.length} page{u.hidden_pages.length > 1 ? "s" : ""} unticked from the role</div>}
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline" className={u.is_active ? "border-emerald-500/40 text-emerald-600" : "text-muted-foreground"}>
@@ -180,7 +183,8 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
 }) {
   const blank = { email: "", password: "", full_name: "", unit: "", job_title: "", reason: "", personal_email: "" };
   const [f, setF] = useState(blank);
-  const [roles, setRoles] = useState<string[]>([]);
+  const [access, setAccess] = useState<Access>(emptyAccess);
+  const roles = access.roles;
   // Item 5.2: email the sign-in details (personal or sign-in email) or not. IT types the password unless this server
   // makes temporary ones (SIGN_IN_TEMP_PASSWORDS), and then only when it is emailed.
   const [how, setHow] = useState<"personal" | "work" | "none">("personal");
@@ -192,7 +196,7 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
     (!typesPassword || (!!f.password && !pwd)) && (how !== "personal" || !!f.personal_email.trim());
   const m = useMutation({
     mutationFn: () => api.users.create({
-      email: f.email.trim().toLowerCase(), roles, approval_reason: f.reason.trim(), attestation_text: ATTESTATION,
+      email: f.email.trim().toLowerCase(), roles, hidden_pages: hiddenToSave(access), approval_reason: f.reason.trim(), attestation_text: ATTESTATION,
       password: typesPassword ? f.password : undefined, send_credentials_to: how === "none" ? undefined : how,
       personal_email: f.personal_email.trim() || undefined,
       full_name: f.full_name.trim() || undefined, unit: f.unit.trim() || undefined, job_title: f.job_title.trim() || undefined,
@@ -201,7 +205,7 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
       if (r?.credentials_error) toast.error(`User created, but the sign-in details were not sent: ${r.credentials_error}. Use "Send sign-in details" to try again.`, { duration: 12000 });
       else if (r?.credentials_sent_to) toast.success(`User created - sign-in details emailed to ${r.credentials_sent_to}`);
       else toast.success(temp ? "User created - give them the password in person; they choose their own at first sign-in" : "User created - give them their password in person");
-      setF(blank); setRoles([]); setHow("personal"); onDone(); onClose();
+      setF(blank); setAccess(emptyAccess); setHow("personal"); onDone(); onClose();
     },
     onError: (e: any) => toast.error(errText(e, "Could not create the user")),
   });
@@ -248,10 +252,10 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
         <div className="space-y-1.5"><Label>Job title</Label><Input value={f.job_title} onChange={set("job_title")} /></div>
       </div>
       <div className="space-y-2">
-        <Label>Roles <span className="text-destructive">*</span> <span className="font-normal text-muted-foreground">- tick every role they need; access is the union</span></Label>
-        <RolePicker catalog={catalog} value={roles} onChange={setRoles} />
+        <Label>Role <span className="text-destructive">*</span> <span className="font-normal text-muted-foreground">- their pages are ticked below; tick more than one role if they do more than one job</span></Label>
+        <RolePicker catalog={catalog} value={access} onChange={setAccess} />
       </div>
-      <AccessPreview roles={roles} />
+      <PageAccess catalog={catalog} value={access} onChange={setAccess} />
       <ReasonField value={f.reason} onChange={(v) => setF({ ...f, reason: v })} />
     </DetailSheet>
   );
@@ -259,11 +263,13 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
 
 function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord | null; onClose: () => void; catalog: RoleDef[]; onDone: () => void }) {
   const qc = useQueryClient();
-  const [roles, setRoles] = useState<string[]>([]);
+  const [access, setAccess] = useState<Access>(emptyAccess);
+  const roles = access.roles;
   const [reason, setReason] = useState("");
   const [forId, setForId] = useState<string | null>(null);
   const [cfWanted, setCfWanted] = useState<boolean | null>(null);
-  if (user && forId !== user.id) { setForId(user.id); setRoles(user.roles); setReason(""); setCfWanted(null); }
+  const original: Access = useMemo(() => ({ roles: user?.roles ?? [], hidden: user?.hidden_pages ?? [], auto: [] }), [user]);
+  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); }
   const before = new Set(user?.roles ?? []);
   const added = roles.filter((r) => !before.has(r));
   const removed = (user?.roles ?? []).filter((r) => !roles.includes(r));
@@ -274,12 +280,13 @@ function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord 
   const cfCurrent = !!(grantsQ.data?.grants ?? []).find((g: any) => g.user_id === user?.id && g.active);
   const cfValue = cfWanted ?? cfCurrent;
   const cfChanged = cfWanted !== null && cfWanted !== cfCurrent;
-  const rolesChanged = added.length + removed.length > 0;
+  const pagesChanged = hiddenToSave(access).join("|") !== hiddenToSave(original).join("|");
+  const rolesChanged = added.length + removed.length > 0 || pagesChanged;
   const changed = rolesChanged || cfChanged;
 
   const m = useMutation({
     mutationFn: async () => {
-      if (rolesChanged) await api.users.setRoles(user!.id, roles, reason.trim());
+      if (rolesChanged) await api.users.setRoles(user!.id, roles, reason.trim(), hiddenToSave(access));
       if (cfChanged) {
         if (cfValue) await api.clinicalFollowup.admin.grant(user!.id, reason.trim());
         else await api.clinicalFollowup.admin.revoke(user!.id, reason.trim());
@@ -297,14 +304,14 @@ function EditAccessSheet({ user, onClose, catalog, onDone }: { user: UserRecord 
     <DetailSheet open={!!user} onOpenChange={(o) => !o && onClose()} title="Edit access" icon={Shield}
                  description={user ? `${user.full_name || user.email} · ${user.email}` : undefined}
                  footer={<Button disabled={!changed || !roles.length || !reason.trim() || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Saving..." : "Save access"}</Button>}>
-      <RolePicker catalog={catalog} value={roles} onChange={setRoles} />
-      {rolesChanged && (
+      <RolePicker catalog={catalog} value={access} onChange={setAccess} />
+      {added.length + removed.length > 0 && (
         <div className="rounded-lg border p-3 text-xs">
           {added.length > 0 && <div><span className="font-medium text-emerald-600">Adds:</span> {added.map(label).join(", ")}</div>}
           {removed.length > 0 && <div><span className="font-medium text-red-600">Removes:</span> {removed.map(label).join(", ")}</div>}
         </div>
       )}
-      <AccessPreview roles={roles} />
+      <PageAccess catalog={catalog} value={access} onChange={setAccess} original={original} />
 
       {/* Module entitlement: gated separately from roles, enforced server-side. */}
       <div className="space-y-1.5">

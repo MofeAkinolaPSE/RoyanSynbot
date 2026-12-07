@@ -4405,6 +4405,7 @@ class TokenResponse(BaseModel):
     expires_in: int
     roles: list[str]
     must_change_password: bool = False   # item 5.2: signed in with a temporary password; must choose their own first
+    hidden_pages: list[str] = []         # pages unticked from their roles' template on User Access (7 Dec 2026)
 
 
 REFRESH_COOKIE_NAME = "refresh_token"
@@ -6083,6 +6084,11 @@ def auth_dev_token(request: Request, roles: list[str] = ["admin"], email: str = 
 
 # ---- Auth (Password Flow + Refresh Rotation) -------------------------------
 
+def _hidden_pages_for(user_id: str) -> list[str]:
+    from src.services.user_access import hidden_pages
+    return hidden_pages(user_id)
+
+
 @app.post("/token", response_model=TokenResponse)
 async def token(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends()):
     username = normalize_email(form_data.username)
@@ -6133,6 +6139,7 @@ async def token(request: Request, response: Response, form_data: OAuth2PasswordR
         expires_in=max(expires_in, 0),
         roles=roles,
         must_change_password=must_change,
+        hidden_pages=await run_in_threadpool(_hidden_pages_for, str(user["id"])),
     )
 
 
@@ -6209,6 +6216,7 @@ async def refresh_token(request: Request, response: Response):
         expires_in=max(expires_in, 0),
         roles=roles,
         must_change_password=must_change,
+        hidden_pages=await run_in_threadpool(_hidden_pages_for, str(user["id"])),
     )
 
 
@@ -6298,6 +6306,7 @@ class UserCreate(BaseModel):
     job_title: str | None = Field(None, max_length=120)
     personal_email: str | None = Field(None, max_length=200)   # item 5.1
     send_credentials_to: str | None = None   # item 5.2: "personal" or "work" - email the sign-in details
+    hidden_pages: list[str] = []             # pages unticked from the roles' template (7 Dec 2026)
 
 
 class UserPasswordUpdate(BaseModel):
@@ -6315,6 +6324,7 @@ class UserStatusUpdate(BaseModel):
 
 class UserRolesUpdate(BaseModel):
     roles: list[str]
+    hidden_pages: list[str] | None = None   # pages unticked from the roles' template; None leaves them unchanged
     reason: str | None = Field(None, max_length=500)
 
 
@@ -6384,6 +6394,11 @@ async def create_new_user(request: Request, payload: UserCreate):
     if personal and not _cred.EMAIL_RE.match(personal):
         raise HTTPException(status_code=422, detail="The personal email does not look right")
     roles = normalize_roles(payload.roles)
+    from src.services import user_access as _ua
+    try:
+        hidden = _ua.clean_hidden_pages(payload.hidden_pages)
+    except _ua.AccessError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
     existing = get_user_by_email(email)
     if existing:
@@ -6401,6 +6416,8 @@ async def create_new_user(request: Request, payload: UserCreate):
         await run_in_threadpool(user_access.attach_profile, str(user_id), payload.full_name, payload.unit, payload.job_title)
     except Exception as exc:
         logging.warning("create_new_user: login %s created but HR profile failed: %s", user_id, exc)
+    if hidden:
+        await run_in_threadpool(_ua.set_hidden_pages, str(user_id), hidden)
 
     audit_event(
         "user_created",
@@ -6408,6 +6425,7 @@ async def create_new_user(request: Request, payload: UserCreate):
             "creator": request.state.user.get("sub"),
             "target_email": email,
             "roles": roles,
+            "hidden_pages": hidden,
             "approval_reason": payload.approval_reason,
         },
         actor_id=request.state.user.get("sub"),
@@ -6419,7 +6437,7 @@ async def create_new_user(request: Request, payload: UserCreate):
         approval_reason=payload.approval_reason,
         attestation_text=payload.attestation_text or "I attest this account provisioning action is authorized.",
     )
-    out = {"id": user_id, "email": email, "roles": roles}
+    out = {"id": user_id, "email": email, "roles": roles, "hidden_pages": hidden}
     # Items 5.1 / 5.2: the personal email, then the sign-in details by email. With temporary passwords on, a typed
     # password is for the person to replace at first sign-in too.
     if temporary:
@@ -6430,7 +6448,7 @@ async def create_new_user(request: Request, payload: UserCreate):
         await run_in_threadpool(_cred.set_personal_email, str(user_id), personal)
     if send_to:
         try:
-            sent = await run_in_threadpool(_cred.send, str(user_id), send_to, request.state.user, request.headers.get("origin"),
+            sent = await run_in_threadpool(_cred.send, str(user_id), send_to, request.state.user,
                                           None if temporary else payload.password)
             out["credentials_sent_to"] = sent["to"]
             audit_event("user_credentials_sent", {"target_user_id": str(user_id), "to": sent["to"], "on_create": True},
@@ -6547,7 +6565,8 @@ async def set_user_roles(request: Request, user_id: str, payload: UserRolesUpdat
     from src.services import user_access
     current_sub = request.state.user.get("sub")
     try:
-        out = await run_in_threadpool(user_access.set_roles, current_sub, user_id, payload.roles, payload.reason or "")
+        out = await run_in_threadpool(user_access.set_roles, current_sub, user_id, payload.roles, payload.reason or "",
+                                      payload.hidden_pages)
     except user_access.AccessError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except LookupError as e:
@@ -6555,7 +6574,8 @@ async def set_user_roles(request: Request, user_id: str, payload: UserRolesUpdat
     audit_event(
         "user_roles_updated",
         {"admin": current_sub, "target_user_id": user_id, "target_email": out["email"],
-         "roles_before": out["before"], "roles": out["roles"], "reason": payload.reason},
+         "roles_before": out["before"], "roles": out["roles"], "reason": payload.reason,
+         "hidden_pages_before": out["hidden_before"], "hidden_pages": out["hidden_pages"]},
         actor_id=current_sub,
         action="admin_update_user_roles",
         outcome="success",
@@ -6564,7 +6584,7 @@ async def set_user_roles(request: Request, user_id: str, payload: UserRolesUpdat
         subject_id=user_id,
         approval_reason=payload.reason,
     )
-    return {"ok": True, "user_id": user_id, "roles": out["roles"]}
+    return {"ok": True, "user_id": user_id, "roles": out["roles"], "hidden_pages": out["hidden_pages"]}
 
 
 @app.patch("/users/{user_id}/status")

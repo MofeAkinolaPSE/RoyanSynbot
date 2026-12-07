@@ -332,7 +332,7 @@ Open an order, then:
 2. **Record Result**. The test's lines are already there - investigation, units and normal range. Type only the observed values. **Edit lines** unlocks them for an exception, **Add line** adds one. Values outside the range turn red with H or L.
 3. **Critical values**: a value beyond the critical limits (set on **Reference Ranges**) alerts the ordering doctor - and the ward nurses if the patient is admitted - with a red pop-up at once. **Critical - alert the doctor & nurse** raises it yourself for anything else. **Turnaround & Critical** shows who was alerted and who has seen it; after 15 minutes unseen it turns red - phone the ward or the doctor.
 4. **Verify & Authenticate**. This releases the result to the doctor, who cannot see it until you verify.
-- **View report** shows the result on the letterhead with **Print**. **Email to patient** (beside Print) sends a verified result as a PDF to the patient's email; type one in if there is none and it is saved for next time.
+- **View report** shows the result on the letterhead with **Print**. **Email to patient** (beside Print) sends a verified result as a PDF to the patient's email; type one in if there is none and it is saved for next time. Doctors, nurses, lab, radiology, physio, front desk, ops, management and admin can send results.
 - Wrong verified result: **Amend Result**. It keeps the original on record.
 - Sending a test to an outside lab: **Send Out**.
 - **Lab stock** opens the Laboratory's department store (reagents, strips, consumables).
@@ -681,12 +681,12 @@ id: admin-users
 menu: Users & Access > User Access / Staff Registrations / Audit Log
 route: /admin/users, /admin/registrations
 roles: admin
-keywords: user access, new user, create account, add user, staff account, role, change role, permissions, access, reset password, forgot password, password, staff registration, approve registration, approve staff, reject registration, sign up, register account, duplicate staff, hr record, link login, already in hr, approve, registered, registration, approve doctor, new staff, onboarding staff, send sign-in details, send login details, email password, login details
+keywords: user access, new user, create account, add user, staff account, role, change role, permissions, access, pages, page access, which pages, role template, untick page, hide page, give a page, reset password, forgot password, password, staff registration, approve registration, approve staff, reject registration, sign up, register account, duplicate staff, hr record, link login, already in hr, approve, registered, registration, approve doctor, new staff, onboarding staff, send sign-in details, send login details, email password, login details
 
-- New staff account: **User Access**, then **New user**. Tick every role the person needs (access is the union); the preview shows exactly which menus they will see. A reason is required.
+- New staff account: **User Access**, then **New user**. Tick their role (e.g. Doctor): every page that role opens is ticked for you under **Pages they can open**. Untick a page to keep it out of their menu, or tick another page to give it to them as well (that adds the role that opens it, and only that page is ticked). **Reset to the role template** puts the role's pages back. Someone who does two jobs gets both roles. A reason is required.
 - **Send sign-in details** emails the person their sign-in address and their password - to their personal email from HR, or the work email. The app's address is not in the email: staff open the app from the shortcut IT set up. IT types the password; it is saved only if the email was accepted, so a failed send never locks anyone out. Sending signs them out everywhere else. Use it again to reset a forgotten password.
 - Ticking every role (a chief) opens every page and every menu entry. Roles only add access.
-- Change someone's access: **Edit access**. Password: **Password**. Deactivate: **Deactivate** (their past work stays on record).
+- Change someone's access: **Edit access** - the same roles and page checklist, with what each change adds or removes. Unticked pages are listed on the user's row ("2 pages unticked from the role"). Password: **Password**. Deactivate: **Deactivate** (their past work stays on record).
 - Self-registered staff: **Staff Registrations**, then **Approve** or **Reject**. When approving, the system looks for the person in HR first; HR never holds the same person twice.
 - The QA officer needs the **quality_assurance** role for the Quality pages; the stores team needs **store**.
 - Forgotten password (non-admins): ask an administrator.

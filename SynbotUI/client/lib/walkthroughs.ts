@@ -1351,7 +1351,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "New user",
         body:
-          "New user creates a login: name, email, phone and roles. The roles decide the menu, the pages and the Show me how guides that person sees - a nurse sees the nursing pages, the QA officer sees Quality.",
+          "New user creates a login. Tick their role - Doctor, Nurse, Laboratory and so on - and every page that role opens is ticked for you underneath. Untick a page to keep it from them, or tick another page to give it to them too. The pages ticked are their menu.",
         anchor: "users-new",
         action: "click",
         cue: "Click New user",

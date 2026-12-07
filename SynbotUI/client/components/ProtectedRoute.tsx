@@ -1,11 +1,11 @@
 import { PropsWithChildren } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
-import { canViewByRoles, resolveRouteRoles } from "@/lib/nav-access";
+import { canViewByRoles, isPageHidden, resolveRouteRoles } from "@/lib/nav-access";
 import { ChooseOwnPassword } from "./ChooseOwnPassword";
 
 const ProtectedRoute = ({ children }: PropsWithChildren) => {
-  const { isAuthenticated, isLoading, roles, mustChangePassword } = useAuth();
+  const { isAuthenticated, isLoading, roles, mustChangePassword, hiddenPages } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -33,6 +33,10 @@ const ProtectedRoute = ({ children }: PropsWithChildren) => {
   // class of bug structurally impossible.
   const requiredRoles = resolveRouteRoles(location.pathname);
   if (requiredRoles && !canViewByRoles(roles, requiredRoles)) {
+    return <Navigate to="/" replace />;
+  }
+  // A page unticked for this person on User Access (their role's template minus that page).
+  if (isPageHidden(location.pathname, hiddenPages)) {
     return <Navigate to="/" replace />;
   }
 

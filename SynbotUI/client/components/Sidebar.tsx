@@ -38,7 +38,7 @@ type SidebarProps = {
 
 const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
   const location = useLocation();
-  const { roles, isLoading: authLoading, logout } = useAuth();
+  const { roles, hiddenPages, isLoading: authLoading, logout } = useAuth();
   const { startTour, hasTour } = useTour();
   const tourRole = primaryTourRole(roles);
 
@@ -95,9 +95,10 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
   // from quality_assurance, whose only pharmacy page is the QC child.
   // A folder shows when at least one of its children shows (by access and by menu placement);
   // a page shows by its own roles.
-  const kidsOf = (item: NavItem) => (authLoading ? item.children ?? [] : menuChildren(roles, item));
+  // Pages unticked for this person on User Access (hiddenPages) are left out too.
+  const kidsOf = (item: NavItem) => (authLoading ? item.children ?? [] : menuChildren(roles, item, hiddenPages));
   const visibleNavItems = navItems.filter((item) =>
-    entitled(item.entitlement) && (item.children ? kidsOf(item).length > 0 : canView(item.roles)));
+    entitled(item.entitlement) && (item.children ? kidsOf(item).length > 0 : canView(item.roles) && !hiddenPages.includes(item.href ?? "")));
 
   const { theme, setTheme } = useTheme();
   const isDark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
