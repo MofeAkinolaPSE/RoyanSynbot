@@ -66,21 +66,34 @@ export function togglePage(a: Access, p: PageOption, catalogKeys: string[]): Acc
   return { roles, hidden: [...a.hidden.filter((h) => h !== p.href), ...extra], auto: [...a.auto, r] };
 }
 
+/** The role templates as one row of buttons: click a role and its pages are ticked in the checklist below. */
 export function RolePicker({ catalog, value, onChange }: { catalog: RoleDef[]; value: Access; onChange: (v: Access) => void }) {
+  const chosen = catalog.filter((r) => value.roles.includes(r.key));
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      {catalog.map((r) => (
-        <label key={r.key}
-               className={`flex cursor-pointer gap-2.5 rounded-lg border p-2.5 text-sm transition-colors ${value.roles.includes(r.key) ? "border-primary bg-primary/5" : "hover:bg-muted/40"}`}>
-          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary" checked={value.roles.includes(r.key)}
-                 onChange={() => onChange(toggleRole(value, r.key))} />
-          <span>
-            <span className="font-medium">{r.label}</span>
-            {value.auto.includes(r.key) && <span className="ml-1.5 text-xs text-amber-600">added for an extra page</span>}
-            <span className="block text-xs text-muted-foreground">{r.about}</span>
-          </span>
-        </label>
-      ))}
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5" data-tour-id="users-role-templates">
+        {catalog.map((r) => {
+          const on = value.roles.includes(r.key);
+          return (
+            <button key={r.key} type="button" title={r.about} aria-pressed={on}
+                    onClick={() => onChange(toggleRole(value, r.key))}
+                    className={cn("rounded-full border px-3 py-1 text-sm transition-colors",
+                      on ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:border-primary/50 hover:bg-muted")}>
+              {r.label}
+            </button>
+          );
+        })}
+      </div>
+      {chosen.length > 0 && (
+        <div className="space-y-0.5 text-xs text-muted-foreground">
+          {chosen.map((r) => (
+            <p key={r.key}>
+              <span className="font-medium text-foreground">{r.label}:</span> {r.about}
+              {value.auto.includes(r.key) && <span className="ml-1 text-amber-600">(added for an extra page)</span>}
+            </p>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -97,7 +110,6 @@ export function PageAccess({ catalog, value, onChange, original }: {
     for (const p of allPages()) m.set(p.section, [...(m.get(p.section) ?? []), p]);
     return Array.from(m.entries());
   }, []);
-  if (!value.roles.length) return <p className="text-xs text-muted-foreground">Choose a role first: its pages are ticked for you, and you can change them.</p>;
   const isAdmin = value.roles.includes("admin");
   const unticked = hiddenToSave(value).length;
   const was = original ? new Set(openPages(original)) : null;
@@ -114,8 +126,10 @@ export function PageAccess({ catalog, value, onChange, original }: {
         )}
       </div>
       <p className="mb-2 text-muted-foreground">
-        Ticked from their role{value.roles.length > 1 ? "s" : ""}. Untick a page to keep it out of their menu; tick another
-        page to give it to them too{isAdmin ? "" : " (that adds the role that opens it)"}.
+        {value.roles.length
+          ? <>Ticked from their role{value.roles.length > 1 ? "s" : ""}. Untick a page to keep it out of their menu; tick another
+              page to give it to them too{isAdmin ? "" : " (that adds the role that opens it)"}.</>
+          : <>Click a role above and the pages it opens are ticked here. You can also tick pages yourself.</>}
       </p>
       <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
         {sections.map(([section, pages]) => (

@@ -193,7 +193,9 @@ services:
         openssl req -x509 -nodes -newkey rsa:2048
         -keyout /ssl/key.pem -out /ssl/cert.pem -days 365
         -subj "/C=NG/ST=Lagos/L=Lagos/O=Royan Hospital/CN=localhost"
-        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1")
+        -addext "subjectAltName=DNS:localhost,IP:127.0.0.1") &&
+        ([ -f /ssl/ip-cert.pem ] || (echo "no hospital IP certificate yet - using cert.pem for the IP too" &&
+        cp /ssl/cert.pem /ssl/ip-cert.pem && cp /ssl/key.pem /ssl/ip-key.pem))
     restart: "no"
 
   # ── TLS Certificate — Let's Encrypt ──────────────────────────────────────

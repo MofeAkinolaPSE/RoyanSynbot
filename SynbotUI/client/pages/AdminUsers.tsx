@@ -252,7 +252,7 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
         <div className="space-y-1.5"><Label>Job title</Label><Input value={f.job_title} onChange={set("job_title")} /></div>
       </div>
       <div className="space-y-2">
-        <Label>Role <span className="text-destructive">*</span> <span className="font-normal text-muted-foreground">- their pages are ticked below; tick more than one role if they do more than one job</span></Label>
+        <Label>Role template <span className="text-destructive">*</span> <span className="font-normal text-muted-foreground">- click their role and the pages it opens are ticked below; click more than one if they do more than one job</span></Label>
         <RolePicker catalog={catalog} value={access} onChange={setAccess} />
       </div>
       <PageAccess catalog={catalog} value={access} onChange={setAccess} />

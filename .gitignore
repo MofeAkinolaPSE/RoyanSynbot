@@ -48,3 +48,6 @@ DrM File
 Z:
 
 datadump
+
+# The hospital certificate authority and server keys (deploy/make-hospital-ca.sh) - never in git
+deploy/hospital-ca/
