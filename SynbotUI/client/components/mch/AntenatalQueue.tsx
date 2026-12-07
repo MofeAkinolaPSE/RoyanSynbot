@@ -1,0 +1,95 @@
+/**
+ * Item 3.2: today's antenatal queue.
+ *
+ * Everyone the front desk checked in for "Antenatal" who is still in the building. A mother with an active ANC record
+ * shows her weeks pregnant today, EDD, risk factors and last visit; "Open ANC record" opens her workspace for this
+ * visit, where the midwife records today's ANC visit. A mother not yet booked gets "Book ANC" (the registration form,
+ * filled in with her and this visit). Once today's visit is recorded and nothing is owed, "Finish" closes the visit.
+ */
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, CheckCircle2, HeartPulse, Loader2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { api } from "@/lib/api-client";
+import { useToast } from "@/hooks/use-toast";
+
+const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
+
+export function AntenatalQueue({ onOpen, onBook }: {
+  onOpen: (anc: any, encounterId: number) => void;
+  onBook: (patient: { id: number; first_name: string; last_name: string; mrn: string }, encounterId: number) => void;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const q = useQuery({ queryKey: ["antenatal-queue"], queryFn: () => api.hospital.mch.antenatalQueue(), refetchInterval: 30_000 });
+  const rows: any[] = q.data?.queue ?? [];
+  const finish = useMutation({
+    mutationFn: (encounterId: number) => api.hospital.mch.finishAntenatalVisit(encounterId),
+    onSuccess: () => { toast({ title: "Visit finished" }); void qc.invalidateQueries({ queryKey: ["antenatal-queue"] }); },
+    onError: (e: any) => toast({ title: "Cannot finish yet", description: e?.message, variant: "destructive" }),
+  });
+
+  return (
+    <Card className="border-pink-300/50">
+      <CardHeader className="flex-row items-center gap-2 space-y-0 pb-2">
+        <HeartPulse className="h-4 w-4 text-pink-600" />
+        <CardTitle className="text-sm" data-tour-id="antenatal-queue">Today's antenatal queue</CardTitle>
+        <span className="text-xs text-muted-foreground">checked in at the front desk</span>
+        <Badge variant="outline" className="ml-auto text-xs">{rows.length}</Badge>
+      </CardHeader>
+      <CardContent className="space-y-2 pt-0">
+        {q.isLoading && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading…</p>}
+        {!q.isLoading && rows.length === 0 && (
+          <p className="text-xs text-muted-foreground">Nobody is waiting. Mothers appear here when the front desk checks them in for "Antenatal".</p>
+        )}
+        {rows.map((r) => {
+          const [first, ...rest] = String(r.patient_name || "").split(" ");
+          return (
+            <div key={r.encounter_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2">
+              <span className="font-mono text-xs text-muted-foreground">{r.queue_number}</span>
+              <div className="min-w-[10rem]">
+                <p className="text-sm font-medium">{r.patient_name}</p>
+                <p className="text-xs text-muted-foreground">{r.mrn}{r.payer_type && r.payer_type !== "private" ? ` · ${r.payer_type === "staff" ? "RHS" : "HMO"}` : ""}</p>
+              </div>
+              {r.anc ? (
+                <>
+                  <div className="text-xs">
+                    <p className="text-muted-foreground">Pregnancy</p>
+                    <p>{r.anc.weeks != null ? `${r.anc.weeks} weeks` : "weeks not known"}{r.anc.edd ? ` · EDD ${fmtDate(r.anc.edd)}` : ""}{r.anc.gravida != null ? ` · G${r.anc.gravida}P${r.anc.para ?? 0}` : ""}</p>
+                  </div>
+                  <div className="text-xs">
+                    <p className="text-muted-foreground">Last ANC visit</p>
+                    <p>{r.last_visit ? `${fmtDate(r.last_visit.visit_date)}${r.last_visit.bp_systolic ? ` · BP ${r.last_visit.bp_systolic}/${r.last_visit.bp_diastolic}` : ""}` : "First visit on record"}</p>
+                  </div>
+                  {r.anc.risk_factors && (
+                    <Badge variant="outline" className="gap-1 border-red-300 text-xs text-red-700"><AlertTriangle className="h-3 w-3" />{r.anc.risk_factors}</Badge>
+                  )}
+                </>
+              ) : (
+                <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">Not booked for ANC yet</Badge>
+              )}
+              {r.recorded_today && <Badge variant="secondary" className="gap-1 text-xs"><CheckCircle2 className="h-3 w-3" />Seen today</Badge>}
+              {r.owed > 0 && <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">₦{Number(r.owed).toLocaleString()} to pay</Badge>}
+              <div className="ml-auto flex gap-1.5">
+                {r.anc ? (
+                  <Button size="sm" className="h-7 text-xs" onClick={() => onOpen(r.anc, r.encounter_id)}>Open ANC record</Button>
+                ) : (
+                  <Button size="sm" className="h-7 text-xs"
+                    onClick={() => onBook({ id: r.patient_id, first_name: first, last_name: rest.join(" "), mrn: r.mrn }, r.encounter_id)}>
+                    Book ANC
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={finish.isPending || !r.recorded_today}
+                  title={!r.recorded_today ? "Record today's ANC visit first" : r.owed > 0 ? "The patient pays at the cashier first" : undefined}
+                  onClick={() => finish.mutate(r.encounter_id)}>
+                  Finish
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}

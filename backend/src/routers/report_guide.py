@@ -101,6 +101,34 @@ async def procurement_orders(status: Optional[str] = None, u=Depends(_need(PROCU
     return await _call(stock_orders.orders, status)
 
 
+@procurement.get("/by-store")
+async def procurement_by_store(u=Depends(_need(PROCURE_READ | {"store"}, "Procurement"))):
+    from src.services import data_flags
+    await run_in_threadpool(data_flags.ensure_fresh)          # so a delivery that looks wrong is marked on its card
+    return await _call(stock_orders.by_store)
+
+
+@procurement.get("/delivery")
+async def procurement_delivery(ref: str, u=Depends(_need(PROCURE_READ | {"store"}, "Procurement"))):
+    """The story of one delivery: lines, supplier, invoice and bill, and where the stock went (services/stock_story.py)."""
+    from src.services import stock_story
+    try:
+        return await run_in_threadpool(stock_story.delivery, ref)
+    except stock_story.StoryError as e:
+        raise HTTPException(404, str(e))
+
+
+@procurement.get("/order/{kind}/{oid}")
+async def procurement_order_story(kind: str, oid: int, u=Depends(_need(PROCURE_READ | {"store"}, "Procurement"))):
+    from src.services import stock_story
+    if kind not in ("pharmacy", "store"):
+        raise HTTPException(404, "Unknown order")
+    try:
+        return await run_in_threadpool(stock_story.order, kind, oid)
+    except stock_story.StoryError as e:
+        raise HTTPException(404, str(e))
+
+
 @procurement.post("/orders", status_code=201)
 async def procurement_raise(payload: Dict[str, Any] = Body(...), u=Depends(_need(PROCURE_RAISE, "Raising a stock order"))):
     return await _call_dropping(_PROCUREMENT_VIEWS, stock_orders.raise_order, u, payload)
@@ -196,6 +224,23 @@ async def report_dossier(request: Request, report_type: str, kind: str, id: str)
     d = await _call(report_subjects.dossier, u.get("roles"), report_type, kind, id)
     return {**d, "sections": [s["title"] for s in report_subjects.sections_for(report_type, kind)],
             "needs_signoff": bool(report_subjects.TYPE_BY_KEY[report_type].get("needs_signoff"))}
+
+
+@reports.get("/dossier/docx")
+async def report_dossier_docx(request: Request, report_type: str, kind: str, id: str):
+    """The figures behind a report as a Word file, with no AI writing: for a QA officer who
+    wants the numbers on paper today, or when the writing service is down."""
+    u = verify_jwt(request)
+    d = await _call(report_subjects.dossier, u.get("roles"), report_type, kind, id)
+    from src.routers.reports import _build_report_docx
+    try:
+        data = _build_report_docx(report_subjects.dossier_markdown(d), d["title"], report_type)
+    except RuntimeError as exc:
+        raise HTTPException(501, str(exc))
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(id))[:40]
+    name = f"royan_{report_type}_{safe}_figures.docx"
+    return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @reports.post("/from-record", status_code=201)

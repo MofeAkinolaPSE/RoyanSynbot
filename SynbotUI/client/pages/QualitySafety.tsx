@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { IncidentSheet } from "@/components/quality/IncidentSheet";
+import { MedicationIncidentSheet } from "@/components/quality/MedicationIncidentSheet";
+import { NewRecallSheet } from "@/components/recalls/RecallWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +23,7 @@ import {
 } from "@/components/ui/table";
 import {
   ShieldCheck, RefreshCw, Loader2, Plus, AlertTriangle,
-  Bug, ClipboardList, ChevronRight, CheckCircle2,
+  Bug, ClipboardList, ChevronRight, CheckCircle2, Pill,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -138,6 +141,13 @@ export default function QualitySafety() {
   const { toast } = useToast();
   const qc = useQueryClient();
 
+  // ?incident=<id> opens one (links from Pharmacy QC, recalls, notifications)
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const openIncident = (id: string | null) => { const p = new URLSearchParams(params); id ? p.set("incident", id) : p.delete("incident"); setParams(p, { replace: true }); };
+  const [medOpen, setMedOpen] = useState(false);
+  const [recallFrom, setRecallFrom] = useState<any>(null);
+  const [filterCategory, setFilterCategory] = useState("all");
   const [filterStatus, setFilterStatus] = useState("all");
   const [filterSeverity, setFilterSeverity] = useState("all");
 
@@ -167,8 +177,9 @@ export default function QualitySafety() {
   });
 
   const { data: incidentsData, isLoading: incLoading, refetch: refetchInc } = useQuery({
-    queryKey: ["quality-incidents", filterStatus, filterSeverity],
+    queryKey: ["quality-incidents", filterStatus, filterSeverity, filterCategory],
     queryFn: () => api.quality.listIncidents({
+      category: filterCategory !== "all" ? filterCategory : undefined,
       status:   filterStatus   !== "all" ? filterStatus   : undefined,
       severity: filterSeverity !== "all" ? filterSeverity : undefined,
     }),
@@ -287,6 +298,9 @@ export default function QualitySafety() {
             onClick={() => setIncidentOpen(true)}>
             <AlertTriangle className="w-4 h-4 mr-1" /> Report Incident
           </Button>
+          <Button size="sm" variant="outline" onClick={() => setMedOpen(true)}>
+            <Pill className="w-4 h-4 mr-1" /> Medication incident
+          </Button>
         </div>
       </div>
 
@@ -326,6 +340,11 @@ export default function QualitySafety() {
                 {s === "all" ? "All Statuses" : s.replace("_", " ")}
               </button>
             ))}
+            <button onClick={() => setFilterCategory(filterCategory === "medication_error" ? "all" : "medication_error")}
+              className={cn("px-3 py-1 rounded-full text-xs border transition-colors",
+                filterCategory === "medication_error" ? "bg-amber-600 border-amber-500 text-white" : "border-border text-muted-foreground hover:border-primary/50")}>
+              Medication only
+            </button>
             <div className="ml-2 flex gap-2">
               {["all","near_miss","minor","moderate","major","sentinel"].map(sv => (
                 <button key={sv} onClick={() => setFilterSeverity(sv)}
@@ -341,7 +360,7 @@ export default function QualitySafety() {
             <Table>
               <TableHeader>
                 <TableRow className="border-border">
-                  {["ID","Date","Category","Ward","Severity","Status","Actions"].map(h => (
+                  {["What happened","Date","Category","Ward","Severity","Status","Actions"].map(h => (
                     <TableHead key={h} className="text-muted-foreground text-xs">{h}</TableHead>
                   ))}
                 </TableRow>
@@ -356,8 +375,11 @@ export default function QualitySafety() {
                     : incidents.map((inc: any) => {
                         const nextStatus = STATUS_NEXT[inc.status];
                         return (
-                          <TableRow key={inc.id} className="border-border hover:bg-muted">
-                            <TableCell className="font-mono text-xs text-muted-foreground">{inc.id}</TableCell>
+                          <TableRow key={inc.id} className="border-border hover:bg-muted cursor-pointer" onClick={() => openIncident(inc.id)}>
+                            <TableCell className="max-w-xs text-xs">
+                              {inc.drug_name && <div className="font-medium">{inc.drug_name}</div>}
+                              <div className="truncate text-muted-foreground" title={inc.description}>{inc.description}</div>
+                            </TableCell>
                             <TableCell className="text-xs text-muted-foreground">{inc.incident_date}</TableCell>
                             <TableCell className="text-xs text-muted-foreground capitalize">{inc.category?.replace("_"," ")}</TableCell>
                             <TableCell className="text-xs text-muted-foreground">{inc.ward || "—"}</TableCell>
@@ -371,7 +393,7 @@ export default function QualitySafety() {
                                 {inc.status?.replace("_"," ")}
                               </Badge>
                             </TableCell>
-                            <TableCell>
+                            <TableCell onClick={(e) => e.stopPropagation()}>
                               <div className="flex gap-1">
                                 {inc.status === "under_review" && (
                                   <Button size="sm" variant="outline" className="h-6 text-xs px-2 border-border"
@@ -706,6 +728,13 @@ export default function QualitySafety() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <IncidentSheet id={params.get("incident")} onClose={() => openIncident(null)} onRecall={(inc) => setRecallFrom(inc)} />
+      <MedicationIncidentSheet open={medOpen} onOpenChange={(o) => { setMedOpen(o); if (!o) qc.invalidateQueries({ queryKey: ["quality-incidents"] }); }}
+        onRecall={(inc) => { setMedOpen(false); setRecallFrom(inc); }} />
+      <NewRecallSheet open={!!recallFrom} onOpenChange={(o) => !o && setRecallFrom(null)}
+        prefill={recallFrom ? { batch_id: recallFrom.batch_id, dispensing_id: recallFrom.dispensing_id ?? undefined, incident_id: recallFrom.id,
+          reason: recallFrom.description, label: `${recallFrom.drug_name ?? "The drug"} · from the medication incident` } : undefined}
+        onOpened={(id) => { setRecallFrom(null); navigate(`/quality-control?tab=recalls&recall=${id}`); }} />
     </motion.div>
   );
 }

@@ -20,6 +20,7 @@ import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { api } from "@/lib/api-client";
+import { showVisitHold } from "@/lib/pay-first";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
@@ -125,7 +126,10 @@ function DoctorPatients() {
       toast({ title: `${enc.patient_name ?? "Patient"} called` });
       void qc.invalidateQueries({ queryKey: ["doctor-ready-queue"] });
     },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await showVisitHold(e)) return;
+      toast({ title: "Error", description: e.message, variant: "destructive" });
+    },
   });
 
   // Begin Consultation → consult API, then open the OPD workspace panel inline
@@ -138,7 +142,10 @@ function DoctorPatients() {
       void qc.invalidateQueries({ queryKey: ["doctor-encounters", doctorStaffId] });
       if (enc.mrn) setOpdPanelEnc({ ...enc, status: "consulting" });
     },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await showVisitHold(e)) return;
+      toast({ title: "Error", description: e.message, variant: "destructive" });
+    },
   });
 
   const { data: labData } = useQuery({

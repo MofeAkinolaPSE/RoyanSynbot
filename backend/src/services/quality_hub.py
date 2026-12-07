@@ -109,10 +109,12 @@ def pharmacy_qc() -> Dict[str, Any]:
                                COUNT(*) FILTER (WHERE expiry_date BETWEEN %(t)s AND %(t)s::date + 90) AS expiring_batches,
                                COALESCE(SUM(quantity_on_hand*unit_cost) FILTER (WHERE expiry_date BETWEEN %(t)s AND %(t)s::date + 90),0) AS expiring_value,
                                COUNT(*) FILTER (WHERE expiry_date IS NULL) AS no_expiry,
-                               COUNT(*) FILTER (WHERE unit_cost IS NULL OR unit_cost <= 0) AS no_cost
+                               COUNT(*) FILTER (WHERE unit_cost IS NULL OR unit_cost <= 0) AS no_cost,
+                               COUNT(*) FILTER (WHERE expiry_date IS NULL OR unit_cost IS NULL OR unit_cost <= 0) AS missing_any,
+                               COALESCE(SUM(quantity_on_hand) FILTER (WHERE expiry_date IS NULL), 0) AS no_expiry_units
                         FROM royan_inventory_batches WHERE quantity_on_hand > 0""", {"t": t})
         expiring = q(conn, """SELECT b.id, COALESCE(f.generic_name, f.brand_name) AS drug, b.batch_number, b.quantity_on_hand,
-                                     b.unit_cost, b.expiry_date, b.supplier, (b.expiry_date - %(t)s) AS days_left
+                                     b.unit_cost, b.expiry_date, b.supplier, (b.expiry_date - %(t)s) AS days_left, COALESCE(b.status,'AVAILABLE') AS status
                               FROM royan_inventory_batches b JOIN royan_drug_formulary f ON f.id=b.formulary_id
                               WHERE b.quantity_on_hand > 0 AND b.expiry_date BETWEEN %(t)s AND %(t)s::date + 90
                               ORDER BY b.expiry_date LIMIT 300""", {"t": t})
@@ -122,17 +124,43 @@ def pharmacy_qc() -> Dict[str, Any]:
                              FROM royan_inventory_batches b JOIN royan_drug_formulary f ON f.id=b.formulary_id
                              WHERE b.quantity_on_hand > 0 AND (b.expiry_date IS NULL OR b.unit_cost IS NULL OR b.unit_cost <= 0)
                              ORDER BY 2 LIMIT 300""")
-        incidents = q(conn, """SELECT id::text AS id, severity, status, ward, left(description, 160) AS description,
-                                      COALESCE(incident_date, created_at::date) AS date
-                               FROM royan_incident_reports WHERE category='medication_error'
-                               ORDER BY created_at DESC LIMIT 50""")
+        incidents = q(conn, """SELECT i.id::text AS id, i.severity, i.status, i.ward, left(i.description, 200) AS description,
+                                      COALESCE(i.incident_date, i.created_at::date) AS date, i.drug_name, i.med_error_type,
+                                      i.med_stage, i.reached_patient, i.dispensing_id, i.batch_id, b.batch_number,
+                                      i.patient_id, trim(coalesce(p.first_name,'') || ' ' || coalesce(p.last_name,'')) AS patient,
+                                      p.mrn, i.recall_id, r.recall_number, r.status AS recall_status
+                               FROM royan_incident_reports i
+                               LEFT JOIN royan_inventory_batches b ON b.id = i.batch_id
+                               LEFT JOIN royan_patients p ON p.id = i.patient_id
+                               LEFT JOIN royan_recalls r ON r.id = i.recall_id
+                               WHERE i.category='medication_error'
+                               ORDER BY i.created_at DESC LIMIT 100""")
+        inc = q1(conn, """SELECT count(*) AS total,
+                                 count(*) FILTER (WHERE status NOT IN ('closed')) AS open,
+                                 count(*) FILTER (WHERE created_at >= now() - interval '30 days') AS last_30,
+                                 count(*) FILTER (WHERE reached_patient) AS reached
+                          FROM royan_incident_reports WHERE category='medication_error'""")
+        rc = q1(conn, """SELECT count(*) FILTER (WHERE r.status = 'OPEN') AS open,
+                                COALESCE(sum(l.n) FILTER (WHERE r.status = 'OPEN'), 0) AS to_contact,
+                                COALESCE(sum(l.refund) FILTER (WHERE r.status <> 'VOID'), 0) AS refunds_due
+                         FROM royan_recalls r LEFT JOIN LATERAL (
+                             SELECT count(*) FILTER (WHERE NOT excluded AND contact_status = 'TO_CONTACT') AS n,
+                                    sum(credit_amount) FILTER (WHERE credit_kind IN ('TO_REFUND','TO_CREDIT')) AS refund
+                             FROM royan_recall_lines WHERE recall_id = r.id) l ON true""")
+        frozen = q1(conn, """SELECT count(*) AS batches, COALESCE(sum(quantity_on_hand),0) AS units,
+                                    COALESCE(sum(quantity_on_hand*unit_cost),0) AS value
+                             FROM royan_inventory_batches WHERE status <> 'AVAILABLE' AND quantity_on_hand > 0""")
     f = lambda v: float(v or 0)
     return {"as_of": t,
             "expired": {"batches": int(s["expired_batches"] or 0), "value": f(s["expired_value"]), "products": int(s["expired_products"] or 0)},
             "expiring_90": {"batches": int(s["expiring_batches"] or 0), "value": f(s["expiring_value"])},
-            "missing": {"no_expiry": int(s["no_expiry"] or 0), "no_cost": int(s["no_cost"] or 0)},
+            "missing": {"no_expiry": int(s["no_expiry"] or 0), "no_cost": int(s["no_cost"] or 0), "batches": int(s["missing_any"] or 0),
+                        "no_expiry_units": f(s["no_expiry_units"])},
             "expiring": [{**r, "quantity_on_hand": f(r["quantity_on_hand"]), "unit_cost": f(r["unit_cost"]),
                           "value": round(f(r["quantity_on_hand"]) * f(r["unit_cost"]), 2)} for r in expiring],
             "missing_list": [{**r, "quantity_on_hand": f(r["quantity_on_hand"])} for r in missing],
             "medication_incidents": incidents,
-            "medication_incidents_open": sum(1 for x in incidents if x["status"] not in ("closed", "completed", "resolved"))}
+            "medication_incidents_open": int(inc["open"] or 0),
+            "medication_incidents_summary": {k: int(v or 0) for k, v in inc.items()},
+            "recalls": {"open": int(rc["open"] or 0), "to_contact": int(rc["to_contact"] or 0), "refunds_due": f(rc["refunds_due"]),
+                        "frozen_batches": int(frozen["batches"] or 0), "frozen_units": f(frozen["units"]), "frozen_value": f(frozen["value"])}}

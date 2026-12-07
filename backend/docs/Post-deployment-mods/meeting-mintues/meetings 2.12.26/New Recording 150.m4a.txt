@@ -1,0 +1,153 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+I'll open Nassir's workstation now. So, the billing, this is what the billing looks like. You see the bill, you can record your payment and get it written.
+
+Yeah. I do apologise for the break. Let's just continue.
+
+Yeah, so you can, on the billing page, you can interact with the particular bill. This is for the connotation, and then you can record the payment, record how much the client has paid. This will be automated, so that it's just how much the service costs for a payer as well.
+
+You can either waive, write off, or submit an HMO claim, or print the invoice. Alright, so I'll move on. So, like I said, I'll work on the billing so that they pay for the services before they have access to any service.
+
+And what I can do for the nurse is, so each team member, nurses, doctors, has a workspace. And this is what it would look like for the nurses, doctors, everybody has all this where you cannot interact with the hospital. You can set reminders, make notes, ask questions.
+
+You also have a workstation. So what I can do is really create a nurses user credential so you can see what the nurses' side looks like. Like a test nurse.
+
+Alright, so we set this password, and now we'll sign in. She's not so ambitious. Okay, sorry.
+
+It's done now. Okay. So for the nurses' station, this is what it would look like.
+
+You have access to your workspace where you can interact with the patient. So this patient now, like I said, is being asked for admission. Alright, so for the nurse to admit, now all you need to do is admit, then you assign the patient the bed, whatever bed you want to assign the patient, and that patient now will move on to the IPDQ.
+
+Alright, so for the vitals, all you need to do is add a new patient to the queue, and to do that we go to the patient's front desk, or you can create a new account, so I'll probably just use another patient, because that patient is already in the queue, I can open a new account for that patient. So what they want the nurses and everybody to have access to is the patient contacts engine, so once you have access to this, you can go and interact with that particular patient. So you can create a new account from here, or view the patient contacts engine, or you can modify their vitals, you can view all the current vitals, or the recent vitals, and add new ones.
+
+Usually at the point of a new encounter is when you have to add a new patient, but let me look for it, let me just use a random patient so you can see what it looks like. I'll just use this because it's text. Alright, so register that patient, view the queue, so on the queue now you can see the patient, so when the new patient is added to the queue, you see the vitals pop up first.
+
+So this is, once the patient is on the queue, you click on the vitals, and then you queue the information for that particular encounter. And then you save to confirm. Only then will now the doctor begin their consultation.
+
+So, before the doctor comes in, what you will do is, you will see the status, so it's the next day. Okay, okay, alright. So you can see the patient, you click on the doctor, the doctor can interact with that patient, but we won't go back there.
+
+Okay, so we'll move to finance. Yeah, so in finance you can see the finance control tower, and see all the information attached to that particular, to the business, right? If you go to billing and cashier, that's where you see all the patients on the queue. So now this patient that was requested admission has become an inpatient, and you can see that here.
+
+And you can also see that person on the inpatient queue. But you can also, if you register an HMO claims, an HMO patient, you see that on the HMO claims page. And if you click on the patient account, you can interact with that particular patient, or any patient of your choosing, their financial account in a sense.
+
+So if you click this, you can see if the patient has any money in their tuition card. Sorry, let me make sure this is working. Alright, so if you look at the patient's account, you can see if the patient has any money in their tuition card.
+
+If they don't, you can easily add money to it, no matter how much the patient wants to deposit into that card. And you can see their recent bills and so on. If you go to receivables, you see the registry of all the most recent bills, right? So you see all the recent bills, for as far back as possible.
+
+If it's for this year, it will pop up everything you see for the year. Alright, you can now look at the customer ledger, and this is where we talked about how each customer has a ledger. If we decide to search for, let's just click this one.
+
+So we click this person, we can see their history, as their ledger has information, their credit and balance, and their ending balance for the particular month. So we can also register receipts, credit notes. So if you look at the patient's account, you can see if the patient has a payment card set up.
+
+You can see that in their books. So you can see the most recent invoice, and you can see their statement of accounts, in particular. So we can also look at the purchase and payables.
+
+So this is for your supplier's bills, any external services that you have. Whether it's restocked, and so on. So you can generate the new supplier's bill, based on your most recent supplier.
+
+So we pick one invoice number, and this is just for invoicing for when you make an external payment. Yes, so you can pay a supplier. So if you're trying to pay a new supplier, or if it's a one-off payment, if it's an existing supplier, just search for that.
+
+Yeah, so you have your credit notes. Yeah, so your supplier's ledger. Yeah, so this is your supplier's ledger here.
+
+So there's no bills here. So maybe I can extract those. Okay.
+
+For the vendors as well. Okay. Okay, so you show him.
+
+Okay. With the patients, okay. Okay, so I'll do that as well.
+
+So you can see the purchase history, actually. So that's what this is. So you can see the most recent bills, and all the information.
+
+At once? Okay. Okay. For patients.
+
+Okay. The suppliers, the vendors. Alright.
+
+So I'll work on that. Alright, so I'll work on that as well. Alright, so we also have the stock.
+
+And if you look here, you can see that the way we have designed the application is that Royan Hospital and ScanCare have their different databases. So the financial structure is kept separate. So for Royan, if you look at the stock, you can look at the pharmacy stock.
+
+And this is for the finance side. I'll show you what the pharmacy's inventory system looks like. So this is for the finance side.
+
+You can look at pharmacy, laboratory, immunisation, urology, ward, theatre, physiotherapy, and their central stores. You can also look at their banking. So you can look at all the banking journals and ledgers, financial statements.
+
+Alright, the report centres where you can look at the different types of reports. You can look at your fixed assets as well. So all your fixed assets.
+
+If I click on it, it should show me more breakdown of the details. Okay. And then you have the closing controls.
+
+And this is just more settings to help you manage the system a lot better. And if you're lost at any point, all you need to do is click the show me how, and it will explain to you how the Roy books works and how to easily interact with it. So also in finance, we have the HMO desk, which is where you see all the HMO's activities.
+
+If there's any HMO patients in the day, you see that here. You can see all the current patients that have HMO's, right? Yeah. So you can see all their HMO's if they're active.
+
+And this can also lead you to their full patient context, their billing, and then you can link it to the PHS context engine. Before we move to, I see you have a free time for today. Sure.
+
+Free time, you know, as you know that one of the vital reports by MDOs of this, they would like to, want to know, when we move on into pharmacy, they want to know in particular the cost of the drugs that goes to HMO. The cost of drugs that goes to an HIV patient and the cost of drugs that goes to the allergist. Okay.
+
+As it is. Now, we're talking about free time to get in to actually just deal with those Roy books. Don't give them cost of drugs to find out to HMO.
+
+So what I've done is there's the management side of things where if you look at the executive summary, you can see the breakdown of the entire hospital database, right? So you can see the bill per month, private and HMO. So I'll just add the RHS as well. So you have private, HMO, and RHS.
+
+So you can see. Okay. Okay.
+
+Okay. Okay, so I'm trying to understand what you mean is that you want to see the data that is spent and the revenue. Yeah.
+
+Yeah. Okay. Drugs, okay.
+
+Okay. Okay. Okay.
+
+Okay. Okay. Okay.
+
+Okay, so what you're saying is you want another chart that shows you what payers consume the different types of drugs. Okay. All right.
+
+So I'm hoping that by next week we should have an update on that. So this is the executive overview where you can see HMOs, payers' revenue, private revenue, and total revenue. You can see the revenue by department.
+
+Okay. Okay. Okay.
+
+Sorry, one second, sir. Okay. Okay.
+
+Okay. Okay. Okay, so you're saying departmental.
+
+So it's the department versus the different payers. Okay, so different payers. Okay.
+
+Yes. Okay. Mm-hmm.
+
+I understand what you're saying, sir. Well, I'll reach out to you, and once I've done it, I'll reach out to you, and then we can work on it further. But these are the charts that the management can see.
+
+We see where the money goes, the revenue, cost of sales, and pricing expense, and that's planned for us. It's not shared. All right.
+
+All right, so we have the admin dashboard. This is where the admin will approve discounts and other things that are needed from the hospital. So you can also monitor metrics, different metrics.
+
+Yeah, so the only thing I mean is... Yeah. You know, for the cash point, they request for discounts. So it will pop up.
+
+If you look, it will pop up on the admin's dashboard that your discount is approved. Approval. That will request for approval from the admin.
+
+So that's what this admin dashboard will do. So we're looking at the HMO desk, and then after this, we'll look at the inventory for pharmacy, lab, and all those ones. So the HMO desk will show you what's happening today, their patients.
+
+You can interact with the different HMOs and see what's happening. The service catalogue, right? Approvals. So this is applicable to more modifications as far as requesting.
+
+So in the HMO docs, if there was a patient that was waiting for... For that to confirm the HMO claims, you can see the HMO bill here. So you can see patients on that queue, but there's no current patients on that queue. We're ready to start with HMOs.
+
+Okay. So this is actually vanilla. So this is a new HMO patient.
+
+We'll click the doctor. Normal connotation, doctor. Priority of care.
+
+And then register. You can view the queue. You can see the patient.
+
+So naturally, click on the vitals, register the vitals. And then, like you said, we'll make payments before we can see the doctor. Sorry, can you hear me? Okay, sorry, my bad.
+
+So this is the HMO. Now, if you go to the HMO docs, you should be able to see that there's currently somebody on the HMO queue. So here it is.
+
+So you can determine if it's covered or not. And then once the pod comes in, naturally when the patient signs, it shows up here. Yeah, so this is, like, so on the pod, when you're signing the pod.
+
+For which, uh... The counter form. I know where the counter form is. The counter form.
+
+It's not screened. It's not screened. Yes.
+
+Yeah, so, like I said, that's the person. Oh, that's why I didn't see it first. Okay, each HMO has a name.
+
+So it's now showing up here as the patient's signature. So this drug, how do they feel it? To feel it automatically. To feel it automatically.
+
+Yeah, so once the doctor says, based on what the doctor has seen, it will show on the patient's form. Okay, yeah, so if you look at the pharmacist, the pharmacies, pharmacy, I got a dispenser. Yeah.
+
+Okay, because I haven't requested it for anything. You haven't requested it for anything. Yeah.
+
+So it's... So Q... Click vitamins. Alright, so click on the dot below. And then we request... Just click ten days.
+
+Just put the most... Duration, ten days. So we add that to this form, and we sign the note. So if we go to... So if we go to pharmacist, medicine... So we can see... The patient's... Signature.
+
+(This file is longer than 30 minutes. Go Unlimited at https://turboscribe.ai/ to transcribe files up to 10 hours long.)

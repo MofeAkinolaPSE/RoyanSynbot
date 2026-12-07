@@ -55,9 +55,11 @@ interface ANCWorkspacePanelProps {
     notes?: string;
   } & Record<string, any>;
   onClose: () => void;
+  /** Opened from today's antenatal queue (item 3.2): the ANC visit is recorded on this hospital visit. */
+  encounterId?: number;
 }
 
-export function ANCWorkspacePanel({ anc: initialAnc, onClose }: ANCWorkspacePanelProps) {
+export function ANCWorkspacePanel({ anc: initialAnc, onClose, encounterId }: ANCWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -126,9 +128,11 @@ export function ANCWorkspacePanel({ anc: initialAnc, onClose }: ANCWorkspacePane
       fundal_height_cm: d.fundal_height_cm ? Number(d.fundal_height_cm) : undefined,
       fetal_heart_rate: d.fetal_heart_rate ? Number(d.fetal_heart_rate) : undefined,
       haemoglobin: d.haemoglobin ? Number(d.haemoglobin) : undefined,
+      encounter_id: encounterId,
     }),
     onSuccess: () => {
       toast({ title: "ANC visit recorded" });
+      void qc.invalidateQueries({ queryKey: ["antenatal-queue"] });
       setVisitOpen(false);
       setVisitForm({ ...emptyVisit });
       void qc.invalidateQueries({ queryKey: ["anc-visits", ancId] });
@@ -243,7 +247,7 @@ export function ANCWorkspacePanel({ anc: initialAnc, onClose }: ANCWorkspacePane
           <section>
             <div className="flex items-center justify-between mb-2">
               <SectionLabel icon={<ActivitySquare className="h-3.5 w-3.5" />} label="Visits" />
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setVisitOpen(true)}>
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setVisitForm(f => ({ ...f, gestational_age_weeks: f.gestational_age_weeks || (initialAnc.weeks != null ? String(initialAnc.weeks) : "") })); setVisitOpen(true); }}>
                 <Plus className="h-3 w-3 mr-1" /> Log Visit
               </Button>
             </div>

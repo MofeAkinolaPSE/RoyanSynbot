@@ -1,0 +1,5 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+All right, so for the user access, once the credentials are created, so we need the option to send their details to their email directly from the user access page. Yeah, so just collect the email. So we'll set up the email, app email, and then give the user access page a button where you can forward their signing credentials directly to their email from the app.
+
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)

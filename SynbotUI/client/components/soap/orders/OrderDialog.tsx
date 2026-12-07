@@ -170,7 +170,7 @@ export function OrderDialog({
       tempId: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       kind,
       label,
-      payload: { ...form, catalog_id: picked.id, name: nameOf(picked) },
+      payload: { ...form, catalog_id: picked.id, name: nameOf(picked), ...(picked.service_id ? { service_id: picked.service_id } : {}) },
     });
     setPicked(null);
     setForm({});
@@ -218,15 +218,16 @@ export function OrderDialog({
                 <div className="p-1">
                   {results.map((r: any, i: number) => (
                     <button
-                      key={r.id ?? i}
+                      key={`${r.id ?? ""}-${i}`}
                       type="button"
                       onClick={() => pick(r)}
                       className="flex w-full flex-col items-start rounded px-2 py-1.5 text-left text-xs hover:bg-muted"
                     >
                       <span className="font-medium">{nameOf(r)}</span>
                       <span className="text-xs text-muted-foreground">
-                        {[r.code, r.category, r.concept_type, r.age_milestone, r.category_name, r.strength]
-                          .filter(Boolean).join(" · ")}
+                        {kind === "procedure"
+                          ? (r.priced ? `₦${Number(r.surgeon_fee ?? 0).toLocaleString()} · billed with the patient's orders` : "No price in the fee schedule yet")
+                          : [r.code, r.category, r.concept_type, r.age_milestone, r.category_name, r.strength].filter(Boolean).join(" · ")}
                       </span>
                     </button>
                   ))}

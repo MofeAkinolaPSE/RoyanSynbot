@@ -44,7 +44,7 @@ def _run(fn, user: Dict[str, Any]):
 
 def _dates(d: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(d)
-    for k in ("expiry_date", "move_date", "manufacture_date", "bill_date"):
+    for k in ("expiry_date", "move_date", "manufacture_date", "bill_date", "invoice_date"):
         if out.get(k):
             out[k] = dt.date.fromisoformat(str(out[k])[:10])
     return out
@@ -136,3 +136,47 @@ def store_suppliers(search: Optional[str] = None, user=Depends(verify_jwt)):
                  {"q": (search or None), "like": like})
         return {"suppliers": rows}
     return _run(fn, user)
+
+
+# ── Supplier invoices recorded at receipt (item 6.1) ───────────────────────
+from fastapi import File, UploadFile                     # noqa: E402
+from fastapi.responses import Response                   # noqa: E402
+
+from src.fin import supplier_invoices                    # noqa: E402
+
+
+@router.get("/invoices")
+def supplier_invoice_list(status: Optional[str] = None, department: Optional[str] = None, bill_id: Optional[str] = None,
+                          user=Depends(verify_jwt)):
+    """Invoices recorded where stock was received: BILLED (in Purchases & Payables) or AWAITING_FINANCE."""
+    _can_move(user)
+    return _run(lambda c, x: {"invoices": supplier_invoices.list_invoices(c, status=status, department=department, bill_id=bill_id)}, user)
+
+
+@router.post("/invoices/{invoice_id}/files", status_code=201)
+async def supplier_invoice_upload(invoice_id: int, file: UploadFile = File(...), user=Depends(verify_jwt)):
+    """A scan or photo of the supplier's invoice (PDF / JPG / PNG / WEBP / HEIC, up to 10 MB)."""
+    _can_move(user)
+    data = await file.read(supplier_invoices.MAX_FILE + 1)
+    actor = str(user.get("email") or user.get("sub") or "staff")
+    return _run(lambda c, x: supplier_invoices.add_file(c, invoice_id, file.filename or "invoice", file.content_type or "", data, actor), user)
+
+
+@router.get("/invoices/{invoice_id}/files/{file_id}")
+def supplier_invoice_file(invoice_id: int, file_id: int, user=Depends(verify_jwt)):
+    _can_move(user)
+    try:
+        with tx() as conn:
+            f = supplier_invoices.get_file(conn, invoice_id, file_id)
+    except FinError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    return Response(content=bytes(f["content"]), media_type=f["content_type"],
+                    headers={"Content-Disposition": f'inline; filename="{f["filename"]}"', "Cache-Control": "private, no-store"})
+
+
+@router.post("/invoices/{invoice_id}/link-bill")
+def supplier_invoice_link(invoice_id: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    """Finance entered the bill for an invoice that was waiting: link it by the bill number (BILL-...)."""
+    if not {str(r).lower() for r in (user.get("roles") or [])} & {"finance", "admin", "management"}:
+        raise HTTPException(status_code=403, detail="Only Finance can link an invoice to a bill")
+    return _run(lambda c, x: supplier_invoices.link_bill(c, x, invoice_id, str(payload.get("bill_number") or "")), user)

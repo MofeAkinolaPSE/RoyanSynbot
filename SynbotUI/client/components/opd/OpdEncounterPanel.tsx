@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { askText } from "@/lib/ask";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -19,6 +18,7 @@ import {
   PhoneCall, Pause, Play, LogOut, ExternalLink, Loader2, Copy, BedDouble, ChevronRight, Pill,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { showVisitHold } from "@/lib/pay-first";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
@@ -31,6 +31,8 @@ import { SignedNoteList } from "@/components/soap/SignedNoteList";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 
 interface OpdEncounterPanelProps {
   encounter: {
@@ -333,7 +335,10 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const callMut = useMutation({
     mutationFn: () => api.hospital.queue.callPatient(encounterId),
     onSuccess: () => { toast({ title: "Patient called" }); invalidateAll(); },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await showVisitHold(e)) return;
+      toast({ title: "Error", description: e.message, variant: "destructive" });
+    },
   });
 
   const pauseMut = useMutation({
@@ -368,9 +373,11 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     onError: (e: any) => toast({ title: "Cannot end consultation", description: e.message, variant: "destructive" }),
   });
 
+  // Item 4.4: discharge opens the summary box (draft from the visit, or the doctor's own words).
+  const [dischargeText, setDischargeText] = useState<string | null>(null);
   const dischargeMut = useMutation({
     mutationFn: (summary: string) => api.hospital.queue.discharge(encounterId, { discharge_summary: summary }),
-    onSuccess: () => { toast({ title: "Patient discharged" }); invalidateAll(); onClose(); },
+    onSuccess: () => { toast({ title: "Patient discharged" }); setDischargeText(null); invalidateAll(); onClose(); },
     onError: (e: any) => toast({ title: "Cannot discharge", description: e.message, variant: "destructive" }),
   });
 
@@ -943,7 +950,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
               {canDischarge && (
                 <Button size="sm" variant="outline" className="gap-1.5 border-green-500/40 text-green-600 hover:bg-green-500/10"
                   disabled={dischargeMut.isPending}
-                  onClick={async () => { const t = await askText("Discharge summary", "Discharged from OPD."); if (t !== null) dischargeMut.mutate(t || "Discharged from OPD."); }}>
+                  onClick={() => setDischargeText("")}>
                   <LogOut className="h-3.5 w-3.5" /> Discharge
                 </Button>
               )}
@@ -955,6 +962,19 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           </>
         )}
       </SheetContent>
+      <Dialog open={dischargeText !== null} onOpenChange={(o) => { if (!o) setDischargeText(null); }}>
+        <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Discharge summary</DialogTitle></DialogHeader>
+          <DischargeSummaryEditor encounterId={encounterId} value={dischargeText ?? ""} onChange={setDischargeText} />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDischargeText(null)}>Cancel</Button>
+            <Button className="bg-green-600 hover:bg-green-700" disabled={dischargeMut.isPending || !(dischargeText ?? "").trim() || summaryUnfinished(dischargeText ?? "")}
+              onClick={() => dischargeMut.mutate((dischargeText ?? "").trim())}>
+              {dischargeMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Discharge
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Sheet>
   );
 }

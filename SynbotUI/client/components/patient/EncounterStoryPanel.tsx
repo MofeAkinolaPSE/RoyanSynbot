@@ -237,7 +237,15 @@ function buildStory(data: any): StoryEvent[] {
       at: enc.discharge_at, icon: LogOut, iconClass: "text-green-600",
       title: "Discharged",
       meta: enc.discharge_by ? `By ${enc.discharge_by}` : undefined,
-      detail: enc.discharge_summary ? <p>{enc.discharge_summary}</p> : undefined,
+      detail: enc.discharge_summary ? (
+        <div className="space-y-1.5">
+          <p className="whitespace-pre-wrap">{enc.discharge_summary}</p>
+          <button type="button" className="text-xs font-medium text-primary hover:underline"
+            onClick={() => { void api.hospital.queue.dischargePdf(enc.id).catch((e: any) => window.alert(e?.message ?? "Could not open the summary")); }}>
+            Print discharge summary
+          </button>
+        </div>
+      ) : undefined,
     });
   }
 

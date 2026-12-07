@@ -61,11 +61,18 @@ describe("walkthrough definitions", () => {
   // The important one: a typo'd anchor highlights nothing and nobody notices.
   it("every anchor exists as a data-tour-id somewhere in the client", () => {
     const source = readAllSource();
+    // Anchors are written three ways: data-tour-id="x" on the element, tourId="x" on a component that passes it
+    // on (KpiStrip), and tour: "x" in a list a component renders (the Roy Books tab bar). A template such as
+    // data-tour-id={`hr-tab-${k}`} covers every anchor starting with its fixed part.
+    const prefixes = Array.from(source.matchAll(/data-tour-id=\{`([a-z0-9-]+)\$\{/g)).map((m) => m[1]);
+    const exists = (a: string) =>
+      source.includes(`data-tour-id="${a}"`) || source.includes(`tourId="${a}"`) || source.includes(`tour: "${a}"`) ||
+      prefixes.some((p) => a.startsWith(p));
     const missing: string[] = [];
     for (const w of WALKTHROUGHS) {
       for (const s of w.steps) {
         if (!s.anchor) continue;
-        if (!source.includes(`data-tour-id="${s.anchor}"`)) {
+        if (!exists(s.anchor)) {
           missing.push(`${w.id} → ${s.anchor}`);
         }
       }
@@ -89,10 +96,12 @@ describe("walkthrough definitions", () => {
     const routes = new Set(
       Array.from(app.matchAll(/<Route\s+path="([^"]+)"/g)).map((m) => m[1]),
     );
+    // /hospital/stores/:dept matches /hospital/stores/immunisation
+    const patterns = Array.from(routes).filter((r) => r !== "*").map((r) => new RegExp("^" + r.replace(/:[^/]+/g, "[^/]+") + "$"));
     const bad: string[] = [];
     for (const w of WALKTHROUGHS) {
       for (const s of w.steps) {
-        if (s.navigateTo && !routes.has(s.navigateTo)) bad.push(`${w.id} → ${s.navigateTo}`);
+        if (s.navigateTo && !patterns.some((re) => re.test(s.navigateTo!.split("?")[0]))) bad.push(`${w.id} → ${s.navigateTo}`);
       }
     }
     expect(bad).toEqual([]);

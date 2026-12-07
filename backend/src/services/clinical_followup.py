@@ -28,15 +28,14 @@ _RECOMPUTE_STATES = {"draft", "waiting_for_results", "ready_for_review"}
 
 # ─── Patient adapter (read canonical data, never duplicate it) ───────────────
 def search_patients(conn, text: str, limit: int = 20) -> List[Dict[str, Any]]:
-    like = f"%{(text or '').strip()}%"
-    return q(conn, """SELECT id AS patient_id, mrn,
-                             trim(concat_ws(' ', first_name, last_name)) AS name,
-                             date_of_birth, gender, phone, hmo_provider
-                      FROM royan_patients
-                      WHERE mrn ILIKE %s OR first_name ILIKE %s OR last_name ILIKE %s
-                            OR concat_ws(' ', first_name, last_name) ILIKE %s OR phone ILIKE %s
-                      ORDER BY first_name, last_name LIMIT %s""",
-             (like, like, like, like, like, limit))
+    # The hospital-wide ranked search (exact MRN / phone / full name first), so a common name can't push the right
+    # patient past the limit (6 Dec 2026).
+    from src.routers.patient_registration import _search_patients_by_term
+    return [{"patient_id": r["id"], "mrn": r["mrn"],
+             "name": " ".join(f"{r.get('first_name') or ''} {r.get('last_name') or ''}".split()),
+             "date_of_birth": r.get("date_of_birth"), "gender": r.get("gender"), "phone": r.get("phone"),
+             "hmo_provider": r.get("hmo_provider")}
+            for r in _search_patients_by_term(text or "", limit)]
 
 
 def _patient(conn, patient_id: int) -> Dict[str, Any]:

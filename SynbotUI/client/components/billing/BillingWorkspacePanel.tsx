@@ -30,6 +30,7 @@ import { CorrectionPen } from "@/components/billing/CorrectionPen";
 import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
 import { books } from "@/lib/books-api";
 import { askConfirm, askText } from "@/lib/ask";
+import { InvoiceRecalls } from "@/components/recalls/RecallWorkspace";
 import {
   fmtDate, elapsed, naira, BillBadge, ClaimBadge, DetailRow,
   PAYMENT_METHODS, PAYMENT_METHOD_LABELS, CLAIM_STATUSES, OPEN_BILL_STATUSES,
@@ -292,6 +293,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  <InvoiceRecalls kind="BILL" id={bill.id} />
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name" value={bill.patient_name} />
@@ -552,7 +554,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   )}
                 </TabsContent>
 
-                <TabsContent value="corrections" className="mt-0">
+                <TabsContent value="corrections" className="mt-0 space-y-3">
+                  <InvoiceRecalls kind="BILL" id={bill.id} />
                   <CorrectionPen billId={bill.id} isAdmin={isAdmin} />
                 </TabsContent>
 

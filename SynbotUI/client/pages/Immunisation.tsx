@@ -1,3 +1,5 @@
+import { VaccinePrices } from "@/components/mch/VaccinePrices";
+import { ImmunisationQueue } from "@/components/mch/ImmunisationQueue";
 import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -169,6 +171,10 @@ export default function Immunisation() {
           </Button>
         </div>
       </div>
+
+      {/* Item 3.1: who the front desk checked in for immunisation today */}
+      <ImmunisationQueue />
+      <VaccinePrices />
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="relative max-w-sm flex-1 min-w-[220px]">

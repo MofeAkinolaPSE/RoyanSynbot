@@ -25,6 +25,10 @@ import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePane
 import { HeartPulse, NotebookPen, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
+import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
+import { Pill, Stethoscope, BellRing } from "lucide-react";
+import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
+import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 
 interface BedWorkspacePanelProps {
   bed: {
@@ -189,6 +193,9 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
 
   // Quick orders from the bedside — a lab test or a scan on the occupant's encounter.
   const [orderKind, setOrderKind] = useState<"lab" | "rad" | null>(null);
+  // The doctor's side of the stay (ward-round notes, new prescriptions): the same doctor's panel as the OPD and IPD queues.
+  const [doctorTab, setDoctorTab] = useState<string | null>(null);
+  const [promptOpen, setPromptOpen] = useState(false);   // item 4.2
   const [orderName, setOrderName] = useState("");
   const [orderUrgency, setOrderUrgency] = useState("routine");
   const resetOrder = () => { setOrderKind(null); setOrderName(""); setOrderUrgency("routine"); };
@@ -409,6 +416,21 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
                         onClick={() => setNursingTab("vitals")}>
                         <Activity className="h-3.5 w-3.5" /> Vitals
                       </Button>
+                      <Button variant="outline" size="sm" className="gap-1.5"
+                        disabled={!b.current_encounter_id}
+                        onClick={() => setDoctorTab("notes")}>
+                        <Stethoscope className="h-3.5 w-3.5" /> Doctor's notes
+                      </Button>
+                      <Button variant="outline" size="sm" className="gap-1.5"
+                        disabled={!b.current_encounter_id}
+                        onClick={() => setDoctorTab("prescribe")}>
+                        <Pill className="h-3.5 w-3.5" /> Prescribe
+                      </Button>
+                      <Button variant="outline" size="sm" className="gap-1.5 border-amber-400 text-amber-700"
+                        disabled={!b.current_encounter_id}
+                        onClick={() => setPromptOpen(true)}>
+                        <BellRing className="h-3.5 w-3.5" /> Prompt doctor
+                      </Button>
                       {/* Surgery shortcut — opens the theatre workspace (pre-op,
                           anaesthetic record, operative + post-op notes) for this
                           patient, or books a case first if there is none. */}
@@ -589,13 +611,12 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
         {/* Discharge: the end-of-stay action. Closes the encounter and frees the bed
             together, with an optional discharge summary saved on the encounter. */}
         {canFree && showDischarge && (
-          <div className="px-5 py-3 border-t shrink-0 space-y-2">
-            <Label className="text-xs">Discharge summary (optional)</Label>
-            <Textarea rows={3} placeholder="Condition on discharge, follow-up plan, medications to take home…"
-              value={dischargeSummary} onChange={(e) => setDischargeSummary(e.target.value)} />
+          <div className="px-5 py-3 border-t shrink-0 space-y-2 max-h-[55vh] overflow-y-auto">
+            <DischargeSummaryEditor encounterId={b.current_encounter_id} value={dischargeSummary} onChange={setDischargeSummary}
+              required={false} rows={8} label="Discharge summary (the doctor's, or drafted from the stay)" />
             <div className="flex gap-2">
               <Button size="sm" className="gap-1.5 bg-red-600 hover:bg-red-700 text-white"
-                disabled={freeMut.isPending} onClick={() => freeMut.mutate()}>
+                disabled={freeMut.isPending || summaryUnfinished(dischargeSummary)} onClick={() => freeMut.mutate()}>
                 {freeMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
                 Confirm discharge &amp; free bed
               </Button>
@@ -650,6 +671,17 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
           }}
           initialTab={nursingTab}
           onClose={() => setNursingTab(null)}
+        />
+      )}
+
+      <PromptDoctorDialog open={promptOpen} onOpenChange={setPromptOpen}
+        enc={b.current_encounter_id ? { id: b.current_encounter_id, patient_name: b.patient_name } : null} />
+      {doctorTab && b.current_encounter_id && b.patient_mrn && (
+        <OpdEncounterPanel
+          encounter={{ id: b.current_encounter_id, mrn: b.patient_mrn, patient_id: b.current_patient_id ?? undefined,
+                       patient_name: b.patient_name ?? undefined, status: "consulting" }}
+          initialTab={doctorTab}
+          onClose={() => setDoctorTab(null)}
         />
       )}
 

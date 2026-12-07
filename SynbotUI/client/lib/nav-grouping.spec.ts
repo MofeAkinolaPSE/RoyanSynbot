@@ -28,7 +28,8 @@ describe("sidebar grouping", () => {
 
   it("puts procurement under pharmacy and the quality pages together", () => {
     expect(folder(["pharmacist"], "Pharmacy")!.children).toEqual(expect.arrayContaining(["Dispensing", "Inventory", "Reorder plan & orders"]));
-    expect(folder(["admin"], "Quality & Compliance")!.children).toHaveLength(3);
+    expect(folder(["admin"], "Quality & Compliance")!.children).toEqual(["QA Dashboard", "Inspections", "Monitoring", "Corrective actions", "Quality audits", "Training records", "Policies & SOPs",
+      "Quality & Safety", "Audits & Maintenance", "Compliance (NDPA / HEFAMAA)", "Digital Engagement"]);
     expect(folder(["admin"], "Users & Access")!.children).toEqual(["User Access", "Staff Registrations", "Audit Log"]);
     expect(folder(["doctor"], "Users & Access")).toBeUndefined();
   });

@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from typing import Dict, Any, List
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from typing import Dict, Any, List, Optional
 from src.middleware import verify_jwt, require_role
 from src.services.intelligence import (
     get_inventory_dashboard,
@@ -150,3 +150,80 @@ def executive_briefing(response: Response, user: Dict[str, Any] = Depends(requir
     except Exception as e:
         logging.error(f"Briefing generation failed: {e}")
         raise HTTPException(500, "Failed to generate briefing")
+
+
+@router.get("/stock-payers")
+def stock_payers(response: Response, refresh: bool = False, user: Dict[str, Any] = Depends(require_overview)):
+    """Pharmacy stock in, and which payers it went to - at cost and as charged (services/stock_consumption.py).
+    Cached 30 minutes (one build shared by every worker); ?refresh=true rebuilds it."""
+    from src.cache import shared_response
+    from src.services import stock_consumption
+    response.headers["Cache-Control"] = "no-store, no-cache"
+    return shared_response("executive:stock-payers", 1800, stock_consumption.summary, refresh=refresh)
+
+
+def _date_arg(v: Optional[str], name: str):
+    import datetime as _dt
+    if not v:
+        return None
+    try:
+        return _dt.date.fromisoformat(v)
+    except ValueError:
+        raise HTTPException(422, f"{name} must be YYYY-MM-DD")
+
+
+@router.get("/revenue-payers")
+def revenue_payers(response: Response, date_from: Optional[str] = Query(None, alias="from"),
+                   date_to: Optional[str] = Query(None, alias="to"), user: Dict[str, Any] = Depends(require_overview)):
+    """Revenue by department x payer (6.6; services/revenue_by_payer.py): billed per department, split Private, HMO,
+    Corporate, Staff (RHS), Paid by Royan - by the payer each charge was billed to. Default: the last twelve months."""
+    from src.services import revenue_by_payer
+    response.headers["Cache-Control"] = "no-store, no-cache"
+    try:
+        return revenue_by_payer.summary(_date_arg(date_from, "from"), _date_arg(date_to, "to"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/revenue-payers/detail")
+def revenue_payers_detail(response: Response, department: str = Query(..., max_length=80), group: Optional[str] = None,
+                          date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to"),
+                          user: Dict[str, Any] = Depends(require_overview)):
+    """One department: its services by payer, the HMOs and companies behind it, month by month."""
+    from src.services import revenue_by_payer
+    response.headers["Cache-Control"] = "no-store, no-cache"
+    try:
+        return revenue_by_payer.detail(department, _date_arg(date_from, "from"), _date_arg(date_to, "to"), group)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/stock-departments")
+def stock_departments(response: Response, refresh: bool = False, user: Dict[str, Any] = Depends(require_overview)):
+    """Stock spend by department at cost, and what is left on the shelf (6.7 parts 2 and 3; services/stock_departments.py).
+    Cached 30 minutes, one build shared by every worker; ?refresh=true rebuilds it."""
+    from src.cache import shared_response
+    from src.services import stock_departments
+    response.headers["Cache-Control"] = "no-store, no-cache"
+    return shared_response("executive:stock-departments", 1800, stock_departments.overview, refresh=refresh)
+
+
+@router.get("/stock-departments/detail")
+def stock_departments_detail(response: Response, department: str = Query(..., max_length=80),
+                             user: Dict[str, Any] = Depends(require_overview)):
+    """One department: the drugs and consumables behind its figure, by payer, and its store's movements."""
+    from src.services import stock_departments
+    response.headers["Cache-Control"] = "no-store, no-cache"
+    return stock_departments.department_items(department)
+
+
+@router.get("/stock-payers/detail")
+def stock_payers_detail(response: Response, month: Optional[str] = None, payer: Optional[str] = None,
+                        formulary_id: Optional[int] = None, user: Dict[str, Any] = Depends(require_overview)):
+    """The click-through behind one bar, payer or drug: the drugs, the HMOs, the patients and the month's deliveries."""
+    from src.services import stock_consumption
+    response.headers["Cache-Control"] = "no-store, no-cache"
+    try:
+        return stock_consumption.detail(month=month, payer=payer, formulary_id=formulary_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))

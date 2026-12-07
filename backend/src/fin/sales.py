@@ -839,7 +839,8 @@ def _as_date(v: Any) -> Optional[dt.date]:
 # ---------------------------------------------------------------------------
 
 def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date, *, search: Optional[str] = None,
-                     customer_id: Any = None, status: Optional[str] = None, limit: int = 500, offset: int = 0) -> Dict[str, Any]:
+                     customer_id: Any = None, status: Optional[str] = None, limit: int = 500, offset: int = 0,
+                     source: Optional[str] = None) -> Dict[str, Any]:
     """The hospital's invoices - bills raised after a service or visit (posted to the books or not), Hope's invoice
     history, HMO shares, invoices raised in the books, drafts and voids - newest first, each with what has been paid or
     credited and what is left. A strip on top answers the morning question: the last invoice raised and the next
@@ -903,20 +904,25 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
     if search:
         wh.append(f"(h.bill_number ILIKE %s OR {name} ILIKE %s OR p.mrn ILIKE %s)")
         params_h += [f"%{search}%"] * 3
-    hope = f"""SELECT 'h' || h.id::text, 'hopebill', COALESCE(h.bill_number, '(no number)'), h.bill_date::date, h.bill_date::date,
-                      NULL::bigint, {name}, p.mrn,
-                      COALESCE(h.total_amount,0) - COALESCE(h.discount,0), COALESCE(h.amount_paid,0),
-                      GREATEST(COALESCE(h.total_amount,0) - COALESCE(h.discount,0) - COALESCE(h.amount_paid,0), 0),
+    # named columns: with source="hope" this is the only (so the first) part of the union, which names the columns
+    hope = f"""SELECT 'h' || h.id::text AS id, 'hopebill' AS link, COALESCE(h.bill_number, '(no number)') AS number,
+                      h.bill_date::date AS date, h.bill_date::date AS due_date,
+                      NULL::bigint AS customer_id, {name} AS customer, p.mrn AS mrn,
+                      COALESCE(h.total_amount,0) - COALESCE(h.discount,0) AS amount, COALESCE(h.amount_paid,0) AS paid,
+                      GREATEST(COALESCE(h.total_amount,0) - COALESCE(h.discount,0) - COALESCE(h.amount_paid,0), 0) AS balance,
                       -- historical record: always 'closed' - shown for reference (where the hospital's money came
                       -- from), never counted as still open and never actionable
-                      'closed',
-                      'Hope (before go-live)', h.bill_date
+                      'closed' AS status,
+                      'Hope (before go-live)' AS raised_in, h.bill_date AS created_at
                FROM royan_billing_summaries h
                LEFT JOIN royan_patients p ON p.id = h.patient_id
                WHERE %s = 'ROYAN' AND h.bill_date::date BETWEEN %s AND %s
                {''.join(' AND ' + x for x in wh)}"""
-    union = f"SELECT * FROM ({roy} UNION ALL {bills} UNION ALL {hope}) u"
-    params = p_roy + p_bill + params_h
+    # source (5 Dec 2026 - finance keeps Hope's old bills but must tell them apart): "app" = raised in this system
+    # (Roy Books invoices and RHB-/SCB- bills), "hope" = Hope's history (BL26-...), anything else = both.
+    parts = ([(roy, p_roy), (bills, p_bill)] if source != "hope" else []) + ([(hope, params_h)] if source != "app" else [])
+    union = "SELECT * FROM (" + " UNION ALL ".join(s for s, _ in parts) + ") u"
+    params = [x for _, p in parts for x in p]
     if status:
         union += " WHERE u.status = ANY(%s)"
         params = params + [status.split(",")]

@@ -848,7 +848,7 @@ def department_stock_overview(request: Request):
 
 @router.get("/inventory/departments/{department}/usage")
 def department_stock_usage(department: str, request: Request):
-    """What the department used (Immunisation: the vaccines given)."""
+    """What the store is known to use, for its quick-add list (dept_stock.usage)."""
     from src.fin import dept_stock
     return _run(request, lambda c, x: dept_stock.usage(c, department.upper()), "inventory.view")
 
@@ -1506,12 +1506,12 @@ def go_live(request: Request, payload: Dict[str, Any] = Body(default={})):
 @router.get("/sales/invoice-register")
 def invoice_register(request: Request, date_from: Optional[str] = Query(None, alias="from"),
                      date_to: Optional[str] = Query(None, alias="to"), search: Optional[str] = None,
-                     customer_id: Optional[int] = None, status: Optional[str] = None, limit: int = 500, offset: int = 0):
+                     customer_id: Optional[int] = None, status: Optional[str] = None, limit: int = 500, offset: int = 0, source: Optional[str] = None):
     def fn(conn, ctx):
         t = _date(date_to) or _today()
         f = _date(date_from) or t.replace(day=1)
         return sales.invoice_register(conn, ctx.entity_id, f, t, search=search, customer_id=customer_id, status=status,
-                                      limit=limit, offset=offset)
+                                      limit=limit, offset=offset, source=source)
     return _run(request, fn, "receivables.view")
 
 

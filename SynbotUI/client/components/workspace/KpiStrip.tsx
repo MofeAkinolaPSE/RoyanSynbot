@@ -23,9 +23,10 @@ export type KpiItem = {
 };
 
 /** ACE Workspace Standard — KPI strip, sits directly under the Header. */
-export function KpiStrip({ items }: { items: KpiItem[] }) {
+/** tourId: the `data-tour-id` a "Show me how" walkthrough points at (walkthroughs.ts). */
+export function KpiStrip({ items, tourId }: { items: KpiItem[]; tourId?: string }) {
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-tour-id={tourId}>
       {items.map((item) => (
         <Card key={item.label} onClick={item.onClick}
               className={item.onClick ? "cursor-pointer transition-colors hover:border-primary/50" : undefined}>

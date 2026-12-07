@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 
-type Req = { kind: "text" | "confirm"; message: string; defaultValue?: string; resolve: (v: string | boolean | null) => void };
+type Req = { kind: "text" | "confirm" | "notice"; message: string; defaultValue?: string; resolve: (v: string | boolean | null) => void };
 
 let push: ((r: Req) => void) | null = null;
 const waiting: Req[] = [];
@@ -33,6 +33,11 @@ export function askText(message: string, defaultValue?: string): Promise<string 
 /** Ask the user to confirm. Resolves to true only when they press the confirm button. */
 export function askConfirm(message: string): Promise<boolean> {
   return new Promise((resolve) => enqueue({ kind: "confirm", message, resolve: (v) => resolve(v === true) }));
+}
+
+/** Tell the user something they must not miss (a payment hold, a block) - one OK button. Resolves when dismissed. */
+export function askNotice(message: string): Promise<void> {
+  return new Promise((resolve) => enqueue({ kind: "notice", message, resolve: () => resolve() }));
 }
 
 export function AskHost() {
@@ -67,7 +72,9 @@ export function AskHost() {
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); done(value.trim()); } }} />
         )}
         <DialogFooter>
-          <Button variant="outline" onClick={() => done(cur?.kind === "confirm" ? false : null)}>Cancel</Button>
+          {cur?.kind !== "notice" && (
+            <Button variant="outline" onClick={() => done(cur?.kind === "confirm" ? false : null)}>Cancel</Button>
+          )}
           <Button onClick={() => done(cur?.kind === "confirm" ? true : value.trim())}>{cur?.kind === "confirm" ? "Yes, continue" : "OK"}</Button>
         </DialogFooter>
       </DialogContent>

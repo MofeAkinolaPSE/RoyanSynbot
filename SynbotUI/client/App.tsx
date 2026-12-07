@@ -17,6 +17,7 @@ import Workstation from "./pages/Workstation";
 import Executive from "./pages/Executive";
 import ReportComposer from "./pages/ReportComposer";
 import ReportLibrary from "./pages/ReportLibrary";
+import ActivityReport from "./pages/ActivityReport";
 import Procurement from "./pages/Procurement";
 import PatientRelations from "./pages/PatientRelations";
 import HospitalCalendar from "./pages/HospitalCalendar";
@@ -64,6 +65,14 @@ import DepartmentStores       from "./pages/DepartmentStores";
 import BabyVaccinationRecord from "./pages/BabyVaccinationRecord";
 import DigitalEngagement     from "./pages/DigitalEngagement";
 import QualitySafety        from "./pages/QualitySafety";
+import QADashboard          from "./pages/QADashboard";
+import Inspections          from "./pages/Inspections";
+import Monitoring           from "./pages/Monitoring";
+import CAPA                 from "./pages/CAPA";
+import Audits               from "./pages/Audits";
+import Training             from "./pages/Training";
+import Policies             from "./pages/Policies";
+import FinanceRequests      from "./pages/FinanceRequests";
 import AuditsMaintenance    from "./pages/AuditsMaintenance";
 import Reports               from "./pages/Reports";
 import PaymentGateway        from "./pages/PaymentGateway";
@@ -135,6 +144,7 @@ const App = () => (
                 {/* reportGUide.md: reports about one record, procurement, patient relations, the calendar over records */}
                 <Route path="/reports/new" element={<ReportComposer />} />
                 <Route path="/reports/library" element={<ReportLibrary />} />
+                <Route path="/reports/activity" element={<ActivityReport />} />
                 <Route path="/procurement" element={<Procurement />} />
                 <Route path="/relations" element={<PatientRelations />} />
                 <Route path="/calendar" element={<HospitalCalendar />} />
@@ -205,6 +215,14 @@ const App = () => (
                 <Route path="/hospital/immunisation/:patientId" element={<BabyVaccinationRecord />} />
                 <Route path="/hospital/engagement"      element={<DigitalEngagement />} />
                 <Route path="/hospital/quality"        element={<QualitySafety />} />
+                <Route path="/quality/dashboard"       element={<QADashboard />} />
+                <Route path="/quality/inspections"     element={<Inspections />} />
+                <Route path="/quality/monitoring"      element={<Monitoring />} />
+                <Route path="/quality/capa"            element={<CAPA />} />
+                <Route path="/quality/audits"          element={<Audits />} />
+                <Route path="/quality/training"        element={<Training />} />
+                <Route path="/quality/policies"        element={<Policies />} />
+                <Route path="/requests"                element={<FinanceRequests />} />
                 <Route path="/hospital/audits-maintenance" element={<AuditsMaintenance />} />
                 {/* Merged into /hr — one HR page, six tabs. */}
                 <Route path="/hospital/hr" element={<Navigate to="/hr" replace />} />

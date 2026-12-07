@@ -12,6 +12,7 @@ from typing import Any
 
 from src.constants import (
     TABLE_COVERAGE_RULES,
+    TABLE_ENCOUNTERS,
     TABLE_HMO_PLANS,
     TABLE_HMOS,
     TABLE_PATIENT_INSURANCE,
@@ -109,6 +110,48 @@ def get_active_patient_insurance(patient_id: int) -> dict[str, Any] | None:
     }
 
 
+def staff_schemes() -> list[dict[str, Any]]:
+    """The staff schemes (RHS): payers finance classes as STAFF - ROYAN STAFF first, then PLACEWARE / SCANCARE STAFF."""
+    from src.fin.db import q, tx
+    with tx() as conn:
+        return q(conn, """SELECT h.id, h.name FROM fin_hope_payers f JOIN royan_hmos h ON h.id = f.hmo_id
+                          WHERE f.payer_type = 'STAFF' ORDER BY (h.name ILIKE 'ROYAN%%') DESC, h.name""")
+
+
+def insurance_for_visit(patient_id: int, encounter_id: int | None) -> dict[str, Any] | None:
+    """Who pays for this visit, as the front desk decided it (5 Dec 2026). Before this, the patient's active policy
+    was used whatever the desk chose, so an HMO member registered as private was still billed to the HMO.
+
+      private -> nobody (the patient pays the list price)
+      staff   -> the visit's staff scheme (RHS), at that scheme's prices; else the patient's own staff scheme;
+                 else ROYAN STAFF
+      hmo / not recorded (every visit before 5 Dec, Hope history) -> the patient's active policy, as before
+    """
+    enc = None
+    if encounter_id:
+        enc = _first(db.table(TABLE_ENCOUNTERS).select("payer_type,payer_hmo_id,membership_id")
+                     .eq("id", encounter_id).limit(1).execute())
+    payer = (enc or {}).get("payer_type")
+    if payer == "private":
+        return None
+    policy = get_active_patient_insurance(patient_id)
+    if payer != "staff":
+        return policy
+    schemes = {int(s["id"]): s["name"] for s in staff_schemes()}
+    scheme_id = (enc or {}).get("payer_hmo_id")
+    if not scheme_id and policy and policy.get("hmo_id") and int(policy["hmo_id"]) in schemes:
+        scheme_id = policy["hmo_id"]
+    if not scheme_id and schemes:
+        scheme_id = next(iter(schemes))
+    if not scheme_id:
+        return None
+    own = policy if policy and str(policy.get("hmo_id")) == str(scheme_id) else {}
+    return {"patient_id": patient_id, "hmo_id": int(scheme_id), "hmo_name": schemes.get(int(scheme_id)),
+            "plan_id": own.get("plan_id"), "plan_name": own.get("plan_name"),
+            "membership_id": (enc or {}).get("membership_id") or own.get("membership_id"),
+            "status": "active", "legacy_only": False, "payer_kind": "staff"}
+
+
 def _coverage_rule(hmo_id: int | None, plan_id: int | None, service_id: int | None) -> dict[str, Any] | None:
     if not hmo_id or not service_id:
         return None
@@ -195,8 +238,8 @@ def _payer_price(hmo_id: Any, service_id: Any) -> float | None:
 def calculate_coverage(payload: CoverageInput) -> dict[str, Any]:
     service = _service_lookup(service_id=payload.service_id, service_code=payload.service_code)
     # Insurance is resolved BEFORE the price, because which payer this is
-    # determines what the service costs.
-    insurance = get_active_patient_insurance(payload.patient_id)
+    # determines what the service costs. The visit's payer (private / HMO / staff) decides, not just the policy.
+    insurance = insurance_for_visit(payload.patient_id, payload.encounter_id)
 
     negotiated = _payer_price((insurance or {}).get("hmo_id"), (service or {}).get("id"))
     price_basis = "explicit" if payload.unit_price is not None else (
@@ -263,6 +306,7 @@ def calculate_coverage(payload: CoverageInput) -> dict[str, Any]:
                 "plan_name": insurance.get("plan_name"),
                 "membership_id": insurance.get("membership_id"),
                 "legacy_only": bool(insurance.get("legacy_only")),
+                "payer_kind": insurance.get("payer_kind") or "hmo",
             },
             "gross_amount": round(gross_amount, 2),
             "covered_amount": round(gross_amount, 2),
@@ -313,6 +357,7 @@ def calculate_coverage(payload: CoverageInput) -> dict[str, Any]:
             "plan_name": insurance.get("plan_name"),
             "membership_id": insurance.get("membership_id"),
             "legacy_only": bool(insurance.get("legacy_only")),
+            "payer_kind": insurance.get("payer_kind") or "hmo",
         },
         "gross_amount": round(gross_amount, 2),
         "covered_amount": covered,

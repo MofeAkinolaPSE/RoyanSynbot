@@ -23,6 +23,7 @@ import {
 } from "@/components/books/kit";
 import { books, BooksError, Dict, fmtDate, naira, newIdemKey, num, today, yearStart } from "@/lib/books-api";
 import { askText } from "@/lib/ask";
+import { api } from "@/lib/api-client";
 
 export default function BooksPurchases() {
   const [params, setParams] = useSearchParams();
@@ -39,6 +40,7 @@ export default function BooksPurchases() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="flex-wrap">
           <TabsTrigger value="bills">Bills</TabsTrigger>
+          <TabsTrigger value="stores">From the stores</TabsTrigger>
           <TabsTrigger value="ledgers">Supplier ledgers</TabsTrigger>
           {currentCompany() !== "SCN" && <TabsTrigger value="history">Purchase history (Hope)</TabsTrigger>}
           <TabsTrigger value="payments">Payments</TabsTrigger>
@@ -47,6 +49,7 @@ export default function BooksPurchases() {
           <TabsTrigger value="statement">Supplier statement</TabsTrigger>
         </TabsList>
         <TabsContent value="bills"><BillList onOpen={(id) => open("bill", id)} /></TabsContent>
+        <TabsContent value="stores"><StoreInvoices /></TabsContent>
         <TabsContent value="history"><HopePurchases /></TabsContent>
         <TabsContent value="ledgers"><SupplierLedgers onPay={(sid) => { const p = new URLSearchParams(params); p.set("new", "payment"); p.set("supplier", sid); setParams(p, { replace: true }); }} /></TabsContent>
         <TabsContent value="payments"><PaymentList onOpen={(id) => open("payment", id)} /></TabsContent>
@@ -616,5 +619,81 @@ function HopePurchases({ supplierId }: { supplierId?: string }) {
         )}
       </DetailSheet>
     </Section>
+  );
+}
+
+/**
+ * Item 6.1: supplier invoices entered where stock was received (pharmacy deliveries, store reorders), with their photos.
+ * BILLED ones were posted as bills automatically; the rest wait here for Finance - enter the bill (Supplier bill), then
+ * link it so the invoice is closed.
+ */
+function StoreInvoices() {
+  const qc = useQueryClient();
+  const [status, setStatus] = useState("AWAITING_FINANCE");
+  const [rows, setRows] = useState<Dict[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => {
+    setErr(null);
+    api.hospital.supplierInvoices.list({ status: status === "ALL" ? undefined : status })
+      .then((r) => setRows(r.invoices)).catch((e) => setErr(e?.message ?? "Could not load"));
+  };
+  useEffect(load, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const link = async (r: Dict) => {
+    const n = await askText(`Bill number for ${r.supplier_name} invoice ${r.invoice_number} (enter the bill first with "Supplier bill")`, "BILL-");
+    if (!n || n.trim() === "BILL-") return;
+    try { await api.hospital.supplierInvoices.linkBill(r.id, n.trim()); load(); void qc.invalidateQueries(); }
+    catch (e: any) { setErr(e?.message ?? "Could not link"); }
+  };
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {[["AWAITING_FINANCE", "Waiting for Finance"], ["BILLED", "Billed"], ["ALL", "All"]].map(([v, l]) => (
+          <Button key={v} size="sm" variant={status === v ? "default" : "outline"} onClick={() => setStatus(v)}>{l}</Button>
+        ))}
+        <p className="text-xs text-muted-foreground">Invoices entered by the pharmacy and the department stores when stock arrived.</p>
+      </div>
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Date</TableHead><TableHead>Store</TableHead><TableHead>Supplier</TableHead><TableHead>Invoice</TableHead>
+            <TableHead className="text-right">Amount</TableHead><TableHead>What came</TableHead><TableHead>Copy</TableHead><TableHead>Bill</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {(rows ?? []).map((r) => (
+            <TableRow key={r.id}>
+              <TableCell className="whitespace-nowrap">{fmtDate(r.invoice_date)}</TableCell>
+              <TableCell>{String(r.department).charAt(0) + String(r.department).slice(1).toLowerCase()}</TableCell>
+              <TableCell>{r.supplier_name}{!r.supplier_id && <span className="ml-1 text-[11px] text-amber-600">(not on list)</span>}</TableCell>
+              <TableCell className="font-mono text-xs">{r.invoice_number}</TableCell>
+              <TableCell className="text-right">{naira(r.amount)}</TableCell>
+              <TableCell className="max-w-[260px] truncate text-xs text-muted-foreground" title={r.item_summary}>{r.item_summary}</TableCell>
+              <TableCell>
+                {(r.files ?? []).length === 0 ? <span className="text-xs text-muted-foreground">none</span>
+                  : (r.files as Dict[]).map((f, i) => (
+                    <button key={f.id} type="button" className="mr-2 text-xs text-primary underline"
+                      onClick={() => api.hospital.supplierInvoices.open(r.id, f.id).catch((e) => setErr(e?.message))}>
+                      {f.content_type === "application/pdf" ? "PDF" : "Photo"}{(r.files as Dict[]).length > 1 ? ` ${i + 1}` : ""}
+                    </button>
+                  ))}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                {r.bill_number ? <span className="font-mono text-xs">{r.bill_number}</span>
+                  : <div className="space-y-1">
+                      <p className="max-w-[220px] text-[11px] text-amber-700 dark:text-amber-400">{r.status_note ?? "Waiting for Finance"}</p>
+                      <Button size="sm" variant="outline" className="h-7" onClick={() => link(r)}>Link bill</Button>
+                    </div>}
+              </TableCell>
+            </TableRow>
+          ))}
+          {rows && rows.length === 0 && (
+            <TableRow><TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
+              {status === "AWAITING_FINANCE" ? "Nothing waiting - every invoice from the stores is billed." : "No invoices yet."}
+            </TableCell></TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </div>
   );
 }

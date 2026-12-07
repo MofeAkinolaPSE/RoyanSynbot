@@ -34,7 +34,8 @@ def test_guide_loads_with_unique_ids_and_content():
 def test_every_sidebar_page_is_in_the_guide():
     """If a page is added to the sidebar without a guide section, Roy will tell
     staff it does not exist. Add a section to src/knowledge/roy_feature_guide.md."""
-    hrefs = set(re.findall(r'href:\s*"(/[^"]*)"', NAV_ITEMS.read_text(encoding="utf-8")))
+    # a link may carry a query (/finance/books?company=SCN); the page is the path
+    hrefs = {h.split("?")[0] for h in re.findall(r'href:\s*"(/[^"]*)"', NAV_ITEMS.read_text(encoding="utf-8"))}
     assert hrefs
     missing = sorted(h for h in hrefs if not any(s.matches_route(h) for s in roy_guide.load_guide()))
     assert not missing, f"sidebar pages with no Roy guide section: {missing}"

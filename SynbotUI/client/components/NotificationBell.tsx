@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, CheckCheck } from "lucide-react";
+import { AlertTriangle, Bell, CheckCheck, ShieldAlert } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import {
   Popover, PopoverContent, PopoverTrigger,
@@ -122,6 +124,18 @@ export function NotificationBell() {
 
   useRealtimeChannel("encounter_updates", handleMessage);
 
+  // Data checks for my roles (records that look wrong): they stay until the record is fixed or dismissed.
+  const flagsQ = useQuery({ queryKey: ["data-flags"], queryFn: () => api.dataFlags.list(), refetchInterval: 5 * 60_000, staleTime: 60_000, retry: false });
+  const flags: any[] = flagsQ.data?.flags ?? [];
+  // Recalls and medication/serious incidents sent to my roles (staff_notifications kind recall / incident), until read.
+  const safetyQ = useQuery({ queryKey: ["ws", "inbox", "safety"], queryFn: () => api.workspace.inbox("safety"), refetchInterval: 2 * 60_000, staleTime: 60_000, retry: false });
+  const safety: any[] = (safetyQ.data?.items ?? []).filter((x: any) => !x.read_at);
+  const openSafety = (x: any) => {
+    setOpen(false);
+    api.workspace.markRead([x.id]).then(() => safetyQ.refetch());
+    if (x.link_type === "url" && x.link_id) navigate(x.link_id);
+  };
+
   const markAllRead = () => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
     setUnread(0);
@@ -144,9 +158,9 @@ export function NotificationBell() {
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="relative h-8 w-8 p-0">
           <Bell className="h-4 w-4" />
-          {unread > 0 && (
+          {unread + flags.length + safety.length > 0 && (
             <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-bold text-destructive-foreground leading-none">
-              {unread > 9 ? "9+" : unread}
+              {unread + flags.length + safety.length > 9 ? "9+" : unread + flags.length + safety.length}
             </span>
           )}
         </Button>
@@ -164,7 +178,36 @@ export function NotificationBell() {
           )}
         </div>
 
-        {notifications.length === 0 ? (
+        {safety.length > 0 && (
+          <div className="border-b bg-red-50/70 dark:bg-red-950/30">
+            <p className="px-4 pt-2 text-[11px] font-semibold uppercase tracking-wide text-red-800 dark:text-red-300">Recalls & incidents ({safety.length})</p>
+            {safety.slice(0, 4).map((x) => (
+              <button key={x.id} className="flex w-full items-start gap-2 px-4 py-2 text-left hover:bg-red-100/60 dark:hover:bg-red-900/30" onClick={() => openSafety(x)}>
+                <ShieldAlert className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", x.level === "critical" ? "text-red-600" : "text-amber-500")} />
+                <span className="min-w-0"><span className="block text-sm leading-snug">{x.title}</span>
+                  {x.body && <span className="block truncate text-xs text-muted-foreground">{x.body}</span>}</span>
+              </button>
+            ))}
+            {safety.length > 4 && <p className="px-4 pb-2 text-xs text-muted-foreground">and {safety.length - 4} more</p>}
+          </div>
+        )}
+
+        {flags.length > 0 && (
+          <div className="border-b bg-amber-50/70 dark:bg-amber-950/30">
+            <p className="px-4 pt-2 text-[11px] font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">Records to check ({flags.length})</p>
+            {flags.slice(0, 4).map((f) => (
+              <button key={f.id} className="flex w-full items-start gap-2 px-4 py-2 text-left hover:bg-amber-100/60 dark:hover:bg-amber-900/30"
+                onClick={() => { setOpen(false); navigate(f.link || "/hospital/admin-dashboard"); }}>
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span className="min-w-0"><span className="block text-sm leading-snug">{f.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{f.message}</span></span>
+              </button>
+            ))}
+            {flags.length > 4 && <p className="px-4 pb-2 text-xs text-muted-foreground">and {flags.length - 4} more</p>}
+          </div>
+        )}
+
+        {notifications.length === 0 && (flags.length > 0 || safety.length > 0) ? null : notifications.length === 0 ? (
           <div className="py-10 text-center text-sm text-muted-foreground">
             <Bell className="mx-auto mb-2 h-6 w-6 opacity-30" />
             No notifications yet

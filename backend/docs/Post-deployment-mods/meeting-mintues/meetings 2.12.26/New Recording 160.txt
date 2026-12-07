@@ -1,0 +1,149 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+Actually, we need three files, three other ones. So, I'll show you how to do it. You can take your time and figure it out.
+
+I'll put the application through. So, we're trying to introduce a new software to the hospital. And, naturally, I'll just show you some pages that you'll be using most often.
+
+So, first of all, you most likely have access to Rory Workstation. And you can see the basic abbreviations of what's going on in the hospital today. And you also have access to Rory.
+
+It's your AI assistant you can talk to. The pharmacy department will have their own folder where you have your dispensing. Where you can see the queue for the most recent activity.
+
+You see the patient and so on. So, once you click on that patient, you can see the details. What the doctor has prescribed, who prescribed it.
+
+And you can go straight to dispense. And then, based on what the doctor has ordered, you can just dispense. Now, there could be more than one drug.
+
+But, currently, it's just one. So, that's why it looks like this. So, this one says... I don't see the drug.
+
+Okay, so I'll work on it so that you can see the drug that is being dispensed. You can see all the drugs that are being dispensed on that dispense page. So, I'll work on that as well.
+
+You can see the administer and history. So, this is the patient's history of the most recent drugs. So, all you really need to do is click dispense.
+
+If you need access to see more details about the patient, then you can open the patient's record here. If you have any counselling notes that you would give the patient, based on the drugs prescribed. So, all you need to do is click dispense, and that's it.
+
+So, I'm aware that for the HMO, they need to sign for their drugs, for the collected. So, we have also made a way to capture their signature. So, for the HMO print, there will be a tab where you just need to sign on the tab to save on the file and on their claims form as well.
+
+So, that's one. That's the dispensing page. This is where you see the queue of current workflows.
+
+Then you have your inventory workspace, which is basically the inventory. You can see all you have on stock at a glance. So, you can see everything you have on stock at a glance.
+
+You can make refills, order refills, check. And if you click on it, you can see more details about the drug, the stock. Pricing, trend, and their BIN card.
+
+So, you can see the in and out movement of that particular drug in the past one year, one month, however. And if you want to receive stock, you can just go here and receive the stock for that particular drug. So, once that happens, all you need to do is receive back.
+
+No problem. Okay, so, I have a question. Okay, no problem.
+
+821. Thank you. Okay.
+
+Thank you. Okay, so, I have a question. Can we... No problem.
+
+So, this is the pharmacy folder. We start with the dispensing. You see a queue of what the recent activity is.
+
+Alright, so, if you click on the dispense today, you can see what was dispensed today. The drug, the drug dosage, frequency, and all the details attached to that. So, all you really need to do is click dispense.
+
+And that's where you come in and just click dispense. If you want to capture a signature for an HMO patient, all you need to do is click capture signature. And when we provide that tab, the patient will just need to sign on the tab and it will pop up here and also on the claims form.
+
+And then, also in that folder, you have inventory. In the inventory, you can see all your stock, all the items in the stock. You can order it, click on it for a pre-fill.
+
+Alright, and that's where you want to receive a particular stock. So, you have the details of the stock, what's already currently on hand, stock details, pricing. You can see the trend.
+
+And then, the bin card, which shows you the in and out movements of that particular drug. Then, you have your received stock. And you also have your quality control.
+
+But this is still a work in progress where you just basically see the expired stock, expiring soon, missing, expiring, medications, and recalls. So, whatever recalls have happened, you will see that here. And you can plan reorders as well.
+
+So, all these items are currently out of stock. You can request for reorder. So, the questions I have really is how your reorder or restocking workflow looks like.
+
+Once the stock has gone out, do you just reach out to your supplier and then they supply you? Or do you need to request for it and then it goes to finance before finance approves it for the stock that comes through? So, I really want to just understand how that happens for you, your restocking. How does that happen? Okay, the restocking process is just very simple and straightforward. So, once we are out of stock, then we call the supplier to stock up.
+
+Simple. The moment it comes, then we check in, see if those medications are what you actually requested. Then, we input into the system.
+
+Okay, so what we will most likely do is that when you want to refill a stock, or you can add the drug here. This is when you want to add a new drug. New drug.
+
+Yeah, so a new drug to your fine industry. But if you want to just refill a stock, then you click on receive stock. So, once the stock has come in, you input the batch number, quantity received, unit cost, manufacturing date, expiry date, supplier, location, and then you receive that batch.
+
+Now, what I now want to ask is that on the financial side of things, how does it get to the finance department so they can record the payment? Or does it come out of the MVM Pharmacy's account? So, what we do here is that since we are the ones that receive the stock, we know the amount. So, we do our markups based on the system in the accounting department. Okay, so you just need a page in the finance department where you can add your restock.
+
+So, once you put a new restock or refill, I'll make sure that it updates the finance department that a new stock has been ordered. No. No? Pharmacy stands on its own.
+
+Okay. Whatever we are stocking up, assuming that we are out of boracetamol, for example. So, we call our supplier, Dimes, or M&B, or some of those brands.
+
+Okay. So, they come in, they supply. Alright.
+
+Are you getting me? Yeah. So, we know the amount that has been supplied. I mean the quantity.
+
+So, we input the quantity. Okay. Then we do our markup.
+
+And what does that markup mean? Markup means the amount we are going to sell those medications. Okay. If it is per tablet, if it is per sachet or per bottle, then we input it.
+
+So, that is the way the financial departments see the amounts being paid by individuals. Whether it be private or HMO. Whatever is HMO, HMO have their tariff for every medication.
+
+Okay. Are you getting me? And it's different from each other. But they have a standard tariff for each medication.
+
+Okay. So, if it is for a private patient, a private patient has their own tariff also. So, payment is being made to the catcher.
+
+The pharmacy doesn't have anything to do with any money or whatever. But the amount, whether it be HMO or a private patient is going to pay, is going to be generated by the pharmacy. Okay.
+
+So, the pharmacy determines the price of the drugs that you sell. Okay. So, that's why the unit cost is there.
+
+But I'm just trying to understand how, because where does the money come out from? Does it come out of the finance? Is it that the pharmacies pay? The payment of the stocks that comes in. Yeah. Is it the pharmacy that pays? The invoice.
+
+The invoice of the stocks that comes in. How do you do that? How do you go about it? Well, you ask from the doctor. That's me.
+
+It's out of my own jurisdiction. Okay. I don't want to even go talking to that.
+
+That is not the place for me. Okay. No problem.
+
+No, we'll reach out to her again. So, that's it. So, this is your supplier's management.
+
+So, you can see all your suppliers and you have their numbers. Maybe, there should be a point where they will upload the invoices or whatever. Okay.
+
+Okay. So, the invoice number under that refill. After you've put your invoices, you just go to the finance invoice registry and you'll see the invoices coming.
+
+Okay. So, the question I will ask is that, this new system now, is it interlinked with every other department? Or every department can see every other department? Or just your department see this department? You have access to the departments that you need to have access to. So, any other department can actually see other departments? So, right now, is that open? No, the more you are giving access to.
+
+You cannot have access to all other departments. You should have access to doctor's page. Okay.
+
+You should have access to doctor's page. It depends on whatever access you need will be given to you. By who? By the admin.
+
+Yeah. Okay. So, right now.
+
+So, admin will still have to lock and unlock. Yeah. So, we'll just give you your user.
+
+So, after this now, we'll send out your user access. That's why I give you this thing. Okay.
+
+Okay. Okay. Okay.
+
+That's why I'm collecting this thing. So, we'll send you your user access. It creates login access to you.
+
+Okay. Once you login, you only have access to what you are giving access to. You are giving access to.
+
+Yes. Depending on your department. Depending on the department.
+
+Yes. Oh, okay. Now, now, now, now.
+
+I get you. So, right now, the software is still developing. Yes.
+
+We're already at the final stage. It's just now to make sure that whatever needs to be done is done smoothly. Okay.
+
+So, that's why we're giving out the user access now. So, that any errors that might come about in using of the software, we can identify and fix it. Okay.
+
+Okay. Okay. That's not your problem.
+
+So, you still have to come and see if I'm joking again. Yeah. It's no problem.
+
+She will clarify. I'm not saying there's any clarification in the game, but I will be sending this video to her. Okay.
+
+So, if there's any further information, then she will give it to you. Okay. Yay! Somebody to talk with me.
+
+That payment or that invoice from supplier, maybe there will be points there at the review where they will put the amount of the invoice and upload the invoice. So, you understand. Yeah.
+
+The amount and the upload invoice. Yeah. So, you input the invoice details and it will go to the finance department.
+
+Yeah. It will go to the finance department. I think that should be the case also.
+
+So, I'll set it up that way. I will still see if I'm joking tomorrow. Maybe I will call you.
+
+And we'll talk about it. When we get there, we'll do this thing. Alright.
+
+I'll be sending this to the platform.
+
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)

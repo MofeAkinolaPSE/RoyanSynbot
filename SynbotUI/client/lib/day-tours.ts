@@ -31,16 +31,18 @@ const WORKSPACE: DayStep = {
     "My Day: Start work when you arrive, Break, End work when you leave.",
     "Task, Reminder, Note at the top; Ask sends a colleague a request; Message opens a conversation.",
     "Leave requests your leave; HR approves it.",
+    "My details: fill in your phone, personal email, address and next of kin - it updates your HR record.",
+    "Requests to finance (in the menu) asks finance to pay for something, with quotations; Policies & SOPs and Training records are open to everyone.",
   ],
 };
 
 const HELP: DayStep = {
   title: "Help is always one click away",
   href: "/",
-  body: "Ask Roy anything about the system with the chat button at the bottom right - for example \"how do I record a payment?\". Pages with a Show me how button walk you through a task step by step.",
+  body: "Ask Roy anything about the system with the chat button at the bottom right - for example \"how do I record a payment?\". Show me how, in the top bar of every page, walks you through a task step by step.",
   points: [
     "Roy: the round chat button, bottom right of every page.",
-    "Show me how: at the top of Front Desk, Queue, Lab, Scancare, Pharmacy, Billing, the HMO Desk and the nursing record.",
+    "Show me how: top bar, every page. The guides for the page you are on are listed first; every guide for your role is below them.",
     "Take the tour again: your name at the bottom of the menu, then Take the tour again.",
   ],
 };
@@ -67,8 +69,10 @@ const DAYS: Record<string, DayStep[]> = {
       body: "Search first - most patients are already in the system. Then fill in today's visit and issue the ticket.",
       points: [
         "Search by name, phone or MRN; try another spelling before deciding they are new.",
-        "Choose the visit type, the Payer (Private or HMO / Insurance), the Doctor (doctors on seat, with their room and how many are waiting) and the Priority.",
-        "Type the complaint, then Register Encounter & Issue Ticket. The patient goes to vitals, then the doctor.",
+        "Choose the visit type - General consultation, Specialist clinic (pick the clinic), Antenatal, Immunisation, Procedure, Lab test only or Scan only. The fee for that visit type is shown before you issue the ticket.",
+        "Choose the Payer: Private, HMO / Insurance, or RHS (Staff) for Royan staff - billed to the staff scheme, never paid at the till.",
+        "Choose the Doctor (doctors on seat, with their room and how many are waiting) and the Priority, type the complaint, then Register Encounter & Issue Ticket.",
+        "A private patient pays the consultation at the cashier first; the queue shows Pay first at cashier until they do.",
         "Already on the queue means they are checked in today - do not register them twice.",
       ],
     },
@@ -91,6 +95,16 @@ const DAYS: Record<string, DayStep[]> = {
       points: ["Tick to approve, cross to reject."],
     },
     {
+      title: "Lab-only and scan-only visits",
+      href: "/hospital/front-desk",
+      body: "Lab test only and Scan only check-ins skip the doctor: the patient goes to the lab or Scancare, who add the tests and send them to the cashier.",
+    },
+    {
+      title: "A patient wants to complain",
+      href: "/hospital/front-desk",
+      body: "Log a complaint takes it down for Quality & Safety: the patient, how they complained, the department and what happened. You see only the reference number afterwards - the register is confidential.",
+    },
+    {
       title: "The waiting-room screen",
       href: "/hospital/front-desk",
       body: "Display board at the top opens the screen for the waiting room's TV: queue numbers and which room to go to.",
@@ -105,7 +119,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Your day starts on My Dashboard",
       href: "/hospital/doctor",
       body: "My patients shows today's appointments, the patients waiting for you, results to review and who you have finished with. The front desk checks patients in to you here.",
-      points: ["Begin next to a patient opens the consultation.", "Results to review: lab and Scancare results that have come back for your patients.", "My Day (a tab here): Start work when you arrive."],
+      points: ["Begin next to a patient opens the consultation.", "Results to review: lab and Scancare results that have come back for your patients.", "My investigations: everything you ordered, still out or back, so nothing is missed.", "Critical results pop up in red the moment the lab raises them - open and acknowledge them.", "A nurse can Prompt you about a waiting patient or an urgent result; it pops up the same way.", "My Day (a tab here): Start work when you arrive."],
     },
     {
       title: "The consultation",
@@ -123,13 +137,18 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Finish the visit",
       href: "/hospital/queue",
       body: "After the consultation the patient pays at the cashier, then goes for lab, scan or pharmacy.",
-      points: ["End consultation when you are done.", "End - see again with results: the patient comes back to you when the results are in."],
+      points: ["End consultation when you are done.", "End - see again with results: the patient comes back to you when the results are in.", "Discharge summary: written in the consultation (or on the ward bed) and printed for the patient."],
     },
     {
       title: "Read results as the printed report",
       href: "/hospital/doctor",
       body: "When results come back they are on My Dashboard and in the consultation's Results tab.",
-      points: ["View report opens the result on the Scancare report sheet; Print prints it.", "Print all lab results gives the whole visit on one report."],
+      points: ["View report opens the result on the report sheet; Print prints it.", "Email to patient sends a verified result as a PDF to the patient's email.", "Print all lab results gives the whole visit on one report."],
+    },
+    {
+      title: "Specialist clinics, antenatal and theatre",
+      href: "/hospital/specialist",
+      body: "Each specialist clinic has its own dashboard and queue; Antenatal (MCH) and Theatre have their own day queues too. Each has a Show me how guide.",
     },
     {
       title: "Your appointments",
@@ -162,7 +181,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Move patients through the queue",
       href: "/hospital/queue",
       body: "Today's outpatients in order: vitals, then the doctor, then the cashier, then lab, scan or pharmacy.",
-      points: ["Vitals on a patient waiting for vitals; the doctor sees them at once.", "Doctor sends a patient with vitals done to the doctor.", "Choose the nurse in the Nurse column to take a patient."],
+      points: ["Vitals on a patient waiting for vitals; the doctor sees them at once.", "Pay first at cashier: a private patient pays the consultation before the doctor can call them in.", "Doctor sends a patient with vitals done to the doctor.", "Prompt alerts the doctor: patient waiting, urgent result, needs attention.", "Choose the nurse in the Nurse column to take a patient."],
     },
     {
       title: "The nursing record",
@@ -173,7 +192,7 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Admit, transfer and free beds",
       href: "/hospital/wards",
-      body: "When a doctor requests an admission, pick a free bed and Confirm Admission. Free Bed after a discharge.",
+      body: "Admission requests: Choose ward & bed, then Confirm Admission. Critical lab results for your ward's patients pop up for you as well as the doctor. Free Bed after a discharge.",
     },
     {
       title: "Check patients in when the desk is busy",
@@ -183,7 +202,8 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Immunisation and maternity",
       href: "/hospital/immunisation",
-      body: "Each child's schedule shows what is due and overdue. Antenatal, delivery and newborn records are on MCH / OB-GYN.",
+      body: "Today's immunisation queue: Open record, give the doses due, check Billed as, Finish once paid. MCH / OB-GYN has today's antenatal queue: Book ANC for a new mother, Open ANC record, Finish.",
+      points: ["Vaccine prices are set on the immunisation page; each change is logged.", "Inspections (Quality) are open to nurses for ward rounds."],
     },
     {
       title: "Report an incident",
@@ -198,7 +218,7 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Who is coming to pay",
       href: "/hospital/queue",
-      body: "The visit goes vitals, doctor, cashier, services. A patient comes to you after the doctor, for the consultation and everything that was ordered.",
+      body: "A private outpatient comes to you twice: after vitals for the consultation (the doctor cannot call them in until it is paid), and after the doctor for what was ordered. RHS (staff) visits are never paid at the till.",
     },
     {
       title: "Take a payment",
@@ -221,6 +241,11 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Corrections",
       href: "/hospital/billing",
       body: "A discount is requested here and approved by an administrator. A wrong bill is voided with a reason; its orders can then be billed again.",
+    },
+    {
+      title: "Close your day",
+      href: "/hospital/billing",
+      body: "End of day: what you took today by Cash, POS and Transfer. Count your drawer, enter each count and submit; a difference needs a note. Accounts review it.",
     },
     {
       title: "Patients' accounts",
@@ -275,7 +300,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Dispense",
       href: "/hospital/pharmacy",
       body: "Open a prescription: it opens on Dispense with the prescribed quantity and the drug's price filled in.",
-      points: ["Check them, keep Auto (FEFO) for the batch, tick Counselling given, then Dispense.", "Unpaid (private) prescriptions are held: send the patient to the cashier first.", "Allergy or interaction warning: Override & Dispense records your reason."],
+      points: ["All drugs on this visit lists every line the doctor prescribed; click one to switch to it.", "Check them, keep Auto (FEFO) for the batch, tick Counselling given, then Dispense.", "Unpaid (private) prescriptions are held: send the patient to the cashier first.", "Allergy or interaction warning: Override & Dispense records your reason."],
     },
     {
       title: "Returns, discounts and signatures",
@@ -285,7 +310,7 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Check the stock",
       href: "/hospital/pharmacy/inventory",
-      body: "Stock, Expired Stock, Replenishment, Trending and Report. Each item shows its batches and expiry dates.",
+      body: "Stock, Expired Stock, Replenishment, Trending and Report. Each item shows its batches and expiry dates. Refill receives a delivery - fill in the supplier's invoice with a photo so Finance can pay it.",
     },
     {
       title: "Reorder",
@@ -295,7 +320,8 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Quality control",
       href: "/quality-control",
-      body: "Expiring and expired batches, recalls and medication incidents.",
+      body: "Expiring and expired batches, medication incidents and recalls.",
+      points: ["Report medication incident for an error or near miss.", "Open a recall: the batch is frozen at once and every patient who received it is traced, invoice by invoice."],
     },
     WORKSPACE,
     HELP,
@@ -307,6 +333,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Orders waiting",
       href: "/hospital/lab",
       body: "Order Queue: the doctors' orders as they are placed. STAT and urgent orders sort to the top.",
+      points: ["Sent from the front desk: Lab test only patients. Add the tests they ask for and Send to cashier."],
     },
     {
       title: "Take and receive the sample",
@@ -327,12 +354,12 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "The printed report",
       href: "/hospital/lab",
-      body: "View report shows the result on the Scancare report sheet with the patient's details; Print prints it.",
+      body: "View report shows the result on the report sheet with the patient's details; Print prints it; Email to patient sends a verified result as a PDF.",
     },
     {
       title: "Critical values and send-outs",
       href: "/hospital/lab",
-      body: "Turnaround & Critical flags critical values - still phone the doctor. Send Out records a test sent to an outside lab.",
+      body: "A value past its critical limit - or Critical - alert the doctor & nurse - pops up for the ordering doctor and the ward nurses at once. Turnaround & Critical shows who has seen it; after 15 minutes unseen, phone. Send Out records a test sent to an outside lab.",
     },
     WORKSPACE,
     HELP,
@@ -344,7 +371,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Scancare's day",
       href: "/hospital/radiology",
       body: "Dashboard, Billing & cashier, Worklist, Not yet billed and TAT & Volume. Studies ordered by doctors and walk-ins are on Worklist.",
-      points: ["Walk-in study registers a patient who comes straight to Scancare."],
+      points: ["Walk-in study registers a patient who comes straight to Scancare.", "Sent from the front desk: Scan only patients - add their scans and Send to cashier."],
     },
     {
       title: "Do the scan",
@@ -360,7 +387,7 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "The printed report",
       href: "/hospital/radiology",
-      body: "View report (print) shows the scan on the Scancare report sheet; Print prints it. Amend Report corrects a finalized report.",
+      body: "View report (print) shows the scan on the Scancare report sheet; Print prints it; Email to patient sends it as a PDF. Amend Report corrects a finalized report.",
     },
     WORKSPACE,
     HELP,
@@ -372,12 +399,13 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Department stores",
       href: "/hospital/stores",
       body: "Each department's stock and the central store: stock in, issues to departments, counts and adjustments.",
+      points: ["Quick add: items the store has used before - click one, set the quantity and expiry.", "Receiving a delivery: fill in the supplier's invoice (number, date, amount, photo) - it goes to Finance."],
     },
     { title: "Pharmacy stock", href: "/hospital/pharmacy/inventory", body: "Stock, expired stock and replenishment, with batches and expiry dates." },
     {
       title: "Reorder",
       href: "/procurement",
-      body: "Reorder plan (Order now, Order soon, Enough, May expire before use) and Stock orders, which close when the stock is received.",
+      body: "Reorder plan (Order now, Order soon, Enough, May expire before use), Stock orders, which close when the stock is received, and By store: each store's deliveries and where the stock went, with Data checks for records that look wrong.",
     },
     { title: "What the stock is worth", href: "/finance/books/stock", body: "Ledger, books and shelf compared; Stock counts lists every batch before you count." },
     WORKSPACE,
@@ -392,24 +420,26 @@ const DAYS: Record<string, DayStep[]> = {
       body: "Bills, cashier payments, HMO claims and pharmacy stock post here automatically. A yellow banner means Data issues are open.",
       points: ["Scancare Books is Scancare's own company."],
     },
-    { title: "Billing & Cashier", href: "/hospital/billing", body: "Every bill and payment; discounts waiting for approval; voids with reasons." },
+    { title: "Billing & Cashier", href: "/hospital/billing", body: "Every bill and payment; discounts waiting for approval; voids with reasons.", points: ["End of day: each cashier's cash, POS and transfer count - Mark reviewed, or Query it back."] },
+    { title: "Requests from departments", href: "/requests", body: "Departments ask you to pay for repairs, equipment and supplies, with quotations. Approve (amount and chosen quotation), Decline or Ask a question; then Ordered / paid. You are reminded if one waits too long." },
     {
       title: "Receivables",
       href: "/finance/books/sales",
       body: "Invoice register: every invoice, paid or not. Record receipt takes payment; Aged receivables shows who is late.",
     },
     { title: "Credit control", href: "/finance/ar", body: "What HMOs and corporate payers owe, aged, with alerts: Statement, Record receipt, HMO bill." },
-    { title: "Suppliers and payments", href: "/finance/books/purchases", body: "Pay supplier ticks the bills being paid; One-off payment pays anyone without a supplier record." },
+    { title: "Suppliers and payments", href: "/finance/books/purchases", body: "Pay supplier ticks the bills being paid; One-off payment pays anyone without a supplier record.", points: ["From the stores: supplier invoices the stores and pharmacy recorded with their deliveries, to check and turn into bills."] },
     { title: "Banking", href: "/finance/books/banking", body: "Bank accounts and reconciliation." },
     { title: "Statements and reports", href: "/finance/books/statements", body: "P&L, balance sheet and cash flow; the Report Center has Royan's reports first (HMO vs private, claims ageing)." },
     { title: "Month end", href: "/finance/books/close", body: "Data issues lists every difference to resolve; Close period at month end." },
-    { title: "The hospital on one page", href: "/executive", body: "Executive Overview: billing, profit and cash, what HMOs owe, patients, stock and staff." },
+    { title: "The hospital on one page", href: "/executive", body: "Executive Overview: billing, profit and cash, what HMOs owe, patients, stock and staff.", points: ["Revenue by department and payer; pharmacy stock by payer; stock by department and what is left."] },
     HELP,
   ],
 
   // ── HR ───────────────────────────────────────────────────────────────────────
   hr: [
-    { title: "Start in HR", href: "/hr", body: "Overview, Staff directory, Shift roster, Leave, Timesheets and Payroll.", points: ["Add staff record for a new employee."] },
+    { title: "Start in HR", href: "/hr", body: "Overview, Staff directory, Shift roster, Leave, Timesheets and Payroll.", points: ["Add staff record for a new employee.", "Staff fill in their own contact details and next of kin in My workspace › My details."] },
+    { title: "Training records", href: "/quality/training", body: "Who is up to date on required training; record sessions and training done elsewhere; set the topics each role must have." },
     { title: "Approve leave", href: "/hr", body: "Staff request leave from their own workspace; approve or decline it on Leave. It shows on the Hospital Calendar." },
     { title: "Rosters and time", href: "/hr", body: "Shift roster plans who is on; Timesheets come from staff's Start work / End work." },
     { title: "Payroll", href: "/hr", body: "Run payroll on Payroll; it posts to Roy Books." },
@@ -420,11 +450,19 @@ const DAYS: Record<string, DayStep[]> = {
 
   // ── Quality ──────────────────────────────────────────────────────────────────
   quality_assurance: [
+    { title: "Your home: the QA Dashboard", href: "/quality/dashboard", body: "Pending issues, resolved issues, inspections due and open complaints, counted from the records themselves. Click a number for the list; each row opens where it is worked.", points: ["Log a complaint; follow it Open, Investigating, Resolved, Closed.", "QA reports: daily, weekly and monthly quality reports, and reports on complaints, incidents, inspections, audits, training and actions."] },
+    { title: "Inspections", href: "/quality/inspections", body: "Today: the rounds due. Start an inspection, answer Pass / Fail / N/A with photos; every fail becomes a finding to fix and check.", points: ["Rounds and checklists: set what is inspected, where and how often."] },
+    { title: "Monitoring", href: "/quality/monitoring", body: "Department scorecards (green / amber / red), incidents, maintenance, complaints, staff compliance (punctuality from the rota and clock-ins; Record an observation) and infection prevention." },
+    { title: "Corrective actions", href: "/quality/capa", body: "Raise an action with an owner and deadline; reminders and escalation are automatic. When the owner marks it done, judge it Effective or Not effective." },
+    { title: "Quality audits", href: "/quality/audits", body: "Plan an audit from a template, grade each criterion with evidence, complete it; each non-conformity can raise an action." },
+    { title: "Training and policies", href: "/quality/policies", body: "Add, publish and review policies and SOPs; see who has read them. Training records shows who is up to date." },
+    { title: "Patient feedback", href: "/hospital/engagement", body: "Send feedback forms by SMS or email, alone or with a bulk message; answers land on Feedback. A rating of 2 or below shows on your dashboard." },
     { title: "Quality & Safety", href: "/hospital/quality", body: "Incidents, Infection Control and HEFAMAA: Report Incident, Log Infection, Submit Checklist." },
     { title: "Audits & Maintenance", href: "/hospital/audits-maintenance", body: "Facility audits, equipment servicing and maintenance - what is due and overdue." },
     { title: "Compliance", href: "/compliance", body: "The compliance score and what is pulling it down; HEFAMAA assessments; the audit trail." },
     { title: "Pharmacy quality control", href: "/quality-control", body: "Expiring and expired batches, recalls and medication incidents." },
-    { title: "Write a report", href: "/reports/new", body: "Pick the report type and the record it is about (an incident, an audit, a month), review and generate; Download Word." },
+    { title: "Write a report", href: "/reports/new", body: "Pick the report type and the record it is about (an incident, an audit, a month), review and generate; Download Word, or Download the figures (Word) for the numbers alone." },
+    { title: "Hospital activity", href: "/reports/activity", body: "A month's or a year's activity: patients, admissions, deliveries, theatre, immunisations. Print, CSV, Word, or Write up the month." },
     { title: "The hospital's diary", href: "/calendar", body: "Audits, servicing and maintenance on the calendar; drag one to another day to move it." },
     HELP,
   ],
@@ -434,7 +472,8 @@ const DAYS: Record<string, DayStep[]> = {
     { title: "Front Desk and rooms", href: "/hospital/front-desk", body: "Doctors to consulting rooms, check-ins, pharmacy approvals and the waiting-room display." },
     { title: "Patient flow", href: "/hospital/queue", body: "Today's outpatients in order: vitals, doctor, cashier, services, discharge - and where each one is waiting." },
     { title: "Wards & Beds", href: "/hospital/wards", body: "Occupancy, admissions and free beds." },
-    { title: "Stores and reorders", href: "/procurement", body: "Reorder plan, stock orders and suppliers." },
+    { title: "Stores and reorders", href: "/procurement", body: "Reorder plan, stock orders, By store (deliveries, where stock went, data checks) and suppliers." },
+    { title: "Quality", href: "/quality/dashboard", body: "The QA Dashboard, Inspections, Monitoring and Quality audits are open to operations." },
     { title: "Audits & Maintenance", href: "/hospital/audits-maintenance", body: "What is due and overdue for servicing and maintenance." },
     { title: "The hospital's diary", href: "/calendar", body: "Appointments, theatre, audits, maintenance, leave and deliveries together." },
     WORKSPACE,
@@ -486,9 +525,11 @@ const MANAGEMENT: DayStep[] = [
   { title: "Who owes the hospital", href: "/finance/ar", body: "Credit Control: HMOs and corporate payers, aged, with alerts." },
   { title: "HMO and corporate relationships", href: "/relations", body: "Patient Relations: every payer, what they bill and owe, contacts and follow-ups." },
   { title: "Staff and payroll", href: "/hr", body: "HR: staff directory, rosters, leave, timesheets and payroll." },
-  { title: "Quality and compliance", href: "/hospital/quality", body: "Incidents, infection control, HEFAMAA; Audits & Maintenance and Compliance sit in the same section." },
+  { title: "Quality and compliance", href: "/quality/dashboard", body: "QA Dashboard: pending and resolved issues, inspections due, complaints. Inspections, Monitoring (department scorecards), Corrective actions (escalations come to you), Quality audits, Training and Policies sit beside it." },
+  { title: "Incidents and infection control", href: "/hospital/quality", body: "Quality & Safety: incidents, infection control and HEFAMAA; Audits & Maintenance and Compliance sit in the same section." },
+  { title: "Requests to finance", href: "/requests", body: "What departments have asked finance to pay for, with quotations, and what was approved, ordered and delivered." },
   { title: "The hospital's diary", href: "/calendar", body: "Every doctor's appointments, theatre, audits, servicing, leave, deliveries and HMO follow-ups." },
-  { title: "Reports", href: "/reports/new", body: "Write a report about any record (an incident, an HMO, a month) and download it as Word; Analytics for trends." },
+  { title: "Reports", href: "/reports/new", body: "Write a report about any record (an incident, an HMO, a month) and download it as Word; Hospital activity for a month or year; Analytics for trends." },
   HELP,
 ];
 
@@ -498,7 +539,7 @@ DAYS.admin = [
   {
     title: "Staff accounts",
     href: "/admin/users",
-    body: "User Access: New user, tick every role the person needs - the preview shows their menu. Edit access, Password and Deactivate on each account.",
+    body: "User Access: New user, tick every role the person needs - the preview shows their menu. Send sign-in details emails them their sign-in address and password. Edit access, Password and Deactivate on each account.",
     points: ["Staff Registrations: approve people who registered themselves; the login is attached to their HR record."],
   },
   { title: "Who did what", href: "/admin/audit-log", body: "The Audit Log records every action, by whom and when." },

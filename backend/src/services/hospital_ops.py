@@ -386,19 +386,10 @@ def get_patient_record(identifier: str, client: DBClient = db) -> Dict[str, Any]
         )
         matches = exact.data or []
         if not matches:
-            # Name search — every word must appear somewhere in first/last name,
-            # matching the same "AND-across-words" approach proven in the
-            # Front Desk / patient registration search (a naive single ILIKE
-            # on a full "First Last" string misses reordered or partial names).
-            words = [w for w in term.split() if w]
-            query = (
-                client.table("royan_patients")
-                .select("id,mrn,first_name,last_name,date_of_birth,gender,phone,hmo_provider,hmo_id")
-            )
-            for w in words[:4]:
-                query = query.or_(f"first_name.ilike.%{w}%,last_name.ilike.%{w}%")
-            resp = query.order("registered_at", desc=True).limit(5).execute()
-            matches = resp.data or []
+            # The hospital-wide ranked search (exact phone / full name first, then every word matching), so the
+            # right patient isn't cut off by newer registrations with a similar name (6 Dec 2026).
+            from src.routers.patient_registration import _search_patients_by_term
+            matches = _search_patients_by_term(term, 5)
     except Exception as exc:
         logger.warning(f"get_patient_record({identifier!r}): search failed ({exc})")
         return {"found": False, "query": identifier, "message": "Patient search failed due to a system error."}

@@ -1,3 +1,4 @@
+import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
 import { useState, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -220,6 +221,14 @@ export default function Laboratory() {
     : Array.isArray(critData?.critical_results)
     ? critData.critical_results
     : Array.isArray(critData) ? critData : [];
+  // item 4.1: who each critical alert went to and who has seen it
+  const { data: alertsData } = useQuery({
+    queryKey: ["lab-critical-alerts", "recent"],
+    queryFn: () => api.hospital.lab.criticalAlerts({ hours: 72 }),
+    refetchInterval: 30_000,
+  });
+  const alertByOrder: Record<string, any> = {};
+  for (const a of alertsData?.alerts ?? []) if (!alertByOrder[String(a.lab_order_id)]) alertByOrder[String(a.lab_order_id)] = a;
 
   const { data: refRangeData, isLoading: rrLoading } = useQuery({
     queryKey: ["lab-ref-ranges"],
@@ -321,6 +330,9 @@ export default function Laboratory() {
           </Button>
         </div>
       </div>
+
+      {/* Patients the front desk sent for a lab test only - the lab adds the tests (5 Dec 2026). */}
+      <FrontDeskWalkIns purpose="lab" />
 
       {/* ── KPI Cards ── */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
@@ -680,6 +692,12 @@ export default function Laboratory() {
                         </TableCell>
                         <TableCell className="text-sm font-semibold text-red-700 dark:text-red-400">
                           {r.result_summary ?? [r.result_data?.value, r.result_data?.unit].filter(Boolean).join(" ") ?? "Critical"}
+                          {(() => {
+                            const al = alertByOrder[String(r.lab_order_id ?? r.id)];
+                            if (!al) return <span className="block text-xs font-normal text-muted-foreground">No alert sent</span>;
+                            if (!(al.unseen ?? []).length) return <span className="block text-xs font-normal text-green-700 dark:text-green-400">Seen by {(al.acks ?? []).map((x: any) => x.name).join(", ")}</span>;
+                            return <span className={cn("block text-xs", al.minutes_ago >= 15 ? "text-red-700" : "font-normal text-amber-700")}>Not seen: {al.unseen.join(", ")} ({al.minutes_ago} min)</span>;
+                          })()}
                         </TableCell>
                       </TableRow>
                     ))}

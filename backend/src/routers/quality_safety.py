@@ -53,7 +53,11 @@ CATEGORIES  = INCIDENT_CATEGORY_ALLOWED
 # Nav gates the whole page to this role set (nav-items.ts) — all three
 # sub-features here are uniformly clinical-safety-sensitive, unlike HR where
 # only payroll needed a carve-out from the rest of the page.
-QUALITY_ROLES = ("admin", "ops", "nurse", "doctor", "management", "quality_assurance")
+# Pharmacists report and follow medication incidents (Pharmacy QC page, 6 Dec 2026).
+QUALITY_ROLES = ("admin", "ops", "nurse", "doctor", "pharmacist", "management", "quality_assurance")
+MED_ERROR_TYPES = {"wrong_drug", "wrong_dose", "wrong_patient", "wrong_route", "wrong_time", "omission",
+                   "adverse_reaction", "quality_defect", "expired_drug", "dispensing_error", "other"}
+MED_STAGES = {"prescribing", "transcribing", "dispensing", "administration", "monitoring", "storage"}
 
 STATUS_TRANSITIONS = {
     "reported":      {"under_review", "escalated", "closed"},
@@ -104,6 +108,15 @@ class IncidentCreate(BaseModel):
     witnesses: Optional[str] = None
     equipment_involved: Optional[str] = None
     contributing_factors: Optional[str] = None
+    # Medication incidents: the drug, batch and dispensing they are about (migration 282)
+    formulary_id: Optional[int] = None
+    batch_id: Optional[int] = None
+    dispensing_id: Optional[int] = None
+    drug_name: Optional[str] = None
+    med_error_type: Optional[str] = None
+    med_stage: Optional[str] = None
+    reached_patient: Optional[bool] = None
+    recall_id: Optional[int] = None
 
     model_config = {"extra": "ignore"}
 
@@ -248,6 +261,59 @@ def _nest_domain_scores(checklist: HEFAMAAChecklist) -> dict:
 # Incident Endpoints
 # ---------------------------------------------------------------------------
 
+def _medication_facts(payload: "IncidentCreate") -> dict:
+    """Fill the drug, batch and patient from the dispensing (or the batch) the incident names."""
+    from src.fin.db import q1, tx
+    out: dict = {}
+    with tx() as conn:
+        if payload.dispensing_id:
+            d = q1(conn, """SELECT patient_id, formulary_id, batch_id, batch_number, drug_name, dispensed_at
+                            FROM royan_dispensing WHERE id = %s""", (payload.dispensing_id,))
+            if not d:
+                raise HTTPException(status_code=404, detail="That dispensing was not found")
+            out.update({"formulary_id": d["formulary_id"], "drug_name": d["drug_name"]})
+            if not payload.patient_id and d["patient_id"]:
+                out["patient_id"] = d["patient_id"]
+            if not payload.batch_id:
+                from src.services.pharmacy_recalls import _batch_of
+                b = _batch_of(conn, d["formulary_id"], d["batch_number"], d["batch_id"], d["dispensed_at"])
+                if b:
+                    out["batch_id"] = b["id"]
+        if payload.batch_id and not payload.formulary_id:
+            b = q1(conn, "SELECT formulary_id FROM royan_inventory_batches WHERE id = %s", (payload.batch_id,))
+            if b:
+                out["formulary_id"] = b["formulary_id"]
+        fid = out.get("formulary_id") or payload.formulary_id
+        if fid and not (payload.drug_name or out.get("drug_name")):
+            f = q1(conn, """SELECT trim(coalesce(generic_name, brand_name, '') || coalesce(' ' || nullif(strength,''), '')) AS n
+                            FROM royan_drug_formulary WHERE id = %s""", (fid,))
+            if f:
+                out["drug_name"] = f["n"]
+    return out
+
+
+def _notify_incident(incident: dict, user: dict) -> None:
+    """Medication incidents reach pharmacy and quality; serious ones reach admin as well."""
+    if incident.get("category") != "medication_error" and incident.get("severity") not in ("major", "sentinel"):
+        return
+    try:
+        from src.fin.db import tx, q
+        from src.services.staff_workspace import notify
+        roles = ["quality_assurance", "admin"]
+        if incident.get("category") == "medication_error":
+            roles.append("pharmacist")
+        serious = incident.get("severity") in ("major", "sentinel")
+        with tx() as conn:
+            ids = [r["id"] for r in q(conn, "SELECT id::text AS id FROM royan_users WHERE is_active AND roles && %s::text[]", (roles,))]
+            what = (incident.get("drug_name") or incident.get("category", "").replace("_", " ")).strip()
+            notify(conn, ids, "incident", "critical" if serious else "action",
+                   f"{'Medication incident' if incident.get('category') == 'medication_error' else 'Incident'}: {what} ({incident.get('severity')})",
+                   (incident.get("description") or "")[:300], link_type="url",
+                   link_id=f"/hospital/quality?incident={incident.get('id')}", actor=user.get("sub"))
+    except Exception as exc:  # never fail the report over a notification
+        logger.warning("Incident notification failed: %s", exc)
+
+
 @router.post("/incidents", status_code=201)
 def report_incident(payload: IncidentCreate, user=Depends(require_role(*QUALITY_ROLES))):
     """Report a new clinical incident or near-miss."""
@@ -256,8 +322,14 @@ def report_incident(payload: IncidentCreate, user=Depends(require_role(*QUALITY_
     if payload.category not in CATEGORIES:
         raise HTTPException(status_code=422, detail=f"category must be one of {sorted(CATEGORIES)}")
 
+    if payload.med_error_type and payload.med_error_type not in MED_ERROR_TYPES:
+        raise HTTPException(status_code=422, detail=f"med_error_type must be one of {sorted(MED_ERROR_TYPES)}")
+    if payload.med_stage and payload.med_stage not in MED_STAGES:
+        raise HTTPException(status_code=422, detail=f"med_stage must be one of {sorted(MED_STAGES)}")
     data = _clean(payload.model_dump(exclude_none=True))
     data.pop("reported_by", None)
+    if payload.category == "medication_error":
+        data.update(_medication_facts(payload))
     data["status"] = "reported"
     resolved = payload.reported_by or _resolve_staff_id_for_user(user)
     if resolved:
@@ -272,6 +344,7 @@ def report_incident(payload: IncidentCreate, user=Depends(require_role(*QUALITY_
         raise HTTPException(status_code=500, detail="Failed to report incident")
 
     incident = result.data[0] if result.data else data
+    _notify_incident(incident, user)
     audit_event(
         "incident_reported",
         {"category": payload.category, "severity": payload.severity},
@@ -289,6 +362,9 @@ def list_incidents(
     category: Optional[str] = Query(None),
     ward: Optional[str]     = Query(None),
     patient_id: Optional[int] = Query(None),
+    formulary_id: Optional[int] = Query(None),
+    batch_id: Optional[int] = Query(None),
+    recall_id: Optional[int] = Query(None),
     limit: int              = Query(50, ge=1, le=200),
     user=Depends(require_role(*QUALITY_ROLES)),
 ):
@@ -298,13 +374,39 @@ def list_incidents(
     if category:   query = query.eq("category", category)
     if ward:       query = query.eq("ward", ward)
     if patient_id: query = query.eq("patient_id", patient_id)
+    if formulary_id: query = query.eq("formulary_id", formulary_id)
+    if batch_id:   query = query.eq("batch_id", batch_id)
+    if recall_id:  query = query.eq("recall_id", recall_id)
     result = query.execute()
     return {"incidents": result.data or [], "count": len(result.data or [])}
 
 
 @router.get("/incidents/{incident_id}")
 def get_incident(incident_id: str, user=Depends(require_role(*QUALITY_ROLES))):
-    return {"incident": _get_incident(incident_id)}
+    """The incident with what it is about: patient, drug batch, the dispensing's invoice, the recall it led to."""
+    inc = _get_incident(incident_id)
+    try:
+        from src.fin.db import q1, tx
+        with tx() as conn:
+            links = q1(conn, """
+                SELECT trim(coalesce(p.first_name,'') || ' ' || coalesce(p.last_name,'')) AS patient_name, p.mrn,
+                       b.batch_number, b.expiry_date AS batch_expiry, d.dispensed_at, d.quantity_dispensed,
+                       r.recall_number, r.status AS recall_status,
+                       COALESCE(r.id, (SELECT r2.id FROM royan_recalls r2 WHERE r2.incident_id = i.id ORDER BY r2.id DESC LIMIT 1)) AS linked_recall_id,
+                       (SELECT r2.recall_number FROM royan_recalls r2 WHERE r2.incident_id = i.id ORDER BY r2.id DESC LIMIT 1) AS linked_recall_number
+                FROM royan_incident_reports i
+                LEFT JOIN royan_patients p ON p.id = i.patient_id
+                LEFT JOIN royan_inventory_batches b ON b.id = i.batch_id
+                LEFT JOIN royan_dispensing d ON d.id = i.dispensing_id
+                LEFT JOIN royan_recalls r ON r.id = i.recall_id
+                WHERE i.id = %s""", (incident_id,))
+        if links:
+            inc = {**inc, **{k: v for k, v in links.items()}}
+            inc["recall_number"] = inc.get("recall_number") or inc.get("linked_recall_number")
+            inc["recall_id"] = inc.get("recall_id") or inc.get("linked_recall_id")
+    except Exception as exc:
+        logger.warning("Incident links failed: %s", exc)
+    return {"incident": inc}
 
 
 @router.patch("/incidents/{incident_id}/status")

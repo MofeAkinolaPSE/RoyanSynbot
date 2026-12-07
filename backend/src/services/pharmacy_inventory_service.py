@@ -139,11 +139,13 @@ def list_live_batches(formulary_id: int) -> List[Dict[str, Any]]:
     dispensable or the word is misleading: an expired batch must never appear
     in a picker where a pharmacist could hand it to a patient. They remain in
     the table for reference and are reachable through list_expired_batches.
+    Batches under a recall (status RECALLED or QUARANTINED) are frozen the same way.
     """
     return _q(
         f"""SELECT * FROM public.{TABLE_INVENTORY_BATCHES}
             WHERE formulary_id = %s
               AND quantity_on_hand > 0
+              AND COALESCE(status, 'AVAILABLE') = 'AVAILABLE'  -- a recalled or quarantined batch is frozen
               AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
             ORDER BY expiry_date ASC NULLS LAST, received_at ASC, id ASC""",
         (formulary_id,),
@@ -250,7 +252,7 @@ def apply_fefo_deduction(formulary_id: int, quantity: float, batch_id: Optional[
     batches actually touched; caller can compare the sum of quantity_taken
     against the requested quantity to detect a shortfall."""
     if batch_id:
-        one = _q1(f"SELECT * FROM public.{TABLE_INVENTORY_BATCHES} WHERE id = %s AND formulary_id = %s", (batch_id, formulary_id))
+        one = _q1(f"SELECT * FROM public.{TABLE_INVENTORY_BATCHES} WHERE id = %s AND formulary_id = %s AND COALESCE(status, 'AVAILABLE') = 'AVAILABLE'", (batch_id, formulary_id))
         batches = [one] if one else []
     else:
         batches = list_live_batches(formulary_id)

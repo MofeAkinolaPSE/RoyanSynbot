@@ -1,0 +1,119 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+How are you? I'm good, how are you? It's been a long time, I'm very happy. Yes. Only in the fancy-fancy distillery.
+
+Heavy. That's a lot. Mmm.
+
+Mmm. Mmm. Mmm.
+
+Mmm. Mmm. Mmm.
+
+Mmm. Mmm. Mmm.
+
+So, whatever day, you are not going to see all these things. Okay. If they print them all out, you will have access to what we are doing.
+
+Our own page. Our own page. To which is, font days, page weekend following font days.
+
+Here we search, we search a name. Or you want to hire new patients, are you? Yeah, so you can. You can search for it there.
+
+Search first. Testimony. The route is here, route.
+
+That will do. Run, test. So once you click on the patient, you can see the patient's front desk card.
+
+So you can select the department they are going to see. Whether they are walk-in, emergency, inpatient, maternity or surgery, private or HMO. If there is a doctor on ground, this is how you assign the doctors to the consultancy room.
+
+So whoever the doctor is on ground, you just click on them and assign them to the consultancy room. So when you click on the patient's card, you can see the doctors are currently on seat. So all you need to do is just click on the doctor.
+
+Determine the priority, urgent, emergency. Naturally, the consultation fee is already calculated. If there is any complaints you want to write, you can.
+
+After that, you just register and issue a ticket. So you can view the queue directly. So this is the queue info.
+
+So this is the queue person we just added right now. For me, I want just for the nurses to click on this, record the patient's vitals. And then for the doctor to save this.
+
+The doctor can now click on the patient and it directs the patient to the consultation and so forth. Once the doctor is done, the status changes to discharge and then you see it here. Once the patient is done with all the services, you can just discharge the patient.
+
+But I have had to pay first at the hospital bill. So every OPD you have to discharge? Yes, you can. So you have the OPD queue and the IPD queue here.
+
+So the patient's IPD, you can add it to. So let me try and add the IPD patient. So we can configure HMO.
+
+But the patient doesn't have any HMO attached to them. But naturally all the patients have HMO attached to them now from the get-go. So I'll leave it as private now and just put it as... So you just register it as a patient, private.
+
+If there's a need to see a doctor, you can click on this. If not, I'll just leave it as that. If it's urgent, click on urgent.
+
+Then you register. We're still working on it. You can view, you can see the patient on the queue.
+
+Well, we're still working on it, but naturally it should go to the inpatient queue. Okay. I have a question.
+
+Go for it. My question is... What I want to ask... Okay, please do it again. I read my name.
+
+See, there are some patients that come just for immunisation or circumcision. They're not seeing a doctor. Yes.
+
+So how do they go about that? So once you click search for the patient's name, if they haven't, you can add a new one. So I will add the other encounter types. So there's a walk-in, emergency, inpatient, maternity, surgical.
+
+You said circumcision as well. Yes. Okay, so I'll add them to the different encounter types as well.
+
+So it's natural. Okay. No, but I haven't made avenue for... Okay.
+
+Okay, so all that we have to show. The reason was, basically, okay, they are inpatient, they are outpatient, they are registered patients. But they're just coming for that service.
+
+Yes. They haven't seen a doctor. Yes, yes.
+
+Those are walk-in. Okay, so we'll leave that as walk-in. So what you're saying now is not every time the patient comes, they want to see a doctor.
+
+Sometimes it's for different other things. Yes. Okay, so I'll add that as well.
+
+Yes. So they want to come for lab tests. There's not going to be any registration fee.
+
+Okay, no registration fee, no connotation fee, just the dressing? No connotation fee. Dressing is an existing patient. Okay.
+
+So is there a fee for immunisation? There's a fee for immunisation. Immunisation. There's a fee for immunisation.
+
+There's a fee for immunisation. The immunisation has itself. It's different.
+
+Okay. But it has different, different immunisation. Oh, right.
+
+Yes, yes. Okay, so. So there's a fee for those ones.
+
+For the vaccine, though. The vaccine. Yes, but I'll give you the ID details.
+
+So if you click on immunisation. Okay, there's one. Yeah, so you can see the person.
+
+So I'll add it to, I'll do a queue for immunisation as well. So that when the patient comes in for immunisation reasons, they will show up on the immunisation queue. Okay.
+
+That's okay. So is there anything you'd like to add, ma'am? Is that okay? Okay, just go ahead. Just go ahead.
+
+Okay. These are all the ones already in the system. And this is one that they already monitored their schedule.
+
+Yeah, they're already there. So you can see their schedule here, upcoming. But we'll add a queue so that when the patient comes for immunisation, they'll see, you'll see, they'll go straight to the queue for immunisation directly.
+
+So that's what we'll do for immunisation. And then if there's surgery, there's a surgical theatre. So if there's a patient arriving for surgical theatre.
+
+I'll do that as well. So there's a queue for antenatal. So I'll add a queue for this as well, antenatal.
+
+So it's got theatre, specialist clinics. Okay, immunisation. Yeah, so it's already in the system.
+
+So if I added, if I added doctor here, that is the cardiologist. Where? Okay. So if you add a new patient, the clotation field will be attached to that patient as well.
+
+So you just click on doctor here and you can see, oh, but it's showing general clotation here. Yeah. Yes, you see it on the queue.
+
+No problem. So, well, what the thing is that you assign, you attach the doctor to a consulting room, right? But there are no seats. Yes, it shouldn't, but we can.
+
+So you just assign to the consulting room. Consulting room. But if you want it in a way that you know if the doctor is actually on their chair or not, I can look into that for you so that maybe the doctor has signed out.
+
+It would mean that they are not able to access the software. Okay, but it does not matter if the doctor, if the patient is seen, the doctor is not seen. And that one should see the other one.
+
+It doesn't matter. You can just assign the doctor to that different consulting room. To assign the patient better than me.
+
+Nadia can come for better. Is there any other thing? So, well, if you have lost or anything, there is a show me how button here that shows you how to use the pages. Yes, so you just click on it and it shows you how to interact with the software.
+
+And if you are still lost after that, you can just talk to the AI assistant right here. Just ask it any question and it will naturally answer you. Okay.
+
+Okay. Yeah, you have the access to the billing page here. Yes, we can give you access to the billing page so you can see all the bills.
+
+So, any other thing? Plenty of other things for now. For now? We will have more trainings now, so we will definitely get more accustomed to the software. Just that, if they say against you, all of you say I am not on duty, you will not come.
+
+It's okay to come to the hospital. Wait, you see what I am talking about? They will say I am not on duty, I will join the line, I am not on duty. At the end of the day, you come at the software, I will not assign you.
+
+Thank you very much. So, we will send out your signing credentials as soon as possible.
+
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)

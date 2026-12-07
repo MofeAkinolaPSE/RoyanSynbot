@@ -90,9 +90,15 @@ def _assert_not_read_only(request: Request, payload: dict) -> None:
         raise HTTPException(status_code=403, detail="Auditor accounts are read-only")
 
 
+# Item 5.2: a session opened with a temporary password can only choose a new password (and sign out).
+_PASSWORD_CHANGE_OK = ("/auth/password", "/logout", "/refresh", "/token")
+
+
 def verify_jwt(request: Request, required_role: Optional[str] = None) -> dict:
     token = request.headers.get("Authorization", "").replace("Bearer ", "").strip()
     payload = decode_jwt_token(token, required_role=required_role)
+    if payload.get("pwc") and not request.url.path.startswith(_PASSWORD_CHANGE_OK):
+        raise HTTPException(status_code=403, detail="Choose your own password first")
     _assert_not_read_only(request, payload)
     try:
         request.state.user = payload

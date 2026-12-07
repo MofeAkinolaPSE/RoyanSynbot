@@ -9,7 +9,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { KeyRound, Shield, ShieldCheck, UserPlus, Users, UserX } from "lucide-react";
+import { KeyRound, Mail, Shield, ShieldCheck, UserPlus, Users, UserX } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,9 @@ import { TourPreview } from "@/components/tour/TourPreview";
 type UserRecord = {
   id: string; email: string; roles: string[]; is_active: boolean; created_at?: string;
   full_name?: string | null; unit?: string | null; job_title?: string | null; team?: string; has_profile?: boolean;
+  // items 5.1 / 5.2
+  personal_email?: string | null; must_change_password?: boolean; credentials_sent_at?: string | null;
+  credentials_sent_to?: string | null; password_changed_at?: string | null; temp_password_expired?: boolean;
 };
 
 const ATTESTATION = "I attest this access management action is authorized and policy-compliant.";
@@ -46,6 +49,8 @@ function passwordProblem(pwd: string): string | null {
 }
 
 const errText = (e: any, fallback: string) => e?.message || fallback;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+const shortDate = (s?: string | null) => (s ? new Date(s).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "");
 
 export default function AdminUsers() {
   const qc = useQueryClient();
@@ -56,10 +61,12 @@ export default function AdminUsers() {
   const [editing, setEditing] = useState<UserRecord | null>(null);
   const [statusTarget, setStatusTarget] = useState<UserRecord | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<UserRecord | null>(null);
+  const [sendTarget, setSendTarget] = useState<UserRecord | null>(null);
 
   const usersQ = useQuery({ queryKey: ["admin-users"], queryFn: () => api.users.list(500) });
   const catalogQ = useQuery({ queryKey: ["user-role-catalog"], queryFn: () => api.users.roles(), staleTime: 300_000 });
   const catalog: RoleDef[] = catalogQ.data?.roles ?? [];
+  const temp = !!catalogQ.data?.temp_passwords;   // item 5.2: this server makes temporary passwords (off for Royan)
   const labelOf = (k: string) => catalog.find((r) => r.key === k)?.label ?? k;
 
   const users = useMemo<UserRecord[]>(
@@ -78,7 +85,7 @@ export default function AdminUsers() {
     <div className="flex flex-col gap-5">
       <PageHeader icon={Shield} title="User Access"
                   subtitle="Logins and what each person can open · every login has an HR profile · every change is audited"
-                  actions={<Button size="sm" onClick={() => setCreating(true)}><UserPlus className="mr-1.5 h-4 w-4" />New user</Button>} />
+                  actions={<Button size="sm" data-tour-id="users-new" onClick={() => setCreating(true)}><UserPlus className="mr-1.5 h-4 w-4" />New user</Button>} />
 
       <KpiStrip items={[
         { label: "Active logins", value: active.length, icon: Users, sub: `${users.length - active.length} deactivated`,
@@ -117,6 +124,8 @@ export default function AdminUsers() {
                     <TableCell>
                       <div className="font-medium">{u.full_name || <span className="text-muted-foreground">no name recorded</span>}</div>
                       <div className="text-xs text-muted-foreground">{u.email}{u.job_title ? ` · ${u.job_title}` : ""}</div>
+                      {u.personal_email && <div className="text-xs text-muted-foreground">Personal: {u.personal_email}</div>}
+                      <SignInState u={u} temp={temp} />
                     </TableCell>
                     <TableCell className="text-sm">
                       {u.team || "-"}{u.unit && u.unit !== u.team ? <span className="text-muted-foreground"> · {u.unit}</span> : null}
@@ -133,6 +142,7 @@ export default function AdminUsers() {
                     <TableCell className="text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
                         <Button size="sm" variant="outline" onClick={() => setEditing(u)}>Edit access</Button>
+                        <Button size="sm" variant="ghost" disabled={!u.is_active} data-tour-id="users-send-signin" onClick={() => setSendTarget(u)}><Mail className="mr-1 h-3.5 w-3.5" />Send sign-in details</Button>
                         <Button size="sm" variant="ghost" onClick={() => setPasswordTarget(u)}><KeyRound className="mr-1 h-3.5 w-3.5" />Password</Button>
                         <Button size="sm" variant="ghost" onClick={() => setStatusTarget(u)}>{u.is_active ? "Deactivate" : "Activate"}</Button>
                       </div>
@@ -147,10 +157,11 @@ export default function AdminUsers() {
 
       <TourPreview />
 
-      <CreateUserSheet open={creating} onClose={() => setCreating(false)} catalog={catalog} units={catalogQ.data?.units ?? []} onDone={refresh} />
+      <CreateUserSheet open={creating} onClose={() => setCreating(false)} catalog={catalog} units={catalogQ.data?.units ?? []} onDone={refresh} temp={temp} />
       <EditAccessSheet user={editing} onClose={() => setEditing(null)} catalog={catalog} onDone={refresh} />
       <StatusDialog user={statusTarget} onClose={() => setStatusTarget(null)} onDone={refresh} />
-      <PasswordDialog user={passwordTarget} onClose={() => setPasswordTarget(null)} />
+      <PasswordDialog user={passwordTarget} onClose={() => setPasswordTarget(null)} onDone={refresh} temp={temp} />
+      <SendDetailsDialog user={sendTarget} onClose={() => setSendTarget(null)} onDone={refresh} temp={temp} />
     </div>
   );
 }
@@ -164,34 +175,70 @@ function ReasonField({ value, onChange }: { value: string; onChange: (v: string)
   );
 }
 
-function CreateUserSheet({ open, onClose, catalog, units, onDone }: {
-  open: boolean; onClose: () => void; catalog: RoleDef[]; units: string[]; onDone: () => void;
+function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
+  open: boolean; onClose: () => void; catalog: RoleDef[]; units: string[]; onDone: () => void; temp: boolean;
 }) {
-  const blank = { email: "", password: "", full_name: "", unit: "", job_title: "", reason: "" };
+  const blank = { email: "", password: "", full_name: "", unit: "", job_title: "", reason: "", personal_email: "" };
   const [f, setF] = useState(blank);
   const [roles, setRoles] = useState<string[]>([]);
+  // Item 5.2: email the sign-in details (personal or sign-in email) or not. IT types the password unless this server
+  // makes temporary ones (SIGN_IN_TEMP_PASSWORDS), and then only when it is emailed.
+  const [how, setHow] = useState<"personal" | "work" | "none">("personal");
+  const typesPassword = !temp || how === "none";
   const set = (k: keyof typeof blank) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
-  const pwd = f.password ? passwordProblem(f.password) : null;
-  const ready = /.+@.+\..+/.test(f.email.trim()) && f.password && !pwd && roles.length > 0 && f.reason.trim().length > 0;
+  const pwd = typesPassword && f.password ? passwordProblem(f.password) : null;
+  const personalOk = !f.personal_email.trim() || EMAIL_RE.test(f.personal_email.trim());
+  const ready = EMAIL_RE.test(f.email.trim()) && personalOk && roles.length > 0 && f.reason.trim().length > 0 &&
+    (!typesPassword || (!!f.password && !pwd)) && (how !== "personal" || !!f.personal_email.trim());
   const m = useMutation({
     mutationFn: () => api.users.create({
-      email: f.email.trim().toLowerCase(), password: f.password, roles, approval_reason: f.reason.trim(), attestation_text: ATTESTATION,
+      email: f.email.trim().toLowerCase(), roles, approval_reason: f.reason.trim(), attestation_text: ATTESTATION,
+      password: typesPassword ? f.password : undefined, send_credentials_to: how === "none" ? undefined : how,
+      personal_email: f.personal_email.trim() || undefined,
       full_name: f.full_name.trim() || undefined, unit: f.unit.trim() || undefined, job_title: f.job_title.trim() || undefined,
     }),
-    onSuccess: () => { toast.success("User created - their HR profile is ready"); setF(blank); setRoles([]); onDone(); onClose(); },
+    onSuccess: (r: any) => {
+      if (r?.credentials_error) toast.error(`User created, but the sign-in details were not sent: ${r.credentials_error}. Use "Send sign-in details" to try again.`, { duration: 12000 });
+      else if (r?.credentials_sent_to) toast.success(`User created - sign-in details emailed to ${r.credentials_sent_to}`);
+      else toast.success(temp ? "User created - give them the password in person; they choose their own at first sign-in" : "User created - give them their password in person");
+      setF(blank); setRoles([]); setHow("personal"); onDone(); onClose();
+    },
     onError: (e: any) => toast.error(errText(e, "Could not create the user")),
   });
   return (
     <DetailSheet open={open} onOpenChange={(o) => !o && onClose()} title="New user" icon={UserPlus}
                  description="Creates the login and the person's HR profile together."
-                 footer={<Button disabled={!ready || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Creating..." : "Create user"}</Button>}>
+                 footer={<Button disabled={!ready || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Creating..." : how === "none" ? "Create user" : "Create user and email details"}</Button>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5 sm:col-span-2"><Label>Full name</Label><Input value={f.full_name} onChange={set("full_name")} placeholder="As it should appear to colleagues" /></div>
-        <div className="space-y-1.5"><Label>Email <span className="text-destructive">*</span></Label><Input type="email" value={f.email} onChange={set("email")} /></div>
+        <div className="space-y-1.5"><Label>Sign-in email <span className="text-destructive">*</span></Label><Input type="email" value={f.email} onChange={set("email")} placeholder="name@royanhospital.com" /></div>
         <div className="space-y-1.5">
-          <Label>Temporary password <span className="text-destructive">*</span></Label>
-          <Input type="password" value={f.password} onChange={set("password")} />
-          {pwd && <p className="text-xs text-destructive">{pwd}</p>}
+          <Label>Personal email</Label>
+          <Input type="email" value={f.personal_email} onChange={set("personal_email")} placeholder="e.g. their Gmail" />
+          {!personalOk && <p className="text-xs text-destructive">That email does not look right</p>}
+        </div>
+        {typesPassword && (
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>Password <span className="text-destructive">*</span></Label>
+            <Input type="text" autoComplete="off" spellCheck={false} value={f.password} onChange={set("password")} placeholder="The password they will sign in with" />
+            {pwd && <p className="text-xs text-destructive">{pwd}</p>}
+          </div>
+        )}
+        <div className="space-y-1.5 sm:col-span-2">
+          <Label>Email them their sign-in details?</Label>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {([["personal", "Yes, to personal email"], ["work", "Yes, to sign-in email"], ["none", "No, I'll tell them"]] as const).map(([k, l]) => (
+              <button key={k} type="button" onClick={() => setHow(k)}
+                      className={cn("rounded-lg border p-2 text-left text-xs", how === k ? "border-primary bg-primary/5 font-medium" : "text-muted-foreground hover:bg-muted")}>{l}</button>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {how === "personal" && !f.personal_email.trim() ? "Add their personal email above. " : ""}
+            {how === "none" ? "" : temp
+              ? "A temporary password is emailed with their sign-in email and the app's address; it stops working after 3 days if unused. "
+              : "The email has their sign-in email, this password and the app's address. "}
+            {temp ? "They choose their own password the first time they sign in." : "To change their password later, they come to IT."}
+          </p>
         </div>
         <div className="space-y-1.5">
           <Label>Unit</Label>
@@ -304,14 +351,15 @@ function StatusDialog({ user, onClose, onDone }: { user: UserRecord | null; onCl
   );
 }
 
-function PasswordDialog({ user, onClose }: { user: UserRecord | null; onClose: () => void }) {
+function PasswordDialog({ user, onClose, onDone, temp }: { user: UserRecord | null; onClose: () => void; onDone: () => void; temp: boolean }) {
   const [pwd, setPwd] = useState("");
   const [reason, setReason] = useState("");
+  const [mustChange, setMustChange] = useState(true);
   const problem = pwd ? passwordProblem(pwd) : null;
-  const close = () => { setPwd(""); setReason(""); onClose(); };
+  const close = () => { setPwd(""); setReason(""); setMustChange(true); onClose(); };
   const m = useMutation({
-    mutationFn: () => api.users.resetPassword(user!.id, { password: pwd, approval_reason: reason.trim(), attestation_text: ATTESTATION }),
-    onSuccess: () => { toast.success("Password reset"); close(); },
+    mutationFn: () => api.users.resetPassword(user!.id, { password: pwd, approval_reason: reason.trim(), attestation_text: ATTESTATION, must_change: temp && mustChange }),
+    onSuccess: () => { toast.success("Password reset"); onDone(); close(); },
     onError: (e: any) => toast.error(errText(e, "Could not reset the password")),
   });
   return (
@@ -319,17 +367,119 @@ function PasswordDialog({ user, onClose }: { user: UserRecord | null; onClose: (
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Reset password</DialogTitle>
-          <DialogDescription>{user?.full_name || user?.email} · give them the new password in person.</DialogDescription>
+          <DialogDescription>{user?.full_name || user?.email} · give them the new password in person, or use "Send sign-in details" to email it to them.</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           <Label>New password</Label>
           <Input type="password" value={pwd} onChange={(e) => setPwd(e.target.value)} />
           {problem && <p className="text-xs text-destructive">{problem}</p>}
         </div>
+        {temp && (
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={mustChange} onCheckedChange={setMustChange} />They choose their own password when they next sign in
+          </label>
+        )}
         <ReasonField value={reason} onChange={setReason} />
         <DialogFooter>
           <Button variant="ghost" onClick={close}>Cancel</Button>
           <Button disabled={!pwd || !!problem || !reason.trim() || m.isPending} onClick={() => m.mutate()}>Reset password</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Where they are with signing in (item 5.2). */
+function SignInState({ u, temp }: { u: UserRecord; temp: boolean }) {
+  if (!temp)
+    return u.credentials_sent_at
+      ? <div className="text-xs text-muted-foreground">Sign-in details emailed to {u.credentials_sent_to} on {shortDate(u.credentials_sent_at)}</div>
+      : null;
+  if (u.must_change_password && u.temp_password_expired)
+    return <div className="text-xs text-red-600">Temporary password expired unused - send new sign-in details</div>;
+  if (u.must_change_password)
+    return (
+      <div className="text-xs text-amber-600">
+        {u.credentials_sent_at ? `Sign-in details sent to ${u.credentials_sent_to} on ${shortDate(u.credentials_sent_at)} · ` : ""}not signed in yet
+      </div>
+    );
+  return null;
+}
+
+function SendDetailsDialog({ user, onClose, onDone, temp }: { user: UserRecord | null; onClose: () => void; onDone: () => void; temp: boolean }) {
+  const [forId, setForId] = useState<string | null>(null);
+  const [pwd, setPwd] = useState("");   // the password IT chooses (temporary passwords off)
+  const pwdProblem = !temp && pwd ? passwordProblem(pwd) : null;
+  const [personal, setPersonal] = useState("");
+  const [to, setTo] = useState<"personal" | "work">("personal");
+  const [reason, setReason] = useState("");
+  if (user && forId !== user.id) {
+    setForId(user.id); setPersonal(user.personal_email ?? ""); setTo(user.personal_email ? "personal" : "work"); setReason(""); setPwd("");
+  }
+  const close = () => { setForId(null); onClose(); };
+  const personalChanged = (personal.trim().toLowerCase() || null) !== (user?.personal_email ?? null);
+  const personalOk = !personal.trim() || EMAIL_RE.test(personal.trim());
+  const dest = to === "personal" ? personal.trim() : user?.email;
+  const m = useMutation({
+    mutationFn: async () => {
+      if (personalChanged) await api.users.setPersonalEmail(user!.id, personal.trim() || null);
+      return api.users.sendCredentials(user!.id, { to, reason: reason.trim() || undefined, password: temp ? undefined : pwd });
+    },
+    onSuccess: (r) => { toast.success(`Sign-in details emailed to ${r.to}`); onDone(); close(); },
+    onError: (e: any) => { toast.error(errText(e, "Could not send the sign-in details")); if (personalChanged) onDone(); },
+  });
+  return (
+    <Dialog open={!!user} onOpenChange={(o) => !o && close()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Send sign-in details</DialogTitle>
+          <DialogDescription>
+            {temp
+              ? <>{user?.full_name || user?.email} gets an email with their sign-in email ({user?.email}), a new temporary password and the
+                  app's address. They choose their own password when they sign in. You will not see the password.</>
+              : <>{user?.full_name || user?.email} gets an email with their sign-in email ({user?.email}), the password you type below and
+                  the app's address. That becomes their password.</>}
+          </DialogDescription>
+        </DialogHeader>
+        {!temp && (
+          <div className="space-y-1.5">
+            <Label>Password <span className="text-destructive">*</span></Label>
+            <Input type="text" autoComplete="off" spellCheck={false} value={pwd} onChange={(e) => setPwd(e.target.value)} placeholder="The password they will sign in with" />
+            {pwdProblem && <p className="text-xs text-destructive">{pwdProblem}</p>}
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <Label>Personal email</Label>
+          <Input type="email" value={personal} onChange={(e) => setPersonal(e.target.value)} placeholder="e.g. their Gmail" />
+          {!personalOk && <p className="text-xs text-destructive">That email does not look right</p>}
+          {personalChanged && personalOk && <p className="text-xs text-muted-foreground">Saved on their HR profile when you send.</p>}
+        </div>
+        <div className="space-y-1.5">
+          <Label>Send to</Label>
+          <div className="grid grid-cols-2 gap-2">
+            {([["personal", "Personal email", personal.trim() || "none yet"], ["work", "Sign-in email", user?.email ?? ""]] as const).map(([k, l, a]) => (
+              <button key={k} type="button" onClick={() => setTo(k)}
+                      className={cn("rounded-lg border p-2 text-left text-xs", to === k ? "border-primary bg-primary/5" : "hover:bg-muted")}>
+                <div className="font-medium">{l}</div><div className="truncate text-muted-foreground">{a}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+        {user?.credentials_sent_at && (
+          <p className="text-xs text-muted-foreground">Last sent to {user.credentials_sent_to} on {shortDate(user.credentials_sent_at)}. Sending again replaces that password.</p>
+        )}
+        <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          Their current password stops working and they are signed out on every device.
+        </p>
+        <div className="space-y-1.5">
+          <Label>Reason</Label>
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. New starter, forgot password" />
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button disabled={!dest || !personalOk || (!temp && (!pwd || !!pwdProblem)) || m.isPending} onClick={() => m.mutate()}>
+            <Mail className="mr-1.5 h-4 w-4" />{m.isPending ? "Sending..." : `Send to ${dest || "..."}`}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

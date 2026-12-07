@@ -1,5 +1,8 @@
+import { useEffect, useState } from "react";
+import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { BedDouble, Loader2, AlertTriangle, Receipt, LogOut } from "lucide-react";
+import { BedDouble, Loader2, AlertTriangle, Receipt, LogOut, BellRing } from "lucide-react";
+import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,6 +52,17 @@ export function InpatientQueue({
 
   const rows: any[] = data?.inpatients ?? [];
 
+  // Front desk admission (5 Dec): patients waiting for a bed sit at the top of the IPD queue. Once the nurse picks a
+  // bed, that patient's IPD panel opens as soon as their row arrives.
+  const [openAfterAdmit, setOpenAfterAdmit] = useState<number | null>(null);
+  const [promptRow, setPromptRow] = useState<any | null>(null);   // item 4.2
+  useEffect(() => {
+    if (openAfterAdmit == null) return;
+    const row = rows.find((r) => Number(r.encounter_id) === openAfterAdmit);
+    if (row) { setOpenAfterAdmit(null); onOpen(row); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, openAfterAdmit]);
+
   // Discharge from the queue: closes the encounter and frees the bed in one step,
   // the same action as the bedside panel. No summary prompt here — the panel is
   // where a full discharge note is written; this is the quick "they've gone home".
@@ -66,6 +80,7 @@ export function InpatientQueue({
 
   return (
     <div className="space-y-3">
+      <AdmissionRequestsCard onAdmitted={(r) => setOpenAfterAdmit(Number(r.encounter_id))} />
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline" className="gap-1.5">
           <BedDouble className="h-3 w-3" /> {rows.length} admitted
@@ -201,6 +216,11 @@ export function InpatientQueue({
                             onNurseNote={() => onNurseNote?.(r)}
                           />
                         )}
+                        <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-amber-700 hover:bg-amber-500/10"
+                          disabled={!r.encounter_id || r.encounter_closed} title="Prompt the doctor"
+                          onClick={(e) => { e.stopPropagation(); setPromptRow(r); }}>
+                          <BellRing className="h-3 w-3" />Prompt
+                        </Button>
                         <Button
                           size="sm" variant="ghost"
                           className="h-7 gap-1 px-2 text-xs text-red-500 hover:bg-red-500/10 hover:text-red-600"
@@ -226,6 +246,8 @@ export function InpatientQueue({
           </Table>
         </div>
       </Card>
+      <PromptDoctorDialog open={!!promptRow} onOpenChange={(o) => { if (!o) setPromptRow(null); }}
+        enc={promptRow ? { id: promptRow.encounter_id, patient_name: promptRow.patient_name, doctor_id: promptRow.doctor_id, consulting_doctor: promptRow.consulting_doctor } : null} />
     </div>
   );
 }

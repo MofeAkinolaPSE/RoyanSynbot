@@ -50,13 +50,15 @@ interface PharmacyWorkspacePanelProps {
   };
   onClose: () => void;
   initialTab?: string;
+  /** Open another prescription from the same visit in this panel (the "All drugs on this visit" list). */
+  onSwitch?: (rx: any) => void;
 }
 
 const emptyDispenseForm = { quantity_dispensed: "", batch_id: "", batch_number: "", expiry_date: "", unit_cost: "", counselling_given: false, counselling_notes: "" };
 const emptyAdministerForm = { dose_given: "", route: "", site: "", status: "given", omission_reason: "", witnessed_by: "", notes: "" };
 const emptyReturnForm = { quantity_returned: "", reason: "", restock: false };
 
-export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initialTab }: PharmacyWorkspacePanelProps) {
+export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initialTab, onSwitch }: PharmacyWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -84,6 +86,19 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
     refetchInterval: 15_000,
   });
   const rx: typeof initialRx & Record<string, any> = { ...initialRx, ...(data?.prescription ?? {}) };
+
+  // Every drug the doctor prescribed on this visit (training, 2 Dec 2026: "you can see all the drugs that are being
+  // dispensed on that dispense page") - the queue lists one row per drug, so a patient with three drugs looked like
+  // three unrelated patients and the pharmacist could not see the whole order in one place.
+  const encounterId = rx.encounter_id ?? (initialRx as any).encounter_id;
+  const { data: visitRx } = useQuery({
+    queryKey: ["pharmacy-panel-visit-rx", encounterId],
+    queryFn: () => api.hospital.pharmacy.listRx({ encounter_id: encounterId }),
+    enabled: !!encounterId,
+    staleTime: 15_000,
+  });
+  const visitDrugs: any[] = Array.isArray((visitRx as any)?.prescriptions) ? (visitRx as any).prescriptions
+    : Array.isArray(visitRx) ? (visitRx as any) : [];
   // An HMO patient's visit: the pharmacist can open the visit's Royan claims form (the patient signs it here)
   const { data: visitBills } = useQuery({
     queryKey: ["rx-visit-bills", rx.encounter_id],
@@ -273,6 +288,37 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                   )}
                 </div>
               </div>
+              {visitDrugs.length > 0 && (
+                <div className="mt-3 rounded-md border">
+                  <p className="border-b bg-muted/40 px-3 py-1.5 text-xs font-semibold">
+                    All drugs on this visit ({visitDrugs.length})
+                  </p>
+                  <ul className="divide-y">
+                    {visitDrugs.map((d) => {
+                      const current = String(d.id) === rxId;
+                      return (
+                        <li key={d.id}>
+                          <button type="button" disabled={current || !onSwitch}
+                            onClick={() => onSwitch?.({ ...initialRx, ...d })}
+                            className={cn("flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs",
+                              current ? "bg-primary/10 font-medium" : "hover:bg-muted/50")}>
+                            <span className="min-w-0 truncate">
+                              <Pill className="mr-1 inline h-3 w-3 text-muted-foreground" />
+                              {d.drug_name ?? "Drug"}
+                              <span className="text-muted-foreground">
+                                {[d.dosage ?? d.dose, d.frequency, d.duration, d.quantity ? `× ${d.quantity}` : null].filter(Boolean).length
+                                  ? ` · ${[d.dosage ?? d.dose, d.frequency, d.duration, d.quantity ? `× ${d.quantity}` : null].filter(Boolean).join(" · ")}`
+                                  : ""}
+                              </span>
+                            </span>
+                            <StatusBadge status={d.status} />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
             </SheetHeader>
 
             {/* Tabs */}

@@ -1,3 +1,4 @@
+import { AntenatalQueue } from "@/components/mch/AntenatalQueue";
 import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +42,8 @@ export default function MCHObGyn() {
 
   // Selected row for the workspace panel
   const [selectedAnc, setSelectedAnc] = useState<any | null>(null);
+  // Item 3.2: the hospital visit the ANC workspace was opened for, from today's antenatal queue
+  const [queueEncounterId, setQueueEncounterId] = useState<number | undefined>(undefined);
 
   // Register ANC dialog
   const [ancOpen, setAncOpen] = useState(false);
@@ -109,9 +112,15 @@ export default function MCHObGyn() {
       para: d.para ? Number(d.para) : undefined,
       gestational_age_weeks: d.gestational_age_weeks ? Number(d.gestational_age_weeks) : undefined,
     }),
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       toast({ title: "ANC registration complete" });
       setAncOpen(false);
+      // Booked from today's queue: go straight on to today's ANC visit.
+      if (ancForm.encounter_id && res?.record && regPatient) {
+        setSelectedAnc({ ...res.record, patient_name: `${regPatient.first_name} ${regPatient.last_name}`.trim(), mrn: regPatient.mrn });
+        setQueueEncounterId(Number(ancForm.encounter_id));
+      }
+      qc.invalidateQueries({ queryKey: ["antenatal-queue"] });
       resetRegForm();
       qc.invalidateQueries({ queryKey: ["anc-list"] });
       qc.invalidateQueries({ queryKey: ["mch-stats"] });
@@ -162,6 +171,16 @@ export default function MCHObGyn() {
           </Card>
         ))}
       </div>
+
+      {/* Item 3.2: who the front desk checked in for antenatal today */}
+      <AntenatalQueue
+        onOpen={(anc, eid) => { setSelectedAnc(anc); setQueueEncounterId(eid); }}
+        onBook={(patient, eid) => {
+          setRegPatient(patient);
+          setAncForm({ ...emptyAnc, encounter_id: String(eid) } as any);
+          setAncOpen(true);
+        }}
+      />
 
       {/* Tabs */}
       <Tabs defaultValue="anc">
@@ -289,7 +308,8 @@ export default function MCHObGyn() {
       </Tabs>
 
       {selectedAnc && (
-        <ANCWorkspacePanel anc={selectedAnc} onClose={() => setSelectedAnc(null)} />
+        <ANCWorkspacePanel anc={selectedAnc} encounterId={queueEncounterId}
+          onClose={() => { setSelectedAnc(null); setQueueEncounterId(undefined); }} />
       )}
 
       {/* ── Register ANC Dialog ─────────────────────────────────────────────── */}

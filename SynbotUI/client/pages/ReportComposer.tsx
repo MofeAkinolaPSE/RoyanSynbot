@@ -94,6 +94,9 @@ export default function ReportComposer() {
   const download = async (rid: string) => {
     try { await api.reports.downloadRecord(rid); } catch (e: any) { toast.error(e?.message || "Download failed"); }
   };
+  const downloadFigures = async () => {
+    try { await api.reports.downloadDossier(type, kind, id); } catch (e: any) { toast.error(e?.message || "Download failed"); }
+  };
   const approve = async () => {
     setApproving(true);
     try { setResult(await api.reports.approveRecord(result!.id)); toast.success("Report approved as final"); }
@@ -218,7 +221,10 @@ export default function ReportComposer() {
                   <Button className="mt-3 w-full" disabled={busy} onClick={generate}>
                     {busy ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Writing the report...</> : <><Sparkles className="mr-2 h-4 w-4" />Write the report</>}
                   </Button>
-                  <p className="mt-2 text-xs text-muted-foreground">Written only from the information on this page. Nothing is changed on the record.</p>
+                  <Button variant="outline" className="mt-2 w-full" data-tour-id="report-figures" onClick={downloadFigures}>
+                    <Download className="mr-2 h-4 w-4" />Download the figures (Word)
+                  </Button>
+                  <p className="mt-2 text-xs text-muted-foreground">Written only from the information on this page. Nothing is changed on the record. The figures download is this page as it stands, with no writing added.</p>
                 </section>
                 {(prior.data?.reports ?? []).length > 0 && (
                   <section className="rounded-xl border bg-card p-4">

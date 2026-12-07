@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { DrugInventoryCard, type DrugCard } from "@/components/pharmacy/DrugInventoryCard";
 import { InventoryDrugPanel } from "@/components/pharmacy/InventoryDrugPanel";
+import { SupplierInvoiceFields, afterReceive, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
 import { elapsed } from "@/components/pharmacy/pharmacy-shared";
 import { ExpiredStockTab } from "@/components/pharmacy/ExpiredStockTab";
 import { InventoryReportTab } from "@/components/pharmacy/InventoryReportTab";
@@ -85,6 +86,8 @@ export default function Inventory() {
   const [panelInitialTab, setPanelInitialTab] = useState<string | undefined>(undefined);
   const [addDrugOpen, setAddDrugOpen] = useState(false);
   const [drugForm, setDrugForm] = useState({ ...EMPTY_DRUG_FORM });
+  const [invoice, setInvoice] = useState<InvoiceState>(emptyInvoice); // item 6.1: the supplier's invoice with the delivery
+  const invoiceNotify = (title: string, description?: string, bad?: boolean) => toast({ title, description, variant: bad ? "destructive" : undefined });
   const [matchedDrug, setMatchedDrug] = useState<any | null>(null);
   const [nameResults, setNameResults] = useState<any[]>([]);
   const [nameDropdownOpen, setNameDropdownOpen] = useState(false);
@@ -208,13 +211,15 @@ export default function Inventory() {
       batch_number: drugForm.batch_number || undefined,
       quantity_received: drugForm.quantity_received ? Number(drugForm.quantity_received) : undefined,
       unit_cost: drugForm.unit_cost ? Number(drugForm.unit_cost) : undefined,
-      supplier: drugForm.supplier || undefined,
       location: drugForm.location || undefined,
       expiry_date: drugForm.expiry_date || undefined,
       manufacture_date: drugForm.manufacture_date || undefined,
+      ...invoicePayload(invoice),
     }),
-    onSuccess: () => {
+    onSuccess: async (r: any) => {
       toast({ title: "Drug added" });
+      await afterReceive(r, invoice.file, invoiceNotify);
+      setInvoice(emptyInvoice());
       setAddDrugOpen(false);
       setDrugForm({ ...EMPTY_DRUG_FORM });
       setMatchedDrug(null);
@@ -228,13 +233,15 @@ export default function Inventory() {
       batch_number: drugForm.batch_number,
       quantity_received: Number(drugForm.quantity_received),
       unit_cost: drugForm.unit_cost ? Number(drugForm.unit_cost) : undefined,
-      supplier: drugForm.supplier || undefined,
       location: drugForm.location || undefined,
       expiry_date: drugForm.expiry_date || undefined,
       manufacture_date: drugForm.manufacture_date || undefined,
+      ...invoicePayload(invoice),
     }),
-    onSuccess: () => {
+    onSuccess: async (r: any) => {
       toast({ title: "Stock added", description: `${matchedDrug.generic_name} restocked — on-hand quantity updated.` });
+      await afterReceive(r, invoice.file, invoiceNotify);
+      setInvoice(emptyInvoice());
       setAddDrugOpen(false);
       setDrugForm({ ...EMPTY_DRUG_FORM });
       setMatchedDrug(null);
@@ -671,17 +678,21 @@ export default function Inventory() {
               <Input type="date" value={drugForm.manufacture_date} onChange={e => setDrugForm(f => ({ ...f, manufacture_date: e.target.value }))} />
             </div>
           </div>
+          {(matchedDrug || drugForm.batch_number.trim()) && (
+            <SupplierInvoiceFields value={invoice} onChange={setInvoice}
+              goods={Number(drugForm.quantity_received) * Number(drugForm.unit_cost) || undefined} />
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddDrugOpen(false)}>Cancel</Button>
             {matchedDrug ? (
               <Button
-                disabled={!drugForm.batch_number.trim() || !Number(drugForm.quantity_received) || receiveExistingDrugMut.isPending}
+                disabled={!drugForm.batch_number.trim() || !Number(drugForm.quantity_received) || !invoiceReady(invoice, drugForm.unit_cost) || receiveExistingDrugMut.isPending}
                 onClick={() => receiveExistingDrugMut.mutate()}
               >
                 {receiveExistingDrugMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null} Add Stock
               </Button>
             ) : (
-              <Button disabled={!drugForm.generic_name.trim() || addDrugMut.isPending} onClick={() => addDrugMut.mutate()}>
+              <Button disabled={!drugForm.generic_name.trim() || !invoiceReady(invoice, drugForm.unit_cost) || addDrugMut.isPending} onClick={() => addDrugMut.mutate()}>
                 {addDrugMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null} Add Drug
               </Button>
             )}

@@ -47,6 +47,7 @@ from src.constants import (
     TABLE_PATIENTS,
     TABLE_ENCOUNTERS,
     TABLE_PRESCRIPTIONS,
+    TABLE_RADIOLOGY_ORDERS,
 )
 
 logger = logging.getLogger(__name__)
@@ -298,6 +299,16 @@ def _advance_encounter_after_result(encounter_id: Optional[int]) -> None:
         )
         if still_pending:
             return
+        # Scans count too (4 Dec 2026): a visit with a lab back but a CT still out is not "results ready".
+        # The radiology report calls this same function, so whichever comes back last moves the visit.
+        scans_pending = (
+            db.table(TABLE_RADIOLOGY_ORDERS).select("id")
+            .eq("encounter_id", encounter_id)
+            .not_in("status", ["reported", "completed", "cancelled"])
+            .limit(1).execute().data
+        )
+        if scans_pending:
+            return
 
         # The doctor asked to see the patient again with the results -> back for review ("Results ready").
         # Otherwise the consultation is over: on to the pharmacy if drugs are waiting, else to payment / discharge.
@@ -388,6 +399,31 @@ def _build_result_row(order: dict, payload: "LabResultCreate", resulted_by: str)
     data["patient_id"] = order["patient_id"]
     data["resulted_by"] = resulted_by
     return data
+
+
+def _mark_critical(order: dict, data: dict, pressed: bool) -> list:
+    """Item 4.1: the lines beyond their critical limits (Laboratory > Reference ranges). Marks those lines critical, and
+    the result critical when any line is or when the scientist pressed the red button. Returns the critical lines."""
+    from src.fin.db import tx as _tx
+    from src.services.lab_alerts import critical_lines
+    rd = data.get("result_data") if isinstance(data.get("result_data"), dict) else {}
+    analytes = rd.get("analytes") or ([{"name": order.get("test_name"), "observed_value": rd.get("value"), "unit": rd.get("unit"),
+                                        "reference_range": data.get("reference_range")}] if rd.get("value") is not None else [])
+    try:
+        with _tx() as conn:
+            lines = critical_lines(conn, order.get("test_name"), analytes)
+    except Exception as exc:  # a limits lookup failure never blocks a result
+        logger.warning("critical-limit check failed for order %s: %s", order.get("id"), exc)
+        lines = []
+    crit_names = {str(l["name"]).strip().lower() for l in lines}
+    for a in rd.get("analytes") or []:
+        if str(a.get("name") or "").strip().lower() in crit_names:
+            a["is_critical"] = True
+            a["is_abnormal"] = True
+    if pressed or lines or data.get("is_critical"):
+        data["is_critical"] = True
+        data["interpretation"] = "critical"
+    return lines
 
 
 def _get_specimen_for_order(order_id: int, specimen_id: Optional[int], statuses: tuple) -> Optional[dict]:
@@ -706,6 +742,8 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
 
     resulted_by = payload.resulted_by or user.get("sub") or "system"
     data = _build_result_row(order, payload, resulted_by)
+    crit_lines = _mark_critical(order, data, payload.is_critical)
+    is_critical = bool(data.get("is_critical"))
 
     try:
         if existing:
@@ -721,8 +759,14 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
     _advance_encounter_after_result(order.get("encounter_id"))
 
     res_row = result.data[0] if result.data else {**data, "id": existing["id"] if existing else None}
-    if payload.is_critical:
+    alert = None
+    if is_critical:
         logger.warning("CRITICAL lab result for order %s patient %s", order_id, order["patient_id"])
+        from src.services.lab_alerts import raise_critical
+        try:
+            alert = raise_critical(order, res_row.get("id"), crit_lines, payload.is_critical, user.get("sub"))
+        except Exception as exc:
+            logger.error("Critical alert for order %s failed: %s", order_id, exc)
         audit_event("lab_critical_result", {"test": order.get("test_name")}, actor_id=user.get("sub"), subject_type="lab_order", subject_id=str(order_id))
         emit_clinical_event(
             event_type="LAB_RESULT_CRITICAL",
@@ -732,8 +776,11 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
             performed_by=user.get("sub"),
             event_data={"test_name": order.get("test_name"), "is_critical": True},
         )
+    elif not existing:
+        from src.services.lab_alerts import result_back
+        result_back(order, data.get("interpretation") == "abnormal", user.get("sub"))
 
-    audit_event("lab_result_recorded", {"interpretation": payload.interpretation}, actor_id=user.get("sub"), subject_type="lab_order", subject_id=str(order_id))
+    audit_event("lab_result_recorded", {"interpretation": data.get("interpretation")}, actor_id=user.get("sub"), subject_type="lab_order", subject_id=str(order_id))
     emit_clinical_event(
         event_type="LAB_RESULT_READY",
         encounter_id=order.get("encounter_id"),
@@ -742,8 +789,8 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
         performed_by=user.get("sub"),
         event_data={
             "test_name": order.get("test_name"),
-            "interpretation": payload.interpretation,
-            "is_critical": payload.is_critical,
+            "interpretation": data.get("interpretation"),
+            "is_critical": is_critical,
         },
     )
     # emit_clinical_event only writes to the audit log — nothing pushes this
@@ -755,9 +802,9 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
             "encounter_id": order.get("encounter_id"),
             "order_id": order_id,
             "test_name": order.get("test_name"),
-            "is_critical": payload.is_critical,
+            "is_critical": is_critical,
         })
-    return {"ok": True, "result": res_row}
+    return {"ok": True, "result": res_row, "alert": alert, "critical_lines": [l["text"] for l in crit_lines]}
 
 
 @router.post("/orders/{order_id}/verify")
@@ -808,6 +855,7 @@ def amend_result(order_id: int, payload: ResultAmendRequest, user=Depends(verify
 
     resulted_by = payload.resulted_by or user.get("sub") or "system"
     data = _build_result_row(order, payload, resulted_by)
+    crit_lines = _mark_critical(order, data, payload.is_critical)
     data["amends_result_id"] = prior["id"]
     data["amendment_reason"] = payload.amendment_reason
 
@@ -831,7 +879,14 @@ def amend_result(order_id: int, payload: ResultAmendRequest, user=Depends(verify
         performed_by=user.get("sub"),
         event_data={"test_name": order.get("test_name"), "amended": True, "amends_result_id": prior["id"]},
     )
-    return {"ok": True, "result": res_row}
+    alert = None
+    if data.get("is_critical"):
+        from src.services.lab_alerts import raise_critical
+        try:
+            alert = raise_critical(order, res_row.get("id"), crit_lines, payload.is_critical, user.get("sub"))
+        except Exception as exc:
+            logger.error("Critical alert for amended order %s failed: %s", order_id, exc)
+    return {"ok": True, "result": res_row, "alert": alert, "critical_lines": [l["text"] for l in crit_lines]}
 
 
 @router.get("/orders/{order_id}/results")
@@ -982,6 +1037,67 @@ def critical_results(user=Depends(verify_jwt)):
             logger.warning("critical results enrichment failed: %s", exc)
 
     return {"critical_results": rows, "count": len(rows)}
+
+
+# ─── Critical-result alerts (item 4.1) ───────────────────────────────────────
+
+class CriticalAlertAck(BaseModel):
+    note: Optional[str] = None
+
+
+@router.get("/critical-alerts/mine")
+def my_critical_alerts(user=Depends(verify_jwt)):
+    """Critical results sent to me that I have not acknowledged: the pop-up every page shows."""
+    from src.services.lab_alerts import my_open_alerts
+    sub = str(user.get("sub") or "")
+    if len(sub) != 36:
+        return {"alerts": []}
+    return {"alerts": my_open_alerts(sub)}
+
+
+@router.get("/critical-alerts")
+def list_critical_alerts(hours: int = Query(48, ge=1, le=24 * 30), order_id: Optional[int] = Query(None),
+                         user=Depends(verify_jwt)):
+    """Critical alerts raised lately (or for one order), with who has and has not seen each one: the lab's follow-up list."""
+    from src.services.lab_alerts import recent_alerts
+    return {"alerts": recent_alerts(hours, order_id)}
+
+
+@router.post("/critical-alerts/{alert_id}/ack")
+def acknowledge_critical_alert(alert_id: int, payload: CriticalAlertAck, user=Depends(verify_jwt)):
+    """I have seen this critical result (with what I am doing about it, optionally)."""
+    from src.services.lab_alerts import acknowledge
+    sub = str(user.get("sub") or "")
+    if len(sub) != 36:
+        raise HTTPException(status_code=403, detail="Sign in with a staff account to acknowledge an alert")
+    try:
+        out = acknowledge(alert_id, sub, user.get("name") or user.get("email"), payload.note)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    audit_event("lab_critical_acknowledged", {"alert_id": alert_id, "note": payload.note}, actor_id=sub,
+                subject_type="lab_critical_alert", subject_id=str(alert_id))
+    return out
+
+
+@router.post("/orders/{order_id}/alert")
+def alert_critical_now(order_id: int, user=Depends(verify_jwt)):
+    """The lab's red button on a result already saved: mark it critical and alert the doctor and the nurse now."""
+    from src.services.lab_alerts import raise_critical
+    order = _get_order(order_id)
+    result = _get_latest_result(order_id)
+    if not result:
+        raise HTTPException(status_code=409, detail="Enter the result first, then send the alert")
+    if not result.get("is_critical"):
+        db.table(TABLE_LAB_RESULTS).update({"is_critical": True, "interpretation": "critical"}).eq("id", result["id"]).execute()
+    from src.fin.db import tx as _tx
+    from src.services.lab_alerts import critical_lines
+    rd = result.get("result_data") if isinstance(result.get("result_data"), dict) else {}
+    with _tx() as conn:
+        lines = critical_lines(conn, order.get("test_name"), rd.get("analytes") or [])
+    alert = raise_critical(order, result["id"], lines, True, user.get("sub"))
+    audit_event("lab_critical_result", {"test": order.get("test_name"), "button": True}, actor_id=user.get("sub"),
+                subject_type="lab_order", subject_id=str(order_id))
+    return {"ok": True, "alert": alert}
 
 
 # ─── Lab Catalog Search ───────────────────────────────────────────────────────

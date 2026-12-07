@@ -65,6 +65,13 @@ _DEPT_PREFIX: dict[str, str] = {
 }
 
 
+class ExtraCharge(BaseModel):
+    """Item 2.4: a charge the desk types in - a visiting consultant's fee, or a procedure done by an outside team."""
+    kind: str = "visiting_consultant"          # visiting_consultant | outside_procedure | other
+    description: str = Field(..., min_length=3, max_length=200)
+    amount: float = Field(..., gt=0)
+
+
 class EncounterCreate(BaseModel):
     patient_id: int | str
     encounter_type: str = "outpatient"
@@ -74,8 +81,9 @@ class EncounterCreate(BaseModel):
     # Chosen by front desk at registration. A patient WITH cover may still elect
     # to pay privately, so this is a decision, not something to re-derive from
     # the patient record on every read.
-    payer_type: Optional[str] = None
+    payer_type: Optional[str] = None            # private | hmo | staff (RHS - Royan Hospital Staff)
     membership_id: Optional[str] = None
+    payer_hmo_id: Optional[int] = None          # staff visits: which staff scheme (default: the patient's own, else ROYAN STAFF)
     # What the desk decided at check-in: how urgent the patient looked, and - when the patient is
     # going straight to a doctor - which doctor (royan_staff.id) and room. The doctor's dashboard
     # lists the patient from that moment.
@@ -86,6 +94,11 @@ class EncounterCreate(BaseModel):
     # sees the doctor. The specialty / first visit vs follow-up are pre-filled (front-desk-quote) and can be changed.
     consultation_specialty: Optional[str] = None
     visit_kind: Optional[str] = None            # initial | follow_up | review
+    # What the patient came for (royan_visit_purposes: consultation, specialist, antenatal, immunisation, procedure,
+    # dressing, investigation) and the services picked for a service visit (vaccines, dressing, procedure).
+    visit_purpose: Optional[str] = None
+    service_ids: Optional[list[int]] = None
+    extra_charges: Optional[list[ExtraCharge]] = None
     bill_now: bool = True
 
 
@@ -448,9 +461,13 @@ def open_encounter_for_patient(
     payer_type: Optional[str] = None,
     membership_id: Optional[str] = None,
     actor_sub: Optional[str] = None,
+    payer_hmo_id: Optional[int] = None,
     priority: Optional[str] = None,
     doctor_id: Optional[str] = None,
     consulting_room: Optional[str] = None,
+    visit_purpose: Optional[str] = None,
+    visit_services: Optional[list[int]] = None,
+    clinic_specialty: Optional[str] = None,
 ) -> tuple[dict, bool]:
     """Core "open an encounter" logic, shared by POST /encounters and any other
     flow that should land a patient on the live clinical queue (e.g. marking an
@@ -477,13 +494,29 @@ def open_encounter_for_patient(
         "status": "patient_registered",
         "registered_by": registered_by or actor_sub or "system",
     }
+    if visit_purpose:
+        data["visit_purpose"] = visit_purpose
+    if visit_services:
+        data["visit_services"] = [int(x) for x in visit_services]
+    if clinic_specialty:
+        data["clinic_specialty"] = clinic_specialty
     # Only written when front desk actually chose. Omitted rather than defaulted
     # to "private", so a NULL keeps meaning "nobody said" and the queue can fall
     # back to the policy on file.
-    if payer_type in ("private", "hmo"):
+    if payer_type in ("private", "hmo", "staff"):
         data["payer_type"] = payer_type
-        if payer_type == "hmo" and membership_id:
+        if payer_type in ("hmo", "staff") and membership_id:
             data["membership_id"] = membership_id.strip()
+        if payer_type == "staff":
+            # RHS (training, 2 Dec 2026): billed to a staff scheme, never held at the till
+            from src.services.coverage import staff_schemes
+            schemes = {int(s["id"]) for s in staff_schemes()}
+            if payer_hmo_id and int(payer_hmo_id) not in schemes:
+                raise HTTPException(status_code=422, detail="Choose a staff scheme from the list")
+            if payer_hmo_id:
+                data["payer_hmo_id"] = int(payer_hmo_id)
+    elif payer_type:
+        raise HTTPException(status_code=422, detail="payer_type must be private, hmo or staff")
     if priority:
         if priority not in ("normal", "urgent", "emergency"):
             raise HTTPException(status_code=422, detail="priority must be normal, urgent or emergency")
@@ -575,6 +608,25 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
     if payload.department and payload.department not in HOSPITAL_DEPARTMENTS:
         raise HTTPException(status_code=422, detail=f"Unknown department '{payload.department}'")
 
+    # The visit type and the services picked for it are checked before the patient is put on the queue, so a
+    # wrong pick is a message at the desk, not a visit with no bill.
+    for x in payload.extra_charges or []:
+        if x.kind not in ("visiting_consultant", "outside_procedure", "other"):
+            raise HTTPException(status_code=422, detail="An extra charge is a visiting consultant, an outside procedure or other")
+    if payload.visit_purpose or payload.service_ids:
+        from src.fin.db import tx as _tx
+        from src.services import stage_billing as _sb
+        with _tx() as conn:
+            p = _sb.purpose(conn, payload.visit_purpose)
+            offered = {int(s["id"]) for s in _sb.purpose_services(conn, p)}
+        if p["needs_specialty"] and not payload.consultation_specialty:
+            raise HTTPException(status_code=422, detail="Choose the specialist clinic for this visit")
+        if p.get("desk_service_ids") and not payload.service_ids:
+            raise HTTPException(status_code=422, detail=f"Choose what the patient came for (the {p['label'].lower()})")
+        wrong = [s for s in (payload.service_ids or []) if int(s) not in offered]
+        if wrong:
+            raise HTTPException(status_code=422, detail=f"Not offered for a {p['label'].lower()} visit: service {wrong[0]}")
+
     patient_id = _resolve_patient_id(payload.patient_id)
     encounter, already_active = open_encounter_for_patient(
         patient_id,
@@ -585,21 +637,195 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
         payer_type=payload.payer_type,
         membership_id=payload.membership_id,
         actor_sub=user.get("sub"),
+        payer_hmo_id=payload.payer_hmo_id,
         priority=payload.priority,
         doctor_id=payload.doctor_id,
         consulting_room=payload.consulting_room,
+        visit_purpose=payload.visit_purpose,
+        visit_services=payload.service_ids,
+        # Item 3.4: the specialist clinic chosen at the desk (General Practice is the ordinary OPD queue)
+        clinic_specialty=(payload.consultation_specialty
+                          if payload.consultation_specialty and payload.consultation_specialty != "General Practice" else None),
     )
     bill = None
     if payload.bill_now and not already_active and encounter.get("id"):
         try:
             from src.services import stage_billing
             bill = stage_billing.bill_front_desk(int(encounter["id"]), user, specialty=payload.consultation_specialty,
-                                                 kind=payload.visit_kind)
+                                                 kind=payload.visit_kind, service_ids=payload.service_ids,
+                                                 extras=[x.model_dump() for x in payload.extra_charges or []])
         except Exception as exc:   # the patient is still on the queue; the cashier can bill from the encounter
             logger.exception("Front-desk bill failed for encounter %s: %s", encounter.get("id"), exc)
             bill = {"error": "The bill could not be created - the cashier can raise it from the encounter."}
+    # Front desk admission (5 Dec, user): a patient registered as Inpatient goes to the IPD side, not the OPD queue.
+    # IPD is "in a bed", so until a nurse picks one the patient waits on "patients waiting admission" (nurse
+    # dashboard and the top of the IPD queue). Raised here so the desk does not have to do anything else.
+    if not already_active and encounter.get("id") and (payload.encounter_type or "") == "inpatient":
+        try:
+            pending = (db.table(TABLE_ADMISSION_REQUESTS).select("id").eq("encounter_id", encounter["id"])
+                       .eq("status", "pending").limit(1).execute().data)
+            if not pending:
+                db.table(TABLE_ADMISSION_REQUESTS).insert({
+                    "encounter_id": encounter["id"], "patient_id": patient_id, "requested_by": user.get("sub"),
+                    "urgency": {"emergency": "immediate", "urgent": "urgent"}.get(str(payload.priority or "").lower(), "routine"),
+                    "reason": "Admitted at the front desk" + (f": {payload.chief_complaint}" if payload.chief_complaint else ""),
+                    "ward_preference": payload.department if payload.department not in (None, "", "OPD", "Inpatient Ward") else None,
+                }).execute()
+                realtime_hub.publish("encounter_updates", {"event": "admission_requested", "encounter_id": encounter["id"]})
+        except Exception as exc:
+            logger.exception("Front-desk admission request failed for encounter %s: %s", encounter.get("id"), exc)
+    # Item 3.3: a procedure picked at the desk (circumcision...) is booked into theatre for today, so the patient is on
+    # the theatre queue. Dressings and other non-theatre items stay with the nurses.
+    if not already_active and encounter.get("id") and payload.service_ids:
+        try:
+            from src.fin.db import q1 as _q1, tx as _tx
+            with _tx() as conn:
+                for sid in dict.fromkeys(int(x) for x in payload.service_ids):
+                    _q1(conn, """INSERT INTO royan_theatre_cases (encounter_id, patient_id, procedure_name, service_id, case_type,
+                                     urgency, scheduled_date, status, booked_by, notes)
+                                 SELECT %s, %s, s.name, s.id, 'local', 'elective', CURRENT_DATE, 'scheduled', %s, 'Booked at the front desk'
+                                 FROM royan_service_catalog s WHERE s.id=%s AND s.category='procedure'
+                                   AND NOT EXISTS (SELECT 1 FROM royan_theatre_cases t WHERE t.encounter_id=%s AND t.service_id=s.id)
+                                 RETURNING id""",
+                        (encounter["id"], patient_id, user.get("sub") or "front desk", sid, encounter["id"]))
+        except Exception as exc:
+            logger.exception("Theatre booking from the desk failed for encounter %s: %s", encounter.get("id"), exc)
     return {"ok": True, "encounter": encounter, **({"already_active": True} if already_active else {}),
             **({"bill": bill} if bill else {})}
+
+
+@router.get("/specialist-clinics")
+def specialist_clinics_today(user=Depends(verify_jwt)):
+    """Item 3.4: every specialist clinic (the consultation tariffs, General Practice aside) with today's queue:
+    waiting to be seen, with the doctor, after the doctor (results, pharmacy, cashier), seen and gone home today,
+    and the longest wait of anyone not yet seen. Busy clinics first; quiet ones follow so a clinic can be opened
+    even before its first patient arrives."""
+    from src.fin.db import q as _q, tx as _tx
+    pre = list(PRE_DOCTOR_STATUSES)
+    with _tx() as conn:
+        rows = _q(conn, """
+            WITH today AS (
+                SELECT e.clinic_specialty AS specialty, e.status, e.created_at
+                FROM royan_encounters e
+                WHERE e.external_source IS NULL AND e.clinic_specialty IS NOT NULL
+                  AND (e.status <> 'discharged' OR e.discharge_at::date = CURRENT_DATE)
+                  AND e.created_at > now() - interval '2 days')
+            SELECT t.specialty,
+                   count(d.*) FILTER (WHERE d.status = ANY(%(pre)s)) AS waiting,
+                   count(d.*) FILTER (WHERE d.status = 'consulting') AS with_doctor,
+                   count(d.*) FILTER (WHERE d.status NOT IN ('discharged', 'consulting') AND NOT d.status = ANY(%(pre)s)) AS after_doctor,
+                   count(d.*) FILTER (WHERE d.status = 'discharged') AS done_today,
+                   max(EXTRACT(EPOCH FROM now() - d.created_at) / 60) FILTER (WHERE d.status = ANY(%(pre)s)) AS longest_wait_mins
+            FROM (SELECT specialty FROM royan_consultation_tariffs WHERE is_active AND specialty <> 'General Practice'
+                  UNION SELECT specialty FROM today) t
+            LEFT JOIN today d ON d.specialty = t.specialty
+            GROUP BY t.specialty""", {"pre": pre})
+    for r in rows:
+        for k in ("waiting", "with_doctor", "after_doctor", "done_today"):
+            r[k] = int(r[k] or 0)
+        r["active"] = r["waiting"] + r["with_doctor"] + r["after_doctor"]
+        r["longest_wait_mins"] = int(r["longest_wait_mins"]) if r.get("longest_wait_mins") is not None else None
+    rows.sort(key=lambda r: (-r["active"], -r["done_today"], r["specialty"]))
+    return {"clinics": rows, "active": sum(r["active"] for r in rows)}
+
+
+@router.get("/walk-ins")
+def front_desk_walk_ins(purpose: str = Query(..., pattern="^(lab|scan)$"), user=Depends(verify_jwt)):
+    """Patients the front desk sent to the lab ("Lab test only") or to ScanCare ("Scan only") who are still in the
+    building. The desk does not pick the tests: the attendant adds them here, then sends the patient to the cashier.
+    Each row carries what has been ordered so far and whether it is on a bill yet."""
+    from src.fin.db import q as _q, tx as _tx
+    orders_sql = ("""SELECT o.id, o.test_name, o.status, EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.source='lab_order'
+                            AND i.source_id=o.id::text) AS billed
+                     FROM royan_lab_orders o WHERE o.encounter_id=%s AND COALESCE(o.status,'') <> 'cancelled' ORDER BY o.id"""
+                  if purpose == "lab" else
+                  """SELECT o.id, o.test_name, o.status, EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.source='radiology_order'
+                            AND i.source_id=o.id::text) AS billed
+                     FROM royan_radiology_orders o WHERE o.encounter_id=%s AND COALESCE(o.status,'') <> 'cancelled' ORDER BY o.id""")
+    with _tx() as conn:
+        rows = _q(conn, """
+            SELECT e.id AS encounter_id, e.queue_number, e.status, e.payer_type, e.created_at, e.chief_complaint,
+                   p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.gender, p.date_of_birth
+            FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
+            WHERE e.external_source IS NULL AND e.visit_purpose = %s AND e.status NOT IN ('discharged', 'cancelled')
+              AND e.created_at > now() - interval '2 days'
+            ORDER BY e.created_at""", (purpose,))
+        for r in rows:
+            r["patient_name"] = f"{r.pop('first_name') or ''} {r.pop('last_name') or ''}".strip()
+            r["orders"] = _q(conn, orders_sql, (r["encounter_id"],))
+            r["unbilled"] = sum(1 for o in r["orders"] if not o["billed"])
+    return {"walk_ins": rows, "count": len(rows)}
+
+
+@router.get("/staff-schemes")
+def list_staff_schemes(user=Depends(verify_jwt)):
+    """The RHS staff schemes the front desk can bill a staff visit to (ROYAN STAFF first)."""
+    from src.services.coverage import staff_schemes
+    return {"schemes": staff_schemes()}
+
+
+# ─── Prompt doctor (item 4.2) ────────────────────────────────────────────────
+
+class DoctorPromptCreate(BaseModel):
+    reason: str = Field(..., description="waiting | urgent_result | attention | other")
+    message: Optional[str] = None
+    channels: list[str] = Field(default_factory=lambda: ["app", "sms"])
+    doctor_staff_id: Optional[str] = None
+    doctor_user_id: Optional[str] = None
+
+
+class DoctorPromptReply(BaseModel):
+    response: str = Field(..., description="coming | ten_minutes | seen | cannot")
+
+
+def _prompt_call(fn, *args, **kwargs):
+    from src.services.doctor_prompts import PromptError
+    try:
+        return fn(*args, **kwargs)
+    except PromptError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@router.post("/encounters/{encounter_id}/prompt-doctor", status_code=201)
+def prompt_doctor(encounter_id: int, payload: DoctorPromptCreate, user=Depends(verify_jwt)):
+    """Tell a doctor this patient needs them: in the app, and by SMS and/or email. Defaults to the patient's doctor."""
+    from src.services import doctor_prompts as dp
+    out = _prompt_call(dp.send_prompt, encounter_id, user, payload.reason, payload.message, payload.channels,
+                       payload.doctor_staff_id, payload.doctor_user_id)
+    audit_event("doctor_prompted", {"prompt_id": out["prompt_id"], "reason": payload.reason, "doctor": out["doctor"]},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    return out
+
+
+@router.get("/encounters/{encounter_id}/doctor-prompts")
+def list_doctor_prompts(encounter_id: int, user=Depends(verify_jwt)):
+    """Prompts sent about this visit and the doctors' answers, newest first."""
+    from src.services import doctor_prompts as dp
+    return {"prompts": dp.encounter_prompts(encounter_id)}
+
+
+@router.get("/doctor-prompts/contact")
+def doctor_prompt_contact(staff_id: Optional[str] = Query(None), user_id: Optional[str] = Query(None), user=Depends(verify_jwt)):
+    """How a doctor can be reached: in the app (has a login), by SMS (phone on file), by email (email on file)."""
+    from src.services import doctor_prompts as dp
+    return dp.contact_options(staff_id, user_id)
+
+
+@router.get("/doctor-prompts/mine")
+def my_doctor_prompts(user=Depends(verify_jwt)):
+    """Prompts to me that I have not answered: the doctor's pop-up."""
+    from src.services import doctor_prompts as dp
+    sub = str(user.get("sub") or "")
+    return {"prompts": dp.my_open_prompts(sub) if len(sub) == 36 else []}
+
+
+@router.post("/doctor-prompts/{prompt_id}/respond")
+def respond_doctor_prompt(prompt_id: int, payload: DoctorPromptReply, user=Depends(verify_jwt)):
+    from src.services import doctor_prompts as dp
+    out = _prompt_call(dp.respond, prompt_id, str(user.get("sub") or ""), payload.response)
+    audit_event("doctor_prompt_answered", {"prompt_id": prompt_id, "response": payload.response},
+                actor_id=user.get("sub"), subject_type="doctor_prompt", subject_id=str(prompt_id))
+    return out
 
 
 @router.get("/doctors-today")
@@ -629,13 +855,27 @@ async def doctors_today(user=Depends(verify_jwt)):
                 load AS (SELECT doctor_id::text AS id, COUNT(*) AS waiting FROM royan_encounters
                          WHERE external_source IS NULL AND created_at::date=CURRENT_DATE
                            AND status NOT IN ('discharged','closed','consulting','in_consultation') GROUP BY 1)
+,
+                -- Item 2.4: the first-visit fee the desk will charge for this doctor - their own fee, else their
+                -- specialty's (or the tariff finance linked them to), else General Practice. Same order as consultation_quote.
+                gp AS (SELECT s.base_price FROM royan_consultation_tariffs t JOIN royan_service_catalog s ON s.id=t.initial_service_id
+                       WHERE t.specialty='General Practice'),
+                fee AS (SELECT d.id, f.initial_fee AS own_fee, t.specialty AS fee_specialty, t.base_price AS tariff_fee
+                        FROM d LEFT JOIN royan_doctor_consultation_fees f ON f.doctor_id::text = d.id
+                        LEFT JOIN LATERAL (SELECT t.specialty, s.base_price FROM royan_consultation_tariffs t
+                                           LEFT JOIN royan_service_catalog s ON s.id=t.initial_service_id
+                                           WHERE t.is_active AND (t.id=f.tariff_id OR lower(t.specialty)=lower(d.specialty))
+                                           ORDER BY (t.id IS NOT DISTINCT FROM f.tariff_id) DESC LIMIT 1) t ON true)
                 SELECT d.id, d.full_name, d.department, d.specialty, room.room, (c.user_id IS NOT NULL) AS on_clock,
                        (o.uid IS NOT NULL) AS online,
                        (r.id IS NOT NULL) AS rostered, r.starts, r.ends, (l.id IS NOT NULL) AS on_leave,
-                       COALESCE(load.waiting, 0) AS waiting
+                       COALESCE(load.waiting, 0) AS waiting,
+                       COALESCE(fee.own_fee, fee.tariff_fee, (SELECT base_price FROM gp)) AS consultation_fee,
+                       COALESCE(fee.fee_specialty, 'General Practice') AS fee_specialty, (fee.own_fee IS NOT NULL) AS own_fee
                 FROM d LEFT JOIN room ON room.id=d.id LEFT JOIN clock c ON c.user_id=d.user_id
                 LEFT JOIN online o ON o.uid=d.user_id::text
                 LEFT JOIN roster r ON r.id=d.id LEFT JOIN leave l ON l.id=d.id LEFT JOIN load ON load.id=d.id
+                LEFT JOIN fee ON fee.id=d.id
                 ORDER BY (room.room IS NULL), (c.user_id IS NULL AND o.uid IS NULL), (r.id IS NULL), d.full_name""",
                      (PRESENCE_STALE_SECONDS,))
 
@@ -662,6 +902,7 @@ def list_encounters(
     department: Optional[str] = Query(None),
     doctor: Optional[str] = Query(None),
     patient_id: Optional[int] = Query(None),
+    clinic: Optional[str] = Query(None, description="Item 3.4: one specialist clinic's queue, e.g. Cardiology"),
     active_only: bool = Query(
         False,
         description="If true and no status filter is given, return all non-discharged encounters",
@@ -706,6 +947,8 @@ def list_encounters(
         # legacy free-text `consulting_doctor` column is display-only and
         # never a reliable match target (nurses type arbitrary names into it).
         query = query.eq("doctor_id", doctor)
+    if clinic:
+        query = query.eq("clinic_specialty", clinic)
     if patient_id:
         query = query.eq("patient_id", patient_id)
     result = query.execute()
@@ -726,17 +969,37 @@ def list_encounters(
             bedded = {r["current_patient_id"] for r in bedded_rows if r.get("current_patient_id") is not None}
             if bedded:
                 encounters = [e for e in encounters if e.get("patient_id") not in bedded]
+            # A patient registered as Inpatient at the desk is on the IPD side (waiting for a bed), never on OPD.
+            encounters = [e for e in encounters if (e.get("encounter_type") or "") != "inpatient"]
         except Exception as exc:
             logger.warning("exclude_inpatients filter failed: %s", exc)
 
     owed = _outstanding_by_encounter([e["id"] for e in encounters if e.get("id")])
+    from src.services import stage_billing
     for e in encounters:
         e["amount_owed"] = round(owed.get(int(e["id"]), 0.0), 2) if e.get("id") else 0.0
-        # Royan's flow (confirmed 14 Oct 2026): vitals -> doctor -> cashier -> services. A patient is not held for
-        # payment before vitals or the consultation; they pay at the cashier after seeing the doctor, and lab / scan /
-        # pharmacy wait for that payment (stage_billing.require_clearance on each order).
+        # Royan's flow (training, 2 Dec 2026): vitals -> pay the consultation -> doctor -> pay for what was ordered
+        # -> services. Flag a patient who still owes before the doctor, so the queue shows "Pay first".
         e["pay_first"] = None
+        if e["amount_owed"] > 0 and e.get("status") in PRE_DOCTOR_STATUSES:
+            c = stage_billing.visit_clearance(e["id"])
+            if not c["ok"]:
+                e["pay_first"] = {"owed": c.get("owed", e["amount_owed"]), "bills": c.get("bills", []), "reason": c["reason"]}
     return {"encounters": encounters, "count": len(encounters)}
+
+
+# Before the first consultation. A patient back from the lab for a results review ("awaiting_results") has already
+# paid the consultation, and every ordered service has its own gate (stage_billing.require_clearance).
+PRE_DOCTOR_STATUSES = {"patient_registered", "triaged", "nurse_assessment", "called"}
+
+
+def _hold_until_paid(encounter: dict) -> None:
+    """Royan (training, 2 Dec 2026): the consultation is paid before the patient sees the doctor. Private outpatients
+    only - HMO and staff schemes are claimed, admitted patients run a bill, and an emergency is never held
+    (stage_billing.visit_clearance). Raises 402 with what is owed."""
+    if encounter.get("status") in PRE_DOCTOR_STATUSES:
+        from src.services import stage_billing
+        stage_billing.require_visit_clearance(encounter["id"])
 
 
 @router.get("/encounters/{encounter_id}")
@@ -818,7 +1081,7 @@ async def nurse_assessment_done(encounter_id: int, user=Depends(verify_jwt)):
     """Nurse marks vitals recorded — patient ready for doctor."""
     encounter = _get_encounter(encounter_id)
     _assert_transition(encounter["status"], "nurse_assessment")
-    # no payment hold before the doctor: the patient pays at the cashier after the consultation (14 Oct 2026)
+    # vitals are never held for payment; the hold is before the doctor (_hold_until_paid on call / consult)
     now = datetime.now(timezone.utc).isoformat()
     db.table(TABLE_ENCOUNTERS).update({"status": "nurse_assessment", "nurse_done_at": now}).eq("id", encounter_id).execute()
     invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
@@ -865,6 +1128,7 @@ async def call_patient(encounter_id: int, payload: CallPatientRequest, user=Depe
     """Doctor calls patient into the consulting room — appears on display board."""
     encounter = _get_encounter(encounter_id)
     _assert_transition(encounter["status"], "called")
+    _hold_until_paid(encounter)
     now = datetime.now(timezone.utc).isoformat()
     updates = {"status": "called", "called_at": now}
     if payload.room:
@@ -889,7 +1153,8 @@ async def record_consultation(encounter_id: int, payload: ConsultRequest, user=D
     # this can be re-called on an already-consulting encounter to (re)assign the
     # doctor without requiring a status change.
     _assert_transition(encounter["status"], "consulting")
-    # No payment hold before the consultation (14 Oct 2026): vitals -> doctor -> cashier -> services.
+    # Pay the consultation first (2 Dec 2026, replaces the 14 Oct "pay after the doctor" flow).
+    _hold_until_paid(encounter)
 
     # Resolve the doctor as a stable royan_staff.id FK, not a free-text name:
     # a hand-typed name (or the submitting nurse/receptionist's own JWT sub)
@@ -984,6 +1249,12 @@ async def end_consultation(encounter_id: int, payload: EndConsultationRequest, u
         db.table(TABLE_LAB_ORDERS).select("id").eq("encounter_id", encounter_id)
         .not_in("status", ["resulted", "cancelled"]).execute().data or []
     )
+    # Scans are investigations too: a patient sent for a CT waits for results like one sent for a lab test
+    # ("lab_ordered" = investigations outstanding). Before 4 Dec 2026 scans were not counted here.
+    pending_labs += (
+        db.table(TABLE_RADIOLOGY_ORDERS).select("id").eq("encounter_id", encounter_id)
+        .not_in("status", ["reported", "completed", "cancelled"]).execute().data or []
+    )
     pending_rx = (
         db.table(TABLE_PRESCRIPTIONS).select("id").eq("encounter_id", encounter_id)
         .in_("status", ["pending", "partially_dispensed"]).execute().data or []
@@ -1071,10 +1342,42 @@ async def advance_encounter(encounter_id: int, payload: AdvanceRequest, user=Dep
     return {"ok": True, "encounter_id": encounter_id, "status": payload.new_status}
 
 
+@router.get("/encounters/{encounter_id}/discharge-summary/draft")
+def discharge_summary_draft(encounter_id: int, user=Depends(verify_jwt)):
+    """Item 4.4: the discharge summary written out from the visit, for the doctor to edit (or ignore)."""
+    from src.services import discharge_summary as ds
+    try:
+        return ds.draft(encounter_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/encounters/{encounter_id}/discharge-summary/pdf")
+def discharge_summary_pdf(encounter_id: int, user=Depends(verify_jwt)):
+    """The saved discharge summary on the letterhead, to print or hand to the patient."""
+    from fastapi.responses import Response
+    from src.services import discharge_summary as ds
+    try:
+        body, name = ds.pdf(encounter_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{name}"'})
+
+
+def assert_summary_finished(text: Optional[str]) -> None:
+    """A drafted summary still carrying its [to complete] gaps is not saved: the doctor fills them in or deletes them."""
+    from src.services.discharge_summary import unfinished
+    if unfinished(text):
+        raise HTTPException(status_code=422, detail="The discharge summary still has [to complete] gaps - fill them in (condition at discharge, follow-up) or remove them.")
+
+
 @router.post("/encounters/{encounter_id}/discharge")
 async def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depends(verify_jwt)):
     encounter = _get_encounter(encounter_id)
     _assert_transition(encounter["status"], "discharged")
+    assert_summary_finished(payload.discharge_summary)
 
     has_note = db.table(TABLE_ENCOUNTER_NOTES).select("id").eq("encounter_id", encounter_id).limit(1).execute().data
     if not has_note:
@@ -1568,6 +1871,9 @@ def decide_admission_request(
     req = found[0]
     if req["status"] != "pending":
         raise HTTPException(status_code=409, detail="This request was already %s." % req["status"])
+    if payload.accept and not payload.bed_id:
+        # Item 3.5: admitting without a bed left the patient admitted to nowhere - off the card, never on the IPD queue.
+        raise HTTPException(status_code=422, detail="Choose a bed to admit the patient. The request stays open until a bed is free.")
 
     decision = "admitted" if payload.accept else "declined"
     now = datetime.now(timezone.utc).isoformat()
@@ -1765,6 +2071,7 @@ def list_inpatients(user=Depends(verify_jwt)):
             "queue_number": enc.get("queue_number"),
             "payer_type": enc.get("payer_type"),
             "membership_id": enc.get("membership_id"),
+            "doctor_id": enc.get("doctor_id"),
             "consulting_doctor": enc.get("consulting_doctor"),
             # A bed still held by a discharged encounter is a real problem: the
             # bed shows unavailable and the charge keeps running.

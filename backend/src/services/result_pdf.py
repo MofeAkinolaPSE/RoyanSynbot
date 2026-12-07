@@ -1,0 +1,141 @@
+"""Lab and Scancare results as a PDF (item 4.3): the same report the app prints (services/result_reports.py), on the
+Royan or Scancare letterhead, for emailing to the patient.
+"""
+from __future__ import annotations
+
+import io
+import os
+from typing import Any, Dict, List
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+ASSETS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets")
+BRANDS = {
+    "ROYAN": {"logo": "royan-logo.png", "name": "Royan Hospital", "address": "72, Aina Street, Ojodu, Lagos, Nigeria.",
+              "contacts": "+234 700 342 76926 · info@royanhospital.com · www.royanhospital.com", "colour": "#0A1F45"},
+    "SCANCARE": {"logo": "scancare-logo.png", "name": "Scancare Diagnostic Centre",
+                 "address": "74, Aina Street, off Ogunnisi road, Ojodu Berger, Lagos Nigeria.",
+                 "contacts": "+234 700 722 62273 · info@scancarenigeria.com · www.scancarenigeria.com", "colour": "#0B5394"},
+}
+
+_ss = getSampleStyleSheet()
+S = {
+    "small": ParagraphStyle("small", parent=_ss["Normal"], fontSize=8, leading=10),
+    "cell": ParagraphStyle("cell", parent=_ss["Normal"], fontSize=8.5, leading=10.5),
+    "cellb": ParagraphStyle("cellb", parent=_ss["Normal"], fontSize=8.5, leading=10.5, fontName="Helvetica-Bold"),
+    "head": ParagraphStyle("head", parent=_ss["Normal"], fontSize=11, leading=14, fontName="Helvetica-Bold", alignment=TA_CENTER,
+                           spaceBefore=6, spaceAfter=4),
+    "test": ParagraphStyle("test", parent=_ss["Normal"], fontSize=9, leading=12, fontName="Helvetica-Bold", spaceBefore=4),
+    "body": ParagraphStyle("body", parent=_ss["Normal"], fontSize=9, leading=12.5),
+    "label": ParagraphStyle("label", parent=_ss["Normal"], fontSize=9, leading=12, fontName="Helvetica-Bold", spaceBefore=6),
+}
+
+
+def _esc(v: Any) -> str:
+    return (str(v) if v is not None else "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _para(text: Any, style: str = "body") -> Paragraph:
+    return Paragraph(_esc(text).replace("\n", "<br/>"), S[style])
+
+
+def _letterhead(brand: Dict[str, str]) -> List[Any]:
+    logo_path = os.path.join(ASSETS, brand["logo"])
+    left: Any = _para(brand["name"], "cellb")
+    if os.path.exists(logo_path):
+        try:
+            img = Image(logo_path)
+            ratio = img.imageWidth / float(img.imageHeight or 1)
+            img.drawHeight = 16 * mm
+            img.drawWidth = min(60 * mm, 16 * mm * ratio)
+            left = img
+        except Exception:
+            pass
+    t = Table([[left, Paragraph(f"{_esc(brand['address'])}<br/>{_esc(brand['contacts'])}", S["small"])]],
+              colWidths=[70 * mm, 110 * mm])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (1, 0), (1, 0), "RIGHT"),
+                           ("LINEBELOW", (0, 0), (-1, 0), 2, colors.HexColor(brand["colour"])),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    return [t, Spacer(1, 4 * mm)]
+
+
+def _patient(r: Dict[str, Any]) -> Table:
+    rows = [
+        ("Patient", r.get("patient_name"), "Patient ID", r.get("patient_id")),
+        ("Age / Gender", r.get("age_gender"), "Request no.", r.get("request_no")),
+        ("Referred by", r.get("ref_by"), "Sample received" if r.get("kind") == "lab" else "Date", r.get("sample_received")),
+        ("Diagnosis", r.get("provisional_diagnosis"), "Printed", r.get("printed_at")),
+    ]
+    data = [[_para(a, "cellb"), _para(b or "-", "cell"), _para(c, "cellb"), _para(d or "-", "cell")] for a, b, c, d in rows]
+    t = Table(data, colWidths=[27 * mm, 63 * mm, 30 * mm, 60 * mm])
+    t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.5, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                           ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F2F4F7")),
+                           ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F2F4F7"))]))
+    return t
+
+
+def _lab_body(r: Dict[str, Any]) -> List[Any]:
+    out: List[Any] = []
+    for sec in r.get("sections") or []:
+        out.append(_para(sec["heading"], "head"))
+        for t in sec["tests"]:
+            out.append(_para(t["test_name"], "test"))
+            if not t["resulted"]:
+                out.append(_para("Result not ready yet.", "small"))
+                continue
+            data = [[_para("Investigation", "cellb"), _para("Observed value", "cellb"), _para("Units", "cellb"),
+                     _para("Normal range", "cellb"), _para("", "cellb")]]
+            flagged = []
+            for i, row in enumerate(t["rows"], start=1):
+                flag = {"H": "High", "L": "Low", "C": "Critical", "*": "Abnormal"}.get(row.get("flag") or "", "")
+                data.append([_para(row.get("name"), "cell"), _para(row.get("value"), "cellb" if flag else "cell"),
+                             _para(row.get("unit"), "cell"), _para(row.get("range"), "cell"), _para(flag, "cellb")])
+                if flag:
+                    flagged.append(i)
+            tb = Table(data, colWidths=[60 * mm, 35 * mm, 25 * mm, 40 * mm, 20 * mm], repeatRows=1)
+            style = [("LINEBELOW", (0, 0), (-1, 0), 0.75, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                     ("LINEBELOW", (0, 1), (-1, -1), 0.25, colors.HexColor("#DDDDDD"))]
+            style += [("TEXTCOLOR", (1, i), (1, i), colors.HexColor("#B42318")) for i in flagged]
+            style += [("TEXTCOLOR", (4, i), (4, i), colors.HexColor("#B42318")) for i in flagged]
+            tb.setStyle(TableStyle(style))
+            out.append(tb)
+            for n in t.get("notes") or []:
+                out.append(_para(n, "small"))
+    if r.get("note"):
+        out += [Spacer(1, 3 * mm), _para(r["note"], "small")]
+    return out
+
+
+def _scan_body(r: Dict[str, Any]) -> List[Any]:
+    out: List[Any] = [_para(r.get("heading"), "head"), _para(r.get("test_name"), "test")]
+    if r.get("clinical_indication"):
+        out += [_para("Clinical indication", "label"), _para(r["clinical_indication"])]
+    for label, key in (("Report", "report"), ("Findings", "findings"), ("Impression", "impression")):
+        if r.get(key):
+            out += [_para(label, "label"), _para(r[key])]
+    if r.get("reported_at"):
+        out += [Spacer(1, 2 * mm), _para(f"Reported {r['reported_at']}", "small")]
+    return out
+
+
+def render(report: Dict[str, Any]) -> bytes:
+    """The report dict from result_reports.lab_report / scan_report -> PDF bytes."""
+    brand = BRANDS.get(report.get("company") or "ROYAN", BRANDS["ROYAN"])
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=12 * mm, bottomMargin=15 * mm,
+                            title=f"{brand['name']} report - {report.get('patient_name', '')}", author=brand["name"])
+    story: List[Any] = _letterhead(brand) + [_patient(report), Spacer(1, 3 * mm)]
+    story += _lab_body(report) if report.get("kind") == "lab" else _scan_body(report)
+    sig = report.get("signatories") or []
+    if sig:
+        cells = [_para(f"{s.get('name', '')}\n{s.get('title') or s.get('role') or ''}".strip(), "small") for s in sig]
+        t = Table([cells], colWidths=[180 * mm / len(cells)] * len(cells))
+        t.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.5, colors.grey), ("TOPPADDING", (0, 0), (-1, -1), 4)]))
+        story += [Spacer(1, 10 * mm), t]
+    doc.build(story)
+    return buf.getvalue()

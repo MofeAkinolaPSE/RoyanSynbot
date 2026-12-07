@@ -1,3 +1,4 @@
+import { SpecialistClinicDashboard } from "@/components/clinics/SpecialistClinicDashboard";
 import { useState, useRef } from "react";
 import { motionTransitions } from "@/lib/motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -77,7 +78,7 @@ const SPECIALTY_COLORS: Record<string, string> = {
   general: "bg-gray-50 text-gray-700 border-gray-200",
 };
 
-type AppTab = "templates" | "notes" | "write";
+type AppTab = "clinic" | "templates" | "notes" | "write";
 
 // ── Dynamic field renderer ────────────────────────────────────────────────
 function FieldInput({
@@ -456,7 +457,7 @@ export default function SpecialistClinics() {
   const { toast } = useToast();
   const qc        = useQueryClient();
 
-  const [tab,           setTab]          = useState<AppTab>("templates");
+  const [tab,           setTab]          = useState<AppTab>("clinic");
   const [filterSpec,    setFilterSpec]   = useState("all");
   const [activeTemplate, setActiveTemplate] = useState<any>(null);
   const [showSeeded,    setShowSeeded]   = useState(false);
@@ -486,8 +487,9 @@ export default function SpecialistClinics() {
   };
 
   const tabs: { key: AppTab; label: string; icon: React.ElementType }[] = [
-    { key: "templates", label: "Templates",  icon: Layers },
-    { key: "notes",     label: "Notes",      icon: FileText },
+    { key: "clinic",    label: "Clinic dashboard & queue", icon: Stethoscope },
+    { key: "templates", label: "Note templates",           icon: Layers },
+    { key: "notes",     label: "Clinic notes",             icon: FileText },
   ];
 
   return (
@@ -497,10 +499,10 @@ export default function SpecialistClinics() {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h1 className="text-xl font-bold tracking-tight">Specialist Clinics</h1>
-          <p className="text-sm text-muted-foreground">14-specialty structured note templates — TIU module</p>
+          <p className="text-sm text-muted-foreground">Each clinic's own dashboard and queue. Patients also stay on the OPD queue (or IPD once admitted).</p>
         </div>
         <div className="flex gap-2">
-          {templates.length === 0 && !tplLoading && (
+          {tab === "templates" && templates.length === 0 && !tplLoading && (
             <Button size="sm" variant="outline" onClick={() => seedMut.mutate()} disabled={seedMut.isPending}>
               <BookOpen className="h-4 w-4 mr-1.5" />
               {seedMut.isPending ? "Seeding…" : "Seed Built-in Templates"}
@@ -589,6 +591,8 @@ export default function SpecialistClinics() {
         </Card>
       )}
 
+      {/* Item 3.4 (revised): the clinic's own dashboard, metrics and queue */}
+      {tab === "clinic" && <SpecialistClinicDashboard />}
       {tab === "notes" && <NotesTab />}
     </motion.div>
   );

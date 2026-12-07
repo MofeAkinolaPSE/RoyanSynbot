@@ -25,6 +25,7 @@ import { FilterBar } from "@/components/workspace/FilterBar";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
 import { fmtDay, ReportButton } from "./ReportComposer";
+import { ByStore } from "@/components/procurement/StoreStory";
 
 type Dict = Record<string, any>;
 const N = (v: any) => (v === null || v === undefined ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 }));
@@ -43,15 +44,26 @@ const ORDER: Record<string, string> = { recommended: "Requested", approved: "App
 const PLACERS = ["pharmacist", "ops", "management", "admin"];
 const APPROVERS = ["pharmacist", "ops", "finance", "management", "admin"];
 
+const PROCURE_READ = ["pharmacist", "ops", "finance", "quality_assurance", "management", "admin"];
+
 export default function Procurement() {
   const qc = useQueryClient();
   const { roles } = useAuth();
+  // Store keepers see only their stores' orders and deliveries; the pharmacy plan, orders and suppliers need procurement access.
+  const full = roles.some((r) => PROCURE_READ.includes(r));
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") ?? "plan";
+  const tab = full ? (params.get("tab") ?? "plan") : "stores";
   const setTab = (t: string) => { const p = new URLSearchParams(params); p.set("tab", t); setParams(p, { replace: true }); };
-  const ov = useQuery({ queryKey: ["procurement", "overview"], queryFn: () => api.stores.overview() });
+  const ov = useQuery({ queryKey: ["procurement", "overview"], queryFn: () => api.stores.overview(), enabled: full });
   const o: Dict = ov.data ?? {};
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["procurement"] }); };
+
+  if (!full) return (
+    <div className="flex flex-col gap-5">
+      <PageHeader icon={ShoppingCart} title="Procurement & Stores" subtitle="Each store's latest orders and deliveries" />
+      <ByStore />
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -69,13 +81,15 @@ export default function Procurement() {
           sub: `${N(o.active_suppliers)} suppliers used`, onClick: () => setTab("suppliers") },
       ]} />
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList data-tour-id="procurement-tabs">
           <TabsTrigger value="plan">Reorder plan</TabsTrigger>
           <TabsTrigger value="orders">Stock orders{(o.requested ?? 0) + (o.approved ?? 0) + (o.ordered ?? 0) ? ` (${(o.requested ?? 0) + (o.approved ?? 0) + (o.ordered ?? 0)})` : ""}</TabsTrigger>
+          <TabsTrigger value="stores">By store</TabsTrigger>
           <TabsTrigger value="suppliers">Suppliers</TabsTrigger>
         </TabsList>
         <TabsContent value="plan" className="mt-4"><Plan onRaised={refresh} /></TabsContent>
         <TabsContent value="orders" className="mt-4"><Orders roles={roles} onChange={refresh} /></TabsContent>
+        <TabsContent value="stores" className="mt-4"><ByStore /></TabsContent>
         <TabsContent value="suppliers" className="mt-4"><Suppliers /></TabsContent>
       </Tabs>
     </div>

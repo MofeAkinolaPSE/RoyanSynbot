@@ -146,6 +146,7 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
     void qc.invalidateQueries({ queryKey: ["theatre-cases"] });
     void qc.invalidateQueries({ queryKey: ["theatre-schedule"] });
     void qc.invalidateQueries({ queryKey: ["theatre-stats"] });
+    void qc.invalidateQueries({ queryKey: ["theatre-queue"] });
   };
 
   const advanceMut = useMutation({

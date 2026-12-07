@@ -179,6 +179,7 @@ export function SoapNoteComposer({
             await api.hospital.theatre.scheduleCase({
               patient_id: pid, encounter_id: eid,
               procedure_name: p.name,
+              service_id: p.service_id || undefined,
               scheduled_date: p.scheduled_date || undefined,
               notes: p.notes || undefined,
             });

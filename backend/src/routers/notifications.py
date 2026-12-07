@@ -1,8 +1,8 @@
 """
 Notifications Router — RoyanHealth / Royan Hospital
 ======================================================
-SMS and WhatsApp outbound messaging via Africa's Talking.
-Falls back to stub/log-only mode when AT credentials are absent.
+SMS (Termii) and email (SMTP) to patients - see services/messaging.py. Bulk campaigns: services/campaigns.py.
+When a channel is not set up nothing is sent and the log says "not_sent".
 
 Endpoints:
   POST   /notifications/send               – Send single SMS or WhatsApp
@@ -23,7 +23,7 @@ import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional, List
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from src.db import db, audit_event
@@ -39,11 +39,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/notifications", tags=["Notifications / SMS"])
 
-# Africa's Talking credentials (optional — stub mode if absent)
-AT_API_KEY    = os.getenv("AT_API_KEY", "")
-AT_USERNAME   = os.getenv("AT_USERNAME", "sandbox")
-AT_SENDER_ID  = os.getenv("AT_SENDER_ID", "ROYAN")
-AT_SHORTCODE  = os.getenv("AT_SHORTCODE", "")
 
 
 # ---------------------------------------------------------------------------
@@ -117,83 +112,34 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _send_via_at(recipient: str, message: str, channel: str = "sms") -> dict:
-    """
-    Dispatch a message through Africa's Talking.
-    Returns a result dict with status and provider_message_id.
-    Operates in stub mode when AT_API_KEY is unset.
-    """
-    if not AT_API_KEY:
-        logger.info("[AT STUB] %s → %s: %s", channel.upper(), recipient, message[:60])
-        return {"status": "sent", "provider_message_id": "STUB-" + recipient[-4:], "stub": True}
-
-    try:
-        import africastalking  # type: ignore
-        africastalking.initialize(AT_USERNAME, AT_API_KEY)
-
-        if channel == "whatsapp":
-            # Africa's Talking WhatsApp sandbox/prod
-            response = africastalking.Application.whatsapp().send(
-                message=message,
-                recipients=[recipient],
-                sender_id=AT_SHORTCODE or AT_SENDER_ID,
-            )
-            recipients = response.get("SMSMessageData", {}).get("Recipients", [])
-        else:
-            sms = africastalking.SMS
-            response = sms.send(
-                message=message,
-                recipients=[recipient],
-                sender_id=AT_SENDER_ID or None,
-            )
-            recipients = response.get("SMSMessageData", {}).get("Recipients", [])
-
-        if recipients:
-            r = recipients[0]
-            return {
-                "status": "sent" if r.get("status") == "Success" else "failed",
-                "provider_message_id": r.get("messageId", ""),
-                "cost": r.get("cost", ""),
-            }
-        return {"status": "failed", "provider_message_id": ""}
-    except ImportError:
-        logger.warning("africastalking package not installed — stub mode")
-        return {"status": "sent", "provider_message_id": "STUB-NOPKG", "stub": True}
-    except Exception as exc:
-        logger.error("AT send failed: %s", exc)
-        return {"status": "failed", "provider_message_id": "", "error": str(exc)}
-
-
-def _dispatch(channel: str, recipient: str, message: str, subject: Optional[str] = None) -> dict:
-    """Send one message, preferring Termii (SMS/WhatsApp) and SMTP (email) — the
-    channels Royan is standardising on. Falls back to the existing provider/stub
-    when creds are absent, so the app keeps working in dev. Returns {status, ...}."""
+def _dispatch(channel: str, recipient: str, message: str, subject: Optional[str] = None, bulk: bool = False,
+              headers: Optional[dict] = None, link_label: Optional[str] = None) -> dict:
+    """Send one message: SMS through Termii, email through SMTP (item 4.5). Returns {status, provider_message_id,
+    error?, stub?}. When the channel is not set up nothing is sent and the status is "not_sent" (stub=True) - it used to
+    say "sent", which hid the missing set-up. WhatsApp is not offered (client: SMS and email only)."""
+    from src.services import messaging
     ch = (channel or "sms").lower()
-    if ch == "email":
-        try:
-            from src.services import messaging
-            messaging.send_email(recipient, subject or "Royan Hospital", message)
-            return {"status": "sent", "provider_message_id": ""}
-        except ValueError as exc:  # EMAIL_FROM/EMAIL_PASS not set — don't fail the request in dev
-            logger.info("[EMAIL STUB] -> %s: %s (%s)", recipient, (subject or "")[:40], exc)
-            return {"status": "sent", "provider_message_id": "STUB-EMAIL", "stub": True}
-        except Exception as exc:
-            logger.error("Email send failed: %s", exc)
-            return {"status": "failed", "provider_message_id": "", "error": str(exc)}
-
-    # sms / whatsapp -> Termii; if Termii isn't configured fall back to _send_via_at (which stubs).
     try:
-        from src.services import messaging
-        resp = messaging.send_whatsapp(recipient, message) if ch == "whatsapp" else messaging.send_sms(recipient, message)
-        mid = ""
-        if isinstance(resp, dict):
-            mid = str(resp.get("message_id") or resp.get("messageId") or "")
-        return {"status": "sent", "provider_message_id": mid}
-    except ValueError:
-        return _send_via_at(recipient, message, ch)  # Termii key absent -> legacy provider / stub
+        if ch == "email":
+            if not messaging.EMAIL_RE.match((recipient or "").strip()):
+                return {"status": "failed", "provider_message_id": "", "error": f"Not an email address: {recipient}"}
+            mid = messaging.send_email(recipient.strip(), subject or "Royan Hospital", message, bulk=bulk, headers=headers,
+                                       link_label=link_label)
+            return {"status": "sent", "provider_message_id": mid or ""}
+        if ch == "sms":
+            resp = messaging.send_sms(recipient, message)
+            return {"status": "sent", "provider_message_id": str(resp.get("message_id") or resp.get("messageId") or "")}
+        return {"status": "failed", "provider_message_id": "", "error": f"Channel {ch} is not used - send by SMS or email"}
+    except ValueError as exc:
+        text = str(exc)
+        if "not set" in text or "must be set" in text:
+            logger.info("[%s NOT SET UP] -> %s", ch.upper(), recipient)
+            return {"status": "not_sent", "provider_message_id": "", "stub": True,
+                    "error": f"{'SMS' if ch == 'sms' else 'Email'} is not set up on this server"}
+        return {"status": "failed", "provider_message_id": "", "error": text}
     except Exception as exc:
-        logger.error("Termii send failed (%s): %s", ch, exc)
-        return {"status": "failed", "provider_message_id": "", "error": str(exc)}
+        logger.error("%s send to %s failed: %s", ch, recipient, exc)
+        return {"status": "failed", "provider_message_id": "", "error": str(exc)[:300]}
 
 
 def _log_message(
@@ -259,7 +205,7 @@ def send_message(payload: SendMessage, user=Depends(verify_jwt)):
         subject_type="notification",
         subject_id=str(log.get("id") or ""),
     )
-    return {"ok": True, "status": result["status"], "log": log}
+    return {"ok": result["status"] == "sent", "status": result["status"], "error": result.get("error"), "log": log}
 
 
 @router.post("/patient/{patient_id}/notify", status_code=201)
@@ -305,6 +251,8 @@ def notify_patient(patient_id: int, payload: PatientNotify, user=Depends(verify_
         entry = {"channel": ch, "status": r["status"]}
         if r.get("stub"):
             entry["stub"] = True
+        elif r.get("error"):
+            entry["reason"] = r["error"][:160]
         results.append(entry)
         any_sent = any_sent or r["status"] == "sent"
 
@@ -320,8 +268,8 @@ def bulk_send(payload: BulkSend, user=Depends(verify_jwt)):
     """Send the same message to multiple recipients."""
     if payload.channel not in NOTIFICATION_CHANNELS_ALLOWED:
         raise HTTPException(status_code=422, detail=f"channel must be one of {NOTIFICATION_CHANNELS_ALLOWED}")
-    if len(payload.recipients) > 500:
-        raise HTTPException(status_code=422, detail="Maximum 500 recipients per bulk send")
+    if len(payload.recipients) > 50:
+        raise HTTPException(status_code=422, detail="Up to 50 typed numbers here - for more, use a campaign (Bulk messages), which sends in batches")
 
     results = []
     sent = failed = 0
@@ -549,3 +497,274 @@ def notification_stats(user=Depends(verify_jwt)):
         "by_channel": by_channel,
         "by_status": by_status,
     }
+
+
+# ─── Results to the patient by email (item 4.3) ───────────────────────────────
+
+class ResultEmailRequest(BaseModel):
+    kind: str                       # lab | scan
+    order_ids: List[int]
+    to_email: Optional[str] = None  # defaults to the email on the patient's record
+    save_email: bool = True         # a typed email is saved to the record for next time
+    note: Optional[str] = None
+    company: Optional[str] = None   # the letterhead chosen on screen (ROYAN | SCANCARE); default: the report's own
+
+
+def _ids(order_ids: str) -> List[int]:
+    try:
+        return [int(x) for x in order_ids.split(",") if x.strip()]
+    except ValueError:
+        raise HTTPException(status_code=422, detail="order_ids must be numbers")
+
+
+@router.get("/results/email")
+def result_email_status(kind: str = Query(...), order_ids: str = Query(...), user=Depends(verify_jwt)):
+    """The patient's email on file and earlier sends of these results."""
+    from src.services.result_email import ResultEmailError, status
+    try:
+        return status(kind, _ids(order_ids))
+    except ResultEmailError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@router.post("/results/email", status_code=201)
+def email_results(payload: ResultEmailRequest, user=Depends(verify_jwt)):
+    """Email the verified report to the patient as a PDF."""
+    from src.services.result_email import ResultEmailError, send
+    try:
+        out = send(payload.kind, payload.order_ids, payload.to_email, payload.save_email, payload.note, user, payload.company)
+    except ResultEmailError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    audit_event("results_emailed", {"kind": payload.kind, "order_ids": payload.order_ids, "to": out["to"]},
+                actor_id=user.get("sub"), subject_type=f"{payload.kind}_order", subject_id=",".join(map(str, payload.order_ids)))
+    return out
+
+
+@router.get("/results/pdf")
+def result_pdf(kind: str = Query(...), order_ids: str = Query(...), user=Depends(verify_jwt)):
+    """The report as the PDF the patient receives (to check it, or to send it another way)."""
+    from fastapi.responses import Response
+    from src.services.result_email import ResultEmailError, _report
+    from src.services.result_pdf import render
+    try:
+        rep = _report(kind, _ids(order_ids))
+    except ResultEmailError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    return Response(render(rep), media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="results-{order_ids.replace(",", "-")}.pdf"'})
+
+
+# ─── Set-up and bulk campaigns (item 4.5) ─────────────────────────────────────
+
+@router.get("/setup")
+def messaging_setup(user=Depends(verify_jwt)):
+    """Whether SMS and email are set up (no secrets) and the bulk ceilings.
+
+    The Termii balance itself is never sent to the page (user, 6 Dec: staff only need to know SMS works). Only whether
+    the credit is running low (below SMS_LOW_CREDIT, default 2000) or the account cannot be reached."""
+    import os
+    from src.services import campaigns, messaging
+    bal = messaging.termii_balance()
+    credit = None
+    if bal is not None:
+        if bal.get("error"):
+            credit = {"ok": False, "problem": "The SMS account could not be checked - ask IT"}
+        else:
+            try:
+                low = float(bal.get("balance") or 0) < float(os.getenv("SMS_LOW_CREDIT", "2000") or 2000)
+            except (TypeError, ValueError):
+                low = False
+            credit = {"ok": True, "low": low}
+    return {**messaging.status(), "sms_credit": credit, "limits": campaigns.limits()}
+
+
+class TestSend(BaseModel):
+    channel: str
+    to: str = Field(..., min_length=3, max_length=200)
+    subject: Optional[str] = None
+    message: str = Field(..., min_length=1, max_length=5000)
+
+
+@router.post("/setup/test", status_code=201)
+def messaging_test(payload: TestSend, user=Depends(verify_jwt)):
+    """Send one test message to check the set-up (or a campaign's wording)."""
+    from src.services.campaigns import CampaignError, send_test
+    try:
+        out = send_test(payload.channel, payload.to, payload.message, payload.subject or "Test from Royan Hospital")
+    except CampaignError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    audit_event("messaging_test_sent", {"channel": payload.channel, "to_suffix": payload.to[-4:]}, actor_id=user.get("sub"),
+                subject_type="notification", subject_id="")
+    return out
+
+
+class Audience(BaseModel):
+    q: Optional[str] = None
+    gender: Optional[str] = None
+    age_min: Optional[int] = None
+    age_max: Optional[int] = None
+    last_visit: Optional[str] = None      # 30 | 90 | 180 | 365 | over365 | never
+    hmo: Optional[str] = None             # a provider, __any__ or __self__
+    mode: str = "all"                     # all (everyone matching, minus exclude_ids) | picked (only patient_ids)
+    patient_ids: List[int] = Field(default_factory=list)
+    exclude_ids: List[int] = Field(default_factory=list)
+
+    model_config = {"extra": "ignore"}
+
+
+class AudienceQuery(Audience):
+    channel: str = "sms"
+    page: int = 1
+    size: int = 50
+
+
+@router.post("/audience")
+def campaign_audience(payload: AudienceQuery, user=Depends(verify_jwt)):
+    """Patients a campaign can reach on the channel, filtered, one page at a time, with the full count."""
+    from src.services.campaigns import CampaignError, audience
+    try:
+        return audience(payload.channel, payload.model_dump(exclude={"channel", "page", "size"}), payload.page, payload.size)
+    except CampaignError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+class CampaignCreate(BaseModel):
+    name: str = Field(..., max_length=120)
+    channel: str
+    subject: Optional[str] = None
+    message: str = Field(..., max_length=5000)
+    audience: Audience
+    feedback_form_id: Optional[int] = None   # send a feedback form: {link} becomes each person's own link
+
+
+@router.post("/campaigns/preview")
+def campaign_preview(payload: CampaignCreate, user=Depends(verify_jwt)):
+    """How many people, SMS parts and how long it will take, before sending."""
+    from src.services.campaigns import preview
+    return preview(payload.channel, payload.audience.model_dump(), payload.message)
+
+
+@router.post("/campaigns", status_code=201)
+def campaign_create(payload: CampaignCreate, request: Request, user=Depends(verify_jwt)):
+    from src.services.campaigns import CampaignError, create
+    try:
+        c = create(payload.channel, payload.name, payload.message, payload.subject, payload.audience.model_dump(), user,
+                   payload.feedback_form_id, request.headers.get("origin"))
+    except CampaignError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    audit_event("campaign_created", {"name": payload.name, "channel": payload.channel, "total": c["total"]},
+                actor_id=user.get("sub"), subject_type="campaign", subject_id=str(c["id"]))
+    return c
+
+
+@router.get("/campaigns")
+def campaign_list(user=Depends(verify_jwt)):
+    from src.services.campaigns import list_campaigns
+    return {"campaigns": list_campaigns()}
+
+
+@router.get("/campaigns/{campaign_id}")
+def campaign_get(campaign_id: int, user=Depends(verify_jwt)):
+    from src.services.campaigns import CampaignError, get
+    try:
+        return get(campaign_id)
+    except CampaignError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@router.post("/campaigns/{campaign_id}/{action}")
+def campaign_action(campaign_id: int, action: str, user=Depends(verify_jwt)):
+    """pause | resume | cancel"""
+    from src.services.campaigns import CampaignError, set_status
+    try:
+        c = set_status(campaign_id, action)
+    except CampaignError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    audit_event(f"campaign_{action}", {"name": c["name"]}, actor_id=user.get("sub"), subject_type="campaign", subject_id=str(campaign_id))
+    return c
+
+
+class OptOut(BaseModel):
+    channel: str
+    recipient: str = Field(..., min_length=3, max_length=200)
+    reason: Optional[str] = None
+
+
+@router.get("/optouts")
+def optout_list(user=Depends(verify_jwt)):
+    from src.services.campaigns import list_optouts
+    return {"optouts": list_optouts()}
+
+
+@router.post("/optouts", status_code=201)
+def optout_add(payload: OptOut, user=Depends(verify_jwt)):
+    from src.services.campaigns import CampaignError, add_optout
+    try:
+        return add_optout(payload.channel, payload.recipient, payload.reason, user)
+    except CampaignError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@router.delete("/optouts/{optout_id}")
+def optout_remove(optout_id: int, user=Depends(verify_jwt)):
+    from src.services.campaigns import remove_optout
+    remove_optout(optout_id)
+    return {"ok": True}
+
+
+# ─── Replies inbox (client, 5 Dec): patients' emails back to the hospital, on the platform ─────────────────────
+
+class InboxReply(BaseModel):
+    message: str = Field(..., min_length=1, max_length=10000)
+
+
+class InboxStatus(BaseModel):
+    status: str
+
+
+def _inbox_call(fn, *a):
+    from src.services.replies_inbox import InboxError
+    try:
+        return fn(*a)
+    except InboxError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+@router.get("/inbox")
+def inbox_list(view: str = Query("open"), q: Optional[str] = Query(None), patient_id: Optional[int] = Query(None), user=Depends(verify_jwt)):
+    """open | done | bounces | other | all"""
+    from src.services.replies_inbox import list_messages
+    return list_messages(view, q, patient_id)
+
+
+@router.get("/inbox/unread")
+def inbox_unread(user=Depends(verify_jwt)):
+    from src.services.replies_inbox import unread
+    return {"unread": unread()}
+
+
+@router.post("/inbox/check")
+def inbox_check(user=Depends(verify_jwt)):
+    """Read the hospital mailbox now instead of waiting for the next automatic check."""
+    from src.services.replies_inbox import poll
+    return poll()
+
+
+@router.get("/inbox/{message_id}")
+def inbox_thread(message_id: int, user=Depends(verify_jwt)):
+    from src.services.replies_inbox import thread
+    return _inbox_call(thread, message_id, user)
+
+
+@router.post("/inbox/{message_id}/reply")
+def inbox_reply(message_id: int, payload: InboxReply, user=Depends(verify_jwt)):
+    from src.services.replies_inbox import reply
+    out = _inbox_call(reply, message_id, payload.message, user)
+    audit_event("inbox_replied", {"message_id": message_id}, actor_id=user.get("sub"), subject_type="inbox_message", subject_id=str(message_id))
+    return out
+
+
+@router.post("/inbox/{message_id}/status")
+def inbox_status(message_id: int, payload: InboxStatus, user=Depends(verify_jwt)):
+    from src.services.replies_inbox import set_status
+    return _inbox_call(set_status, message_id, payload.status, user)

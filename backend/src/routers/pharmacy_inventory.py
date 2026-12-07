@@ -68,6 +68,11 @@ class AddDrugRequest(BaseModel):
     expiry_date: Optional[str] = None
     manufacture_date: Optional[str] = None
     notes: Optional[str] = None
+    # the supplier's invoice with the first delivery (item 6.1)
+    supplier_id: Optional[str] = None
+    supplier_invoice_number: Optional[str] = None
+    invoice_date: Optional[str] = None
+    invoice_amount: Optional[float] = Field(None, gt=0)
 
     model_config = {"extra": "ignore"}
 
@@ -81,6 +86,11 @@ class ReceiveBatchRequest(BaseModel):
     expiry_date: Optional[str] = None
     manufacture_date: Optional[str] = None
     notes: Optional[str] = None
+    # the supplier's invoice (item 6.1) - optional; with an invoice number it is recorded, and billed when it can be
+    supplier_id: Optional[str] = None
+    supplier_invoice_number: Optional[str] = None
+    invoice_date: Optional[str] = None
+    invoice_amount: Optional[float] = Field(None, gt=0)
 
     model_config = {"extra": "ignore"}
 
@@ -204,17 +214,63 @@ def get_drug_rates(formulary_id: int, user=Depends(verify_jwt)):
         return {"rates": [], "count": 0}
 
 
-def _books_receipt(formulary_id, batch, batch_number, quantity, unit_cost, supplier, expiry_date, user) -> None:
+def _books_receipt(formulary_id, batch, batch_number, quantity, unit_cost, supplier, expiry_date, user) -> Optional[dict]:
     """Roy Books: stock the pharmacy receives is valued into the books (DR stock / CR goods
-    received not invoiced) in its own transaction; the supplier's bill later clears it."""
+    received not invoiced) in its own transaction; the supplier's bill later clears it. Returns the posting outcome
+    ({"status": "POSTED", ...}) or None when the hook failed."""
     try:
         from src.fin.integrations import post_event
-        post_event("PHARMACY_RECEIPT", {
+        return post_event("PHARMACY_RECEIPT", {
             "formulary_id": formulary_id, "ops_batch_id": (batch or {}).get("id"), "batch_number": batch_number,
             "quantity": quantity, "unit_cost": unit_cost if unit_cost is not None else (batch or {}).get("unit_cost"),
             "supplier": supplier, "expiry_date": expiry_date, "date": dt.date.today().isoformat()}, actor=user.get("sub") or "pharmacy")
     except Exception:
         logger.exception("Roy Books receipt hook failed")
+        return None
+
+
+def _fin_call(fn, user):
+    """Run a Roy Books function in its own transaction; its errors become HTTP errors."""
+    from src.fin.context import system_context
+    from src.fin.db import plain, tx
+    from src.fin.errors import FinError
+    try:
+        with tx() as conn:
+            ctx = system_context(conn, actor=str(user.get("email") or user.get("sub") or "pharmacy"))
+            return plain(fn(conn, ctx))
+    except FinError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+
+
+def _invoice_check(payload, user):
+    """Item 6.1: check the supplier's invoice BEFORE the stock moves, so a wrong amount or a duplicate stops it."""
+    from decimal import Decimal
+    from src.fin import supplier_invoices
+    if not (payload.supplier_invoice_number or "").strip():
+        return None
+    if not payload.quantity_received or not payload.batch_number:
+        raise HTTPException(status_code=422, detail="An invoice goes with a delivery: enter the batch and the quantity received")
+    if payload.unit_cost is None and payload.invoice_amount:
+        payload.unit_cost = round(payload.invoice_amount / payload.quantity_received, 4)
+    goods = Decimal(str(payload.unit_cost)) * Decimal(str(payload.quantity_received)) if payload.unit_cost is not None else None
+    return _fin_call(lambda c, x: {**supplier_invoices.check(c, supplier_id=payload.supplier_id, supplier_name=payload.supplier,
+                                                              invoice_number=payload.supplier_invoice_number,
+                                                              amount=payload.invoice_amount, goods_value=goods),
+                                   "goods": goods}, user)
+
+
+def _invoice_record(checked, payload, batch, drug_name, posted, user):
+    if not checked:
+        return None
+    from decimal import Decimal
+    from src.fin import supplier_invoices
+    goods = Decimal(str(checked.pop("goods"))) if checked.get("goods") is not None else None
+    checked["amount"] = Decimal(str(checked["amount"]))
+    on = dt.date.fromisoformat(payload.invoice_date[:10]) if payload.invoice_date else None
+    return _fin_call(lambda c, x: supplier_invoices.record(
+        c, x, department="PHARMACY", source_type="PHARMACY_BATCH", source_id=str((batch or {}).get("id") or payload.batch_number),
+        checked=checked, invoice_date=on, goods_value=goods, receipt_in_books=bool(posted and posted.get("status") == "POSTED"),
+        item_summary=f"Pharmacy: {payload.quantity_received:g} x {drug_name} batch {payload.batch_number}"), user)
 
 
 def _books_adjustment(batch_id, quantity, reason_code, reason, user) -> None:
@@ -237,6 +293,10 @@ def _books_adjustment(batch_id, quantity, reason_code, reason, user) -> None:
 def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
     if payload.category not in INVENTORY_CATEGORY_ALLOWED:
         raise HTTPException(status_code=422, detail=f"category must be one of {sorted(INVENTORY_CATEGORY_ALLOWED)}")
+    if payload.supplier_id and not payload.supplier:
+        sup = db.table("suppliers").select("name").eq("id", payload.supplier_id).limit(1).execute().data
+        payload.supplier = sup[0]["name"] if sup else None
+    checked = _invoice_check(payload, user)
 
     formulary_data = {
         "code": payload.code, "generic_name": payload.generic_name, "brand_name": payload.brand_name,
@@ -258,16 +318,23 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
 
     audit_event("drug_catalog_added", {"drug": drug.get("generic_name")}, actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(drug.get("id") or ""))
     if batch and payload.quantity_received:
-        _books_receipt(drug["id"], batch, payload.batch_number, payload.quantity_received, payload.unit_cost,
-                       payload.supplier, payload.expiry_date, user)
-    return {"ok": True, "drug": drug, "batch": batch}
+        posted = _books_receipt(drug["id"], batch, payload.batch_number, payload.quantity_received, payload.unit_cost,
+                                payload.supplier, payload.expiry_date, user)
+        invoice = _invoice_record(checked, payload, batch, payload.brand_name or payload.generic_name, posted, user)
+    else:
+        invoice = None
+    return {"ok": True, "drug": drug, "batch": batch, "invoice": invoice}
 
 
 @router.post("/inventory/drugs/{formulary_id}/receive", status_code=201, dependencies=[Depends(require_role("pharmacist", "admin"))])
 def receive_batch(formulary_id: int, payload: ReceiveBatchRequest, user=Depends(verify_jwt)):
-    exists = db.table("royan_drug_formulary").select("id").eq("id", formulary_id).execute()
+    exists = db.table("royan_drug_formulary").select("id,generic_name,brand_name").eq("id", formulary_id).execute()
     if not exists.data:
         raise HTTPException(status_code=404, detail=f"Drug {formulary_id} not found")
+    if payload.supplier_id and not payload.supplier:
+        sup = db.table("suppliers").select("name").eq("id", payload.supplier_id).limit(1).execute().data
+        payload.supplier = sup[0]["name"] if sup else None
+    checked = _invoice_check(payload, user)
 
     batch = inv.upsert_batch(
         formulary_id=formulary_id, batch_number=payload.batch_number, quantity_received=payload.quantity_received,
@@ -280,9 +347,11 @@ def receive_batch(formulary_id: int, payload: ReceiveBatchRequest, user=Depends(
         {"formulary_id": formulary_id, "batch_number": payload.batch_number, "quantity": payload.quantity_received},
         actor_id=user.get("sub"), subject_type="inventory_batch", subject_id=str(batch.get("id") or ""),
     )
-    _books_receipt(formulary_id, batch, payload.batch_number, payload.quantity_received, payload.unit_cost,
-                   payload.supplier, payload.expiry_date, user)
-    return {"ok": True, "batch": batch}
+    posted = _books_receipt(formulary_id, batch, payload.batch_number, payload.quantity_received, payload.unit_cost,
+                            payload.supplier, payload.expiry_date, user)
+    d = exists.data[0]
+    invoice = _invoice_record(checked, payload, batch, d.get("brand_name") or d.get("generic_name") or f"drug {formulary_id}", posted, user)
+    return {"ok": True, "batch": batch, "invoice": invoice}
 
 
 @router.post("/inventory/batches/{batch_id}/adjust", dependencies=[Depends(require_role("pharmacist", "admin"))])

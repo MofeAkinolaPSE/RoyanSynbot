@@ -13,15 +13,14 @@ import { api } from "@/lib/api-client";
 
 /**
  * Send a patient a message — the client's "text/email them that their
- * investigation is ready". SMS and WhatsApp go out over Termii, email over SMTP;
+ * investigation is ready". SMS goes out over Termii, email over SMTP;
  * the server uses the phone/email on the patient record and skips any channel
- * with nothing on file (reported back per channel). WhatsApp is off by default
- * (parked for now); SMS + email are the standard channels.
+ * with nothing on file (reported back per channel). WhatsApp is not used (client, 5 Dec):
+ * SMS and email only.
  */
 const ALL_CHANNELS: { key: string; label: string }[] = [
   { key: "sms", label: "SMS (text)" },
   { key: "email", label: "Email" },
-  { key: "whatsapp", label: "WhatsApp" },
 ];
 
 function defaultMessage(name: string, testName?: string): string {
@@ -44,7 +43,7 @@ export function NotifyPatientDialog({
   testName?: string;
 }) {
   const { toast } = useToast();
-  const [channels, setChannels] = useState<Record<string, boolean>>({ sms: true, email: true, whatsapp: false });
+  const [channels, setChannels] = useState<Record<string, boolean>>({ sms: true, email: true });
   const [message, setMessage] = useState("");
 
   useEffect(() => {
@@ -58,7 +57,7 @@ export function NotifyPatientDialog({
     mutationFn: () => api.notifications.notifyPatient(patientId, { channels: chosen, message: message.trim() }),
     onSuccess: (res) => {
       const parts = (res.results ?? []).map((r) =>
-        `${r.channel}: ${r.status}${r.reason ? ` (${r.reason})` : ""}${r.stub ? " [test mode]" : ""}`);
+        `${r.channel}: ${r.status}${r.reason ? ` (${r.reason})` : ""}${r.stub ? " - not set up yet" : ""}`);
       toast({
         title: res.ok ? "Patient notified" : "Nothing was sent",
         description: parts.join(" · ") || "No channels selected",

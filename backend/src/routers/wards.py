@@ -359,7 +359,7 @@ def list_available_beds(user=Depends(verify_jwt)):
     try:
         beds = (
             db.table(TABLE_BEDS)
-            .select("id,ward_id,bed_number,bed_type,status,current_patient_id,notes")
+            .select("id,ward_id,room_id,bed_number,bed_type,status,current_patient_id,notes")
             .is_("current_patient_id", None)
             .order("bed_number")
             .limit(500)
@@ -546,7 +546,8 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
     # inpatient bill is generated (room nights + any services), then it is paid at
     # the cashier. The HMO's share is not counted against the patient at the till.
     if encounter_id:
-        from src.routers.queue_clinical import _outstanding_by_encounter
+        from src.routers.queue_clinical import _outstanding_by_encounter, assert_summary_finished
+        assert_summary_finished(payload.discharge_summary if payload else None)
         bill_rows = db.table(TABLE_BILLING).select("id,status").eq("encounter_id", encounter_id).execute().data or []
         active_bills = [b for b in bill_rows if (b.get("status") or "").lower() not in ("void", "waived", "written_off")]
         if not active_bills:

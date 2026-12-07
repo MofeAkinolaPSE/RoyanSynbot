@@ -1,3 +1,4 @@
+import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -125,6 +126,9 @@ export default function Radiology() {
           <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} /> Refresh
         </Button>
       </div>
+
+      {/* Patients the front desk sent for a scan only - radiology adds the scans (5 Dec 2026). */}
+      <FrontDeskWalkIns purpose="scan" />
 
       {/* KPI cards — each opens the Worklist filtered to what it counts (drill-down) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
