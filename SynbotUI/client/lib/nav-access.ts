@@ -88,16 +88,83 @@ export function shownInMenu(userRoles: string[], entry: { showFor?: string[]; hi
   return true;
 }
 
-/** The children of a folder this person sees in the menu. */
-export function menuChildren(userRoles: string[], item: NavItem): NavChild[] {
-  return (item.children ?? []).filter((c) => canViewByRoles(userRoles, c.roles ?? item.roles) && shownInMenu(userRoles, c));
+/** The children of a folder this person sees in the menu (minus any page unticked for them on User Access). */
+export function menuChildren(userRoles: string[], item: NavItem, hidden: readonly string[] = []): NavChild[] {
+  return (item.children ?? []).filter((c) =>
+    canViewByRoles(userRoles, c.roles ?? item.roles) && shownInMenu(userRoles, c) && !hidden.includes(c.href));
 }
 
 // What a set of roles will see in the sidebar: each visible entry with its visible children.
 // Same rule as Sidebar.tsx, so User Access's preview cannot drift from the real menu.
-export function visibleNav(userRoles: string[]): { label: string; children: string[] }[] {
+export function visibleNav(userRoles: string[], hidden: readonly string[] = []): { label: string; children: string[] }[] {
   return (NAV_ITEMS as NavItem[])
-    .map((item) => ({ item, kids: menuChildren(userRoles, item) }))
-    .filter(({ item, kids }) => (item.children ? kids.length > 0 : canViewByRoles(userRoles, item.roles)))
+    .map((item) => ({ item, kids: menuChildren(userRoles, item, hidden) }))
+    .filter(({ item, kids }) => (item.children ? kids.length > 0 : canViewByRoles(userRoles, item.roles) && !hidden.includes(item.href ?? "")))
     .map(({ item, kids }) => ({ label: item.label, children: kids.map((c) => c.label) }));
+}
+
+// ---------------------------------------------------------------------------
+// Page templates (client, 7 Dec 2026): on User Access, ticking a role ticks every page that role opens; the
+// admin can then untick pages (kept per person as hidden_pages) or tick an extra page (which adds the role
+// that opens it). The sidebar and the route guard both honour hidden_pages through the functions below.
+// ---------------------------------------------------------------------------
+
+/** One page on the User Access checklist: where it sits in the menu, and who may open it. */
+export type PageOption = { href: string; label: string; section: string; roles?: string[]; showFor?: string[]; hideFor?: string[] };
+
+// Never on the checklist: home is everyone's, and Clinical Follow-up has its own per-person switch.
+const NOT_ON_CHECKLIST = new Set(["/", "/clinical-followup"]);
+
+let _pagesCache: PageOption[] | null = null;
+/** Every page in the sidebar, in menu order, once each (a page listed in two folders appears under the first). */
+export function allPages(): PageOption[] {
+  if (_pagesCache) return _pagesCache;
+  const seen = new Set<string>();
+  const out: PageOption[] = [];
+  for (const item of NAV_ITEMS as NavItem[]) {
+    if (item.entitlement) continue;
+    const entries: PageOption[] = item.children
+      ? item.children.map((c) => ({ href: c.href, label: c.label, section: item.label, roles: c.roles ?? item.roles, showFor: c.showFor, hideFor: c.hideFor }))
+      : item.href ? [{ href: item.href, label: item.label, section: item.label, roles: item.roles }] : [];
+    for (const e of entries) {
+      if (seen.has(e.href) || NOT_ON_CHECKLIST.has(e.href)) continue;
+      seen.add(e.href);
+      out.push(e);
+    }
+  }
+  return (_pagesCache = out);
+}
+
+/** The page template for a set of roles: every page they open AND see in the menu. */
+export function templatePages(userRoles: string[]): string[] {
+  if (!userRoles.length) return [];
+  return allPages().filter((p) => canViewByRoles(userRoles, p.roles) && shownInMenu(userRoles, p)).map((p) => p.href);
+}
+
+/** Has this address been unticked for this person? Uses the same longest-match rule as resolveRouteRoles, so hiding
+ * Dispensing (/hospital/pharmacy) never hides Inventory (/hospital/pharmacy/inventory). A path shared by two menu
+ * entries (Roy Books for each company) is blocked only when both are unticked. */
+export function isPageHidden(pathname: string, hidden: readonly string[]): boolean {
+  if (!hidden.length) return false;
+  const flat = flatCached();
+  let bestLen = -1;
+  let owners: string[] = [];
+  for (const e of flat) {
+    const path = e.href.split("?")[0];
+    if (!(pathname === path || pathname.startsWith(path + "/"))) continue;
+    if (path.length > bestLen) { bestLen = path.length; owners = [e.href]; }
+    else if (path.length === bestLen) owners.push(e.href);
+  }
+  return owners.length > 0 && owners.every((h) => hidden.includes(h));
+}
+
+/** The role to add so a person can open `page`: one the page allows (never admin unless it is the only way), and
+ * the one that brings the fewest other pages, so the extra page does not quietly open much else. */
+export function roleToOpen(page: PageOption, catalogKeys: string[]): string | undefined {
+  const allowed = (page.roles && page.roles.length ? page.roles : catalogKeys)
+    .filter((r) => catalogKeys.includes(r) && (!page.showFor || page.showFor.includes(r)) && !(page.hideFor ?? []).includes(r));
+  const ranked = allowed
+    .filter((r) => r !== "admin" && r !== "viewer")
+    .sort((a, b) => templatePages([a]).length - templatePages([b]).length);
+  return ranked[0] ?? (allowed.includes("admin") ? "admin" : undefined);
 }

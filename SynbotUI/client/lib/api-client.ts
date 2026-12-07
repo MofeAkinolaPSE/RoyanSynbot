@@ -610,6 +610,7 @@ export const api = {
       full_name?: string;
       unit?: string;
       job_title?: string;
+      hidden_pages?: string[];
     }) => sendJson<any>("/users", "POST", payload),
     resetPassword: (
       userId: string,
@@ -634,8 +635,8 @@ export const api = {
         attestation_text: string;
       },
     ) => sendJson<any>(`/users/${userId}/status`, "PATCH", payload),
-    setRoles: (userId: string, roles: string[], reason: string) =>
-      sendJson<any>(`/users/${userId}/roles`, "PATCH", { roles, reason }),
+    setRoles: (userId: string, roles: string[], reason: string, hidden_pages?: string[]) =>
+      sendJson<any>(`/users/${userId}/roles`, "PATCH", { roles, reason, hidden_pages }),
   },
   /** Clinical Follow-up module (gated by a per-user entitlement, enforced server-side). */
   clinicalFollowup: {

@@ -1,0 +1,57 @@
+// User Access page templates (client, 7 Dec 2026): a role ticks its pages; the admin can untick or add pages.
+import { describe, expect, it } from "vitest";
+import { allPages, isPageHidden, templatePages } from "@/lib/nav-access";
+import { emptyAccess, hiddenToSave, openPages, togglePage, toggleRole } from "@/components/admin/RolePicker";
+
+const KEYS = ["doctor", "nurse", "pharmacist", "lab", "radiology", "physiotherapist", "receptionist", "finance", "hr", "ops",
+  "quality_assurance", "hmo", "cashier", "store", "auditor", "management", "admin", "viewer"];
+const page = (href: string) => allPages().find((p) => p.href === href)!;
+
+describe("page templates", () => {
+  it("lists every menu page once, without home or the Clinical Follow-up switch", () => {
+    const hrefs = allPages().map((p) => p.href);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+    expect(hrefs).not.toContain("/");
+    expect(hrefs).not.toContain("/clinical-followup");
+    expect(hrefs).toContain("/hospital/theatre");
+  });
+
+  it("gives every role a template, and ticking Doctor ticks the doctor's pages", () => {
+    for (const k of KEYS) expect(templatePages([k]).length, k).toBeGreaterThan(0);
+    const a = toggleRole(emptyAccess, "doctor");
+    expect(openPages(a)).toEqual(templatePages(["doctor"]));
+    expect(openPages(a)).toContain("/hospital/doctor");
+    expect(openPages(a)).not.toContain("/admin/users");
+  });
+
+  it("unticking a page hides it, and re-ticking the role restores the full template", () => {
+    let a = toggleRole(emptyAccess, "doctor");
+    a = togglePage(a, page("/hospital/theatre"), KEYS);
+    expect(openPages(a)).not.toContain("/hospital/theatre");
+    expect(hiddenToSave(a)).toEqual(["/hospital/theatre"]);
+    a = toggleRole(toggleRole(a, "doctor"), "doctor");
+    expect(hiddenToSave(a)).toEqual([]);
+  });
+
+  it("ticking an extra page adds the role that opens it and only that page", () => {
+    let a = toggleRole(emptyAccess, "doctor");
+    const before = openPages(a);
+    a = togglePage(a, page("/finance/books/billing"), KEYS);
+    expect(a.roles).toContain("cashier");
+    expect(openPages(a).filter((h) => !before.includes(h))).toEqual(["/finance/books/billing"]);
+    // unticking it again takes the added role away
+    a = togglePage(a, page("/finance/books/billing"), KEYS);
+    expect(a.roles).toEqual(["doctor"]);
+    expect(hiddenToSave(a)).toEqual([]);
+  });
+
+  it("blocks a hidden page's address but not a deeper page with its own entry", () => {
+    expect(isPageHidden("/hospital/pharmacy", ["/hospital/pharmacy"])).toBe(true);
+    expect(isPageHidden("/hospital/pharmacy/inventory", ["/hospital/pharmacy"])).toBe(false);
+    expect(isPageHidden("/hospital/theatre/123", ["/hospital/theatre"])).toBe(true);
+    // Roy Books for each company share /finance/books: blocked only when both are unticked
+    expect(isPageHidden("/finance/books", ["/finance/books?company=RHL"])).toBe(false);
+    expect(isPageHidden("/finance/books", ["/finance/books?company=RHL", "/finance/books?company=SCN"])).toBe(true);
+    expect(isPageHidden("/hospital/theatre", [])).toBe(false);
+  });
+});

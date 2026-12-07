@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from src.db import db, audit_event
-from src.middleware import verify_jwt
+from src.middleware import require_role, verify_jwt
 from src.constants import (
     TABLE_NOTIFICATION_LOGS,
     TABLE_SMS_TEMPLATES,
@@ -532,8 +532,12 @@ def result_email_status(kind: str = Query(...), order_ids: str = Query(...), use
         raise HTTPException(status_code=exc.status, detail=exc.detail)
 
 
+# Who may send results out of the hospital: the people who handle them (7 Dec 2026). Reading the report is unchanged.
+RESULT_EMAIL_ROLES = ("doctor", "nurse", "lab", "radiology", "physiotherapist", "receptionist", "ops", "management", "admin")
+
+
 @router.post("/results/email", status_code=201)
-def email_results(payload: ResultEmailRequest, user=Depends(verify_jwt)):
+def email_results(payload: ResultEmailRequest, user=Depends(require_role(*RESULT_EMAIL_ROLES))):
     """Email the verified report to the patient as a PDF."""
     from src.services.result_email import ResultEmailError, send
     try:

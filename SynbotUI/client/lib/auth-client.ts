@@ -6,12 +6,14 @@ type TokenResponse = {
   expires_in: number;
   roles: string[];
   must_change_password?: boolean;
+  hidden_pages?: string[];   // pages unticked from their roles' template on User Access
 };
 
 class AuthClient {
   private accessToken: string | null = null;
   private roles: string[] = [];
   private mustChange = false;   // item 5.2: signed in with a temporary password
+  private hiddenPages: string[] = [];
   private refreshPromise: Promise<boolean> | null = null;
   private lastAuthError: string | null = null;
 
@@ -29,6 +31,11 @@ class AuthClient {
 
   getRoles(): string[] {
     return this.roles;
+  }
+
+  /** Pages unticked for this person on User Access: kept out of their menu and their routes. */
+  getHiddenPages(): string[] {
+    return this.hiddenPages;
   }
 
   /** Signed in with a temporary password: the only thing allowed is choosing their own (the server enforces it). */
@@ -140,6 +147,7 @@ class AuthClient {
     this.accessToken = data.access_token;
     this.roles = Array.isArray(data.roles) ? data.roles : [];
     this.mustChange = !!data.must_change_password;
+    this.hiddenPages = Array.isArray(data.hidden_pages) ? data.hidden_pages : [];
     this.lastAuthError = null;
   }
 
@@ -147,6 +155,7 @@ class AuthClient {
     this.accessToken = null;
     this.roles = [];
     this.mustChange = false;
+    this.hiddenPages = [];
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("auth:expired"));
     }

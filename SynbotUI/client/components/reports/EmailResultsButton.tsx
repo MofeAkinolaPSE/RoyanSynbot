@@ -16,6 +16,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
+import { useAuth } from "@/components/AuthProvider";
+
+// Who may send results out of the hospital - the same list as the server (notifications.RESULT_EMAIL_ROLES).
+const SENDERS = ["doctor", "nurse", "lab", "radiology", "physiotherapist", "receptionist", "ops", "management", "admin"];
 
 const when = (s: string) => new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -24,6 +28,8 @@ export function EmailResultsButton({ kind, orderIds, company, disabledReason }: 
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { roles } = useAuth();
+  const blocked = disabledReason || (roles.some((r) => SENDERS.includes(r)) ? null : "Only clinical, lab, radiology and front-desk staff send results to patients");
   const [open, setOpen] = useState(false);
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
@@ -48,7 +54,7 @@ export function EmailResultsButton({ kind, orderIds, company, disabledReason }: 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="outline" className="gap-1.5" disabled={!!disabledReason} title={disabledReason ?? "Email this report to the patient as a PDF"}>
+        <Button size="sm" variant="outline" className="gap-1.5" disabled={!!blocked} title={blocked ?? "Email this report to the patient as a PDF"}>
           <Mail className="h-3.5 w-3.5" /> Email to patient
         </Button>
       </PopoverTrigger>

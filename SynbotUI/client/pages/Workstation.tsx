@@ -19,7 +19,7 @@ import {
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/components/AuthProvider";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
-import { canViewByRoles, getNavEntryByHref } from "@/lib/nav-access";
+import { canViewByRoles, getNavEntryByHref, isPageHidden } from "@/lib/nav-access";
 import { WORKSTATION_FEATURED, resolvePrimaryRole, type RoleKey } from "@/lib/workstation-config";
 import { QuickAccessCard } from "@/components/workstation/QuickAccessCard";
 import { MetricTile } from "@/components/workstation/MetricTile";
@@ -31,7 +31,7 @@ const OPS_VIEW_ROLES: RoleKey[] = ["admin", "management", "ops", "receptionist"]
 export default function Workstation() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { roles } = useAuth();
+  const { roles, hiddenPages } = useAuth();
   const primaryRole = resolvePrimaryRole(roles);
 
   // ── Realtime (unchanged from the previous Hospital Command page) ──────
@@ -139,9 +139,9 @@ export default function Workstation() {
     }
     return Array.from(set).filter((href) => {
       const entry = getNavEntryByHref(href);
-      return !!entry && canViewByRoles(roles, entry.roles);
+      return !!entry && canViewByRoles(roles, entry.roles) && !isPageHidden(href.split("?")[0], hiddenPages);
     });
-  }, [roles]);
+  }, [roles, hiddenPages]);
 
   const showOpsView = primaryRole ? OPS_VIEW_ROLES.includes(primaryRole) : false;
 

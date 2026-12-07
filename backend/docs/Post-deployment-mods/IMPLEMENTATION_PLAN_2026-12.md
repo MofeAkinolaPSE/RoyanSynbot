@@ -243,6 +243,12 @@ Code state: **NEW** = not built · **PARTLY** = some of it exists · **BUILT, NO
     - HR profile edit, and shown on the profile.
     - The staff member's own My Account > My details.
   - It must be a real address and must not be the sign-in email.
+- [x] **5.3 Role page templates on User Access.** *Client request, 7 Dec.* Done 7 Dec. Migration 291.
+  - Ticking a role ticks every page that role opens (from the sidebar rules in nav-items.ts). The admin can untick pages or tick extra ones; an extra page adds the role that opens it, with that role's other pages unticked.
+  - Unticked pages are saved per person (`royan_users.hidden_pages`), returned at sign-in, and left out of the sidebar, the routes and the Workstation cards.
+  - **Limit:** unticking hides a page from the menu and blocks its address. The page's data API still follows the role, as before.
+  - Also fixed: "Create user and email details" failed after the 7 Dec email change (a stale argument). Tested live.
+  - Results by email (4.3) re-tested live on 7 Dec with a synthetic patient. Sending is now limited to clinical, lab, radiology, front-desk, ops, management and admin roles.
 - [x] **5.2 "Send sign-in details" button on User Access.** *Walkthrough; rec 153, 159.* Emails a one-time temporary password, changed at first sign-in. **Done 6 Dec.**
   - *Rec 153:* "give the user access page a button where you can forward their signing credentials directly to their email from the app."
   - **What it sends.** The button on each user, or "How they get their password" when creating one, emails the sign-in email, a new temporary password (e.g. `Royan-kq7m-4hx2!`) and the app's address (`PUBLIC_APP_URL`, else the address in use). It goes to the personal or the sign-in email. **7 Dec 2026: the app's address and the "Open ... and sign in" paragraph were removed from this email at the client's request; staff open the app from the shortcut IT set up.**

@@ -1,25 +1,82 @@
 /**
- * Pick one or more access roles, and see exactly what the person will be able to open.
- * The preview is computed with visibleNav() - the sidebar's own rule over NAV_ITEMS -
- * so it cannot drift from the menu they will actually get (reportGUide.md s4).
+ * Pick one or more access roles, and the pages the person will open.
+ *
+ * Client request (7 Dec 2026): each role is a page template. Ticking a role ticks every page that role opens;
+ * the admin can then untick pages, or tick an extra page (which adds the role that opens it, and leaves that role's
+ * other pages unticked). What is saved: the roles, plus the pages unticked from their template (hidden_pages),
+ * which the sidebar and the route guard leave out. Built on the sidebar's own rules (nav-access.ts), so the
+ * checklist cannot drift from the menu the person actually gets (reportGUide.md s4).
  */
-import { visibleNav } from "@/lib/nav-access";
+import { useMemo } from "react";
+import { allPages, roleToOpen, templatePages, type PageOption } from "@/lib/nav-access";
+import { cn } from "@/lib/utils";
 
 export type RoleDef = { key: string; label: string; team: string; about: string };
 
-export function RolePicker({ catalog, value, onChange }: { catalog: RoleDef[]; value: string[]; onChange: (v: string[]) => void }) {
+/** Roles + the pages unticked from their template. `auto` = roles added only to open a ticked extra page. */
+export type Access = { roles: string[]; hidden: string[]; auto: string[] };
+
+export const emptyAccess: Access = { roles: [], hidden: [], auto: [] };
+
+/** What is sent to the server: only pages the roles really open can be "hidden". */
+export function hiddenToSave(a: Access): string[] {
+  const tpl = new Set(templatePages(a.roles));
+  return a.hidden.filter((h) => tpl.has(h)).sort();
+}
+
+/** The pages this access opens. */
+export function openPages(a: Access): string[] {
+  return templatePages(a.roles).filter((h) => !a.hidden.includes(h));
+}
+
+// Toggle a role. On: its whole template is ticked (even pages unticked before). Off: its pages go with it.
+export function toggleRole(a: Access, k: string): Access {
+  if (a.roles.includes(k)) {
+    const roles = a.roles.filter((x) => x !== k);
+    return { roles, hidden: a.hidden.filter((h) => templatePages(roles).includes(h)), auto: a.auto.filter((x) => x !== k) };
+  }
   // Viewer is the "nothing else" role: picking a real role replaces it, picking viewer clears the rest.
-  const toggle = (k: string) =>
-    onChange(value.includes(k) ? value.filter((x) => x !== k)
-      : k === "viewer" ? ["viewer"] : [...value.filter((x) => x !== "viewer"), k]);
+  const roles = k === "viewer" ? ["viewer"] : [...a.roles.filter((x) => x !== "viewer"), k];
+  const fresh = new Set(templatePages([k]));
+  return { roles, hidden: k === "viewer" ? [] : a.hidden.filter((h) => !fresh.has(h)), auto: k === "viewer" ? [] : a.auto.filter((x) => x !== k) };
+}
+
+// Toggle one page.
+export function togglePage(a: Access, p: PageOption, catalogKeys: string[]): Access {
+  const open = openPages(a);
+  if (open.includes(p.href)) {
+    let next: Access = { ...a, hidden: [...a.hidden, p.href] };
+    // A role added only for extra pages goes again once none of the pages it alone brings is ticked.
+    for (const r of a.auto) {
+      const others = next.roles.filter((x) => x !== r);
+      const onlyFromR = templatePages([r]).filter((h) => !templatePages(others).includes(h));
+      if (others.length && !onlyFromR.some((h) => !next.hidden.includes(h))) {
+        next = { roles: others, hidden: next.hidden.filter((h) => templatePages(others).includes(h)), auto: next.auto.filter((x) => x !== r) };
+      }
+    }
+    return next;
+  }
+  if (templatePages(a.roles).includes(p.href)) return { ...a, hidden: a.hidden.filter((h) => h !== p.href) };
+  // Not in their template: add the role that opens it, and leave that role's other new pages unticked.
+  const r = roleToOpen(p, catalogKeys);
+  if (!r) return a;
+  const before = new Set(templatePages(a.roles));
+  const roles = [...a.roles.filter((x) => x !== "viewer"), r];
+  const extra = templatePages(roles).filter((h) => !before.has(h) && h !== p.href);
+  return { roles, hidden: [...a.hidden.filter((h) => h !== p.href), ...extra], auto: [...a.auto, r] };
+}
+
+export function RolePicker({ catalog, value, onChange }: { catalog: RoleDef[]; value: Access; onChange: (v: Access) => void }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       {catalog.map((r) => (
         <label key={r.key}
-               className={`flex cursor-pointer gap-2.5 rounded-lg border p-2.5 text-sm transition-colors ${value.includes(r.key) ? "border-primary bg-primary/5" : "hover:bg-muted/40"}`}>
-          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary" checked={value.includes(r.key)} onChange={() => toggle(r.key)} />
+               className={`flex cursor-pointer gap-2.5 rounded-lg border p-2.5 text-sm transition-colors ${value.roles.includes(r.key) ? "border-primary bg-primary/5" : "hover:bg-muted/40"}`}>
+          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primary" checked={value.roles.includes(r.key)}
+                 onChange={() => onChange(toggleRole(value, r.key))} />
           <span>
             <span className="font-medium">{r.label}</span>
+            {value.auto.includes(r.key) && <span className="ml-1.5 text-xs text-amber-600">added for an extra page</span>}
             <span className="block text-xs text-muted-foreground">{r.about}</span>
           </span>
         </label>
@@ -28,21 +85,63 @@ export function RolePicker({ catalog, value, onChange }: { catalog: RoleDef[]; v
   );
 }
 
-export function AccessPreview({ roles }: { roles: string[] }) {
-  if (!roles.length) return <p className="text-xs text-muted-foreground">Choose at least one role.</p>;
-  const nav = visibleNav(roles);
+/** The page checklist: ticked = the roles' template minus the pages unticked for this person. */
+export function PageAccess({ catalog, value, onChange, original }: {
+  catalog: RoleDef[]; value: Access; onChange: (v: Access) => void; original?: Access;
+}) {
+  const keys = catalog.map((c) => c.key);
+  const open = new Set(openPages(value));
+  const tpl = new Set(templatePages(value.roles));
+  const sections = useMemo(() => {
+    const m = new Map<string, PageOption[]>();
+    for (const p of allPages()) m.set(p.section, [...(m.get(p.section) ?? []), p]);
+    return Array.from(m.entries());
+  }, []);
+  if (!value.roles.length) return <p className="text-xs text-muted-foreground">Choose a role first: its pages are ticked for you, and you can change them.</p>;
+  const isAdmin = value.roles.includes("admin");
+  const unticked = hiddenToSave(value).length;
+  const was = original ? new Set(openPages(original)) : null;
+
   return (
-    <div className="rounded-lg border bg-muted/30 p-3 text-xs">
-      <div className="mb-1.5 font-medium text-foreground">They will be able to open ({nav.length} menu items):</div>
-      <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
-        {nav.map((n) => (
-          <li key={n.label}>
-            <span className="font-medium">{n.label}</span>
-            {n.children.length > 0 && <span className="text-muted-foreground"> - {n.children.join(", ")}</span>}
-          </li>
+    <div className="rounded-lg border bg-muted/20 p-3 text-xs">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <div className="text-sm font-medium text-foreground">Pages they can open ({open.size})</div>
+        {unticked > 0 && (
+          <button type="button" className="text-primary underline-offset-2 hover:underline"
+                  onClick={() => onChange({ ...value, hidden: [] })}>
+            Reset to the role template ({unticked} unticked)
+          </button>
+        )}
+      </div>
+      <p className="mb-2 text-muted-foreground">
+        Ticked from their role{value.roles.length > 1 ? "s" : ""}. Untick a page to keep it out of their menu; tick another
+        page to give it to them too{isAdmin ? "" : " (that adds the role that opens it)"}.
+      </p>
+      <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+        {sections.map(([section, pages]) => (
+          <div key={section}>
+            <div className="mb-1 font-medium text-foreground">{section}</div>
+            <ul className="space-y-0.5">
+              {pages.map((p) => {
+                const on = open.has(p.href);
+                const changed = was ? was.has(p.href) !== on : false;
+                const extra = !tpl.has(p.href);
+                const canAdd = on || tpl.has(p.href) || !!roleToOpen(p, keys);
+                return (
+                  <li key={p.href}>
+                    <label className={cn("flex items-center gap-2", canAdd ? "cursor-pointer" : "cursor-not-allowed opacity-50")}>
+                      <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={on} disabled={!canAdd}
+                             onChange={() => onChange(togglePage(value, p, keys))} />
+                      <span className={cn(on ? "text-foreground" : "text-muted-foreground", extra && !on && "italic")}>{p.label}</span>
+                      {changed && <span className={on ? "text-emerald-600" : "text-red-600"}>{on ? "adds" : "removes"}</span>}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ))}
-      </ul>
+      </div>
     </div>
   );
 }
-
