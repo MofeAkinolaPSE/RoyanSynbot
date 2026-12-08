@@ -11,72 +11,78 @@ Status key: **Done** = built and checked locally · **Next** = in progress · **
 | L3 | "Ordered by" and "Collected by" show staff names, not IDs. | Done |
 | L4 | Specimen form: container and volume are dropdowns, and the label is filled in automatically (patient + test). | Done |
 | L5 | "Collect specimen" also receives the specimen and opens the Result tab. The separate "Receive" step is gone. | Done |
-| L6 | One queue row per patient visit. The side panel collects specimens for all of that visit's tests, switches between them, saves them, and prints one combined report. The doctor sees one result per patient. | Next |
-| L7 | Report layout: test name as the heading, then a table of Parameter, Result, Unit and Range, with abnormal results flagged. | Next |
+| L6 | One queue row per patient visit. The side panel collects specimens for all of that visit's tests, switches between them, saves them, and prints one combined report. The doctor sees one result per patient. | Done |
+| L7 | Report layout: test name as the heading, then a table of Parameter, Result, Unit and Range, with abnormal results flagged. | Done |
 
 ## 2. Pharmacy
 | # | Item | Status |
 |---|------|--------|
 | P1 | "Prescribed by" shows the doctor's name. | Done |
 | P2 | Batch choice reads "FIFO — recommended". | Done |
-| P3 | HMO patients are not blocked. A side panel shows covered / not covered for each drug (also in the lab). | Planned |
-| P4 | Signature tab: "Sign on the tab", the patient signs, "Save signature", and the claims form opens with the signature on it. | Planned |
+| P3 | HMO patients are not blocked. A side panel shows covered / not covered for each drug (also in the lab). | Done |
+| P4 | Signature tab: "Sign on the tab", the patient signs, "Save signature", and the claims form opens with the signature on it. | Done |
 
 ## 3. Front desk and OPD queue
 | # | Item | Status |
 |---|------|--------|
-| F1 | Choosing a visit type (e.g. Antenatal) fills in the department and the likely care setting. Both can still be changed. The "visit consultation or outside procedure" button stays. | Planned |
-| Q1 | New patient: only **Vitals** shows. After vitals are saved, the patient goes to the cashier. After payment, **Nurse** and **Doctor** show. Vitals are taken once. | Planned |
-| Q2 | The nurse dropdown lists only nurses who are online. | Planned |
-| Q3 | The queue resets every 24 hours (no more patients "waiting 142 h"). | Planned |
+| F1 | Choosing a visit type (e.g. Antenatal) fills in the department and the likely care setting. Both can still be changed. The "visit consultation or outside procedure" button stays. | Done |
+| Q1 | New patient: only **Vitals** shows. After vitals are saved, the patient goes to the cashier. After payment, **Nurse** and **Doctor** show. Vitals are taken once. | Done |
+| Q2 | The nurse dropdown lists only nurses who are online. | Done |
+| Q3 | The queue resets every 24 hours (no more patients "waiting 142 h"). | Done |
 
 ## 4. Billing and receipts
 | # | Item | Status |
 |---|------|--------|
-| B1 | The cashier can add or remove lines on the bill's Detail tab, and the total updates (e.g. the patient pays for 2 of 4 tests). | Planned |
-| B2 | The ₦7,500 "Miscellaneous" line reads "Registration". | Planned |
-| B3 | Drug lines are billed at the pharmacy unit price (e.g. Paracetamol 500 mg × 9 at ₦11.25), not ₦0. | Planned |
-| B4 | Paid patients move to "Recently completed". | Planned |
-| B5 | Neater receipt and invoice, with a small-paper (80 mm) receipt option. The patient signature line is removed. | Planned |
-| B6 | A "Hide my name" tick on lab, HMO and pharmacy receipts. The title and signature still print. | Planned |
+| B1 | The cashier can add or remove lines on the bill's Detail tab, and the total updates (e.g. the patient pays for 2 of 4 tests). | Done |
+| B2 | The ₦7,500 "Miscellaneous" line reads "Registration". | Done |
+| B3 | Drug lines are billed at the pharmacy unit price (e.g. Paracetamol 500 mg × 9 at ₦11.25), not ₦0. | Done |
+| B4 | Paid patients move to "Recently completed". | Done |
+| B5 | Neater receipt and invoice, with a small-paper (80 mm) receipt option. The patient signature line is removed. | Done |
+| B6 | A "Hide my name" tick on lab, HMO and pharmacy receipts. The title and signature still print. | Done |
 
 ## 5. Doctor
 | # | Item | Status |
 |---|------|--------|
-| D1 | The Vitals tab shows the nurse's latest saved vitals. | Planned |
-| D2 | The Results tab lists ordered results and opens each one. Workspace cards open straight to the result, with no duplicate cards. | Planned |
-| D3 | "Amend" edits the original note and marks it "Corrected". It no longer adds an addendum. | Planned |
-| D4 | A diagnosis is optional when signing. A free-text diagnosis is allowed alongside the ICD search. | Planned |
-| D5 | PCE cover sheet shows the latest vitals, immunizations and allergies directly. Allergies carry across visits, and more can be added. | Planned |
-| D6 | Plan dialogs (medication, lab, radiology, procedure, immunisation) let you add several items without closing. | Planned |
-| D7 | Prescribing has a "tablets per dose" field. Quantity = tablets × frequency × days (e.g. 2 × 3 × 5 = 30). | Planned |
+| D1 | The Vitals tab shows the nurse's latest saved vitals. | Done |
+| D2 | The Results tab lists the visit's results with every parameter and "Print all lab results" (done). Still to do: the Workstation cards ("My investigations", "Results to review") open straight to the result, and duplicate cards are removed. | Next |
+| D3 | "Amend" edits the original note and marks it "Corrected" (who, when, why). The wording before the correction is kept and shown under "Show the wording before correction". | Done |
+| D4 | A diagnosis is optional when signing. A free-text diagnosis is allowed alongside the ICD search. | Done |
+| D5 | PCE cover sheet shows the latest vitals, immunizations and allergies directly. Allergies carry across visits, and more can be added. | Next |
+| D6 | Plan dialogs (medication, lab, radiology, procedure, immunisation) let you add several items without closing. | Done |
+| D7 | Prescribing has a "tablets per dose" field. Quantity = tablets × frequency × days (e.g. 2 × 3 × 5 = 30). | Done |
 
 ## 6. HMO
 | # | Item | Status |
 |---|------|--------|
-| H1 | Claims form: a clean diagnosis line and a short clinical summary. | Planned |
-| H2 | An "HMO officer sign" button. The patient's and the officer's signatures appear side by side. | Planned |
-| H3 | Claims history for each patient, printable for past visits. | Planned |
-| H4 | Signature pad: see the recommendation below. | Planned |
+| H1 | Claims form: a clean diagnosis line and a short clinical summary. | Done |
+| H2 | "Sign as HMO officer" on the HMO Desk. The officer's saved signature (My workspace › My signature) prints beside the patient's. | Done |
+| H3 | Claims history for each patient, printable for past visits. | Done |
+| H4 | Signature pad: see the recommendation below. | Done |
 
 ## 7. Finance
 | # | Item | Status |
 |---|------|--------|
-| N1 | Statements show ₦0 and "Not live yet: set the cut-over date". Set the go-live date and post payments, so revenue, cost of sales, profit and cash flow fill in. | Planned |
-| N2 | The receipts register lists every receipt (only one test receipt showed). | Planned |
-| N3 | The invoice register opens a side panel to view or edit an invoice before printing. Receipts can be taken from Finance as well. | Planned |
+| N1 | Statements showed ₦0 because Roy Books was never switched on. **Setup step for finance, no code change:** Roy Books › Setup › Settings › Go-live (cut-over) date, then Close › "Post bills, payments & dispenses in range" from that date. Revenue, cost of sales, profit and cash flow then fill in. | Action: finance |
+| N2 | The receipts register showed only 1 receipt. Same cause as N1: it lists Roy Books' receipts, which fill in after go-live and the backfill. Void the test receipt RCP-000001 afterwards. | Action: finance |
+| N3 | The invoice register opens a side panel to view or edit an invoice before printing. Receipts can be taken from Finance as well. | Next |
 
 ## 8. ScanCare (PACS)
 | # | Item | Status |
 |---|------|--------|
-| S1 | "Start scan" opens the report page with "Waiting for images from the image server…". When the study arrives (matched by MRN), the images attach on their own. "View report" shows the text and the images. | Planned |
+| S1 | "Start scan" opens the report page with "Waiting for images from the image server…". When the study arrives (matched by MRN), the images attach on their own. "View report" shows the text and the images. | Done |
 
 ## 9. User Access
 | # | Item | Status |
 |---|------|--------|
-| U1 | New roles: Pharmacy technician and Laboratory technician, each with its own page set. | Planned |
+| U1 | New roles: Pharmacy technician and Laboratory technician, each with its own page set. | Done |
 
 ## Signature pad recommendation
 - **Cheapest that works with the browser:** a Windows tablet or any touchscreen. The app's signature box already works with finger or stylus, so no driver is needed.
 - **Dedicated pad:** the Wacom One small pen tablet (CTL-472). It works as a pen-mouse in any browser, with no extra software beyond the Wacom driver. Approx. ₦60–90k.
 - **Avoid** pads that need vendor SDKs (Topaz, Wacom STU): they need a local bridge service to talk to a web app.
+
+## What to do on the server after deploying
+1. Pull, rebuild and restart: `docker compose build backend frontend && docker compose up -d --no-deps backend frontend`. Migrations 292 (lab templates from Hope's history) and 293 (note corrections) run at start-up.
+2. Finance: set the go-live date and run the backfill (N1/N2).
+3. Each HMO officer saves their signature once in My workspace › My signature.
+4. For the pharmacy signature: a touchscreen or the Wacom One pen tablet (see above).
