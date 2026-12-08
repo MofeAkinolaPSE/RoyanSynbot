@@ -633,6 +633,12 @@ export const api = {
       sendJson<{ personal_email: string | null }>(`/users/${userId}/personal-email`, "PUT", { personal_email }),
     sendCredentials: (userId: string, p: { to: "personal" | "work"; reason?: string; password?: string }) =>
       sendJson<{ ok: boolean; to: string; valid_hours: number }>(`/users/${userId}/send-credentials`, "POST", p),
+    // 8 Dec 2026: every detail of a login is editable after creation, and a login can be deleted
+    updateDetails: (userId: string, p: { email?: string; full_name?: string; unit?: string | null; job_title?: string | null;
+                                         phone?: string | null; personal_email?: string | null; reason?: string }) =>
+      sendJson<{ user_id: string; email: string; changes: Record<string, [any, any]> }>(`/users/${userId}/details`, "PATCH", p),
+    remove: (userId: string, p: { reason: string; remove_hr: boolean; confirm_email: string }) =>
+      sendJson<{ email: string; hr_record: "kept" | "removed" | "none" }>(`/users/${userId}/delete`, "POST", p),
     changeOwnPassword: (p: { current_password: string; new_password: string }) => sendJson<{ ok: boolean }>("/auth/password", "POST", p),
     setStatus: (
       userId: string,
@@ -2358,12 +2364,6 @@ export const api = {
       /** Scancare image-server (PACS) viewer-URL link — read by everyone, set by admins. */
       pacsConfig: () => fetchRaw<{ viewer_url: string | null }>('/radiology/pacs-config'),
       setPacsConfig: (viewer_url: string) => sendJson<any>('/radiology/pacs-config', 'PUT', { viewer_url }),
-      listOrders: (params?: { status?: string; modality?: string; patient_id?: number; encounter_id?: number; urgency?: string; date?: string; ordered_by?: string; view?: "active" | "done" }) => {
-        const qs = new URLSearchParams();
-        if (params?.view) qs.set('view', params.view);
-        if (params?.status) qs.set('status', params.status);
-        if (params?.modality) qs.set('modality', params.modality);
-        if (params?.patient_id) qs.set('patient_id', String(params.patient_id));
       /** ScanCare images (PACS, Dec 2026): the app's own image server (Orthanc) the X-ray / CT consoles send to. */
       images: (p: { patient_id?: number | string; mrn?: string; order_id?: number | string }) => {
         const qs = new URLSearchParams();
@@ -2387,6 +2387,12 @@ export const api = {
       fetchImageSource: (name: string, p: { date_from?: string; date_to?: string; patient_id?: string; method?: 'C-MOVE' | 'C-GET' }) =>
         sendJson<{ count: number; job_id: string | null; message?: string }>('/radiology/image-server/sources/' + encodeURIComponent(name) + '/fetch', 'POST', p),
       imageServerJobs: () => fetchRaw<{ jobs: Array<{ id: string; state: string; progress: number; created: string; finished?: string; error?: string; details?: string }> }>('/radiology/image-server/jobs'),
+      listOrders: (params?: { status?: string; modality?: string; patient_id?: number; encounter_id?: number; urgency?: string; date?: string; ordered_by?: string; view?: "active" | "done" }) => {
+        const qs = new URLSearchParams();
+        if (params?.view) qs.set('view', params.view);
+        if (params?.status) qs.set('status', params.status);
+        if (params?.modality) qs.set('modality', params.modality);
+        if (params?.patient_id) qs.set('patient_id', String(params.patient_id));
         if (params?.encounter_id) qs.set('encounter_id', String(params.encounter_id));
         if (params?.urgency) qs.set('urgency', params.urgency);
         if (params?.date) qs.set('date', params.date);
@@ -3141,6 +3147,7 @@ export const api = {
     person: (key: string) => fetchRaw<any>(`/hr/people/${encodeURIComponent(key)}`),
     addPerson: (payload: Record<string, any>) => sendJson<any>("/hr/people", "POST", payload),
     updatePerson: (key: string, payload: Record<string, any>) => sendJson<any>(`/hr/people/${encodeURIComponent(key)}`, "PATCH", payload),
+    linkLogin: (staff_key: string, user_id: string) => sendJson<any>("/hr/link-login", "POST", { staff_key, user_id }),
     timesheets: (week?: string, person?: string) =>
       fetchRaw<any>(`/hr/timesheets?${new URLSearchParams({ ...(week ? { week } : {}), ...(person ? { person } : {}) }).toString()}`),
     timesheetsCsvUrl: (week?: string) => apiUrl(`/hr/timesheets.csv${week ? `?week=${week}` : ""}`),

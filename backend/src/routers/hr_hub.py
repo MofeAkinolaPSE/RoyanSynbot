@@ -65,6 +65,12 @@ def add_person(data: Dict[str, Any] = Body(...), u=Depends(_need(WRITE))):
     return _call(hr.create_person, u, data)
 
 
+@router.post("/link-login")
+def link_login(data: Dict[str, Any] = Body(...), u=Depends(_need(WRITE))):
+    """Join an HR record without a login to the login that is the same person (directory 'possible duplicates')."""
+    return _call(hr.link_login, u, str(data.get("staff_key") or ""), str(data.get("user_id") or ""))
+
+
 @router.get("/people/{key:path}")
 def person(key: str, _u=Depends(_need(READ))):
     return _call(hr.person, key)

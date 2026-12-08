@@ -185,27 +185,60 @@ export function OverviewPanel({ onPerson, gotoTimesheets }: { onPerson: (key: st
 
 // ── Directory ───────────────────────────────────────────────────────────────
 
-const DIR_FILTERS: [string, string][] = [["active", "Active"], ["working", "At work now"], ["online", "Online"], ["nologin", "No login"], ["inactive", "Deactivated"]];
+// Active = with a login + without a login, so the chips add up; "With a login" is the User Access active count.
+const DIR_FILTERS: [string, string][] = [["active", "Active"], ["withlogin", "With a login"], ["nologin", "No login"],
+  ["working", "At work now"], ["online", "Online"], ["inactive", "Deactivated"], ["dupes", "Possible duplicates"]];
 
-export function DirectoryPanel({ onPerson }: { onPerson: (key: string) => void }) {
+export function DirectoryPanel({ onPerson, canEdit = false }: { onPerson: (key: string) => void; canEdit?: boolean }) {
   const q = useQuery({ queryKey: ["hr", "people"], queryFn: () => api.hrHub.people(), refetchInterval: 60_000 });
   const [flt, setFlt] = useState("active");
   const [dept, setDept] = useState("");
   const [search, setSearch] = useState("");
+  const [joining, setJoining] = useState<string | null>(null);
   const d = q.data;
   const rows: Dict[] = useMemo(() => (d?.people ?? []).filter((p: Dict) => {
-    const ok = { active: p.active, working: ["working", "on_break"].includes(p.status), online: p.status !== "offline" && p.status !== "inactive",
-      nologin: !p.has_login, inactive: !p.active }[flt as "active"];
+    const ok = { active: p.active, withlogin: p.active && p.has_login, nologin: p.active && !p.has_login,
+      working: ["working", "on_break"].includes(p.status), online: p.status !== "offline" && p.status !== "inactive",
+      inactive: !p.active, dupes: !!p.same_as }[flt as "active"];
     return ok && (!dept || p.department === dept) &&
       (!search || `${p.name} ${p.email ?? ""} ${p.job_title ?? ""} ${p.phone ?? ""}`.toLowerCase().includes(search.toLowerCase()));
   }), [d, flt, dept, search]);
+  const join = async (p: Dict) => {
+    if (!window.confirm(`Make "${p.name}" (this HR record) the HR record of the login ${p.same_as.email}?\n\n` +
+      "The empty record User Access made for that login is filed away; its unit, job title, phone and personal email fill any gaps here.")) return;
+    setJoining(p.key);
+    try {
+      await api.hrHub.linkLogin(p.key, p.same_as.user_id);
+      toast.success(`${p.name} joined to ${p.same_as.email}`);
+      await q.refetch();
+    } catch (e: any) {
+      toast.error(e?.message || "Could not join the records");
+    } finally {
+      setJoining(null);
+    }
+  };
   if (!d) return <Loader2 className="mx-auto mt-10 h-6 w-6 animate-spin" />;
+  const c = d.counts;
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">One record per person, grouped by team. When someone registers or is given a login, it is attached to their existing record here rather than creating a second one; "no login" means they have not been given access yet.</p>
+      {c.logins !== undefined && (
+        <div className="grid gap-2 rounded-xl border bg-card p-3 text-xs sm:grid-cols-2">
+          <div><span className="font-medium">Logins: {c.logins}</span> <span className="text-muted-foreground">- {c.logins_active} active, {c.logins_inactive} deactivated. The same people as User Access.</span></div>
+          <div><span className="font-medium">HR records without a login: {c.hr_only}</span> <span className="text-muted-foreground">- {c.no_login} active, {c.hr_only_inactive} deactivated. Mostly imported staff lists; give a login on User Access.</span></div>
+          {c.duplicates > 0 && (
+            <div className="text-amber-700 dark:text-amber-400 sm:col-span-2">
+              {c.duplicates} HR record{c.duplicates > 1 ? "s" : ""} without a login {c.duplicates > 1 ? "have" : "has"} the same name as someone with a login - probably the same person twice.{" "}
+              <button className="underline" onClick={() => setFlt("dupes")}>Review them</button>
+            </div>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {DIR_FILTERS.map(([k, l]) => {
-          const n = { active: d.counts.active, working: d.counts.working, online: d.counts.online, nologin: d.counts.no_login, inactive: d.counts.inactive }[k as "active"];
+          const n = { active: c.active, withlogin: c.with_login, nologin: c.no_login, working: c.working, online: c.online,
+            inactive: c.inactive, dupes: c.duplicates }[k as "active"];
+          if (n === undefined || (k === "dupes" && !n)) return null;
           return <button key={k} onClick={() => setFlt(k)} className={`rounded-full border px-3 py-1 text-xs ${flt === k ? "border-primary bg-primary/10 font-medium text-primary" : "hover:bg-muted"}`}>{l} · {n}</button>;
         })}
         <div className="ml-auto flex gap-2">
@@ -243,7 +276,19 @@ export function DirectoryPanel({ onPerson }: { onPerson: (key: string) => void }
                   <td className="px-3 py-2 text-xs"><span className="inline-flex items-center gap-1.5"><Dot status={p.status} />{PRESENCE[p.status]?.label}</span></td>
                   <td className="px-3 py-2 text-right tabular-nums">{p.hours_week ? `${p.hours_week}h` : "–"}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{p.open_tasks || "–"}{p.overdue_tasks ? <span className="text-red-600"> ({p.overdue_tasks} late)</span> : ""}</td>
-                  <td className="px-3 py-2 text-xs">{p.has_login ? (p.roles ?? []).join(", ") : <Badge variant="outline" className="text-xs">no login</Badge>}</td>
+                  <td className="px-3 py-2 text-xs">
+                    {p.has_login ? (p.roles ?? []).join(", ") : <Badge variant="outline" className="text-xs">no login</Badge>}
+                    {p.same_as && (
+                      <div className="mt-1 text-amber-700 dark:text-amber-400" onClick={(e) => e.stopPropagation()}>
+                        Same name as login {p.same_as.email}
+                        {canEdit && (
+                          <Button size="sm" variant="outline" className="ml-2 h-6 px-2 text-xs" disabled={joining === p.key} onClick={() => join(p)}>
+                            {joining === p.key ? "Joining..." : "Join"}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </td>
                 </tr>,
               ])}
             </tbody>
