@@ -39,96 +39,75 @@ export function AddendumDialog({
   note: any;
   onAdded?: () => void;
 }) {
+  // Client walkthrough (8 Dec 2026): Amend corrects the note itself and marks it Corrected. The wording before the
+  // correction is kept in the note's history (server side), so the record still shows what was first written.
   const { toast } = useToast();
-  const [content, setContent] = useState("");
+  const soap = ["subjective", "objective", "assessment", "plan"].some((k) => note?.[k]);
+  const keys = soap ? (["subjective", "objective", "assessment", "plan"] as const) : (["content"] as const);
+  const LABEL: Record<string, string> = { subjective: "Subjective", objective: "Objective", assessment: "Assessment", plan: "Plan", content: "Note" };
+  const [text, setText] = useState<Record<string, string>>(() => Object.fromEntries(keys.map((k) => [k, String(note?.[k] ?? "")])));
   const [reason, setReason] = useState("");
+  const changed = keys.filter((k) => (text[k] ?? "") !== String(note?.[k] ?? ""));
 
   const mut = useMutation({
     mutationFn: () =>
-      api.hospital.clinical.addNoteAddendum(encounterId, note.id, {
-        content: content.trim(),
-        reason: reason.trim() || undefined,
+      api.hospital.clinical.correctNote(encounterId, note.id, {
+        ...Object.fromEntries(changed.map((k) => [k, text[k]])),
+        reason: reason.trim(),
       }),
     onSuccess: () => {
-      toast({
-        title: "Addendum recorded",
-        description: "The original note is unchanged; your correction is appended.",
-      });
-      setContent("");
+      toast({ title: "Note corrected", description: "Marked Corrected; the original wording is kept in its history." });
       setReason("");
       onAdded?.();
       onOpenChange(false);
     },
     onError: (e: any) =>
-      toast({
-        title: "Could not record addendum",
-        description: e?.message ?? "Please try again.",
-        variant: "destructive",
-      }),
+      toast({ title: "Could not correct the note", description: e?.message ?? "Please try again.", variant: "destructive" }),
   });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-lg">
+      <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add addendum</DialogTitle>
+          <DialogTitle>Amend note</DialogTitle>
           <DialogDescription>
-            Corrections are appended, never applied over the original.
+            Edit the note below. It will show as Corrected, with your name, the time and the reason.
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p className="text-amber-800 dark:text-amber-300">
-            This note is part of the medical record. Signing an addendum leaves both the original
-            text and your correction permanently visible, each with its own author and timestamp.
+            This note is part of the medical record. The wording before your correction is kept and can be viewed from the note.
           </p>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-          <div>
-            <FieldLabel>Original note</FieldLabel>
-            <ScrollArea className="max-h-32 rounded-md border bg-muted/30 p-2">
-              <p className="whitespace-pre-wrap text-xs text-muted-foreground">
-                {summariseSoap(note) || "(no content)"}
-              </p>
-            </ScrollArea>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {note.author_name ? `By ${note.author_name} · ` : ""}
-              {note.created_at ? new Date(note.created_at).toLocaleString() : ""}
-            </p>
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="space-y-3 pr-2">
+            {keys.map((k) => (
+              <div key={k}>
+                <FieldLabel>{LABEL[k]}</FieldLabel>
+                <Textarea rows={k === "content" ? 8 : 4} value={text[k] ?? ""} className="text-xs"
+                  onChange={(e) => setText((t) => ({ ...t, [k]: e.target.value }))} />
+              </div>
+            ))}
+            <div>
+              <FieldLabel required>Reason for the correction</FieldLabel>
+              <Input
+                data-tour-id="addendum-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. transcription error, result received after signing"
+                className="h-8 text-xs"
+              />
+            </div>
           </div>
+        </ScrollArea>
 
-          <div>
-            <FieldLabel>Reason for amendment</FieldLabel>
-            <Input
-              data-tour-id="addendum-reason"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. transcription error, result received after signing"
-              className="h-8 text-xs"
-            />
-          </div>
-
-          <div>
-            <FieldLabel required>Correction</FieldLabel>
-            <Textarea
-              rows={5}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="State what is being corrected or added…"
-              className="text-xs"
-            />
-          </div>
-        </div>
-
-        <DialogFooter className="shrink-0">
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button size="sm" onClick={() => mut.mutate()} disabled={!content.trim() || mut.isPending}>
-            {mut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-            Sign addendum
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button size="sm" disabled={!changed.length || reason.trim().length < 3 || mut.isPending} onClick={() => mut.mutate()}>
+            {mut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save correction
           </Button>
         </DialogFooter>
       </DialogContent>

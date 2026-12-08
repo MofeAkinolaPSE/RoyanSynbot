@@ -2036,6 +2036,10 @@ export const api = {
 
       addNoteAddendum: (encounterId: number | string, noteId: number | string, p: { content: string; reason?: string }) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/notes/' + noteId + '/addendum', 'POST', p),
+      // Amend = correct the note in place (marked Corrected; the wording before is kept in its history)
+      correctNote: (encounterId: number | string, noteId: number | string,
+                    p: { subjective?: string; objective?: string; assessment?: string; plan?: string; content?: string; reason: string }) =>
+        sendJson<any>('/queue/encounters/' + encounterId + '/notes/' + noteId + '/correct', 'POST', p),
       listProblems: (patientId: number | string, status?: string) =>
         fetchRaw<any>('/clinical/patients/' + patientId + '/problems' + (status ? '?status=' + encodeURIComponent(status) : '')),
       addProblem: (patientId: number | string, p: Record<string, any>) =>

@@ -1545,7 +1545,7 @@ def list_encounter_notes(encounter_id: int, user=Depends(verify_jwt)):
         try:
             addenda = (
                 db.table(TABLE_NOTE_ADDENDA)
-                .select("id,note_id,content,reason,author_name,created_at")
+                .select("id,note_id,content,reason,author_name,created_at,kind")
                 .in_("note_id", [n["id"] for n in notes])
                 .order("created_at")
                 .execute()
@@ -1628,6 +1628,54 @@ def add_note_addendum(
         subject_id=str(encounter_id),
     )
     return {"ok": True, "addendum": (created.data or [row])[0]}
+
+
+class NoteCorrection(BaseModel):
+    subjective: Optional[str] = None
+    objective: Optional[str] = None
+    assessment: Optional[str] = None
+    plan: Optional[str] = None
+    content: Optional[str] = None
+    reason: str = Field(..., min_length=3)
+
+    model_config = {"extra": "ignore"}
+
+
+@router.post("/encounters/{encounter_id}/notes/{note_id}/correct")
+def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=Depends(verify_jwt)):
+    """Correct a note in place and mark it Corrected (client walkthrough, 8 Dec 2026: "Amend" should edit the
+    original). Nothing is lost: the wording before the correction is saved first in the note's history (kind
+    'original'), with the reason, the person and the time, so the record can still show what was first written."""
+    import json as _json
+    _get_encounter(encounter_id)
+    rows = db.table(TABLE_ENCOUNTER_NOTES).select("*").eq("id", note_id).limit(1).execute().data
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"Note {note_id} not found")
+    note = rows[0]
+    if note["encounter_id"] != encounter_id:
+        raise HTTPException(status_code=400, detail="Note does not belong to this encounter")
+    fields = ("subjective", "objective", "assessment", "plan", "content")
+    changes = {k: getattr(payload, k) for k in fields if getattr(payload, k) is not None and getattr(payload, k) != note.get(k)}
+    if not changes:
+        raise HTTPException(status_code=422, detail="Nothing was changed")
+    who = _resolve_author_name(user)
+    before = {k: note.get(k) for k in fields if note.get(k)}
+    try:
+        db.table(TABLE_NOTE_ADDENDA).insert({
+            "note_id": note_id, "kind": "original", "reason": payload.reason.strip(),
+            "content": _json.dumps(before, ensure_ascii=False),
+            "author_id": user.get("sub"), "author_name": who,
+        }).execute()
+    except Exception as exc:
+        logger.error("Saving the original before a correction failed for note %s: %s", note_id, exc)
+        raise HTTPException(status_code=500, detail="Could not keep the original wording - the note was not changed")
+    now = datetime.now(timezone.utc).isoformat()
+    db.table(TABLE_ENCOUNTER_NOTES).update({**changes, "corrected_at": now, "corrected_by": who,
+                                            "correction_reason": payload.reason.strip()}).eq("id", note_id).execute()
+    audit_event("clinical_note_corrected", {"note_id": note_id, "encounter_id": encounter_id, "reason": payload.reason,
+                                            "fields": sorted(changes)},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    return {"ok": True, "corrected_at": now, "corrected_by": who}
 
 
 # ── Consulting-room assignment ───────────────────────────────────────────────
