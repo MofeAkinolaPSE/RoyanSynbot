@@ -771,7 +771,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Check what is filled in",
-        body: "The quantity the doctor prescribed and the drug's unit price are already filled in. Keep Auto (FEFO) for the batch, change the quantity for a part supply, and tick Counselling given.",
+        body: "The quantity the doctor prescribed and the drug's unit price are already filled in. Keep FIFO for the batch, change the quantity for a part supply, and tick Counselling given.",
         anchor: "pharmacy-dispense-form",
         action: "observe",
         cue: "Check, do not retype.",

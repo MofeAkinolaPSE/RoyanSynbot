@@ -300,7 +300,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Dispense",
       href: "/hospital/pharmacy",
       body: "Open a prescription: it opens on Dispense with the prescribed quantity and the drug's price filled in.",
-      points: ["All drugs on this visit lists every line the doctor prescribed; click one to switch to it.", "Check them, keep Auto (FEFO) for the batch, tick Counselling given, then Dispense.", "Unpaid (private) prescriptions are held: send the patient to the cashier first.", "Allergy or interaction warning: Override & Dispense records your reason."],
+      points: ["All drugs on this visit lists every line the doctor prescribed; click one to switch to it.", "Check them, keep FIFO for the batch, tick Counselling given, then Dispense.", "Unpaid (private) prescriptions are held: send the patient to the cashier first.", "Allergy or interaction warning: Override & Dispense records your reason."],
     },
     {
       title: "Returns, discounts and signatures",

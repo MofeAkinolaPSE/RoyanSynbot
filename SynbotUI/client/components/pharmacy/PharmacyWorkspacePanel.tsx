@@ -359,7 +359,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                       </p>
                     )}
                     <DetailRow label="Special Instructions" value={rx.special_instructions} />
-                    <DetailRow label="Prescribed by" value={rx.prescribed_by} mono />
+                    <DetailRow label="Prescribed by" value={rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined)} />
                     <DetailRow label="Prescribed at" value={rx.prescribed_at
                       ? new Date(rx.prescribed_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
                       : undefined}
@@ -578,7 +578,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                             <Select value={dispenseForm.batch_id || "auto"} onValueChange={v => setDispenseForm(f => ({ ...f, batch_id: v === "auto" ? "" : v }))}>
                               <SelectTrigger><SelectValue /></SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="auto">Auto (FEFO — recommended)</SelectItem>
+                                <SelectItem value="auto">FIFO — recommended</SelectItem>
                                 {availableBatches.map((b: any) => (
                                   <SelectItem key={b.id} value={String(b.id)}>
                                     {b.batch_number} — exp {b.expiry_date ?? "n/a"} — {b.quantity_on_hand} left
