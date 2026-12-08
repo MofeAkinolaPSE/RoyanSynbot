@@ -622,6 +622,7 @@ from src.routers.consent import router as consent_router
 from src.routers.fee_schedule import router as fee_schedule_router
 from src.routers.nursing import router as nursing_router
 from src.routers.radiology import router as radiology_router
+from src.routers.pacs import router as pacs_router
 from src.routers.theatre import router as theatre_router
 from src.routers.mch_obgyn import router as mch_router
 from src.routers.notifications import router as notifications_router
@@ -662,6 +663,7 @@ app.include_router(clinical_docs_router)
 app.include_router(consent_router)
 app.include_router(fee_schedule_router)
 app.include_router(nursing_router)
+app.include_router(pacs_router)        # before radiology: /radiology/images, /radiology/viewer, /radiology/image-server
 app.include_router(radiology_router)
 from src.routers.department_stores import router as department_stores_router
 app.include_router(department_stores_router)

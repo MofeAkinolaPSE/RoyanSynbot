@@ -18,6 +18,9 @@ ufw allow 22/tcp   comment "SSH"
 ufw allow 80/tcp   comment "HTTP (redirect to HTTPS)"
 ufw allow 443/tcp  comment "HTTPS"
 
+# X-ray / CT machines sending images to the app's image server (DICOM). Hospital network only.
+ufw allow from 172.16.0.0/16 to any port 4242 proto tcp comment "DICOM images from X-ray/CT"
+
 # Docker Swarm management (manager port — only needed if multi-node later)
 ufw allow 2377/tcp comment "Docker Swarm manager"
 

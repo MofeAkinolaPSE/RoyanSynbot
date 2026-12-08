@@ -357,6 +357,52 @@ services:
           cpus: '0.25'
           memory: 256M
 
+  # ── ScanCare image server (PACS) - Orthanc ────────────────────────────────
+  # The X-ray and CT consoles send their images here over DICOM (the standard language of imaging machines):
+  # IP of this server, port PACS_DICOM_PORT (4242), AE title PACS_AE_TITLE (ROYAN_PACS). The app finds a patient's
+  # images by Patient ID (= the MRN) and shows them in the browser viewer (Stone), through the backend, which checks
+  # the person's role. Orthanc's own web port stays inside this network; only the DICOM port is open to the LAN.
+  # Old images: register the old PACS server (or the console) on Radiology > Image server and fetch them, or import
+  # a folder of DICOM files with backend/scripts/pacs_import_folder.py. See backend/docs/PACS.md.
+  orthanc:
+    image: orthancteam/orthanc:26.11.1
+    container_name: royan_orthanc
+    restart: unless-stopped
+    ports:
+      - "${PACS_DICOM_PORT:-4242}:4242"
+    environment:
+      ORTHANC__NAME: "Royan PACS"
+      ORTHANC__DICOM_AET: "${PACS_AE_TITLE:-ROYAN_PACS}"
+      ORTHANC__DICOM_PORT: "4242"
+      # Accept images from any machine that sends them; finding and pulling only for the sources registered in the app
+      ORTHANC__DICOM_CHECK_CALLED_AET: "false"
+      ORTHANC__DICOM_ALWAYS_ALLOW_STORE: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_ECHO: "true"
+      ORTHANC__DICOM_ALWAYS_ALLOW_FIND: "false"
+      ORTHANC__DICOM_ALWAYS_ALLOW_MOVE: "false"
+      ORTHANC__UNKNOWN_SOP_CLASS_ACCEPTED: "true"
+      ORTHANC__DICOM_MODALITIES_IN_DATABASE: "true"
+      ORTHANC__OVERWRITE_INSTANCES: "true"
+      ORTHANC__STABLE_AGE: "30"
+      ORTHANC__CONCURRENT_JOBS: "2"
+      ORTHANC__AUTHENTICATION_ENABLED: "true"
+      ORTHANC__REGISTERED_USERS: '{"royan": "${ORTHANC_PASSWORD:-royan-pacs-change-me}"}'
+      DICOM_WEB_PLUGIN_ENABLED: "true"
+      STONE_WEB_VIEWER_PLUGIN_ENABLED: "true"
+      ORTHANC__STONE_WEB_VIEWER__DATE_FORMAT: "DD/MM/YYYY"
+      ORTHANC__STONE_WEB_VIEWER__SHOW_INFO_PANEL_AT_STARTUP: "Never"
+      ORTHANC_EXPLORER_2_ENABLED: "false"
+      VERBOSE_ENABLED: "false"
+    volumes:
+      - orthanc_storage:/var/lib/orthanc/db
+    networks:
+      - royan_net
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+
   # ── Daily Backup Job ──────────────────────────────────────────────────────
   backup:
     image: postgres:18-alpine
@@ -392,6 +438,7 @@ configs:
 
 volumes:
   pg_data:
+  orthanc_storage:      # the X-ray / CT images (PACS). Large: back it up separately from the database.
   backend_data:
   backend_static:
   portal_dist:

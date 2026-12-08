@@ -48,6 +48,7 @@ import { FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS } from "@/lib/clinic
 import { RecordDetailPanel, type RecordDetail } from "@/components/patient/RecordDetailPanel";
 import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
+import { PatientImages } from "@/components/radiology/PatientImages";
 import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
 import { RecordTable, CellStack, type RecordColumn } from "@/components/patient/RecordTable";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
@@ -1852,6 +1853,11 @@ export default function PatientProfile() {
                     </button>
                   ))}
                 </div>
+              </CoverSheetWidget>
+
+              {/* X-ray / CT images from the image server (Dec 2026): what the consoles sent with this MRN, old and new. */}
+              <CoverSheetWidget title="X-ray & CT images" icon={ScanLine} isEmpty={false}>
+                <PatientImages patientId={patientNumId ?? undefined} compact />
               </CoverSheetWidget>
 
               {/* ICU nursing flowsheet — decoded from Hope's per-hour chart. */}
