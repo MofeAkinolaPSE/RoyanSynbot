@@ -394,7 +394,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "soap-note",
     title: "Writing a SOAP note",
-    summary: "Fill each section, add a diagnosis, order from the Plan, then sign.",
+    summary: "Fill each section, add a diagnosis (optional), order from the Plan, then sign.",
     roles: ["doctor", "admin", "management"],
     homeRoute: "/hospital/queue",
     estMinutes: 5,
@@ -445,9 +445,9 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Add diagnosis",
       },
       {
-        title: "A note needs a diagnosis to be signed",
+        title: "Diagnosis: search ICD-10 or type it in words",
         body:
-          "You can write the Plan at any time, but the note cannot be signed until Assessment has at least one diagnosis. A plan without a recorded diagnosis is a clinical and medico-legal gap.",
+          "Add a diagnosis from the ICD-10 search, or type it in your own words when there is no match. A diagnosis is recommended but no longer needed to sign the note.",
         anchor: "soap-plan-section",
         action: "observe",
         cue: "Plan: what you will do, plus orders.",

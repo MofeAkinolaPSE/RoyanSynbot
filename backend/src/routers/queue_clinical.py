@@ -885,6 +885,29 @@ async def doctors_today(user=Depends(verify_jwt)):
     return {"doctors": rows, "on_seat": sum(1 for r in rows if r["on_seat"]), "total": len(rows)}
 
 
+@router.get("/nurses-online")
+async def nurses_online(user=Depends(verify_jwt)):
+    """Nurses who can take a patient now - signed in to Roy and active in the last few minutes, or on the work
+    clock - and not on leave. The OPD queue's nurse picker offers only these (client walkthrough, 8 Dec 2026)."""
+    from src.fin.db import q, tx
+    from fastapi.concurrency import run_in_threadpool
+
+    def build():
+        with tx() as conn:
+            return q(conn, """
+                SELECT s.id::text AS id, s.full_name, s.email
+                FROM royan_staff s
+                WHERE s.role IN ('nurse', 'nursing') AND s.quarantined_at IS NULL AND COALESCE(s.is_active, true)
+                  AND (EXISTS (SELECT 1 FROM royan_presence_sessions p WHERE p.user_id::text = s.user_id::text
+                               AND p.last_seen_at > now() - make_interval(secs => %s))
+                       OR EXISTS (SELECT 1 FROM staff_time_sessions t WHERE t.user_id = s.user_id AND t.ended_at IS NULL))
+                  AND NOT EXISTS (SELECT 1 FROM royan_leave_requests l WHERE l.staff_id::text = s.id::text
+                                  AND l.status='approved' AND CURRENT_DATE BETWEEN l.start_date AND l.end_date)
+                ORDER BY s.full_name""", (PRESENCE_STALE_SECONDS,))
+
+    return {"nurses": await run_in_threadpool(build)}
+
+
 @router.get("/patients/{patient_id}/active-encounter")
 def get_active_encounter(patient_id: str, user=Depends(verify_jwt)):
     """Lets front-desk/queue UIs check *before* submitting whether a patient
@@ -912,6 +935,8 @@ def list_encounters(
         description="If true, drop encounters whose patient currently occupies a bed — the OPD queue uses this so an "
                     "admitted patient leaves OPD and appears only on the IPD board.",
     ),
+    within_hours: Optional[int] = Query(None, ge=1, le=24 * 31,
+                                        description="Only visits opened in the last N hours: the OPD queue starts afresh every 24 h"),
     limit: int = Query(50, ge=1, le=200),
     user=Depends(verify_jwt),
 ):
@@ -951,6 +976,10 @@ def list_encounters(
         query = query.eq("clinic_specialty", clinic)
     if patient_id:
         query = query.eq("patient_id", patient_id)
+    if within_hours:
+        from datetime import timedelta as _td
+        since = (datetime.now(timezone.utc) - _td(hours=within_hours)).isoformat()
+        query = query.gte("created_at", since)
     result = query.execute()
     encounters = _enrich_encounters(result.data or [])
 

@@ -116,13 +116,21 @@ const COUNTABLE_UNITS = new Set(["tablet", "capsule", "suppository", "sachet", "
  * Returns null when it can't be computed (PRN, open-ended, or a volume unit),
  * in which case the prescriber keeps whatever quantity is there.
  */
-export function computeDispenseQuantity(frequency?: string, duration?: string, unit?: string): number | null {
+export function computeDispenseQuantity(frequency?: string, duration?: string, unit?: string, perDose?: string | number): number | null {
   if (!COUNTABLE_UNITS.has((unit ?? "").toLowerCase().trim())) return null;
   const perDay = dosesPerDay(frequency);
   const days = durationToDays(duration);
   if (!perDay || !days) return null;
-  return Math.max(1, Math.ceil(perDay * days));
+  // tablets per dose x doses a day x days, e.g. 2 x 3 x 5 = 30
+  const each = Number(perDose) > 0 ? Number(perDose) : 1;
+  return Math.max(1, Math.ceil(each * perDay * days));
 }
+
+/** How many tablets / capsules make one dose. */
+export const PER_DOSE_OPTIONS = [
+  { value: "0.5", label: "½" }, { value: "1", label: "1" }, { value: "1.5", label: "1½" },
+  { value: "2", label: "2" }, { value: "3", label: "3" }, { value: "4", label: "4" },
+];
 
 /**
  * Pull a strength out of a drug name, e.g. "AMLODIPINE 5MG" -> "5mg",

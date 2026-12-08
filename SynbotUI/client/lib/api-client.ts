@@ -1545,6 +1545,7 @@ export const api = {
       listInpatients: () => fetchRaw<any>('/queue/inpatients'),
         /** Doctors on seat today (room, clock, roster, leave) for the front desk's check-in picker. */
         doctorsToday: () => fetchRaw<any>('/queue/doctors-today'),
+        nursesOnline: () => fetchRaw<any>('/queue/nurses-online'),
         // Item 4.2: prompt a doctor about a patient (app + SMS / email) and the doctor's answer
         promptDoctor: (encounterId: number | string, p: { reason: string; message?: string; channels?: string[]; doctor_staff_id?: string; doctor_user_id?: string }) =>
           sendJson<any>('/queue/encounters/' + encounterId + '/prompt-doctor', 'POST', p),
@@ -1570,7 +1571,7 @@ export const api = {
         sendJson<any>('/queue/room-assignments/' + id, 'DELETE', {}),
       getActiveEncounter: (patientId: string | number) =>
         fetchRaw<{ active_encounter: any | null }>('/queue/patients/' + patientId + '/active-encounter'),
-      list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number }) => {
+      list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number; within_hours?: number }) => {
         const qs = new URLSearchParams();
         if (params?.status)      qs.set('status', params.status);
         if (params?.department)  qs.set('department', params.department);
@@ -1580,6 +1581,7 @@ export const api = {
         if (params?.clinic)      qs.set('clinic', params.clinic);
         if (params?.limit)       qs.set('limit', String(params.limit));
         if (params?.exclude_inpatients) qs.set('exclude_inpatients', 'true');
+        if (params?.within_hours) qs.set('within_hours', String(params.within_hours));
         return fetchRaw<any>('/queue/encounters' + (qs.toString() ? '?' + qs : ''));
       },
       // Item 3.4: each specialist clinic with today's queue counts

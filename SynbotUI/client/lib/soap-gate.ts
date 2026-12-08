@@ -88,8 +88,12 @@ export function isObjectiveComplete(d: SoapDraft): boolean {
  * code at all.
  */
 export function isAssessmentComplete(d: SoapDraft): boolean {
-  return (d.assessment.diagnoses?.length ?? 0) > 0;
+  return (d.assessment.diagnoses?.length ?? 0) > 0 || filled(d.assessment.text);
 }
+
+/** A diagnosis typed in words, with no ICD code (its icd_code is "TXT:<words>"). */
+export const FREE_TEXT_DX = "TXT:";
+export const isFreeTextDx = (d: { icd_code: string }) => d.icd_code.startsWith(FREE_TEXT_DX);
 
 /** P accepts either narrative or at least one staged order. */
 export function isPlanComplete(d: SoapDraft): boolean {
@@ -107,12 +111,13 @@ export function evaluateSoapGate(draft: SoapDraft): SoapGate {
 
   const s: SectionState = sDone ? { status: "complete" } : { status: "active", blockedReason: "Add a chief complaint" };
   const o: SectionState = oDone ? { status: "complete" } : { status: "active", blockedReason: "Record your examination findings" };
-  const a: SectionState = aDone ? { status: "complete" } : { status: "active", blockedReason: "Add at least one diagnosis" };
+  // Client walkthrough (8 Dec 2026): a diagnosis is no longer needed to sign; it can be typed in words as well.
+  const a: SectionState = aDone ? { status: "complete" } : { status: "active" };
   const p: SectionState = pDone ? { status: "complete" } : { status: "active", blockedReason: "Add a plan or an order" };
 
   const focus: SoapGate["focus"] = !sDone ? "s" : !oDone ? "o" : !aDone ? "a" : !pDone ? "p" : null;
 
-  return { s, o, a, p, canSign: sDone && oDone && aDone && pDone, focus };
+  return { s, o, a, p, canSign: sDone && oDone && pDone, focus };
 }
 
 /** Human-readable reason the note cannot be signed yet, or null when it can. */

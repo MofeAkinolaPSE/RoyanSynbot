@@ -115,7 +115,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   // What the course works out to (freq × duration, countable units) — shown so
   // the pharmacist can see the full-course figure even when the prescription
   // was saved with a bare "1" (P14b).
-  const courseQty = computeDispenseQuantity(rx.frequency, rx.duration, rx.unit);
+  // "2 tablets (500mg)": the doctor set tablets per dose, so the course is per dose x frequency x days
+  const courseQty = computeDispenseQuantity(rx.frequency, rx.duration, rx.unit, /^(\d+(?:\.\d+)?)\s+[a-z]+?s?\s*\(/i.exec(String(rx.dosage ?? ""))?.[1]);
   const availableBatches: any[] = data?.available_batches ?? [];
 
   const returnsByDispensing = new Map<string, number>();

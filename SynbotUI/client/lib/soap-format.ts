@@ -65,7 +65,8 @@ export function composeAssessment(d: SoapDraft): string {
   const lines = dx.map((x, i) => {
     const primary = x.is_primary || (i === 0 && !dx.some((y) => y.is_primary));
     const certainty = x.certainty && x.certainty !== "confirmed" ? ` (${x.certainty.replace(/_/g, " ")})` : "";
-    return `${primary ? "Primary" : "Secondary"}: ${x.description} [${x.icd_code}]${certainty}`;
+    const code = x.icd_code.startsWith("TXT:") ? "" : ` [${x.icd_code}]`;   // free-text diagnosis: no code
+    return `${primary ? "Primary" : "Secondary"}: ${x.description}${code}${certainty}`;
   });
   if (clean(d.assessment.text)) lines.push(clean(d.assessment.text));
   return lines.join("\n");
@@ -100,7 +101,7 @@ export function composePlan(d: SoapDraft): string {
 
 export function collectIcd10Codes(diagnoses: DiagnosisEntry[] | undefined): string[] {
   return Array.from(
-    new Set((diagnoses ?? []).map((d) => clean(d.icd_code)).filter(Boolean)),
+    new Set((diagnoses ?? []).map((d) => clean(d.icd_code)).filter((c) => c && !c.startsWith("TXT:"))),
   );
 }
 

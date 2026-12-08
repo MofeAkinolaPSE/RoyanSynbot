@@ -14,7 +14,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName, PER_DOSE_OPTIONS,
 } from "@/lib/clinical-options";
 import type { DraftOrder } from "@/lib/soap-gate";
 import { FieldLabel } from "../soap-shared";
@@ -61,12 +61,13 @@ export function OrderDialog({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<any | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
+  const [added, setAdded] = useState<string[]>([]);   // items put on the plan while this dialog is open
 
   const set = (k: string, v: string) => setForm((f) => {
     const next = { ...f, [k]: v };
     // Quantity follows frequency × duration for countable units (the prescriber can still edit it).
-    if (k === "frequency" || k === "duration" || k === "unit") {
-      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit);
+    if (k === "frequency" || k === "duration" || k === "unit" || k === "per_dose") {
+      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit, next.per_dose);
       if (q != null) next.quantity = String(q);
     }
     return next;
@@ -93,7 +94,7 @@ export function OrderDialog({
         route: f.route ?? (Array.isArray(r.route) && r.route.length === 1 ? r.route[0] : ""),
         unit: f.unit ?? (r.unit ?? unitForDoseForm(r.form) ?? ""),
       };
-      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit);
+      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit, next.per_dose);
       if (q != null) next.quantity = String(q);
       return next;
     });
@@ -139,7 +140,8 @@ export function OrderDialog({
     const n = nameOf(picked);
     switch (kind) {
       case "medication":
-        return [n, form.dosage, form.route, form.frequency, form.duration && `x${form.duration}`]
+        return [n, form.dosage, Number(form.per_dose) > 0 && Number(form.per_dose) !== 1 && `(${form.per_dose} ${form.unit || "tablet"}s per dose)`,
+                form.route, form.frequency, form.duration && `x${form.duration}`]
           .filter(Boolean).join(" ");
       case "allergy":
         return [n, form.severity && `(${form.severity})`].filter(Boolean).join(" ");
@@ -170,8 +172,15 @@ export function OrderDialog({
       tempId: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       kind,
       label,
-      payload: { ...form, catalog_id: picked.id, name: nameOf(picked), ...(picked.service_id ? { service_id: picked.service_id } : {}) },
+      payload: {
+        ...form,
+        // the dose the patient takes, e.g. "2 tablets (500mg)", so the pharmacy label reads right
+        ...(kind === "medication" && Number(form.per_dose) > 0 && Number(form.per_dose) !== 1
+          ? { dosage: `${form.per_dose} ${form.unit || "tablet"}s (${form.dosage})` } : {}),
+        catalog_id: picked.id, name: nameOf(picked), ...(picked.service_id ? { service_id: picked.service_id } : {}),
+      },
     });
+    setAdded((a) => [...a, label || nameOf(picked)]);
     setPicked(null);
     setForm({});
     setQuery("");
@@ -280,6 +289,10 @@ export function OrderDialog({
                   <PickOne value={form.duration} onChange={(v) => set("duration", v)} options={DURATION_OPTIONS} />
                 </div>
                 <div>
+                  <FieldLabel>Per dose ({form.unit || "tablet"}s)</FieldLabel>
+                  <PickOne value={form.per_dose ?? "1"} onChange={(v) => set("per_dose", v)} options={PER_DOSE_OPTIONS} />
+                </div>
+                <div>
                   <FieldLabel>Quantity</FieldLabel>
                   <Input type="number" value={form.quantity ?? ""} onChange={(e) => set("quantity", e.target.value)} className="h-8 text-xs" />
                 </div>
@@ -350,9 +363,15 @@ export function OrderDialog({
           </div>
         )}
 
+        {added.length > 0 && (
+          <div className="shrink-0 rounded-md border border-green-500/30 bg-green-500/5 px-2 py-1.5 text-xs">
+            <span className="font-medium text-green-700 dark:text-green-400">Added to the plan ({added.length}):</span>{" "}
+            {added.join("; ")}
+          </div>
+        )}
         <DialogFooter className="shrink-0">
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button size="sm" onClick={stage} disabled={!canStage}>Add to plan</Button>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>{added.length ? "Done" : "Cancel"}</Button>
+          <Button size="sm" onClick={stage} disabled={!canStage}>{added.length ? "Add another to plan" : "Add to plan"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
