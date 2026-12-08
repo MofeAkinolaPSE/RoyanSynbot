@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { HelpHint } from "@/components/help/HelpHint";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import {
   StatusBadge, UrgencyBadge, WorkflowProgress, DetailRow, elapsed,
   SpecimenStatusBadge, SPECIMEN_TYPES,
@@ -374,6 +375,8 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  {/* HMO patient: what the plan covers on this visit, per item (walkthrough, 8 Dec 2026). Nothing for private. */}
+                  {order.encounter_id && <HmoServicesCheck encounterId={order.encounter_id} />}
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name"   value={order.patient_name} />

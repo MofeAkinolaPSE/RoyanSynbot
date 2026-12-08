@@ -1460,6 +1460,40 @@ def _clinical_summary(enc: dict, note: dict) -> Optional[str]:
     return out[:800] or _clean_text(enc.get("notes")) or None
 
 
+def _clinical_summary_parts(enc: dict, note: dict) -> list[dict]:
+    """The claims form's clinical summary as short labelled lines (walkthrough, 8 Dec 2026: it printed as one mashed
+    run of text): Complaint, History, Assessment, Plan - each trimmed, the SOAP labels and repeats taken out."""
+    import re as _re
+
+    def flat(v) -> str:
+        if isinstance(v, dict):
+            v = "; ".join(str(x) for x in v.values() if x)
+        return _clean_text(v) if v else ""
+
+    def strip_labels(t: str) -> str:
+        # composeNotePayload writes "Chief complaint: ...", "Primary: ... [CODE]", "Orders: ..." - keep the content
+        t = _re.sub(r"\b(Chief complaint|History of presenting complaint|HPC|Review of systems|General examination|"
+                    r"Primary|Secondary|Assessment|Plan)\s*:\s*", "", t, flags=_re.I)
+        t = _re.sub(r"\s*\[[A-Z0-9.]{3,8}\]", "", t)          # ICD codes are on the diagnosis line already
+        return t.strip(" ,;")
+
+    def short(t: str, n: int = 220) -> str:
+        return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + "…"
+
+    complaint = flat(enc.get("chief_complaint"))
+    history = strip_labels(flat(note.get("subjective")))
+    if complaint and history.lower().startswith(complaint.lower()):
+        history = history[len(complaint):].strip(" ,;")
+    assessment = strip_labels(flat(note.get("assessment")))
+    plan = flat(note.get("plan"))
+    plan = strip_labels(_re.split(r"\bOrders\s*:", plan, flags=_re.I)[0]) or strip_labels(plan)
+    out = [{"label": k, "text": short(v)} for k, v in (("Complaint", complaint), ("History", history),
+                                                        ("Assessment", assessment), ("Plan", plan)) if v]
+    if not out and enc.get("notes"):
+        out = [{"label": "Notes", "text": short(_clean_text(enc.get("notes")), 400)}]
+    return out
+
+
 # Hope's generic import placeholders — when a record carries one of these, the real name lives elsewhere
 # (the dispensing row for a drug, the result parameters for a lab order) and we substitute it.
 _GENERIC_RX = {"imported prescription", "imported medication", "prescription", "medication", "drug"}
@@ -1586,12 +1620,33 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
         "approval_codes": sorted({i["hmo_approval_code"] for i in items if i.get("hmo_approval_code")}),
         "authorisation_code": (claim or {}).get("authorisation_code"),
         "clinical_summary": _clinical_summary(enc or {}, note or {}),
+        "clinical_summary_parts": _clinical_summary_parts(enc or {}, note or {}),
         "patient_signature_url": signature,
         "signed_at": (enc or {}).get("claim_signed_at"),
         "verified_at": (enc or {}).get("hmo_verified_at"),
         "verified_by": (enc or {}).get("hmo_verified_by"),
+        **_hmo_officer((enc or {}).get("hmo_verified_by")),
         "encounter_id": (enc or {}).get("id"),
     }
+
+
+def _hmo_officer(who: Optional[str]) -> dict:
+    """The HMO officer who signed the claim (HMO Desk > Sign as HMO officer): their name, title and the signature they
+    keep on file (My signature), printed beside the patient's (walkthrough, 8 Dec 2026)."""
+    if not who:
+        return {}
+    try:
+        from src.services.signatures import SIG_TABLE
+        col = "email" if "@" in str(who) else "user_id"
+        st = (db.table("royan_staff").select("id,full_name,designation,role").eq(col, who).limit(1).execute().data or [None])[0]
+        if not st:
+            return {"officer_name": who}
+        sig = db.table(SIG_TABLE).select("image_data").eq("staff_id", st["id"]).limit(1).execute().data or []
+        return {"officer_name": st.get("full_name") or who, "officer_title": st.get("designation") or "HMO Officer",
+                "officer_signature_url": (sig[0] or {}).get("image_data") if sig else None}
+    except Exception as exc:
+        logger.warning("HMO officer signature lookup failed: %s", exc)
+        return {"officer_name": who}
 
 
 @router.get("/bills/{bill_id}/claims-form")

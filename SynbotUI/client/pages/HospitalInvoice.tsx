@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -450,13 +450,25 @@ function ClaimsForm({ f }: { f: any }) {
             Not covered by the HMO (paid by the patient, not claimed): {f.not_covered.map((n: any) => `${n.description} (${plain(n.cost)})`).join("; ")}
           </p>
         )}
-        <div className="mt-4 text-sm">{field("Clinical Summary", f.clinical_summary)}</div>
+        {(f.clinical_summary_parts ?? []).length > 0 ? (
+          <div className="mt-4 text-sm">
+            <p className="font-semibold">Clinical Summary</p>
+            <dl className="mt-1 grid grid-cols-[110px_1fr] gap-x-3 gap-y-0.5">
+              {f.clinical_summary_parts.map((p: any) => (
+                <Fragment key={p.label}><dt className="text-gray-600">{p.label}</dt><dd>{p.text}</dd></Fragment>
+              ))}
+            </dl>
+          </div>
+        ) : <div className="mt-4 text-sm">{field("Clinical Summary", f.clinical_summary)}</div>}
         <div className="mt-12 flex items-end justify-between text-sm">
           <div className="text-center">
-            <div className="flex h-12 w-56 flex-col justify-end border-b border-dotted border-gray-600 text-xs">
-              {f.verified_by && <><span className="font-semibold">{f.verified_by}</span><span>checked {fmtDate(f.verified_at)}</span></>}
+            <div className="flex h-12 w-56 items-end justify-center border-b border-dotted border-gray-600">
+              {f.officer_signature_url && <img src={f.officer_signature_url} alt="HMO officer's signature" className="max-h-12 object-contain" />}
             </div>
             <p className="italic">Authorized HMO Officer's Signature</p>
+            {f.verified_by && (
+              <p className="text-xs"><span className="font-semibold">{f.officer_name ?? f.verified_by}</span>{f.officer_title ? `, ${f.officer_title}` : ""} · {fmtDate(f.verified_at)}</p>
+            )}
           </div>
           <div className="text-center">
             <div className="w-56 border-b border-dotted border-gray-600 h-12 flex items-end justify-center">

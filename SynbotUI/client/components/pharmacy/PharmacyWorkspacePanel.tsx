@@ -25,6 +25,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import { computeDispenseQuantity } from "@/lib/clinical-options";
 import { MedicationHistoryTab } from "@/components/pharmacy/MedicationHistoryTab";
 import {
@@ -329,11 +330,14 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                 <TabsTrigger value="dispense">Dispense</TabsTrigger>
                 <TabsTrigger value="administer">Administer</TabsTrigger>
                 <TabsTrigger value="history">History</TabsTrigger>
+                {rx.encounter_id && <TabsTrigger value="signature">Signature</TabsTrigger>}
               </TabsList>
 
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  {/* HMO patient: what the plan covers on this visit, per item (walkthrough, 8 Dec 2026). Nothing for private. */}
+                  {rx.encounter_id && <HmoServicesCheck encounterId={rx.encounter_id} />}
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name"   value={rx.patient_name} />
@@ -671,6 +675,13 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                   )}
                 </TabsContent>
 
+              {/* ── Signature: the HMO patient signs the visit's claims form on the tablet (walkthrough, 8 Dec 2026) ── */}
+              {rx.encounter_id && (
+                <TabsContent value="signature" className="mt-0 space-y-3">
+                  <ClaimSignature encounterId={rx.encounter_id} />
+                </TabsContent>
+              )}
+
               <TabsContent value="history" className="mt-0">
                 {/* The complete regimen, built from what was dispensed. */}
                 <MedicationHistoryTab patientId={rx.patient_id} />
@@ -722,5 +733,50 @@ function LoadingSkeleton() {
       <Skeleton className="h-20 w-full" />
       <Skeleton className="h-24 w-full" />
     </div>
+  );
+}
+
+
+/** "Sign on the tab": the patient signs once for the visit; saving opens the claims form with the signature on it. */
+function ClaimSignature({ encounterId }: { encounterId: number | string }) {
+  const { toast } = useToast();
+  const [signing, setSigning] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const openForm = () => window.open(`#/hospital/encounter/${encounterId}/claims-form`, "_blank");
+  const save = useMutation({
+    mutationFn: () => api.hospital.coverage.hmoDeskSignature(encounterId, file!),
+    onSuccess: () => {
+      toast({ title: "Signature saved", description: "Opening the claims form." });
+      setSigning(false);
+      setFile(null);
+      openForm();
+    },
+    onError: (e: any) => toast({ title: "Signature not saved", description: e?.message, variant: "destructive" }),
+  });
+  return (
+    <section className="space-y-3">
+      <SectionLabel icon={<PenLine className="h-3.5 w-3.5" />} label="Patient's signature for the HMO claims form" />
+      {!signing ? (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            Hand the tablet (or signature pad) to the patient. They sign once for the whole visit; it prints on the claims form.
+          </p>
+          <Button className="w-full gap-1.5" onClick={() => setSigning(true)}><PenLine className="h-4 w-4" /> Sign on the tab</Button>
+          <Button variant="outline" className="w-full" onClick={openForm}>Open claims form</Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="rounded-md border-2 border-dashed border-primary/40 bg-white p-1">
+            <SignaturePad onChange={setFile} />
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => { setSigning(false); setFile(null); }}>Cancel</Button>
+            <Button className="flex-1" disabled={!file || save.isPending} onClick={() => save.mutate()}>
+              {save.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save signature
+            </Button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

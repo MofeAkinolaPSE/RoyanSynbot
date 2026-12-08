@@ -1023,6 +1023,42 @@ def hmo_desk(days: int = Query(0, ge=0, le=14, description="also show HMO patien
     }
 
 
+@router.get("/hmo-desk/claims-history")
+def hmo_claims_history(q: str = Query(..., min_length=2, description="MRN, name or HMO card number"),
+                       user=Depends(verify_jwt)):
+    """Every visit of an HMO patient, newest first and as far back as the records go (Hope's history included), so the
+    HMO team can reprint any past claims form (walkthrough, 8 Dec 2026)."""
+    from src.fin.db import q as _q, tx as _tx
+    term = q.strip()
+    like = f"%{term.lower()}%"
+    with _tx() as conn:
+        patients = _q(conn, """
+            SELECT p.id, p.mrn, trim(concat_ws(' ', p.first_name, p.last_name)) AS name,
+                   COALESCE(h.name, p.hmo_provider) AS hmo, COALESCE(i.membership_id, p.hmo_id) AS card
+            FROM royan_patients p
+            LEFT JOIN LATERAL (SELECT * FROM royan_patient_insurance x WHERE x.patient_id = p.id
+                               ORDER BY (x.status = 'active') DESC, x.is_primary DESC, x.id DESC LIMIT 1) i ON true
+            LEFT JOIN royan_hmos h ON h.id = i.hmo_id
+            WHERE lower(p.mrn) = lower(%s) OR lower(concat_ws(' ', p.first_name, p.last_name)) LIKE %s
+               OR lower(concat_ws(' ', p.last_name, p.first_name)) LIKE %s OR lower(COALESCE(i.membership_id, '')) = lower(%s)
+            ORDER BY (lower(p.mrn) = lower(%s)) DESC, p.last_name LIMIT 20""", (term, like, like, term, term))
+        ids = [p["id"] for p in patients]
+        visits = _q(conn, """
+            SELECT e.id AS encounter_id, e.patient_id, e.created_at, e.department, e.payer_type, e.external_source,
+                   e.chief_complaint, e.claim_signed_at, e.hmo_verified_at,
+                   (SELECT string_agg(b.bill_number, ', ' ORDER BY b.id) FROM royan_billing b
+                     WHERE b.encounter_id = e.id AND b.status <> 'void') AS bills,
+                   (SELECT COALESCE(SUM(b.hmo_covered), 0) FROM royan_billing b
+                     WHERE b.encounter_id = e.id AND b.status <> 'void') AS hmo_covered
+            FROM royan_encounters e
+            WHERE e.patient_id = ANY(%s)
+            ORDER BY e.created_at DESC LIMIT 500""", (ids,)) if ids else []
+    by_patient: dict = {}
+    for v in visits:
+        by_patient.setdefault(v["patient_id"], []).append(v)
+    return {"patients": [{**p, "visits": by_patient.get(p["id"], [])} for p in patients]}
+
+
 @router.get("/hmo-desk/{encounter_id}")
 def hmo_desk_patient(encounter_id: int, user=Depends(verify_jwt)):
     rows = _hmo_desk_rows(3650, encounter_id)

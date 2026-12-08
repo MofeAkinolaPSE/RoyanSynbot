@@ -46,6 +46,7 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const [days, setDays] = useState(0);   // discharged today; the list starts clean each morning
   const [openId, setOpenId] = useState<number | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["hmo-desk", days],
     queryFn: () => api.hospital.coverage.hmoDesk(days),
@@ -112,6 +113,7 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
 
   return (
     <motion.div className="space-y-5" {...motionTransitions.fadeInUp}>
+      <ClaimsHistorySheet open={historyOpen} onOpenChange={setHistoryOpen} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         {embedded ? (
           <p className="text-sm text-foreground/75">The HMO patients on today's queue: services, drugs dispensed, bills and the Royan claims form. Eligibility and the patient's package are confirmed on the HMO's own platform.</p>
@@ -123,6 +125,7 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
         )}
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/billing?payer=hmo")}><ReceiptText className="h-4 w-4" /> HMO bills</Button>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setHistoryOpen(true)}><FileText className="h-4 w-4" /> Claims history</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void refetch()}>
             <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} /> Refresh
           </Button>
@@ -276,15 +279,77 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
         <SectionLabel icon={<BadgeCheck className="h-3.5 w-3.5" />} label="HMO officer's check" />
         {r.verified_at ? (
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-green-700"><CheckCircle2 className="mr-1 inline h-4 w-4" />Verified {when(r.verified_at)}{r.verified_by ? ` by ${r.verified_by}` : ""}</span>
+            <span className="text-green-700"><CheckCircle2 className="mr-1 inline h-4 w-4" />Signed {when(r.verified_at)}{r.verified_by ? ` by ${r.verified_by}` : ""}</span>
             <Button size="sm" variant="ghost" onClick={() => verifyMut.mutate(false)}>Undo</Button>
           </div>
         ) : (
           <Button size="sm" variant="outline" className="gap-1.5" disabled={!r.claim_bill_id || verifyMut.isPending} onClick={() => verifyMut.mutate(true)}>
-            <BadgeCheck className="h-4 w-4" /> I have checked the claims form
+            <BadgeCheck className="h-4 w-4" /> Sign as HMO officer
           </Button>
         )}
+        <p className="mt-1 text-xs text-muted-foreground">
+          Signing puts your saved signature (My workspace › My signature) on the claims form, beside the patient's.
+        </p>
       </section>
     </div>
+  );
+}
+
+
+/** Every past visit of an HMO patient, each with its claims form to print (walkthrough, 8 Dec 2026). */
+function ClaimsHistorySheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const [term, setTerm] = useState("");
+  const [q, setQ] = useState("");
+  const { data, isFetching } = useQuery({
+    queryKey: ["hmo-claims-history", q],
+    queryFn: () => api.hospital.coverage.hmoClaimsHistory(q),
+    enabled: open && q.trim().length >= 2,
+  });
+  const patients: any[] = data?.patients ?? [];
+  const day = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className={cn(PANEL_WIDTH.default, "overflow-y-auto")}>
+        <SheetHeader><SheetTitle>Claims history</SheetTitle></SheetHeader>
+        <p className="mt-1 text-sm text-muted-foreground">Find a patient by MRN, name or HMO card number; every visit's claims form can be opened and printed.</p>
+        <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); setQ(term.trim()); }}>
+          <input className="h-9 flex-1 rounded-md border bg-background px-3 text-sm" placeholder="MRN, name or card number"
+                 value={term} onChange={(e) => setTerm(e.target.value)} autoFocus />
+          <Button type="submit" size="sm" disabled={term.trim().length < 2}>{isFetching ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Search"}</Button>
+        </form>
+        {q && !isFetching && patients.length === 0 && <p className="mt-6 text-center text-sm text-muted-foreground">No patient found.</p>}
+        <div className="mt-4 space-y-5">
+          {patients.map((p) => (
+            <div key={p.id} className="space-y-2">
+              <p className="text-sm font-semibold">{p.name} <span className="font-mono font-normal text-muted-foreground">{p.mrn}</span>
+                {p.hmo && <span className="font-normal text-muted-foreground"> · {p.hmo}{p.card ? ` (${p.card})` : ""}</span>}</p>
+              {(p.visits ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No visits recorded.</p> : (
+                <Table>
+                  <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Visit</TableHead><TableHead>Bills</TableHead><TableHead /></TableRow></TableHeader>
+                  <TableBody>
+                    {p.visits.map((v: any) => (
+                      <TableRow key={v.encounter_id}>
+                        <TableCell className="whitespace-nowrap text-xs">{day(v.created_at)}</TableCell>
+                        <TableCell className="text-xs">
+                          {v.department ?? "—"}{v.external_source ? " · Hope" : ""}
+                          {v.chief_complaint && <div className="max-w-[220px] truncate text-muted-foreground">{v.chief_complaint}</div>}
+                        </TableCell>
+                        <TableCell className="text-xs font-mono">{v.bills ?? "—"}</TableCell>
+                        <TableCell className="text-right">
+                          <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
+                                  onClick={() => window.open(`#/hospital/encounter/${v.encounter_id}/claims-form`, "_blank")}>
+                            <FileText className="h-3.5 w-3.5" /> Claims form
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          ))}
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

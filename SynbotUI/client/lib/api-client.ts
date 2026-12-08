@@ -1889,6 +1889,7 @@ export const api = {
       /** HMO desk: the HMO patients on the queue now (and discharged in the last `days` days). */
       hmoDesk: (days = 0) => fetchRaw<any>('/coverage/hmo-desk?days=' + days),
       hmoDeskPatient: (encounterId: number | string) => fetchRaw<any>('/coverage/hmo-desk/' + encounterId),
+      hmoClaimsHistory: (q: string) => fetchRaw<any>('/coverage/hmo-desk/claims-history?q=' + encodeURIComponent(q)),
       hmoDeskVerify: (encounterId: number | string, verified: boolean, note?: string) =>
         sendJson<any>('/coverage/hmo-desk/' + encounterId + '/verify', 'POST', { verified, note }),
       /** The patient's signature for the visit's claims form, from the signature pad. */
