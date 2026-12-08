@@ -179,21 +179,24 @@ function StructuredReportText({ text }: { text: string }) {
 function LabBody({ r }: { r: Dict }) {
   return (
     <>
-      <div className="mt-2 grid grid-cols-[2fr_1fr_1fr_1.3fr] text-[0.955em] font-bold underline">
-        <span>INVESTIGATION</span><span>OBSERVED VALUE</span><span>UNITS</span><span>NORMAL RANGE</span>
-      </div>
       {(r.sections ?? []).map((s: Dict) => (
         <section key={s.heading}>
           <Heading text={s.heading} />
           {s.tests.map((t: Dict) => (
             <div key={t.order_id} className="mb-3">
-              {t.test_name && <p className="mb-1 text-[1.09em] font-bold underline">{t.test_name}</p>}
+              {/* Walkthrough (8 Dec 2026): the test name as the heading, its parameters in a table beneath. */}
+              {t.test_name && <p className="mb-1 text-[1.18em] font-bold uppercase" style={{ color: BLUE }}>{t.test_name}</p>}
               {!t.resulted && <p className="text-[1em] italic text-gray-600">Result not ready yet.</p>}
+              {t.resulted && t.rows.length > 0 && (
+                <div className="grid grid-cols-[2fr_1fr_1fr_1.3fr] border-y border-gray-700 bg-gray-100 px-1 text-[0.909em] font-bold">
+                  <span>PARAMETER</span><span>RESULT</span><span>UNITS</span><span>NORMAL RANGE</span>
+                </div>
+              )}
               {t.rows.map((row: Dict, i: number) => {
                 const flagged = !!row.flag;
                 return (
-                  <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1.3fr] text-[1em] leading-[22px]">
-                    <span className="flex justify-between pr-6"><span>{row.name}</span><span>:</span></span>
+                  <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1.3fr] border-b border-gray-200 px-1 text-[1em] leading-[22px]">
+                    <span className="pr-6">{row.name}</span>
                     <span className={cn(flagged ? "font-bold text-red-600" : "text-green-700")}>
                       {row.value ?? "—"}{flagged && row.flag !== "*" ? ` ${row.flag}` : ""}
                     </span>

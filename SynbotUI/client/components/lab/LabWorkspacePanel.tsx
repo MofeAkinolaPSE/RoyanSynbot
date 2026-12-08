@@ -47,6 +47,9 @@ interface LabWorkspacePanelProps {
   };
   onClose: () => void;
   initialTab?: string;
+  /** Every test ordered on this patient's visit (the queue groups them in one row); the panel switches between them. */
+  visitOrders?: Array<{ id: string | number; test_name?: string; status?: string }>;
+  onSwitchOrder?: (id: string | number, tab: string) => void;
 }
 
 const emptyCollect = { specimen_type: "", container: "", volume: "", specimen_label: "", collected_by: "", notes: "" };
@@ -74,7 +77,7 @@ const lineFlag = (value: string, range: string): "H" | "L" | null => {
   return n < Number(m[1]) ? "L" : n > Number(m[2]) ? "H" : null;
 };
 
-export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: LabWorkspacePanelProps) {
+export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, visitOrders, onSwitchOrder }: LabWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -181,16 +184,33 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
     volume: collectForm.volume || DEFAULT_VOLUME[collectForm.specimen_type || defType] || "",
     specimen_label: collectForm.specimen_label || [order.patient_name, order.test_name].filter(Boolean).join(" - "),
   };
+  // Tests on the same visit still waiting for a specimen: one Collect takes them all (walkthrough, 8 Dec 2026).
+  const siblings = (visitOrders ?? []).filter((o) => String(o.id) !== orderId);
+  const uncollected = siblings.filter((o) => (o.status ?? "ordered") === "ordered");
+  const [collectAll, setCollectAll] = useState(true);
   const collectMut = useMutation({
-    mutationFn: () => api.hospital.lab.collect(orderId, {
-      specimen_type: collect.specimen_type,
-      container: collect.container || undefined,
-      volume: collect.volume || undefined,
-      specimen_label: collect.specimen_label || undefined,
-      notes: collectForm.notes || undefined,
-    }),
+    mutationFn: async () => {
+      const body = {
+        specimen_type: collect.specimen_type,
+        container: collect.container || undefined,
+        volume: collect.volume || undefined,
+        specimen_label: collect.specimen_label || undefined,
+        notes: collectForm.notes || undefined,
+      };
+      const res = await api.hospital.lab.collect(orderId, body);
+      if (collectAll) {
+        for (const o of uncollected) {
+          try {
+            await api.hospital.lab.collect(o.id, { ...body, specimen_label: [order.patient_name, o.test_name].filter(Boolean).join(" - ") });
+          } catch (e: any) {
+            toast({ title: `${o.test_name ?? "Test"}: specimen not collected`, description: e?.message, variant: "destructive" });
+          }
+        }
+      }
+      return res;
+    },
     onSuccess: () => {
-      toast({ title: "Specimen collected - enter the result" });
+      toast({ title: collectAll && uncollected.length ? `Specimens collected for ${uncollected.length + 1} tests - enter the results` : "Specimen collected - enter the result" });
       setCollectForm({ ...emptyCollect });
       setTab("result");
       invalidateAll();
@@ -247,6 +267,8 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
       announceResult(r, "Result saved");
       setResultMode("view");
       invalidateAll();
+      const next = siblings.find((o) => ["sample_collected", "processing", "sent_out"].includes(String(o.status)));
+      if (next && onSwitchOrder) onSwitchOrder(next.id, "result");
     },
     onError: (e: any) => toast({ title: "Failed to save result", description: e.message, variant: "destructive" }),
   });
@@ -320,6 +342,24 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                   <p className="text-xs text-muted-foreground mt-1">Order #{order.id} · Ordered {elapsed(order.ordered_at)} ago</p>
                 </div>
               </div>
+              {(visitOrders?.length ?? 0) > 1 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  <span className="self-center text-xs text-muted-foreground">Tests on this visit:</span>
+                  {visitOrders!.map((o) => {
+                    const on = String(o.id) === orderId;
+                    const done = ["resulted", "verified", "completed"].includes(String(o.status));
+                    return (
+                      <button key={o.id} type="button" disabled={on}
+                              onClick={() => onSwitchOrder?.(o.id, tab)}
+                              className={cn("rounded-full border px-2.5 py-0.5 text-xs",
+                                on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
+                                done && !on && "border-green-500/50 text-green-700 dark:text-green-400")}>
+                        {done ? "✓ " : ""}{o.test_name ?? `#${o.id}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </SheetHeader>
 
             {/* Tabs */}
@@ -447,9 +487,15 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                         </div>
                         <Textarea rows={2} placeholder="Notes (optional)" value={collectForm.notes}
                           onChange={e => setCollectForm(f => ({ ...f, notes: e.target.value }))} />
+                        {uncollected.length > 0 && (
+                          <label className="flex items-center gap-2 text-xs">
+                            <input type="checkbox" checked={collectAll} onChange={(e) => setCollectAll(e.target.checked)} />
+                            Also collect for {uncollected.map((o) => o.test_name ?? `#${o.id}`).join(", ")} (same visit)
+                          </label>
+                        )}
                         <Button size="sm" className="w-full gap-1.5" disabled={collectMut.isPending} onClick={() => collectMut.mutate()}>
                           {collectMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Droplets className="h-3.5 w-3.5" />}
-                          Collect Specimen
+                          {collectAll && uncollected.length ? `Collect specimens (${uncollected.length + 1} tests)` : "Collect Specimen"}
                         </Button>
                       </section>
                     </>
@@ -542,7 +588,8 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                         </Button>
                       )}
 
-                      <ViewReportButton kind="lab" orderIds={[orderId]} className="w-full" />
+                      <ViewReportButton kind="lab" orderIds={(visitOrders?.length ?? 0) > 1 ? visitOrders!.map((o) => o.id) : [orderId]}
+                        label={(visitOrders?.length ?? 0) > 1 ? `View report (all ${visitOrders!.length} tests)` : "View report"} className="w-full" />
 
                       {result.verified_at && (
                         <>

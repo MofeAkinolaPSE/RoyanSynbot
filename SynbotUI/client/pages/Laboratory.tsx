@@ -191,6 +191,19 @@ export default function Laboratory() {
     );
   }, [rawOrders, searchTerm]);
 
+  // One queue row per patient visit (walkthrough, 8 Dec 2026): a patient's 3 tests are one row, worked in one panel.
+  const visitKey = (o: LabOrder) => o.encounter_id ? `e${o.encounter_id}` : `p${o.patient_id}-${String(o.ordered_at ?? "").slice(0, 10)}`;
+  const visitGroups = useMemo(() => {
+    const m = new Map<string, LabOrder[]>();
+    for (const o of orders) {
+      const k = visitKey(o);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(o);
+    }
+    return Array.from(m.values());
+  }, [orders]);
+  const [panelVisit, setPanelVisit] = useState<LabOrder[] | null>(null);
+
   const { data: statsData } = useQuery({
     queryKey: ["lab-stats"],
     queryFn: () => api.hospital.lab.stats(),
@@ -294,9 +307,10 @@ export default function Laboratory() {
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
-  function openPanel(order: LabOrder, initialTab?: string) {
+  function openPanel(order: LabOrder, initialTab?: string, visit?: LabOrder[]) {
     setPanelOrder(order);
     setPanelInitialTab(initialTab);
+    setPanelVisit(visit ?? rawOrders.filter((o) => visitKey(o) === visitKey(order)));
   }
 
   function closePanel() {
@@ -516,17 +530,17 @@ export default function Laboratory() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {orders.length === 0 ? (
+                    {visitGroups.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={9} className="py-12 text-center text-muted-foreground">
                           <FlaskConical className="mx-auto mb-2 h-6 w-6 opacity-30" />
                           {searchTerm ? "No orders match your search" : "No orders in queue"}
                         </TableCell>
                       </TableRow>
-                    ) : orders.map(order => (
+                    ) : visitGroups.map(group => { const order = group.find(o => o.is_critical) ?? group.find(o => o.status === "ordered") ?? group[0]; return (
                       <TableRow
                         key={order.id}
-                        onClick={() => openPanel(order)}
+                        onClick={() => openPanel(order, undefined, group)}
                         className={cn(
                           "cursor-pointer transition-colors border-l-2",
                           "hover:bg-muted/50",
@@ -536,7 +550,7 @@ export default function Laboratory() {
                       >
                         {/* Order # */}
                         <TableCell className="font-mono text-xs text-muted-foreground">
-                          #{order.id}
+                          #{group[0].id}{group.length > 1 && <span className="ml-1 font-sans">(+{group.length - 1})</span>}
                         </TableCell>
 
                         {/* Patient */}
@@ -564,7 +578,9 @@ export default function Laboratory() {
                         <TableCell>
                           <div className="flex flex-col gap-0.5">
                             <span className="text-sm font-medium leading-tight">
-                              {order.test_name}
+                              {group.length > 1
+                                ? <>{group.length} tests: {group.map(o => o.test_name).join(", ")}</>
+                                : order.test_name}
                               {order.is_critical && <InlineWarning message="Critical" severity="critical" className="ml-2" />}
                               {order.urgency === "stat" && !order.is_critical && <InlineWarning message="STAT" severity="warning" className="ml-2" />}
                             </span>
@@ -586,6 +602,11 @@ export default function Laboratory() {
                         <TableCell>
                           <div className="flex flex-col gap-1">
                             <StatusBadge status={order.status} />
+                            {group.length > 1 && (
+                              <span className="text-xs text-muted-foreground">
+                                {group.filter(o => ["resulted", "verified", "completed"].includes(String(o.status))).length}/{group.length} resulted
+                              </span>
+                            )}
                             {order.status === "sent_out" && order.external_lab && (
                               <span className="text-xs text-cyan-700 dark:text-cyan-400">{order.external_lab}</span>
                             )}
@@ -602,7 +623,7 @@ export default function Laboratory() {
                           {elapsed(order.ordered_at)}
                         </TableCell>
                       </TableRow>
-                    ))}
+                    ); })}
                   </TableBody>
                 </Table>
               )}
@@ -788,7 +809,18 @@ export default function Laboratory() {
           LAB WORKSPACE PANEL — opens inline on row click, no navigation
       ════════════════════════════════════════════════════════════════════ */}
       {panelOrder && (
-        <LabWorkspacePanel order={panelOrder} initialTab={panelInitialTab} onClose={closePanel} />
+        <LabWorkspacePanel
+          key={panelOrder.id}
+          order={panelOrder}
+          initialTab={panelInitialTab}
+          onClose={closePanel}
+          // the visit's tests, with their current status from the live queue
+          visitOrders={(panelVisit ?? [panelOrder]).map((o) => rawOrders.find((x) => x.id === o.id) ?? o)}
+          onSwitchOrder={(id, tab) => {
+            const o = (panelVisit ?? []).find((x) => String(x.id) === String(id));
+            if (o) { setPanelOrder(rawOrders.find((x) => x.id === o.id) ?? o); setPanelInitialTab(tab); }
+          }}
+        />
       )}
 
       {/* ── Order a Test Dialog (lab-initiated, P13f) ──────────────────────── */}
