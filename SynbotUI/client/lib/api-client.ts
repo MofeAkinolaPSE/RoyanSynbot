@@ -168,6 +168,13 @@ async function fetchJson<T>(endpoint: string): Promise<T> {
   return res.json().then(d => d.data ?? d);
 }
 
+/** One X-ray / CT study on the app's image server (radiology/images). */
+export type PacsStudy = {
+  id: string; study_uid: string; date?: string; time?: string; description: string; accession: string; modalities: string[];
+  images: number | null; series_count: number; patient_id?: string; patient_name?: string; patient_birth_date?: string;
+  institution?: string; received?: string; this_order?: boolean; same_day?: boolean;
+};
+
 async function fetchRaw<T = any>(endpoint: string): Promise<T> {
   let token = await getBearerToken();
   let res = await fetch(apiUrl(endpoint), { cache: "no-store", headers: { "Authorization": `Bearer ${token}` } });
@@ -2357,6 +2364,29 @@ export const api = {
         if (params?.status) qs.set('status', params.status);
         if (params?.modality) qs.set('modality', params.modality);
         if (params?.patient_id) qs.set('patient_id', String(params.patient_id));
+      /** ScanCare images (PACS, Dec 2026): the app's own image server (Orthanc) the X-ray / CT consoles send to. */
+      images: (p: { patient_id?: number | string; mrn?: string; order_id?: number | string }) => {
+        const qs = new URLSearchParams();
+        if (p.order_id) qs.set('order_id', String(p.order_id));
+        else if (p.patient_id) qs.set('patient_id', String(p.patient_id));
+        else if (p.mrn) qs.set('mrn', p.mrn);
+        return fetchRaw<{ mrn: string; studies: PacsStudy[] }>('/radiology/images?' + qs);
+      },
+      linkImages: (order_id: number | string, study_uid: string | null) =>
+        sendJson<any>('/radiology/images/link', 'POST', { order_id: Number(order_id), study_uid }),
+      viewerSession: () => sendJson<{ ok: boolean; viewer_path: string }>('/radiology/images/viewer-session', 'POST', {}),
+      imageServer: () => fetchRaw<any>('/radiology/image-server'),
+      imageServerUnmatched: () => fetchRaw<{ studies: PacsStudy[] }>('/radiology/image-server/unmatched'),
+      imageServerFixId: (study_id: string, mrn: string) => sendJson<any>('/radiology/image-server/unmatched/' + study_id, 'POST', { mrn }),
+      imageSources: () => fetchRaw<{ sources: Array<{ name: string; ae_title: string; host: string; port: number }>; our_ae_title: string }>('/radiology/image-server/sources'),
+      saveImageSource: (p: { name: string; ae_title: string; host: string; port: number }) => sendJson<any>('/radiology/image-server/sources', 'PUT', p),
+      deleteImageSource: (name: string) => sendJson<any>('/radiology/image-server/sources/' + encodeURIComponent(name), 'DELETE', {}),
+      testImageSource: (name: string) => sendJson<{ ok: boolean; message: string }>('/radiology/image-server/sources/' + encodeURIComponent(name) + '/test', 'POST', {}),
+      searchImageSource: (name: string, p: { date_from?: string; date_to?: string; patient_id?: string }) =>
+        sendJson<{ count: number; sample: any[] }>('/radiology/image-server/sources/' + encodeURIComponent(name) + '/search', 'POST', p),
+      fetchImageSource: (name: string, p: { date_from?: string; date_to?: string; patient_id?: string; method?: 'C-MOVE' | 'C-GET' }) =>
+        sendJson<{ count: number; job_id: string | null; message?: string }>('/radiology/image-server/sources/' + encodeURIComponent(name) + '/fetch', 'POST', p),
+      imageServerJobs: () => fetchRaw<{ jobs: Array<{ id: string; state: string; progress: number; created: string; finished?: string; error?: string; details?: string }> }>('/radiology/image-server/jobs'),
         if (params?.encounter_id) qs.set('encounter_id', String(params.encounter_id));
         if (params?.urgency) qs.set('urgency', params.urgency);
         if (params?.date) qs.set('date', params.date);

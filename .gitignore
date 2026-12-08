@@ -51,3 +51,7 @@ datadump
 
 # The hospital certificate authority and server keys (deploy/make-hospital-ca.sh) - never in git
 deploy/hospital-ca/
+
+# ScanCare PACS site-visit photos and recordings - they show real patients. Only the prep notes go in git.
+backend/docs/Post-deployment-mods/Scancare pacs/*
+!backend/docs/Post-deployment-mods/Scancare pacs/PACS_MEETING_PREP.md

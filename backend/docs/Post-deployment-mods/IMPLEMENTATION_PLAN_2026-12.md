@@ -730,4 +730,4 @@ Code state: **NEW** = not built · **PARTLY** = some of it exists · **BUILT, NO
 
 ## Phase 9 — ScanCare PACS (later)
 
-- [ ] **9.1 PACS integration.** Pull images by MRN. Waits for the PACS recording transcripts, screenshots and connection details.
+- [ ] **9.1 PACS integration.** Pull images by MRN. **7 Dec: site visit done** (recordings and photos in `Scancare pacs/`). X-ray is a Fujifilm Console Advance PC at 172.16.1.20/16 and sends by DICOM (IP + AE title). Patient ID = the app MRN. The old PACS server is not accessible. Proposed: a DICOM receiver (Orthanc) on the Royan server that the consoles send to. Questions for the 8 Dec meeting: `Scancare pacs/PACS_MEETING_PREP.md`.

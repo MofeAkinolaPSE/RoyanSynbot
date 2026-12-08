@@ -1,0 +1,250 @@
+"""ScanCare images (PACS): a patient's X-ray / CT images, the browser viewer, and the image-server admin.
+
+  GET    /radiology/images?patient_id= | mrn=          the patient's studies (newest first)
+  POST   /radiology/images/link                        tie a study to a radiology order
+  POST   /radiology/images/viewer-session              sets the viewer cookie (the viewer opens in its own tab)
+  GET    /radiology/viewer/{path}                      the viewer and its images, passed through from Orthanc
+  GET    /radiology/image-server                       status: online, AE title / port / IP to set on consoles
+  GET    /radiology/image-server/unmatched             recent studies whose Patient ID is no patient's MRN
+  POST   /radiology/image-server/unmatched/{id}        correct a study's Patient ID
+  GET|PUT|DELETE /radiology/image-server/sources       machines / old servers to fetch images from
+  POST   /radiology/image-server/sources/{name}/test   DICOM echo
+  POST   /radiology/image-server/sources/{name}/search what it holds for a date range
+  POST   /radiology/image-server/sources/{name}/fetch  copy it into the app's image server (background)
+  GET    /radiology/image-server/jobs                  those background fetches
+
+Who sees images: the people who open Scancare (Radiology) or the patient record's clinical side. The admin side is
+admin and management. The viewer runs in its own tab, which cannot send the app's sign-in token, so the app first
+asks for a short-lived viewer cookie (same checks), and only read requests (GET) go through to Orthanc.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+from typing import Optional
+
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from src.constants import JWT_SECRET
+from src.db import audit_event
+from src.middleware import require_role
+from src.services import pacs
+
+log = logging.getLogger(__name__)
+router = APIRouter(prefix="/radiology", tags=["Radiology images (PACS)"])
+
+VIEW_ROLES = ("admin", "management", "ops", "doctor", "nurse", "radiology", "physiotherapist")
+ADMIN_ROLES = ("admin", "management")
+COOKIE = "royan_pacs"
+COOKIE_PATH = "/radiology/viewer"
+VIEWER_HOURS = 8
+# Orthanc paths the viewer never needs: configuration, jobs, queries, tools, exports.
+_BLOCKED = ("modalities", "jobs", "queries", "tools", "peers", "exports", "changes", "plugins/", "app/", "ui/",
+            "orthanc-explorer", "statistics")
+
+
+def _err(exc: pacs.PacsError):
+    raise HTTPException(status_code=exc.status, detail=exc.detail)
+
+
+async def _run(fn, *a, **kw):
+    try:
+        return await run_in_threadpool(fn, *a, **kw)
+    except pacs.PacsError as exc:
+        _err(exc)
+
+
+# ── A patient's images ────────────────────────────────────────────────────────
+
+@router.get("/images")
+async def patient_images(patient_id: Optional[int] = Query(None), mrn: Optional[str] = Query(None, max_length=60),
+                         order_id: Optional[int] = Query(None), user=Depends(require_role(*VIEW_ROLES))):
+    from src.fin.db import q1, tx
+    order = None
+    with tx() as conn:
+        if order_id:
+            order = q1(conn, """SELECT o.id, o.patient_id, o.pacs_study_uid, o.order_date, o.created_at, o.modality, o.test_name
+                                FROM royan_radiology_orders o WHERE o.id = %s""", (order_id,))
+            if not order:
+                raise HTTPException(status_code=404, detail="Order not found")
+            patient_id = order["patient_id"]
+        if patient_id:
+            p = q1(conn, "SELECT id, mrn FROM royan_patients WHERE id = %s", (patient_id,))
+            if not p:
+                raise HTTPException(status_code=404, detail="Patient not found")
+            mrn = p["mrn"]
+    if not (mrn or "").strip():
+        raise HTTPException(status_code=422, detail="Give patient_id, mrn or order_id")
+    studies = await _run(pacs.studies_for_mrn, mrn)
+    if order:
+        day = str(order.get("order_date") or order.get("created_at") or "")[:10].replace("-", "")
+        for s in studies:
+            s["this_order"] = bool((order["pacs_study_uid"] and s["study_uid"] == order["pacs_study_uid"])
+                                   or (s["accession"] and s["accession"].strip() == str(order["id"])))
+            s["same_day"] = bool(day and s["date"] == day)
+    return {"mrn": mrn, "studies": studies}
+
+
+class LinkBody(BaseModel):
+    order_id: int
+    study_uid: Optional[str] = Field(None, max_length=128)     # None = unlink
+
+
+@router.post("/images/link")
+def link_study(body: LinkBody, user=Depends(require_role("admin", "management", "radiology", "doctor"))):
+    from src.fin.db import ex, q1, tx
+    with tx() as conn:
+        if not q1(conn, "SELECT 1 FROM royan_radiology_orders WHERE id = %s", (body.order_id,)):
+            raise HTTPException(status_code=404, detail="Order not found")
+        ex(conn, "UPDATE royan_radiology_orders SET pacs_study_uid = %s, updated_at = now() WHERE id = %s",
+           ((body.study_uid or "").strip() or None, body.order_id))
+    audit_event("radiology_images_linked", {"order_id": body.order_id, "study_uid": body.study_uid},
+                actor_id=user.get("sub"), subject_type="radiology_order", subject_id=str(body.order_id))
+    return {"ok": True}
+
+
+# ── The viewer ────────────────────────────────────────────────────────────────
+
+@router.post("/images/viewer-session")
+def viewer_session(request: Request, response: Response, user=Depends(require_role(*VIEW_ROLES))):
+    exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=VIEWER_HOURS)
+    token = jwt.encode({"sub": user.get("sub"), "typ": "pacs-viewer", "exp": exp}, JWT_SECRET, algorithm="HS256")
+    secure = (request.headers.get("x-forwarded-proto") or request.url.scheme) == "https"
+    response.set_cookie(COOKIE, token, max_age=VIEWER_HOURS * 3600, path=COOKIE_PATH, httponly=True,
+                        secure=secure, samesite="lax")
+    return {"ok": True, "viewer_path": f"{COOKIE_PATH}/stone-webviewer/index.html", "expires_in": VIEWER_HOURS * 3600}
+
+
+def _viewer_user(request: Request) -> Optional[dict]:
+    tok = request.cookies.get(COOKIE)
+    if not tok:
+        return None
+    try:
+        payload = jwt.decode(tok, JWT_SECRET, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return None
+    return payload if payload.get("typ") == "pacs-viewer" else None
+
+
+_NOT_SIGNED_IN = """<!doctype html><meta charset="utf-8"><title>Images</title>
+<body style="font-family:system-ui;padding:3rem;max-width:36rem;margin:auto;color:#334">
+<h2>Open the images from the app</h2><p>This viewer opens from a patient's record or a Scancare order in the Royan app
+(the <b>View images</b> button). Your viewing session may have ended: go back to the app and open the images again.</p>"""
+
+
+@router.get("/viewer/{path:path}")
+async def viewer_proxy(path: str, request: Request):
+    who = _viewer_user(request)
+    if not who:
+        if path.endswith(".html") or path in ("", "stone-webviewer/"):
+            return HTMLResponse(_NOT_SIGNED_IN, status_code=401)
+        raise HTTPException(status_code=401, detail="Open the images from the app")
+    clean = path.lstrip("/")
+    if ".." in clean or clean.startswith(_BLOCKED):
+        raise HTTPException(status_code=403, detail="Not available in the viewer")
+    import httpx
+    url = f"{pacs.ORTHANC_URL}/{clean}"
+    fwd = {k: v for k, v in request.headers.items() if k.lower() in ("accept", "range", "if-none-match", "if-modified-since")}
+    client = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0), auth=pacs._AUTH)
+    try:
+        req = client.build_request("GET", url, params=request.query_params, headers=fwd)
+        upstream = await client.send(req, stream=True)
+    except httpx.HTTPError:
+        await client.aclose()
+        raise HTTPException(status_code=503, detail="The image server is not reachable")
+    keep = {k: v for k, v in upstream.headers.items()
+            if k.lower() in ("content-type", "content-length", "etag", "last-modified", "cache-control", "content-range", "accept-ranges")}
+    keep.setdefault("Cache-Control", "private, max-age=600")
+
+    async def body():
+        try:
+            async for chunk in upstream.aiter_raw():
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+    return StreamingResponse(body(), status_code=upstream.status_code, headers=keep)
+
+
+# ── Image server admin ────────────────────────────────────────────────────────
+
+@router.get("/image-server")
+async def image_server_status(user=Depends(require_role(*VIEW_ROLES))):
+    return await run_in_threadpool(pacs.status)
+
+
+@router.get("/image-server/unmatched")
+async def image_server_unmatched(user=Depends(require_role(*ADMIN_ROLES, "radiology"))):
+    return {"studies": await _run(pacs.unmatched)}
+
+
+class FixIdBody(BaseModel):
+    mrn: str = Field(..., max_length=60)
+
+
+@router.post("/image-server/unmatched/{study_id}")
+async def image_server_fix_id(study_id: str, body: FixIdBody, user=Depends(require_role(*ADMIN_ROLES, "radiology"))):
+    out = await _run(pacs.set_patient_id, study_id, body.mrn)
+    audit_event("radiology_images_patient_id_fixed", {"study": study_id, "mrn": out["mrn"]}, actor_id=user.get("sub"),
+                subject_type="pacs_study", subject_id=study_id)
+    return out
+
+
+class SourceBody(BaseModel):
+    name: str = Field(..., max_length=32)
+    ae_title: str = Field(..., max_length=16)
+    host: str = Field(..., max_length=100)
+    port: int = 104
+
+
+@router.get("/image-server/sources")
+async def image_server_sources(user=Depends(require_role(*ADMIN_ROLES))):
+    return {"sources": await _run(pacs.sources), "our_ae_title": pacs.ae_title()}
+
+
+@router.put("/image-server/sources")
+async def image_server_save_source(body: SourceBody, user=Depends(require_role(*ADMIN_ROLES))):
+    out = await _run(pacs.save_source, body.name, body.ae_title, body.host, body.port)
+    audit_event("pacs_source_saved", body.model_dump(), actor_id=user.get("sub"), subject_type="pacs_source", subject_id=body.name)
+    return out
+
+
+@router.delete("/image-server/sources/{name}")
+async def image_server_delete_source(name: str, user=Depends(require_role(*ADMIN_ROLES))):
+    await _run(pacs.delete_source, name)
+    audit_event("pacs_source_deleted", {"name": name}, actor_id=user.get("sub"), subject_type="pacs_source", subject_id=name)
+    return {"ok": True}
+
+
+@router.post("/image-server/sources/{name}/test")
+async def image_server_test_source(name: str, user=Depends(require_role(*ADMIN_ROLES))):
+    return await _run(pacs.test_source, name)
+
+
+class FetchBody(BaseModel):
+    date_from: Optional[str] = Field(None, max_length=10)     # YYYY-MM-DD
+    date_to: Optional[str] = Field(None, max_length=10)
+    patient_id: Optional[str] = Field(None, max_length=60)
+    method: str = "C-MOVE"
+
+
+@router.post("/image-server/sources/{name}/search")
+async def image_server_search_source(name: str, body: FetchBody, user=Depends(require_role(*ADMIN_ROLES))):
+    return await _run(pacs.search_source, name, body.date_from, body.date_to, body.patient_id)
+
+
+@router.post("/image-server/sources/{name}/fetch")
+async def image_server_fetch_source(name: str, body: FetchBody, user=Depends(require_role(*ADMIN_ROLES))):
+    out = await _run(pacs.fetch_from_source, name, body.date_from, body.date_to, body.patient_id, body.method)
+    audit_event("pacs_history_fetch", {"source": name, **body.model_dump(), "count": out.get("count")},
+                actor_id=user.get("sub"), subject_type="pacs_source", subject_id=name)
+    return out
+
+
+@router.get("/image-server/jobs")
+async def image_server_jobs(user=Depends(require_role(*ADMIN_ROLES))):
+    return {"jobs": await _run(pacs.jobs)}

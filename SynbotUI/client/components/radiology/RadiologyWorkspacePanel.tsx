@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PatientImages } from "@/components/radiology/PatientImages";
 import { handlePayFirst } from "@/lib/pay-first";
 import { useAuth } from "@/components/AuthProvider";
 import { useNavigate } from "react-router-dom";
@@ -74,25 +75,6 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
   const { data: meData } = useQuery({ queryKey: ["staff-me"], queryFn: () => api.staff.getMe(), staleTime: 600_000 });
   const myName: string = meData?.data?.name ?? meData?.data?.full_name ?? "";
   const isAdmin = payFirstRoles.some((r) => r === "admin" || r === "management");
-
-  // The Scancare image server (PACS) link — where the actual scan images live. Configured once;
-  // the report then offers "Open image viewer" for each study. Wired to the client's server on setup.
-  const { data: pacs } = useQuery({ queryKey: ["radiology-pacs-config"], queryFn: () => api.hospital.radiology.pacsConfig(), staleTime: 600_000 });
-  const pacsViewerUrl: string = pacs?.viewer_url ?? "";
-  const setPacsMut = useMutation({
-    mutationFn: (url: string) => api.hospital.radiology.setPacsConfig(url),
-    onSuccess: () => { toast({ title: "Image-server link saved" }); void qc.invalidateQueries({ queryKey: ["radiology-pacs-config"] }); },
-    onError: (e: any) => toast({ title: "Could not save", description: e.message, variant: "destructive" }),
-  });
-  function openImageViewer() {
-    if (!pacsViewerUrl) return;
-    const url = pacsViewerUrl
-      .replace(/\{study_uid\}/gi, encodeURIComponent(order.pacs_study_uid ?? ""))
-      .replace(/\{mrn\}/gi, encodeURIComponent(order.patient_mrn ?? ""))
-      .replace(/\{order_id\}/gi, encodeURIComponent(String(order.id)))
-      .replace(/\{patient_id\}/gi, encodeURIComponent(String(order.patient_id ?? "")));
-    window.open(url, "_blank", "noopener");
-  }
 
   const { data, isLoading } = useQuery({
     queryKey: ["radiology-panel-order", orderId],
@@ -300,40 +282,11 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                     <DetailRow label="PACS Study UID"     value={order.pacs_study_uid} mono />
                   </section>
                   <Separator />
-                  {/* Images & PACS — the written report is captured in-app; the images live on Scancare's image
-                      server. This is the seam to the client's PACS: set the viewer link once and every study
-                      gets "Open image viewer". Wired to their server on the client site. */}
+                  {/* Images: the X-ray / CT consoles send every study to the app's image server (Dec 2026); this patient's
+                      studies, with the one taken for this order marked. */}
                   <section className="space-y-2">
-                    <SectionLabel icon={<ImageIcon className="h-3.5 w-3.5" />} label="Images & PACS" />
-                    <p className="text-xs text-muted-foreground">
-                      The report is written here; the scan images themselves live on Scancare's image server.
-                      {pacsViewerUrl
-                        ? " Open the viewer to see or download this patient's images."
-                        : " The image server isn't connected yet — it will be wired to your PACS on setup."}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="outline" className="gap-1.5" disabled={!pacsViewerUrl} onClick={openImageViewer}>
-                        <ImageIcon className="h-3.5 w-3.5" /> Open image viewer
-                      </Button>
-                      <Button size="sm" variant="outline" className="gap-1.5" disabled={!pacsViewerUrl} onClick={openImageViewer}
-                        title="Opens the image server where the images can be downloaded">
-                        <Download className="h-3.5 w-3.5" /> Get images
-                      </Button>
-                      {isAdmin && (
-                        <Button size="sm" variant="ghost" className="gap-1.5 text-xs" disabled={setPacsMut.isPending}
-                          onClick={() => {
-                            const url = window.prompt(
-                              "Scancare image-server (PACS) link.\nUse {study_uid}, {mrn}, {order_id} or {patient_id} as placeholders — they are filled in per study.",
-                              pacsViewerUrl);
-                            if (url != null) setPacsMut.mutate(url.trim());
-                          }}>
-                          {pacsViewerUrl ? "Change image-server link" : "Connect image server"}
-                        </Button>
-                      )}
-                    </div>
-                    {!pacsViewerUrl && !isAdmin && (
-                      <p className="text-xs italic text-muted-foreground">Ask an administrator to connect the image server.</p>
-                    )}
+                    <SectionLabel icon={<ImageIcon className="h-3.5 w-3.5" />} label="Images" />
+                    <PatientImages orderId={order.id} />
                   </section>
                   <Separator />
                   <section>

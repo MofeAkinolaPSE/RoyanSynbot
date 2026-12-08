@@ -24,6 +24,8 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
+import { ImageServerCard } from "@/components/radiology/ImageServerCard";
+import { useAuth } from "@/components/AuthProvider";
 import { HelpHint } from "@/components/help/HelpHint";
 import { WalkInOrderDialog } from "@/components/radiology/WalkInOrderDialog";
 import { ScancareDashboard, ScancareToBill } from "@/components/radiology/ScancareDashboard";
@@ -98,6 +100,10 @@ export default function Radiology() {
     setPanelInitialTab(initialTab);
   }
 
+  // The image server (X-ray / CT images, Dec 2026): set up and fetch old images - admin and management.
+  const { roles: myRoles } = useAuth();
+  const canManageImages = myRoles.some((r) => r === "admin" || r === "management");
+
   function closePanel() {
     setPanelOrder(null);
     setPanelInitialTab(undefined);
@@ -165,7 +171,10 @@ export default function Radiology() {
           <TabsTrigger value="worklist" data-tour-id="radiology-worklist-tab">Worklist</TabsTrigger>
           <TabsTrigger value="tobill">Not yet billed</TabsTrigger>
           <TabsTrigger value="stats">TAT & Volume</TabsTrigger>
+          {canManageImages && <TabsTrigger value="images" data-tour-id="radiology-image-server-tab">Image server</TabsTrigger>}
         </TabsList>
+
+        {canManageImages && <TabsContent value="images" className="mt-4"><ImageServerCard /></TabsContent>}
 
         <TabsContent value="dashboard" className="mt-4"><ScancareDashboard /></TabsContent>
         <TabsContent value="billing" className="mt-4"><ScancareBilling /></TabsContent>
