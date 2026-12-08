@@ -91,13 +91,14 @@ def _patient_block(conn, patient_id: int, encounter_id: Optional[int], ref_by: O
 
 # The department heading for a test the catalog does not place (most Hope tests), as Scancare's reports head them.
 _DEPARTMENTS = [
+    # first: a urine or stool culture is microbiology, not chemistry / parasitology
+    ("MICROBIOLOGY", ("CULTURE", "M/C/S", "MC/S", "MCS", "SWAB", "GRAM", "AFB", "SENSITIVITY", "GENE XPERT", "ACID FAST")),
     ("CHEMISTRY", ("URINALYSIS", "URINE")),
     ("SEROLOGY", ("HIV", "HBSAG", "HEPATITIS", "HCV", "VDRL", "WIDAL", "H. PYLORI", "H.PYLORI", "PYLORI", "RHEUMATOID",
                   "ASO", "CRP", "RETRO", "SYPHILIS")),
     ("ENDOCRINOLOGY", ("THYROID", "TSH", "T3", "T4", "HORMON", "PROLACTIN", "FSH", "LH", "PROGESTERONE", "OESTROGEN",
                        "ESTRADIOL", "TESTOSTERONE", "PSA", "BETA HCG", "B-HCG", "INSULIN", "CORTISOL")),
     ("PARASITOLOGY", ("MALARIA", "MP ", "STOOL", "OVA", "PARASITE", "SKIN SNIP")),
-    ("MICROBIOLOGY", ("CULTURE", "M/C/S", "MCS", "SWAB", "GRAM", "AFB", "SENSITIVITY")),
     ("BIOCHEMISTRY", ("ELECTROLYTE", "UREA", "CREATININE", "E/U/CR", "EUCR", "LIVER FUNCTION", "LFT", "LIPID", "CHOLESTEROL",
                       "GLUCOSE", "SUGAR", "FBS", "RBS", "HBA1C", "URIC", "CALCIUM", "BILIRUBIN", "PROTEIN", "ALBUMIN",
                       "AMYLASE", "PHOSPHATE", "MAGNESIUM", "KIDNEY", "RENAL", "OGTT", "TRIGLYCERIDE", "ALKALINE")),
@@ -146,6 +147,10 @@ def _range(a: Dict[str, Any]) -> Optional[str]:
 def _flag(value: Any, rng: Optional[str], given: Optional[bool]) -> Optional[str]:
     """H / L against the printed range when the value and range are numbers; the entered flag otherwise."""
     v = _num(value)
+    # a value picked as a band ("11 - 20" pus cells, "> 50"): its lower end is what can be too high
+    band = re.match(r"^\s*(?:>\s*)?([\d.]+)(?:\s*[-–]\s*([\d.]+))?\s*$", str(value or "")) if v is None else None
+    if band:
+        v = float(band.group(1))
     m = re.match(r"^\s*([\d.]+)\s*[-–]\s*([\d.]+)", rng or "")
     if v is not None and m:
         lo, hi = float(m.group(1)), float(m.group(2))
@@ -154,7 +159,25 @@ def _flag(value: Any, rng: Optional[str], given: Optional[bool]) -> Optional[str
         if v > hi:
             return "H"
         return None
+    # one-sided ranges: "< 5.2", "<= 0.15", "> 1.0", ">= 15"
+    m = re.match(r"^\s*(<=?|>=?)\s*([\d.]+)\s*$", rng or "")
+    if v is not None and m:
+        op, x = m.group(1), float(m.group(2))
+        if op == "<" and v >= x or op == "<=" and v > x:
+            return "H"
+        if op == ">" and v <= x or op == ">=" and v < x:
+            return "L"
+        return None
+    # a qualitative line against its normal answer: "Reactive" where "Non-reactive" is normal
+    r = (rng or "").strip().lower()
+    val = str(value or "").strip().lower()
+    if val and r in _NORMAL_WORDS and val != r and not val.startswith(r):
+        return "A"
     return "*" if given else None
+
+
+_NORMAL_WORDS = {"negative", "non-reactive", "nonreactive", "not seen", "not detected", "nil", "absent", "normal",
+                 "no growth", "no afb seen", "mtb not detected", "compatible", "clear", "immune"}
 
 
 def _rows(results: List[Dict[str, Any]], test_name: str) -> tuple:
@@ -169,7 +192,7 @@ def _rows(results: List[Dict[str, Any]], test_name: str) -> tuple:
                 val = a.get("observed_value", a.get("value"))
                 rows.append({"name": a.get("name"), "value": val, "unit": a.get("unit"), "range": rng,
                              "flag": "C" if a.get("is_critical") else _flag(val, rng, a.get("is_abnormal")),
-                             "comment": a.get("comment")})
+                             "comment": a.get("comment"), "section": a.get("section")})
         elif isinstance(data, dict) and data.get("parameter"):
             rng = data.get("range") or r.get("reference_range")          # Hope: {"parameter","result","uom","range"}
             rows.append({"name": data["parameter"], "value": data.get("result"), "unit": data.get("uom") or data.get("unit"),
@@ -202,7 +225,8 @@ def lab_report(order_ids: List[int]) -> Dict[str, Any]:
             raise ValueError("A report covers one patient's tests")
         results = q(conn, """SELECT * FROM royan_lab_results WHERE lab_order_id = ANY(%s) ORDER BY lab_order_id, id""",
                     ([o["id"] for o in orders],))
-        specimens = {r["lab_order_id"]: r for r in q(conn, """SELECT DISTINCT ON (lab_order_id) lab_order_id, collected_at, received_at
+        specimens = {r["lab_order_id"]: r for r in q(conn, """SELECT DISTINCT ON (lab_order_id) lab_order_id, collected_at, received_at,
+                                                                      specimen_type, container
                                                                FROM royan_lab_specimens WHERE lab_order_id = ANY(%s)
                                                                ORDER BY lab_order_id, id DESC""", ([o["id"] for o in orders],))}
         first = orders[0]
@@ -230,15 +254,30 @@ def lab_report(order_ids: List[int]) -> Dict[str, Any]:
             # the test's name decides (the catalog files most tests under haematology); the catalog only as a fallback
             dept = department(o.get("test_name"), o.get("category"))
             sec = sections.setdefault(dept, {"heading": f"{dept} REPORT", "tests": []})
+            sp = specimens.get(o["id"]) or {}
+            last = use[-1] if use else {}
             sec["tests"].append({"order_id": o["id"], "test_name": (o["test_name"] or "").upper(), "status": o["status"],
                                  "rows": rows, "notes": notes, "resulted": bool(use),
                                  "verified": any(r.get("verified_at") for r in use),
-                                 "amended": any(r.get("amends_result_id") for r in use)})
+                                 "amended": any(r.get("amends_result_id") for r in use),
+                                 "amendment_reason": last.get("amendment_reason"),
+                                 # the detail line under the test (walkthrough, 8 Dec 2026)
+                                 "specimen": " / ".join(x for x in ((sp.get("specimen_type") or o.get("sample_type") or "").strip().capitalize(),
+                                                                    (sp.get("container") or "").strip()) if x) or None,
+                                 "collected_at": _when(sp.get("collected_at") or o.get("sample_collected_at")),
+                                 "reported_at": _when(last.get("resulted_at")),
+                                 "verified_at": _when(last.get("verified_at")),
+                                 "_resulted_by": last.get("resulted_by"), "_verified_by": last.get("verified_by"),
+                                 "priority": o.get("priority") if (o.get("priority") or "routine") != "routine" else None})
             for r in use:
                 signer_ids += [r.get("resulted_by"), r.get("verified_by")]
-            sp = specimens.get(o["id"]) or {}
             received.append(sp.get("received_at") or sp.get("collected_at") or o.get("sample_collected_at"))
         people = _people(conn, signer_ids)
+    for sec in sections.values():
+        for t in sec["tests"]:
+            by, ver = people.get(str(t.pop("_resulted_by") or "")), people.get(str(t.pop("_verified_by") or ""))
+            t["reported_by"] = by["name"].title() if by else None
+            t["verified_by"] = ver["name"].title() if ver else None
     signatories, seen = [], set()
     for sid in signer_ids:
         p = people.get(str(sid)) if sid else None

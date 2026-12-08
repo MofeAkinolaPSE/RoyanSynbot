@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
   User, FlaskConical, TestTube, Droplets, SendHorizonal, ShieldCheck,
-  History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle,
+  History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle, ChevronDown, ChevronRight,
 } from "lucide-react";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { api } from "@/lib/api-client";
@@ -56,7 +56,16 @@ interface LabWorkspacePanelProps {
 const emptyCollect = { specimen_type: "", container: "", volume: "", specimen_label: "", collected_by: "", notes: "" };
 const emptySendOut = { external_lab: "", notes: "" };
 const emptyResultForm = { result_value: "", result_unit: "", reference_range: "", is_critical: false, notes: "" };
-type ParamRow = { name: string; value: string; unit: string; reference_range: string; options?: string[] };
+type ParamRow = { name: string; value: string; unit: string; reference_range: string; options?: string[]; section?: string };
+/** A dropdown answer other than the normal one ("Reactive" where "Non-reactive" is normal) - as the report flags it. */
+const NORMAL_WORDS = ["negative", "non-reactive", "nonreactive", "not seen", "not detected", "nil", "absent", "normal",
+  "no growth", "no afb seen", "mtb not detected", "compatible", "clear", "immune"];
+function qualAbnormal(value: string, range: string) {
+  const v = (value ?? "").trim().toLowerCase(), r = (range ?? "").trim().toLowerCase();
+  return !!v && NORMAL_WORDS.includes(r) && v !== r && !v.startsWith(r);
+}
+/** Long sections (the antibiotic list) start folded until the lab needs them. */
+const FOLDED_SECTIONS = ["Antibiotic sensitivity"];
 
 const CONTAINERS = [
   "EDTA bottle (purple)", "Plain bottle (red)", "Fluoride oxalate (grey)", "Citrate bottle (blue)", "Lithium heparin (green)",
@@ -91,6 +100,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
   const [amendReason, setAmendReason] = useState("");
   const [params, setParams] = useState<ParamRow[]>([]);
   const [linesLocked, setLinesLocked] = useState(false);
+  const [openSections, setOpenSections] = useState<Set<string>>(new Set());
   const [linesSource, setLinesSource] = useState<string | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -140,7 +150,16 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
     if (prior.length) {
       setLinesLocked(false);
       setParams(prior.map((a: any) => ({ name: a.name ?? "", value: String(a.observed_value ?? ""), unit: a.unit ?? "",
-        reference_range: a.reference_range ?? (a.normal_low != null && a.normal_high != null ? `${a.normal_low} - ${a.normal_high}` : "") })));
+        reference_range: a.reference_range ?? (a.normal_low != null && a.normal_high != null ? `${a.normal_low} - ${a.normal_high}` : ""),
+        section: a.section ?? undefined })));
+      // the template's dropdowns back on the lines being edited
+      api.hospital.lab.parameters(order.test_name ?? "", order.id).then((d: any) => {
+        const byName = new Map<string, any>((d?.parameters ?? []).map((r: any) => [String(r.name).toLowerCase(), r]));
+        setParams((cur) => cur.map((c) => {
+          const t = byName.get(c.name.toLowerCase());
+          return t ? { ...c, options: Array.isArray(t.options) ? t.options : c.options, section: c.section ?? t.section } : c;
+        }));
+      }).catch(() => undefined);
     } else if (resultMode !== "view" && result?.result_data?.value != null) {
       setLinesLocked(false);
       setParams([{ name: order.test_name ?? "", value: String(result.result_data.value), unit: result.result_data.unit ?? "",
@@ -153,7 +172,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
         if (!rows.length) return;
         setParams((cur) => (cur.some((c) => c.value.trim()) ? cur
           : rows.map((r) => ({ name: r.name ?? "", value: "", unit: r.unit ?? "", reference_range: r.reference_range ?? "",
-                               options: Array.isArray(r.options) ? r.options : undefined }))));
+                               options: Array.isArray(r.options) ? r.options : undefined, section: r.section ?? undefined }))));
         setLinesLocked(!!d.locked);
         setLinesSource(d.locked ? `the ${d.template ?? "test"} template` : "the last result for this test");
       }).catch(() => undefined);
@@ -238,6 +257,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
     return {
       parameters: params.filter((p) => p.name.trim() && p.value.trim()).map((p) => ({
         name: p.name.trim(), value: p.value.trim(), unit: p.unit.trim() || undefined, reference_range: p.reference_range.trim() || undefined,
+        section: p.section || undefined,
       })),
       is_critical: resultForm.is_critical,
       notes: resultForm.notes || undefined,
@@ -650,8 +670,25 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                           <div className="grid grid-cols-[1.4fr_1fr_0.8fr_1fr_28px] gap-1.5 text-xs font-medium text-muted-foreground">
                             <span>Investigation</span><span>Observed value</span><span>Units</span><span>Normal range</span><span />
                           </div>
-                          {params.map((p, i) => (
-                            <div key={i} className="grid grid-cols-[1.4fr_1fr_0.8fr_1fr_28px] items-center gap-1.5">
+                          {params.map((p, i) => {
+                            // Sub-headings as on the printed report (Macroscopy, Microscopy, Culture, Sensitivity ...)
+                            const head = p.section && p.section !== params[i - 1]?.section ? p.section : null;
+                            const sectionCount = p.section ? params.filter(x => x.section === p.section).length : 0;
+                            const sectionFilled = p.section ? params.some(x => x.section === p.section && x.value.trim()) : false;
+                            const folded = !!p.section && FOLDED_SECTIONS.includes(p.section) && !openSections.has(p.section) && !sectionFilled;
+                            return (
+                            <div key={i} className="contents">
+                            {head && (
+                              <button type="button"
+                                className="mt-1 flex w-full items-center gap-1 border-b pb-0.5 text-left text-[11px] font-semibold uppercase tracking-wide text-primary"
+                                onClick={() => setOpenSections(s => { const n = new Set(s); if (folded) n.add(head); else n.delete(head); return n; })}>
+                                {FOLDED_SECTIONS.includes(head) ? (folded ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />) : null}
+                                {head}
+                                {folded && <span className="font-normal normal-case text-muted-foreground"> - {sectionCount} lines, click to open</span>}
+                              </button>
+                            )}
+                            {!folded && (
+                            <div className="grid grid-cols-[1.4fr_1fr_0.8fr_1fr_28px] items-center gap-1.5">
                               <Input className={cn("h-8 text-xs", linesLocked && "border-transparent bg-muted/60 font-medium")} value={p.name}
                                 readOnly={linesLocked} tabIndex={linesLocked ? -1 : 0} placeholder="Investigation"
                                 onChange={e => setParams(ps => ps.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
@@ -660,7 +697,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                                   // Qualitative line: a dropdown, as on Hope's result screen
                                   <Select value={p.value || undefined}
                                     onValueChange={v => setParams(ps => ps.map((x, j) => j === i ? { ...x, value: v } : x))}>
-                                    <SelectTrigger className={cn("h-8 text-xs", p.value && p.reference_range && !/\d/.test(p.reference_range) && p.value !== p.reference_range && "font-semibold text-red-700 dark:text-red-400")}>
+                                    <SelectTrigger className={cn("h-8 text-xs", qualAbnormal(p.value, p.reference_range) && "font-semibold text-red-700 dark:text-red-400")}>
                                       <SelectValue placeholder="Select" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -693,7 +730,10 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             </div>
-                          ))}
+                            )}
+                            </div>
+                            );
+                          })}
                           <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => { setLinesLocked(false); setParams(ps => [...ps, blankParam()]); }}>
                             <Plus className="h-3.5 w-3.5" /> Add line
                           </Button>

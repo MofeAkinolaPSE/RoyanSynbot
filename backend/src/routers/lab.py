@@ -121,6 +121,7 @@ class ResultParameter(BaseModel):
     unit: Optional[str] = None
     reference_range: Optional[str] = None
     is_abnormal: Optional[bool] = None
+    section: Optional[str] = None          # the sub-heading it prints under (Macroscopy, Culture, ...)
 
     model_config = {"extra": "ignore"}
 
@@ -373,8 +374,9 @@ def _build_result_row(order: dict, payload: "LabResultCreate", resulted_by: str)
         analytes_out = [{"name": p.name.strip(), "observed_value": p.value.strip(), "unit": (p.unit or "").strip() or None,
                          "reference_range": (p.reference_range or "").strip() or None,
                          "is_abnormal": bool(p.is_abnormal) if p.is_abnormal is not None
-                         else _flag(p.value, p.reference_range, None) in ("H", "L"),
-                         "is_critical": False} for p in params]
+                         else _flag(p.value, p.reference_range, None) in ("H", "L", "A"),
+                         "is_critical": False, **({"section": p.section.strip()} if (p.section or "").strip() else {})}
+                        for p in params]
         data["result_data"] = {**(payload.result_data or {}), "analytes": analytes_out}
         if not payload.result_summary:
             data["result_summary"] = "; ".join(

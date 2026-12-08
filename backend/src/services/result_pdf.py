@@ -84,28 +84,48 @@ def _lab_body(r: Dict[str, Any]) -> List[Any]:
     for sec in r.get("sections") or []:
         out.append(_para(sec["heading"], "head"))
         for t in sec["tests"]:
-            out.append(_para(t["test_name"], "test"))
+            out.append(_para(t["test_name"] + (f"  ({str(t['priority']).upper()})" if t.get("priority") else ""), "test"))
+            detail = "   ·   ".join(x for x in (
+                t.get("specimen") and f"Specimen: {t['specimen']}", t.get("collected_at") and f"Collected: {t['collected_at']}",
+                t.get("reported_at") and f"Reported: {t['reported_at']}" + (f" by {t['reported_by']}" if t.get("reported_by") else ""),
+                t.get("verified_at") and f"Verified: {t['verified_at']}" + (f" by {t['verified_by']}" if t.get("verified_by") else ""))
+                if x)
+            if detail:
+                out.append(_para(detail, "small"))
             if not t["resulted"]:
                 out.append(_para("Result not ready yet.", "small"))
                 continue
-            data = [[_para("Investigation", "cellb"), _para("Observed value", "cellb"), _para("Units", "cellb"),
-                     _para("Normal range", "cellb"), _para("", "cellb")]]
-            flagged = []
-            for i, row in enumerate(t["rows"], start=1):
-                flag = {"H": "High", "L": "Low", "C": "Critical", "*": "Abnormal"}.get(row.get("flag") or "", "")
-                data.append([_para(row.get("name"), "cell"), _para(row.get("value"), "cellb" if flag else "cell"),
-                             _para(row.get("unit"), "cell"), _para(row.get("range"), "cell"), _para(flag, "cellb")])
+            data = [[_para("Parameter", "cellb"), _para("Result", "cellb"), _para("Flag", "cellb"), _para("Units", "cellb"),
+                     _para("Reference range", "cellb")]]
+            flagged, heads = [], []
+            prev = None
+            for row in t["rows"]:
+                if row.get("section") and row["section"] != prev:       # Macroscopy / Microscopy / Culture ...
+                    heads.append(len(data))
+                    data.append([_para(str(row["section"]).upper(), "cellb"), "", "", "", ""])
+                prev = row.get("section")
+                flag = {"H": "H", "L": "L", "C": "C", "A": "A"}.get(row.get("flag") or "", "")
+                value = _esc(row.get("value"))
+                if row.get("comment"):
+                    value += f"<br/><i>{_esc(row['comment'])}</i>"
+                data.append([_para(row.get("name"), "cell"), Paragraph(value, S["cellb" if flag else "cell"]),
+                             _para(flag, "cellb"), _para(row.get("unit"), "cell"), _para(row.get("range"), "cell")])
                 if flag:
-                    flagged.append(i)
-            tb = Table(data, colWidths=[60 * mm, 35 * mm, 25 * mm, 40 * mm, 20 * mm], repeatRows=1)
+                    flagged.append(len(data) - 1)
+            tb = Table(data, colWidths=[62 * mm, 40 * mm, 12 * mm, 26 * mm, 40 * mm], repeatRows=1)
             style = [("LINEBELOW", (0, 0), (-1, 0), 0.75, colors.black), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F2F4F7")),
                      ("LINEBELOW", (0, 1), (-1, -1), 0.25, colors.HexColor("#DDDDDD"))]
-            style += [("TEXTCOLOR", (1, i), (1, i), colors.HexColor("#B42318")) for i in flagged]
-            style += [("TEXTCOLOR", (4, i), (4, i), colors.HexColor("#B42318")) for i in flagged]
+            style += [s for i in heads for s in (("SPAN", (0, i), (-1, i)), ("LINEBELOW", (0, i), (-1, i), 0.5, colors.grey))]
+            style += [("TEXTCOLOR", (1, i), (2, i), colors.HexColor("#B42318")) for i in flagged]
             tb.setStyle(TableStyle(style))
             out.append(tb)
-            for n in t.get("notes") or []:
-                out.append(_para(n, "small"))
+            if t.get("notes"):
+                out.append(_para("Comment: " + " ".join(t["notes"]), "small"))
+            if t.get("amended"):
+                out.append(_para("This result was amended after verification"
+                                 + (f": {t['amendment_reason']}" if t.get("amendment_reason") else "."), "small"))
+    out += [Spacer(1, 2 * mm), _para("Flags: H = above the reference range · L = below · A = abnormal finding · C = critical value", "small")]
     if r.get("note"):
         out += [Spacer(1, 3 * mm), _para(r["note"], "small")]
     return out

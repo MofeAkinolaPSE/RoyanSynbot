@@ -186,35 +186,65 @@ function LabBody({ r }: { r: Dict }) {
           {s.tests.map((t: Dict) => (
             <div key={t.order_id} className="mb-3">
               {/* Walkthrough (8 Dec 2026): the test name as the heading, its parameters in a table beneath. */}
-              {t.test_name && <p className="mb-1 text-[1.18em] font-bold uppercase" style={{ color: BLUE }}>{t.test_name}</p>}
+              {t.test_name && (
+                <p className="mb-0.5 text-[1.18em] font-bold uppercase" style={{ color: BLUE }}>
+                  {t.test_name}
+                  {t.priority && <span className="ml-2 text-[0.75em] text-red-600">({String(t.priority).toUpperCase()})</span>}
+                </p>
+              )}
+              {/* Walkthrough (8 Dec 2026): what was tested and when, under each test */}
+              {(t.specimen || t.collected_at || t.reported_at) && (
+                <p className="mb-1 text-[0.864em] text-gray-700">
+                  {[t.specimen && `Specimen: ${t.specimen}`, t.collected_at && `Collected: ${t.collected_at}`,
+                    t.reported_at && `Reported: ${t.reported_at}${t.reported_by ? ` by ${t.reported_by}` : ""}`,
+                    t.verified_at && `Verified: ${t.verified_at}${t.verified_by ? ` by ${t.verified_by}` : ""}`]
+                    .filter(Boolean).join("   ·   ")}
+                </p>
+              )}
               {!t.resulted && <p className="text-[1em] italic text-gray-600">Result not ready yet.</p>}
               {t.resulted && t.rows.length > 0 && (
-                <div className="grid grid-cols-[2fr_1fr_1fr_1.3fr] border-y border-gray-700 bg-gray-100 px-1 text-[0.909em] font-bold">
-                  <span>PARAMETER</span><span>RESULT</span><span>UNITS</span><span>NORMAL RANGE</span>
+                <div className="grid grid-cols-[2fr_1.2fr_0.4fr_0.9fr_1.3fr] border-y border-gray-700 bg-gray-100 px-1 text-[0.909em] font-bold">
+                  <span>PARAMETER</span><span>RESULT</span><span>FLAG</span><span>UNITS</span><span>REFERENCE RANGE</span>
                 </div>
               )}
               {t.rows.map((row: Dict, i: number) => {
                 const flagged = !!row.flag;
+                const head = row.section && row.section !== t.rows[i - 1]?.section ? row.section : null;
                 return (
-                  <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1.3fr] border-b border-gray-200 px-1 text-[1em] leading-[22px]">
-                    <span className="pr-6">{row.name}</span>
-                    <span className={cn(flagged ? "font-bold text-red-600" : "text-green-700")}>
-                      {row.value ?? "—"}{flagged && row.flag !== "*" ? ` ${row.flag}` : ""}
-                    </span>
-                    <span>{row.unit ?? ""}</span>
-                    <span>{row.range ?? ""}</span>
+                  <div key={i}>
+                    {head && (
+                      <div className="mt-1 border-b border-gray-400 px-1 text-[0.909em] font-bold uppercase underline">{head}</div>
+                    )}
+                    <div className="grid grid-cols-[2fr_1.2fr_0.4fr_0.9fr_1.3fr] border-b border-gray-200 px-1 text-[1em] leading-[22px]">
+                      <span className="pr-4">{row.name}</span>
+                      <span className={cn(flagged ? "font-bold text-red-600" : "text-green-700")}>{row.value ?? "—"}</span>
+                      <span className="font-bold text-red-600">{flagged && row.flag !== "*" ? row.flag : ""}</span>
+                      <span>{row.unit ?? ""}</span>
+                      <span>{row.range ?? ""}</span>
+                    </div>
+                    {row.comment && <div className="px-1 pl-4 text-[0.909em] italic text-gray-700">{row.comment}</div>}
                   </div>
                 );
               })}
-              {t.notes?.map((n: string, i: number) => (
-                <p key={i} className="mt-1 whitespace-pre-wrap text-[0.955em]">{n}</p>
-              ))}
-              {t.amended && <p className="mt-1 text-[0.909em] italic">This result was amended after verification.</p>}
+              {t.notes?.length > 0 && (
+                <div className="mt-1 text-[0.955em]">
+                  <span className="font-bold">Comment: </span>
+                  {t.notes.map((n: string, i: number) => <span key={i} className="whitespace-pre-wrap">{i ? " " : ""}{n}</span>)}
+                </div>
+              )}
+              {t.amended && (
+                <p className="mt-1 text-[0.909em] italic">
+                  This result was amended after verification{t.amendment_reason ? `: ${t.amendment_reason}` : "."}
+                </p>
+              )}
             </div>
           ))}
         </section>
       ))}
-      <p className="mt-2 border-t border-black pt-1 text-[0.773em]">NOTE:- {r.note}</p>
+      <p className="mt-2 border-t border-black pt-1 text-[0.773em]">
+        FLAGS: H = above the reference range · L = below the reference range · A = abnormal finding · C = critical value
+      </p>
+      <p className="text-[0.773em]">NOTE:- {r.note}</p>
     </>
   );
 }
