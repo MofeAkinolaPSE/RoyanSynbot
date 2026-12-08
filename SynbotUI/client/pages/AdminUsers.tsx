@@ -10,7 +10,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { KeyRound, Mail, Shield, ShieldCheck, UserPlus, Users, UserX } from "lucide-react";
+import { KeyRound, Mail, Shield, ShieldCheck, Trash2, UserPlus, Users, UserX } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,7 @@ type UserRecord = {
   personal_email?: string | null; must_change_password?: boolean; credentials_sent_at?: string | null;
   credentials_sent_to?: string | null; password_changed_at?: string | null; temp_password_expired?: boolean;
   hidden_pages?: string[];   // pages unticked from their roles' template (7 Dec 2026)
+  phone?: string | null;
 };
 
 const ATTESTATION = "I attest this access management action is authorized and policy-compliant.";
@@ -64,8 +65,9 @@ export default function AdminUsers() {
   const [statusTarget, setStatusTarget] = useState<UserRecord | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<UserRecord | null>(null);
   const [sendTarget, setSendTarget] = useState<UserRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null);
 
-  const usersQ = useQuery({ queryKey: ["admin-users"], queryFn: () => api.users.list(500) });
+  const usersQ = useQuery({ queryKey: ["admin-users"], queryFn: () => api.users.list(1000) });   // same key and size as Staff Registrations
   const catalogQ = useQuery({ queryKey: ["user-role-catalog"], queryFn: () => api.users.roles(), staleTime: 300_000 });
   const catalog: RoleDef[] = catalogQ.data?.roles ?? [];
   const temp = !!catalogQ.data?.temp_passwords;   // item 5.2: this server makes temporary passwords (off for Royan)
@@ -144,10 +146,11 @@ export default function AdminUsers() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
-                        <Button size="sm" variant="outline" onClick={() => setEditing(u)}>Edit access</Button>
+                        <Button size="sm" variant="outline" onClick={() => setEditing(u)}>Edit</Button>
                         <Button size="sm" variant="ghost" disabled={!u.is_active} data-tour-id="users-send-signin" onClick={() => setSendTarget(u)}><Mail className="mr-1 h-3.5 w-3.5" />Send sign-in details</Button>
                         <Button size="sm" variant="ghost" onClick={() => setPasswordTarget(u)}><KeyRound className="mr-1 h-3.5 w-3.5" />Password</Button>
                         <Button size="sm" variant="ghost" onClick={() => setStatusTarget(u)}>{u.is_active ? "Deactivate" : "Activate"}</Button>
+                        <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeleteTarget(u)}><Trash2 className="mr-1 h-3.5 w-3.5" />Delete</Button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -161,7 +164,8 @@ export default function AdminUsers() {
       <TourPreview />
 
       <CreateUserSheet open={creating} onClose={() => setCreating(false)} catalog={catalog} units={catalogQ.data?.units ?? []} onDone={refresh} temp={temp} />
-      <EditAccessSheet user={editing} onClose={() => setEditing(null)} catalog={catalog} onDone={refresh} onSendDetails={setSendTarget} />
+      <EditAccessSheet user={editing} onClose={() => setEditing(null)} catalog={catalog} units={catalogQ.data?.units ?? []} onDone={refresh} onSendDetails={setSendTarget} />
+      <DeleteDialog user={deleteTarget} onClose={() => setDeleteTarget(null)} onDone={refresh} />
       <StatusDialog user={statusTarget} onClose={() => setStatusTarget(null)} onDone={refresh} />
       <PasswordDialog user={passwordTarget} onClose={() => setPasswordTarget(null)} onDone={refresh} temp={temp} />
       <SendDetailsDialog user={sendTarget} onClose={() => setSendTarget(null)} onDone={refresh} temp={temp} />
@@ -261,8 +265,20 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
   );
 }
 
-function EditAccessSheet({ user, onClose, catalog, onDone, onSendDetails }: {
-  user: UserRecord | null; onClose: () => void; catalog: RoleDef[]; onDone: () => void; onSendDetails: (u: UserRecord) => void;
+// Everything about a login can be edited after it is created (client, 8 Dec 2026).
+const DETAIL_FIELDS = [
+  ["full_name", "Full name"], ["email", "Sign-in email"], ["personal_email", "Personal email"],
+  ["unit", "Unit"], ["job_title", "Job title"], ["phone", "Phone"],
+] as const;
+type DetailKey = (typeof DETAIL_FIELDS)[number][0];
+const detailsOf = (u: UserRecord | null): Record<DetailKey, string> => ({
+  full_name: u?.full_name ?? "", email: u?.email ?? "", personal_email: u?.personal_email ?? "",
+  unit: u?.unit ?? "", job_title: u?.job_title ?? "", phone: u?.phone ?? "",
+});
+
+function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails }: {
+  user: UserRecord | null; onClose: () => void; catalog: RoleDef[]; units: string[]; onDone: () => void;
+  onSendDetails: (u: UserRecord) => void;
 }) {
   const qc = useQueryClient();
   const [access, setAccess] = useState<Access>(emptyAccess);
@@ -270,20 +286,28 @@ function EditAccessSheet({ user, onClose, catalog, onDone, onSendDetails }: {
   const [reason, setReason] = useState("");
   const [forId, setForId] = useState<string | null>(null);
   const [cfWanted, setCfWanted] = useState<boolean | null>(null);
-  const [personal, setPersonal] = useState("");   // accounts made before item 5.2 have none: add it here
+  const [det, setDet] = useState<Record<DetailKey, string>>(detailsOf(null));
   const original: Access = useMemo(() => ({ roles: user?.roles ?? [], hidden: user?.hidden_pages ?? [], auto: [] }), [user]);
-  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); setPersonal(user.personal_email ?? ""); }
-  const personalOk = !personal.trim() || EMAIL_RE.test(personal.trim());
-  const personalChanged = (personal.trim().toLowerCase() || null) !== (user?.personal_email ?? null);
-  const saveEmail = () => api.users.setPersonalEmail(user!.id, personal.trim() || null);
+  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); setDet(detailsOf(user)); }
+  const origDet = detailsOf(user);
+  const norm = (k: DetailKey, v: string) => (k === "email" || k === "personal_email" ? v.trim().toLowerCase() : v.trim());
+  const detChanges = DETAIL_FIELDS.map(([k]) => k).filter((k) => norm(k, det[k]) !== norm(k, origDet[k]));
+  const detailsChanged = detChanges.length > 0;
+  const signInOk = EMAIL_RE.test(det.email.trim());
+  const personalOk = !det.personal_email.trim() || EMAIL_RE.test(det.personal_email.trim());
+  const detailsOk = signInOk && personalOk && !!det.full_name.trim();
+  const saveDetails = () => api.users.updateDetails(user!.id, {
+    ...Object.fromEntries(detChanges.map((k) => [k, norm(k, det[k]) || null])),   // name and sign-in email are checked non-empty
+    reason: reason.trim() || undefined,
+  });
   const sendM = useMutation({
-    mutationFn: async () => { if (personalChanged) await saveEmail(); },
+    mutationFn: async () => { if (detailsChanged) await saveDetails(); },
     onSuccess: () => {
-      if (personalChanged) onDone();
-      const u = { ...user!, personal_email: personal.trim().toLowerCase() || null };
+      if (detailsChanged) onDone();
+      const u = { ...user!, email: norm("email", det.email), personal_email: norm("personal_email", det.personal_email) || null };
       onClose(); onSendDetails(u);
     },
-    onError: (e: any) => toast.error(errText(e, "Could not save the personal email")),
+    onError: (e: any) => toast.error(errText(e, "Could not save their details")),
   });
   const before = new Set(user?.roles ?? []);
   const added = roles.filter((r) => !before.has(r));
@@ -298,12 +322,12 @@ function EditAccessSheet({ user, onClose, catalog, onDone, onSendDetails }: {
   const pagesChanged = hiddenToSave(access).join("|") !== hiddenToSave(original).join("|");
   const rolesChanged = added.length + removed.length > 0 || pagesChanged;
   const changed = rolesChanged || cfChanged;
-  // A personal email on its own needs no reason (the send step asks for one); role and module changes still do.
-  const canSave = (changed || personalChanged) && personalOk && roles.length > 0 && (!changed || !!reason.trim());
+  // Detail changes on their own need no reason; role and module changes still do.
+  const canSave = (changed || detailsChanged) && detailsOk && roles.length > 0 && (!changed || !!reason.trim());
 
   const m = useMutation({
     mutationFn: async () => {
-      if (personalChanged) await saveEmail();
+      if (detailsChanged) await saveDetails();
       if (rolesChanged) await api.users.setRoles(user!.id, roles, reason.trim(), hiddenToSave(access));
       if (cfChanged) {
         if (cfValue) await api.clinicalFollowup.admin.grant(user!.id, reason.trim());
@@ -311,7 +335,7 @@ function EditAccessSheet({ user, onClose, catalog, onDone, onSendDetails }: {
       }
     },
     onSuccess: () => {
-      toast.success(changed ? "Access updated - it applies when their session next refreshes" : "Personal email saved");
+      toast.success(changed ? "Access updated - it applies when their session next refreshes" : "Details saved");
       qc.invalidateQueries({ queryKey: ["cf-grants"] });
       qc.invalidateQueries({ queryKey: ["clinical-followup-access"] });
       onDone(); onClose();
@@ -319,21 +343,38 @@ function EditAccessSheet({ user, onClose, catalog, onDone, onSendDetails }: {
     onError: (e: any) => toast.error(errText(e, "Could not change access")),
   });
   return (
-    <DetailSheet open={!!user} onOpenChange={(o) => !o && onClose()} title="Edit access" icon={Shield}
+    <DetailSheet open={!!user} onOpenChange={(o) => !o && onClose()} title="Edit user" icon={Shield}
                  description={user ? `${user.full_name || user.email} · ${user.email}` : undefined}
-                 footer={<Button disabled={!canSave || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Saving..." : "Save access"}</Button>}>
-      <div className="space-y-2 rounded-lg border p-3">
-        <Label>Email and sign-in details</Label>
-        <div className="text-xs text-muted-foreground">Sign-in email: <span className="font-medium text-foreground">{user?.email}</span></div>
-        <Input type="email" value={personal} onChange={(e) => setPersonal(e.target.value)} placeholder="Personal email, e.g. their Gmail" />
-        {!personalOk && <p className="text-xs text-destructive">That email does not look right</p>}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+                 footer={<Button disabled={!canSave || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Saving..." : "Save changes"}</Button>}>
+      <div className="space-y-3 rounded-lg border p-3">
+        <Label>Details</Label>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {DETAIL_FIELDS.map(([k, l]) => (
+            <div key={k} className="space-y-1">
+              <div className="text-xs text-muted-foreground">{l}{(k === "full_name" || k === "email") && <span className="text-destructive"> *</span>}</div>
+              <Input value={det[k]} type={k.includes("email") ? "email" : "text"} list={k === "unit" ? "edit-hr-units" : undefined}
+                     onChange={(e) => setDet((d) => ({ ...d, [k]: e.target.value }))}
+                     className={cn(detChanges.includes(k) && "border-primary")}
+                     placeholder={k === "personal_email" ? "e.g. their Gmail" : k === "unit" ? "e.g. Gynaecology, OPD" : ""} />
+            </div>
+          ))}
+          <datalist id="edit-hr-units">{units.map((u) => <option key={u} value={u} />)}</datalist>
+        </div>
+        {!signInOk && <p className="text-xs text-destructive">The sign-in email does not look right</p>}
+        {!personalOk && <p className="text-xs text-destructive">The personal email does not look right</p>}
+        {!det.full_name.trim() && <p className="text-xs text-destructive">A name is required</p>}
+        {detChanges.includes("email") && signInOk && (
+          <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+            They will sign in with {det.email.trim().toLowerCase()} from now on. Their password does not change - send them their sign-in details so they know.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
           <p className="text-xs text-muted-foreground">
             {user?.credentials_sent_at
               ? `Sign-in details last emailed to ${user.credentials_sent_to} on ${shortDate(user.credentials_sent_at)}.`
               : "Their sign-in details have not been emailed yet."}
           </p>
-          <Button size="sm" variant="outline" disabled={!user?.is_active || !personalOk || sendM.isPending} onClick={() => sendM.mutate()}>
+          <Button size="sm" variant="outline" disabled={!user?.is_active || !detailsOk || sendM.isPending} onClick={() => sendM.mutate()}>
             <Mail className="mr-1.5 h-3.5 w-3.5" />Email sign-in details
           </Button>
         </div>
@@ -387,6 +428,59 @@ function StatusDialog({ user, onClose, onDone }: { user: UserRecord | null; onCl
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant={next ? "default" : "destructive"} disabled={!reason.trim() || m.isPending} onClick={() => m.mutate()}>{next ? "Activate" : "Deactivate"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Delete a login for good (client, 8 Dec 2026). Deactivate is still the reversible choice. */
+function DeleteDialog({ user, onClose, onDone }: { user: UserRecord | null; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [typed, setTyped] = useState("");
+  const [removeHr, setRemoveHr] = useState(false);
+  const close = () => { setReason(""); setTyped(""); setRemoveHr(false); onClose(); };
+  const matches = !!user && typed.trim().toLowerCase() === user.email.toLowerCase();
+  const m = useMutation({
+    mutationFn: () => api.users.remove(user!.id, { reason: reason.trim(), remove_hr: removeHr, confirm_email: typed.trim() }),
+    onSuccess: (r) => {
+      toast.success(`Login ${r.email} deleted${r.hr_record === "kept" ? " - their HR record is kept, deactivated" : r.hr_record === "removed" ? " and removed from HR" : ""}`);
+      onDone(); close();
+    },
+    onError: (e: any) => toast.error(errText(e, "Could not delete the login")),
+  });
+  return (
+    <Dialog open={!!user} onOpenChange={(o) => !o && close()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete {user?.full_name || user?.email}</DialogTitle>
+          <DialogDescription>
+            The login {user?.email} is deleted for good: they cannot sign in, and their sign-in email can be used for a new login.
+            To stop someone signing in for now, use Deactivate instead - it can be undone.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="rounded-md bg-red-50 p-2 text-xs text-red-800 dark:bg-red-950/40 dark:text-red-300">
+          Their clock-in sessions, notifications and Ask Roy chat history go with the login. Records they made (patients, results, payments) stay.
+        </div>
+        <label className="flex items-start gap-2 text-sm">
+          <Switch checked={removeHr} onCheckedChange={setRemoveHr} className="mt-0.5" />
+          <span>Also remove them from HR
+            <span className="block text-xs text-muted-foreground">
+              {removeHr ? "They leave the HR staff directory too. Payroll and leave history is kept on file."
+                        : "Off: their HR record stays in the staff directory as deactivated, with payroll and leave history."}
+            </span>
+          </span>
+        </label>
+        <ReasonField value={reason} onChange={setReason} />
+        <div className="space-y-1.5">
+          <Label>Type <span className="font-mono">{user?.email}</span> to confirm</Label>
+          <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button variant="destructive" disabled={!matches || !reason.trim() || m.isPending} onClick={() => m.mutate()}>
+            <Trash2 className="mr-1.5 h-4 w-4" />{m.isPending ? "Deleting..." : "Delete login"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

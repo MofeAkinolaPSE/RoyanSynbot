@@ -539,7 +539,7 @@ DAYS.admin = [
   {
     title: "Staff accounts",
     href: "/admin/users",
-    body: "User Access: New user, tick every role the person needs - the preview shows their menu. Send sign-in details emails them their sign-in address and password. Edit access, Password and Deactivate on each account.",
+    body: "User Access: New user, tick every role the person needs - the preview shows their menu. Send sign-in details emails them their sign-in address and password. Edit (every detail, roles and pages), Password, Deactivate and Delete on each account.",
     points: ["Staff Registrations: approve people who registered themselves; the login is attached to their HR record."],
   },
   { title: "Who did what", href: "/admin/audit-log", body: "The Audit Log records every action, by whom and when." },

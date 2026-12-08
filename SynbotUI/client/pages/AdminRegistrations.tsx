@@ -17,7 +17,8 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { UserCheck, UserX, Loader2, Save, ShieldCheck } from "lucide-react";
+import { UserCheck, UserX, Loader2, Save, Search, ShieldCheck } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { api } from "@/lib/api-client";
@@ -83,6 +84,7 @@ function PendingRegistrationsTab() {
       closeDialog();
       void refetch();
       void qc.invalidateQueries({ queryKey: ["staff-registrations"] });
+      void qc.invalidateQueries({ queryKey: ["admin-users"] });
     } catch (e: any) {
       toast({ title: "Failed", description: e.message, variant: "destructive" });
     } finally {
@@ -210,6 +212,90 @@ function PendingRegistrationsTab() {
   );
 }
 
+// ── Everyone with a login (client, 8 Dec 2026) ─────────────────────────────────
+// The same list User Access manages, read-only here: who is registered on the system, however their login was made.
+function RegisteredStaffCard() {
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
+  const q = useQuery({ queryKey: ["admin-users"], queryFn: () => api.users.list(1000) });
+  const all: any[] = q.data ?? [];
+  const rows = all.filter((u) =>
+    (status === "all" || (status === "active" ? u.is_active : !u.is_active)) &&
+    (!search || `${u.full_name ?? ""} ${u.email} ${u.personal_email ?? ""} ${u.unit ?? ""} ${u.job_title ?? ""} ${(u.roles ?? []).join(" ")}`
+      .toLowerCase().includes(search.toLowerCase())));
+  const active = all.filter((u) => u.is_active).length;
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-semibold flex flex-wrap items-center gap-2">
+          Registered staff
+          <span className="text-xs text-muted-foreground font-normal">
+            {all.length} with a login · {active} active · {all.length - active} deactivated
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {(["all", "active", "inactive"] as const).map((k) => (
+              <button key={k} onClick={() => setStatus(k)}
+                      className={cn("rounded-full border px-2.5 py-0.5 text-xs font-normal", status === k ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}>
+                {k === "all" ? "All" : k === "active" ? "Active" : "Deactivated"}
+              </button>
+            ))}
+            <div className="relative">
+              <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input className="h-7 w-56 pl-7 text-xs" placeholder="Name, email, unit, role" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+          </div>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="p-0">
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {["Name", "Sign-in email", "Unit", "Roles", "Status", "Sign-in details", "Created"].map((h) => (
+                  <TableHead key={h} className="text-xs">{h}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {q.isLoading ? (
+                <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground text-sm">Loading...</TableCell></TableRow>
+              ) : q.isError ? (
+                <TableRow><TableCell colSpan={7} className="text-center py-8 text-destructive text-sm">Could not load the logins</TableCell></TableRow>
+              ) : rows.length === 0 ? (
+                <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground text-sm">No one matches</TableCell></TableRow>
+              ) : rows.map((u) => (
+                <TableRow key={u.id}>
+                  <TableCell className="text-sm">
+                    <div className="font-medium">{u.full_name || <span className="text-muted-foreground">no name recorded</span>}</div>
+                    {u.job_title && <div className="text-xs text-muted-foreground">{u.job_title}</div>}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {u.email}
+                    {u.personal_email && <div className="text-xs text-muted-foreground">Personal: {u.personal_email}</div>}
+                  </TableCell>
+                  <TableCell className="text-sm">{u.unit || "—"}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1">{(u.roles ?? []).map((r: string) => <Badge key={r} variant="secondary" className="text-xs capitalize">{r.replace(/_/g, " ")}</Badge>)}</div>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={cn("text-xs", u.is_active ? "border-emerald-500/40 text-emerald-600" : "text-muted-foreground")}>
+                      {u.is_active ? "Active" : "Deactivated"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {u.credentials_sent_at ? `Emailed to ${u.credentials_sent_to} on ${new Date(u.credentials_sent_at).toLocaleDateString()}` : "Not emailed"}
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">{u.created_at ? new Date(u.created_at).toLocaleDateString() : "—"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function AdminRegistrations() {
   return (
     <motion.div className="p-6 space-y-6" {...motionTransitions.fadeInUp}>
@@ -218,9 +304,10 @@ export default function AdminRegistrations() {
         <h1 className="text-lg font-semibold">Staff Registrations</h1>
       </div>
       <PendingRegistrationsTab />
+      <RegisteredStaffCard />
       {/* Roles are changed in one place - User Access - where every role can be combined and a reason is recorded. */}
       <p className="text-xs text-muted-foreground">
-        To change what an existing person can open, use <Link to="/admin/users" className="text-primary hover:underline">User Access</Link>.
+        To edit, deactivate or delete a login, or change what a person can open, use <Link to="/admin/users" className="text-primary hover:underline">User Access</Link>.
       </p>
     </motion.div>
   );

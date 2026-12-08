@@ -6624,6 +6624,68 @@ def update_user_status(request: Request, user_id: str, payload: UserStatusUpdate
     return {"status": "ok"}
 
 
+class UserDetailsUpdate(BaseModel):
+    email: str | None = Field(None, max_length=200)            # the sign-in email
+    full_name: str | None = Field(None, max_length=200)
+    unit: str | None = Field(None, max_length=120)
+    job_title: str | None = Field(None, max_length=120)
+    phone: str | None = Field(None, max_length=40)
+    personal_email: str | None = Field(None, max_length=200)
+    reason: str | None = Field(None, max_length=500)
+
+
+class UserDelete(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=500)
+    remove_hr: bool = False                                    # also take their HR record out of HR
+    confirm_email: str = Field(..., max_length=200)            # typed by the admin, must match the login
+
+
+@app.patch("/users/{user_id}/details")
+async def update_user_details(request: Request, user_id: str, payload: UserDetailsUpdate):
+    """Edit a login after it was created: sign-in email, name, unit, job title, phone, personal email (8 Dec 2026)."""
+    require_role(request, "admin")
+    from src.services import user_access
+    data = payload.model_dump(exclude_unset=True)
+    data.pop("reason", None)
+    try:
+        out = await run_in_threadpool(user_access.update_details, user_id, data)
+    except user_access.AccessError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if out["changes"]:
+        audit_event("user_details_updated", {"target_user_id": user_id, "changes": out["changes"], "reason": payload.reason},
+                    actor_id=request.state.user.get("sub"), action="admin_update_user_details", outcome="success",
+                    reason_code="access_change", subject_type="user", subject_id=user_id, approval_reason=payload.reason)
+    return out
+
+
+@app.post("/users/{user_id}/delete")
+async def delete_user_login(request: Request, user_id: str, payload: UserDelete):
+    """Delete a login for good (8 Dec 2026). The HR record is kept, deactivated, unless remove_hr. Reason required;
+    the admin types the sign-in email to confirm; you cannot delete yourself or the only active admin."""
+    require_role(request, "admin")
+    from src.services import user_access
+    from src.fin.db import q1 as _q1, tx as _tx
+    with _tx() as _conn:
+        row = _q1(_conn, "SELECT email FROM royan_users WHERE id::text=%s", (user_id,))
+    if not row:
+        raise HTTPException(status_code=404, detail="User not found")
+    if (payload.confirm_email or "").strip().lower() != (row["email"] or "").lower():
+        raise HTTPException(status_code=422, detail="Type their sign-in email exactly to confirm")
+    try:
+        out = await run_in_threadpool(user_access.delete_login, request.state.user.get("sub"), user_id, payload.remove_hr)
+    except user_access.AccessError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    audit_event("user_deleted", {**out, "reason": payload.reason}, actor_id=request.state.user.get("sub"),
+                action="admin_delete_user", outcome="success", reason_code="deprovision", subject_type="user",
+                subject_id=user_id, approval_reason=payload.reason,
+                attestation_text="I attest this account deletion is authorized.")
+    return out
+
+
 @app.post("/sage/import", include_in_schema=False)
 def sage_import_removed():
     raise HTTPException(status_code=410, detail="Sage import not available in hospital deployment")

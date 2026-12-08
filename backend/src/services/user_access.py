@@ -5,6 +5,8 @@
   create()       login + HR profile in one step - the person appears in HR and on the Team tab at once
   set_roles()    reason required, cannot remove your own admin; the HR team follows the new roles; also saves the
                  pages unticked from the roles' page template (hidden_pages)
+  update_details() sign-in email + HR name, unit, job title, phone, personal email - all editable after creation
+  delete_login() deletes the login; the HR record is kept (deactivated) or, when asked, taken out of HR too
 
 Routers stay thin (app.py /users*); the audit event is written by the caller with the reason.
 """
@@ -68,7 +70,7 @@ def users(limit: int = 500) -> List[Dict[str, Any]]:
     with tx() as conn:
         rows = q(conn, """SELECT u.id::text AS id, u.email, u.roles, u.is_active, u.created_at, u.updated_at,
                                  s.id::text AS staff_id, s.full_name, s.department AS unit, s.designation AS job_title,
-                                 s.role AS staff_role, s.personal_email, u.must_change_password, u.credentials_sent_at,
+                                 s.role AS staff_role, s.personal_email, s.phone, u.must_change_password, u.credentials_sent_at,
                                  u.hidden_pages,
                                  u.credentials_sent_to, u.password_changed_at, u.temp_password_expires_at,
                                  (u.must_change_password AND u.temp_password_expires_at < now()) AS temp_password_expired
@@ -155,3 +157,94 @@ def set_roles(actor_id: str, user_id: str, new_roles: List[str], reason: str,
         log.warning("user_access: could not attach HR profile for %s: %s", user_id, exc)
     return {"user_id": user_id, "email": u["email"], "roles": cleaned, "before": before,
             "hidden_pages": pages if pages is not None else hidden_before, "hidden_before": hidden_before}
+
+
+# ---- Edit every detail of a login, and delete a login (client, 8 Dec 2026) -----------------------------------------
+
+_DETAIL_COLS = {"full_name": "full_name", "unit": "department", "job_title": "designation", "phone": "phone",
+                "personal_email": "personal_email"}
+
+
+def update_details(user_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    """Change a login's sign-in email and its HR details (name, unit, job title, phone, personal email) in one step.
+    Returns {field: [before, after]} for the fields that changed, for the audit log."""
+    from src.services.credentials import EMAIL_RE, forget_cached_users
+    changes: Dict[str, List[Any]] = {}
+    with tx() as conn:
+        u = q1(conn, "SELECT id::text AS id, email FROM royan_users WHERE id::text=%s FOR UPDATE", (str(user_id),))
+        if not u:
+            raise LookupError("User not found")
+        staff_id = ensure_profile(conn, str(user_id))
+        s = q1(conn, """SELECT full_name, department, designation, phone, personal_email FROM royan_staff
+                        WHERE id::text=%s""", (staff_id,))
+        sign_in = (u["email"] or "").lower()
+        if "email" in data and data["email"] is not None:
+            new = str(data["email"]).strip().lower()
+            if not EMAIL_RE.match(new):
+                raise AccessError("The sign-in email does not look right")
+            if new != sign_in:
+                if q1(conn, "SELECT 1 FROM royan_users WHERE lower(email)=%s AND id::text<>%s", (new, str(user_id))):
+                    raise AccessError("Another login already uses that sign-in email")
+                if q1(conn, "SELECT 1 FROM royan_staff WHERE lower(email)=%s AND id::text<>%s", (new, staff_id)):
+                    raise AccessError("Another HR record already uses that email. If it is this person, join the two "
+                                      "on HR > Staff directory > Possible duplicates first")
+                ex(conn, "UPDATE royan_users SET email=%s, updated_at=now() WHERE id::text=%s", (new, str(user_id)))
+                ex(conn, "UPDATE royan_staff SET email=%s, updated_at=now() WHERE id::text=%s", (new, staff_id))
+                changes["email"] = [sign_in, new]
+                sign_in = new
+        sets, args = [], []
+        for k, col in _DETAIL_COLS.items():
+            if k not in data:
+                continue
+            v = data[k]
+            v = (str(v).strip() or None) if v is not None else None
+            if k == "full_name" and not v:
+                raise AccessError("A name is required")
+            if k == "personal_email" and v:
+                v = v.lower()
+                if not EMAIL_RE.match(v):
+                    raise AccessError("The personal email does not look right")
+                if v == sign_in:
+                    raise AccessError("That is their sign-in email. The personal email is a different one (e.g. Gmail).")
+            if (s.get(col) or None) != v:
+                sets.append(f"{col}=%s")
+                args.append(v)
+                changes[k] = [s.get(col), v]
+        if sets:
+            ex(conn, f"UPDATE royan_staff SET {', '.join(sets)}, updated_at=now() WHERE id::text=%s", (*args, staff_id))
+    if "email" in changes:
+        forget_cached_users()
+    return {"user_id": str(user_id), "email": sign_in, "changes": changes}
+
+
+def delete_login(actor_id: str, user_id: str, remove_hr: bool = False) -> Dict[str, Any]:
+    """Delete a login for good. Its sessions, notifications and chat go with it (ON DELETE CASCADE); timesheets and
+    other records keep their rows. The HR record stays, deactivated and without a login, so payroll and leave history
+    are kept - unless remove_hr, which takes it out of HR as well (quarantined, never hard-deleted)."""
+    if str(actor_id) == str(user_id):
+        raise AccessError("You cannot delete your own login - ask another admin")
+    with tx() as conn:
+        u = q1(conn, "SELECT id::text AS id, email, roles, is_active FROM royan_users WHERE id::text=%s FOR UPDATE",
+               (str(user_id),))
+        if not u:
+            raise LookupError("User not found")
+        roles = list(u["roles"] or [])
+        if "admin" in roles:
+            others = q1(conn, """SELECT COUNT(*) AS n FROM royan_users
+                                 WHERE is_active AND 'admin' = ANY(roles) AND id::text<>%s""", (str(user_id),))["n"]
+            if not others:
+                raise AccessError("This is the only active admin - make someone else an admin first")
+        s = q1(conn, """SELECT id::text AS id, full_name, staff_number FROM royan_staff
+                        WHERE user_id::text=%s AND quarantined_at IS NULL""", (str(user_id),))
+        if s and remove_hr:
+            # the email is unique across every row, filed-away ones included: release it so it can be used again
+            ex(conn, """UPDATE royan_staff SET user_id=NULL, is_active=false, quarantined_at=now(), quarantine_reason=%s,
+                               email='filed-' || id::text || '@placeholder.local', updated_at=now() WHERE id::text=%s""",
+               (f"Login {u['email']} deleted on User Access", s["id"]))
+        elif s:
+            ex(conn, "UPDATE royan_staff SET user_id=NULL, is_active=false, updated_at=now() WHERE id::text=%s", (s["id"],))
+        ex(conn, "DELETE FROM royan_users WHERE id::text=%s", (str(user_id),))
+    from src.services.credentials import forget_cached_users
+    forget_cached_users()
+    return {"user_id": str(user_id), "email": u["email"], "roles": roles, "full_name": (s or {}).get("full_name"),
+            "staff_id": (s or {}).get("id"), "hr_record": "removed" if (s and remove_hr) else "kept" if s else "none"}

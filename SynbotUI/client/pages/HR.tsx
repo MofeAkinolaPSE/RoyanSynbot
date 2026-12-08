@@ -53,7 +53,7 @@ const HR = () => {
           {TABS.map(([k, l]) => <TabsTrigger key={k} value={k} data-tour-id={`hr-tab-${k}`}>{l}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="overview"><OverviewPanel onPerson={setPerson} gotoTimesheets={() => go("timesheets")} /></TabsContent>
-        <TabsContent value="directory"><DirectoryPanel onPerson={setPerson} /></TabsContent>
+        <TabsContent value="directory"><DirectoryPanel onPerson={setPerson} canEdit={canEdit} /></TabsContent>
         <TabsContent value="timesheets"><TimesheetsPanel canEdit={canEdit} onPerson={setPerson} /></TabsContent>
         {/* Shift roster / Leave / Payroll: contributes its own TabsContent (resolved through Tabs context). */}
         <HRShiftsPanels />

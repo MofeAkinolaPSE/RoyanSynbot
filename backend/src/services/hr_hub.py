@@ -171,10 +171,27 @@ def directory() -> Dict[str, Any]:
     for p in out:
         if p["active"]:
             depts[p["department"]] += 1
+    # An active HR record without a login that has the same name as someone with a login is probably that person
+    # twice (a login made on User Access did not find their imported record). HR links them with link_login().
+    from src.services.staff_onboarding import _name_score
+    logins = [p for p in out if p["has_login"]]
+    for p in out:
+        p["same_as"] = None
+        if p["active"] and not p["has_login"]:
+            hits = [l for l in logins if _name_score(p["name"], l["name"]) >= 0.85]
+            if len(hits) == 1:
+                p["same_as"] = {"user_id": hits[0]["user_id"], "name": hits[0]["name"], "email": hits[0]["email"]}
+    # The same numbers User Access shows: every login once, active or deactivated.
+    logins_active = sum(1 for p in logins if p["active"])
     return {"people": out, "departments": DEPARTMENTS,
             "by_department": sorted(({"department": k, "count": v} for k, v in depts.items()), key=lambda x: -x["count"]),
             "counts": {"active": sum(1 for p in out if p["active"]), "inactive": sum(1 for p in out if not p["active"]),
-                       "no_login": sum(1 for p in out if not p["has_login"]),
+                       "with_login": sum(1 for p in out if p["active"] and p["has_login"]),
+                       "no_login": sum(1 for p in out if p["active"] and not p["has_login"]),
+                       "logins": len(logins), "logins_active": logins_active, "logins_inactive": len(logins) - logins_active,
+                       "hr_only": sum(1 for p in out if not p["has_login"]),
+                       "hr_only_inactive": sum(1 for p in out if not p["has_login"] and not p["active"]),
+                       "duplicates": sum(1 for p in out if p["same_as"]),
                        "working": sum(1 for p in out if p["status"] in ("working", "on_break")),
                        "online": sum(1 for p in out if p["status"] != "offline" and p["status"] != "inactive")}}
 
@@ -278,6 +295,52 @@ def update_person(user: Dict[str, Any], key: str, data: Dict[str, Any]) -> Dict[
         audit_event("hr_profile_updated", {k: str(data[k]) for k in data if k in fields or k in ("department", "active")},
                     actor_id=str(user.get("sub")), subject_type="staff", subject_id=staff_id)
     return person(key)
+
+
+def link_login(user: Dict[str, Any], staff_key: str, user_id: str) -> Dict[str, Any]:
+    """Join a duplicate: the HR record without a login (usually imported) becomes the login's HR record.
+    The empty record that User Access made for the login is filed away (quarantined), after its unit, job title,
+    phone and personal email fill whatever the imported record lacks. Refused if that record already has
+    payroll, leave or timesheets, because those would be split."""
+    staff_id = staff_key[6:] if staff_key.startswith("staff:") else staff_key
+    if not _is_uuid(staff_id) or not _is_uuid(user_id):
+        raise ValueError("Unknown record")
+    with tx() as conn:
+        old = q1(conn, """SELECT id::text AS id, staff_number, full_name, user_id FROM royan_staff
+                          WHERE id::text=%s AND quarantined_at IS NULL FOR UPDATE""", (staff_id,))
+        if not old:
+            raise LookupError("HR record not found")
+        if old["user_id"]:
+            raise ValueError("That HR record already has a login")
+        u = q1(conn, "SELECT id::text AS id, email, roles, is_active FROM royan_users WHERE id::text=%s", (user_id,))
+        if not u:
+            raise LookupError("Login not found")
+        cur = q1(conn, """SELECT id::text AS id, role, department, designation, phone, personal_email FROM royan_staff
+                          WHERE user_id::text=%s AND quarantined_at IS NULL FOR UPDATE""", (user_id,))
+        if cur:
+            used = q1(conn, """SELECT (SELECT COUNT(*) FROM royan_payroll_records WHERE staff_id::text=%s)
+                                    + (SELECT COUNT(*) FROM royan_leave_requests WHERE staff_id::text=%s)
+                                    + (SELECT COUNT(*) FROM royan_timesheets WHERE staff_id::text=%s) AS n""",
+                      (cur["id"], cur["id"], cur["id"]))["n"]
+            if used:
+                raise ValueError("The login's own HR record already has payroll, leave or timesheets - "
+                                 "they cannot be joined automatically")
+            # its email (the login's) moves to the joined record; emails are unique across every row
+            ex(conn, """UPDATE royan_staff SET user_id=NULL, is_active=false, quarantined_at=now(), quarantine_reason=%s,
+                               email='filed-' || id::text || '@placeholder.local', updated_at=now() WHERE id::text=%s""",
+               (f"Joined into HR record {old['staff_number'] or old['id']}", cur["id"]))
+        c = cur or {}
+        ex(conn, """UPDATE royan_staff SET user_id=%s::uuid, is_active=%s, email=%s,
+                           role=COALESCE(%s, role), department=COALESCE(NULLIF(department,''), %s),
+                           designation=COALESCE(NULLIF(designation,''), %s), phone=COALESCE(NULLIF(phone,''), %s),
+                           personal_email=COALESCE(NULLIF(personal_email,''), %s), updated_at=now()
+                    WHERE id::text=%s""",
+           (user_id, bool(u["is_active"]), u["email"], c.get("role"), c.get("department"), c.get("designation"),
+            c.get("phone"), c.get("personal_email"), staff_id))
+    audit_event("hr_record_linked_to_login", {"staff_id": staff_id, "user_id": user_id, "login_email": u["email"],
+                                              "filed_away": (cur or {}).get("id")},
+                actor_id=str(user.get("sub")), subject_type="staff", subject_id=staff_id)
+    return {"ok": True, "key": user_id, "name": old["full_name"], "email": u["email"]}
 
 
 def create_person(user: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
