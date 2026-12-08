@@ -9,7 +9,8 @@
  */
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, Loader2, Printer } from "lucide-react";
+import { FileText, ImageIcon, Loader2, Printer } from "lucide-react";
+import { openImages } from "@/components/radiology/PatientImages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -299,6 +300,12 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
             {r && (
               <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)}
                 disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
+            )}
+            {kind === "scan" && r?.patient_id && (
+              // the report's images, from the image server (walkthrough, 8 Dec 2026)
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void openImages(undefined, String(r.patient_id))}>
+                <ImageIcon className="h-3.5 w-3.5" /> View images
+              </Button>
             )}
             <Button size="sm" className="gap-1.5" disabled={!r} onClick={() => printReport(sheet.current, title)}>
               <Printer className="h-3.5 w-3.5" /> Print
