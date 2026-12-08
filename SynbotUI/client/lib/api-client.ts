@@ -1713,6 +1713,10 @@ export const api = {
         sendJson<any>('/billing_hospital/payments/' + paymentId + '/void', 'POST', { reason }),
       voidBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/void', 'POST', { reason }),
+      // Cashier changes the lines of an unpaid bill (void and re-raise; returns the corrected bill)
+      reviseBill: (billId: number | string, p: { keep: Record<string, number>; add?: any[]; reason?: string }) =>
+        sendJson<any>('/billing_hospital/bills/' + billId + '/revise', 'POST', p),
+      billAddable: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/addable'),
       releaseBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/release', 'POST', { reason }),
       releaseOrder: (source: string, source_id: number | string, reason: string) =>

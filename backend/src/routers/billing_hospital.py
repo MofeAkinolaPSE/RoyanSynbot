@@ -217,13 +217,9 @@ def create_bill(payload: BillCreate, user=Depends(verify_jwt)):
     return {"ok": True, "bill": _bill_with_amounts(bill)}
 
 
-def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], user: dict, *, discount: float = 0.0,
-                         notes: Optional[str] = None, entity: str = "ROYAN", stage: Optional[str] = None) -> dict:
-    """Create one hospital bill from priced items, each run through the patient's HMO cover, and post it to the
-    books of its company (Royan or Scancare). Every bill in the system is created here: at the front desk
-    (registration + consultation), when the doctor sends the patient to the cashier (what was ordered), and by the
-    cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice."""
-    quotes = [
+def _quote_items(encounter_id: int, patient_id: int, items: list[dict]) -> list[dict]:
+    """Price each item through the patient's HMO cover."""
+    return [
         calculate_coverage(
             CoverageInput(
                 patient_id=int(patient_id),
@@ -238,6 +234,47 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
         )
         for item in items
     ]
+
+
+def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], quotes: list[dict]) -> list[dict]:
+    rows = []
+    for item, quote in zip(items, quotes):
+        service = quote.get("service") or {}
+        category = service.get("category") or item.get("category") or "misc"
+        ins = quote.get("insurance") or {}
+        # staff (RHS) lines are claimed against the staff scheme like an HMO's, but reported as staff
+        payer_type = item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") else "private")
+        rows.append({
+            "billing_id": bill_id,
+            "encounter_id": encounter_id,
+            "patient_id": patient_id,
+            "service_id": service.get("id"),
+            "service_code": service.get("service_code") or item.get("service_code"),
+            "description": item["description"],
+            "category": category,
+            "department": _department_for_category(category),
+            "payer_type": payer_type,
+            "quantity": item.get("quantity") or 1,
+            "unit_price": item.get("unit_price") or 0,
+            "covered_amount": quote.get("covered_amount") or 0,
+            "patient_amount": quote.get("patient_amount") or 0,
+            "requires_approval": bool(quote.get("requires_approval")),
+            "approval_required_reason": quote.get("approval_required_reason"),
+            "coverage_rule_id": quote.get("coverage_rule_id"),
+            "coverage_snapshot": quote,
+            "source": item.get("source"),
+            "source_id": str(item["source_id"]) if item.get("source_id") is not None else None,
+        })
+    return rows
+
+
+def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], user: dict, *, discount: float = 0.0,
+                         notes: Optional[str] = None, entity: str = "ROYAN", stage: Optional[str] = None) -> dict:
+    """Create one hospital bill from priced items, each run through the patient's HMO cover, and post it to the
+    books of its company (Royan or Scancare). Every bill in the system is created here: at the front desk
+    (registration + consultation), when the doctor sends the patient to the cashier (what was ordered), and by the
+    cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice."""
+    quotes = _quote_items(encounter_id, patient_id, items)
     breakdown = billing_breakdown_from_quotes(quotes)
     bill_number = _generate_bill_number(entity)
     bill_data = {
@@ -260,34 +297,7 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
     bill = (result.data or [bill_data])[0]
     bill_id = bill.get("id")
 
-    item_rows = []
-    for item, quote in zip(items, quotes):
-        service = quote.get("service") or {}
-        category = service.get("category") or item.get("category") or "misc"
-        ins = quote.get("insurance") or {}
-        # staff (RHS) lines are claimed against the staff scheme like an HMO's, but reported as staff
-        payer_type = item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") else "private")
-        item_rows.append({
-            "billing_id": bill_id,
-            "encounter_id": encounter_id,
-            "patient_id": patient_id,
-            "service_id": service.get("id"),
-            "service_code": service.get("service_code") or item.get("service_code"),
-            "description": item["description"],
-            "category": category,
-            "department": _department_for_category(category),
-            "payer_type": payer_type,
-            "quantity": item.get("quantity") or 1,
-            "unit_price": item.get("unit_price") or 0,
-            "covered_amount": quote.get("covered_amount") or 0,
-            "patient_amount": quote.get("patient_amount") or 0,
-            "requires_approval": bool(quote.get("requires_approval")),
-            "approval_required_reason": quote.get("approval_required_reason"),
-            "coverage_rule_id": quote.get("coverage_rule_id"),
-            "coverage_snapshot": quote,
-            "source": item.get("source"),
-            "source_id": str(item["source_id"]) if item.get("source_id") is not None else None,
-        })
+    item_rows = _item_rows(bill_id, encounter_id, patient_id, items, quotes)
     if item_rows:
         db.table(TABLE_BILL_ITEMS).insert(item_rows).execute()
 
@@ -686,6 +696,87 @@ def void_bill(bill_id: int, payload: VoidRequest, user=Depends(require_role("adm
     _audit("bill_voided", {"bill_number": bill.get("bill_number"), "reason": payload.reason}, user, "bill", bill_id)
     books = post_to_books("BILL_VOID", bill_id, user.get("sub"))
     return {"ok": True, "bill_id": bill_id, "books": books}
+
+
+class BillReviseRequest(BaseModel):
+    keep: dict[int, float] = Field(default_factory=dict, description="bill item id -> quantity to keep")
+    add: list[BillItemInput] = Field(default_factory=list)
+    reason: Optional[str] = None
+
+
+@router.post("/bills/{bill_id}/revise", status_code=201)
+def revise_bill(bill_id: int, payload: BillReviseRequest,
+                user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """The cashier changes what is on an unpaid bill (e.g. the patient can pay for 2 of the 4 tests): lines are
+    removed, quantities changed or lines added, and the total follows. Done as void-and-re-raise so the books stay
+    right: the old bill is voided with its invoices, and a corrected bill is raised. Lines taken off go back to
+    "not billed yet", so they can be paid for later. Drug lines at N0 are re-priced from the pharmacy price list."""
+    from src.fin.db import tx as _tx
+    from src.services.stage_billing import _drug_price
+    bill = _get_bill(bill_id)
+    if bill["status"] in ("void", "paid"):
+        raise HTTPException(status_code=409, detail=f"This bill is {bill['status']} and cannot be changed")
+    paid = [p for p in (db.table(TABLE_PAYMENTS).select("id,status").eq("billing_id", bill_id).execute().data or [])
+            if (p.get("status") or "posted") != "void"]
+    if paid:
+        raise HTTPException(status_code=409, detail="Money has been received on this bill - void the receipt first, or bill the rest separately")
+    old = db.table(TABLE_BILL_ITEMS).select("*").eq("billing_id", bill_id).order("id").execute().data or []
+    items: list[dict] = []
+    with _tx() as conn:
+        for it in old:
+            qty = payload.keep.get(int(it["id"]))
+            if not qty or qty <= 0:
+                continue
+            price = _num(it.get("unit_price"))
+            if price <= 0 and it.get("source") == "prescription":
+                rx = db.table("royan_prescriptions").select("formulary_id,drug_name").eq("id", str(it.get("source_id")).split(":")[0]).limit(1).execute().data
+                price = _drug_price(conn, (rx[0] if rx else {}).get("formulary_id"), (rx[0] if rx else {}).get("drug_name") or it.get("description") or "")
+            items.append({"service_id": it.get("service_id"), "service_code": it.get("service_code"), "description": it["description"],
+                          "category": it.get("category") or "misc", "quantity": qty, "unit_price": price,
+                          "payer_type": it.get("payer_type") if it.get("payer_type") == "staff" else None,
+                          "source": it.get("source"), "source_id": it.get("source_id")})
+        for a in payload.add:
+            d = a.model_dump()
+            if d.get("source") == "prescription" and not d.get("unit_price"):
+                rx = db.table("royan_prescriptions").select("formulary_id,drug_name").eq("id", str(d.get("source_id"))).limit(1).execute().data
+                d["unit_price"] = _drug_price(conn, (rx[0] if rx else {}).get("formulary_id"), (rx[0] if rx else {}).get("drug_name") or d["description"])
+            items.append(d)
+    if not items:
+        raise HTTPException(status_code=422, detail="A bill needs at least one line. To cancel it entirely, void it.")
+    reason = (payload.reason or "").strip() or "lines changed at the cashier"
+    void_bill(bill_id, VoidRequest(reason=f"Revised: {reason}"), user)
+    # the kept lines charge the same orders as before: undo the void's ':void:' tag on the new lines
+    for i in items:
+        if i.get("source_id") and ":void:" in str(i["source_id"]):
+            i["source_id"] = str(i["source_id"]).split(":void:")[0]
+    # an approved or pending discount moves to the corrected bill (if it still fits under the new total)
+    discount = _num(bill.get("discount")) if bill.get("discount_status") in ("approved", "pending") else 0.0
+    out = create_coverage_bill(bill.get("encounter_id"), int(bill["patient_id"]), items, user,
+                               discount=0.0, notes=bill.get("notes"), entity=bill.get("entity") or "ROYAN", stage=bill.get("stage"))
+    new_id = out["bill"].get("id")
+    if new_id and discount > 0 and discount <= _num(out["bill"].get("subtotal")):
+        db.table(TABLE_BILLING).update({k: bill.get(k) for k in ("discount", "discount_status", "discount_reason",
+                                        "discount_requested_by", "discount_decided_by", "discount_decided_at",
+                                        "discount_decision_note") if k in bill}).eq("id", new_id).execute()
+        if bill.get("discount_status") == "approved":
+            post_to_books("BILL_DISCOUNT", new_id, user.get("sub"))
+    _audit("bill_revised", {"from": bill.get("bill_number"), "to": out["bill"].get("bill_number"), "reason": reason,
+                            "lines": len(items)}, user, "bill", new_id)
+    invalidate_cache_tags("billing", "hospital", "executive")
+    return {"ok": True, "old_bill_id": bill_id, "bill": _bill_with_amounts(_get_bill(new_id)) if new_id else out["bill"]}
+
+
+@router.get("/bills/{bill_id}/addable")
+def bill_addable_lines(bill_id: int, user=Depends(verify_jwt)):
+    """What the cashier can put back on this bill: the visit's orders not on any live bill yet (same company)."""
+    from src.fin.db import tx as _tx
+    from src.services.stage_billing import unbilled_order_items
+    bill = _get_bill(bill_id)
+    if not bill.get("encounter_id"):
+        return {"items": []}
+    with _tx() as conn:
+        groups = unbilled_order_items(conn, int(bill["encounter_id"]))
+    return {"items": groups.get(bill.get("entity") or "ROYAN") or []}
 
 
 @router.post("/bills/{bill_id}/waive")

@@ -198,6 +198,14 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
 
 def _drug_price(conn, formulary_id: Any, drug_name: str) -> float:
     r = None
+    if not formulary_id and drug_name:
+        # Same name match the pharmacy uses, so the bill charges the price the pharmacist sees (was N0 for
+        # prescriptions typed without a formulary link: client walkthrough, 8 Dec 2026).
+        try:
+            from src.services import pharmacy_inventory_service as inv
+            formulary_id = inv.resolve_formulary_id(drug_name, None)
+        except Exception:
+            formulary_id = None
     if formulary_id:
         r = q1(conn, """SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates
                         WHERE formulary_id=%s AND is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
