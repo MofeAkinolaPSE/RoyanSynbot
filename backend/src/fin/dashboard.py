@@ -3,6 +3,7 @@ reports (never a separate calculation), plus the exceptions that need a person."
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal
 from typing import Any, Dict
 
 from src.fin import controls, periods, reports
@@ -63,3 +64,47 @@ def control_tower(conn, entity_id: str, as_of: dt.date) -> Dict[str, Any]:
         "trend": trend, "top_customers": top_customers, "pending": pending, "health": health,
         "health_failures": sum(1 for h in health if h["status"] == "FAIL"),
     }
+
+
+# ---------------------------------------------------------------------------
+# Hospital activity -> the books (finance meeting, 9 Dec 2026): for a period, what the hospital did and what it
+# became in the accounts - so finance can see that every bill, payment, dispense, purchase and expense speaks to the
+# books, and what has not (with the reason).
+# ---------------------------------------------------------------------------
+
+def activity_in_books(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
+    from src.fin import integrations
+    s = q1(conn, "SELECT cutover_date, auto_post_operations FROM fin_settings WHERE legal_entity_id=%s", (entity_id,)) or {}
+    money_rows = q(conn, """
+        SELECT g.source_type,
+               COUNT(DISTINCT g.journal_id) AS entries,
+               COALESCE(SUM(CASE WHEN g.account_type='REVENUE' THEN g.credit - g.debit END), 0) AS revenue,
+               COALESCE(SUM(CASE WHEN g.subtype='COST_OF_SALES' THEN g.debit - g.credit END), 0) AS cost_of_sales,
+               COALESCE(SUM(CASE WHEN g.account_type='EXPENSE' AND COALESCE(g.subtype,'') <> 'COST_OF_SALES' THEN g.debit - g.credit END), 0) AS expenses,
+               COALESCE(SUM(CASE WHEN g.subtype='CASH' THEN g.debit - g.credit END), 0) AS cash,
+               COALESCE(SUM(CASE WHEN g.subtype='RECEIVABLE' THEN g.debit - g.credit END), 0) AS receivables,
+               COALESCE(SUM(CASE WHEN g.subtype='PAYABLE' THEN g.credit - g.debit END), 0) AS payables,
+               COALESCE(SUM(CASE WHEN g.subtype='INVENTORY' THEN g.debit - g.credit END), 0) AS stock
+        FROM fin_v_ledger g
+        WHERE g.legal_entity_id=%s AND g.journal_date BETWEEN %s AND %s AND g.journal_type <> ALL(%s)
+          AND COALESCE(g.source_type, '') <> 'MIGRATION'
+        GROUP BY g.source_type ORDER BY 2 DESC""", (entity_id, date_from, date_to, ["OPENING", "CLOSING"]))
+    pipeline = q(conn, """SELECT source_type, status, COUNT(*) AS n FROM fin_source_postings
+                          WHERE legal_entity_id=%s AND COALESCE(doc_date, updated_at::date) BETWEEN %s AND %s AND COALESCE(document_type,'') <> 'EXCLUDED'
+                          GROUP BY 1, 2""", (entity_id, date_from, date_to))
+    failed = q(conn, """SELECT source_type, source_id, source_ref, doc_date, message, attempts FROM fin_source_postings
+                        WHERE legal_entity_id=%s AND status='FAILED' AND COALESCE(doc_date, updated_at::date) BETWEEN %s AND %s
+                        ORDER BY updated_at DESC LIMIT 50""", (entity_id, date_from, date_to))
+    waiting = [u for u in integrations.unposted(conn, entity_id) if u.get("doc_date") and date_from <= u["doc_date"] <= date_to]
+    by_type: Dict[str, Dict[str, int]] = {}
+    for r in pipeline:
+        by_type.setdefault(r["source_type"], {})[r["status"]] = r["n"]
+    for u in waiting:
+        by_type.setdefault(u["source_type"], {})["WAITING"] = by_type.get(u["source_type"], {}).get("WAITING", 0) + 1
+    tot = lambda k: sum((Decimal(str(r[k] or 0)) for r in money_rows), Decimal("0"))
+    return {"date_from": date_from, "date_to": date_to, "live_since": s.get("cutover_date"),
+            "auto_post": s.get("auto_post_operations", True),
+            "money": money_rows,
+            "totals": {k: tot(k) for k in ("revenue", "cost_of_sales", "expenses", "cash", "receivables", "payables", "stock")},
+            "pipeline": [{"source_type": k, **{st.lower(): n for st, n in v.items()}} for k, v in sorted(by_type.items())],
+            "failed": failed, "waiting": waiting[:50]}

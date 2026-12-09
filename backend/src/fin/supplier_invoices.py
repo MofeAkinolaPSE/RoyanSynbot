@@ -33,6 +33,27 @@ def _norm(n: str) -> str:
     return re.sub(r"[^0-9a-z]", "", (n or "").lower())
 
 
+def _live(conn, entity_id: str, on: dt.date) -> bool:
+    s = q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (entity_id,)) or {}
+    return bool(s.get("cutover_date") and on >= s["cutover_date"])
+
+
+# A store's purchases go to the expense that matches it (by account name in the chart), else hospital consumables.
+_STORE_EXPENSE = {"LAB": r"lab kit|reagent", "LABORATORY": r"lab kit|reagent", "ADMIN": r"stationer", "STATIONERY": r"stationer",
+                  "KITCHEN": r"food|kitchen|catering", "MAINTENANCE": r"repair|maintenance"}
+
+
+def store_expense_account(conn, entity_id: str, department: str) -> str:
+    pat = _STORE_EXPENSE.get((department or "").upper())
+    if pat:
+        a = q1(conn, """SELECT id FROM fin_accounts WHERE legal_entity_id=%s AND account_type='EXPENSE' AND status='ACTIVE'
+                        AND name ~* %s ORDER BY code LIMIT 1""", (entity_id, pat))
+        if a:
+            return str(a["id"])
+    a = rules.optional(conn, entity_id, "CONSUMABLES_EXPENSE") or rules.account(conn, entity_id, "PURCHASE_EXPENSE_DEFAULT")
+    return str(a["id"])
+
+
 def check(conn, *, supplier_id: Optional[str], supplier_name: Optional[str], invoice_number: Optional[str],
           amount: Any, goods_value: Optional[Decimal]) -> Dict[str, Any]:
     """Validate an invoice before anything is received, so a mistake stops the whole receipt."""
@@ -83,6 +104,25 @@ def record(conn, ctx, *, department: str, source_type: str, source_id: str, chec
                                                  "bill_date": on, "lines": lines,
                                                  "notes": f"Recorded at receipt: {department.title()} ({source_type.lower()} {source_id})"})
         bill_id, bill_number = bill["id"], bill.get("bill_number")
+    elif checked["supplier_id"] and not receipt_in_books and department.lower() != "pharmacy" and _live(conn, ctx.entity_id, on):
+        # Accrual (finance meeting, 9 Dec 2026): a store that keeps no stock in the books expenses what it buys when
+        # the invoice comes in - the bill shows in Purchases & Payables, the supplier's ledger and the income statement.
+        from src.fin import purchases
+        with conn.cursor() as cur:
+            cur.execute("SAVEPOINT store_bill")
+        try:
+            bill = purchases.create_bill(conn, ctx, {"supplier_id": checked["supplier_id"],
+                                                     "supplier_invoice_number": checked["invoice_number"], "bill_date": on,
+                                                     "lines": [{"line_type": "EXPENSE", "account_id": store_expense_account(conn, ctx.entity_id, department),
+                                                                "quantity": 1, "unit_cost": checked["amount"], "description": item_summary}],
+                                                     "notes": f"Recorded at receipt: {department.title()} ({source_type.lower()} {source_id})"})
+            bill_id, bill_number = bill["id"], bill.get("bill_number")
+            with conn.cursor() as cur:
+                cur.execute("RELEASE SAVEPOINT store_bill")
+        except FinError as e:   # a books problem never stops the store receiving: the invoice waits for Finance
+            with conn.cursor() as cur:
+                cur.execute("ROLLBACK TO SAVEPOINT store_bill")
+            note = f"Not posted to the books: {e.message}"
     elif not checked["supplier_id"]:
         note = "The supplier is not on the supplier list - Finance adds them and enters the bill"
     elif not receipt_in_books:

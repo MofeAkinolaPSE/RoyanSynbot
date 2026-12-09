@@ -48,11 +48,12 @@ export function PaymentWindow({ open, onClose, oneOff = false }: { open: boolean
   const [pay, setPay] = useState<Record<string, string>>({});
   const [exp, setExp] = useState<ExpLine[]>([blankExp()]);
   const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
   const [dupe, setDupe] = useState<string | null>(null);
   const [idem] = useState(newIdemKey);
   useEffect(() => {
     if (!open) {
-      setSupplier(null); setPayee(""); setPayeeAddress(""); setPay({}); setExp([blankExp()]); setDupe(null);
+      setSupplier(null); setPayee(""); setPayeeAddress(""); setPay({}); setExp([blankExp()]); setDupe(null); setFile(null);
       setH({ reference: "", payment_date: today(), method: "TRANSFER", bank_account_id: "", memo: "", wht_amount: "" });
     } else { setMode(oneOff ? "other" : "supplier"); setTab(oneOff ? "expenses" : "invoices"); }
   }, [open, oneOff]);
@@ -92,6 +93,7 @@ export function PaymentWindow({ open, onClose, oneOff = false }: { open: boolean
   const submit = async (confirmDuplicate = false) => {
     setBusy(true);
     const done: string[] = [];
+    let paidId: string | null = null;
     try {
       if (mode === "supplier" && toInvoices > 0) {
         const r = await books.post<Dict>("/payables/payments", {
@@ -101,9 +103,40 @@ export function PaymentWindow({ open, onClose, oneOff = false }: { open: boolean
           allocations: Object.entries(pay).filter(([, v]) => n(v) > 0).map(([bill_id, amount]) => ({ bill_id, amount })),
         }, idem + (confirmDuplicate ? "c" : ""));
         done.push(`payment ${r.payment_number ?? ""}`.trim());
+        paidId = String(r.id);
       }
       const lines = exp.filter((l) => n(l.amount) > 0 && l.account);
-      if (lines.length) {
+      let attached = !file;
+      const attach = async (docType: string, docId: string) => {
+        if (attached || !file) return;
+        const fd = new FormData(); fd.append("file", file);
+        await books.upload(`/documents/${docType}/${docId}/files`, fd);
+        attached = true;
+      };
+      if (lines.length && mode === "supplier") {
+        // With a supplier each expense is a supplier bill paid at once (finance meeting, 9 Dec 2026): it shows in the
+        // supplier's ledger, statement and bills, the expense in the income statement, and the bank goes down.
+        for (const [i, l] of lines.entries()) {
+          const fd = new FormData();
+          fd.append("data", JSON.stringify({
+            supplier_id: supplier!.id, account_id: l.account!.id, amount: n(l.amount).toFixed(2), bank_account_id: h.bank_account_id,
+            date: h.payment_date, method: h.method, reference: h.reference || undefined,
+            invoice_number: h.reference ? (lines.length > 1 ? `${h.reference}-${i + 1}` : h.reference) : undefined,
+            description: l.description || h.memo || l.account!.name,
+          }));
+          if (file && !attached) { fd.append("file", file); attached = true; }
+          const r = await books.upload<Dict>("/payables/expenses", fd);
+          done.push(`bill ${r.bill_number ?? ""} paid by ${r.payment_number ?? ""}`.trim());
+          const cat = catFor(l.account);
+          if (cat && l.register) {
+            await act(() => books.post("/assets", {
+              name: l.description || `${l.account!.name} from ${name}`, category_id: cat.id, cost: n(l.amount).toFixed(2), residual_value: 0,
+              acquisition_date: h.payment_date, funding: "POSTED", useful_life_months: l.life || cat.default_life_months || undefined,
+              notes: `Bought from ${name}: ${r.bill_number}`, source_line: `bill:${r.doc_id}:${i}`,
+            }), `Added to the asset register (${cat.name})`);
+          }
+        }
+      } else if (lines.length) {
         const v = await books.post<Dict>("/banking/vouchers", {
           kind: "SPEND", voucher_date: h.payment_date, bank_account_id: h.bank_account_id, payee: name,
           reference: h.reference || undefined,
@@ -111,6 +144,7 @@ export function PaymentWindow({ open, onClose, oneOff = false }: { open: boolean
           lines: lines.map((l) => ({ account_id: l.account!.id, amount: n(l.amount).toFixed(2), description: l.description || undefined })),
         });
         done.push(`voucher ${v.voucher_number ?? ""}`.trim());
+        await attach("CASH_VOUCHER", String(v.id));
         // a purchase coded to a fixed-asset account goes into the depreciation register (already posted - no second journal)
         for (const [i, l] of lines.entries()) {
           const cat = catFor(l.account);
@@ -121,6 +155,10 @@ export function PaymentWindow({ open, onClose, oneOff = false }: { open: boolean
             notes: `Paid to ${name} by ${v.voucher_number}`, source_line: `voucher:${v.id}:${i}`,
           }), `Added to the asset register (${cat.name})`);
         }
+      }
+      if (paidId && !attached && file) {   // bills paid, no expense lines: the receipt goes with the payment
+        const fd = new FormData(); fd.append("file", file);
+        await books.upload(`/documents/SUPPLIER_PAYMENT/${paidId}/files`, fd);
       }
       act(async () => done, `Posted: ${done.join(" and ")}`);
       qc.invalidateQueries({ queryKey: ["books"] });
@@ -172,6 +210,8 @@ export function PaymentWindow({ open, onClose, oneOff = false }: { open: boolean
           </div>
         </div>
         <div className="space-y-1"><Label className="text-xs">Memo</Label><Input placeholder="What the payment is for" value={h.memo} onChange={(e) => setH({ ...h, memo: e.target.value })} /></div>
+        <div className="space-y-1"><Label className="text-xs">Receipt / invoice (photo or PDF, optional)</Label>
+          <Input type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></div>
 
         {dupe && (
           <div className="space-y-2 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm dark:bg-amber-500/10">

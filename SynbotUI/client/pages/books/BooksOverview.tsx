@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { BooksShell, currentCompany } from "@/components/books/BooksShell";
 import { DataIssuesBanner } from "@/components/books/data-issues";
+import { ActivityInBooks } from "@/components/books/ActivityInBooks";
 import { Amount, DateRange, ErrorNote, Loading, Section, Stat, useBooks } from "@/components/books/kit";
 import { naira, today } from "@/lib/books-api";
 
@@ -32,6 +33,7 @@ export default function BooksOverview() {
         </div>
       </div>
       <DataIssuesBanner />
+      <ActivityInBooks />
       {isLoading && <Loading />}
       <ErrorNote error={error} />
       {d && k && (

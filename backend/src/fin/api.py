@@ -123,6 +123,12 @@ def put_mapping(key: str, request: Request, payload: Dict[str, Any] = Body(...))
     return _run(request, lambda c, x: setup.set_mapping(c, x, key, payload["account_id"], payload.get("note")))
 
 
+@router.get("/dashboard/activity")
+def dashboard_activity(request: Request, date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to")):
+    t = _date(date_to) or _today()
+    return _run(request, lambda c, x: dashboard.activity_in_books(c, x.entity_id, _date(date_from) or t, t), "reports.view")
+
+
 @router.get("/dashboard")
 def get_dashboard(request: Request, as_of: Optional[str] = None):
     return _run(request, lambda c, x: dashboard.control_tower(c, x.entity_id, _date(as_of) or _today()), "reports.view")
@@ -773,6 +779,49 @@ def list_bills(request: Request, supplier_id: Optional[str] = None, search: Opti
 @router.post("/payables/bills")
 def create_bill(request: Request, payload: Dict[str, Any] = Body(...)):
     return _run(request, lambda c, x: purchases.create_bill(c, x, _dates(payload)))
+
+
+@router.post("/payables/expenses")
+async def pay_expense(request: Request, data: str = Form(...), file: Optional[UploadFile] = File(None)):
+    """Pay an expense: a supplier bill settled at once (or a spend voucher without a supplier), with its receipt."""
+    import json as _json
+    body = _dates(_json.loads(data or "{}"))
+    raw = await file.read() if file else None
+
+    def fn(c, x):
+        out = purchases.pay_expense(c, x, body)
+        if raw:
+            out["file"] = purchases.add_document_file(c, x, out["doc_type"], out["doc_id"], file.filename or "receipt",
+                                                      file.content_type or "application/octet-stream", raw)
+        return out
+    return _run(request, fn)
+
+
+@router.post("/documents/{doc_type}/{doc_id}/files")
+async def add_document_file(doc_type: str, doc_id: str, request: Request, file: UploadFile = File(...)):
+    raw = await file.read()
+    return _run(request, lambda c, x: purchases.add_document_file(c, x, doc_type.upper(), doc_id, file.filename or "receipt",
+                                                                    file.content_type or "application/octet-stream", raw))
+
+
+@router.get("/documents/{doc_type}/{doc_id}/files")
+def document_files(doc_type: str, doc_id: str, request: Request):
+    return _run(request, lambda c, x: purchases.document_files(c, x.entity_id, doc_type.upper(), doc_id))
+
+
+@router.get("/documents/files/{file_id}")
+def document_file(file_id: int, request: Request):
+    from fastapi.responses import Response as _R
+    from urllib.parse import quote as _quote
+    r = _run(request, lambda c, x: {k: v for k, v in purchases.document_file(c, x.entity_id, file_id).items()})
+    return _R(content=bytes(r["data"]), media_type=r["content_type"],
+              headers={"Content-Disposition": f"inline; filename*=UTF-8''{_quote(r['filename'])}"})
+
+
+@router.get("/reports/operating-expenses")
+def operating_expenses(request: Request, date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to")):
+    t = _date(date_to) or _today()
+    return _run(request, lambda c, x: reports.operating_expenses(c, x.entity_id, _date(date_from) or t.replace(month=1, day=1), t))
 
 
 @router.get("/payables/bills/{bill_id}")

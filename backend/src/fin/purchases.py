@@ -13,6 +13,7 @@ research gate (R4) and can be layered on later without changing this.
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
@@ -534,3 +535,71 @@ def allocate_debit_note(conn, ctx, dn_id: str, allocations: List[Dict[str, Any]]
     ex(conn, "UPDATE fin_debit_notes SET amount_settled = amount_settled + %s WHERE id=%s", (used, dn_id))
     audit.record(conn, ctx, "DEBIT_NOTE_ALLOCATED", "debit_note", dn_id, ref=d["debit_note_number"], metadata={"allocated": str(used)})
     return get_debit_note(conn, ctx.entity_id, dn_id)
+
+
+# ---------------------------------------------------------------------------
+# Pay an expense (finance meeting, 9 Dec 2026): one form for money paid out for an expense - stationery, diesel,
+# repairs, a service. With a supplier it is a supplier bill (the expense, in the supplier's ledger) settled at once by a
+# payment from the bank; without one it is a spend voucher. Either way the income statement shows the expense and the
+# bank account goes down, the moment it is saved.
+# ---------------------------------------------------------------------------
+
+def pay_expense(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:
+    from src.fin import banking
+    amount = money(data.get("amount"))
+    if amount <= 0:
+        raise invalid("Enter the amount paid")
+    if not data.get("account_id"):
+        raise invalid("Choose what it was for (the expense account)")
+    if not data.get("bank_account_id"):
+        raise invalid("Choose the account it was paid from")
+    on = _d(data.get("date")) or dt.date.today()
+    desc = (data.get("description") or "").strip() or "Expense"
+    sup_id = data.get("supplier_id")
+    name = (data.get("supplier_name") or "").strip()
+    if not sup_id and name:   # a supplier typed in that is not on the list yet: added
+        row = q1(conn, "SELECT id FROM suppliers WHERE lower(trim(name)) = lower(%s) LIMIT 1", (name,))
+        sup_id = str(row["id"]) if row else str(q1(conn, "INSERT INTO suppliers (name, status) VALUES (%s, 'active') RETURNING id", (name,))["id"])
+    if sup_id:
+        inv_no = (data.get("invoice_number") or data.get("reference") or "").strip() or f"EXP-{on:%Y%m%d}-{uuid.uuid4().hex[:5].upper()}"
+        bill = create_bill(conn, ctx, {"supplier_id": sup_id, "supplier_invoice_number": inv_no, "bill_date": on, "due_date": on,
+                                       "lines": [{"line_type": "EXPENSE", "account_id": data["account_id"], "quantity": 1,
+                                                  "unit_cost": amount, "description": desc}],
+                                       "notes": data.get("notes")})
+        pay = create_payment(conn, ctx, {"supplier_id": sup_id, "payment_date": on, "method": data.get("method") or "TRANSFER",
+                                         "bank_account_id": data["bank_account_id"], "amount": amount,
+                                         "reference": data.get("reference"), "notes": desc, "confirm_duplicate": True,
+                                         "allocations": [{"bill_id": bill["id"], "amount": amount}]})
+        return {"kind": "bill", "doc_type": "SUPPLIER_BILL", "doc_id": str(bill["id"]), "bill_number": bill["bill_number"],
+                "payment_number": pay.get("payment_number"), "amount": amount}
+    v = banking.create_voucher(conn, ctx, {"kind": "SPEND", "bank_account_id": data["bank_account_id"], "voucher_date": on,
+                                           "reference": data.get("reference"), "payee": data.get("payee") or None,
+                                           "description": desc, "lines": [{"account_id": data["account_id"], "amount": amount,
+                                                                            "description": desc}]})
+    return {"kind": "voucher", "doc_type": "CASH_VOUCHER", "doc_id": str(v["id"]), "voucher_number": v["voucher_number"], "amount": amount}
+
+
+DOC_FILE_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
+
+
+def add_document_file(conn, ctx, doc_type: str, doc_id: str, filename: str, content_type: str, data: bytes) -> Dict[str, Any]:
+    if content_type not in DOC_FILE_TYPES:
+        raise invalid("Attach a PDF or a photo (JPG, PNG, WEBP or HEIC)")
+    if len(data) > 15 * 1024 * 1024:
+        raise invalid("The file is larger than 15 MB")
+    r = q1(conn, """INSERT INTO fin_document_files (legal_entity_id, doc_type, doc_id, filename, content_type, data, size_bytes, uploaded_by)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+           (ctx.entity_id, doc_type, str(doc_id), filename[:200], content_type, data, len(data), ctx.actor_id))
+    return {"id": r["id"], "filename": filename}
+
+
+def document_files(conn, entity_id: str, doc_type: str, doc_id: str) -> List[Dict[str, Any]]:
+    return q(conn, """SELECT id, filename, content_type, size_bytes, uploaded_by, uploaded_at FROM fin_document_files
+                      WHERE legal_entity_id=%s AND doc_type=%s AND doc_id=%s ORDER BY id""", (entity_id, doc_type, str(doc_id)))
+
+
+def document_file(conn, entity_id: str, file_id: int) -> Dict[str, Any]:
+    r = q1(conn, "SELECT filename, content_type, data FROM fin_document_files WHERE legal_entity_id=%s AND id=%s", (entity_id, file_id))
+    if not r:
+        raise not_found("File", file_id)
+    return r
