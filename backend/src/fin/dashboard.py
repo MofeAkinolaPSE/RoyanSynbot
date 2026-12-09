@@ -214,6 +214,9 @@ def money_movement(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -
         by_journal.setdefault(str(s["journal_id"]), []).append(s)
     src: Dict[str, Decimal] = {}
     use: Dict[str, Decimal] = {}
+    # behind each line of the story: the ledger accounts it is made of, and how many transactions
+    detail: Dict[str, Dict[str, Decimal]] = {}
+    count: Dict[str, set] = {}
     for lines in by_journal.values():
         net = Decimal(str(lines[0]["net"]))
         inflow = net > 0
@@ -232,6 +235,9 @@ def money_movement(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -
             else:
                 key = nm if st in _NAMED_USES else (_USE.get(st) or nm)
                 use[key] = use.get(key, ZERO) + share
+            d = detail.setdefault(("in:" if inflow else "out:") + key, {})
+            d[nm] = d.get(nm, ZERO) + share
+            count.setdefault(("in:" if inflow else "out:") + key, set()).add(str(l["journal_id"]))
     accounts = q(conn, f"""
         SELECT g.account_id::text AS account_id, g.account_code AS code, g.account_name AS name,
                COALESCE(SUM(g.debit-g.credit) FILTER (WHERE g.journal_date < %s), 0) AS opening,
@@ -249,8 +255,23 @@ def money_movement(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -
             a[k] = money(a[k])
     money_in = sum((p["money_in"] for p in periods), ZERO)
     money_out = sum((p["money_out"] for p in periods), ZERO)
+
+    def explain(rows, side):
+        for r in rows:
+            keys = [side + x["name"] for x in r["parts"]] if r.get("other") else [side + r["name"]]
+            acc: Dict[str, Decimal] = {}
+            n = set()
+            for k in keys:
+                for nm, v in detail.get(k, {}).items():
+                    acc[nm] = acc.get(nm, ZERO) + v
+                n |= count.get(k, set())
+            r["accounts"] = [{"name": k, "amount": money(v)} for k, v in sorted(acc.items(), key=lambda kv: -kv[1])[:8]]
+            r["transactions"] = len(n)
+        return rows
+    sources = explain(_fold(src, 6, "Everything else in"), "in:")
+    uses = explain(_fold(use, 8, "Everything else out"), "out:")
     last = q1(conn, f"SELECT MAX(g.journal_date) d FROM fin_v_ledger g WHERE {base}", (entity_id,))["d"]
     return {"from": date_from, "to": date_to, "grain": grain, "last_activity": last, "opening": opening, "closing": opening + money_in - money_out,
             "money_in": money_in, "money_out": money_out, "transfers": sum((p["transfers"] for p in periods), ZERO),
-            "periods": periods, "sources": _fold(src, 6, "Everything else in"), "uses": _fold(use, 8, "Everything else out"),
+            "periods": periods, "sources": sources, "uses": uses,
             "accounts": accounts}

@@ -150,13 +150,7 @@ export function MoneyMovement() {
                 </div>
               </div>
 
-              <div>
-                <h4 className="mb-1 text-sm font-semibold">Where the money came from, and where it went</h4>
-                <p className="mb-2 text-xs text-muted-foreground">
-                  Left: what paid money into the bank and cash accounts. Right: what the money was paid out for. Each band's thickness is its amount; hover a band for its share.
-                </p>
-                <Flow sources={m.sources} uses={m.uses} moneyIn={Number(m.money_in)} moneyOut={Number(m.money_out)} />
-              </div>
+              <MoneyStory m={m} />
             </>
           )}
 
@@ -249,77 +243,132 @@ function PeriodTable({ m, periods }: { m: Dict; periods: Dict[] }) {
   );
 }
 
+// What each kind of money means, in plain words (shown under its name)
+const HINT: Record<string, string> = {
+  "Patients & HMOs paying their bills": "receipts against bills already raised (money owed to the hospital coming in)",
+  "Paid at the counter": "cash, POS and transfers taken at billing when the service was given",
+  "Direct costs": "drugs, lab kits, reagents and supplies paid for",
+  "Assets bought": "land, buildings, equipment and furniture",
+  "Suppliers paid": "bills from suppliers settled",
+};
+
 /**
- * Sources -> bank & cash -> uses, drawn as bands whose thickness is the amount (one scale for both sides, so a
- * month that spent more than it took in looks it). Labels sit beside their bar in the text colours; the band colour
- * says only direction. Small items keep a minimum slot for their label; their bar stays to scale.
+ * The money story (Control Tower, 9 Dec 2026: "fix that chart - I don't understand what it means"). Three steps, read
+ * left to right: (1) where money came in from, (2) which bank and cash accounts it landed in and what they hold now,
+ * (3) what it was paid out for. Every row is a named bar with its amount, share and number of transactions, on one
+ * scale for both sides; a sentence above says it in words. Blue = in, red = out (validated pair); text in text colours.
  */
-function Flow({ sources, uses, moneyIn, moneyOut }: { sources: Dict[]; uses: Dict[]; moneyIn: number; moneyOut: number }) {
-  const [hover, setHover] = useState<string | null>(null);
-  const W = 1000, LX = 262, CX = 470, CW = 60, RX = 728, NW = 12, SLOT = 38, GAP = 6, TOP = 34;
-  const k = 260 / Math.max(moneyIn, moneyOut, 1);
-  const lay = (rows: Dict[]): Dict[] => {
-    let y = TOP;
-    return rows.map((r): Dict => {
-      const h = Math.max(2, Number(r.amount) * k);
-      const slot = Math.max(h, SLOT);
-      const node = { ...r, h, y: y + (slot - h) / 2, slot, top: y };
-      y += slot + GAP;
-      return node;
-    });
-  };
-  const L = lay(sources), R = lay(uses);
-  const centreH = Math.max(moneyIn, moneyOut) * k;
-  const lastL = L[L.length - 1], lastR = R[R.length - 1];
-  const height = Math.max(TOP + centreH + 20, (lastL?.top ?? 0) + (lastL?.slot ?? 0) + 10, (lastR?.top ?? 0) + (lastR?.slot ?? 0) + 10);
-  const cy = TOP + Math.max(0, (Math.max(height - TOP - 10, centreH) - centreH) / 2);
-  const band = (x1: number, y1: number, x2: number, y2: number, h1: number, h2: number) => {
-    const mx = (x1 + x2) / 2;
-    return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2} L${x2},${y2 + h2} C${mx},${y2 + h2} ${mx},${y1 + h1} ${x1},${y1 + h1} Z`;
-  };
-  let inY = cy, outY = cy;
-  if (!sources.length && !uses.length) return <p className="text-sm text-muted-foreground">Nothing to show for this period.</p>;
+function MoneyStory({ m }: { m: Dict }) {
+  const moneyIn = Number(m.money_in), moneyOut = Number(m.money_out);
+  const scale = Math.max(moneyIn, moneyOut, 1);
+  const sources: Dict[] = m.sources ?? [], uses: Dict[] = m.uses ?? [];
+  const moved: Dict[] = (m.accounts ?? []).filter((a: Dict) => Number(a.money_in) || Number(a.money_out))
+    .sort((x: Dict, y: Dict) => Number(y.money_in) + Number(y.money_out) - Number(x.money_in) - Number(x.money_out));
+  const nIn = sources.reduce((n, r) => n + Number(r.transactions ?? 0), 0);
+  const nOut = uses.reduce((n, r) => n + Number(r.transactions ?? 0), 0);
+  const net = moneyIn - moneyOut;
+  const top = sources[0], topUse = uses[0], topBank = [...moved].sort((x, y) => Number(y.money_in) - Number(x.money_in))[0];
+  const period = `${fmtDate(String(m.from))} to ${fmtDate(String(m.to))}`;
   return (
-    <div className="w-full overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${height}`} className="min-w-[720px] w-full" role="img"
-           aria-label={`Money in ${naira(moneyIn)} from ${sources.length} sources; money out ${naira(moneyOut)} to ${uses.length} uses`}>
-        {L.map((n) => {
-          const p = band(LX + NW, n.y, CX, inY, n.h, n.h); const key = `in:${n.name}`; inY += n.h;
-          return <path key={key} d={p} fill="var(--mm-in)" opacity={hover === null ? 0.32 : hover === key ? 0.6 : 0.12}
-                       onMouseEnter={() => setHover(key)} onMouseLeave={() => setHover(null)} style={{ transition: "opacity 150ms" }}>
-            <title>{`${n.name}: ${naira(n.amount)} (${((Number(n.amount) / (moneyIn || 1)) * 100).toFixed(0)}% of money in)${n.parts ? `\n${n.parts.map((x: Dict) => `${x.name} ${naira(x.amount)}`).join("\n")}` : ""}`}</title>
-          </path>;
-        })}
-        {R.map((n) => {
-          const p = band(CX + CW, outY, RX, n.y, n.h, n.h); const key = `out:${n.name}`; outY += n.h;
-          return <path key={key} d={p} fill="var(--mm-out)" opacity={hover === null ? 0.32 : hover === key ? 0.6 : 0.12}
-                       onMouseEnter={() => setHover(key)} onMouseLeave={() => setHover(null)} style={{ transition: "opacity 150ms" }}>
-            <title>{`${n.name}: ${naira(n.amount)} (${((Number(n.amount) / (moneyOut || 1)) * 100).toFixed(0)}% of money out)${n.parts ? `\n${n.parts.map((x: Dict) => `${x.name} ${naira(x.amount)}`).join("\n")}` : ""}`}</title>
-          </path>;
-        })}
-        {L.map((n) => (
-          <g key={`ln:${n.name}`} onMouseEnter={() => setHover(`in:${n.name}`)} onMouseLeave={() => setHover(null)}>
-            <rect x={LX} y={n.y} width={NW} height={n.h} rx={2} fill="var(--mm-in)" />
-            <text x={LX - 8} y={n.top + n.slot / 2 - 3} textAnchor="end" fontSize={12.5} className="fill-foreground">{trim(n.name)}</text>
-            <text x={LX - 8} y={n.top + n.slot / 2 + 12} textAnchor="end" fontSize={11.5} className="fill-muted-foreground">{naira(n.amount)} · {pct(n.amount, moneyIn)}</text>
-          </g>
-        ))}
-        {R.map((n) => (
-          <g key={`rn:${n.name}`} onMouseEnter={() => setHover(`out:${n.name}`)} onMouseLeave={() => setHover(null)}>
-            <rect x={RX} y={n.y} width={NW} height={n.h} rx={2} fill="var(--mm-out)" />
-            <text x={RX + NW + 8} y={n.top + n.slot / 2 - 3} fontSize={12.5} className="fill-foreground">{trim(n.name)}</text>
-            <text x={RX + NW + 8} y={n.top + n.slot / 2 + 12} fontSize={11.5} className="fill-muted-foreground">{naira(n.amount)} · {pct(n.amount, moneyOut)}</text>
-          </g>
-        ))}
-        <rect x={CX} y={cy} width={CW} height={Math.max(centreH, 4)} rx={4} fill="var(--mm-mid)" />
-        <text x={CX + CW / 2} y={TOP - 18} textAnchor="middle" fontSize={13} fontWeight={600} className="fill-foreground">Bank & cash</text>
-        <text x={CX + CW / 2} y={TOP - 4} textAnchor="middle" fontSize={11} className="fill-muted-foreground">in {short(moneyIn)} · out {short(moneyOut)}</text>
-        <text x={LX + NW} y={14} textAnchor="end" fontSize={11} fontWeight={600} className="fill-muted-foreground">CAME FROM</text>
-        <text x={RX} y={14} fontSize={11} fontWeight={600} className="fill-muted-foreground">WENT TO</text>
-      </svg>
+    <div className="space-y-3">
+      <div>
+        <h4 className="text-base font-semibold">Where the money came from, and where it went</h4>
+        <div className="mt-2 rounded-lg border-l-4 border-l-[color:var(--mm-line)] bg-muted/40 px-4 py-3 text-sm leading-relaxed">
+          From {period}, <strong>{naira(moneyIn)}</strong> came into the hospital's bank and cash accounts{nIn ? ` (${nIn} ${nIn === 1 ? "transaction" : "transactions"})` : ""}
+          {moneyOut ? <> and <strong>{naira(moneyOut)}</strong> was paid out{nOut ? ` (${nOut})` : ""}</> : <> and <strong>nothing was paid out</strong></>}.
+          {" "}Cash and bank {net >= 0 ? "rose" : "fell"} by <strong>{naira(Math.abs(net))}</strong>, from {naira(m.opening)} to {naira(m.closing)}.
+          {top && <> {Number(top.amount) >= moneyIn - 0.5 ? "All of it" : `The most (${pct(top.amount, moneyIn)})`} came from <strong>{top.name.toLowerCase()}</strong>.</>}
+          {topBank && Number(topBank.money_in) > 0 && <> {naira(topBank.money_in)} of it landed in <strong>{topBank.name}</strong>.</>}
+          {topUse && <> The biggest payment out was <strong>{topUse.name.toLowerCase()}</strong> ({naira(topUse.amount)}).</>}
+        </div>
+      </div>
+
+      <div className="grid items-stretch gap-3 lg:grid-cols-[1fr_auto_1fr_auto_1fr]">
+        <Step n={1} title="Came in from" total={moneyIn} tone="in">
+          {sources.length === 0 ? <Quiet>No money came in during these dates.</Quiet>
+            : sources.map((r) => <FlowRow key={r.name} r={r} total={moneyIn} scale={scale} tone="in" />)}
+        </Step>
+        <Arrow />
+        <Step n={2} title="Landed in (bank & cash)" tone="mid"
+              sub={<>{naira(m.opening)} at the start <span className="text-[color:var(--mm-in)]">+ {short(moneyIn)} in</span> <span className="text-[color:var(--mm-out)]">− {short(moneyOut)} out</span> = <strong className="text-foreground">{naira(m.closing)}</strong> now</>}>
+          {moved.length === 0 ? <Quiet>No bank or cash account moved.</Quiet> : moved.slice(0, 8).map((a) => (
+            <div key={a.account_id} className="space-y-1 rounded-md px-1 py-1.5">
+              <div className="flex items-baseline justify-between gap-2 text-sm">
+                <DrillLink to={{ type: "account", id: a.account_id, label: a.code }} className="truncate font-medium">{a.name}</DrillLink>
+                <span className="shrink-0 text-xs text-muted-foreground">now {naira(a.closing)}</span>
+              </div>
+              {Number(a.money_in) > 0 && <Bar2 value={Number(a.money_in)} scale={scale} tone="in" label={`+ ${naira(a.money_in)} in`} />}
+              {Number(a.money_out) > 0 && <Bar2 value={Number(a.money_out)} scale={scale} tone="out" label={`− ${naira(a.money_out)} out`} />}
+            </div>
+          ))}
+          {moved.length > 8 && <p className="px-1 text-xs text-muted-foreground">and {moved.length - 8} more accounts (see the table below)</p>}
+        </Step>
+        <Arrow />
+        <Step n={3} title="Went out to" total={moneyOut} tone="out">
+          {uses.length === 0
+            ? <Quiet>Nothing was paid out of bank or cash in these dates. Supplier payments, salaries and expenses appear here as soon as they are recorded in Roy Books (Purchases › Payments, or a journal).</Quiet>
+            : uses.map((r) => <FlowRow key={r.name} r={r} total={moneyOut} scale={scale} tone="out" />)}
+        </Step>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Bars share one scale, so a long bar is a lot of money on either side. Click a line to see the ledger accounts behind it.
+        Money moved between the hospital's own accounts ({naira(m.transfers)}) is neither in nor out and is left out.
+      </p>
     </div>
   );
 }
 
-const trim = (s: string) => (s.length > 34 ? s.slice(0, 33) + "…" : s);
+function Step({ n, title, total, tone, sub, children }: { n: number; title: string; total?: number; tone: "in" | "out" | "mid"; sub?: React.ReactNode; children: React.ReactNode }) {
+  const c = tone === "in" ? "var(--mm-in)" : tone === "out" ? "var(--mm-out)" : "var(--mm-line)";
+  return (
+    <div className="flex min-w-0 flex-col rounded-xl border bg-background shadow-sm" style={{ borderTop: `4px solid ${c}` }}>
+      <div className="border-b px-3 py-2.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-sm font-semibold"><span className="mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-muted text-xs">{n}</span>{title}</p>
+          {total !== undefined && <p className="text-base font-bold tabular-nums">{naira(total)}</p>}
+        </div>
+        {sub && <p className="mt-1 text-xs text-muted-foreground">{sub}</p>}
+      </div>
+      <div className="flex-1 space-y-1 p-2">{children}</div>
+    </div>
+  );
+}
+
+function FlowRow({ r, total, scale, tone }: { r: Dict; total: number; scale: number; tone: "in" | "out" }) {
+  const [open, setOpen] = useState(false);
+  const accounts: Dict[] = r.accounts ?? [];
+  const hint = HINT[r.name] ?? (accounts.length === 1 && accounts[0].name !== r.name ? `through ${accounts[0].name}` : undefined);
+  return (
+    <div className="rounded-md hover:bg-muted/50">
+      <button type="button" className="w-full space-y-1 px-1 py-1.5 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <div className="flex items-baseline justify-between gap-2 text-sm">
+          <span className="min-w-0 truncate font-medium">{open ? "▾" : "▸"} {r.name}</span>
+          <span className="shrink-0 tabular-nums"><strong>{naira(r.amount)}</strong> <span className="text-xs text-muted-foreground">{pct(r.amount, total)}</span></span>
+        </div>
+        <Bar2 value={Number(r.amount)} scale={scale} tone={tone} />
+        <p className="text-xs text-muted-foreground">{r.transactions ? `${r.transactions} ${r.transactions === 1 ? "transaction" : "transactions"}` : ""}{hint ? `${r.transactions ? " · " : ""}${hint}` : ""}</p>
+      </button>
+      {open && accounts.length > 0 && (
+        <div className="mx-1 mb-2 rounded border bg-background px-2 py-1.5 text-xs">
+          <p className="mb-1 font-semibold text-muted-foreground">Ledger accounts behind it</p>
+          {accounts.map((a) => <div key={a.name} className="flex justify-between gap-2 py-0.5"><span className="truncate">{a.name}</span><span className="tabular-nums">{naira(a.amount)}</span></div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Bar2({ value, scale, tone, label }: { value: number; scale: number; tone: "in" | "out"; label?: string }) {
+  const w = Math.max(1.5, (value / scale) * 100);
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-2.5 flex-1 rounded-full bg-muted"><div className="h-2.5 rounded-full" style={{ width: `${w}%`, background: tone === "in" ? "var(--mm-in)" : "var(--mm-out)" }} /></div>
+      {label && <span className="w-32 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{label}</span>}
+    </div>
+  );
+}
+
+const Arrow = () => <div className="hidden items-center justify-center text-2xl text-muted-foreground lg:flex" aria-hidden>→</div>;
+const Quiet = ({ children }: { children: React.ReactNode }) => <p className="px-2 py-4 text-sm text-muted-foreground">{children}</p>;
+
 const pct = (v: unknown, total: number) => `${total ? ((Number(v) / total) * 100).toFixed(0) : 0}%`;
