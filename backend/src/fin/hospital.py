@@ -112,8 +112,21 @@ def load_pharmacy_opening_stock(conn, ctx, as_of: dt.date) -> Dict[str, Any]:
           (ctx.entity_id,)):
         raise FinError("DUPLICATE_RESOURCE", "Opening pharmacy stock is already loaded")
     loaded, value, skipped_no_cost = 0, Decimal("0"), []
-    for b in q(conn, """SELECT id, formulary_id, batch_number, quantity_on_hand, unit_cost, expiry_date
-                        FROM royan_inventory_batches WHERE quantity_on_hand > 0 ORDER BY formulary_id, expiry_date NULLS LAST, id"""):
+    # The shelves are counted today; the books open the day before the cut-over. What was dispensed in between is
+    # added back (those dispenses post after go-live and take it out again), and what was received in between is
+    # left out (go-live posts those receipts on the day they came in, against the supplier's bill).
+    for b in q(conn, """SELECT b.id, b.formulary_id, b.batch_number, b.unit_cost, b.expiry_date,
+                               b.quantity_on_hand + COALESCE(d.qty, 0)
+                                 - CASE WHEN b.external_source IS NULL AND (b.received_at AT TIME ZONE 'Africa/Lagos')::date > %s
+                                        THEN COALESCE(b.quantity_received, 0) ELSE 0 END AS quantity_on_hand
+                        FROM royan_inventory_batches b
+                        LEFT JOIN (SELECT batch_id, SUM(quantity_dispensed) AS qty FROM royan_dispensing
+                                   WHERE external_source IS NULL AND (dispensed_at AT TIME ZONE 'Africa/Lagos')::date > %s
+                                   GROUP BY batch_id) d ON d.batch_id = b.id
+                        WHERE b.quantity_on_hand + COALESCE(d.qty, 0)
+                                 - CASE WHEN b.external_source IS NULL AND (b.received_at AT TIME ZONE 'Africa/Lagos')::date > %s
+                                        THEN COALESCE(b.quantity_received, 0) ELSE 0 END > 0
+                        ORDER BY b.formulary_id, b.expiry_date NULLS LAST, b.id""", (as_of, as_of, as_of)):
         if not b["unit_cost"] or Decimal(str(b["unit_cost"])) <= 0:
             skipped_no_cost.append(b["id"])
             continue

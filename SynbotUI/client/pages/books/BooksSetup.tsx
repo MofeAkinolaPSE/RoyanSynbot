@@ -13,6 +13,7 @@ import { HopePayers, SageUploads } from "@/components/books/SageUploads";
 import { AccountPick, AccountSheet, act, Amount, BankSelect, CsvButton, Empty, ErrorNote, Loading, Section, StatusBadge, useBooks } from "@/components/books/kit";
 import { books, Dict, fmtDate, naira, today, yearStart } from "@/lib/books-api";
 import { askText, askConfirm } from "@/lib/ask";
+import { GoLiveButton } from "@/components/books/GoLiveButton";
 
 const SUBTYPES: [string, string][] = [
   ["CASH", "ASSET"], ["RECEIVABLE", "ASSET"], ["INVENTORY", "ASSET"], ["OTHER_CURRENT_ASSET", "ASSET"], ["FIXED_ASSET", "ASSET"],
@@ -190,7 +191,11 @@ function Settings() {
       {f && (
         <div className="grid max-w-3xl gap-5 md:grid-cols-2">
           <div className="space-y-1"><Label className="text-xs">Go-live (cut-over) date</Label><Input type="date" value={f.cutover_date ?? ""} onChange={(e) => setF({ ...f, cutover_date: e.target.value })} />
-            <p className="text-xs text-muted-foreground">Hospital bills, payments and dispensing from this date post to Roy Books; everything earlier is in the Sage opening balances. Empty = not live yet.</p></div>
+            <p className="text-xs text-muted-foreground">Hospital bills, payments and dispensing from this date post to Roy Books; everything earlier is in the Sage opening balances. Empty = not live yet.</p>
+            {/* typing a date here only sets it; Go live also loads the opening pharmacy stock and posts everything since
+                the date (receipts, supplier bills, bills, payments, dispensing) - walkthrough, 9 Dec 2026 */}
+            <div className="flex flex-wrap items-center gap-2 pt-1"><GoLiveButton />
+              <span className="text-xs text-muted-foreground">Sets the date, loads the opening stock and posts everything since it. Safe to run again.</span></div></div>
           <div className="space-y-1"><Label className="text-xs">Walk-in / sundry debtor code</Label><Input value={f.default_customer_code ?? ""} onChange={(e) => setF({ ...f, default_customer_code: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Credit limit control</Label>
             <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={f.credit_limit_mode} onChange={(e) => setF({ ...f, credit_limit_mode: e.target.value })}>
