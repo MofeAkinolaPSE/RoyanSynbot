@@ -18,7 +18,8 @@ import {
   AccountPick, AccountSheet, act, Amount, CsvButton, DateRange, DrillLink, Empty, ErrorNote, Loading, SageTag, Section, sourceLink, StatusBadge,
   useBooks, useLines,
 } from "@/components/books/kit";
-import { books, Dict, fmtDate, monthStart, naira, newIdemKey, num, today, yearStart } from "@/lib/books-api";
+import { books, BooksError, Dict, fmtDate, monthStart, naira, newIdemKey, num, today, yearStart } from "@/lib/books-api";
+import { toast } from "sonner";
 import { askText, askConfirm } from "@/lib/ask";
 
 export default function BooksLedger() {
@@ -94,8 +95,33 @@ function JournalList({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-type JLine = { account: Dict | null; debit: string; credit: string; description: string };
+type JLine = { account: Dict | null; debit: string; credit: string; description: string; hint?: string; type?: string; side?: "debit" | "credit" };
 const blankJ = (): JLine => ({ account: null, debit: "", credit: "", description: "" });
+
+/** The everyday journals, laid out (finance meeting, 9 Dec 2026): pick one and the lines say which account to put where. */
+const TEMPLATES: Array<{ key: string; label: string; narration: string; lines: Array<Pick<JLine, "hint" | "type" | "side">> }> = [
+  { key: "transfer", label: "Move money between bank / cash accounts", narration: "Transfer between accounts",
+    lines: [{ hint: "Debit: the bank / cash account the money goes INTO", type: "ASSET", side: "debit" },
+            { hint: "Credit: the bank / cash account the money comes OUT of", type: "ASSET", side: "credit" }] },
+  { key: "income", label: "Split or move income to the right income account", narration: "Income moved to the right account",
+    lines: [{ hint: "Debit: the income account it was recorded in (e.g. the lump sum)", type: "REVENUE", side: "debit" },
+            { hint: "Credit: the income account it belongs to", type: "REVENUE", side: "credit" },
+            { hint: "Credit: another income account (add more lines to split further)", type: "REVENUE", side: "credit" }] },
+  { key: "expense", label: "Move an expense to the right expense account", narration: "Expense moved to the right account",
+    lines: [{ hint: "Debit: the expense account it belongs to", type: "EXPENSE", side: "debit" },
+            { hint: "Credit: the expense account it was recorded in", type: "EXPENSE", side: "credit" }] },
+  { key: "pay", label: "Pay an expense from a bank / cash account", narration: "Expense paid",
+    lines: [{ hint: "Debit: the expense (what it was for)", type: "EXPENSE", side: "debit" },
+            { hint: "Credit: the bank / cash account it was paid from", type: "ASSET", side: "credit" }] },
+  { key: "receive", label: "Money into a bank that is not from a patient / HMO", narration: "Money received",
+    lines: [{ hint: "Debit: the bank / cash account it came into", type: "ASSET", side: "debit" },
+            { hint: "Credit: what it is (other income, a loan, capital...)", side: "credit" }] },
+];
+const CONTROL_HELP: Record<string, [string, string]> = {
+  PAYABLE: ["Paying or charging a supplier? Use Pay supplier / Supplier bill so their ledger, statement and aged payables show it.", "/finance/books/purchases?new=payment"],
+  RECEIVABLE: ["Money from a patient or HMO? Use Record receipt so their account and aged receivables show it.", "/finance/books/sales?new=receipt"],
+  INVENTORY: ["Stock is moved by receipts, dispensing and stock adjustments, so the shelves and the books agree.", "/finance/books/stock?new=adjustment"],
+};
 
 function JournalEditor({ open, editId, onClose }: { open: boolean; editId: string | null; onClose: (id?: string) => void }) {
   const qc = useQueryClient();
@@ -104,6 +130,16 @@ function JournalEditor({ open, editId, onClose }: { open: boolean; editId: strin
   const [busy, setBusy] = useState(false);
   const [idem, setIdem] = useState(newIdemKey);
   const L = useLines<JLine>(blankJ, [blankJ(), blankJ()]);
+  const [tpl, setTpl] = useState("");
+  const { data: bctx } = useBooks<any>(["context"], "/context");
+  const approval = !!bctx?.settings?.journal_approval_required;
+  const applyTemplate = (key: string) => {
+    setTpl(key);
+    const t = TEMPLATES.find((x) => x.key === key);
+    if (!t) return;
+    if (!description.trim()) setDescription(t.narration);
+    L.setLines(t.lines.map((l) => ({ ...blankJ(), ...l })));
+  };
   const { data: existing } = useBooks<Dict>(["journal", editId], `/journals/${editId}`, undefined, !!editId);
   useEffect(() => {
     if (existing && editId) {
@@ -112,24 +148,63 @@ function JournalEditor({ open, editId, onClose }: { open: boolean; editId: strin
         debit: Number(l.debit) ? String(l.debit) : "", credit: Number(l.credit) ? String(l.credit) : "", description: l.description ?? "" })));
     }
   }, [existing, editId]);
-  useEffect(() => { if (!open) { L.setLines([blankJ(), blankJ()]); setDescription(""); setDate(today()); setIdem(newIdemKey()); } }, [open]);
+  useEffect(() => { if (!open) { L.setLines([blankJ(), blankJ()]); setDescription(""); setDate(today()); setIdem(newIdemKey()); setTpl(""); } }, [open]);
   const dr = L.lines.reduce((s, l) => s + Number(l.debit || 0), 0);
   const cr = L.lines.reduce((s, l) => s + Number(l.credit || 0), 0);
   const diff = Math.round((dr - cr) * 100) / 100;
+  const body = () => ({ journal_date: date, description, lines: L.lines.filter((l) => l.account).map((l) => ({ account_id: l.account?.id, debit: l.debit || 0, credit: l.credit || 0, description: l.description || undefined })) });
   const save = async () => {
     setBusy(true);
-    const body = { journal_date: date, description, lines: L.lines.filter((l) => l.account).map((l) => ({ account_id: l.account?.id, debit: l.debit || 0, credit: l.credit || 0, description: l.description || undefined })) };
-    const j = await act(() => (editId ? books.put(`/journals/${editId}`, body) : books.post("/journals", body, idem)), "Journal saved as draft");
+    const j = await act(() => (editId ? books.put(`/journals/${editId}`, body()) : books.post("/journals", body(), idem)), "Journal saved as draft");
     setBusy(false);
     if (j) { qc.invalidateQueries({ queryKey: ["books"] }); onClose(j.id); }
   };
+  // One step (finance meeting, 9 Dec 2026): saved and posted, so the accounts, bank, statements and ledgers move at
+  // once. Where Setup › Controls requires approval it goes to the approver instead, and says so.
+  const postNow = async () => {
+    setBusy(true);
+    const j = await act<Dict>(() => (editId ? books.put(`/journals/${editId}`, body()) : books.post("/journals", body(), idem)));
+    if (j) {
+      try {
+        await books.post(`/journals/${j.id}/post`, {});
+        toast.success(`Journal ${j.journal_number ?? ""} posted`);
+      } catch (e) {
+        const err = e as BooksError;
+        if (err.code === "APPROVAL_REQUIRED") {
+          await act(() => books.post(`/journals/${j.id}/submit`, {}), "Sent for approval: it posts once an approver approves it");
+        } else toast.error(`Saved as a draft but not posted: ${err.message}`);
+      }
+      qc.invalidateQueries({ queryKey: ["books"] });
+      onClose(j.id);
+    }
+    setBusy(false);
+  };
   return (
     <DetailSheet size="wide" open={open} onOpenChange={(o) => !o && onClose()} title={editId ? "Edit draft journal" : "New journal entry"}
-                 description="Saved as a draft. Submit it for approval; once approved it is posted. Control accounts (debtors, creditors, stock) are fed by their own modules."
+                 description={approval
+                   ? "Debit the account that receives, credit the account that gives; both sides must be equal. Journals need approval here (Setup › Controls): Post sends it to the approver."
+                   : "Debit the account that receives, credit the account that gives; both sides must be equal. Post journal moves the accounts at once: ledger, bank, statements."}
                  footer={<div className="flex w-full items-center justify-between text-sm">
                    <span>Dr {naira(dr)} · Cr {naira(cr)} {diff !== 0 ? <span className="text-red-600">· out by {naira(diff)}</span> : dr > 0 && <span className="text-emerald-600">· balanced</span>}</span>
-                   <Button disabled={busy || dr === 0 || diff !== 0 || !description.trim()} onClick={save}>{busy ? "Saving…" : "Save draft"}</Button></div>}>
+                   <div className="flex gap-2">
+                     <Button variant="outline" disabled={busy || dr === 0 || diff !== 0 || !description.trim()} onClick={save}>Save draft</Button>
+                     <Button disabled={busy || dr === 0 || diff !== 0 || !description.trim()} onClick={postNow}>{busy ? "Posting…" : approval ? "Post (send for approval)" : "Post journal"}</Button>
+                   </div></div>}>
       <div className="space-y-3">
+        {!editId && (
+          <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2">
+            <Label className="text-xs">What do you want to do?</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {TEMPLATES.map((t) => <Button key={t.key} size="sm" variant={tpl === t.key ? "default" : "outline"} className="h-7 text-xs" onClick={() => applyTemplate(t.key)}>{t.label}</Button>)}
+              <Button size="sm" variant={tpl === "" ? "default" : "outline"} className="h-7 text-xs" onClick={() => { setTpl(""); L.setLines([blankJ(), blankJ()]); }}>Any accounts</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Paying a supplier: <Link className="text-primary underline" to="/finance/books/purchases?new=payment">Pay supplier</Link> ·
+              money from a patient / HMO: <Link className="text-primary underline" to="/finance/books/sales?new=receipt">Record receipt</Link> -
+              they post the same debit and credit and also keep the supplier's / patient's ledger right. Every one shows under Journals.
+            </p>
+          </div>
+        )}
         <div className="grid grid-cols-[160px_1fr] gap-3">
           <div className="space-y-1"><Label className="text-xs">Date</Label><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <div className="space-y-1"><Label className="text-xs">Narration</Label><Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Why this entry is being made" /></div>
@@ -137,11 +212,15 @@ function JournalEditor({ open, editId, onClose }: { open: boolean; editId: strin
         {L.lines.map((l, i) => (
           <div key={i} className="grid grid-cols-[1fr_110px_110px_32px] items-end gap-2">
             <div className="space-y-1">
-              <AccountPick label={i === 0 ? "Account" : undefined} value={l.account} onChange={(a) => L.update(i, { account: a })} />
+              {l.hint && <div className="text-xs font-medium text-primary">{l.hint}</div>}
+              <AccountPick label={i === 0 && !l.hint ? "Account" : undefined} value={l.account} accountType={l.type} onChange={(a) => L.update(i, { account: a })} />
+              {l.account?.is_control && CONTROL_HELP[l.account.subtype] && (
+                <div className="text-xs text-amber-700">{CONTROL_HELP[l.account.subtype][0]} <Link className="underline" to={CONTROL_HELP[l.account.subtype][1]}>Open</Link></div>
+              )}
               <Input className="h-7 text-xs" placeholder="Line description (optional)" value={l.description} onChange={(e) => L.update(i, { description: e.target.value })} />
             </div>
-            <Input className="h-9" type="number" placeholder="Debit" value={l.debit} onChange={(e) => L.update(i, { debit: e.target.value, credit: e.target.value ? "" : l.credit })} />
-            <Input className="h-9" type="number" placeholder="Credit" value={l.credit} onChange={(e) => L.update(i, { credit: e.target.value, debit: e.target.value ? "" : l.debit })} />
+            <Input className={`h-9 ${l.side === "debit" ? "border-primary" : ""}`} type="number" placeholder="Debit" value={l.debit} onChange={(e) => L.update(i, { debit: e.target.value, credit: e.target.value ? "" : l.credit })} />
+            <Input className={`h-9 ${l.side === "credit" ? "border-primary" : ""}`} type="number" placeholder="Credit" value={l.credit} onChange={(e) => L.update(i, { credit: e.target.value, debit: e.target.value ? "" : l.debit })} />
             <Button size="icon" variant="ghost" onClick={() => L.remove(i)}><Trash2 className="h-4 w-4" /></Button>
           </div>
         ))}
