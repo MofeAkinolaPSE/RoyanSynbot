@@ -506,7 +506,7 @@ export default function ClinicalQueue() {
       <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
         {held && !needsVitals && (
           <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
-                  onClick={() => navigate("/hospital/billing")} title={`Pay first at the cashier: ${enc.pay_first!.bills.join(", ")}`}>
+                  onClick={() => navigate(`/hospital/billing?patient_id=${enc.patient_id}`)} title={`Pay first at the cashier: ${enc.pay_first!.bills.join(", ")}`}>
             <ReceiptText className="h-3.5 w-3.5" /> Pay first at cashier
           </Button>
         )}
@@ -528,7 +528,7 @@ export default function ClinicalQueue() {
         )}
         {enc.status === "billing_pending" && (owed(enc) > 0.009 ? (
           <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
-                  onClick={() => navigate("/hospital/billing")} title="The patient pays at the cashier before discharge (the amount is shown on the cashier's page)">
+                  onClick={() => navigate(`/hospital/billing?patient_id=${enc.patient_id}`)} title="The patient pays at the cashier before discharge (the amount is shown on the cashier's page)">
             <ReceiptText className="h-3.5 w-3.5" /> At cashier
           </Button>
         ) : pendingServices(enc) > 0 ? (

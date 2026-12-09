@@ -148,7 +148,7 @@ export function SpecialistClinicDashboard() {
     if (e.status === "awaiting_results")
       return <Button size="sm" className="h-7 gap-1 bg-teal-700 text-xs hover:bg-teal-800" onClick={() => void openDoctor(e, "results")}><FlaskConical className="h-3.5 w-3.5" />Review results</Button>;
     if (e.status === "billing_pending" && owed > 0.009)
-      return <Button size="sm" variant="outline" className="h-7 gap-1 border-amber-500/60 text-xs text-amber-800" onClick={() => navigate("/hospital/billing")}><ReceiptText className="h-3.5 w-3.5" />At cashier</Button>;
+      return <Button size="sm" variant="outline" className="h-7 gap-1 border-amber-500/60 text-xs text-amber-800" onClick={() => navigate(`/hospital/billing?patient_id=${e.patient_id}`)}><ReceiptText className="h-3.5 w-3.5" />At cashier</Button>;
     if (e.status === "billing_pending" && pending(e) === 0)
       return <Button size="sm" className="h-7 gap-1 bg-green-600 text-xs hover:bg-green-700" onClick={() => setDischargeEnc(e)}><LogOut className="h-3.5 w-3.5" />Discharge</Button>;
     return <Button size="sm" className="h-7 gap-1 bg-blue-600 text-xs hover:bg-blue-700" onClick={() => void openDoctor(e)}><Stethoscope className="h-3.5 w-3.5" />Doctor</Button>;
@@ -165,7 +165,7 @@ export function SpecialistClinicDashboard() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden">
       {/* Clinic picker: busy clinics as tabs, any clinic from the list */}
       <div className="flex flex-wrap items-center gap-1.5">
         {busy.map((c) => (
@@ -270,12 +270,14 @@ export function SpecialistClinicDashboard() {
               <CardHeader className="pb-2"><CardTitle className="text-sm">Seen today ({seenToday.length})</CardTitle></CardHeader>
               <CardContent className="space-y-1 pt-0">
                 {seenToday.map((e) => (
-                  <div key={e.id} className="flex flex-wrap items-center gap-x-3 text-xs">
-                    <span className="font-mono text-muted-foreground">{e.queue_number}</span>
-                    <span className="font-medium">{e.patient_name}</span>
-                    <span className="text-muted-foreground">{e.mrn}</span>
-                    <span className="text-muted-foreground">gone {new Date(e.discharge_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
-                    {e.discharge_summary && <span className="truncate text-muted-foreground">{e.discharge_summary}</span>}
+                  // one short line per patient: the diagnosis only, the full summary on hover (walkthrough, 9 Dec 2026:
+                  // the whole summary stretched the page sideways)
+                  <div key={e.id} className="flex min-w-0 items-center gap-x-3 text-xs" title={e.discharge_summary || undefined}>
+                    <span className="shrink-0 font-mono text-muted-foreground">{e.queue_number}</span>
+                    <span className="shrink-0 font-medium">{e.patient_name}</span>
+                    <span className="shrink-0 text-muted-foreground">{e.mrn}</span>
+                    <span className="shrink-0 text-muted-foreground">gone {new Date(e.discharge_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
+                    {e.discharge_summary && <span className="min-w-0 flex-1 truncate text-muted-foreground">{shortSummary(e.discharge_summary)}</span>}
                   </div>
                 ))}
               </CardContent>
@@ -354,4 +356,12 @@ export function SpecialistClinicDashboard() {
       <PromptDoctorDialog enc={promptEnc} open={!!promptEnc} onOpenChange={(o) => { if (!o) setPromptEnc(null); }} />
     </div>
   );
+}
+
+/** "Diagnosis: Malaria (B50) - primary ..." out of a discharge summary, short; else its first words. */
+function shortSummary(text: string): string {
+  const t = String(text).replace(/\s+/g, " ");
+  const m = t.match(/Diagnosis:\s*-?\s*(.+?)(?:\s+-\s+primary|Examination|Investigations|Plan|$)/i);
+  const out = m ? `Dx: ${m[1].replace(/\s*\(.*?\)/g, "").trim()}` : t;
+  return out.length > 90 ? `${out.slice(0, 90)}…` : out;
 }

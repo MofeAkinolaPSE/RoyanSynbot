@@ -20,6 +20,7 @@ import {
   History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle, ChevronDown, ChevronRight,
 } from "lucide-react";
 import { ViewReportButton } from "@/components/reports/ResultReport";
+import { RemoveFromRecordButton } from "@/components/patient/RemoveFromRecord";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -362,7 +363,11 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                       <Badge variant="outline" className="text-xs text-red-700 dark:text-red-400 border-red-500/30 bg-red-500/10 animate-pulse">Critical</Badge>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">Order #{order.id} · Ordered {elapsed(order.ordered_at)} ago</p>
+                  <p className="text-xs text-muted-foreground mt-1">Order #{order.id} · Ordered {elapsed(order.ordered_at)} ago
+                    {/* admin: a training / filler test on a real patient comes off the record (walkthrough, 9 Dec 2026) */}
+                    <RemoveFromRecordButton kind="lab" id={order.id} label={order.test_name ?? `Lab order #${order.id}`} onRemoved={onClose}
+                      className="ml-2 h-6 gap-1 px-2 text-xs text-red-600 hover:bg-red-50 hover:text-red-700" />
+                  </p>
                 </div>
               </div>
               {(visitOrders?.length ?? 0) > 1 && (

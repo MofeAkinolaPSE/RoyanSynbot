@@ -91,6 +91,20 @@ Status key: **Done** = built and checked locally · **Next** = in progress · **
 | R8 | Immunisation: the schedule showed each vaccine three times. The seed had run three times; migration 297 removes the copies and adds a key. The chart groups vaccines by age, coloured by status. Each vaccine has Give now (recorded and billed on the visit, taken from the store) and Given earlier (recorded from the card with its date, no charge, no stock). The status turns to Given. | Done |
 | R9 | Specialist clinics: the Antenatal clinic also lists visits checked in as Antenatal at the front desk. | Done |
 
+## Third review (9 Dec 2026, afternoon)
+| # | What was asked | Status |
+|---|---|---|
+| T1 | Antenatal patient "At cashier ₦5,000" but missing from the cashier's To collect. To collect took the newest 50 bills of any status and kept the unpaid ones, so an older unpaid bill fell off the list. The server now returns every open bill (pending, part paid, disputed), however old. The clinic's At cashier button opens that patient's bills. | Done |
+| T2 | Part payment. When the patient pays part, a tick "Let the patient go ahead now" releases the services; the balance stays on the bill. Earlier unpaid balances show in an amber banner at the front desk, on the patient's bills and on the cashier's bill when they come back, and are collected there. A released part-paid bill no longer holds the patient at the clinic. | Done |
+| T3 | Surgery workflow simpler: Verify sits with the op notes; the extra footer buttons are gone; All cases and the daily schedule are folded away. | Done |
+| T4 | Patient signs the receipt: after Receive payment a pop-up offers Send to signing tablet, Sign on this screen, or Skip. The signature prints on the receipt (migration 298). | Done |
+| T5 | Name on documents: My signature has "Show my name on receipts and reports". The signature and role always print. | Done |
+| T6 | Sidebar: Patients & Flow renamed Patients & Ward. | Done |
+| T7 | Specialist clinics: Seen today shows one short line per patient (the diagnosis, full summary on hover); the page no longer stretches sideways. | Done |
+| T8 | Training / filler entries on a real patient: admin and management can Remove (test entry) a lab test, scan, note or undispensed prescription from the visit story, the lab panel or the scan panel, with a reason. It leaves every list and report; it is kept whole and can be put back from "Removed from this record" (migration 299). Bills are not changed. | Done |
+| T9 | ScanCare images: the worklist and Reported today have View report and View images (report in the app, images in their own tab, side by side). The Image server page lists every study received, matched or not, with View images. The viewer was checked end to end through nginx. Storage per study (about 7 MB an image) is normal; no change. | Done |
+| T10 | Immunisation: Given earlier only on overdue vaccines; upcoming have Give now only. Cards are coloured: red overdue, amber upcoming, green given. | Done |
+
 ## Signing tablet: what to buy and how to set it up
 - **Tablet:** any Android tablet with a pen. The Samsung Galaxy Tab S6 Lite (S Pen included) is the economical choice; a Galaxy Tab S9 FE also works. Any tablet with Chrome works with a finger or a cheap capacitive stylus, but a pen gives a cleaner signature.
 - **Set-up:** on the tablet, open Chrome at `https://<server>/#/signing-tablet?station=pharmacy`, sign in once with a pharmacy account, and add it to the home screen. Keep the tablet on, on charge, with the screen timeout long (Settings › Display), on the hospital Wi-Fi.
@@ -102,3 +116,5 @@ Status key: **Done** = built and checked locally · **Next** = in progress · **
 3. Each HMO officer saves their signature once in My workspace › My signature.
 4. For the pharmacy signature: set up the signing tablet (see above). Migrations 295 (signing requests), 296 (receipt numbers by month) and 297 (vaccine schedule copies) run at start-up.
 5. Each lab scientist and radiologist saves their signature once (My workspace › My signature) so it prints on the reports they verify.
+6. Migrations 298 (receipt signatures, name choice) and 299 (removed entries) run at start-up. For receipt signing on a tablet at the cashier, open `https://<server>/#/signing-tablet?station=cashier` on it and sign in with a cashier account.
+7. Clean the training entries off RH26-65109: as admin, open the visit story (or the lab test) and use Remove (test entry) on each filler test.

@@ -175,7 +175,10 @@ export default function SurgicalTheatre() {
 
       <TheatreQueue onOpen={(c, tab) => openPanel(c, tab)} />
 
-      {/* Tabs */}
+      {/* The board above is the workflow; the full case list and the day's schedule fold away (walkthrough, 9 Dec 2026) */}
+      <details className="rounded-md border bg-card px-3 py-2">
+        <summary className="cursor-pointer text-sm font-medium text-muted-foreground">All cases and the daily schedule</summary>
+        <div className="mt-3">
       <Tabs defaultValue="cases">
         <TabsList className="bg-muted border border-border">
           <TabsTrigger value="cases">All Cases</TabsTrigger>
@@ -289,6 +292,8 @@ export default function SurgicalTheatre() {
           }
         </TabsContent>
       </Tabs>
+        </div>
+      </details>
 
       {panelCase && (
         <TheatreWorkspacePanel case={panelCase} initialTab={panelInitialTab} onClose={closePanel} />

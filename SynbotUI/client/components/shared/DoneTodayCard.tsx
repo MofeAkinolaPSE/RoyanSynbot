@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -11,15 +12,18 @@ export function startOfToday(): Date {
 
 export const doneToday = (iso?: string | null) => !!iso && new Date(iso) >= startOfToday();
 
-export type DoneRow = { id: string | number; patient: string; mrn?: string; what: string; by?: string; at?: string | null };
+export type DoneRow = { id: string | number; patient: string; mrn?: string; what: string; by?: string; at?: string | null;
+  /** every item of the visit (one row per visit) */ ids?: Array<string | number> };
 
 /**
  * The bottom half of every department queue, the same as Queue & Flow's "Recently discharged": whatever was
  * finished today leaves the main list and shows here; tomorrow the list starts clean. Unfinished work is never
  * moved here - it stays on the main list, whatever day it was ordered.
  */
-export function DoneTodayCard({ title, rows, whatLabel = "Service", byLabel, onOpen }: {
+export function DoneTodayCard({ title, rows, whatLabel = "Service", byLabel, onOpen, actions }: {
   title: string; rows: DoneRow[]; whatLabel?: string; byLabel?: string; onOpen?: (id: DoneRow["id"]) => void;
+  /** buttons on each row (e.g. View report / View images); clicks on them do not open the row */
+  actions?: (r: DoneRow) => ReactNode;
 }) {
   return (
     <Card>
@@ -34,7 +38,7 @@ export function DoneTodayCard({ title, rows, whatLabel = "Service", byLabel, onO
         ) : (
           <Table>
             <TableHeader><TableRow>
-              <TableHead>Patient</TableHead><TableHead>{whatLabel}</TableHead>{byLabel && <TableHead>{byLabel}</TableHead>}<TableHead>Finished</TableHead>
+              <TableHead>Patient</TableHead><TableHead>{whatLabel}</TableHead>{byLabel && <TableHead>{byLabel}</TableHead>}<TableHead>Finished</TableHead>{actions && <TableHead />}
             </TableRow></TableHeader>
             <TableBody>{rows.map((r) => (
               <TableRow key={r.id} className={onOpen ? "cursor-pointer hover:bg-muted/30" : undefined} onClick={() => onOpen?.(r.id)}>
@@ -42,6 +46,7 @@ export function DoneTodayCard({ title, rows, whatLabel = "Service", byLabel, onO
                 <TableCell className="text-sm">{r.what}</TableCell>
                 {byLabel && <TableCell className="text-sm">{r.by ?? "—"}</TableCell>}
                 <TableCell className="text-sm">{r.at ? new Date(r.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—"}</TableCell>
+                {actions && <TableCell className="text-right" onClick={(e) => e.stopPropagation()}><div className="flex flex-wrap justify-end gap-1.5">{actions(r)}</div></TableCell>}
               </TableRow>
             ))}</TableBody>
           </Table>
@@ -67,6 +72,7 @@ export function doneByVisit(list: any[], what: (r: any) => string, at: (r: any) 
     const latest = g.map(at).filter(Boolean).sort().pop() ?? null;
     return {
       id: first.id,
+      ids: g.map((r) => r.id),
       patient: first.patient_name ?? `Patient ${first.patient_id}`,
       mrn: first.patient_mrn,
       what: g.length === 1 ? what(first) : `${g.length} items: ` + g.map((r, i) => `${i + 1}. ${what(r)}`).join("  ·  "),

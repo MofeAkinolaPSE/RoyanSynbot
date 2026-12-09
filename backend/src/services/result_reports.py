@@ -44,7 +44,8 @@ def _people(conn, ids: Iterable[Any]) -> Dict[str, Dict[str, Any]]:
     want = sorted({str(x) for x in ids if x})
     if not want:
         return {}
-    rows = q(conn, """SELECT s.id::text AS staff_id, s.user_id::text AS user_id, s.full_name, s.designation, s.role, u.email
+    rows = q(conn, """SELECT s.id::text AS staff_id, s.user_id::text AS user_id, s.full_name, s.designation, s.role, u.email,
+                             s.show_name_on_documents
                       FROM royan_staff s LEFT JOIN royan_users u ON u.id = s.user_id
                       WHERE s.id::text = ANY(%s) OR s.user_id::text = ANY(%s) OR lower(s.email) = ANY(%s)""",
              (want, want, [w.lower() for w in want]))
@@ -52,7 +53,8 @@ def _people(conn, ids: Iterable[Any]) -> Dict[str, Dict[str, Any]]:
     for r in rows:
         title = (r.get("designation") or "").strip() or {"lab": "Medical Laboratory Scientist", "radiology": "Radiologist",
                                                          "doctor": "Doctor"}.get((r.get("role") or "").lower(), "")
-        p = {"name": (r.get("full_name") or "").upper(), "title": title.upper(), "staff_id": r.get("staff_id")}
+        p = {"name": (r.get("full_name") or "").upper(), "title": title.upper(), "staff_id": r.get("staff_id"),
+             "show_name": r.get("show_name_on_documents") is not False}
         for k in (r.get("staff_id"), r.get("user_id"), (r.get("email") or "").lower()):
             if k:
                 out[k] = p
@@ -69,7 +71,10 @@ def _with_signatures(people: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         sigs = signatures_for(p.get("staff_id") for p in people)
     except Exception:
         sigs = {}
-    return [{**{k: v for k, v in p.items() if k != "staff_id"}, "signature": sigs.get(str(p.get("staff_id")))} for p in people]
+    # a person who chose not to show their name (My signature) prints signature and role only
+    return [{**{k: v for k, v in p.items() if k not in ("staff_id", "show_name")},
+             "name": p["name"] if p.get("show_name", True) else "",
+             "signature": sigs.get(str(p.get("staff_id")))} for p in people]
 
 
 def _patient_block(conn, patient_id: int, encounter_id: Optional[int], ref_by: Optional[str]) -> Dict[str, Any]:

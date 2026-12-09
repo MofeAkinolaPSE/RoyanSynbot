@@ -58,7 +58,7 @@ keywords: menu, sidebar, navigate, navigation, lost, can't find, cannot find, mi
   - **HR**.
   - **Management**: Executive Overview, Admin Dashboard, Clinical Data Explorer. **Hospital Calendar** is its own entry.
   - **My Workspace**: doctors see **My Dashboard**, nurses **Nursing Station**, everyone else **Tasks, inbox & messages**; plus **Requests to finance**, **Appointments** and **My Schedule**.
-  - **Patients & Flow**: Front Desk, Patients (PCE), Queue & Flow, Wards & Beds.
+  - **Patients & Ward**: Front Desk, Patients (PCE), Queue & Flow, Wards & Beds.
   - **Pharmacy**: Dispensing, Inventory, Quality Control, Reorder plan & orders, Supplier records.
   - **Quality & Compliance**: QA Dashboard, Inspections, Monitoring, Corrective actions, Quality audits, Training records, Policies & SOPs, Quality & Safety, Audits & Maintenance, Compliance (NDPA / HEFAMAA), Digital Engagement.
   - **Reports**: Write a report, Report library, Hospital activity, Analytics.
@@ -139,7 +139,7 @@ The Nursing Station is a nurse's whole day on one page. The first tab, **Nursing
 
 ## Front Desk: checking a patient in
 id: front-desk
-menu: Patients & Flow > Front Desk
+menu: Patients & Ward > Front Desk
 route: /hospital/front-desk, /hospital/display
 roles: admin, ops, receptionist, management, nurse
 keywords: front desk, reception, check in, check-in, checkin, register visit, register encounter, issue ticket, ticket, queue number, walk-in, walk in, arrival, arrived, new visit, display board, queue display, tv screen, doctor on seat, which doctor, assign room, consulting room, room board, pharmacy approval, approve drug, priority, assign a doctor, doctor to a room, doctors today, on seat, visit type, purpose of visit, specialist clinic, antenatal, immunisation visit, procedure, circumcision, lab test only, scan only, rhs, staff patient, royan staff, staff scheme, consultation fee, how much, registration fee, complaint, log a complaint, patient complaint, unhappy patient
@@ -161,7 +161,7 @@ keywords: front desk, reception, check in, check-in, checkin, register visit, re
 
 ## PCE / Patients: finding or registering a patient
 id: patients
-menu: Patients & Flow > Patients (PCE)
+menu: Patients & Ward > Patients (PCE)
 route: /hospital/patients
 roles: admin, ops, nurse, doctor, receptionist, management, physiotherapist
 keywords: patients, pce, patient list, find patient, search patient, look up patient, new patient, register patient, create patient, add patient, duplicate, mrn, patient record
@@ -194,7 +194,7 @@ Tabs across the top: **Cover Sheet**, **Problems**, **Meds**, **Orders**, **Note
 
 ## Queue & Flow: moving a patient through the visit
 id: queue
-menu: Patients & Flow > Queue & Flow
+menu: Patients & Ward > Queue & Flow
 route: /hospital/queue
 roles: admin, ops, nurse, doctor, management, physiotherapist
 keywords: queue, queue and flow, patient flow, waiting list, triage, triage level, vitals, call patient, call into room, consulting room, start consultation, assign doctor, consult, workspace, generate bill, discharge, discharge patient, send home, open encounter, results ready, billing pending, pay first, when does the patient pay, pay before, to pay, prompt, prompt the doctor, remind the doctor
@@ -463,7 +463,7 @@ keywords: immunisation, immunization, vaccine, vaccination, vaccines due, overdu
 
 ## Wards & Beds
 id: wards-beds
-menu: Patients & Flow > Wards & Beds
+menu: Patients & Ward > Wards & Beds
 route: /hospital/wards
 roles: admin, ops, nurse, doctor, management, physiotherapist
 keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, choose ward, choose bed, transfer, inpatient, bed maintenance, reserve bed, add ward, add bed, discharge summary
@@ -864,8 +864,15 @@ Say these plainly when asked:
 - You do not type ICD-10 codes. You search the diagnosis in words and the code fills itself.
 - Roy cannot prescribe, order tests, discharge, admit, book appointments or create bills from chat. Those are done on their pages.
 - You cannot see pages outside your role. An administrator changes access in **User Access**.
-- A verified lab result or finalized radiology report is not deleted. It is amended (**Amend Result** / **Amend Report**) and the original stays on record.
+- A verified lab result or finalized radiology report is not deleted. It is amended (**Amend Result** / **Amend Report**) and the original stays on record. The one exception is an entry that is not the patient's at all (training or filler data, wrong patient): admin or management can Remove (test entry); it is archived with the reason and can be put back.
 - The complaints register is confidential: staff who log a complaint see only its reference number. QA, management and admin see the register.
 - Only finance, management and admin approve requests to finance. A requester cannot approve their own.
 - A recall cannot be deleted. One opened by mistake is voided (releasing the batch) only before anything has been credited or returned.
 - A cashier's reviewed End of day count cannot be changed unless finance reopens it for a recount.
+
+## Part payments, receipt signatures, removing test entries, ScanCare images (9 Dec 2026)
+- **Part payment:** the cashier receives what the patient pays. Tick "Let the patient go ahead now" to release the services; the balance stays on the bill. When the patient comes back, an amber banner at the front desk and the cashier shows what is still owed from earlier visits; collect it on that bill.
+- **Patient signs the receipt:** after Receive payment, choose Send to signing tablet (a tablet at the cashier open on `#/signing-tablet?station=cashier`), Sign on this screen, or Skip. The signature prints on the receipt.
+- **My name on documents:** My workspace › My signature › "Show my name on receipts and reports". The signature and role always print.
+- **Removing a training or filler entry from a real patient (admin and management only):** open the visit story, the lab test or the scan and press Remove (test entry), with a reason. It disappears from the record, queues and reports; it is kept and can be put back from "Removed from this record" in the visit story. A bill that charged it is not changed: revise the bill.
+- **ScanCare images:** on the worklist and Reported today, View report opens the report and View images opens the patient's images in a new tab, so both can be seen at once. Radiology › Image server lists every study received, with View images; studies whose Patient ID is not an MRN are marked Not matched and can be moved to the right MRN.

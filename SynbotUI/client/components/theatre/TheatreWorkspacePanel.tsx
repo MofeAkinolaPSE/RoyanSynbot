@@ -227,8 +227,6 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
   const canRecordPostOp    = status === "recovery" && !hasPostOp;
   const canMarkCompleted   = status === "recovery" && hasPostOp;
   const canCancel          = ["scheduled", "pre_op"].includes(status ?? "");
-  const canVerifyOpNotes   = hasOpNotes && !opVerified;
-  const canAmendOpNotes    = opVerified;
   const showOpForm         = !hasOpNotes || opMode !== "view";
   const opFormValid        = !!opForm.findings.trim() && !!opForm.procedure_performed.trim();
 
@@ -417,7 +415,14 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
                         <p className="text-xs text-muted-foreground">Recorded by {c.operative_notes_by}</p>
                       </div>
                       {!opVerified && (
-                        <Button size="sm" variant="outline" className="w-full" onClick={() => setOpMode("edit")}>Edit Notes</Button>
+                        <div className="flex gap-2">
+                          <Button size="sm" variant="outline" className="flex-1" onClick={() => setOpMode("edit")}>Edit Notes</Button>
+                          {/* verifying lives with the notes, not in the footer (walkthrough, 9 Dec 2026: fewer buttons) */}
+                          <Button size="sm" className="flex-1 gap-1.5 bg-green-600 hover:bg-green-700" disabled={verifyMut.isPending}
+                            onClick={() => { if (window.confirm("Verify these operative notes? Once verified they can only be corrected via an amendment.")) verifyMut.mutate(); }}>
+                            {verifyMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />} Verify
+                          </Button>
+                        </div>
                       )}
                       {opVerified && (
                         <Button size="sm" variant="ghost" className="w-full text-orange-500" onClick={() => setOpMode("amend")}>Amend Notes…</Button>
@@ -609,18 +614,6 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
                   {advanceMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Mark Completed
                 </Button>
               )}
-              {canVerifyOpNotes && (
-                <Button size="sm" className="gap-1.5 bg-green-600 hover:bg-green-700" disabled={verifyMut.isPending}
-                  onClick={() => { if (window.confirm("Verify these operative notes? Once verified they can only be corrected via an amendment.")) verifyMut.mutate(); }}>
-                  {verifyMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />} Verify Operative Notes
-                </Button>
-              )}
-              {canAmendOpNotes && opMode === "view" && (
-                <Button size="sm" variant="outline" className="gap-1.5 text-orange-500 border-orange-500/30"
-                  onClick={() => { setTab("opnotes"); setOpMode("amend"); }}>
-                  Amend Operative Notes
-                </Button>
-              )}
               {canCancel && (
                 <Button size="sm" variant="outline" className="gap-1.5 text-red-500 border-red-500/30 hover:bg-red-500/10"
                   disabled={cancelMut.isPending}
@@ -628,6 +621,7 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
                   <XCircle className="h-3.5 w-3.5" /> Cancel
                 </Button>
               )}
+              {status === "completed" && <span className="self-center text-xs text-muted-foreground">Case complete.</span>}
               <Button size="sm" variant="ghost" className="gap-1.5 ml-auto"
                 disabled={!c.patient_mrn}
                 onClick={() => { if (c.patient_mrn) { navigate(`/hospital/patients/${c.patient_mrn}`); onClose(); } }}>

@@ -24,6 +24,7 @@ import { PageHeader } from "@/components/workspace/PageHeader";
 import { KpiStrip } from "@/components/workspace/KpiStrip";
 import { PharmacyApprovalsCard } from "@/components/frontdesk/PharmacyApprovalsCard";
 import { LogComplaintDialog } from "@/pages/QADashboard";
+import { OwedBanner } from "@/components/billing/OwedBanner";
 
 const DEPARTMENTS = [
   "OPD", "A&E", "Maternity", "Surgery", "Inpatient Ward",
@@ -398,6 +399,8 @@ export default function FrontDesk() {
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
+                {/* part payment: what is still owed from earlier visits, shown when the patient comes back */}
+                <OwedBanner patientId={selectedPatient?.id} label="Balance owed from earlier visits - collect at the cashier" />
                 {activeEncounter && (
                   <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-600">
                     This patient already has an active encounter — <strong>{activeEncounter.queue_number ?? `#${activeEncounter.id}`}</strong>{" "}

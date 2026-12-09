@@ -1199,7 +1199,9 @@ def approval_requests(user=Depends(verify_jwt)):
 # the signature goes on the visit's HMO claims form - the same place "Sign on this screen" puts it.
 
 class SignRequestCreate(BaseModel):
-    encounter_id: int
+    # the visit's HMO claims form, or one receipt (the patient signs the receipt at the cashier)
+    encounter_id: Optional[int] = None
+    payment_id: Optional[int] = None
     station: str = Field("pharmacy", min_length=1, max_length=40)
 
 
@@ -1215,6 +1217,10 @@ def _sign_q(sql: str, params: tuple = ()):
 
 @router.post("/signing/requests")
 def create_sign_request(payload: SignRequestCreate, user=Depends(verify_jwt)):
+    if payload.payment_id:
+        return _receipt_sign_request(payload, user)
+    if not payload.encounter_id:
+        raise HTTPException(status_code=422, detail="Say which visit or receipt is to be signed")
     enc = _sign_q("""SELECT e.id, p.first_name, p.last_name, p.mrn FROM royan_encounters e
                      LEFT JOIN royan_patients p ON p.id = e.patient_id WHERE e.id = %s""", (payload.encounter_id,))
     if not enc:
@@ -1231,6 +1237,24 @@ def create_sign_request(payload: SignRequestCreate, user=Depends(verify_jwt)):
                      VALUES (%s, %s, %s, %s, %s) RETURNING *""",
                   (payload.station, payload.encounter_id, f"{name}{' (' + e['mrn'] + ')' if e.get('mrn') else ''}", summary,
                    user.get("email") or user.get("sub")))[0]
+    return {"request": row}
+
+
+def _receipt_sign_request(payload: SignRequestCreate, user: dict) -> dict:
+    rows = _sign_q("""SELECT pm.id, pm.amount, pm.receipt_number, b.encounter_id, b.bill_number, pt.first_name, pt.last_name, pt.mrn
+                      FROM royan_payments pm LEFT JOIN royan_billing b ON b.id = pm.billing_id
+                      LEFT JOIN royan_patients pt ON pt.id = pm.patient_id WHERE pm.id = %s""", (payload.payment_id,))
+    if not rows:
+        raise HTTPException(status_code=404, detail="Receipt not found")
+    pm = rows[0]
+    name = " ".join(x for x in (pm.get("first_name"), pm.get("last_name")) if x) or "Patient"
+    summary = f"Receipt {pm.get('receipt_number') or pm['id']}: N{float(pm['amount'] or 0):,.2f} paid on bill {pm.get('bill_number') or ''}".strip()
+    _sign_q("UPDATE royan_signature_requests SET status = 'cancelled' WHERE station = %s AND status = 'pending' RETURNING id",
+            (payload.station,))
+    row = _sign_q("""INSERT INTO royan_signature_requests (station, purpose, encounter_id, payment_id, patient_name, summary, requested_by)
+                     VALUES (%s, 'receipt', %s, %s, %s, %s, %s) RETURNING *""",
+                  (payload.station, pm.get("encounter_id"), pm["id"], f"{name}{' (' + pm['mrn'] + ')' if pm.get('mrn') else ''}",
+                   summary, user.get("email") or user.get("sub")))[0]
     return {"request": row}
 
 
@@ -1273,6 +1297,15 @@ def complete_sign_request(request_id: int, payload: SignRequestComplete, user=De
         raise HTTPException(status_code=422, detail="The signature image could not be read")
     if len(raw) > MAX_SIGNATURE_BYTES:
         raise HTTPException(status_code=413, detail="Signature image too large")
+    if r.get("purpose") == "receipt" and r.get("payment_id"):
+        url = save_signature(raw, f"receipt{r['payment_id']}", "signature.png", "image/png")
+        db.table("royan_payments").update({"patient_signature_url": url,
+                                           "patient_signed_at": dt.datetime.now(dt.timezone.utc).isoformat()}).eq("id", r["payment_id"]).execute()
+        _sign_q("UPDATE royan_signature_requests SET status = 'signed', signature_url = %s, signed_at = now() WHERE id = %s RETURNING id",
+                (url, request_id))
+        audit_event("receipt_signature_captured", {"payment_id": r["payment_id"], "station": r["station"]},
+                    actor_id=user.get("sub"), subject_type="payment", subject_id=str(r["payment_id"]))
+        return {"ok": True, "signature_url": url}
     url = save_signature(raw, f"claim{r['encounter_id']}", "signature.png", "image/png")
     db.table("royan_encounters").update({
         "claim_signature_url": url, "claim_signed_at": dt.datetime.now(dt.timezone.utc).isoformat(),

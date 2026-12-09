@@ -23,6 +23,18 @@ export function SignatureManager() {
     queryFn: () => api.staff.getMySignature(),
   });
   const current = data?.signature ?? null;
+  const showName = data?.show_name !== false;
+
+  // Walkthrough, 9 Dec 2026: each person decides once whether their NAME prints on receipts and reports.
+  // Their signature and role always print.
+  const prefs = useMutation({
+    mutationFn: (show: boolean) => api.staff.putMySignaturePreferences({ show_name: show }),
+    onSuccess: (_r, show) => {
+      toast({ title: show ? "Your name will print with your signature" : "Only your signature and role will print" });
+      qc.invalidateQueries({ queryKey: ["my-signature"] });
+    },
+    onError: (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" }),
+  });
 
   const save = useMutation({
     mutationFn: (image: string) => api.staff.putMySignature(image),
@@ -54,6 +66,18 @@ export function SignatureManager() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {!isLoading && (
+          <label className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={showName} disabled={prefs.isPending}
+                   onChange={(e) => prefs.mutate(e.target.checked)} />
+            <span>
+              <span className="font-medium">Show my name on receipts and reports</span>
+              <span className="block text-xs text-muted-foreground">
+                Your signature and your role always print. Untick to leave your name off (receipts, lab and scan reports).
+              </span>
+            </span>
+          </label>
+        )}
         {isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading…

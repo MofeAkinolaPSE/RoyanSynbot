@@ -534,8 +534,9 @@ export const api = {
     // My details (5 Dec): the staff member fills in their own phone and essentials; HR reads them
     getMyDetails: () => fetchRaw<any>("/staff/me/details"),
     putMyDetails: (p: Record<string, any>) => sendJson<any>("/staff/me/details", "PUT", p),
+    putMySignaturePreferences: (p: { show_name: boolean }) => sendJson<any>('/staff/me/signature/preferences', 'PUT', p),
     getMySignature: () =>
-      fetchRaw<{ signature: { image_data: string; mime_type: string; updated_at: string } | null }>("/staff/me/signature"),
+      fetchRaw<{ signature: { image_data: string; mime_type: string; updated_at: string } | null; show_name?: boolean }>("/staff/me/signature"),
     putMySignature: (image: string) =>
       sendJson<{ ok: boolean; updated_at: string }>("/staff/me/signature", "PUT", { image }),
     deleteMySignature: () =>
@@ -1728,8 +1729,18 @@ export const api = {
       claimsForm: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/claims-form'),
       claimsFormByEncounter: (encounterId: number | string) => fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/claims-form'),
       patientAccount: (patientId: number | string) => fetchRaw<any>('/billing_hospital/patients/' + patientId + '/account'),
+      /** What the patient still owes from bills not fully paid (part payments), oldest first. */
+      patientOwed: (patientId: number | string, excludeBill?: number | string) =>
+        fetchRaw<any>('/billing_hospital/patients/' + patientId + '/owed' + (excludeBill ? '?exclude_bill=' + excludeBill : '')),
       sendToCashier: (encounterId: number | string) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/send-to-cashier', 'POST', {}),
+      /** Admin: take a test / filler entry off a patient's record (kept, can be put back). */
+      removeRecordEntry: (kind: 'lab' | 'scan' | 'note' | 'prescription', id: number | string, reason: string) =>
+        sendJson<{ ok: boolean; archive_id: number; label: string }>('/clinical/records/remove', 'POST', { kind, id: Number(id), reason }),
+      removedRecordEntries: (patientId?: number | string) =>
+        fetchRaw<{ removed: any[] }>('/clinical/records/removed' + (patientId ? '?patient_id=' + patientId : '')),
+      restoreRecordEntry: (archiveId: number | string) =>
+        sendJson<{ ok: boolean }>('/clinical/records/removed/' + archiveId + '/restore', 'POST', {}),
       frontDeskQuote: (encounterId: number | string) =>
         fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/front-desk-quote'),
       consultationQuote: (p: { patient_id: number | string; department?: string; doctor_id?: string; specialty?: string; kind?: string;
@@ -1915,6 +1926,9 @@ export const api = {
       /** Signing tablet: send "please sign" to the tablet, which shows the pad; the signature lands on the claims form. */
       signRequest: (encounterId: number | string, station = 'pharmacy') =>
         sendJson<any>('/coverage/signing/requests', 'POST', { encounter_id: Number(encounterId), station }),
+      /** The patient signs a receipt (signing tablet at the cashier, or the cashier's screen). */
+      signReceiptRequest: (paymentId: number | string, station = 'cashier') =>
+        sendJson<any>('/coverage/signing/requests', 'POST', { payment_id: Number(paymentId), station }),
       signRequestStatus: (id: number | string) => fetchRaw<any>('/coverage/signing/requests/' + id),
       signRequestCancel: (id: number | string) => sendJson<any>('/coverage/signing/requests/' + id + '/cancel', 'POST', {}),
       signStation: (station: string) => fetchRaw<any>('/coverage/signing/station/' + encodeURIComponent(station)),
@@ -2396,6 +2410,8 @@ export const api = {
       viewerSession: () => sendJson<{ ok: boolean; viewer_path: string }>('/radiology/images/viewer-session', 'POST', {}),
       imageServer: () => fetchRaw<any>('/radiology/image-server'),
       imageServerUnmatched: () => fetchRaw<{ studies: PacsStudy[] }>('/radiology/image-server/unmatched'),
+      imageServerRecent: (limit = 100) => fetchRaw<{ studies: Array<PacsStudy & { received?: string; patient_id?: string; patient_name?: string;
+        app_patient?: { id: number; mrn: string; name: string } | null }> }>(`/radiology/image-server/recent?limit=${limit}`),
       imageServerFixId: (study_id: string, mrn: string) => sendJson<any>('/radiology/image-server/unmatched/' + study_id, 'POST', { mrn }),
       imageSources: () => fetchRaw<{ sources: Array<{ name: string; ae_title: string; host: string; port: number }>; our_ae_title: string }>('/radiology/image-server/sources'),
       saveImageSource: (p: { name: string; ae_title: string; host: string; port: number }) => sendJson<any>('/radiology/image-server/sources', 'PUT', p),

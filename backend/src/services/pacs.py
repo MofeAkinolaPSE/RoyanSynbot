@@ -127,17 +127,27 @@ def first_instance(study_id: str) -> Optional[str]:
     return None
 
 
-def unmatched(limit: int = 300) -> List[Dict[str, Any]]:
-    """Recent studies whose Patient ID is no patient's MRN (mistyped, or an old ID): shown so they can be fixed."""
+def recent(limit: int = 300) -> List[Dict[str, Any]]:
+    """The latest studies received, newest first, each with the app's patient it belongs to (by MRN) or none."""
     from src.fin.db import q, tx
     found = _call("POST", "/tools/find", json={"Level": "Study", "Query": {}, "Expand": True, "Limit": limit,
-                                               "RequestedTags": ["ModalitiesInStudy"],
+                                               "RequestedTags": ["ModalitiesInStudy", "NumberOfStudyRelatedInstances"],
                                                "OrderBy": [{"Type": "Metadata", "Key": "LastUpdate", "Direction": "DESC"}]})
     studies = [_study(s) for s in found or []]
     ids = sorted({(s["patient_id"] or "").strip().upper() for s in studies if s["patient_id"]})
     with tx() as conn:
-        known = {r["m"] for r in q(conn, "SELECT upper(trim(mrn)) AS m FROM royan_patients WHERE upper(trim(mrn)) = ANY(%s)", (ids,))} if ids else set()
-    return [s for s in studies if (s["patient_id"] or "").strip().upper() not in known]
+        known = {r["m"]: r for r in q(conn, """SELECT upper(trim(mrn)) AS m, id, mrn, trim(concat_ws(' ', first_name, last_name)) AS name
+                                               FROM royan_patients WHERE upper(trim(mrn)) = ANY(%s)""", (ids,))} if ids else {}
+    for s in studies:
+        p = known.get((s["patient_id"] or "").strip().upper())
+        s["app_patient"] = {"id": p["id"], "mrn": p["mrn"], "name": p["name"]} if p else None
+    studies.sort(key=lambda s: s.get("received") or "", reverse=True)
+    return studies
+
+
+def unmatched(limit: int = 300) -> List[Dict[str, Any]]:
+    """Recent studies whose Patient ID is no patient's MRN (mistyped, or an old ID): shown so they can be fixed."""
+    return [s for s in recent(limit) if not s["app_patient"]]
 
 
 def set_patient_id(study_id: str, new_mrn: str) -> Dict[str, Any]:

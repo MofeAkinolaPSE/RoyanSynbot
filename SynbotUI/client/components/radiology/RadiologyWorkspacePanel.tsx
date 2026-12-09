@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { ViewReportButton } from "@/components/reports/ResultReport";
+import { RemoveFromRecordButton } from "@/components/patient/RemoveFromRecord";
 import { useToast } from "@/hooks/use-toast";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { cn } from "@/lib/utils";
@@ -363,6 +364,8 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                       </div>
 
                       <ViewReportButton kind="scan" orderIds={[order.id]} className="w-full" label="View report (print)" />
+                      <RemoveFromRecordButton kind="scan" id={order.id} label={order.test_name ?? `Scan #${order.id}`} onRemoved={onClose}
+                        className="h-7 w-full gap-1 text-xs text-red-600 hover:bg-red-50 hover:text-red-700" />
 
                       {!order.verified_at && (
                         <Button size="sm" variant="outline" className="w-full" onClick={() => setReportMode("edit")}>
