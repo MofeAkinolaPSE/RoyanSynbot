@@ -352,7 +352,8 @@ def report(name: str, request: Request, date_from: Optional[str] = Query(None, a
            date_to: Optional[str] = Query(None, alias="to"), as_of: Optional[str] = None,
            compare_from: Optional[str] = None, compare_to: Optional[str] = None, budget_id: Optional[str] = None,
            basis: str = "due_date", sku: Optional[str] = None, kind: Optional[str] = None,
-           expiring_within_days: Optional[int] = None, party_type: Optional[str] = None, department: Optional[str] = None):
+           expiring_within_days: Optional[int] = None, party_type: Optional[str] = None, department: Optional[str] = None,
+           history: bool = False):
     dept = (department or "").upper() or None   # stock reports: one department (PHARMACY, LAB, IMMUNISATION...)
     def fn(conn, ctx):
         f, t = _range(date_from, date_to)
@@ -368,7 +369,7 @@ def report(name: str, request: Request, date_from: Optional[str] = Query(None, a
             fy = reports._fy_start(conn, ctx.entity_id, t) if not date_from else f
             return reports.retained_earnings(conn, ctx.entity_id, fy, t)
         if name == "aged-receivables":
-            return reports.aged_receivables(conn, ctx.entity_id, on, basis, party_type)
+            return reports.aged_receivables(conn, ctx.entity_id, on, basis, party_type, with_history=history)
         if name == "aged-payables":
             return reports.aged_payables(conn, ctx.entity_id, on, basis)
         if name == "journal":
@@ -929,6 +930,13 @@ def department_stock_add(department: str, request: Request, payload: Dict[str, A
     return _run(request, lambda c, x: dept_stock.add_item(c, x, {**_dates(payload), "department": department}))
 
 
+@router.post("/inventory/departments/confirm-all")
+def department_stock_confirm_all(request: Request, payload: Dict[str, Any] = Body(default={})):
+    """Put every department store not yet in the books into the books (each at its unexpired stock, at cost)."""
+    from src.fin import dept_stock
+    return _run(request, lambda c, x: {"stores": dept_stock.confirm_all(c, x, _date(payload.get("date")))})
+
+
 @router.post("/inventory/departments/{department}/confirm")
 def department_stock_confirm(department: str, request: Request, payload: Dict[str, Any] = Body(default={})):
     from src.fin import dept_stock
@@ -948,6 +956,16 @@ def department_stock_item(stock_id: int, request: Request):
                                   ORDER BY expiry_date NULLS LAST""", (r["department"], r["item_name"]))
         return r
     return _run(request, fn, "inventory.view")
+
+
+@router.get("/inventory/departments/{department}/moves")
+def department_moves(department: str, request: Request, limit: int = 300):
+    """Every movement on one store's shelves, newest first: received, used, counted, expired, damaged, corrected."""
+    return _run(request, lambda c, x: q(c, """SELECT m.*, s.item_name, s.item_code, s.batch_number, j.journal_number
+                                               FROM royan_department_stock_moves m JOIN royan_department_stock s ON s.id=m.stock_id
+                                               LEFT JOIN fin_journals j ON j.id=m.journal_id
+                                               WHERE m.department=%s ORDER BY m.created_at DESC LIMIT %s""",
+                                         (department.upper(), limit)), "inventory.view")
 
 
 @router.get("/inventory/department-stock/{stock_id}/moves")
@@ -970,11 +988,16 @@ def department_stock_adjust(stock_id: int, request: Request, payload: Dict[str, 
 
 
 @router.get("/inventory/adjustments")
-def list_adjustments(request: Request, limit: int = 100):
+def list_adjustments(request: Request, limit: int = 100, department: Optional[str] = None):
+    """Stock adjustments; `department` keeps those touching that department's products (the Stock page's bar)."""
+    dept = (department or "").upper() or None
     return _run(request, lambda c, x: q(c, """SELECT a.*, (SELECT COUNT(*) FROM fin_stock_adjustment_lines l WHERE l.adjustment_id=a.id) AS lines
                                                FROM fin_stock_adjustments a WHERE a.legal_entity_id=%s
+                                                 AND (%s::text IS NULL OR EXISTS (SELECT 1 FROM fin_stock_adjustment_lines l
+                                                      JOIN fin_products p ON p.legal_entity_id=a.legal_entity_id AND p.sku=l.sku
+                                                      WHERE l.adjustment_id=a.id AND COALESCE(p.department,'PHARMACY')=%s))
                                                ORDER BY a.adjustment_date DESC, a.adjustment_number DESC LIMIT %s""",
-                                         (x.entity_id, limit)), "inventory.view")
+                                         (x.entity_id, dept, dept, limit)), "inventory.view")
 
 
 @router.post("/inventory/adjustments")
@@ -1331,6 +1354,15 @@ def customer_ledgers(request: Request, search: str = "", status: str = "", party
     from src.fin import ledgers
     return _run(request, lambda c, x: ledgers.customers(c, x.entity_id, source=source, search=search, status=status,
                                                         party_type=party_type, limit=limit), "receivables.view")
+
+
+@router.get("/ledgers/payer-story")
+def payer_story(request: Request, customer_id: Optional[int] = None, payer_id: Optional[int] = None):
+    """One debtor's story: billed and collected month by month (Hope + Sage before go-live, Roy Books after), with a
+    running balance and an explanation."""
+    from src.fin import ledgers
+    return _run(request, lambda c, x: ledgers.payer_story(c, x.entity_id, customer_id=customer_id, payer_id=payer_id),
+                "receivables.view")
 
 
 @router.get("/ledgers/payer-patients")

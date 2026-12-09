@@ -258,9 +258,15 @@ def ar_open_items(conn, entity_id: str, as_of: dt.date, customer_id: Optional[in
 
 
 def aged_receivables(conn, entity_id: str, as_of: dt.date, basis: str = "due_date",
-                     party_type: Optional[str] = None) -> Dict[str, Any]:
-    """Aged receivables; `party_type` (PATIENT / HMO / CORPORATE / OTHER) narrows it to one kind of debtor."""
+                     party_type: Optional[str] = None, with_history: bool = False) -> Dict[str, Any]:
+    """Aged receivables; `party_type` (PATIENT / HMO / CORPORATE / OTHER) narrows it to one kind of debtor.
+
+    with_history: one table from the first bill to today. What each HMO / company still owed the day before go-live
+    (Hope billing less Sage receipts, oldest month paid first) is aged on the same date and added to that payer's row,
+    beside what Roy Books has open since go-live - so a receipt taken in Roy Books for an old bill nets against it."""
     b = _buckets(conn, entity_id)
+    if with_history:
+        b = sorted(set(b) | {180, 365})
     labels = _bucket_labels(b)
     names = {r["id"]: r for r in q(conn, "SELECT id, name, customer_code, credit_limit, party_type FROM fin_v_customers")}
     per: Dict[int, Dict[str, Any]] = {}
@@ -279,10 +285,56 @@ def aged_receivables(conn, entity_id: str, as_of: dt.date, basis: str = "due_dat
         c["buckets"][idx] += amt
         c["total"] += amt
         c["items"].append({**it, "bucket": labels[idx], "days": (as_of - ref).days})
+        c["in_books"] = c.get("in_books", ZERO) + amt
+    history = _history_into(conn, entity_id, per, names, as_of, b, labels, party_type) if with_history else None
     rows = sorted(per.values(), key=lambda r: str(r.get("customer_name") or r.get("supplier_name") or r.get("name") or "").lower())   # A-Z (client, meeting 2)
     totals = [sum((r["buckets"][i] for r in rows), ZERO) for i in range(len(labels))]
-    return {"as_of": as_of, "basis": basis, "buckets": labels, "rows": rows, "bucket_totals": totals,
-            "total": sum(totals, ZERO)}
+    out = {"as_of": as_of, "basis": basis, "buckets": labels, "rows": rows, "bucket_totals": totals,
+           "total": sum(totals, ZERO)}
+    if history:
+        out["history"] = history
+        out["in_books_total"] = sum((r.get("in_books", ZERO) for r in rows), ZERO)
+        out["before_go_live_total"] = sum((r.get("before_go_live", ZERO) for r in rows), ZERO)
+    return out
+
+
+def _history_into(conn, entity_id: str, per: Dict[Any, Dict[str, Any]], names: Dict[Any, Dict[str, Any]], as_of: dt.date,
+                  b: List[int], labels: List[str], party_type: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Adds the HMO / company balances open the day before go-live to the aged rows (Royan Hospital only)."""
+    from src.fin import payers
+    e = q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,))
+    cut = (q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (entity_id,)) or {}).get("cutover_date")
+    if (e and e["code"] != "RHL") or not cut:
+        return None
+    upto = min(cut - dt.timedelta(days=1), as_of)
+    accounts: Dict[int, List[int]] = {}
+    for r in q(conn, "SELECT tariff_id, customer_id FROM fin_hope_payer_accounts ORDER BY customer_id"):
+        accounts.setdefault(r["tariff_id"], []).append(r["customer_id"])
+    for p in payers.hmo_open_months(conn, entity_id, upto):
+        if p["owed"] <= 0:
+            continue
+        if party_type and str(p["payer_type"] or "").upper() != party_type.upper():
+            continue
+        cid = p["customer_id"] or next(iter(accounts.get(p["payer_id"], [])), None)
+        key = cid if cid is not None else f"hope:{p['payer_id']}"
+        n = names.get(cid, {}) if cid is not None else {}
+        c = per.setdefault(key, {"customer_id": cid, "customer_name": n.get("name") or p["hmo"], "customer_code": n.get("customer_code"),
+                                 "credit_limit": n.get("credit_limit"), "party_type": n.get("party_type") or p["payer_type"],
+                                 "buckets": [ZERO] * len(labels), "total": ZERO, "items": [], "in_books": ZERO})
+        c["payer_id"] = p["payer_id"]
+        c["hope_name"] = p["hmo"]
+        for month, amt in p["open_months"]:
+            idx = _age(max((as_of - month).days, 0), b)
+            c["buckets"][idx] += amt
+            c["total"] += amt
+            c["before_go_live"] = c.get("before_go_live", ZERO) + amt
+            c["items"].append({"doc_type": "BEFORE_GO_LIVE", "doc_number": f"Hope bills {month:%b %Y}", "doc_date": month,
+                               "due_date": month, "open_amount": amt, "bucket": labels[idx], "days": (as_of - month).days,
+                               "customer_id": cid})
+    return {"as_of": upto, "cutover": cut, "source": "Hope billing less Sage receipts",
+            "note": (f"HMO and company balances the day before go-live ({upto:%d %b %Y}): what Hope billed them less what Sage "
+                     "recorded as received, oldest month paid first. Sage's receipts stop at 31 Dec 2024, so money HMOs paid "
+                     "after that and before go-live is not here yet - it comes in with finance's opening balances.")}
 
 
 def ap_open_items(conn, entity_id: str, as_of: dt.date, supplier_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -504,7 +556,12 @@ def inventory_valuation(conn, entity_id: str, as_of: dt.date, department: Option
 def unit_activity(conn, entity_id: str, date_from: dt.date, date_to: dt.date, sku: Optional[str] = None,
                   department: Optional[str] = None) -> Dict[str, Any]:
     """Sage 'Inventory Unit Activity': opening + purchased - sold ± adjusted = closing, per item.
-    (The report the accountant used in the meeting for Rotarix.)"""
+    (The report the accountant used in the meeting for Rotarix.) 'Sold' is dispensed / sold to patients and used in a
+    department (a store's issues); cost of sales is what those units cost (FIFO).
+    A department store not yet in the books reads the same way from its own shelf movements."""
+    if department and department != "PHARMACY" and not sku and not q1(
+            conn, "SELECT 1 FROM royan_department_stock WHERE department=%s AND in_books LIMIT 1", (department,)):
+        return _store_unit_activity(conn, department, date_from, date_to)
     sf = " AND t.sku=%s" if sku else ""
     p: List[Any] = [date_from] * 1 + [date_from, date_to] * 6 + [date_to, entity_id]
     if sku:
@@ -516,19 +573,52 @@ def unit_activity(conn, entity_id: str, date_from: dt.date, date_to: dt.date, sk
         SELECT t.sku, p.name,
           SUM(CASE WHEN t.txn_date < %s THEN t.quantity ELSE 0 END) AS opening,
           SUM(CASE WHEN t.txn_date BETWEEN %s AND %s AND t.txn_type IN ('PURCHASE') THEN t.quantity ELSE 0 END) AS purchased,
-          SUM(CASE WHEN t.txn_date BETWEEN %s AND %s AND t.txn_type IN ('SALE') THEN -t.quantity ELSE 0 END) AS sold,
+          SUM(CASE WHEN t.txn_date BETWEEN %s AND %s AND t.txn_type IN ('SALE','CONSUMPTION') THEN -t.quantity ELSE 0 END) AS sold,
           SUM(CASE WHEN t.txn_date BETWEEN %s AND %s AND t.txn_type IN ('RETURN_IN','RETURN_OUT') THEN t.quantity ELSE 0 END) AS returns,
           SUM(CASE WHEN t.txn_date BETWEEN %s AND %s AND t.txn_type IN ('LOAN_OUT','LOAN_RETURN') THEN t.quantity ELSE 0 END) AS loans,
           SUM(CASE WHEN t.txn_date BETWEEN %s AND %s AND t.txn_type IN ('ADJUSTMENT','DAMAGE','EXPIRY','STOCK_COUNT','RECALL',
                    'BATCH_REPLACEMENT','TRANSFER_IN','TRANSFER_OUT','OPENING_BALANCE') THEN t.quantity ELSE 0 END) AS adjusted,
-          SUM(CASE WHEN t.txn_date BETWEEN %s AND %s AND t.txn_type='SALE' THEN -t.total_cost ELSE 0 END) AS cost_of_sales,
+          SUM(CASE WHEN t.txn_date BETWEEN %s AND %s AND t.txn_type IN ('SALE','CONSUMPTION') THEN -t.total_cost ELSE 0 END) AS cost_of_sales,
           SUM(CASE WHEN t.txn_date <= %s THEN t.quantity ELSE 0 END) AS closing
         FROM fin_inventory_transactions t JOIN fin_products p ON p.legal_entity_id=t.legal_entity_id AND p.sku=t.sku
         WHERE t.legal_entity_id=%s {sf}
         GROUP BY t.sku, p.name ORDER BY t.sku""", p)
     rows = [r for r in rows if any(Decimal(str(r[k] or 0)) != 0 for k in ("opening", "purchased", "sold", "returns",
                                                                           "loans", "adjusted", "closing"))]
-    return {"date_from": date_from, "date_to": date_to, "rows": rows}
+    return {"date_from": date_from, "date_to": date_to, "rows": rows, "source": "books"}
+
+
+def _store_unit_activity(conn, department: str, date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
+    """Unit activity for a store not yet in the books: from its shelf (royan_department_stock) and its movements."""
+    cur = {r["item_name"]: r for r in q(conn, """SELECT item_name, MAX(item_code) AS code, SUM(quantity) AS q
+                                                 FROM royan_department_stock WHERE department=%s AND is_active GROUP BY 1""", (department,))}
+    out: Dict[str, Dict[str, Any]] = {}
+    for name, c in cur.items():
+        out[name] = {"sku": c["code"] or name, "name": name, "now": Decimal(str(c["q"] or 0)), "after": Decimal(0),
+                     "purchased": Decimal(0), "sold": Decimal(0), "returns": Decimal(0), "loans": Decimal(0),
+                     "adjusted": Decimal(0), "cost_of_sales": Decimal(0)}
+    for m in q(conn, """SELECT s.item_name, m.move_type, m.quantity, m.value, m.created_at::date AS d
+                        FROM royan_department_stock_moves m JOIN royan_department_stock s ON s.id=m.stock_id
+                        WHERE m.department=%s AND m.move_type <> 'CONFIRM' AND m.created_at::date >= %s""", (department, date_from)):
+        r = out.get(m["item_name"])
+        if not r:
+            continue
+        n = Decimal(str(m["quantity"] or 0))
+        if m["d"] > date_to:
+            r["after"] += n
+            continue
+        k = {"RECEIVE": "purchased", "ISSUE": "sold", "RETURN_TO_SUPPLIER": "returns"}.get(m["move_type"], "adjusted")
+        r[k] += -n if k == "sold" else n
+        if k == "sold":
+            r["cost_of_sales"] += -Decimal(str(m["value"] or 0))
+    rows = []
+    for r in out.values():
+        r["closing"] = r.pop("now") - r.pop("after")
+        r["opening"] = r["closing"] - r["purchased"] + r["sold"] - r["returns"] - r["adjusted"]
+        if any(r[k] != 0 for k in ("opening", "purchased", "sold", "returns", "adjusted", "closing")):
+            rows.append(r)
+    rows.sort(key=lambda r: str(r["name"]).lower())
+    return {"date_from": date_from, "date_to": date_to, "rows": rows, "source": "store"}
 
 
 def stock_status(conn, entity_id: str, department: Optional[str] = None) -> List[Dict[str, Any]]:

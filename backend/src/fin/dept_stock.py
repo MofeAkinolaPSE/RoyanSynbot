@@ -308,7 +308,13 @@ def add_item(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:
         raise invalid("Name the department and the item")
     if dept == "PHARMACY":
         raise invalid("Pharmacy stock is received in Pharmacy › Inventory")
-    in_books = bool(q1(conn, "SELECT bool_or(in_books) b FROM royan_department_stock WHERE department=%s", (dept,))["b"])
+    known = q1(conn, "SELECT bool_or(in_books) b, COUNT(*) n FROM royan_department_stock WHERE department=%s", (dept,))
+    in_books = bool(known["b"])
+    if not known["n"]:
+        # a store's first item once the books are live: the store starts in the books, so this delivery and every
+        # movement after it posts (there is no earlier stock to count first)
+        live = q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (ctx.entity_id,))
+        in_books = bool(live and live["cutover_date"] and live["cutover_date"] <= dt.date.today())
     s = q1(conn, """INSERT INTO royan_department_stock (department, item_code, item_name, batch_number, expiry_date, manufacture_date,
                     quantity, unit_cost, reorder_level, source, in_books) VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s,'MANUAL',%s) RETURNING *""",
            (dept, data.get("item_code") or None, name, data.get("batch_number") or None, data.get("expiry_date") or None,
@@ -504,6 +510,18 @@ def confirm(conn, ctx, department: str, on: Optional[dt.date] = None) -> Dict[st
     audit.record(conn, ctx, "DEPARTMENT_STOCK_CONFIRMED", "department_stock", dept, metadata={"value": str(value), "batches": len(rows)})
     return {"department": dept, "value": str(value), "batches": len(rows), "journal": j["journal_number"] if j else None}
 
+
+
+def confirm_all(conn, ctx, on: Optional[dt.date] = None) -> List[Dict[str, Any]]:
+    """Every department store not yet in the books goes in (finance, 9 Dec 2026: "laboratory, immunisation, everything
+    should end up in the books"): each one's unexpired stock at cost, Dr the store's inventory / Cr Beginning Balance
+    Equity, and from then on every receipt, issue, count and write-off posts a journal - the same as the pharmacy.
+    A store with nothing on its shelves goes in at nil, so its first delivery posts. Safe to run again."""
+    out = []
+    for r in q(conn, """SELECT department FROM royan_department_stock WHERE is_active GROUP BY department
+                        HAVING NOT bool_or(in_books) ORDER BY department"""):
+        out.append(confirm(conn, ctx, r["department"], on))
+    return out
 
 
 def set_prices(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]:

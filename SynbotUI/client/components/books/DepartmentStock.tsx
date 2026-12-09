@@ -41,15 +41,29 @@ const MOVES: { value: string; label: string; hint: string }[] = [
 export function DeptBar({ value, onChange }: { value: string; onChange: (d: string) => void }) {
   const { data } = useStore<Dict>(["departments"], "/inventory/departments");
   const depts: Dict[] = [{ department: "PHARMACY", name: "Pharmacy" }, ...(data?.departments ?? [])];
+  // Big, high-contrast choices (finance, 9 Dec 2026: "make it bolder - the users are older"): every Stock tab follows it.
+  const cur = depts.find((d) => d.department === value);
   return (
-    <div className="flex flex-wrap items-center gap-2" data-tour-id="stock-dept-bar">
-      <span className="text-xs text-muted-foreground">Department</span>
-      {depts.map((d) => (
-        <button key={d.department} onClick={() => onChange(d.department)}
-                className={`rounded-full border px-3 py-1 text-sm ${value === d.department ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
-          {d.name ?? DEPT_LABEL[d.department] ?? d.department}{d.batches ? <span className="ml-1 text-xs opacity-70">{d.batches}</span> : null}
-        </button>
-      ))}
+    <div className="mb-4 rounded-xl border-2 border-primary/30 bg-primary/5 p-3" data-tour-id="stock-dept-bar">
+      <p className="mb-2 text-base font-semibold">
+        Showing: <span className="text-primary">{cur?.name ?? DEPT_LABEL[value] ?? value}</span>
+        <span className="ml-2 text-sm font-normal text-muted-foreground">choose a department — every tab below follows it</span>
+      </p>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Department">
+        {depts.map((d) => {
+          const on = value === d.department;
+          return (
+            <button key={d.department} role="radio" aria-checked={on} onClick={() => onChange(d.department)}
+                    className={`min-h-11 rounded-lg border-2 px-4 py-2 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/40 ${
+                      on ? "border-primary bg-primary text-primary-foreground shadow" : "border-border bg-background text-foreground hover:border-primary hover:bg-primary/10"}`}>
+              {on && <span aria-hidden className="mr-1.5">✓</span>}
+              {d.name ?? DEPT_LABEL[d.department] ?? d.department}
+              {d.batches ? <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-medium ${on ? "bg-primary-foreground/20" : "bg-muted"}`}>{d.batches}</span> : null}
+              {d.department !== "PHARMACY" && d.in_books === false && Number(d.batches) > 0 && <span className={`ml-1.5 text-xs font-normal ${on ? "" : "text-amber-700"}`}>· not in books</span>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -67,9 +81,26 @@ export function DepartmentStock({ dept, onAdjustPharmacy, onItem }: { dept: stri
     if (!(await askConfirm(`Put ${DEPT_LABEL[dept] ?? dept} stock in the books?\nOnly after the store has been counted. The unexpired stock on the shelves (${naira(Number(cur?.value ?? 0) - Number(cur?.expired_value ?? 0))}) is posted to inventory; from then on every movement posts a journal.`))) return;
     if (await act(() => books.post(`/inventory/departments/${dept}/confirm`, {}), "Stock put in the books")) qc.invalidateQueries({ queryKey: [api.prefix] });
   };
+  // Every store speaks to the books, like the pharmacy (finance, 9 Dec 2026): the ones still outside, in one press.
+  const outside = depts.filter((d) => !d.in_books && Number(d.batches ?? 0) > 0);
+  const outsideValue = outside.reduce((s, d) => s + Number(d.value ?? 0) - Number(d.expired_value ?? 0), 0);
+  const confirmAll = async () => {
+    if (!(await askConfirm(`Put every store in the books?\n${outside.map((d) => `${DEPT_LABEL[d.department] ?? d.department}: ${naira(Number(d.value ?? 0) - Number(d.expired_value ?? 0))}`).join("\n")}\n\nEach store's unexpired stock goes in at cost (Dr the store's stock, Cr Beginning Balance Equity). From then on every delivery, use, count and write-off in a store posts a journal, the same as the pharmacy. Best done after each store has been counted.`))) return;
+    const r = await act(() => books.post<Dict>("/inventory/departments/confirm-all", {}), "Every store is in the books");
+    if (r) qc.invalidateQueries({ queryKey: [api.prefix] });
+  };
   return (
     <div className="space-y-4">
       {isLoading && <Loading />}<ErrorNote error={error} />
+      {api.finance && outside.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-amber-400 bg-amber-50 px-4 py-3 dark:border-amber-500/50 dark:bg-amber-500/10">
+          <div className="text-sm">
+            <p className="text-base font-semibold">{outside.length === 1 ? "1 store is" : `${outside.length} stores are`} not in the books yet: {outside.map((d) => DEPT_LABEL[d.department] ?? d.department).join(", ")} · {naira(outsideValue)} at cost</p>
+            <p>Until a store is in the books, what it receives and uses does not reach the ledger, the stock value or cost of sales. Put them in to make every department speak to the books like the pharmacy.</p>
+          </div>
+          <Button className="h-11 px-5 text-base" onClick={confirmAll}>Put every store in the books</Button>
+        </div>
+      )}
       <div className="flex justify-end">
         <Button size="sm" variant="outline" data-tour-id="stock-add-item" onClick={() => setAdding(true)}><Plus className="mr-1 h-4 w-4" />Add item to {dept === "PHARMACY" ? "a store" : DEPT_LABEL[dept] ?? dept}</Button>
       </div>

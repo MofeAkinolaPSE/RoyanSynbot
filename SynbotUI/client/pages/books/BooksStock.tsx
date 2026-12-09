@@ -53,7 +53,7 @@ export default function BooksStock() {
       <Tabs value={tab} onValueChange={setTab}>
         {/* Position first (status, valuation, batches), then movement/costs, then workflow (counts, loans, recalls)
             and the cross-department rollups last — the ACE ordering, so the common views are where the eye lands. */}
-        <TabsList className="flex-wrap">
+        <TabsList className="h-auto flex-wrap gap-1 p-1.5 [&>button]:min-h-10 [&>button]:px-4 [&>button]:text-[15px] [&>button]:font-semibold">
           <TabsTrigger value="status" data-tour-id="books-stock-status">Stock status</TabsTrigger>
           <TabsTrigger value="valuation" data-tour-id="books-stock-valuation">Valuation</TabsTrigger>
           <TabsTrigger value="batches" data-tour-id="books-stock-batches">Batches & expiry</TabsTrigger>
@@ -67,16 +67,18 @@ export default function BooksStock() {
           <TabsTrigger value="reconciliation" data-tour-id="books-stock-reconciliation">Pharmacy &amp; books</TabsTrigger>
         </TabsList>
         <TabsContent value="departments"><DepartmentStock dept={dept} onAdjustPharmacy={(p) => adjustFor(p)} onItem={(sku) => open("item", sku)} /></TabsContent>
-        <TabsContent value="reconciliation"><div className="space-y-4"><StockReconciliation /><StockMatch /></div></TabsContent>
+        <TabsContent value="reconciliation"><div className="space-y-4"><PharmacyOnly dept={dept} what="Pharmacy & books" /><StockReconciliation /><StockMatch /></div></TabsContent>
         <TabsContent value="status"><StockStatus dept={dept} onItem={(sku) => open("item", sku)} onStoreItem={setStoreItem} onAdjust={(p) => adjustFor(p)} /></TabsContent>
         <TabsContent value="valuation"><Valuation dept={dept} /></TabsContent>
         <TabsContent value="activity"><UnitActivity dept={dept} onItem={(sku) => open("item", sku)} /></TabsContent>
         <TabsContent value="batches"><Batches dept={dept} onTrace={(id) => open("batch", id)} onAdjust={(b) => adjustFor({ sku: b.sku, name: b.product_name }, b)} /></TabsContent>
-        <TabsContent value="adjustments"><AdjustmentList onOpen={(id) => open("adjustment", id)} onNew={() => { setPrefill(null); open("new", "adjustment"); }} /></TabsContent>
-        <TabsContent value="costs"><UnitCostsPanel /></TabsContent>
-        <TabsContent value="counts"><div className="space-y-4"><CountOverview onStart={() => open("new", "count")} /><CountList onOpen={(id) => open("count", id)} /></div></TabsContent>
-        <TabsContent value="loans"><LoanList onOpen={(id) => open("loan", id)} /></TabsContent>
-        <TabsContent value="recalls"><RecallsPanel /></TabsContent>
+        <TabsContent value="adjustments">{dept === "PHARMACY"
+          ? <AdjustmentList dept={dept} onOpen={(id) => open("adjustment", id)} onNew={() => { setPrefill(null); open("new", "adjustment"); }} />
+          : <div className="space-y-4"><StoreMovements dept={dept} /><AdjustmentList dept={dept} onOpen={(id) => open("adjustment", id)} onNew={() => { setPrefill(null); open("new", "adjustment"); }} /></div>}</TabsContent>
+        <TabsContent value="costs"><UnitCostsPanel dept={dept} /></TabsContent>
+        <TabsContent value="counts"><div className="space-y-4"><PharmacyOnly dept={dept} what="Stock counts" /><CountOverview onStart={() => open("new", "count")} /><CountList onOpen={(id) => open("count", id)} /></div></TabsContent>
+        <TabsContent value="loans"><PharmacyOnly dept={dept} what="Stock lent and borrowed" /><LoanList onOpen={(id) => open("loan", id)} /></TabsContent>
+        <TabsContent value="recalls"><PharmacyOnly dept={dept} what="Recalls" /><RecallsPanel /></TabsContent>
       </Tabs>
       <DeptAdjust item={storeItem} onClose={() => setStoreItem(null)} />
       <AdjustmentForm open={params.get("new") === "adjustment"} prefill={prefill} onClose={(id) => { setPrefill(null); open("new", null); if (id) open("adjustment", id); }} />
@@ -230,23 +232,73 @@ function Valuation({ dept }: { dept: string }) {
 function UnitActivity({ dept, onItem }: { dept: string; onItem: (sku: string) => void }) {
   const drill = useDrill();
   const [range, setRange] = useState({ from: monthStart(), to: today() });
+  const [search, setSearch] = useState("");
+  // Most items sit still in a period; the ones that moved are what finance reads (finance, 9 Dec 2026: "it looks empty").
+  const [movedOnly, setMovedOnly] = useState(true);
   const { data, isLoading, error } = useBooks<any>(["unit-activity", range, dept], "/reports/unit-activity", { ...range, department: dept });
+  const MOVES = ["purchased", "sold", "returns", "loans", "adjusted"];
+  const all: Dict[] = data?.rows ?? [];
+  const moved = all.filter((r) => MOVES.some((k) => Number(r[k])));
+  const rows = (movedOnly ? moved : all).filter((r) => !search || `${r.sku} ${r.name}`.toLowerCase().includes(search.toLowerCase()));
+  const sum = (k: string, rs: Dict[] = rows) => rs.reduce((s, r) => s + Number(r[k] ?? 0), 0);
+  const store = data?.source === "store";
   return (
-    <Section title="Inventory unit activity" actions={<CsvButton filename="unit-activity.csv" rows={data?.rows} />}>
-      <DateRange from={range.from} to={range.to} onChange={(f, t) => setRange({ from: f ?? range.from, to: t })} />
+    <Section title="Inventory unit activity — what came in, went out and what it cost" actions={<CsvButton filename="unit-activity.csv" rows={rows} />}>
+      <div className="mb-3 flex flex-wrap items-end gap-3">
+        <DateRange from={range.from} to={range.to} onChange={(f, t) => setRange({ from: f ?? range.from, to: t })} />
+        <Input className="h-11 w-72 text-base" placeholder="Find an item or code" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="flex overflow-hidden rounded-lg border-2" role="radiogroup" aria-label="Which items">
+          {[{ v: true, l: `Only items that moved (${moved.length})` }, { v: false, l: `All items in stock (${all.length})` }].map((o) => (
+            <button key={String(o.v)} role="radio" aria-checked={movedOnly === o.v} onClick={() => setMovedOnly(o.v)}
+                    className={`min-h-11 px-4 text-sm font-semibold ${movedOnly === o.v ? "bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}>{o.l}</button>
+          ))}
+        </div>
+      </div>
       {isLoading && <Loading />}<ErrorNote error={error} />
-      {data && (data.rows.length === 0 ? <Empty>No stock movement in this period.</Empty> : (
-        <Table className="mt-3">
-          <TableHeader><TableRow><TableHead>SKU</TableHead><TableHead className="text-right">Opening</TableHead><TableHead className="text-right">Purchased</TableHead><TableHead className="text-right">Sold</TableHead><TableHead className="text-right">Returns</TableHead><TableHead className="text-right">Loans</TableHead><TableHead className="text-right">Adjusted</TableHead><TableHead className="text-right">Closing</TableHead><TableHead className="text-right">Cost of sales</TableHead></TableRow></TableHeader>
-          <TableBody>{data.rows.map((r: Dict) => (
-            <TableRow key={r.sku} className="cursor-pointer hover:bg-muted/50" onClick={() => (drill ? drill.open({ type: "product", id: r.sku, label: r.sku }) : onItem(r.sku))}>
-              <TableCell><div className="font-mono text-xs">{r.sku}</div><div className="max-w-[200px] truncate text-xs text-muted-foreground">{r.name}</div></TableCell>
-              {["opening", "purchased", "sold", "returns", "loans", "adjusted", "closing"].map((k) => <TableCell key={k} className="text-right">{Number(r[k]) ? num(r[k]) : ""}</TableCell>)}
-              <TableCell className="text-right"><Amount value={r.cost_of_sales} blankZero /></TableCell>
-            </TableRow>
-          ))}</TableBody>
-        </Table>
-      ))}
+      {data && (
+        <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat label="Items that moved" value={num(moved.length)} sub={`of ${num(all.length)} with stock in the period`} />
+          <Stat label="Units received" value={num(sum("purchased", moved))} sub="deliveries into stock" />
+          <Stat label={store ? "Units used" : "Units dispensed / used"} value={num(sum("sold", moved))} sub="out to patients or used in a department" />
+          <Stat label="Cost of sales" value={<Amount value={sum("cost_of_sales", moved)} bold />} sub="what the units that went out cost (FIFO)" />
+        </div>
+      )}
+      {data && moved.length === 0 && (
+        <p className="mb-3 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm dark:border-sky-500/40 dark:bg-sky-500/10">
+          Nothing was received, dispensed, used or adjusted {store ? "on this store's shelves" : "in the books"} between {fmtDate(range.from)} and {fmtDate(range.to)}.
+          Each delivery, dispensing, store issue and adjustment appears here as it happens{store ? "; once the store is put in the books they also post journals" : ""}.
+          {movedOnly && all.length > 0 && <> Choose <strong>All items in stock</strong> to see the opening and closing quantities.</>}
+        </p>
+      )}
+      {data && rows.length > 0 && (
+        <div className="overflow-x-auto rounded-md border">
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>Item</TableHead><TableHead className="text-right">Opening</TableHead><TableHead className="text-right">Received</TableHead>
+              <TableHead className="text-right">{store ? "Used" : "Dispensed / used"}</TableHead><TableHead className="text-right">Returns</TableHead>
+              <TableHead className="text-right">Loans</TableHead><TableHead className="text-right">Adjusted</TableHead><TableHead className="text-right">Closing</TableHead>
+              <TableHead className="text-right">Cost of sales</TableHead><TableHead className="text-right">Cost each</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {rows.map((r: Dict) => (
+                <TableRow key={r.sku} className={store ? "" : "cursor-pointer hover:bg-muted/50"} onClick={() => !store && (drill ? drill.open({ type: "product", id: r.sku, label: r.name ?? r.sku }) : onItem(r.sku))}>
+                  <TableCell className="max-w-[300px]"><div className="truncate font-medium">{r.name}</div><div className="font-mono text-xs text-muted-foreground">{r.sku}</div></TableCell>
+                  {["opening", "purchased", "sold", "returns", "loans", "adjusted", "closing"].map((k) => (
+                    <TableCell key={k} className={`text-right ${k === "sold" && Number(r[k]) ? "font-semibold" : ""}`}>{Number(r[k]) ? num(r[k]) : <span className="text-muted-foreground">·</span>}</TableCell>))}
+                  <TableCell className="text-right font-semibold"><Amount value={r.cost_of_sales} blankZero /></TableCell>
+                  <TableCell className="text-right text-xs text-muted-foreground">{Number(r.sold) ? naira(Number(r.cost_of_sales) / Number(r.sold)) : ""}</TableCell>
+                </TableRow>
+              ))}
+              <TableRow className="font-semibold">
+                <TableCell>Total ({num(rows.length)} items)</TableCell>
+                {["opening", "purchased", "sold", "returns", "loans", "adjusted", "closing"].map((k) => <TableCell key={k} className="text-right">{num(sum(k))}</TableCell>)}
+                <TableCell className="text-right"><Amount value={sum("cost_of_sales")} /></TableCell><TableCell />
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {data && rows.length === 0 && search && <Empty>No items match "{search}".</Empty>}
     </Section>
   );
 }
@@ -340,8 +392,50 @@ function ItemMovements({ sku, onClose }: { sku: string | null; onClose: () => vo
 // Adjustments (maker-checker)
 // ---------------------------------------------------------------------------
 
-function AdjustmentList({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: () => void }) {
-  const { data, isLoading, error } = useBooks<Dict[]>(["adjustments"], "/inventory/adjustments", { limit: 200 });
+/** Tabs that are kept for the pharmacy's stock: when a store is chosen in the bar, say so and where its own lives. */
+function PharmacyOnly({ dept, what }: { dept: string; what: string }) {
+  if (dept === "PHARMACY") return null;
+  return (
+    <p className="mb-3 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sm dark:border-sky-500/40 dark:bg-sky-500/10">
+      <strong>{what}</strong> covers the pharmacy and every store already in the books. For this store's own shelf, use{" "}
+      <strong>All departments</strong> › Adjust on an item (<em>Counted</em>, <em>Expired</em>, <em>Used / issued</em>...); each movement shows under <strong>Adjustments</strong>.
+    </p>
+  );
+}
+
+/** Every movement on one store's shelves (received, used, counted, expired, damaged, corrected), newest first. */
+function StoreMovements({ dept }: { dept: string }) {
+  const { data, isLoading, error } = useBooks<Dict[]>(["store-moves", dept], `/inventory/departments/${dept}/moves`);
+  const LABEL: Record<string, string> = { RECEIVE: "Received", ISSUE: "Used / issued", COUNT: "Counted", EXPIRED: "Expired", DAMAGED: "Damaged",
+    RETURN_TO_SUPPLIER: "Returned to supplier", CORRECTION: "Correction", CONFIRM: "Put in the books" };
+  return (
+    <Section title="Movements on this store's shelves" actions={<CsvButton filename={`${dept.toLowerCase()}-movements.csv`} rows={data} />}>
+      {isLoading && <Loading />}<ErrorNote error={error} />
+      {data && (data.length === 0 ? <Empty>No movements recorded on this store yet. Use All departments › Adjust on an item to record one.</Empty> : (
+        <Table>
+          <TableHeader><TableRow><TableHead>When</TableHead><TableHead>Item</TableHead><TableHead>What happened</TableHead><TableHead className="text-right">Change</TableHead>
+            <TableHead className="text-right">Left</TableHead><TableHead className="text-right">Value</TableHead><TableHead>Reason</TableHead><TableHead>Journal</TableHead><TableHead>By</TableHead></TableRow></TableHeader>
+          <TableBody>{data.map((m) => (
+            <TableRow key={m.id}>
+              <TableCell className="whitespace-nowrap">{fmtDate(m.created_at)}</TableCell>
+              <TableCell className="max-w-[220px] truncate">{m.item_name}<div className="font-mono text-xs text-muted-foreground">{m.batch_number ?? ""}</div></TableCell>
+              <TableCell>{LABEL[m.move_type] ?? m.move_type}</TableCell>
+              <TableCell className={`text-right font-medium ${Number(m.quantity) < 0 ? "text-red-600" : "text-emerald-700"}`}>{Number(m.quantity) > 0 ? "+" : ""}{num(m.quantity)}</TableCell>
+              <TableCell className="text-right">{num(m.quantity_after)}</TableCell>
+              <TableCell className="text-right"><Amount value={m.value} blankZero /></TableCell>
+              <TableCell className="max-w-[220px] truncate text-xs">{m.reason}</TableCell>
+              <TableCell className="font-mono text-xs">{m.journal_number ?? <span className="font-sans text-muted-foreground">not in books</span>}</TableCell>
+              <TableCell className="text-xs">{m.created_by}</TableCell>
+            </TableRow>
+          ))}</TableBody>
+        </Table>
+      ))}
+    </Section>
+  );
+}
+
+function AdjustmentList({ dept, onOpen, onNew }: { dept: string; onOpen: (id: string) => void; onNew: () => void }) {
+  const { data, isLoading, error } = useBooks<Dict[]>(["adjustments", dept], "/inventory/adjustments", { limit: 200, department: dept });
   const waiting = (data ?? []).filter((a) => a.status === "DRAFT" || a.status === "SUBMITTED").length;
   return (
     <Section title={<>Stock adjustments {waiting > 0 && <span className="text-sm font-normal text-amber-600">· {waiting} waiting for approval (open one to approve)</span>}</>}

@@ -20,8 +20,9 @@ import { BooksShell } from "@/components/books/BooksShell";
 import { RecordView, RefundBody } from "@/components/books/lineage";
 import {
   act, Amount, BankSelect, CsvButton, CustomerPick, DateRange, Empty, ErrorNote, JournalSheet, Loading, ProductPick,
-  Section, StatusBadge, useBooks, useLines,
+  Section, Stat, StatusBadge, useBooks, useLines,
 } from "@/components/books/kit";
+import { PayerStory } from "@/components/books/PayerStory";
 import { books, BooksError, Dict, fmtDate, naira, newIdemKey, num, today, yearStart, monthStart } from "@/lib/books-api";
 import { askText } from "@/lib/ask";
 
@@ -54,7 +55,7 @@ export default function BooksSales() {
         <TabsContent value="receipts"><ReceiptList onOpen={(id) => open("receipt", id)} /></TabsContent>
         <TabsContent value="credit"><CreditNoteList onOpen={(id) => open("creditnote", id)} /></TabsContent>
         <TabsContent value="refunds"><RefundList onOpen={(id) => open("refund", id)} /></TabsContent>
-        <TabsContent value="aging"><AgedReceivables /><PayerAgingHistory /></TabsContent>
+        <TabsContent value="aging"><AgedReceivables /></TabsContent>
         <TabsContent value="statement"><CustomerStatement /></TabsContent>
       </Tabs>
       <InvoiceForm open={params.get("new") === "invoice"} onClose={(id) => { open("new", null); if (id) open("invoice", id); }} />
@@ -557,42 +558,84 @@ function AgedReceivables() {
   const [asOf, setAsOf] = useState(today());
   const [basis, setBasis] = useState("due_date");
   const [party, setParty] = useState("");
+  const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Dict | null>(null);
-  const { data, isLoading, error } = useBooks<any>(["aged-ar", asOf, basis, party], "/reports/aged-receivables", { as_of: asOf, basis, party_type: party || undefined });
+  const [patient, setPatient] = useState<Dict | null>(null);
+  const drill = useDrill();
+  // One table from the first bill to today: HMO / company balances open the day before go-live (Hope billing less
+  // Sage receipts) sit on the same row as what Roy Books has open since (finance, 9 Dec 2026: "one big system").
+  const { data, isLoading, error } = useBooks<any>(["aged-ar", asOf, basis, party, "history"], "/reports/aged-receivables",
+    { as_of: asOf, basis, party_type: party || undefined, history: true });
+  const rows: Dict[] = (data?.rows ?? []).filter((r: Dict) => !search || String(r.customer_name ?? "").toLowerCase().includes(search.toLowerCase()));
+  const h = data?.history;
   return (
-    <Section title="Aged receivables" actions={<CsvButton filename={`aged-receivables-${asOf}.csv`} rows={data?.rows.map((r: Dict) => ({ debtor: r.customer_name, type: r.party_type, code: r.customer_code, ...Object.fromEntries(data.buckets.map((b: string, i: number) => [b, r.buckets[i]])), total: r.total }))} />}>
+    <Section title="Aged receivables — who owes the hospital, and for how long"
+             actions={<CsvButton filename={`aged-receivables-${asOf}.csv`} rows={data?.rows.map((r: Dict) => ({ debtor: r.customer_name, type: r.party_type, code: r.customer_code, ...Object.fromEntries(data.buckets.map((b: string, i: number) => [b, r.buckets[i]])), total: r.total, before_go_live: r.before_go_live ?? 0, in_roy_books: r.in_books ?? 0 }))} />}>
+      {data && (
+        <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <Stat label={`Owed to the hospital at ${fmtDate(asOf)}`} value={<Amount value={data.total} />} sub={`${data.rows.length} patients, HMOs and companies`} />
+          {h && <Stat label={`Carried from before go-live (${fmtDate(h.cutover)})`} value={<Amount value={data.before_go_live_total} />} sub="Hope billing less Sage receipts · HMOs & companies" />}
+          {h && <Stat label="Open in Roy Books since go-live" value={<Amount value={data.in_books_total} />} sub="invoices less receipts and credits" />}
+        </div>
+      )}
+      {h && <p className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs dark:border-amber-500/40 dark:bg-amber-500/10">{h.note} Click any row for the story behind it.</p>}
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <DateRange single to={asOf} onChange={(_, t) => setAsOf(t)} />
         <div className="space-y-1"><Label className="text-xs">Age by</Label><select className="h-9 rounded-md border bg-background px-2 text-sm" value={basis} onChange={(e) => setBasis(e.target.value)}><option value="due_date">Due date (as Sage)</option><option value="invoice_date">Invoice date</option></select></div>
         <div className="space-y-1"><Label className="text-xs">Who owes</Label><select className="h-9 rounded-md border bg-background px-2 text-sm" value={party} onChange={(e) => setParty(e.target.value)}>
           <option value="">Everyone</option><option value="HMO">HMOs & insurers</option><option value="PATIENT">Patients</option><option value="CORPORATE">Corporates</option><option value="OTHER">Other</option></select></div>
+        <div className="space-y-1"><Label className="text-xs">Find</Label><Input className="h-9 w-56" placeholder="HMO, company or patient" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
       </div>
       {isLoading && <Loading />}<ErrorNote error={error} />
-      {data && (
+      {data && (rows.length === 0 ? <Empty>Nobody owes anything{search ? ` matching "${search}"` : ""} at {fmtDate(asOf)}.</Empty> : (
         <Table>
-          <TableHeader><TableRow><TableHead>Patient / payer</TableHead>{data.buckets.map((b: string) => <TableHead key={b} className="text-right">{b}</TableHead>)}<TableHead className="text-right">Total</TableHead><TableHead className="text-right">Limit</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Patient / payer</TableHead>{data.buckets.map((b: string) => <TableHead key={b} className="text-right">{b} days</TableHead>)}<TableHead className="text-right">Total</TableHead><TableHead className="text-right">Limit</TableHead></TableRow></TableHeader>
           <TableBody>
-            {data.rows.map((r: Dict) => (
-              <TableRow key={r.customer_id} className="cursor-pointer hover:bg-muted/50" onClick={() => setOpen(r)}>
-                <TableCell className="max-w-[240px] truncate"><DrillLink to={{ type: "customer", id: String(r.customer_id ?? ""), label: r.customer_name }}>{r.customer_name}</DrillLink></TableCell>
+            {rows.map((r: Dict) => (
+              <TableRow key={String(r.customer_id ?? r.payer_id)} className="cursor-pointer hover:bg-muted/50" onClick={() => setOpen(r)}>
+                <TableCell className="max-w-[260px]">
+                  <span className="block truncate font-medium text-primary underline-offset-2 hover:underline">{r.customer_name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {String(r.party_type ?? "").toLowerCase()}
+                    {Number(r.before_go_live) > 0 && Number(r.in_books) !== 0 ? ` · ${naira(r.before_go_live)} before go-live, ${naira(r.in_books)} in Roy Books`
+                      : Number(r.before_go_live) > 0 ? " · from before go-live" : ""}
+                  </span>
+                </TableCell>
                 {r.buckets.map((v: string, i: number) => <TableCell key={i} className="text-right"><Amount value={v} blankZero /></TableCell>)}
                 <TableCell className="text-right font-semibold"><Amount value={r.total} /></TableCell>
                 <TableCell className={`text-right text-xs ${r.credit_limit && Number(r.total) > Number(r.credit_limit) ? "text-red-600" : "text-muted-foreground"}`}>{r.credit_limit ? naira(r.credit_limit) : ""}</TableCell>
               </TableRow>
             ))}
-            <TableRow className="font-semibold"><TableCell>Total</TableCell>{data.bucket_totals.map((v: string, i: number) => <TableCell key={i} className="text-right"><Amount value={v} /></TableCell>)}<TableCell className="text-right"><Amount value={data.total} /></TableCell><TableCell /></TableRow>
+            {!search && <TableRow className="font-semibold"><TableCell>Total</TableCell>{data.bucket_totals.map((v: string, i: number) => <TableCell key={i} className="text-right"><Amount value={v} /></TableCell>)}<TableCell className="text-right"><Amount value={data.total} /></TableCell><TableCell /></TableRow>}
           </TableBody>
         </Table>
-      )}
-      <DetailSheet size="wide" open={!!open} onOpenChange={(o) => !o && setOpen(null)} title={open?.customer_name ?? ""} description="Open items making up this balance">
+      ))}
+      <DetailSheet size="wide" open={!!open} onOpenChange={(o) => !o && setOpen(null)} title={open?.customer_name ?? ""}
+                   description="The story behind this balance: everything billed and collected, from the first bill to today">
         {open && (
-          <Table>
-            <TableHeader><TableRow><TableHead>Document</TableHead><TableHead>Due</TableHead><TableHead>Bucket</TableHead><TableHead className="text-right">Open</TableHead></TableRow></TableHeader>
-            <TableBody>{open.items.map((it: Dict, i: number) => (
-              <TableRow key={i}><TableCell className="font-mono text-xs">{it.doc_number}<div className="text-xs text-muted-foreground">{it.doc_type.replace("_", " ").toLowerCase()}</div></TableCell><TableCell className="text-xs">{fmtDate(it.due_date)}</TableCell><TableCell className="text-xs">{it.bucket}</TableCell><TableCell className="text-right"><Amount value={it.open_amount} /></TableCell></TableRow>
-            ))}</TableBody>
-          </Table>
+          <div className="space-y-4">
+            <PayerStory customerId={open.customer_id} payerId={open.payer_id} actions={<>
+              {open.customer_id && drill && <Button size="sm" variant="outline" onClick={() => drill.open({ type: "customer", id: String(open.customer_id), label: open.customer_name })}>Full ledger and documents</Button>}
+            </>} />
+            <div>
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">What makes up {naira(open.total)} today</p>
+              <Table>
+                <TableHeader><TableRow><TableHead>Document</TableHead><TableHead>Due</TableHead><TableHead>Age</TableHead><TableHead className="text-right">Open</TableHead></TableRow></TableHeader>
+                <TableBody>{[...open.items].sort((a: Dict, b: Dict) => String(b.due_date).localeCompare(String(a.due_date))).map((it: Dict, i: number) => (
+                  <TableRow key={i}><TableCell className="text-xs"><span className="font-mono">{it.doc_number}</span>
+                    <div className="text-muted-foreground">{it.doc_type === "BEFORE_GO_LIVE" ? "before go-live: Hope billing less Sage receipts" : String(it.doc_type).replace("_", " ").toLowerCase()}</div></TableCell>
+                    <TableCell className="text-xs">{fmtDate(it.due_date)}</TableCell><TableCell className="text-xs">{it.bucket} days</TableCell>
+                    <TableCell className="text-right"><Amount value={it.open_amount} /></TableCell></TableRow>
+                ))}</TableBody>
+              </Table>
+            </div>
+            {open.payer_id && <PayerPatients payer={{ payer_id: open.payer_id, name: open.customer_name }} onPatient={(p) => setPatient({ patient_id: p.patient_id, name: p.name })} />}
+          </div>
         )}
+      </DetailSheet>
+      <DetailSheet size="wide" open={!!patient} onOpenChange={(o) => !o && setPatient(null)} title={patient ? `${patient.name} · ledger` : ""}
+                   description="Every bill and receipt for this patient, in Sage's ledger layout.">
+        {patient && <PartyLedger params={{ patient_id: patient.patient_id }} name={patient.name} from="2016-01-01" />}
       </DetailSheet>
     </Section>
   );
@@ -917,31 +960,6 @@ function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => voi
     </Section>
   );
 }
-
-/** HMOs and companies before go-live (Hope billing less Sage receipts), aged - shown under the books' own aging. */
-function PayerAgingHistory() {
-  const { data, isLoading, error } = useBooks<Dict>(["payer-aging"], "/ledgers/payer-aging");
-  if (isLoading) return <Loading />;
-  if (error) return <ErrorNote error={error} />;
-  if (!data || !(data.rows ?? []).length) return null;
-  return (
-    <Section title={<>Before go-live: HMOs & companies <span className="text-sm font-normal text-muted-foreground">· {naira(data.total)} open at {fmtDate(data.as_of)} ({data.source})</span></>}
-             actions={<CsvButton filename="payer-aging-before-go-live.csv" rows={data.rows} />} className="mt-4">
-      <Table>
-        <TableHeader><TableRow><TableHead>Payer</TableHead>{data.labels.map((l: string) => <TableHead key={l} className="text-right">{l}</TableHead>)}<TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
-        <TableBody>
-          {data.rows.map((r: Dict) => (
-            <TableRow key={r.payer_id}><TableCell className="max-w-[220px] truncate">{r.hmo}<span className="block text-xs text-muted-foreground">{String(r.payer_type ?? "").toLowerCase()}</span></TableCell>
-              {r.buckets.map((v: string, i: number) => <TableCell key={i} className="text-right"><Amount value={v} blankZero /></TableCell>)}
-              <TableCell className="text-right font-semibold"><Amount value={r.owed} /></TableCell></TableRow>
-          ))}
-          <TableRow className="font-semibold"><TableCell>Total</TableCell>{data.totals.map((v: string, i: number) => <TableCell key={i} className="text-right"><Amount value={v} /></TableCell>)}<TableCell className="text-right"><Amount value={data.total} /></TableCell></TableRow>
-        </TableBody>
-      </Table>
-    </Section>
-  );
-}
-
 
 /** One customer's (or patient's) ledger in Sage's layout, for any dates. */
 function PartyLedger({ params, name, from }: { params: Dict; name: string; from: string }) {

@@ -443,8 +443,10 @@ def go_live(conn, ctx, cutover: dt.date) -> Dict[str, Any]:
       2. Their value is posted as an opening entry - Dr Inventory / Cr Beginning Balance Equity - because Royan's
          Sage expensed drugs when bought and carried no stock balance; without it every dispense would credit an
          inventory account that never had a debit.
-      3. The cut-over date is set: every bill, payment, discount, waiver, dispense and goods-received from that day
-         posts as it happens, so the ledger, P&L, balance sheet and each patient's account move in real time.
+      3. Every department store (laboratory, immunisation, theatre, ward...) goes into the books the same way: its
+         unexpired stock at cost, Dr the store's inventory / Cr Beginning Balance Equity (dept_stock.confirm_all).
+      4. The cut-over date is set: every bill, payment, discount, waiver, dispense, store movement and goods-received
+         from that day posts as it happens, so the ledger, P&L, balance sheet and each patient's account move in real time.
     Finance's year-end opening balances can be loaded later (Setup › Opening balances) to re-base the books."""
     from src.fin import posting, rules, setup
     ctx.require("migration.load")
@@ -471,6 +473,9 @@ def go_live(conn, ctx, cutover: dt.date) -> Dict[str, Any]:
             source_ref="PHARMACY-OPENING", journal_type="ADJUSTMENT")
         out["opening_entry"] = j["journal_number"]
     out["opening_stock_value"] = value
+    from src.fin import dept_stock
+    stores = dept_stock.confirm_all(conn, ctx, as_of)
+    out["stores"] = ", ".join(f"{s['department']} {s['value']}" for s in stores) or "already in the books"
     setup.update_settings(conn, ctx, {"cutover_date": cutover})
     audit.record(conn, ctx, "BOOKS_LIVE", "settings", ctx.entity_id, metadata={k: str(v) for k, v in out.items()})
     return out
