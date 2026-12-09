@@ -29,14 +29,14 @@ export default function BooksLedger() {
   const open = (k: string, v: string | null) => { const p = new URLSearchParams(params); v ? p.set(k, v) : p.delete(k); setParams(p, { replace: true }); };
   return (
     <BooksShell title="Journals & Ledger"
-                actions={<Button size="sm" onClick={() => open("new", "journal")}><Plus className="mr-1 h-4 w-4" />Journal entry</Button>}>
+                actions={<Button size="sm" data-tour-id="books-journal-new" onClick={() => open("new", "journal")}><Plus className="mr-1 h-4 w-4" />Journal entry</Button>}>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="journals">Journal entries</TabsTrigger>
-          <TabsTrigger value="by-type">Journals by type</TabsTrigger>
-          <TabsTrigger value="gl">General ledger</TabsTrigger>
-          <TabsTrigger value="tb">Trial balance</TabsTrigger>
-          <TabsTrigger value="coa">Chart of accounts</TabsTrigger>
+          <TabsTrigger value="journals" data-tour-id="books-ledger-journals">Journal entries</TabsTrigger>
+          <TabsTrigger value="by-type" data-tour-id="books-ledger-by-type">Journals by type</TabsTrigger>
+          <TabsTrigger value="gl" data-tour-id="books-ledger-gl">General ledger</TabsTrigger>
+          <TabsTrigger value="tb" data-tour-id="books-ledger-tb">Trial balance</TabsTrigger>
+          <TabsTrigger value="coa" data-tour-id="books-ledger-coa">Chart of accounts</TabsTrigger>
         </TabsList>
         <TabsContent value="journals"><JournalList onOpen={(id) => open("journal", id)} /></TabsContent>
         <TabsContent value="by-type"><JournalsByType /></TabsContent>
@@ -188,13 +188,13 @@ function JournalEditor({ open, editId, onClose }: { open: boolean; editId: strin
                    <span>Dr {naira(dr)} · Cr {naira(cr)} {diff !== 0 ? <span className="text-red-600">· out by {naira(diff)}</span> : dr > 0 && <span className="text-emerald-600">· balanced</span>}</span>
                    <div className="flex gap-2">
                      <Button variant="outline" disabled={busy || dr === 0 || diff !== 0 || !description.trim()} onClick={save}>Save draft</Button>
-                     <Button disabled={busy || dr === 0 || diff !== 0 || !description.trim()} onClick={postNow}>{busy ? "Posting…" : approval ? "Post (send for approval)" : "Post journal"}</Button>
+                     <Button data-tour-id="books-journal-post" disabled={busy || dr === 0 || diff !== 0 || !description.trim()} onClick={postNow}>{busy ? "Posting…" : approval ? "Post (send for approval)" : "Post journal"}</Button>
                    </div></div>}>
       <div className="space-y-3">
         {!editId && (
           <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2">
             <Label className="text-xs">What do you want to do?</Label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5" data-tour-id="books-journal-templates">
               {TEMPLATES.map((t) => <Button key={t.key} size="sm" variant={tpl === t.key ? "default" : "outline"} className="h-7 text-xs" onClick={() => applyTemplate(t.key)}>{t.label}</Button>)}
               <Button size="sm" variant={tpl === "" ? "default" : "outline"} className="h-7 text-xs" onClick={() => { setTpl(""); L.setLines([blankJ(), blankJ()]); }}>Any accounts</Button>
             </div>

@@ -30,14 +30,14 @@ export default function BooksSetup() {
     <BooksShell title="Setup">
       <Tabs value={tab} onValueChange={(v) => { const p = new URLSearchParams(params); p.set("tab", v); setParams(p, { replace: true }); }}>
         <TabsList className="flex-wrap">
-          <TabsTrigger value="coverage">What data we have</TabsTrigger>
-          <TabsTrigger value="accounts">Chart of accounts</TabsTrigger>
-          <TabsTrigger value="rules">Posting rules</TabsTrigger>
-          <TabsTrigger value="settings">Settings</TabsTrigger>
-          <TabsTrigger value="budgets">Budgets</TabsTrigger>
-          <TabsTrigger value="sage-uploads">Sage uploads (2025 →)</TabsTrigger>
-          <TabsTrigger value="payers">Payers (HMO / private)</TabsTrigger>
-          <TabsTrigger value="migration">Sage transfer & opening stock</TabsTrigger>
+          <TabsTrigger value="coverage" data-tour-id="books-setup-coverage">What data we have</TabsTrigger>
+          <TabsTrigger value="accounts" data-tour-id="books-setup-accounts">Chart of accounts</TabsTrigger>
+          <TabsTrigger value="rules" data-tour-id="books-setup-rules">Posting rules</TabsTrigger>
+          <TabsTrigger value="settings" data-tour-id="books-setup-settings">Settings</TabsTrigger>
+          <TabsTrigger value="budgets" data-tour-id="books-setup-budgets">Budgets</TabsTrigger>
+          <TabsTrigger value="sage-uploads" data-tour-id="books-setup-sage-uploads">Sage uploads (2025 →)</TabsTrigger>
+          <TabsTrigger value="payers" data-tour-id="books-setup-payers">Payers (HMO / private)</TabsTrigger>
+          <TabsTrigger value="migration" data-tour-id="books-setup-migration">Sage transfer & opening stock</TabsTrigger>
         </TabsList>
         <TabsContent value="coverage"><DataCoverage /></TabsContent>
         <TabsContent value="accounts"><ChartOfAccounts /></TabsContent>

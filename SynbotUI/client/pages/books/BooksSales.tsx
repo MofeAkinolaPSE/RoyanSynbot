@@ -41,13 +41,13 @@ export default function BooksSales() {
                 </>}>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="flex-wrap">
-          <TabsTrigger value="register">Invoice register</TabsTrigger>
-          <TabsTrigger value="ledgers">Customer ledgers</TabsTrigger>
-          <TabsTrigger value="receipts">Receipts</TabsTrigger>
-          <TabsTrigger value="credit">Credit notes</TabsTrigger>
-          <TabsTrigger value="refunds">Refunds</TabsTrigger>
-          <TabsTrigger value="aging">Aged receivables</TabsTrigger>
-          <TabsTrigger value="statement">Statement of account</TabsTrigger>
+          <TabsTrigger value="register" data-tour-id="books-sales-register">Invoice register</TabsTrigger>
+          <TabsTrigger value="ledgers" data-tour-id="books-sales-ledgers">Customer ledgers</TabsTrigger>
+          <TabsTrigger value="receipts" data-tour-id="books-sales-receipts">Receipts</TabsTrigger>
+          <TabsTrigger value="credit" data-tour-id="books-sales-credit">Credit notes</TabsTrigger>
+          <TabsTrigger value="refunds" data-tour-id="books-sales-refunds">Refunds</TabsTrigger>
+          <TabsTrigger value="aging" data-tour-id="books-sales-aging">Aged receivables</TabsTrigger>
+          <TabsTrigger value="statement" data-tour-id="books-sales-statement">Statement of account</TabsTrigger>
         </TabsList>
         <TabsContent value="register"><InvoiceRegister onOpen={(id) => open("invoice", id)} /></TabsContent>
         <TabsContent value="ledgers"><CustomerLedgers onReceive={receiveFrom} /></TabsContent>

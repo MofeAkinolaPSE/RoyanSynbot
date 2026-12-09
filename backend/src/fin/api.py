@@ -1509,6 +1509,12 @@ def exclude_operation(source_type: str, source_id: str, request: Request, payloa
 # Royan's Sage 50 history 2009 -> 2024 (display and lineage only - never posts)
 # ---------------------------------------------------------------------------
 
+@router.get("/inventory/reconciliation/items")
+def stock_match(request: Request):
+    """Item by item: what the pharmacy and each store hold beside what Roy Books holds, with the next step."""
+    return _run(request, lambda c, x: hospital.stock_match(c, x.entity_id), "inventory.view")
+
+
 @router.get("/inventory/reconciliation")
 def stock_reconciliation(request: Request, as_of: Optional[str] = None):
     """The inventory accounts in the ledger, the stock Roy Books values and the pharmacy's shelves, side by side."""

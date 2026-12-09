@@ -2195,6 +2195,9 @@ export const api = {
         addDrug: (p: Record<string, any>) => sendJson<any>('/pharmacy/inventory/drugs', 'POST', p),
         receiveBatch: (formularyId: number | string, p: Record<string, any>) =>
           sendJson<any>('/pharmacy/inventory/drugs/' + formularyId + '/receive', 'POST', p),
+        freeStock: () => fetchRaw<any>('/pharmacy/inventory/free-stock'),
+        archiveFreeBatch: (batchId: number | string, reason: string) =>
+          sendJson<any>('/pharmacy/inventory/batches/' + batchId + '/archive', 'POST', { reason }),
         adjustBatch: (batchId: number | string, p: { adjustment: number; reason?: string; notes?: string }) =>
           sendJson<any>('/pharmacy/inventory/batches/' + batchId + '/adjust', 'POST', p),
         report: () => fetchRaw<any>('/pharmacy/inventory/report'),

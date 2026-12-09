@@ -123,7 +123,7 @@ export function UnitCostsPanel() {
             return (
               <TableRow key={r.ops_batch_id}>
                 <TableCell>{r.product_name}{r.strength ? ` ${r.strength}` : ""}<div className="font-mono text-xs text-foreground/70">{r.sku}</div></TableCell>
-                <TableCell className="font-mono text-xs">{r.batch_number}</TableCell>
+                <TableCell className="font-mono text-xs">{r.batch_number}{r.is_free && <span className="ml-1 rounded bg-emerald-100 px-1 font-sans text-[10px] font-medium text-emerald-800">FREE</span>}</TableCell>
                 <TableCell className={`whitespace-nowrap ${r.expired ? "text-red-600" : ""}`}>{fmtDate(r.expiry_date)}</TableCell>
                 <TableCell className="text-right">{num(r.shelf_qty)}</TableCell>
                 <TableCell className="text-right">

@@ -73,6 +73,8 @@ class AddDrugRequest(BaseModel):
     supplier_invoice_number: Optional[str] = None
     invoice_date: Optional[str] = None
     invoice_amount: Optional[float] = Field(None, gt=0)
+    # received free (a trial or donation): no supplier invoice, nil cost; what is left can be archived later
+    free: bool = False
 
     model_config = {"extra": "ignore"}
 
@@ -91,6 +93,8 @@ class ReceiveBatchRequest(BaseModel):
     supplier_invoice_number: Optional[str] = None
     invoice_date: Optional[str] = None
     invoice_amount: Optional[float] = Field(None, gt=0)
+    # received free (a trial or donation): no supplier invoice, nil cost; what is left can be archived later
+    free: bool = False
 
     model_config = {"extra": "ignore"}
 
@@ -214,7 +218,7 @@ def get_drug_rates(formulary_id: int, user=Depends(verify_jwt)):
         return {"rates": [], "count": 0}
 
 
-def _books_receipt(formulary_id, batch, batch_number, quantity, unit_cost, supplier, expiry_date, user) -> Optional[dict]:
+def _books_receipt(formulary_id, batch, batch_number, quantity, unit_cost, supplier, expiry_date, user, free: bool = False) -> Optional[dict]:
     """Roy Books: stock the pharmacy receives is valued into the books (DR stock / CR goods
     received not invoiced) in its own transaction; the supplier's bill later clears it. Returns the posting outcome
     ({"status": "POSTED", ...}) or None when the hook failed."""
@@ -223,7 +227,8 @@ def _books_receipt(formulary_id, batch, batch_number, quantity, unit_cost, suppl
         return post_event("PHARMACY_RECEIPT", {
             "formulary_id": formulary_id, "ops_batch_id": (batch or {}).get("id"), "batch_number": batch_number,
             "quantity": quantity, "unit_cost": unit_cost if unit_cost is not None else (batch or {}).get("unit_cost"),
-            "supplier": supplier, "expiry_date": expiry_date, "date": dt.date.today().isoformat()}, actor=user.get("sub") or "pharmacy")
+            "supplier": supplier, "expiry_date": expiry_date, "free": bool(free),
+            "date": dt.date.today().isoformat()}, actor=user.get("sub") or "pharmacy")
     except Exception:
         logger.exception("Roy Books receipt hook failed")
         return None
@@ -296,6 +301,8 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
     if payload.supplier_id and not payload.supplier:
         sup = db.table("suppliers").select("name").eq("id", payload.supplier_id).limit(1).execute().data
         payload.supplier = sup[0]["name"] if sup else None
+    if payload.free:
+        payload.unit_cost, payload.supplier_invoice_number = 0, None
     checked = _invoice_check(payload, user)
 
     formulary_data = {
@@ -313,13 +320,13 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
             formulary_id=drug["id"], batch_number=payload.batch_number, quantity_received=payload.quantity_received,
             unit_cost=payload.unit_cost, supplier=payload.supplier, location=payload.location,
             expiry_date=payload.expiry_date, manufacture_date=payload.manufacture_date,
-            notes=payload.notes, created_by=user.get("sub") or "system",
+            notes=payload.notes, created_by=user.get("sub") or "system", is_free=payload.free,
         )
 
     audit_event("drug_catalog_added", {"drug": drug.get("generic_name")}, actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(drug.get("id") or ""))
     if batch and payload.quantity_received:
-        posted = _books_receipt(drug["id"], batch, payload.batch_number, payload.quantity_received, payload.unit_cost,
-                                payload.supplier, payload.expiry_date, user)
+        posted = _books_receipt(drug["id"], batch, batch.get("batch_number") or payload.batch_number, payload.quantity_received,
+                                payload.unit_cost, payload.supplier, payload.expiry_date, user, free=payload.free)
         invoice = _invoice_record(checked, payload, batch, payload.brand_name or payload.generic_name, posted, user)
     else:
         invoice = None
@@ -334,21 +341,26 @@ def receive_batch(formulary_id: int, payload: ReceiveBatchRequest, user=Depends(
     if payload.supplier_id and not payload.supplier:
         sup = db.table("suppliers").select("name").eq("id", payload.supplier_id).limit(1).execute().data
         payload.supplier = sup[0]["name"] if sup else None
+    if payload.free:
+        payload.unit_cost, payload.supplier_invoice_number = 0, None
     checked = _invoice_check(payload, user)
 
-    batch = inv.upsert_batch(
-        formulary_id=formulary_id, batch_number=payload.batch_number, quantity_received=payload.quantity_received,
-        unit_cost=payload.unit_cost, supplier=payload.supplier, location=payload.location,
-        expiry_date=payload.expiry_date, manufacture_date=payload.manufacture_date,
-        notes=payload.notes, created_by=user.get("sub") or "system",
-    )
+    try:
+        batch = inv.upsert_batch(
+            formulary_id=formulary_id, batch_number=payload.batch_number, quantity_received=payload.quantity_received,
+            unit_cost=payload.unit_cost, supplier=payload.supplier, location=payload.location,
+            expiry_date=payload.expiry_date, manufacture_date=payload.manufacture_date,
+            notes=payload.notes, created_by=user.get("sub") or "system", is_free=payload.free,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     audit_event(
         "inventory_batch_received",
         {"formulary_id": formulary_id, "batch_number": payload.batch_number, "quantity": payload.quantity_received},
         actor_id=user.get("sub"), subject_type="inventory_batch", subject_id=str(batch.get("id") or ""),
     )
-    posted = _books_receipt(formulary_id, batch, payload.batch_number, payload.quantity_received, payload.unit_cost,
-                            payload.supplier, payload.expiry_date, user)
+    posted = _books_receipt(formulary_id, batch, batch.get("batch_number") or payload.batch_number, payload.quantity_received,
+                            payload.unit_cost, payload.supplier, payload.expiry_date, user, free=payload.free)
     d = exists.data[0]
     invoice = _invoice_record(checked, payload, batch, d.get("brand_name") or d.get("generic_name") or f"drug {formulary_id}", posted, user)
     return {"ok": True, "batch": batch, "invoice": invoice}
@@ -369,6 +381,46 @@ def adjust_inventory_batch(batch_id: int, payload: BatchAdjustRequest, user=Depe
     if moved:
         _books_adjustment(batch_id, moved, None, payload.reason, user)
     return {"ok": True, **result}
+
+
+class ArchiveFreeRequest(BaseModel):
+    reason: str = Field(..., min_length=3)
+
+
+@router.get("/inventory/free-stock")
+def free_stock(user=Depends(verify_jwt)):
+    """Free stock still on the shelf (pharmacy meeting, Dec 2026), oldest first, with what it would sell for. The
+    pharmacy archives what is left at its cut-off (1 January), or when it expires."""
+    from src.fin.db import plain, q, tx
+    with tx() as conn:
+        rows = q(conn, """
+            SELECT b.id, b.formulary_id, COALESCE(f.generic_name, f.brand_name) AS drug, f.strength, b.batch_number,
+                   b.quantity_received, b.quantity_on_hand, b.received_at, b.expiry_date, b.supplier,
+                   (b.expiry_date IS NOT NULL AND b.expiry_date <= current_date + 30) AS expiring,
+                   (SELECT COALESCE(NULLIF(r.mrp,0), NULLIF(r.sale_price,0)) FROM royan_pharmacy_item_rates r
+                     WHERE r.formulary_id=b.formulary_id AND r.is_active ORDER BY r.created_at DESC LIMIT 1) AS selling_price
+            FROM royan_inventory_batches b JOIN royan_drug_formulary f ON f.id=b.formulary_id
+            WHERE b.is_free AND b.quantity_on_hand > 0
+            ORDER BY b.received_at NULLS FIRST, b.id""")
+        archived = q(conn, """SELECT b.id, COALESCE(f.generic_name, f.brand_name) AS drug, b.batch_number, b.archived_qty,
+                                     b.archived_at, b.archived_by, b.archive_reason
+                              FROM royan_inventory_batches b JOIN royan_drug_formulary f ON f.id=b.formulary_id
+                              WHERE b.is_free AND b.archived_at IS NOT NULL ORDER BY b.archived_at DESC LIMIT 50""")
+        return plain({"batches": rows, "archived": archived,
+                      "year_end": dt.date.today().month == 12 or (dt.date.today().month == 1 and dt.date.today().day <= 15)})
+
+
+@router.post("/inventory/batches/{batch_id}/archive", dependencies=[Depends(require_role("pharmacist", "admin"))])
+def archive_free_batch(batch_id: int, payload: ArchiveFreeRequest, user=Depends(verify_jwt)):
+    """Archive what is left of a FREE batch: it leaves the shelf (and the books, at the nil cost it came in at), with
+    who, when, how many and why kept on the batch. Stock the hospital paid for cannot be archived here - it goes out
+    through an adjustment Finance approves."""
+    from src.fin import hospital
+    out = _fin_call(lambda c, x: hospital.archive_free_batch(c, x, batch_id, payload.reason, user.get("email") or user.get("sub")), user)
+    invalidate_cache_tags(*inv._CACHE_TAGS)
+    audit_event("inventory_free_batch_archived", {"batch_id": batch_id, "quantity": out.get("quantity"), "reason": payload.reason},
+                actor_id=user.get("sub"), subject_type="inventory_batch", subject_id=str(batch_id))
+    return out
 
 
 # ---------------------------------------------------------------------------

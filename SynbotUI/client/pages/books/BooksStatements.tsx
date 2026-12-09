@@ -21,13 +21,13 @@ export default function BooksStatements() {
     <BooksShell title="Reports" actions={<Button size="sm" variant="outline" onClick={() => window.print()}><Printer className="mr-1 h-4 w-4" />Print</Button>}>
       <Tabs value={tab} onValueChange={(v) => { const p = new URLSearchParams(params); p.set("tab", v); setParams(p, { replace: true }); }}>
         <TabsList className="flex-wrap">
-          <TabsTrigger value="pl">Income statement</TabsTrigger>
-          <TabsTrigger value="bs">Balance sheet</TabsTrigger>
-          <TabsTrigger value="cf">Cash flow</TabsTrigger>
-          <TabsTrigger value="opex">Operating expenses</TabsTrigger>
-          <TabsTrigger value="re">Retained earnings</TabsTrigger>
-          <TabsTrigger value="budget">Budget vs actual</TabsTrigger>
-          <TabsTrigger value="journals">Journals</TabsTrigger>
+          <TabsTrigger value="pl" data-tour-id="books-statements-pl">Income statement</TabsTrigger>
+          <TabsTrigger value="bs" data-tour-id="books-statements-bs">Balance sheet</TabsTrigger>
+          <TabsTrigger value="cf" data-tour-id="books-statements-cf">Cash flow</TabsTrigger>
+          <TabsTrigger value="opex" data-tour-id="books-statements-opex">Operating expenses</TabsTrigger>
+          <TabsTrigger value="re" data-tour-id="books-statements-re">Retained earnings</TabsTrigger>
+          <TabsTrigger value="budget" data-tour-id="books-statements-budget">Budget vs actual</TabsTrigger>
+          <TabsTrigger value="journals" data-tour-id="books-statements-journals">Journals</TabsTrigger>
         </TabsList>
         <TabsContent value="pl"><IncomeStatement onDrill={drill} /></TabsContent>
         <TabsContent value="bs"><BalanceSheet onDrill={drill} /></TabsContent>

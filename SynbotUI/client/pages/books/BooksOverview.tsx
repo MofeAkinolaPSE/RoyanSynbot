@@ -33,7 +33,7 @@ export default function BooksOverview() {
         </div>
       </div>
       <DataIssuesBanner />
-      <ActivityInBooks />
+      <div data-tour-id="books-activity"><ActivityInBooks /></div>
       {isLoading && <Loading />}
       <ErrorNote error={error} />
       {d && k && (

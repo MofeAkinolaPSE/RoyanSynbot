@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
   ChevronLeft, ChevronRight, GraduationCap, X, Minus, MousePointerClick,
-  Eye, AlertTriangle, List, Check, ArrowDown, ArrowUp,
+  Eye, AlertTriangle, List, Check, ArrowDown, ArrowUp, Volume2, VolumeX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,22 @@ type Rect = { top: number; left: number; width: number; height: number };
 const PAD = 8;
 const CARD_W = 420;
 const GAP = 16;
+
+/** Read-aloud (9 Dec 2026: "an updated voice guide"): the browser's own speech, no service needed. On by choice,
+ *  remembered on this computer; each step is read as it opens, and stops when the walkthrough ends. */
+const VOICE_KEY = "walkthrough-voice";
+const canSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window;
+function speak(text: string) {
+  if (!canSpeak()) return;
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/›/g, ", then ").replace(/ - /g, ", "));
+  const voices = synth.getVoices();
+  const v = voices.find((x) => /en-NG/i.test(x.lang)) ?? voices.find((x) => /en-GB/i.test(x.lang)) ?? voices.find((x) => /^en/i.test(x.lang));
+  if (v) u.voice = v;
+  u.rate = 0.95;
+  synth.speak(u);
+}
 
 function findAnchor(id?: string): HTMLElement | null {
   if (!id) return null;
@@ -50,12 +66,26 @@ export function WalkthroughPlayer() {
   // the viewport and cutting off its title.
   const cardRef = useRef<HTMLDivElement>(null);
   const [cardH, setCardH] = useState(0);
+  const [voice, setVoice] = useState(() => typeof localStorage !== "undefined" && localStorage.getItem(VOICE_KEY) === "on");
+  const toggleVoice = () => setVoice((v) => {
+    const on = !v;
+    localStorage.setItem(VOICE_KEY, on ? "on" : "off");
+    if (!on && canSpeak()) window.speechSynthesis.cancel();
+    return on;
+  });
 
   const walkthrough = active?.walkthrough;
   const i = active?.step ?? 0;
   const step = walkthrough?.steps[i];
   const isLast = walkthrough ? i === walkthrough.steps.length - 1 : false;
   const wantsClick = step?.action === "click" && !!step.anchor;
+
+  // read the step aloud when it opens (and whenever read-aloud is switched on); silence when it ends or is minimised
+  useEffect(() => {
+    if (!voice || !step || !active || active.minimised) { if (canSpeak()) window.speechSynthesis.cancel(); return; }
+    speak(`${step.title}. ${step.body}${step.caution ? " Look, do not press." : ""}${step.cue ? ` ${step.cue}.` : ""}`);
+  }, [voice, step, active?.minimised]);
+  useEffect(() => () => { if (canSpeak()) window.speechSynthesis.cancel(); }, []);
 
   const next = useCallback(() => {
     if (!walkthrough) return;
@@ -288,6 +318,16 @@ export function WalkthroughPlayer() {
               <p className="mt-0.5 text-base font-semibold leading-snug">{step.title}</p>
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
+              {canSpeak() && (
+                <button
+                  onClick={toggleVoice}
+                  aria-label={voice ? "Stop reading aloud" : "Read aloud"}
+                  title={voice ? "Reading aloud - click to stop" : "Read each step aloud"}
+                  className={cn("rounded p-1 hover:bg-muted", voice ? "text-primary" : "text-muted-foreground hover:text-foreground")}
+                >
+                  {voice ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                </button>
+              )}
               <button
                 onClick={minimise}
                 aria-label="Minimise walkthrough"

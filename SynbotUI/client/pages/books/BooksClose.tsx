@@ -22,12 +22,12 @@ export default function BooksClose() {
     <BooksShell title="Close & Controls">
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="flex-wrap">
-          <TabsTrigger value="data-issues">Data issues</TabsTrigger>
-          <TabsTrigger value="periods">Periods & year end</TabsTrigger>
-          <TabsTrigger value="controls">Integrity monitor</TabsTrigger>
-          <TabsTrigger value="operations">Hospital postings</TabsTrigger>
-          <TabsTrigger value="exceptions">Exceptions</TabsTrigger>
-          <TabsTrigger value="audit">Audit trail</TabsTrigger>
+          <TabsTrigger value="data-issues" data-tour-id="books-close-data-issues">Data issues</TabsTrigger>
+          <TabsTrigger value="periods" data-tour-id="books-close-periods">Periods & year end</TabsTrigger>
+          <TabsTrigger value="controls" data-tour-id="books-close-controls">Integrity monitor</TabsTrigger>
+          <TabsTrigger value="operations" data-tour-id="books-close-operations">Hospital postings</TabsTrigger>
+          <TabsTrigger value="exceptions" data-tour-id="books-close-exceptions">Exceptions</TabsTrigger>
+          <TabsTrigger value="audit" data-tour-id="books-close-audit">Audit trail</TabsTrigger>
         </TabsList>
         <TabsContent value="data-issues"><DataIssues /></TabsContent>
         <TabsContent value="periods"><Periods /></TabsContent>

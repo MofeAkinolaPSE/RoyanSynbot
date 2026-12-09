@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { DetailSheet } from "@/components/workspace/DetailSheet";
 import { BooksShell } from "@/components/books/BooksShell";
+import { StockMatch } from "@/components/books/StockMatch";
 import { UnitCostsPanel } from "@/components/books/UnitCostsPanel";
 import { DepartmentStock, DeptAdjust, DeptBar } from "@/components/books/DepartmentStock";
 import { BinCard } from "@/components/pharmacy/BinCard";
@@ -30,6 +31,9 @@ export default function BooksStock() {
   // Land on Stock status — the position view, scoped to the department in the bar — the way ACE's books do, instead of
   // the "By department" rollup that read as a confusing wall of numbers first.
   const [tab, setTab] = useState(params.get("tab") ?? "status");
+  // a link to ?tab=... (e.g. from Pharmacy says / Roy Books says) switches the tab while the page is open
+  const tabParam = params.get("tab");
+  useEffect(() => { if (tabParam) setTab(tabParam); }, [tabParam]);
   // "Adjust" on a stock row opens the adjustment form already on that product (and batch)
   const [prefill, setPrefill] = useState<{ product: Dict; batch?: Dict | null } | null>(null);
   const adjustFor = (product: Dict, batch?: Dict | null) => { setPrefill({ product, batch }); open("new", "adjustment"); };
@@ -50,20 +54,20 @@ export default function BooksStock() {
         {/* Position first (status, valuation, batches), then movement/costs, then workflow (counts, loans, recalls)
             and the cross-department rollups last — the ACE ordering, so the common views are where the eye lands. */}
         <TabsList className="flex-wrap">
-          <TabsTrigger value="status">Stock status</TabsTrigger>
-          <TabsTrigger value="valuation">Valuation</TabsTrigger>
-          <TabsTrigger value="batches">Batches & expiry</TabsTrigger>
-          <TabsTrigger value="activity">Unit activity</TabsTrigger>
-          <TabsTrigger value="costs">Unit costs</TabsTrigger>
-          <TabsTrigger value="adjustments">Adjustments</TabsTrigger>
-          <TabsTrigger value="counts">Stock counts</TabsTrigger>
-          <TabsTrigger value="loans">Stock on loan</TabsTrigger>
-          <TabsTrigger value="recalls">Recalls</TabsTrigger>
-          <TabsTrigger value="departments">All departments</TabsTrigger>
-          <TabsTrigger value="reconciliation">Ledger · books · shelf</TabsTrigger>
+          <TabsTrigger value="status" data-tour-id="books-stock-status">Stock status</TabsTrigger>
+          <TabsTrigger value="valuation" data-tour-id="books-stock-valuation">Valuation</TabsTrigger>
+          <TabsTrigger value="batches" data-tour-id="books-stock-batches">Batches & expiry</TabsTrigger>
+          <TabsTrigger value="activity" data-tour-id="books-stock-activity">Unit activity</TabsTrigger>
+          <TabsTrigger value="costs" data-tour-id="books-stock-costs">Unit costs</TabsTrigger>
+          <TabsTrigger value="adjustments" data-tour-id="books-stock-adjustments">Adjustments</TabsTrigger>
+          <TabsTrigger value="counts" data-tour-id="books-stock-counts">Stock counts</TabsTrigger>
+          <TabsTrigger value="loans" data-tour-id="books-stock-loans">Stock on loan</TabsTrigger>
+          <TabsTrigger value="recalls" data-tour-id="books-stock-recalls">Recalls</TabsTrigger>
+          <TabsTrigger value="departments" data-tour-id="books-stock-departments">All departments</TabsTrigger>
+          <TabsTrigger value="reconciliation" data-tour-id="books-stock-reconciliation">Pharmacy &amp; books</TabsTrigger>
         </TabsList>
         <TabsContent value="departments"><DepartmentStock dept={dept} onAdjustPharmacy={(p) => adjustFor(p)} onItem={(sku) => open("item", sku)} /></TabsContent>
-        <TabsContent value="reconciliation"><StockReconciliation /></TabsContent>
+        <TabsContent value="reconciliation"><div className="space-y-4"><StockReconciliation /><StockMatch /></div></TabsContent>
         <TabsContent value="status"><StockStatus dept={dept} onItem={(sku) => open("item", sku)} onStoreItem={setStoreItem} onAdjust={(p) => adjustFor(p)} /></TabsContent>
         <TabsContent value="valuation"><Valuation dept={dept} /></TabsContent>
         <TabsContent value="activity"><UnitActivity dept={dept} onItem={(sku) => open("item", sku)} /></TabsContent>

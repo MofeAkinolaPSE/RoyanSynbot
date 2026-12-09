@@ -33,20 +33,20 @@ export default function BooksPurchases() {
     <BooksShell title="Purchases & Payables"
                 actions={<>
                   <Button size="sm" onClick={() => open("new", "bill")}><Plus className="mr-1 h-4 w-4" />Supplier bill</Button>
-                  <Button size="sm" variant="outline" onClick={() => open("new", "payment")}>Pay supplier</Button>
+                  <Button size="sm" variant="outline" data-tour-id="books-pay-supplier" onClick={() => open("new", "payment")}>Pay supplier</Button>
                   <Button size="sm" variant="outline" onClick={() => open("new", "oneoff")}>One-off payment</Button>
                   <Button size="sm" variant="outline" onClick={() => open("new", "debitnote")}>Return to supplier</Button>
                 </>}>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="flex-wrap">
-          <TabsTrigger value="bills">Bills</TabsTrigger>
-          <TabsTrigger value="stores">From the stores</TabsTrigger>
-          <TabsTrigger value="ledgers">Supplier ledgers</TabsTrigger>
-          {currentCompany() !== "SCN" && <TabsTrigger value="history">Purchase history (Hope)</TabsTrigger>}
-          <TabsTrigger value="payments">Payments</TabsTrigger>
-          <TabsTrigger value="debit">Returns / debit notes</TabsTrigger>
-          <TabsTrigger value="aging">Aged payables</TabsTrigger>
-          <TabsTrigger value="statement">Supplier statement</TabsTrigger>
+          <TabsTrigger value="bills" data-tour-id="books-purchases-bills">Bills</TabsTrigger>
+          <TabsTrigger value="stores" data-tour-id="books-purchases-stores">From the stores</TabsTrigger>
+          <TabsTrigger value="ledgers" data-tour-id="books-purchases-ledgers">Supplier ledgers</TabsTrigger>
+          {currentCompany() !== "SCN" && <TabsTrigger value="history" data-tour-id="books-purchases-history">Purchase history (Hope)</TabsTrigger>}
+          <TabsTrigger value="payments" data-tour-id="books-purchases-payments">Payments</TabsTrigger>
+          <TabsTrigger value="debit" data-tour-id="books-purchases-debit">Returns / debit notes</TabsTrigger>
+          <TabsTrigger value="aging" data-tour-id="books-purchases-aging">Aged payables</TabsTrigger>
+          <TabsTrigger value="statement" data-tour-id="books-purchases-statement">Supplier statement</TabsTrigger>
         </TabsList>
         <TabsContent value="bills"><BillList onOpen={(id) => open("bill", id)} /></TabsContent>
         <TabsContent value="stores"><StoreInvoices /></TabsContent>

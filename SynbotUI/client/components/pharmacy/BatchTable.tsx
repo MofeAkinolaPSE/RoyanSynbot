@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 export interface Batch {
   id: number;
   batch_number: string;
+  is_free?: boolean;
   quantity_on_hand: number;
   quantity_received: number;
   unit_cost: number;
@@ -63,7 +64,7 @@ export function BatchTable({ batches, onAdjust, adjustingId }: {
             const busy = adjustingId === b.id;
             return (
               <TableRow key={b.id} className={cn(b.quantity_on_hand <= 0 && "opacity-50", expired && "bg-red-500/5")}>
-                <TableCell className="font-mono text-xs">{b.batch_number}</TableCell>
+                <TableCell className="font-mono text-xs">{b.batch_number}{b.is_free && <span className="ml-1 rounded bg-emerald-100 px-1 font-sans text-[10px] font-medium text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200">FREE</span>}</TableCell>
                 <TableCell className="text-sm font-semibold tabular-nums">{b.quantity_on_hand}</TableCell>
                 <TableCell className="text-xs text-muted-foreground">{b.manufacture_date ?? "—"}</TableCell>
                 <TableCell className="text-xs">

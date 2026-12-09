@@ -32,9 +32,9 @@ export default function BooksBanking() {
                 </>}>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="accounts">Accounts</TabsTrigger>
-          <TabsTrigger value="vouchers">Vouchers</TabsTrigger>
-          <TabsTrigger value="reconcile">Reconciliation</TabsTrigger>
+          <TabsTrigger value="accounts" data-tour-id="books-banking-accounts">Accounts</TabsTrigger>
+          <TabsTrigger value="vouchers" data-tour-id="books-banking-vouchers">Vouchers</TabsTrigger>
+          <TabsTrigger value="reconcile" data-tour-id="books-banking-reconcile">Reconciliation</TabsTrigger>
         </TabsList>
         <TabsContent value="accounts"><Accounts onNew={() => open("new", "account")} /></TabsContent>
         <TabsContent value="vouchers"><VoucherList onOpen={(id) => open("voucher", id)} /></TabsContent>
