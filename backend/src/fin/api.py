@@ -935,7 +935,7 @@ def department_stock_item(stock_id: int, request: Request):
                         FROM royan_department_stock s WHERE s.id=%s""", (stock_id,))
         if not r:
             raise not_found("Department stock", stock_id)
-        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, quantity, unit_cost, quantity * COALESCE(unit_cost,0) AS value
+        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, quantity, unit_cost, sale_price, in_books, quantity * COALESCE(unit_cost,0) AS value
                                   FROM royan_department_stock WHERE department=%s AND item_name=%s AND is_active
                                   ORDER BY expiry_date NULLS LAST""", (r["department"], r["item_name"]))
         return r
@@ -946,6 +946,13 @@ def department_stock_item(stock_id: int, request: Request):
 def department_stock_moves(stock_id: int, request: Request):
     from src.fin import dept_stock
     return _run(request, lambda c, x: dept_stock.moves(c, stock_id), "inventory.view")
+
+
+@router.post("/inventory/department-stock/{stock_id}/prices")
+def department_stock_prices(stock_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
+    """Edit a store batch's unit cost (revalues it in the books) and selling price."""
+    from src.fin import dept_stock
+    return _run(request, lambda c, x: dept_stock.set_prices(c, x, stock_id, payload))
 
 
 @router.post("/inventory/department-stock/{stock_id}/adjust")
@@ -1003,6 +1010,12 @@ def count_overview(request: Request):
 def set_batch_unit_cost(ops_batch_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
     """Enter a pharmacy batch's unit cost; a batch not yet in the books is brought in at that cost."""
     return _run(request, lambda c, x: hospital.set_batch_unit_cost(c, x, ops_batch_id, payload.get("unit_cost"), payload.get("reason")))
+
+
+@router.post("/inventory/items/{formulary_id}/selling-price")
+def set_selling_price(formulary_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
+    """The price a drug sells at (revenue); its unit cost stays on the batches (cost of sales)."""
+    return _run(request, lambda c, x: hospital.set_selling_price(c, x, formulary_id, payload.get("price"), payload.get("reason")))
 
 
 @router.get("/inventory/counts/{count_id}")

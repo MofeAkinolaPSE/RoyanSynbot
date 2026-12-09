@@ -503,3 +503,52 @@ def confirm(conn, ctx, department: str, on: Optional[dt.date] = None) -> Dict[st
             j["id"] if j else None, ctx.actor_name or ctx.actor_id))
     audit.record(conn, ctx, "DEPARTMENT_STOCK_CONFIRMED", "department_stock", dept, metadata={"value": str(value), "batches": len(rows)})
     return {"department": dept, "value": str(value), "batches": len(rows), "journal": j["journal_number"] if j else None}
+
+
+
+def set_prices(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+    """Edit a store batch's unit cost (what the supplier charged: cost when used) and selling price (what a patient
+    is charged for it, where it is sold). Changing the cost of a batch the books already hold revalues what is left on
+    the shelf: the difference goes Dr / Cr the store's inventory against stock adjustments, with an audit record."""
+    ctx.require("inventory.adjustment.create")
+    s = q1(conn, "SELECT * FROM royan_department_stock WHERE id=%s FOR UPDATE", (stock_id,))
+    if not s:
+        raise not_found("Department stock", stock_id)
+
+    def _price(key: str, label: str) -> Optional[Decimal]:
+        v = data.get(key)
+        if v in (None, ""):
+            return None
+        try:
+            d = money(Decimal(str(v)))
+        except Exception:
+            raise invalid(f"Enter the {label} as a number")
+        if d < 0:
+            raise invalid(f"The {label} cannot be negative")
+        return d
+
+    uc, sp = _price("unit_cost", "unit cost"), _price("sale_price", "selling price")
+    if uc is None and sp is None:
+        raise invalid("Enter the unit cost or the selling price")
+    reason = (data.get("reason") or "").strip() or None
+    diff, jid = ZERO, None
+    if uc is not None and s["in_books"] and s.get("fin_batch_id"):
+        layers = q(conn, "SELECT id, qty_remaining, unit_cost FROM fin_cost_layers WHERE batch_id=%s AND qty_remaining > 0 FOR UPDATE",
+                   (s["fin_batch_id"],))
+        diff = money(sum(((uc - Decimal(str(l["unit_cost"]))) * Decimal(str(l["qty_remaining"])) for l in layers), ZERO))
+        for l in layers:
+            ex(conn, "UPDATE fin_cost_layers SET unit_cost=%s WHERE id=%s", (uc, l["id"]))
+        if diff != 0:
+            ref = f"{s['department']}-{s['id']}"
+            jid = _post(conn, ctx, department=s["department"], value=diff, reduces=diff < 0, move_type="CORRECTION", ref=ref,
+                        on=dt.date.today(), source_id=f"REVALUE:{s['id']}:{dt.datetime.now().strftime('%Y%m%d%H%M%S%f')}",
+                        description=f"{s['department'].title()} store: {s['item_name']} unit cost {money(s['unit_cost'] or 0)} -> {uc}")
+    ex(conn, "UPDATE royan_department_stock SET unit_cost=COALESCE(%s, unit_cost), sale_price=COALESCE(%s, sale_price), updated_at=now() WHERE id=%s",
+       (uc, sp, stock_id))
+    audit.record(conn, ctx, "DEPARTMENT_STOCK_PRICED", "department_stock", str(stock_id), ref=s["item_name"], reason=reason,
+                 before={"unit_cost": str(s["unit_cost"]) if s["unit_cost"] is not None else None,
+                         "sale_price": str(s["sale_price"]) if s["sale_price"] is not None else None},
+                 after={"unit_cost": str(uc) if uc is not None else None, "sale_price": str(sp) if sp is not None else None,
+                        "revaluation": str(diff)})
+    return {"stock_id": stock_id, "unit_cost": str(uc if uc is not None else s["unit_cost"]),
+            "sale_price": str(sp if sp is not None else s["sale_price"]), "revaluation": str(diff), "posted": bool(jid)}

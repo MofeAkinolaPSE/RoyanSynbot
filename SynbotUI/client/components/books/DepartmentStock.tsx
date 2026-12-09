@@ -172,7 +172,8 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
         <Table>
           <TableHeader><TableRow>
             <TableHead>Item</TableHead><TableHead>Batch</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead>
-            <TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Value</TableHead><TableHead />
+            <TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Selling price</TableHead>
+            <TableHead className="text-right">Margin each</TableHead><TableHead className="text-right">Value</TableHead><TableHead />
           </TableRow></TableHeader>
           <TableBody>{rows.map((r) => (
             <TableRow key={r.id} className={`cursor-pointer hover:bg-muted/50 ${r.expired ? "text-red-600" : ""}`} onClick={() => onAdjust(r)}>
@@ -181,6 +182,8 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
               <TableCell>{r.expiry_date ? fmtDate(r.expiry_date) : "—"}</TableCell>
               <TableCell className="text-right">{num(r.quantity)}</TableCell>
               <TableCell className="text-right">{r.unit_cost ? <Amount value={r.unit_cost} /> : <span className="text-xs text-amber-600">no cost</span>}</TableCell>
+              <TableCell className="text-right">{Number(r.sale_price) ? <Amount value={r.sale_price} /> : <span className="text-xs text-muted-foreground">-</span>}</TableCell>
+              <TableCell className="text-right"><Margin cost={r.unit_cost} price={r.sale_price} /></TableCell>
               <TableCell className="text-right"><Amount value={r.value} blankZero /></TableCell>
               <TableCell><Button size="sm" variant="outline" className="h-7 text-xs" data-tour-id="stock-adjust" onClick={() => onAdjust(r)}>Adjust</Button></TableCell>
             </TableRow>
@@ -188,6 +191,71 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
         </Table>
       ))}
     </Section>
+  );
+}
+
+/** Selling price less unit cost, each and as a percentage of the price (red when selling at or below cost). */
+function Margin({ cost, price }: { cost: unknown; price: unknown }) {
+  const c = Number(cost ?? 0), p = Number(price ?? 0);
+  if (!p || !c) return <span className="text-xs text-muted-foreground">-</span>;
+  const m = p - c;
+  return <span className={m <= 0 ? "font-medium text-red-600" : "text-emerald-700"}>{naira(m)} <span className="text-xs">({Math.round((m / p) * 1000) / 10}%)</span></span>;
+}
+
+/** Pricing tab of a store item (finance meeting, 9 Dec 2026): each batch's unit cost (what the supplier charged for
+ *  one; values the shelf and is the cost when used) and selling price (what one is sold for, where it is sold), both
+ *  editable, with the margin. Changing the cost of a batch the books hold revalues what is left of it in the books
+ *  (Dr / Cr the store's stock against stock adjustments), with an audit record. */
+function StorePricing({ batches }: { batches: Dict[] }) {
+  const qc = useQueryClient();
+  const api = useContext(StoreApiContext);
+  const [edit, setEdit] = useState<Record<number, { unit_cost: string; sale_price: string }>>({});
+  const [busy, setBusy] = useState<number | null>(null);
+  const field = (b: Dict, k: "unit_cost" | "sale_price") => edit[b.id]?.[k] ?? "";
+  const set = (b: Dict, k: "unit_cost" | "sale_price", v: string) =>
+    setEdit((e) => ({ ...e, [b.id]: { unit_cost: e[b.id]?.unit_cost ?? "", sale_price: e[b.id]?.sale_price ?? "", [k]: v } }));
+  const save = async (b: Dict) => {
+    const e = edit[b.id];
+    if (!e || (!e.unit_cost && !e.sale_price)) return;
+    if (e.unit_cost && b.in_books && Number(b.unit_cost) && Number(e.unit_cost) !== Number(b.unit_cost)
+        && !(await askConfirm(`Change the unit cost from ${naira(b.unit_cost)} to ${naira(e.unit_cost)} each?\nThe ${num(b.quantity)} left of batch ${b.batch_number ?? ""} is revalued in the books.`))) return;
+    setBusy(b.id);
+    const r = await act(() => api.post(`/inventory/department-stock/${b.id}/prices`, {
+      unit_cost: e.unit_cost || undefined, sale_price: e.sale_price || undefined }), "Prices saved");
+    setBusy(null);
+    if (r) {
+      setEdit((x) => { const n = { ...x }; delete n[b.id]; return n; });
+      qc.invalidateQueries({ queryKey: [api.prefix] });
+    }
+  };
+  return (
+    <>
+      <p className="text-xs text-muted-foreground">
+        Unit cost is what the supplier charged for one: it values the shelf and is the cost when used. Selling price is what one is sold for.
+        Type a new figure and press Save. A new unit cost on a batch the books hold revalues what is left of it.
+      </p>
+      <Table>
+        <TableHeader><TableRow><TableHead>Batch</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead>
+          <TableHead className="text-right">Selling price</TableHead><TableHead className="text-right">Margin each</TableHead><TableHead className="text-right">Value</TableHead><TableHead /></TableRow></TableHeader>
+        <TableBody>{batches.map((b) => (
+          <TableRow key={b.id}>
+            <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
+            <TableCell className="text-right">{num(b.quantity)}</TableCell>
+            <TableCell className="text-right">
+              <div>{b.unit_cost ? naira(b.unit_cost) : <span className="text-xs text-amber-600">none</span>}</div>
+              <Input type="number" min="0" step="0.01" className="ml-auto h-8 w-24" placeholder="new cost" value={field(b, "unit_cost")} onChange={(e) => set(b, "unit_cost", e.target.value)} />
+            </TableCell>
+            <TableCell className="text-right">
+              <div>{Number(b.sale_price) ? naira(b.sale_price) : <span className="text-xs text-muted-foreground">none</span>}</div>
+              <Input type="number" min="0" step="0.01" className="ml-auto h-8 w-24" placeholder="new price" value={field(b, "sale_price")} onChange={(e) => set(b, "sale_price", e.target.value)} />
+            </TableCell>
+            <TableCell className="text-right"><Margin cost={field(b, "unit_cost") || b.unit_cost} price={field(b, "sale_price") || b.sale_price} /></TableCell>
+            <TableCell className="text-right"><Amount value={b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)} blankZero /></TableCell>
+            <TableCell>{(field(b, "unit_cost") || field(b, "sale_price")) && <Button size="sm" className="h-8" disabled={busy === b.id} onClick={() => void save(b)}>Save</Button>}</TableCell>
+          </TableRow>
+        ))}</TableBody>
+      </Table>
+    </>
   );
 }
 
@@ -319,18 +387,7 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
 
           {/* ── Pricing ── */}
           <TabsContent value="pricing" className="mt-0 space-y-2">
-            <p className="text-xs text-muted-foreground">Unit cost per batch. Department stores carry what each delivery cost; the shelf is valued at these costs.</p>
-            <Table>
-              <TableHeader><TableRow><TableHead>Batch</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
-              <TableBody>{batches.map((b) => (
-                <TableRow key={b.id}>
-                  <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
-                  <TableCell className="text-right">{b.unit_cost ? naira(b.unit_cost) : "—"}</TableCell>
-                  <TableCell className="text-right">{num(b.quantity)}</TableCell>
-                  <TableCell className="text-right"><Amount value={b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)} blankZero /></TableCell>
-                </TableRow>
-              ))}</TableBody>
-            </Table>
+            <StorePricing batches={batches} />
           </TabsContent>
 
           {/* ── Trend ── */}
