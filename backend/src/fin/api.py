@@ -123,6 +123,12 @@ def put_mapping(key: str, request: Request, payload: Dict[str, Any] = Body(...))
     return _run(request, lambda c, x: setup.set_mapping(c, x, key, payload["account_id"], payload.get("note")))
 
 
+@router.get("/dashboard/activity")
+def dashboard_activity(request: Request, date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to")):
+    t = _date(date_to) or _today()
+    return _run(request, lambda c, x: dashboard.activity_in_books(c, x.entity_id, _date(date_from) or t, t), "reports.view")
+
+
 @router.get("/dashboard")
 def get_dashboard(request: Request, as_of: Optional[str] = None):
     return _run(request, lambda c, x: dashboard.control_tower(c, x.entity_id, _date(as_of) or _today()), "reports.view")
