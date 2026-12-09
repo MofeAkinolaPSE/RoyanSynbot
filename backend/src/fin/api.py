@@ -123,6 +123,14 @@ def put_mapping(key: str, request: Request, payload: Dict[str, Any] = Body(...))
     return _run(request, lambda c, x: setup.set_mapping(c, x, key, payload["account_id"], payload.get("note")))
 
 
+@router.get("/dashboard/money-movement")
+def dashboard_money_movement(request: Request, date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to")):
+    """Control Tower: how money moved through the bank and cash accounts - balance, in and out, where from and where to."""
+    t = _date(date_to) or _today()
+    f = _date(date_from) or t.replace(day=1)
+    return _run(request, lambda c, x: dashboard.money_movement(c, x.entity_id, f, t), "reports.view")
+
+
 @router.get("/dashboard/activity")
 def dashboard_activity(request: Request, date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to")):
     t = _date(date_to) or _today()

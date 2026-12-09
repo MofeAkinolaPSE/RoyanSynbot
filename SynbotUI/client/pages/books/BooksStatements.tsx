@@ -61,8 +61,9 @@ function Line({ label, value, compare, bold, indent, onClick, border }: { label:
 }
 
 function IncomeStatement({ onDrill }: { onDrill: Drill }) {
-  const [range, setRange] = useState({ from: yearStart(), to: today() });
   const [sp] = useSearchParams();
+  // ?from=&to= (e.g. a month clicked on the Control Tower's chart) opens that period
+  const [range, setRange] = useState({ from: sp.get("from") ?? yearStart(), to: sp.get("to") ?? today() });
   const [compare, setCompare] = useState(sp.get("compare") === "1");
   const prior = { from: shiftYear(range.from), to: shiftYear(range.to) };
   const { data, isLoading, error } = useBooks<any>(["pl", range, compare], "/reports/income-statement",

@@ -1076,6 +1076,13 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Red numbers are what to fix today.",
       },
       {
+        title: "Watch the money move",
+        body: "Money movement shows every bank and cash account together: the balance over the period, money in (blue, above the line) and money out (red, below) each day or month, and where the money came from and where it went - patients and HMOs in; suppliers, salaries, diesel and the rest out. Bank to bank transfers are shown apart. Hover anything for the figure; click a month to open it, or an account to see its ledger lines.",
+        anchor: "books-money-movement",
+        action: "observe",
+        cue: "Pick This month, Last 3 months or This year at the top of the panel.",
+      },
+      {
         title: "Review the cashiers' end of day",
         body: "Billing & Cashier › End of day has each cashier's count of cash, POS and transfer beside what the system took. Mark reviewed when they agree; Query it back with a note when they do not.",
         anchor: "books-nav-billing",
