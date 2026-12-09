@@ -1098,3 +1098,54 @@ def sweep_unposted(actor: str = "auto-posting") -> Dict[str, Any]:
     if seen:
         logging.getLogger(__name__).info("auto-posting sweep: %s", result)
     return result
+
+
+def catch_up_since(cutover: dt.date, actor: str) -> Dict[str, Any]:
+    """Go live (walkthrough, 9 Dec 2026): bring in everything the hospital did from the cut-over until now, in order.
+
+      1. Stock the pharmacy received since the cut-over: DR stock / CR goods received not invoiced, on the day it came
+         in (the opening stock leaves these batches out). One posting per batch, so it never doubles.
+      2. Supplier invoices captured at receipt and parked while the books were not live become supplier bills
+         (Purchases & Payables, aged payables, supplier statements): pharmacy ones clear goods received not invoiced;
+         a store's go to purchases (the store keeps no stock in the books).
+      3. Bills, payments, dispensing and payroll (backfill)."""
+    out: Dict[str, Any] = {"receipts": {}, "supplier_bills": 0, "supplier_bill_errors": []}
+    with tx() as conn:
+        batches = q(conn, """SELECT id, formulary_id, batch_number, quantity_received, unit_cost, supplier, expiry_date,
+                                    (received_at AT TIME ZONE 'Africa/Lagos')::date AS d
+                             FROM royan_inventory_batches WHERE external_source IS NULL AND COALESCE(quantity_received, 0) > 0
+                               AND (received_at AT TIME ZONE 'Africa/Lagos')::date >= %s ORDER BY received_at, id""", (cutover,))
+    for b in batches:
+        r = post("PHARMACY_RECEIPT", f"BATCH-{b['id']}", actor=actor, automatic=False, payload={
+            "formulary_id": b["formulary_id"], "ops_batch_id": b["id"], "batch_number": b["batch_number"],
+            "quantity": str(b["quantity_received"]), "unit_cost": str(b["unit_cost"] or 0), "supplier": b["supplier"],
+            "expiry_date": b["expiry_date"].isoformat() if b["expiry_date"] else None, "date": b["d"].isoformat(), "actor": actor})
+        out["receipts"][r["status"]] = out["receipts"].get(r["status"], 0) + 1
+    from src.fin import purchases
+    with tx() as conn:
+        waiting = q(conn, """SELECT * FROM royan_supplier_invoices WHERE status='AWAITING_FINANCE' AND bill_id IS NULL
+                             AND supplier_id IS NOT NULL AND invoice_date >= %s ORDER BY invoice_date, id""", (cutover,))
+    for inv in waiting:
+        try:
+            with tx() as conn:
+                ctx = system_context(conn, actor=actor)
+                lines: List[Dict[str, Any]] = []
+                goods = money(inv["goods_value"]) if inv["goods_value"] else ZERO
+                if (inv["department"] or "").lower() == "pharmacy" and goods > 0:
+                    grni = rules.account(conn, ctx.entity_id, "GOODS_RECEIVED_NOT_INVOICED")
+                    lines.append({"line_type": "EXPENSE", "account_id": str(grni["id"]), "quantity": 1, "unit_cost": goods,
+                                  "description": inv["item_summary"] or "Goods received"})
+                rest = money(inv["amount"]) - sum((money(l["unit_cost"]) for l in lines), ZERO)
+                if rest > 0:
+                    lines.append({"line_type": "EXPENSE", "quantity": 1, "unit_cost": rest,
+                                  "description": (inv["item_summary"] or "Goods received") if not lines else "Other charges on the invoice"})
+                bill = purchases.create_bill(conn, ctx, {"supplier_id": inv["supplier_id"], "supplier_invoice_number": inv["invoice_number"],
+                                                         "bill_date": inv["invoice_date"], "lines": lines,
+                                                         "notes": f"Recorded at receipt: {inv['department']} ({inv['source_type']} {inv['source_id']}), posted at go-live"})
+                ex(conn, "UPDATE royan_supplier_invoices SET bill_id=%s, status='BILLED', status_note=NULL WHERE id=%s", (bill["id"], inv["id"]))
+                out["supplier_bills"] += 1
+        except Exception as e:  # one bad invoice never stops the rest; it stays Awaiting finance
+            out["supplier_bill_errors"].append({"invoice": inv["invoice_number"], "supplier": inv["supplier_name"],
+                                                "message": getattr(e, "message", None) or str(e)})
+    out["posted"] = backfill(cutover, dt.date.today(), actor)
+    return out

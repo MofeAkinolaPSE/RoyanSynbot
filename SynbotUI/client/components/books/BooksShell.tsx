@@ -8,6 +8,7 @@ import { fmtDate } from "@/lib/books-api";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useBooks } from "./kit";
 import { DrillProvider } from "./lineage";
+import { GoLiveButton } from "./GoLiveButton";
 
 const NAV = [
   { to: "/finance/books", label: "Control Tower", end: true, tour: "books-nav-control-tower" },
@@ -112,9 +113,12 @@ export function BooksShell({ title, subtitle, actions, children }: { title: stri
                     ) : (
                       <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
                             title="Hospital bills, payments and dispensing start posting once a cut-over date is set (Setup › Settings)">
-                        Not live yet: set the cut-over date
+                        Not live yet
                       </span>
                     ))}
+                    {ctx?.settings && !ctx.settings.cutover_date && (
+                      <GoLiveButton />
+                    )}
                     {actions}
                   </>} />
       <nav className="-mx-1 flex gap-1 overflow-x-auto border-b pb-px">

@@ -109,8 +109,10 @@ export function fmtDate(v?: string | null): string {
   return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
-export const monthStart = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10);
+// local calendar dates (Lagos is UTC+1: toISOString() of local midnight gave the day before, e.g. 30 Nov for "This month")
+const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const today = () => ymd(new Date());
+export const monthStart = (d = new Date()) => ymd(new Date(d.getFullYear(), d.getMonth(), 1));
 export const yearStart = (d = new Date()) => `${d.getFullYear()}-01-01`;
 
 export function downloadCsv(filename: string, rows: Dict[], columns?: { key: string; label: string }[]) {

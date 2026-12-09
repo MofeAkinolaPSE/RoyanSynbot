@@ -1499,8 +1499,21 @@ def data_issue_action(issue_id: str, action: str, request: Request, payload: Dic
 
 @router.post("/setup/go-live")
 def go_live(request: Request, payload: Dict[str, Any] = Body(default={})):
-    """Switch the books on: opening pharmacy stock, its opening entry, and the cut-over date."""
-    return _run(request, lambda c, x: hospital.go_live(c, x, _date(payload.get("cutover_date")) or _today()))
+    """Switch the books on: opening pharmacy stock, its opening entry, the cut-over date for every company, then
+    post everything the hospital has done since the cut-over (bills, payments, dispensing, payroll), so the
+    statements show it at once (walkthrough, 9 Dec 2026: "we're live, the data should show")."""
+    cut = _date(payload.get("cutover_date")) or _today().replace(day=1)
+    def fn(c, x):
+        res = hospital.go_live(c, x, cut)
+        hospital.ensure_scancare(c, x, cut)   # every scan bills Scancare: its books must exist to take them
+        return res
+    out = _run(request, fn)
+    with tx() as conn:   # Scancare and Clinical Follow-up go live on the same day
+        ex(conn, "UPDATE fin_settings SET cutover_date=%s", (cut,))
+    caught = plain(integrations.catch_up_since(cut, request.state.user.get("sub", "go-live")))
+    out["posted"] = caught.pop("posted")
+    out.update(caught)
+    return out
 
 
 @router.get("/sales/invoice-register")

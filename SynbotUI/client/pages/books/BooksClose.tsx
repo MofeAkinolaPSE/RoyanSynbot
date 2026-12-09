@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DetailSheet } from "@/components/workspace/DetailSheet";
 import { FilterBar } from "@/components/workspace/FilterBar";
 import { BooksShell } from "@/components/books/BooksShell";
+import { GoLiveButton } from "@/components/books/GoLiveButton";
 import { DataIssues } from "@/components/books/data-issues";
 import { act, CsvButton, DateRange, Empty, ErrorNote, Loading, Section, StatusBadge, useBooks } from "@/components/books/kit";
 import { books, BooksError, Dict, fmtDate, monthStart, today } from "@/lib/books-api";
@@ -196,8 +197,8 @@ function Operations() {
     <div className="space-y-4">
       {settings && !settings.cutover_date && (
         <div className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-          Roy Books is <strong>not live yet</strong>: no cut-over date is set (Setup › Settings). Bills, payments and dispensing are recorded by the
-          hospital as usual and reach the books from the cut-over date, once the Sage opening balances are loaded.
+          Roy Books is <strong>not live yet</strong>: no cut-over date is set. Bills, payments and dispensing are recorded by the hospital as usual
+          but are not in the statements until the books go live. <span className="ml-2 inline-block"><GoLiveButton /></span>
         </div>
       )}
       {settings && settings.cutover_date && !settings.auto_post_operations && (
