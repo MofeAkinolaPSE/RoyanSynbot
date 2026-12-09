@@ -133,3 +133,12 @@ export function downloadCsv(filename: string, rows: Dict[], columns?: { key: str
 export function newIdemKey() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
+
+/** Open an attached receipt / invoice (it needs the sign-in, so it is fetched and shown from memory). */
+export async function openDocFile(fileId: string | number): Promise<void> {
+  const tab = window.open("about:blank", "_blank");
+  const res = await fetch(apiUrl(`/fin/documents/files/${fileId}`), { headers: { Authorization: `Bearer ${await token()}`, ...entityHeader() } });
+  if (!res.ok) { tab?.close(); throw new Error("The file could not be opened"); }
+  const url = URL.createObjectURL(await res.blob());
+  if (tab) tab.location.href = url; else window.open(url, "_blank");
+}

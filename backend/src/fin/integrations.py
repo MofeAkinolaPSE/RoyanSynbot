@@ -1137,7 +1137,9 @@ def catch_up_since(cutover: dt.date, actor: str) -> Dict[str, Any]:
                                   "description": inv["item_summary"] or "Goods received"})
                 rest = money(inv["amount"]) - sum((money(l["unit_cost"]) for l in lines), ZERO)
                 if rest > 0:
+                    from src.fin.supplier_invoices import store_expense_account
                     lines.append({"line_type": "EXPENSE", "quantity": 1, "unit_cost": rest,
+                                  **({} if lines else {"account_id": store_expense_account(conn, ctx.entity_id, inv["department"] or "")}),
                                   "description": (inv["item_summary"] or "Goods received") if not lines else "Other charges on the invoice"})
                 bill = purchases.create_bill(conn, ctx, {"supplier_id": inv["supplier_id"], "supplier_invoice_number": inv["invoice_number"],
                                                          "bill_date": inv["invoice_date"], "lines": lines,

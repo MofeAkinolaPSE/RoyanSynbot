@@ -115,7 +115,13 @@ def load_pharmacy_opening_stock(conn, ctx, as_of: dt.date) -> Dict[str, Any]:
     # The shelves are counted today; the books open the day before the cut-over. What was dispensed in between is
     # added back (those dispenses post after go-live and take it out again), and what was received in between is
     # left out (go-live posts those receipts on the day they came in, against the supplier's bill).
-    for b in q(conn, """SELECT b.id, b.formulary_id, b.batch_number, b.unit_cost, b.expiry_date,
+    # A batch received without a cost takes the drug's latest known cost (another batch, else the drug list), so its
+    # dispenses carry a cost of sales instead of failing (finance meeting, 9 Dec 2026).
+    for b in q(conn, """SELECT b.id, b.formulary_id, b.batch_number, b.expiry_date,
+                               COALESCE(NULLIF(b.unit_cost, 0),
+                                        (SELECT x.unit_cost FROM royan_inventory_batches x WHERE x.formulary_id = b.formulary_id
+                                           AND COALESCE(x.unit_cost, 0) > 0 ORDER BY x.received_at DESC NULLS LAST, x.id DESC LIMIT 1),
+                                        (SELECT NULLIF(f.unit_cost, 0) FROM royan_drug_formulary f WHERE f.id = b.formulary_id)) AS unit_cost,
                                b.quantity_on_hand + COALESCE(d.qty, 0)
                                  - CASE WHEN b.external_source IS NULL AND (b.received_at AT TIME ZONE 'Africa/Lagos')::date > %s
                                         THEN COALESCE(b.quantity_received, 0) ELSE 0 END AS quantity_on_hand

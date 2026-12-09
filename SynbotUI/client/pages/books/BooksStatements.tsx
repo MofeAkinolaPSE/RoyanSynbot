@@ -1,4 +1,4 @@
-import { ReactNode, useState } from "react";
+import { Fragment, ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { BooksShell } from "@/components/books/BooksShell";
 import { sourceTarget } from "@/components/books/drill-context";
 import { AccountSheet, Amount, CsvButton, DateRange, DrillLink, Empty, ErrorNote, JournalSheet, Loading, Section, useBooks } from "@/components/books/kit";
-import { Dict, fmtDate, monthStart, today, yearStart } from "@/lib/books-api";
+import { books, Dict, fmtDate, monthStart, naira, openDocFile, today, yearStart } from "@/lib/books-api";
+import { Paperclip } from "lucide-react";
 
 /** Financial statements and Sage-style journals. Every figure drills to its ledger lines. */
 export default function BooksStatements() {
@@ -23,6 +24,7 @@ export default function BooksStatements() {
           <TabsTrigger value="pl">Income statement</TabsTrigger>
           <TabsTrigger value="bs">Balance sheet</TabsTrigger>
           <TabsTrigger value="cf">Cash flow</TabsTrigger>
+          <TabsTrigger value="opex">Operating expenses</TabsTrigger>
           <TabsTrigger value="re">Retained earnings</TabsTrigger>
           <TabsTrigger value="budget">Budget vs actual</TabsTrigger>
           <TabsTrigger value="journals">Journals</TabsTrigger>
@@ -30,6 +32,7 @@ export default function BooksStatements() {
         <TabsContent value="pl"><IncomeStatement onDrill={drill} /></TabsContent>
         <TabsContent value="bs"><BalanceSheet onDrill={drill} /></TabsContent>
         <TabsContent value="cf"><CashFlow onDrill={drill} /></TabsContent>
+        <TabsContent value="opex"><OperatingExpenses onDrill={drill} /></TabsContent>
         <TabsContent value="re"><RetainedEarnings /></TabsContent>
         <TabsContent value="budget"><BudgetVsActual onDrill={drill} /></TabsContent>
         <TabsContent value="journals">
@@ -285,4 +288,50 @@ function shiftYear(d: string) {
   const [y, m, day] = d.split("-").map(Number);
   const last = new Date(y - 1, m, 0).getDate();
   return `${y - 1}-${String(m).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
+
+/** Operating expenses (finance meeting, 9 Dec 2026): every expense paid or billed, by account, with its supplier,
+ *  reference and receipt - an expense shows here the moment it is posted. Cost of sales is on the income statement. */
+function OperatingExpenses({ onDrill }: { onDrill: Drill }) {
+  const [range, setRange] = useState({ from: monthStart(), to: today() });
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const { data, isLoading, error } = useBooks<any>(["opex", range], "/reports/operating-expenses", range);
+  const files = async (e: Dict) => {
+    const list = await books.get<Dict[]>(`/documents/${e.source_type}/${e.source_id}/files`);
+    for (const f of list ?? []) await openDocFile(f.id);
+  };
+  return (
+    <Section title="Operating expenses" actions={data && <span className="text-sm">Total <strong>{naira(data.total)}</strong></span>}>
+      <DateRange from={range.from} to={range.to} onChange={(f, t) => setRange({ from: f ?? range.from, to: t })} />
+      {isLoading && <Loading />}<ErrorNote error={error} />
+      {data && data.accounts.length === 0 && <Empty>No operating expenses in these dates. Expenses paid in Purchases &amp; Payables (Pay supplier, One-off payment) or billed by a supplier show here at once.</Empty>}
+      {data && data.accounts.length > 0 && (
+        <Table className="mt-3">
+          <TableHeader><TableRow><TableHead>Account / entry</TableHead><TableHead>Supplier</TableHead><TableHead>Reference</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {data.accounts.map((a: Dict) => (
+              <Fragment key={a.account_id}>
+                <TableRow className="cursor-pointer bg-muted/30 hover:bg-muted/50" onClick={() => setOpen({ ...open, [a.account_id]: !open[a.account_id] })}>
+                  <TableCell className="font-medium">{open[a.account_id] ? "▾" : "▸"} {a.code} {a.name} <span className="text-xs font-normal text-muted-foreground">({a.entries.length})</span></TableCell>
+                  <TableCell /><TableCell>
+                    <button type="button" className="text-xs text-primary underline" onClick={(ev) => { ev.stopPropagation(); onDrill(a, range.from, range.to); }}>ledger</button>
+                  </TableCell>
+                  <TableCell className="text-right font-semibold"><Amount value={a.total} /></TableCell>
+                </TableRow>
+                {open[a.account_id] && a.entries.map((e: Dict, i: number) => (
+                  <TableRow key={`${a.account_id}-${i}`} className="text-xs">
+                    <TableCell className="pl-8">{fmtDate(e.journal_date)} · {e.description}</TableCell>
+                    <TableCell>{e.supplier ?? "—"}</TableCell>
+                    <TableCell className="font-mono">{e.source_ref ?? e.journal_number}
+                      {Number(e.files) > 0 && <button type="button" className="ml-2 inline-flex items-center gap-0.5 text-primary" title="Open the receipt / invoice" onClick={() => void files(e)}><Paperclip className="h-3 w-3" />{e.files}</button>}</TableCell>
+                    <TableCell className="text-right"><Amount value={e.amount} /></TableCell>
+                  </TableRow>
+                ))}
+              </Fragment>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Section>
+  );
 }

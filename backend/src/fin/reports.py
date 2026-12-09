@@ -67,6 +67,13 @@ def income_statement(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
         excl = ("CLOSING",) if f <= _fy_start(conn, entity_id, t) else ("CLOSING", "OPENING")
         rows = [r for r in _balances(conn, entity_id, date_from=f, date_to=t, exclude_types=excl)
                 if r["account_type"] in ("REVENUE", "EXPENSE")]
+        # an account with any other subtype must still count (it vanished from the statement before): an expense is
+        # an operating expense, an income is revenue
+        for r in rows:
+            if r["account_type"] == "EXPENSE" and r["subtype"] not in ("COST_OF_SALES", "OPERATING_EXPENSE", "OTHER_EXPENSE"):
+                r["subtype"] = "OPERATING_EXPENSE"
+            elif r["account_type"] == "REVENUE" and r["subtype"] not in ("SALES", "OTHER_INCOME"):
+                r["subtype"] = "SALES"
         sales = _section(rows, ("SALES",), "Revenue")
         cogs = _section(rows, ("COST_OF_SALES",), "Cost of sales")
         opex = _section(rows, ("OPERATING_EXPENSE",), "Operating expenses")
@@ -696,3 +703,31 @@ def budget_vs_actual(conn, entity_id: str, budget_id: str, date_from: dt.date, d
                      "variance_pct": (var / bud * 100).quantize(Decimal("0.1")) if bud else None,
                      "favourable": favourable})
     return {"date_from": date_from, "date_to": date_to, "rows": rows}
+
+
+# ---------------------------------------------------------------------------
+# Operating expenses (finance meeting, 9 Dec 2026): what the hospital spent, by account, each entry with its supplier,
+# reference and attachment - so a paid expense can be seen the moment it is posted.
+# ---------------------------------------------------------------------------
+
+def operating_expenses(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
+    rows = q(conn, """SELECT g.account_id, g.account_code AS code, g.account_name AS name, g.subtype, g.journal_date,
+                             g.journal_number, g.source_type, g.source_id, g.source_ref,
+                             COALESCE(NULLIF(g.description, ''), g.journal_description) AS description,
+                             s.name AS supplier, g.debit - g.credit AS amount,
+                             (SELECT count(*) FROM fin_document_files f WHERE f.legal_entity_id = g.legal_entity_id
+                                AND f.doc_type = g.source_type AND f.doc_id = g.source_id::text) AS files
+                      FROM fin_v_ledger g LEFT JOIN suppliers s ON s.id::text = g.supplier_id::text
+                      WHERE g.legal_entity_id = %s AND g.journal_date BETWEEN %s AND %s AND g.account_type = 'EXPENSE'
+                        AND COALESCE(g.subtype, '') <> 'COST_OF_SALES' AND g.journal_type <> ALL(%s)
+                      ORDER BY g.account_code, g.journal_date DESC, g.journal_number DESC""",
+             (entity_id, date_from, date_to, ["CLOSING", "OPENING"]))
+    accounts: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        a = accounts.setdefault(str(r["account_id"]), {"account_id": r["account_id"], "code": r["code"], "name": r["name"],
+                                                       "subtype": r["subtype"], "total": ZERO, "entries": []})
+        a["total"] += money(r["amount"])
+        a["entries"].append({k: r[k] for k in ("journal_date", "journal_number", "source_type", "source_id", "source_ref",
+                                                "description", "supplier", "amount", "files")})
+    out = sorted(accounts.values(), key=lambda a: -a["total"])
+    return {"date_from": date_from, "date_to": date_to, "accounts": out, "total": sum((a["total"] for a in out), ZERO)}
