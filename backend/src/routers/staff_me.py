@@ -137,7 +137,19 @@ def get_my_signature(user: dict = Depends(verify_jwt)):
     except Exception as exc:
         logger.error("Signature fetch failed: %s", exc)
         rows = []
-    return {"signature": rows[0] if rows else None}
+    return {"signature": rows[0] if rows else None, "show_name": staff.get("show_name_on_documents", True) is not False}
+
+
+class SignaturePreferences(BaseModel):
+    show_name: bool
+
+
+@router.put("/me/signature/preferences")
+def put_my_signature_preferences(body: SignaturePreferences, user: dict = Depends(verify_jwt)):
+    """Whether my NAME prints on receipts and reports; my signature and role always do (walkthrough, 9 Dec 2026)."""
+    staff = _my_staff(user)
+    db.table("royan_staff").update({"show_name_on_documents": body.show_name}).eq("id", staff["id"]).execute()
+    return {"ok": True, "show_name": body.show_name}
 
 
 @router.put("/me/signature")

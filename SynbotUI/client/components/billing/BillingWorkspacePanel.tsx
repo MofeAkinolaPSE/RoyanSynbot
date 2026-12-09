@@ -32,6 +32,8 @@ import { books } from "@/lib/books-api";
 import { askConfirm, askText } from "@/lib/ask";
 import { InvoiceRecalls } from "@/components/recalls/RecallWorkspace";
 import { BillLinesEditor } from "@/components/billing/BillLinesEditor";
+import { OwedBanner } from "@/components/billing/OwedBanner";
+import { ReceiptSignatureDialog } from "@/components/billing/ReceiptSignatureDialog";
 import {
   fmtDate, elapsed, naira, BillBadge, ClaimBadge, DetailRow,
   PAYMENT_METHODS, PAYMENT_METHOD_LABELS, CLAIM_STATUSES, OPEN_BILL_STATUSES,
@@ -66,6 +68,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const qc = useQueryClient();
   const [tab, setTab] = useState(initialTab ?? (receive ? "payments" : "detail"));
 
+  const [letGo, setLetGo] = useState(true);
+  const [signFor, setSignFor] = useState<{ id: number | string; number?: string } | null>(null);
   const [paymentFormOpen, setPaymentFormOpen] = useState(!!receive);
   const [paymentForm, setPaymentForm] = useState({ ...emptyPayment });
   const [claimFormOpen, setClaimFormOpen] = useState(false);
@@ -133,9 +137,17 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       payment_method: paymentForm.payment_method,
       reference: paymentForm.reference || undefined,
     }),
-    onSuccess: (res: any) => {
-      toast({ title: `Receipt ${res.payment?.receipt_number ?? ""} issued`, description: `Bill is now ${res.bill_status}. Posted to the books.` });
-      if (res.payment_id ?? res.payment?.id) window.open(`#/hospital/billing/${billId}/invoice?receipt=${res.payment_id ?? res.payment?.id}`, "_blank");
+    onSuccess: async (res: any) => {
+      const part = res.bill_status === "partial";
+      toast({ title: `Receipt ${res.payment?.receipt_number ?? ""} issued`,
+              description: part ? `Part payment: ${naira(Math.max(outstanding - Number(paymentForm.amount), 0))} stays on the patient's account.` : `Bill is now ${res.bill_status}. Posted to the books.` });
+      // part payment accepted: the patient may go ahead now, the balance stays on their account (walkthrough, 9 Dec 2026)
+      if (part && letGo && !bill.released_at) {
+        try { await api.hospital.billing.releaseBill(billId, "Part payment accepted"); } catch { /* the cashier can release from the bill */ }
+      }
+      // then the patient signs the receipt (tablet or screen); the receipt opens after
+      const pid = res.payment_id ?? res.payment?.id;
+      if (pid) setSignFor({ id: pid, number: res.payment?.receipt_number });
       setPaymentForm({ ...emptyPayment });
       setPaymentFormOpen(false);
       invalidateAll();
@@ -485,6 +497,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     </div>
                   )}
 
+                  <OwedBanner patientId={bill.patient_id} excludeBillId={bill.id} label="This patient also owes from earlier bills" />
                   <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                     <span>Paid <span className="font-semibold text-green-600">{naira(bill.amount_paid)}</span> of {naira(bill.patient_due ?? bill.patient_balance)}</span>
                     <span className={outstanding > 0 ? "font-semibold text-red-600" : "font-semibold text-green-600"}>
@@ -507,6 +520,13 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                             : entered < outstanding ? `Part payment: ${naira(outstanding - entered)} will remain on the patient's account`
                             : "Pays the bill in full"}
                         </p>
+                        {entered > 0 && entered < outstanding && !bill.released_at && (
+                          <label className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs">
+                            <input type="checkbox" className="mt-0.5" checked={letGo} onChange={(e) => setLetGo(e.target.checked)} />
+                            <span>Let the patient go ahead now (lab, scan, pharmacy, discharge). The {naira(outstanding - entered)} balance stays on
+                              their account and shows when they come back.</span>
+                          </label>
+                        )}
                       </div>
                       <div className="space-y-1">
                         <Label>Payment Method</Label>
@@ -690,6 +710,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
             </div>
           </>
         )}
+      <ReceiptSignatureDialog paymentId={signFor?.id ?? null} receiptNumber={signFor?.number}
+        onClose={() => { const id = signFor?.id; setSignFor(null); if (id) window.open(`#/hospital/billing/${billId}/invoice?receipt=${id}`, "_blank"); invalidateAll(); }} />
       </SheetContent>
     </Sheet>
   );

@@ -25,6 +25,9 @@ import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
 import { ImageServerCard } from "@/components/radiology/ImageServerCard";
+import { openImages } from "@/components/radiology/PatientImages";
+import { ViewReportButton } from "@/components/reports/ResultReport";
+import { ImageIcon } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { HelpHint } from "@/components/help/HelpHint";
 import { WalkInOrderDialog } from "@/components/radiology/WalkInOrderDialog";
@@ -215,12 +218,13 @@ export default function Radiology() {
                       <TableHead>Urgency</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Elapsed</TableHead>
+                      <TableHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {orders.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                        <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
                           <ScanLine className="mx-auto mb-2 h-6 w-6 opacity-30" />No radiology orders found
                         </TableCell>
                       </TableRow>
@@ -254,6 +258,11 @@ export default function Radiology() {
                         <TableCell><UrgencyBadge urgency={order.urgency} /></TableCell>
                         <TableCell><StatusBadge status={order.status} /></TableCell>
                         <TableCell className="text-xs text-muted-foreground">{elapsed(order.ordered_at)}</TableCell>
+                        {/* the report and the images side by side, like the main queue's buttons (walkthrough, 9 Dec 2026):
+                            the report opens here, the images in their own tab */}
+                        <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                          <ScanButtons mrn={order.patient_mrn} reportIds={["reported", "verified", "completed"].includes(order.status ?? "") ? [order.id] : []} />
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -262,6 +271,7 @@ export default function Radiology() {
             </CardContent>
           </Card>
           <DoneTodayCard title="Reported today" whatLabel="Study" rows={doneRows}
+            actions={(r) => <ScanButtons mrn={r.mrn} reportIds={r.ids ?? [r.id]} />}
             onOpen={(id) => { const o = (doneData?.orders ?? []).find((x: any) => x.id === id); if (o) openPanel(o); }} />
         </TabsContent>
 
@@ -324,5 +334,19 @@ export default function Radiology() {
       <WalkInOrderDialog open={walkInOpen} onOpenChange={setWalkInOpen} />
 
     </motion.div>
+  );
+}
+
+/** View report (when written) and View images (the patient's studies on the image server, by MRN). */
+function ScanButtons({ mrn, reportIds }: { mrn?: string; reportIds: Array<string | number> }) {
+  return (
+    <div className="flex flex-wrap justify-end gap-1.5">
+      {reportIds.length > 0 && <ViewReportButton kind="scan" orderIds={reportIds} className="h-7 px-2 text-xs" />}
+      {mrn && (
+        <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={(e) => { e.stopPropagation(); void openImages(undefined, mrn); }}>
+          <ImageIcon className="h-3.5 w-3.5" /> View images
+        </Button>
+      )}
+    </div>
   );
 }

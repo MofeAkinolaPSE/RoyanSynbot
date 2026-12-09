@@ -447,6 +447,7 @@ def _outstanding_by_encounter(encounter_ids: list) -> dict:
                            LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments
                                               WHERE billing_id=b.id AND COALESCE(status,'posted') <> 'void') p ON true
                            WHERE b.encounter_id = ANY(%s) AND b.status NOT IN ('void','waived','written_off')
+                             AND b.released_at IS NULL
                            GROUP BY 1""", (list(encounter_ids),))
     return {int(r["encounter_id"]): float(r["owed"] or 0) for r in rows}
 

@@ -28,6 +28,7 @@ import { WardRatesCard } from "@/components/billing/WardRatesCard";
 import { RoomRatesCard } from "@/components/billing/RoomRatesCard";
 import { DiscountApprovalsCard } from "@/components/billing/DiscountApprovalsCard";
 import { CashierDayPanel } from "@/components/billing/CashierDayPanel";
+import { OwedBanner } from "@/components/billing/OwedBanner";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Bill {
@@ -110,7 +111,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
       ...(company !== "ALL" && { entity: company }),
       ...(payer !== "all" && { payer }),
       ...(care !== "all" && { care }),
-      ...(billFilter !== "all" && billFilter !== "open" && { status: billFilter }),
+      ...(billFilter !== "all" && { status: billFilter }),
+      ...(billFilter === "open" && { limit: 500 }),
       ...(patientIdFilter && { patient_id: patientIdFilter }),
     }),
     refetchInterval: 60_000,
@@ -159,6 +161,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
       {/* Safety net: anything that never reached the books, surfaced where the cashier works. */}
       <UnpostedBanner />
 
+      {patientIdFilter && <OwedBanner patientId={patientIdFilter} label="This patient owes"
+        onOpenBill={(id) => { const b = allBills.find((x: any) => Number(x.id) === Number(id)); if (b) { setPanelReceive(true); setPanelTab(undefined); setPanelBill(b); } }} />}
       {/* Patient filter banner */}
       {patientIdFilter && (
         <div className="flex items-center gap-3 rounded-lg border border-blue-500/20 bg-blue-500/5 px-4 py-2.5">

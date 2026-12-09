@@ -5,6 +5,7 @@
   POST   /radiology/images/viewer-session              sets the viewer cookie (the viewer opens in its own tab)
   GET    /radiology/viewer/{path}                      the viewer and its images, passed through from Orthanc
   GET    /radiology/image-server                       status: online, AE title / port / IP to set on consoles
+  GET    /radiology/image-server/recent                the latest studies received, with their patient
   GET    /radiology/image-server/unmatched             recent studies whose Patient ID is no patient's MRN
   POST   /radiology/image-server/unmatched/{id}        correct a study's Patient ID
   GET|PUT|DELETE /radiology/image-server/sources       machines / old servers to fetch images from
@@ -175,6 +176,12 @@ async def viewer_proxy(path: str, request: Request):
 @router.get("/image-server")
 async def image_server_status(user=Depends(require_role(*VIEW_ROLES))):
     return await run_in_threadpool(pacs.status)
+
+
+@router.get("/image-server/recent")
+async def image_server_recent(limit: int = Query(100, ge=1, le=500), user=Depends(require_role(*ADMIN_ROLES, "radiology"))):
+    """The latest studies received, matched to a patient or not, so they can be opened from the Image server page."""
+    return {"studies": await _run(pacs.recent, limit)}
 
 
 @router.get("/image-server/unmatched")

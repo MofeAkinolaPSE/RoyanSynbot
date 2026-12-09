@@ -279,7 +279,8 @@ export default function BabyVaccinationRecord() {
             )}
           </CardTitle>
           <p className="text-xs text-muted-foreground">Click a vaccine: <b>Give now</b> records and bills it on today's visit;
-            <b> Given earlier</b> records a dose the child already had (from the card or another clinic) - no charge.</p>
+            <b> Given earlier</b> (overdue doses only) records a dose the child already had, from the card or another clinic - no charge.
+            <span className="ml-1 inline-flex gap-2"><span className="text-red-700">■ overdue</span><span className="text-amber-600">■ upcoming</span><span className="text-green-700">■ given</span></span></p>
         </CardHeader>
         <CardContent>
           {scheduleLoading ? (
@@ -299,20 +300,26 @@ export default function BabyVaccinationRecord() {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {rows.map((s, i) => (
-                        <div key={`${s.id}-${i}`} className={cn("group min-w-[180px] flex-1 rounded-md border-l-4 border bg-card px-3 py-2 sm:max-w-[260px]",
-                          s.status === "given" ? "border-l-green-600" : s.status === "overdue" ? "border-l-red-600" : "border-l-orange-400")}>
+                        <div key={`${s.id}-${i}`} className={cn("group min-w-[180px] flex-1 rounded-md border-l-4 border px-3 py-2 sm:max-w-[260px]",
+                          s.status === "given" ? "border-green-300 border-l-green-600 bg-green-50 dark:bg-green-950/30"
+                            : s.status === "overdue" ? "border-red-300 border-l-red-600 bg-red-50 dark:bg-red-950/30"
+                            : "border-amber-200 border-l-amber-400 bg-amber-50/60 dark:bg-amber-950/20")}>
                           <button type="button" className="w-full text-left" disabled={s.status === "given"}
                                   onClick={() => openOne(s, false)} title={s.status === "given" ? undefined : "Give this vaccine now"}>
                             <p className="text-sm font-medium">{s.vaccine_name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {s.status === "given" ? `Given ${s.date_given ?? ""}` : `${SCHEDULE_STATUS_LABEL[s.status] ?? s.status}${s.due_date ? ` · due ${s.due_date}` : ""}`}
+                            <p className={cn("text-xs font-medium", s.status === "given" ? "text-green-700 dark:text-green-400"
+                              : s.status === "overdue" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400")}>
+                              {s.status === "given" ? `✓ Given ${s.date_given ?? ""}` : `${SCHEDULE_STATUS_LABEL[s.status] ?? s.status}${s.due_date ? ` · due ${s.due_date}` : ""}`}
                             </p>
                             {s.notes && <p className="text-[11px] text-muted-foreground">{s.notes}</p>}
                           </button>
                           {s.status !== "given" && (
                             <div className="mt-1.5 flex gap-1.5">
                               <Button size="sm" className="h-6 px-2 text-xs" onClick={() => openOne(s, false)}>Give now</Button>
-                              <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => openOne(s, true)}>Given earlier</Button>
+                              {/* only a missed dose can have been given elsewhere already (walkthrough, 9 Dec 2026) */}
+                              {s.status === "overdue" && (
+                                <Button size="sm" variant="outline" className="h-6 border-red-300 bg-white px-2 text-xs dark:bg-transparent" onClick={() => openOne(s, true)}>Given earlier</Button>
+                              )}
                             </div>
                           )}
                         </div>

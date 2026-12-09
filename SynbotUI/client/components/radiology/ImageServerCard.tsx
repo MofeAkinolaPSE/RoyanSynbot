@@ -9,7 +9,8 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, DownloadCloud, Loader2, PlugZap, Server, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, DownloadCloud, ExternalLink, Loader2, PlugZap, Server, Trash2, XCircle } from "lucide-react";
+import { openImages } from "@/components/radiology/PatientImages";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,9 @@ export function ImageServerCard() {
   const jobs = useQuery({ queryKey: ["pacs-jobs"], queryFn: () => api.hospital.radiology.imageServerJobs(), enabled: !!status.data?.online,
     refetchInterval: (q) => ((q.state.data?.jobs ?? []).some((j) => j.state === "Running" || j.state === "Pending") ? 3000 : 30_000) });
   const unmatched = useQuery({ queryKey: ["pacs-unmatched"], queryFn: () => api.hospital.radiology.imageServerUnmatched(), enabled: !!status.data?.online });
-  const refresh = () => ["pacs-status", "pacs-sources", "pacs-jobs", "pacs-unmatched"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
+  const recent = useQuery({ queryKey: ["pacs-recent"], queryFn: () => api.hospital.radiology.imageServerRecent(), enabled: !!status.data?.online,
+    refetchInterval: 30_000 });
+  const refresh = () => ["pacs-status", "pacs-sources", "pacs-jobs", "pacs-unmatched", "pacs-recent"].forEach((k) => void qc.invalidateQueries({ queryKey: [k] }));
 
   const s = status.data;
   return (
@@ -59,6 +62,7 @@ export function ImageServerCard() {
         </div>
       )}
 
+      {s?.online && <Received data={recent.data?.studies ?? []} loading={recent.isLoading} />}
       {s?.online && <Sources data={sources.data} onChange={refresh} />}
       {s?.online && (jobs.data?.jobs?.length ?? 0) > 0 && (
         <div className="space-y-1 text-xs">
@@ -170,8 +174,35 @@ function Unmatched({ data, onChange }: { data: any[]; onChange: () => void }) {
           <span className="text-muted-foreground">{fmtDate(s.date)} · {s.description || "study"} {s.modalities?.length ? `· ${s.modalities.join(", ")}` : ""}</span>
           <Input className="ml-auto h-7 w-36 text-xs" placeholder="Correct MRN" value={mrn[s.id] ?? ""} onChange={(e) => setMrn({ ...mrn, [s.id]: e.target.value })} />
           <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={!mrn[s.id] || fix.isPending} onClick={() => fix.mutate(s.id)}>Move</Button>
+          <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => void openImages(s)}><ExternalLink className="h-3 w-3" />View</Button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Every study the machines have sent, newest first, with its patient and a View button (walkthrough, 9 Dec 2026). */
+function Received({ data, loading }: { data: any[]; loading: boolean }) {
+  const [all, setAll] = useState(false);
+  if (loading) return <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading the studies received...</p>;
+  if (!data.length) return <p className="text-xs text-muted-foreground">No studies received yet.</p>;
+  const shown = all ? data : data.slice(0, 10);
+  return (
+    <div className="space-y-1 text-xs">
+      <div className="font-medium">Studies received ({data.length}{data.length >= 100 ? "+" : ""}), newest first</div>
+      {shown.map((s) => (
+        <div key={s.id} className={`flex flex-wrap items-center gap-2 rounded border p-1.5 ${s.app_patient ? "" : "border-amber-500/50 bg-amber-500/5"}`}>
+          <span className="w-28 shrink-0 text-muted-foreground">{fmtWhen((s.received || "").replace(/-/g, ""))}</span>
+          {s.app_patient
+            ? <span className="font-medium">{s.app_patient.name} <span className="font-mono font-normal text-muted-foreground">{s.app_patient.mrn}</span></span>
+            : <span><Badge variant="outline" className="mr-1 border-amber-500/50 text-amber-700">Not matched</Badge><span className="font-mono">{s.patient_id || "(no ID)"}</span> {s.patient_name}</span>}
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {s.description || "study"}{s.modalities?.length ? ` · ${s.modalities.join(", ")}` : ""}{s.images ? ` · ${s.images} image${s.images === 1 ? "" : "s"}` : ""} · taken {fmtDate(s.date)}
+          </span>
+          <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => void openImages(s)}><ExternalLink className="h-3 w-3" />View images</Button>
+        </div>
+      ))}
+      {data.length > 10 && <Button size="sm" variant="link" className="h-auto p-0 text-xs" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${data.length}`}</Button>}
     </div>
   );
 }

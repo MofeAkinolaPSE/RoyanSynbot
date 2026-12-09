@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { encounterStatusColor } from "@/lib/encounter-status";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { ViewReportButton } from "@/components/reports/ResultReport";
+import { RemoveFromRecordButton, RemovedEntries, type RemovableKind } from "@/components/patient/RemoveFromRecord";
 
 interface EncounterStoryPanelProps {
   encounterId: number;
@@ -50,6 +51,8 @@ type StoryEvent = {
    * click handler existed.
    */
   open?: { kind: StoryRecordKind; record: any };
+  /** admin: this entry can be taken off the record (test / filler data) */
+  remove?: { kind: RemovableKind; id: number; label: string };
 };
 
 export type StoryRecordKind = "lab" | "radiology" | "note" | "vitals" | "bill" | "prescription";
@@ -129,6 +132,7 @@ function buildStory(data: any): StoryEvent[] {
       meta: n.author_name ? `By ${n.author_name}` : undefined,
       detail: (soap || n.content) ? <p className="whitespace-pre-wrap">{soap || n.content}</p> : undefined,
       open: { kind: "note", record: n },
+      remove: n.id ? { kind: "note", id: n.id, label: n.note_title || "Clinical note" } : undefined,
     });
   }
 
@@ -140,6 +144,7 @@ function buildStory(data: any): StoryEvent[] {
       title: `Lab ordered: ${o.test_name}`,
       meta: [o.urgency, o.status?.replace(/_/g, " ")].filter(Boolean).join(" · "),
       open: { kind: "lab", record: o },
+      remove: { kind: "lab", id: o.id, label: o.test_name },
     });
     const res = resultsByOrder.get(o.id);
     if (res) {
@@ -169,6 +174,7 @@ function buildStory(data: any): StoryEvent[] {
       meta: [o.urgency, o.status?.replace(/_/g, " ")].filter(Boolean).join(" · "),
       detail: o.clinical_indication ? <p>{o.clinical_indication}</p> : undefined,
       open: { kind: "radiology", record: o },
+      remove: { kind: "scan", id: o.id, label: o.test_name || `${o.modality?.toUpperCase() ?? "Scan"}${o.body_part ? ` ${o.body_part}` : ""}` },
     });
     if (o.reported_at) {
       events.push({
@@ -199,6 +205,7 @@ function buildStory(data: any): StoryEvent[] {
       title: `Prescribed: ${rx.drug_name}`,
       meta: [rx.dosage, rx.frequency, rx.route].filter(Boolean).join(" · "),
       detail: rx.special_instructions ? <p>{rx.special_instructions}</p> : undefined,
+      remove: { kind: "prescription", id: rx.id, label: rx.drug_name },
     });
     for (const d of dispensingByRx.get(rx.id) ?? []) {
       events.push({
@@ -292,6 +299,7 @@ export function EncounterStoryPanel({ encounterId, patientName, onClose, onOpenR
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
+          {enc?.patient_id && <div className="mb-3"><RemovedEntries patientId={enc.patient_id} /></div>}
           {isLoading ? (
             <div className="flex justify-center py-14"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
           ) : story.length === 0 ? (
@@ -328,6 +336,7 @@ export function EncounterStoryPanel({ encounterId, patientName, onClose, onOpenR
                         </span>
                       </button>
                     ) : body}
+                    {ev.remove && <RemoveFromRecordButton kind={ev.remove.kind} id={ev.remove.id} label={ev.remove.label} className="-ml-2 h-6 gap-1 px-2 text-xs text-red-600 hover:bg-red-50 hover:text-red-700" />}
                   </li>
                 );
               })}

@@ -337,9 +337,12 @@ def list_bills(
     entity: Optional[str] = Query(None, description="ROYAN or SCANCARE - each company's own bills"),
     payer: Optional[str] = Query(None, description="hmo or private - the HMO desk's billing queue reads payer=hmo"),
     care: Optional[str] = Query(None, description="ipd or opd - split the cashier's queue into inpatient vs outpatient bills"),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=500),
     user=Depends(verify_jwt),
 ):
+    # status=open: every bill still to collect (pending, partial, disputed), however old. The cashier's "To collect"
+    # used to take the newest 50 bills of any status and keep the open ones, so an unpaid bill from a day earlier
+    # dropped off the list while the clinic still showed the patient owing (walkthrough, 9 Dec 2026).
     # Live worklist = native bills only (external_source IS NULL). Hope's
     # historical import (259k+ rows, confirmed) must never crowd out or
     # masquerade as an actionable bill — same filter queue_clinical.py's
@@ -353,7 +356,9 @@ def list_bills(
         query = query.eq("encounter_id", encounter_id)
     if entity:
         query = query.eq("entity", entity.upper())
-    if status:
+    if status == "open":
+        query = query.in_("status", ["pending", "partial", "disputed"])
+    elif status:
         if status not in BILL_STATUS_ALLOWED:
             raise HTTPException(status_code=422, detail=f"Unknown status '{status}'")
         query = query.eq("status", status)
@@ -1328,7 +1333,8 @@ def _people(ids: list) -> dict:
     with _tx() as conn:
         users = {str(r["id"]): r for r in _q(conn, """SELECT id, email, roles FROM royan_users
                                                      WHERE id::text = ANY(%s) OR email = ANY(%s)""", (ids, ids))}
-        staff = _q(conn, """SELECT id, user_id, email, full_name, designation, role, staff_number FROM royan_staff
+        staff = _q(conn, """SELECT id, user_id, email, full_name, designation, role, staff_number,
+                                   show_name_on_documents FROM royan_staff
                             WHERE id::text = ANY(%s) OR user_id::text = ANY(%s) OR (email IS NOT NULL AND email = ANY(%s))""",
                    (ids, ids, ids + [u["email"] for u in users.values() if u.get("email")]))
     for i in ids:
@@ -1341,8 +1347,29 @@ def _people(ids: list) -> dict:
         role = ((u or {}).get("roles") or [None])[0] if u else None
         out[i] = {"name": (st or {}).get("full_name") or (u or {}).get("email") or i,
                   "title": (st or {}).get("designation") or (st or {}).get("role") or (role or "").replace("_", " ").title() or None,
-                  "staff_number": (st or {}).get("staff_number")}
+                  "staff_number": (st or {}).get("staff_number"),
+                  # the person's choice (My signature): signature and role always print, the name only if they want
+                  "show_name": (st or {}).get("show_name_on_documents") is not False,
+                  "staff_id": str(st["id"]) if st else None}
+    try:
+        from src.services.signatures import signatures_for
+        sigs = signatures_for(p.get("staff_id") for p in out.values())
+    except Exception:
+        sigs = {}
+    for p in out.values():
+        p["signature"] = sigs.get(p.pop("staff_id", None) or "")
     return out
+
+
+def _patient_receipt_signature(p: dict):
+    """The patient's signature on a receipt, inline (an <img> cannot send the token the image route needs)."""
+    if not p.get("patient_signature_url"):
+        return None
+    try:
+        from src.signatures import signature_data_url
+        return signature_data_url(p["patient_signature_url"])
+    except Exception:
+        return None
 
 
 def _signatories(bill: dict, payments: list, people: dict) -> dict:
@@ -1414,7 +1441,8 @@ def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
         "company": bill.get("entity") or "ROYAN",
         "doctor": (encounter_row or {}).get("consulting_doctor"),
         "receipts": [{**p, "amount_in_words": naira_in_words(p.get("amount") or 0.0),
-                      "received_by_person": people.get(str(p.get("received_by") or ""))} for p in (payments.data or [])],
+                      "received_by_person": people.get(str(p.get("received_by") or "")),
+                      "patient_signature": _patient_receipt_signature(p)} for p in (payments.data or [])],
         "signatories": _signatories(bill, payments.data or [], people),
     }
 
@@ -2567,6 +2595,26 @@ def set_billing_settings(payload: BillingSetting, user=Depends(require_role("adm
     _audit("billing_settings_saved", payload.model_dump(), user, "billing_settings", "1")
     return {"ok": True}
 
+
+
+@router.get("/patients/{patient_id}/owed")
+def patient_owed(patient_id: int, exclude_bill: Optional[int] = None, user=Depends(verify_jwt)):
+    """What the patient still owes from bills not fully paid (part payments, released bills), oldest first, so the
+    desk and the cashier see it when the patient comes back (walkthrough, 9 Dec 2026). Hope's history is not counted."""
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        rows = _q(conn, """SELECT b.id, b.bill_number, b.billed_at, COALESCE(b.entity,'ROYAN') AS company, b.status, b.encounter_id,
+                                  b.released_at, b.patient_balance - COALESCE(p.paid,0) AS owed
+                           FROM royan_billing b
+                           LEFT JOIN LATERAL (SELECT SUM(amount) paid FROM royan_payments WHERE billing_id=b.id
+                                              AND COALESCE(status,'posted') <> 'void') p ON TRUE
+                           WHERE b.patient_id=%s AND b.external_source IS NULL AND b.status IN ('pending','partial','disputed')
+                             AND (%s::bigint IS NULL OR b.id <> %s::bigint)
+                             AND b.patient_balance - COALESCE(p.paid,0) > 0.009
+                           ORDER BY b.billed_at""", (patient_id, exclude_bill, exclude_bill))
+    for r in rows:
+        r["owed"] = round(float(r["owed"]), 2)
+    return {"bills": rows, "total": round(sum(r["owed"] for r in rows), 2)}
 
 
 @router.get("/patients/{patient_id}/account")

@@ -257,12 +257,17 @@ export default function HospitalInvoice() {
   );
 }
 
-/** A signatory's credentials (name, role, staff number) above the line where the signature will go. */
-function Signatory({ label, person, hideName }: { label: string; person?: { name?: string; title?: string; staff_number?: string } | null; hideName?: boolean }) {
+/** A signatory: their signature (when on file), name (unless they chose to leave it off, My signature), role and
+ *  staff number, above the line. */
+function Signatory({ label, person, hideName }: {
+  label: string; person?: { name?: string; title?: string; staff_number?: string; signature?: string | null; show_name?: boolean } | null; hideName?: boolean;
+}) {
+  const noName = hideName ?? person?.show_name === false;
   return (
     <div className="flex min-w-0 flex-col items-center text-center">
       <div className="flex min-h-[34px] w-full flex-col justify-end border-b border-gray-600 pb-0.5">
-        {person?.name && !hideName && <span className="font-semibold normal-case leading-tight break-words" title={person.name}>{person.name}</span>}
+        {person?.signature && <img src={person.signature} alt={`${label} signature`} className="mx-auto mb-0.5 h-10 max-w-full object-contain" />}
+        {person?.name && !noName && <span className="font-semibold normal-case leading-tight break-words" title={person.name}>{person.name}</span>}
         {(person?.title || person?.staff_number) && (
           <span className="text-[11px] font-normal leading-tight text-gray-700 break-words">{[person.title, person.staff_number].filter(Boolean).join(" · ")}</span>
         )}
@@ -288,7 +293,8 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
 }) {
   const [brand, setBrand] = useState<Brand>(normaliseBrand(company));
   const [paper, setPaper] = useState<"a4" | "slip">(() => (localStorage.getItem("receipt-paper") === "slip" ? "slip" : "a4"));
-  const [showName, setShowName] = useState(() => localStorage.getItem("receipt-show-name") !== "0");
+  // the cashier's own choice (My signature) decides; the tick can change it for this print only
+  const [showName, setShowName] = useState(() => r.received_by_person?.show_name !== false);
   const standing = receipts.filter((p: any) => (p.status ?? "posted") !== "void");
   const at = new Date(r.received_at).getTime();
   const previous = standing.filter((p: any) => p.id !== r.id && (new Date(p.received_at).getTime() < at || (new Date(p.received_at).getTime() === at && p.id < r.id)))
@@ -308,8 +314,8 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
       {slip && <style>{`@page { size: 80mm auto; margin: 3mm; }`}</style>}
       <div className="print:hidden flex flex-wrap items-center justify-end gap-3 border-b bg-background px-4 py-2 text-sm">
         <label className="flex items-center gap-1.5">
-          <input type="checkbox" checked={showName} onChange={(e) => { setShowName(e.target.checked); localStorage.setItem("receipt-show-name", e.target.checked ? "1" : "0"); }} />
-          Show my name
+          <input type="checkbox" checked={showName} onChange={(e) => setShowName(e.target.checked)} />
+          Show the cashier's name
         </label>
         <div className="flex overflow-hidden rounded-md border">
           {(["a4", "slip"] as const).map((k) => (
@@ -380,8 +386,10 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
           </p>
         )}
 
-        <div className={`mt-8 ${slip ? "" : "ml-auto w-56"} text-xs`}>
+        <div className={`mt-8 grid ${slip || !r.patient_signature ? "grid-cols-1" : "grid-cols-2 gap-10"} ${!slip && !r.patient_signature ? "ml-auto w-56" : ""} gap-4 text-xs`}>
           <Signatory label="Cashier" person={r.received_by_person} hideName={!showName} />
+          {/* the patient's signature, when taken (signing tablet or the cashier's screen, after paying); no empty line otherwise */}
+          {r.patient_signature && <Signatory label="Patient" person={{ signature: r.patient_signature, name: patientName }} />}
         </div>
         {voided && <p className="mt-6 text-center text-lg font-bold text-red-600">VOID — {r.void_reason}</p>}
         <p className="mt-4 text-center text-[10px] text-gray-500">Thank you. Please keep this receipt.</p>

@@ -597,7 +597,7 @@ const SECTIONS: NavItem[] = [
       ...diary.map((d) => ({ ...d, roles: d.roles ?? page("Diary").roles })),
     ]),
 
-  folder("Patients & Flow", Users,
+  folder("Patients & Ward", Users,
     "Check patients in at the front desk, open any patient's full record, follow everyone through the queue, and manage ward beds.",
     [child("Front Desk"), child("PCE / Patients", { label: "Patients (PCE)" }), child("Queue & Flow"), child("Wards & Beds")]),
 
