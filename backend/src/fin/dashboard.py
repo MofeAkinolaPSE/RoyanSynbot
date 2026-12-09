@@ -26,12 +26,42 @@ def control_tower(conn, entity_id: str, as_of: dt.date) -> Dict[str, Any]:
     overdue_ap = sum((money(i["open_amount"]) for i in reports.ap_open_items(conn, entity_id, as_of) if i["due_date"] < as_of), ZERO)
     inv_value = money(q1(conn, """SELECT COALESCE(SUM(total_cost),0) v FROM fin_inventory_transactions WHERE legal_entity_id=%s
                                   AND txn_type NOT IN ('LOAN_OUT','LOAN_RETURN')""", (entity_id,))["v"])
+    # The 12 months of the charts end at the as-of date - or, when the books have nothing that recent (before go-live
+    # the latest entries are Sage's), at the books' latest month, so the Control Tower always shows real movement.
+    latest = q1(conn, "SELECT MAX(journal_date) d FROM fin_v_ledger WHERE legal_entity_id=%s AND journal_date <= %s",
+                (entity_id, as_of))["d"]
+    trend_to = as_of
+    if latest and latest < as_of - dt.timedelta(days=62):
+        trend_to = latest
     trend = q(conn, """SELECT to_char(date_trunc('month', journal_date), 'YYYY-MM') AS month,
-                              SUM(CASE WHEN subtype='SALES' THEN credit-debit ELSE 0 END) AS revenue,
+                              SUM(CASE WHEN account_type='REVENUE' THEN credit-debit ELSE 0 END) AS revenue,
+                              SUM(CASE WHEN subtype='COST_OF_SALES' THEN debit-credit ELSE 0 END) AS cost_of_sales,
+                              SUM(CASE WHEN account_type='EXPENSE' AND subtype<>'COST_OF_SALES' THEN debit-credit ELSE 0 END) AS expenses,
                               SUM(CASE WHEN account_type='REVENUE' THEN credit-debit ELSE -(debit-credit) END) AS net_profit
                        FROM fin_v_ledger WHERE legal_entity_id=%s AND account_type IN ('REVENUE','EXPENSE')
-                         AND journal_type NOT IN ('CLOSING','OPENING') AND journal_date > %s - interval '12 months'
-                       GROUP BY 1 ORDER BY 1""", (entity_id, as_of))
+                         AND journal_type NOT IN ('CLOSING','OPENING') AND NOT hidden
+                         AND journal_date > date_trunc('month', %s::date) - interval '11 months' AND journal_date <= %s
+                       GROUP BY 1 ORDER BY 1""", (entity_id, trend_to, trend_to))
+    # cash & bank at the end of each of those months, for the Cash card's sparkline
+    cash_trend = q(conn, """SELECT to_char(m, 'YYYY-MM') AS month,
+                                   (SELECT COALESCE(SUM(g.debit-g.credit),0) FROM fin_v_ledger g WHERE g.legal_entity_id=%s
+                                     AND g.subtype='CASH' AND NOT g.hidden AND g.journal_date < m + interval '1 month') AS balance
+                            FROM generate_series(date_trunc('month', %s::date) - interval '11 months', date_trunc('month', %s::date),
+                                                 interval '1 month') m ORDER BY m""", (entity_id, trend_to, trend_to))
+    # the latest transactions in the books: a Roy Books journal, or a Sage transaction (lines sharing source_id)
+    recent = q(conn, """
+        SELECT COALESCE(g.journal_id::text, 'S:' || g.source_id) AS key, MAX(g.journal_id::text) AS journal_id,
+               MAX(g.journal_date) AS date, MAX(g.journal_number) AS number, MAX(g.origin) AS origin, MAX(g.jrnl) AS jrnl,
+               MAX(g.source_type) AS source_type,
+               COALESCE(MAX(g.journal_description), MAX(g.description)) AS description, SUM(g.debit) AS amount,
+               string_agg(DISTINCT g.account_name, ' · ') AS accounts, MAX(g.posted_at) AS posted_at,
+               bool_or(g.subtype='CASH' AND g.debit > 0) AS cash_in, bool_or(g.subtype='CASH' AND g.credit > 0) AS cash_out
+        FROM fin_v_ledger g
+        WHERE g.legal_entity_id=%s AND NOT g.hidden AND g.journal_date <= %s
+          AND g.journal_date >= (SELECT MAX(journal_date) FROM fin_v_ledger WHERE legal_entity_id=%s AND journal_date <= %s) - 31
+        GROUP BY 1 ORDER BY MAX(g.journal_date) DESC, MAX(g.posted_at) DESC NULLS LAST, 1 DESC LIMIT 12""",
+        (entity_id, as_of, entity_id, as_of))
+    live = bool(q1(conn, "SELECT 1 FROM fin_settings WHERE legal_entity_id=%s AND cutover_date IS NOT NULL", (entity_id,)))
     top_customers = [{"customer_id": r["customer_id"], "name": r["customer_name"], "balance": r["total"]} for r in ar["rows"][:5]]
     pending = {
         "journals_awaiting_approval": q1(conn, "SELECT COUNT(*) n FROM fin_journals WHERE legal_entity_id=%s AND status='SUBMITTED'", (entity_id,))["n"],
@@ -61,7 +91,8 @@ def control_tower(conn, entity_id: str, as_of: dt.date) -> Dict[str, Any]:
         },
         "cash_accounts": cash, "ar_aging": {"buckets": ar["buckets"], "totals": ar["bucket_totals"]},
         "ap_aging": {"buckets": ap["buckets"], "totals": ap["bucket_totals"]},
-        "trend": trend, "top_customers": top_customers, "pending": pending, "health": health,
+        "trend": trend, "trend_to": trend_to, "cash_trend": cash_trend, "recent": recent, "latest_entry": latest, "live": live,
+        "top_customers": top_customers, "pending": pending, "health": health,
         "health_failures": sum(1 for h in health if h["status"] == "FAIL"),
     }
 
@@ -108,3 +139,118 @@ def activity_in_books(conn, entity_id: str, date_from: dt.date, date_to: dt.date
             "totals": {k: tot(k) for k in ("revenue", "cost_of_sales", "expenses", "cash", "receivables", "payables", "stock")},
             "pipeline": [{"source_type": k, **{st.lower(): n for st, n in v.items()}} for k, v in sorted(by_type.items())],
             "failed": failed, "waiting": waiting[:50]}
+
+
+# ---------------------------------------------------------------------------
+# Money movement: the bank and cash accounts, and where their money came from and went (Control Tower, 9 Dec 2026)
+# ---------------------------------------------------------------------------
+
+# How the other side of a bank / cash line is named, by its account's subtype. Expenses and payables keep their own
+# account name (Diesel, Salaries payable...) so the picture says what the money was spent on.
+_SOURCE = {"RECEIVABLE": "Patients & HMOs paying their bills", "SALES": "Paid at the counter",
+           "OTHER_INCOME": "Other income", "EQUITY": "Capital", "LONG_TERM_LIABILITY": "Loans received",
+           "OTHER_CURRENT_LIABILITY": "Deposits & other money held", "PAYABLE": "Supplier refunds"}
+_USE = {"PAYABLE": "Suppliers", "COST_OF_SALES": "Direct costs", "FIXED_ASSET": "Assets bought",
+        "INVENTORY": "Stock bought", "RECEIVABLE": "Refunds to patients & HMOs", "LONG_TERM_LIABILITY": "Loan repayments",
+        "EQUITY": "Drawings & dividends", "SALES": "Refunds & reversals of sales"}
+_NAMED_USES = {"OPERATING_EXPENSE", "OTHER_EXPENSE", "OTHER_CURRENT_LIABILITY"}
+
+
+def _fold(groups: Dict[str, Decimal], keep: int, other: str):
+    """The largest `keep` groups by amount, the rest folded into one `other` line (never a long tail of slivers)."""
+    rows = sorted(((k, v) for k, v in groups.items() if v > 0), key=lambda kv: -kv[1])
+    out = [{"name": k, "amount": money(v)} for k, v in rows[:keep]]
+    rest = sum((v for _, v in rows[keep:]), ZERO)
+    if rest > 0:
+        out.append({"name": other, "amount": money(rest), "other": True,
+                    "parts": [{"name": k, "amount": money(v)} for k, v in rows[keep:]]})
+    return out
+
+
+def money_movement(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
+    """How money moved through the bank and cash accounts in a period, from the ledger itself:
+      - balance: the total of all bank and cash accounts at the end of each day (or month, over ~3 months)
+      - periods: money in and money out of each day / month (transfers between the hospital's own accounts excluded)
+      - sources / uses: where the money came from and where it went - the other side of each bank / cash posting,
+        named by what it is (patients & HMOs, suppliers, salaries, diesel...). A posting whose other side is mixed is
+        split in proportion, so the sources add up exactly to money in and the uses to money out.
+      - transfers: money moved between the hospital's own accounts (shown apart: it is neither in nor out)
+      - accounts: each bank / cash account's opening, in, out and closing, to open its ledger"""
+    monthly = (date_to - date_from).days > 92
+    grain = "month" if monthly else "day"
+    bucket = "date_trunc('month', g.journal_date)::date" if monthly else "g.journal_date"
+    base = "g.legal_entity_id=%s AND g.subtype='CASH' AND NOT g.hidden"
+    # one transaction: a Roy Books journal, or a Sage history transaction (its lines share source_id; no journal row)
+    tkey = "COALESCE(g.journal_id::text, 'S:' || g.source_id)"
+    opening = money(q1(conn, f"SELECT COALESCE(SUM(g.debit-g.credit),0) v FROM fin_v_ledger g WHERE {base} AND g.journal_date < %s",
+                       (entity_id, date_from))["v"])
+    # cash per journal: a journal whose cash lines net to nil only moved money between own accounts (a transfer)
+    per = q(conn, f"""
+        WITH cj AS (SELECT {tkey} AS t, MIN(g.journal_date) AS d, SUM(g.debit-g.credit) AS net, SUM(g.debit) AS dr
+                    FROM fin_v_ledger g WHERE {base} AND g.journal_date BETWEEN %s AND %s GROUP BY 1)
+        SELECT {bucket.replace('g.journal_date', 'cj.d')} AS p,
+               COALESCE(SUM(cj.net) FILTER (WHERE cj.net > 0), 0) AS money_in,
+               COALESCE(-SUM(cj.net) FILTER (WHERE cj.net < 0), 0) AS money_out,
+               COALESCE(SUM(cj.dr) FILTER (WHERE cj.net = 0), 0) AS transfers,
+               COUNT(*) FILTER (WHERE cj.net <> 0) AS entries
+        FROM cj GROUP BY 1 ORDER BY 1""", (entity_id, date_from, date_to))
+    periods, bal = [], opening
+    for r in per:
+        i, o = money(r["money_in"]), money(r["money_out"])
+        bal += i - o
+        periods.append({"period": r["p"], "money_in": i, "money_out": o, "net": i - o, "balance": bal,
+                        "transfers": money(r["transfers"]), "entries": r["entries"]})
+    # the other side of each cash journal, shared out in proportion to the journal's cash in (or out)
+    sides = q(conn, f"""
+        WITH cj AS (SELECT {tkey} AS t, SUM(g.debit-g.credit) AS net FROM fin_v_ledger g
+                    WHERE {base} AND g.journal_date BETWEEN %s AND %s GROUP BY 1 HAVING SUM(g.debit-g.credit) <> 0)
+        SELECT cj.t AS journal_id, cj.net, l.subtype, l.account_name, SUM(l.credit - l.debit) AS gives
+        FROM fin_v_ledger l JOIN cj ON cj.t = {tkey.replace('g.', 'l.')}
+        WHERE l.legal_entity_id=%s AND l.subtype <> 'CASH' AND NOT l.hidden
+          AND l.journal_date BETWEEN %s AND %s
+        GROUP BY cj.t, cj.net, l.subtype, l.account_name""", (entity_id, date_from, date_to, entity_id, date_from, date_to))
+    by_journal: Dict[str, list] = {}
+    for s in sides:
+        by_journal.setdefault(str(s["journal_id"]), []).append(s)
+    src: Dict[str, Decimal] = {}
+    use: Dict[str, Decimal] = {}
+    for lines in by_journal.values():
+        net = Decimal(str(lines[0]["net"]))
+        inflow = net > 0
+        # money in: the accounts that gave (credit side); money out: the accounts that took (debit side)
+        parts = [(l, Decimal(str(l["gives"])) if inflow else -Decimal(str(l["gives"]))) for l in lines]
+        parts = [(l, v) for l, v in parts if v > 0]
+        total = sum((v for _, v in parts), ZERO)
+        if total <= 0:
+            continue
+        for l, v in parts:
+            share = abs(net) * v / total
+            st, nm = l["subtype"], l["account_name"]
+            if inflow:
+                key = _SOURCE.get(st) or nm
+                src[key] = src.get(key, ZERO) + share
+            else:
+                key = nm if st in _NAMED_USES else (_USE.get(st) or nm)
+                use[key] = use.get(key, ZERO) + share
+    accounts = q(conn, f"""
+        SELECT g.account_id::text AS account_id, g.account_code AS code, g.account_name AS name,
+               COALESCE(SUM(g.debit-g.credit) FILTER (WHERE g.journal_date < %s), 0) AS opening,
+               COALESCE(SUM(g.debit) FILTER (WHERE g.journal_date BETWEEN %s AND %s), 0) AS money_in,
+               COALESCE(SUM(g.credit) FILTER (WHERE g.journal_date BETWEEN %s AND %s), 0) AS money_out,
+               COALESCE(SUM(g.debit-g.credit) FILTER (WHERE g.journal_date <= %s), 0) AS closing
+        FROM fin_v_ledger g WHERE {base} AND g.journal_date <= %s
+        GROUP BY g.account_id, g.account_code, g.account_name
+        HAVING COALESCE(SUM(g.debit-g.credit) FILTER (WHERE g.journal_date <= %s), 0) <> 0
+            OR COALESCE(SUM(g.debit+g.credit) FILTER (WHERE g.journal_date BETWEEN %s AND %s), 0) <> 0
+        ORDER BY 7 DESC""",
+        (date_from, date_from, date_to, date_from, date_to, date_to, entity_id, date_to, date_to, date_from, date_to))
+    for a in accounts:
+        for k in ("opening", "money_in", "money_out", "closing"):
+            a[k] = money(a[k])
+    money_in = sum((p["money_in"] for p in periods), ZERO)
+    money_out = sum((p["money_out"] for p in periods), ZERO)
+    last = q1(conn, f"SELECT MAX(g.journal_date) d FROM fin_v_ledger g WHERE {base}", (entity_id,))["d"]
+    return {"from": date_from, "to": date_to, "grain": grain, "last_activity": last, "opening": opening, "closing": opening + money_in - money_out,
+            "money_in": money_in, "money_out": money_out, "transfers": sum((p["transfers"] for p in periods), ZERO),
+            "periods": periods, "sources": _fold(src, 6, "Everything else in"), "uses": _fold(use, 8, "Everything else out"),
+            "accounts": accounts}

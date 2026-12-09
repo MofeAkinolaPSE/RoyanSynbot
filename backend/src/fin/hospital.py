@@ -8,6 +8,7 @@ royan_inventory_batches stays the live shelf. Roy Books keeps the VALUED side
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from decimal import Decimal
 from typing import Any, Dict, Optional
 
@@ -117,11 +118,12 @@ def load_pharmacy_opening_stock(conn, ctx, as_of: dt.date) -> Dict[str, Any]:
     # left out (go-live posts those receipts on the day they came in, against the supplier's bill).
     # A batch received without a cost takes the drug's latest known cost (another batch, else the drug list), so its
     # dispenses carry a cost of sales instead of failing (finance meeting, 9 Dec 2026).
-    for b in q(conn, """SELECT b.id, b.formulary_id, b.batch_number, b.expiry_date,
-                               COALESCE(NULLIF(b.unit_cost, 0),
+    # Free stock (received free, pharmacy meeting Dec 2026) opens at nil: the quantity is tracked, it carries no value.
+    for b in q(conn, """SELECT b.id, b.formulary_id, b.batch_number, b.expiry_date, b.is_free,
+                               CASE WHEN b.is_free THEN 0 ELSE COALESCE(NULLIF(b.unit_cost, 0),
                                         (SELECT x.unit_cost FROM royan_inventory_batches x WHERE x.formulary_id = b.formulary_id
                                            AND COALESCE(x.unit_cost, 0) > 0 ORDER BY x.received_at DESC NULLS LAST, x.id DESC LIMIT 1),
-                                        (SELECT NULLIF(f.unit_cost, 0) FROM royan_drug_formulary f WHERE f.id = b.formulary_id)) AS unit_cost,
+                                        (SELECT NULLIF(f.unit_cost, 0) FROM royan_drug_formulary f WHERE f.id = b.formulary_id)) END AS unit_cost,
                                b.quantity_on_hand + COALESCE(d.qty, 0)
                                  - CASE WHEN b.external_source IS NULL AND (b.received_at AT TIME ZONE 'Africa/Lagos')::date > %s
                                         THEN COALESCE(b.quantity_received, 0) ELSE 0 END AS quantity_on_hand
@@ -133,7 +135,7 @@ def load_pharmacy_opening_stock(conn, ctx, as_of: dt.date) -> Dict[str, Any]:
                                  - CASE WHEN b.external_source IS NULL AND (b.received_at AT TIME ZONE 'Africa/Lagos')::date > %s
                                         THEN COALESCE(b.quantity_received, 0) ELSE 0 END > 0
                         ORDER BY b.formulary_id, b.expiry_date NULLS LAST, b.id""", (as_of, as_of, as_of)):
-        if not b["unit_cost"] or Decimal(str(b["unit_cost"])) <= 0:
+        if not b["is_free"] and (not b["unit_cost"] or Decimal(str(b["unit_cost"])) <= 0):
             skipped_no_cost.append(b["id"])
             continue
         sku = ensure_product(conn, ctx.entity_id, b["formulary_id"])
@@ -309,7 +311,7 @@ def stock_reconciliation(conn, entity_id: str, as_of: Optional[dt.date] = None) 
                         WHERE legal_entity_id=%s AND qty_remaining <> 0""", (entity_id,))
     shelf = q1(conn, """SELECT COUNT(*) lines, COUNT(DISTINCT formulary_id) items,
                                COALESCE(SUM(quantity_on_hand*unit_cost) FILTER (WHERE unit_cost > 0),0) value,
-                               COUNT(*) FILTER (WHERE COALESCE(unit_cost,0) <= 0) no_cost,
+                               COUNT(*) FILTER (WHERE COALESCE(unit_cost,0) <= 0 AND NOT is_free) no_cost,
                                COUNT(*) FILTER (WHERE expiry_date < %s) expired,
                                COALESCE(SUM(quantity_on_hand*unit_cost) FILTER (WHERE expiry_date < %s AND unit_cost > 0),0) expired_value
                         FROM royan_inventory_batches WHERE quantity_on_hand > 0""", (as_of, as_of))
@@ -336,8 +338,8 @@ def set_batch_unit_cost(conn, ctx, ops_batch_id: Any, unit_cost: Any, reason: Op
     A batch with no cost was left out of the go-live opening stock, so it is not in the books at all. Setting its cost
     records it on the pharmacy batch and brings the batch into the books at that cost, the same way the opening stock
     was posted: Dr Inventory / Cr Beginning Balance Equity, dated today, with an audit record. A batch the books
-    already value keeps its cost here: changing that needs a stock adjustment (out at the old cost, in at the new),
-    so the books never change value silently."""
+    already value is revalued instead (_revalue_batch): what is left of it moves to the new cost, the difference
+    posted against stock adjustments with an audit record, so the books never change value silently."""
     from src.fin import posting, rules
     ctx.require("inventory.adjustment.create")
     try:
@@ -356,9 +358,7 @@ def set_batch_unit_cost(conn, ctx, ops_batch_id: Any, unit_cost: Any, reason: Op
                            JOIN fin_batches fb ON fb.id = l.batch_id WHERE fb.legal_entity_id=%s AND fb.ops_batch_id=%s""",
                   (ctx.entity_id, b["id"]))
     if in_books and Decimal(str(in_books["q"] or 0)) > 0:
-        raise FinError("INVALID_STATE_TRANSITION",
-                       f"This batch is already valued in the books at {money(in_books['c'])} each. To change it, raise a stock "
-                       "adjustment: take the quantity out at the old cost and back in at the new one.")
+        return _revalue_batch(conn, ctx, b, uc, reason)
     sku = ensure_product(conn, ctx.entity_id, b["formulary_id"])
     bid = fin_batch_for_ops(conn, ctx.entity_id, sku, b["id"], b["batch_number"], b["expiry_date"])
     today = dt.date.today()
@@ -390,11 +390,16 @@ def count_overview(conn, entity_id: str) -> Dict[str, Any]:
     today = dt.date.today()
     rows = q(conn, """
         SELECT b.id AS ops_batch_id, b.formulary_id, f.code AS sku, COALESCE(f.generic_name, f.brand_name) AS product_name,
-               f.strength, b.batch_number, b.expiry_date, b.quantity_on_hand AS shelf_qty, b.unit_cost,
+               f.strength, b.batch_number, b.expiry_date, b.quantity_on_hand AS shelf_qty, b.unit_cost, b.is_free,
                b.quantity_on_hand * COALESCE(b.unit_cost, 0) AS shelf_value, b.location,
-               COALESCE(fb.status, 'NOT IN BOOKS') AS batch_status, bk.book_qty, bk.book_value, lc.last_counted
+               COALESCE(fb.status, 'NOT IN BOOKS') AS batch_status, bk.book_qty, bk.book_value, lc.last_counted,
+               sp.price AS selling_price
         FROM royan_inventory_batches b
         JOIN royan_drug_formulary f ON f.id = b.formulary_id
+        LEFT JOIN LATERAL (SELECT COALESCE(NULLIF(r.mrp, 0), NULLIF(r.sale_price, 0)) AS price FROM royan_pharmacy_item_rates r
+                           WHERE r.formulary_id = b.formulary_id AND r.is_active
+                             AND COALESCE(NULLIF(r.mrp, 0), NULLIF(r.sale_price, 0)) IS NOT NULL
+                           ORDER BY r.created_at DESC LIMIT 1) sp ON TRUE
         LEFT JOIN fin_batches fb ON fb.legal_entity_id=%s AND fb.ops_batch_id = b.id
         LEFT JOIN LATERAL (SELECT SUM(l.qty_remaining) book_qty, SUM(l.qty_remaining*l.unit_cost) book_value
                            FROM fin_cost_layers l WHERE l.batch_id = fb.id) bk ON TRUE
@@ -406,8 +411,14 @@ def count_overview(conn, entity_id: str) -> Dict[str, Any]:
         ORDER BY lower(COALESCE(f.generic_name, f.brand_name)), b.expiry_date NULLS LAST""", (entity_id,))
     for r in rows:
         r["expired"] = bool(r["expiry_date"] and r["expiry_date"] < today)
-        r["no_cost"] = not r["unit_cost"] or Decimal(str(r["unit_cost"])) <= 0
+        r["no_cost"] = not r["is_free"] and (not r["unit_cost"] or Decimal(str(r["unit_cost"])) <= 0)
         r["difference"] = (Decimal(str(r["book_qty"] or 0)) - Decimal(str(r["shelf_qty"] or 0))) if r["book_qty"] is not None else None
+        # selling price (revenue) against unit cost (cost of sales): the margin on each one sold
+        sp, uc = r.get("selling_price"), r["unit_cost"]
+        r["sales_value"] = money(Decimal(str(sp)) * Decimal(str(r["shelf_qty"] or 0))) if sp else None
+        r["margin"] = money(Decimal(str(sp)) - Decimal(str(uc))) if sp and not r["no_cost"] else None
+        r["margin_pct"] = (round(float(r["margin"]) / float(sp) * 100, 1) if r["margin"] is not None and Decimal(str(sp)) > 0 else None)
+    priced = [r for r in rows if r["sales_value"] is not None]
     return {"lines": rows,
             "summary": {"items": len({r["formulary_id"] for r in rows}), "lines": len(rows),
                         "shelf_value": sum((Decimal(str(r["shelf_value"] or 0)) for r in rows), Decimal("0")),
@@ -415,7 +426,10 @@ def count_overview(conn, entity_id: str) -> Dict[str, Any]:
                         "expired_lines": sum(1 for r in rows if r["expired"]),
                         "no_cost_lines": sum(1 for r in rows if r["no_cost"]),
                         "not_in_books": sum(1 for r in rows if r["batch_status"] == "NOT IN BOOKS"),
-                        "never_counted": len({r["formulary_id"] for r in rows if not r["last_counted"]})}}
+                        "never_counted": len({r["formulary_id"] for r in rows if not r["last_counted"]}),
+                        "sales_value": sum((r["sales_value"] for r in priced), Decimal("0")),
+                        "margin_value": sum((r["margin"] * Decimal(str(r["shelf_qty"] or 0)) for r in rows if r["margin"] is not None), Decimal("0")),
+                        "no_price_items": len({r["formulary_id"] for r in rows if not r.get("selling_price")})}}
 
 
 # ---------------------------------------------------------------------------
@@ -429,8 +443,10 @@ def go_live(conn, ctx, cutover: dt.date) -> Dict[str, Any]:
       2. Their value is posted as an opening entry - Dr Inventory / Cr Beginning Balance Equity - because Royan's
          Sage expensed drugs when bought and carried no stock balance; without it every dispense would credit an
          inventory account that never had a debit.
-      3. The cut-over date is set: every bill, payment, discount, waiver, dispense and goods-received from that day
-         posts as it happens, so the ledger, P&L, balance sheet and each patient's account move in real time.
+      3. Every department store (laboratory, immunisation, theatre, ward...) goes into the books the same way: its
+         unexpired stock at cost, Dr the store's inventory / Cr Beginning Balance Equity (dept_stock.confirm_all).
+      4. The cut-over date is set: every bill, payment, discount, waiver, dispense, store movement and goods-received
+         from that day posts as it happens, so the ledger, P&L, balance sheet and each patient's account move in real time.
     Finance's year-end opening balances can be loaded later (Setup › Opening balances) to re-base the books."""
     from src.fin import posting, rules, setup
     ctx.require("migration.load")
@@ -457,6 +473,9 @@ def go_live(conn, ctx, cutover: dt.date) -> Dict[str, Any]:
             source_ref="PHARMACY-OPENING", journal_type="ADJUSTMENT")
         out["opening_entry"] = j["journal_number"]
     out["opening_stock_value"] = value
+    from src.fin import dept_stock
+    stores = dept_stock.confirm_all(conn, ctx, as_of)
+    out["stores"] = ", ".join(f"{s['department']} {s['value']}" for s in stores) or "already in the books"
     setup.update_settings(conn, ctx, {"cutover_date": cutover})
     audit.record(conn, ctx, "BOOKS_LIVE", "settings", ctx.entity_id, metadata={k: str(v) for k, v in out.items()})
     return out
@@ -544,3 +563,177 @@ def data_coverage(conn, entity_id: str) -> Dict[str, Any]:
                      "date_to": cut - dt.timedelta(days=1),
                      "fix": "Hope's last export ends here; a fresh Hope extract or the trial balance above covers it."})
     return {"ledger": ledger, "cutover": cut, "operations": ops, "department_stock": stock, "gaps": gaps}
+
+
+
+def _revalue_batch(conn, ctx, b: Dict[str, Any], uc: Decimal, reason: Optional[str]) -> Dict[str, Any]:
+    """Change the unit cost of a batch the books already value (finance meeting, 9 Dec 2026: edit the unit cost and
+    save it, and the books follow). What is left of the batch is revalued at the new cost: the difference goes
+    Dr / Cr Inventory against stock adjustments, dated today, with an audit record; later dispenses cost at the new
+    figure. What was already dispensed keeps the cost it went out at."""
+    from src.fin import posting, rules
+    layers = q(conn, """SELECT l.id, l.qty_remaining, l.unit_cost, l.sku FROM fin_cost_layers l JOIN fin_batches fb ON fb.id = l.batch_id
+                        WHERE fb.legal_entity_id=%s AND fb.ops_batch_id=%s AND l.qty_remaining > 0 FOR UPDATE OF l""",
+             (ctx.entity_id, b["id"]))
+    diff = money(sum(((uc - Decimal(str(l["unit_cost"]))) * Decimal(str(l["qty_remaining"])) for l in layers), Decimal("0")))
+    qty_left = sum((Decimal(str(l["qty_remaining"])) for l in layers), Decimal("0"))
+    sku = layers[0]["sku"] if layers else None
+    old = layers[0]["unit_cost"] if layers else b["unit_cost"]
+    for l in layers:
+        ex(conn, "UPDATE fin_cost_layers SET unit_cost=%s WHERE id=%s", (uc, l["id"]))
+    ex(conn, "UPDATE royan_inventory_batches SET unit_cost=%s WHERE id=%s", (uc, b["id"]))
+    j = None
+    if diff != 0:
+        inv = rules.product_accounts(conn, ctx.entity_id, sku)["inventory_account_id"]
+        adj = rules.account(conn, ctx.entity_id, "INVENTORY_ADJUSTMENT")
+        up = diff > 0
+        j = posting.post_system(conn, ctx, event_type="STOCK_REVALUED", journal_date=dt.date.today(), lines=[
+            {"account_id": inv, "debit": diff if up else Decimal("0"), "credit": Decimal("0") if up else -diff, "product_sku": sku,
+             "description": f"Unit cost {money(old)} -> {money(uc)} on {qty_left:g} left of batch {b['batch_number']}"},
+            {"account_id": adj["id"], "debit": Decimal("0") if up else -diff, "credit": diff if up else Decimal("0"),
+             "description": f"Stock revalued: {sku} batch {b['batch_number']}"}],
+            description=f"Unit cost changed - {sku} batch {b['batch_number']}: {money(old)} -> {money(uc)}",
+            source_type="STOCK_ADJUSTMENT", source_id=f"REVALUE-{b['id']}-{uuid.uuid4().hex[:6]}",
+            source_ref=f"REVALUE-{b['id']}", journal_type="ADJUSTMENT")
+    audit.record(conn, ctx, "BATCH_UNIT_COST_CHANGED", "batch", str(b["id"]), ref=f"{sku} {b['batch_number']}",
+                 before={"unit_cost": str(old)}, after={"unit_cost": str(uc), "revaluation": str(diff)}, reason=reason)
+    return {"ops_batch_id": b["id"], "sku": sku, "unit_cost": str(uc), "quantity": str(qty_left), "value": str(diff),
+            "journal": j["journal_number"] if j else None, "revalued": True}
+
+
+def set_selling_price(conn, ctx, formulary_id: int, price: Any, reason: Optional[str] = None) -> Dict[str, Any]:
+    """The price a drug sells at (finance: "value cost") - what the bill charges, so revenue. Kept as a new pharmacy
+    rate; the earlier ones stay as history (inactive). Its unit cost stays on the batches (cost of sales)."""
+    ctx.require("inventory.adjustment.create")
+    try:
+        p = money(Decimal(str(price)))
+    except Exception:
+        raise invalid("Enter the selling price as a number")
+    if p <= 0:
+        raise invalid("The selling price must be more than zero")
+    f = q1(conn, "SELECT id, code, COALESCE(generic_name, brand_name) AS name FROM royan_drug_formulary WHERE id=%s", (formulary_id,))
+    if not f:
+        raise not_found("Drug", formulary_id)
+    old = q1(conn, """SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates WHERE formulary_id=%s
+                      AND is_active ORDER BY created_at DESC LIMIT 1""", (formulary_id,))
+    ex(conn, "UPDATE royan_pharmacy_item_rates SET is_active=false WHERE formulary_id=%s AND is_active", (formulary_id,))
+    ex(conn, """INSERT INTO royan_pharmacy_item_rates (formulary_id, mrp, sale_price, is_active, created_at)
+                VALUES (%s, %s, %s, true, now())""", (formulary_id, p, p))
+    audit.record(conn, ctx, "SELLING_PRICE_SET", "drug", str(formulary_id), ref=f["code"],
+                 before={"price": str(old["p"]) if old and old["p"] is not None else None}, after={"price": str(p)}, reason=reason)
+    return {"formulary_id": formulary_id, "name": f["name"], "selling_price": str(p),
+            "before": str(old["p"]) if old and old["p"] is not None else None}
+
+
+def stock_match(conn, entity_id: str) -> Dict[str, Any]:
+    """What the pharmacy (and each department store) says it holds, beside what Roy Books says, item by item
+    (9 Dec 2026: "link what the pharmacy is saying and what the finance is saying"). Pharmacy = its live batches
+    (royan_inventory_batches: quantity on the shelf x its unit cost). Roy Books = the FIFO cost layers still holding
+    stock. Each item gets a status and the next step, so the two can be brought together:
+      MATCH          same quantity and value
+      NOT_IN_BOOKS   on the shelf, not in the books (before go-live every item; after it, a batch with no cost)
+      NO_COST        on the shelf without a unit cost, so it carries no value anywhere
+      QTY_DIFFERS    the counts disagree - count the shelf (Stock counts) and post the difference
+      COST_DIFFERS   same quantity, different value - the unit cost on one side changed
+      BOOKS_ONLY     the books hold stock the shelf no longer has - count it, or post the dispenses that failed"""
+    live = bool(q1(conn, "SELECT 1 FROM fin_settings WHERE legal_entity_id=%s AND cutover_date IS NOT NULL", (entity_id,)))
+    rows = q(conn, """
+        WITH shelf AS (
+            SELECT b.formulary_id, SUM(b.quantity_on_hand) AS qty,
+                   SUM(b.quantity_on_hand * COALESCE(b.unit_cost, 0)) AS value,
+                   COUNT(*) FILTER (WHERE COALESCE(b.unit_cost, 0) <= 0 AND NOT b.is_free) AS no_cost, COUNT(*) AS batches
+            FROM royan_inventory_batches b WHERE b.quantity_on_hand > 0 GROUP BY b.formulary_id),
+        books AS (
+            SELECT p.formulary_id, p.sku, SUM(l.qty_remaining) AS qty, SUM(l.qty_remaining * l.unit_cost) AS value
+            FROM fin_cost_layers l JOIN fin_products p ON p.legal_entity_id = l.legal_entity_id AND p.sku = l.sku
+            WHERE l.legal_entity_id = %s AND l.qty_remaining <> 0 AND p.formulary_id IS NOT NULL
+            GROUP BY p.formulary_id, p.sku)
+        SELECT COALESCE(s.formulary_id, k.formulary_id) AS formulary_id, k.sku,
+               COALESCE(f.generic_name, f.brand_name) AS product_name, f.strength,
+               COALESCE(s.qty, 0) AS shelf_qty, COALESCE(s.value, 0) AS shelf_value, COALESCE(s.no_cost, 0) AS no_cost,
+               COALESCE(s.batches, 0) AS batches, COALESCE(k.qty, 0) AS book_qty, COALESCE(k.value, 0) AS book_value
+        FROM shelf s FULL JOIN books k ON k.formulary_id = s.formulary_id
+        LEFT JOIN royan_drug_formulary f ON f.id = COALESCE(s.formulary_id, k.formulary_id)
+        ORDER BY lower(COALESCE(f.generic_name, f.brand_name))""", (entity_id,))
+    counts: Dict[str, int] = {}
+    for r in rows:
+        sq, sv = Decimal(str(r["shelf_qty"])), money(Decimal(str(r["shelf_value"])))
+        bq, bv = Decimal(str(r["book_qty"])), money(Decimal(str(r["book_value"])))
+        r["shelf_value"], r["book_value"] = sv, bv
+        r["qty_difference"], r["value_difference"] = sq - bq, sv - bv
+        if sq > 0 and r["no_cost"]:
+            st, todo = "NO_COST", "Enter its unit cost (Unit cost and selling price): that brings it into the books."
+        elif sq > 0 and bq == 0:
+            st, todo = "NOT_IN_BOOKS", ("Press Go live now: the shelf becomes the opening stock." if not live else
+                                        "Received without reaching the books: check Close & Controls > Activity in the books.")
+        elif sq == 0 and bq > 0:
+            st, todo = "BOOKS_ONLY", "The shelf is empty but the books still hold it: count it, or post the dispenses that failed."
+        elif sq != bq:
+            st, todo = "QTY_DIFFERS", "Count the shelf (Stock counts): posting the count brings the books to the shelf."
+        elif abs(sv - bv) >= Decimal("1"):
+            st, todo = "COST_DIFFERS", "Same quantity, different value: set the unit cost again so both sides use one cost."
+        else:
+            st, todo = "MATCH", ""
+        r["status"], r["next_step"] = st, todo
+        counts[st] = counts.get(st, 0) + 1
+    stores = q(conn, """
+        SELECT s.department, COUNT(*) FILTER (WHERE s.quantity > 0) AS batches,
+               COALESCE(SUM(s.quantity * COALESCE(s.unit_cost, 0)), 0) AS shelf_value,
+               COUNT(*) FILTER (WHERE s.quantity > 0 AND COALESCE(s.unit_cost, 0) <= 0) AS no_cost,
+               bool_or(s.in_books) AS in_books,
+               (SELECT COALESCE(SUM(l.qty_remaining * l.unit_cost), 0) FROM fin_cost_layers l
+                  JOIN fin_products p ON p.legal_entity_id = l.legal_entity_id AND p.sku = l.sku
+                 WHERE l.legal_entity_id = %s AND p.department = s.department AND l.qty_remaining <> 0) AS book_value
+        FROM royan_department_stock s WHERE s.is_active GROUP BY s.department ORDER BY s.department""", (entity_id,))
+    for s in stores:
+        s["shelf_value"], s["book_value"] = money(Decimal(str(s["shelf_value"]))), money(Decimal(str(s["book_value"])))
+        s["difference"] = s["shelf_value"] - s["book_value"]
+        s["next_step"] = ("Count the store, then put it in the books (Stock > All departments)." if not s["in_books"] else
+                          "Count the store: the count posts the difference." if abs(s["difference"]) >= 1 else "")
+    return {"live": live, "items": rows, "counts": counts, "stores": stores,
+            "totals": {"shelf_value": sum((r["shelf_value"] for r in rows), Decimal("0")),
+                       "book_value": sum((r["book_value"] for r in rows), Decimal("0"))}}
+
+
+
+def archive_free_batch(conn, ctx, ops_batch_id: int, reason: str, actor: Optional[str] = None) -> Dict[str, Any]:
+    """Archive the rest of a free pharmacy batch (pharmacy meeting, Dec 2026). The shelf goes to nil and the batch is
+    marked ARCHIVED with who, when, how many and why. Once the books are live the same quantity leaves Roy Books' cost
+    layers; free stock came in at nil, so nothing is posted unless the batch was later given a cost (then the value
+    goes Dr stock adjustments / Cr inventory). Paid stock is refused: it leaves through a stock adjustment."""
+    from src.fin import posting, rules
+    b = q1(conn, """SELECT b.*, COALESCE(f.generic_name, f.brand_name) AS drug FROM royan_inventory_batches b
+                    JOIN royan_drug_formulary f ON f.id=b.formulary_id WHERE b.id=%s FOR UPDATE OF b""", (ops_batch_id,))
+    if not b:
+        raise not_found("Batch", ops_batch_id)
+    if not b["is_free"]:
+        raise invalid("Only free stock can be archived. Stock the hospital paid for leaves the shelf through an adjustment "
+                      "(expired, damaged or a count), which Finance approves.")
+    left = Decimal(str(b["quantity_on_hand"] or 0))
+    if left <= 0:
+        raise invalid("Nothing is left of this batch to archive")
+    ex(conn, """UPDATE royan_inventory_batches SET quantity_on_hand=0, status='ARCHIVED', archived_at=now(), archived_by=%s,
+                archived_qty=%s, archive_reason=%s, updated_at=now() WHERE id=%s""", (actor, left, reason, ops_batch_id))
+    jn, value = None, Decimal("0")
+    fb = q1(conn, """SELECT fb.id, fb.sku, COALESCE(SUM(l.qty_remaining),0) AS q FROM fin_batches fb
+                     LEFT JOIN fin_cost_layers l ON l.batch_id=fb.id AND l.qty_remaining > 0
+                     WHERE fb.legal_entity_id=%s AND fb.ops_batch_id=%s GROUP BY fb.id, fb.sku""", (ctx.entity_id, ops_batch_id))
+    if fb and Decimal(str(fb["q"])) > 0:
+        t = inventory.issue(conn, ctx, sku=fb["sku"], quantity=min(left, Decimal(str(fb["q"]))), txn_type="ADJUSTMENT",
+                            txn_date=dt.date.today(), batch_id=str(fb["id"]), source_type="FREE_STOCK_ARCHIVED",
+                            source_id=str(ops_batch_id), reference=f"ARCHIVE-{b['batch_number']}", reason=reason, mirror=False)
+        value = money(t["cost"])
+        if value > 0:
+            acc = rules.product_accounts(conn, ctx.entity_id, fb["sku"])
+            adj = rules.account(conn, ctx.entity_id, "INVENTORY_ADJUSTMENT")
+            j = posting.post_system(conn, ctx, event_type="FREE_STOCK_ARCHIVED", journal_date=dt.date.today(), lines=[
+                {"account_id": adj["id"], "debit": value, "product_sku": fb["sku"], "description": f"Free stock archived: {reason}"},
+                {"account_id": acc["inventory_account_id"], "credit": value, "product_sku": fb["sku"]}],
+                description=f"Free stock archived - {b['drug']} batch {b['batch_number']}", source_type="STOCK_ADJUSTMENT",
+                source_id=f"ARCHIVE-{ops_batch_id}", source_ref=f"ARCHIVE-{b['batch_number']}", journal_type="ADJUSTMENT")
+            inventory.link_journal(conn, [str(t["id"])], j["id"])
+            jn = j["journal_number"]
+    audit.record(conn, ctx, "FREE_STOCK_ARCHIVED", "batch", str(ops_batch_id), ref=f"{b['drug']} {b['batch_number']}",
+                 before={"quantity": str(left)}, after={"quantity": "0"}, reason=reason)
+    return {"batch_id": ops_batch_id, "drug": b["drug"], "batch_number": b["batch_number"], "quantity": str(left),
+            "value": str(value), "journal": jn}

@@ -800,6 +800,13 @@ def _post_pharmacy_receipt(conn, ctx, s, payload, event_id):
     batch_id = hospital.fin_batch_for_ops(conn, ctx.entity_id, sku, payload.get("ops_batch_id"), payload["batch_number"],
                                           payload.get("expiry_date"))
     unit = Decimal(str(payload.get("unit_cost") or 0))
+    if payload.get("free"):
+        # received free (no supplier invoice): the books carry the quantity at nil, so it sells with no cost of sales
+        t = inventory.receive(conn, ctx, sku=sku, quantity=payload["quantity"], unit_cost=0, txn_type="PURCHASE", txn_date=d,
+                              batch_id=batch_id, source_type="PHARMACY_RECEIPT", source_id=str(event_id), reference=ref,
+                              reason=f"Received free{(' from ' + payload['supplier']) if payload.get('supplier') else ''}",
+                              mirror=False)
+        return ("POSTED", ref, d, "INVENTORY_TXN", str(t["id"]), f"{payload['quantity']} received free (no value, no bill expected)")
     if unit <= 0:
         raise invalid(f"{ref}: the pharmacy recorded no unit cost, so the stock cannot be valued - enter the cost and retry")
     t = inventory.receive(conn, ctx, sku=sku, quantity=payload["quantity"], unit_cost=unit, txn_type="PURCHASE", txn_date=d,

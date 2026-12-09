@@ -26,7 +26,7 @@ export function GoLiveButton({ size = "sm" }: { size?: "sm" | "default" }) {
   };
   return (
     <>
-      <Button size={size} className="gap-1.5" onClick={() => { setDone(null); setOpen(true); }}>
+      <Button size={size} className="gap-1.5" data-tour-id="books-go-live" onClick={() => { setDone(null); setOpen(true); }}>
         <Power className="h-3.5 w-3.5" /> Go live now
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

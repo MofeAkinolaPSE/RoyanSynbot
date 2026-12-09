@@ -123,6 +123,103 @@ def payer_aging(conn, entity_id: str, as_of: Optional[dt.date] = None) -> Dict[s
             "source": "Hope billing less Sage receipts (before go-live)"}
 
 
+def payer_story(conn, entity_id: str, *, customer_id: Optional[int] = None, payer_id: Optional[int] = None) -> Dict[str, Any]:
+    """The story behind one debtor's balance, month by month from the first bill to today: before go-live what Hope
+    billed the HMO / company and what Sage recorded as received; from go-live what Roy Books invoiced, received and
+    credited. A running balance and a plain-words explanation go with it (finance: 'show me the story behind that
+    payer - what they were billed and what they paid over the period')."""
+    cust = q1(conn, "SELECT id, name, party_type, customer_code FROM fin_v_customers WHERE id=%s", (customer_id,)) if customer_id else None
+    if payer_id is None and customer_id and _is_royan(conn, entity_id):
+        t = q1(conn, """SELECT tariff_id FROM fin_hope_payer_accounts WHERE customer_id=%s
+                        UNION ALL SELECT tariff_id FROM fin_hope_payers WHERE customer_id=%s LIMIT 1""", (customer_id, customer_id))
+        payer_id = t["tariff_id"] if t else None
+    payer = q1(conn, "SELECT tariff_id, name, customer_id, payer_type FROM fin_hope_payers WHERE tariff_id=%s", (payer_id,)) if payer_id else None
+    ids = [customer_id] if customer_id else []
+    if payer:
+        ids += [r["customer_id"] for r in q(conn, "SELECT customer_id FROM fin_hope_payer_accounts WHERE tariff_id=%s", (payer_id,))]
+        if payer["customer_id"]:
+            ids.append(payer["customer_id"])
+        if not cust and payer["customer_id"]:
+            cust = q1(conn, "SELECT id, name, party_type, customer_code FROM fin_v_customers WHERE id=%s", (payer["customer_id"],))
+    ids = sorted({int(i) for i in ids if i is not None})
+    cut = (q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (entity_id,)) or {}).get("cutover_date")
+    months: Dict[dt.date, Dict[str, Any]] = {}
+
+    def add(rows, key):
+        for r in rows:
+            m = months.setdefault(r["m"], {"month": r["m"], "hope_billed": ZERO, "sage_received": ZERO, "books_billed": ZERO,
+                                           "books_received": ZERO, "books_credited": ZERO})
+            m[key] += money(r["v"])
+
+    if payer and cut:
+        add(q(conn, """SELECT date_trunc('month', charge_date)::date m, SUM(outstanding) v FROM fin_v_hope_charges
+                       WHERE payer_tariff_id=%s AND charge_date < %s GROUP BY 1""", (payer_id, cut)), "hope_billed")
+        if ids:
+            add(q(conn, """SELECT date_trunc('month', receipt_date)::date m, SUM(amount) v FROM fin_sage_receipts
+                           WHERE legal_entity_id=%s AND customer_id = ANY(%s) AND receipt_date < %s
+                             AND receipt_date >= (SELECT MIN(charge_date) FROM fin_hope_charges) GROUP BY 1""",
+                  (entity_id, ids, cut)), "sage_received")
+    if ids:
+        add(q(conn, """SELECT date_trunc('month', invoice_date)::date m, SUM(total) v FROM fin_sales_invoices
+                       WHERE legal_entity_id=%s AND customer_id = ANY(%s) AND status NOT IN ('DRAFT','VOID') GROUP BY 1""",
+              (entity_id, ids)), "books_billed")
+        add(q(conn, """SELECT date_trunc('month', receipt_date)::date m, SUM(amount + wht_amount) v FROM fin_customer_receipts
+                       WHERE legal_entity_id=%s AND customer_id = ANY(%s) AND status='POSTED' GROUP BY 1""",
+              (entity_id, ids)), "books_received")
+        add(q(conn, """SELECT date_trunc('month', note_date)::date m, SUM(total) v FROM fin_credit_notes
+                       WHERE legal_entity_id=%s AND customer_id = ANY(%s) AND status='POSTED' GROUP BY 1""",
+              (entity_id, ids)), "books_credited")
+    rows, bal = [], ZERO
+    for k in sorted(months):
+        m = months[k]
+        m["billed"] = m["hope_billed"] + m["books_billed"]
+        m["collected"] = m["sage_received"] + m["books_received"] + m["books_credited"]
+        bal += m["billed"] - m["collected"]
+        m["balance"] = bal
+        m["before_go_live"] = bool(cut and k < cut)
+        rows.append(m)
+    pre = [r for r in rows if r["before_go_live"]]
+    post = [r for r in rows if not r["before_go_live"]]
+    sm = lambda rs, f: sum((r[f] for r in rs), ZERO)
+    t = {"hope_billed": sm(rows, "hope_billed"), "sage_received": sm(rows, "sage_received"), "books_billed": sm(rows, "books_billed"),
+         "books_received": sm(rows, "books_received"), "books_credited": sm(rows, "books_credited"),
+         "billed": sm(rows, "billed"), "collected": sm(rows, "collected"), "balance": bal}
+    name = (cust or {}).get("name") or (payer or {}).get("name") or "This debtor"
+    open_months = []
+    if payer and cut:
+        from src.fin import payers as _p
+        hit = next((p for p in _p.hmo_open_months(conn, entity_id, cut - dt.timedelta(days=1)) if p["payer_id"] == payer_id), None)
+        open_months = [{"month": m, "open": a} for m, a in (hit or {}).get("open_months", [])]
+        unapplied = (hit or {}).get("unapplied", ZERO)
+    else:
+        unapplied = ZERO
+    naira = lambda v: f"₦{v:,.0f}"
+    story: List[str] = []
+    if pre:
+        b, r = sm(pre, "hope_billed"), sm(pre, "sage_received")
+        pct = f" ({r / b * 100:.0f}% of it)" if b > 0 else ""
+        story.append(f"From {pre[0]['month']:%B %Y} to {cut - dt.timedelta(days=1):%d %B %Y}, Hope billed {name} {naira(b)}; "
+                     f"Sage recorded {naira(r)} received{pct}.")
+        if open_months:
+            story.append(f"Paying the oldest month first, {naira(sum((m['open'] for m in open_months), ZERO))} was still open at go-live, "
+                         f"the oldest from {open_months[0]['month']:%B %Y}.")
+        if unapplied > 0:
+            story.append(f"{naira(unapplied)} more was received than Hope billed (capitation, advances or pre-Hope bills); it is not set against later months.")
+        last_r = next((x for x in reversed(pre) if x["sage_received"] > 0), None)
+        if last_r:
+            story.append(f"The last money Sage recorded from them was {naira(last_r['sage_received'])} in {last_r['month']:%B %Y}. "
+                         "Sage's receipts stop at 31 December 2024, so anything paid after that and before go-live is not here yet.")
+    if post:
+        story.append(f"Since go-live on {cut:%d %B %Y}, Roy Books invoiced {naira(sm(post, 'books_billed'))}, received "
+                     f"{naira(sm(post, 'books_received'))}" + (f" and credited {naira(sm(post, 'books_credited'))}" if sm(post, 'books_credited') else "") + ".")
+    elif cut:
+        story.append(f"Nothing has been invoiced to or received from {name} in Roy Books since go-live on {cut:%d %B %Y}.")
+    story.append(f"Balance today: {naira(bal)}." if bal >= 0 else f"They are in credit by {naira(-bal)} today.")
+    return {"name": name, "customer_id": (cust or {}).get("id"), "payer_id": payer_id, "party_type": (cust or payer or {}).get("party_type") or (payer or {}).get("payer_type"),
+            "cutover": cut, "months": rows, "totals": t, "open_at_go_live": open_months, "unapplied": unapplied, "story": story,
+            "first": rows[0]["month"] if rows else None}
+
+
 def payer_patients(conn, entity_id: str, payer_id: int, *, search: str = "", limit: int = 1000) -> Dict[str, Any]:
     """The patients billed under one HMO / corporate payer, each with the share billed to that payer, received and
     still outstanding — the breakdown behind a payer's balance (finance meeting: 'show the patients under the HMO,

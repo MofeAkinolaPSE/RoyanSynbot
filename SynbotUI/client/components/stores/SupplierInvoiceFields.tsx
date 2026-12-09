@@ -10,13 +10,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api-client";
 
-export type InvoiceState = { supplier_id: string; supplier_name: string; number: string; date: string; amount: string; file: File | null };
+/** free: received free of charge (a trial or donation, pharmacy meeting Dec 2026) - no invoice, nil cost, and what is
+ *  left can be archived later (Pharmacy > Inventory > Free stock). */
+export type InvoiceState = { supplier_id: string; supplier_name: string; number: string; date: string; amount: string; file: File | null; free?: boolean };
 export const emptyInvoice = (): InvoiceState => ({
-  supplier_id: "", supplier_name: "", number: "", date: new Date().toISOString().slice(0, 10), amount: "", file: null,
+  supplier_id: "", supplier_name: "", number: "", date: new Date().toISOString().slice(0, 10), amount: "", file: null, free: false,
 });
 
 /** The receive request's invoice fields (the supplier's name also fills the batch's free-text supplier). */
 export function invoicePayload(v: InvoiceState) {
+  if (v.free) return { free: true, supplier: v.supplier_name.trim() || undefined, supplier_id: v.supplier_id || undefined };
   return {
     supplier: v.supplier_name.trim() || undefined,
     supplier_id: v.supplier_id || undefined,
@@ -28,7 +31,7 @@ export function invoicePayload(v: InvoiceState) {
 
 /** No invoice number = no invoice; with one, the supplier and an amount (or a unit cost) are needed. */
 export function invoiceReady(v: InvoiceState, unitCost?: string | number) {
-  return !v.number.trim() || (!!v.supplier_name.trim() && (Number(v.amount) > 0 || Number(unitCost) > 0));
+  return !!v.free || !v.number.trim() || (!!v.supplier_name.trim() && (Number(v.amount) > 0 || Number(unitCost) > 0));
 }
 
 /** After the receive call: attach the photo/scan and say where the invoice went. */
@@ -55,15 +58,30 @@ export function SupplierInvoiceFields({ value, onChange, goods }: { value: Invoi
   });
   const list: any[] = sup.data?.suppliers ?? [];
   const amount = Number(value.amount) || 0;
+  const free = !!value.free;
 
   return (
     <div className="grid grid-cols-2 gap-3 rounded-md border p-3">
-      <div className="col-span-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground" data-tour-id="supplier-invoice">Supplier's invoice</p>
-        <p className="text-[11px] text-muted-foreground">Enter the invoice that came with the delivery and attach a photo. It goes to Finance as a supplier bill. Leave the invoice number blank if there was none.</p>
+      <div className="col-span-2 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground" data-tour-id="supplier-invoice">How it came in</p>
+          <div className="inline-flex rounded-md border p-0.5 text-xs" data-tour-id="receive-free-toggle">
+            <button type="button" className={`rounded px-2.5 py-1 ${!free ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`} onClick={() => set({ free: false })}>Supplier's invoice</button>
+            <button type="button" className={`rounded px-2.5 py-1 ${free ? "bg-emerald-600 text-white" : "hover:bg-muted"}`} onClick={() => set({ free: true, number: "", amount: "" })}>Free stock</button>
+          </div>
+        </div>
+        {free ? (
+          <p className="rounded-md bg-emerald-500/10 px-2 py-1.5 text-[11px] text-emerald-900 dark:text-emerald-200">
+            Free stock (a trial or a donation): no invoice and no cost. It sells at the drug's selling price with nothing against it, and no bill goes to Finance.
+            It is kept as its own batch, so whatever is left can be archived at your cut-off (for example 1 January) from Inventory &gt; Free stock.
+            Only free stock can be archived.
+          </p>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">Enter the invoice that came with the delivery and attach a photo. It goes to Finance as a supplier bill. Leave the invoice number blank if there was none.</p>
+        )}
       </div>
       <div className="relative col-span-2 space-y-1 sm:col-span-1">
-        <Label className="text-xs">Supplier</Label>
+        <Label className="text-xs">{free ? "Given by (supplier, optional)" : "Supplier"}</Label>
         <Input value={search} placeholder="Search suppliers…"
           onChange={(e) => { setSearch(e.target.value); setOpen(true); onChange({ ...value, supplier_id: "", supplier_name: e.target.value }); }}
           onBlur={() => setTimeout(() => setOpen(false), 150)} />
@@ -78,6 +96,7 @@ export function SupplierInvoiceFields({ value, onChange, goods }: { value: Invoi
         {value.supplier_id ? <p className="text-[11px] text-emerald-600 dark:text-emerald-400">On the supplier list.</p>
           : value.supplier_name.trim().length >= 2 ? <p className="text-[11px] text-amber-600">Not picked from the list - Finance will add the supplier.</p> : null}
       </div>
+      {!free && <>
       <div className="space-y-1">
         <Label className="text-xs">Invoice no.</Label>
         <Input value={value.number} onChange={(e) => set({ number: e.target.value })} />
@@ -95,6 +114,7 @@ export function SupplierInvoiceFields({ value, onChange, goods }: { value: Invoi
         <Label className="text-xs">Photo or scan of the invoice (PDF, JPG, PNG - up to 10 MB)</Label>
         <Input type="file" accept="application/pdf,image/*" capture="environment" onChange={(e) => set({ file: e.target.files?.[0] ?? null })} />
       </div>
+      </>}
     </div>
   );
 }

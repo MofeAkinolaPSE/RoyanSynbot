@@ -224,6 +224,32 @@ def hmo_claims_ageing(conn, e, p):
             "rows": rows, "totals": _tot(rows, "billed", "received", "unapplied", "owed", *[f"b{i}" for i in range(len(AGE))])}
 
 
+def hmo_open_months(conn, e, as_of: dt.date) -> List[Dict[str, Any]]:
+    """Per HMO / corporate payer up to a date: what each billing month still has open after receipts are applied
+    oldest month first (FIFO). The months carry the age; the caller ages them on whatever date it reports."""
+    bills: Dict[int, List] = defaultdict(list)
+    for r in q(conn, """SELECT c.payer_tariff_id AS t, date_trunc('month', c.charge_date)::date AS month, SUM(c.outstanding) AS billed
+                        FROM fin_v_hope_charges c WHERE c.payer_type IN ('HMO','CORPORATE') AND c.charge_date <= %s
+                        GROUP BY 1,2 ORDER BY 1,2""", (as_of,)):
+        bills[r["t"]].append((r["month"], money(r["billed"])))
+    received = _payer_received(conn, e, as_of)
+    meta = {r["tariff_id"]: r for r in q(conn, "SELECT tariff_id, name, customer_id, sage_code, payer_type FROM fin_hope_payers")}
+    out = []
+    for t, months in bills.items():
+        left = received.get(t, ZERO)
+        open_months = []
+        for month, billed in months:
+            take = min(left, billed)
+            left -= take
+            if billed - take > 0:
+                open_months.append((month, billed - take))
+        m = meta.get(t, {})
+        out.append({"payer_id": t, "hmo": m.get("name"), "customer_id": m.get("customer_id"), "payer_type": m.get("payer_type"),
+                    "billed": sum((b for _, b in months), ZERO), "received": received.get(t, ZERO), "unapplied": left,
+                    "open_months": open_months, "owed": sum((x for _, x in open_months), ZERO)})
+    return out
+
+
 def hmo_ageing(conn, e, as_of: dt.date) -> List[Dict[str, Any]]:
     """Per HMO / corporate payer: billed, received, FIFO-aged balance. Shared by the report and Credit Control."""
     bills: Dict[int, List] = defaultdict(list)

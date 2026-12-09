@@ -41,15 +41,29 @@ const MOVES: { value: string; label: string; hint: string }[] = [
 export function DeptBar({ value, onChange }: { value: string; onChange: (d: string) => void }) {
   const { data } = useStore<Dict>(["departments"], "/inventory/departments");
   const depts: Dict[] = [{ department: "PHARMACY", name: "Pharmacy" }, ...(data?.departments ?? [])];
+  // Big, high-contrast choices (finance, 9 Dec 2026: "make it bolder - the users are older"): every Stock tab follows it.
+  const cur = depts.find((d) => d.department === value);
   return (
-    <div className="flex flex-wrap items-center gap-2" data-tour-id="stock-dept-bar">
-      <span className="text-xs text-muted-foreground">Department</span>
-      {depts.map((d) => (
-        <button key={d.department} onClick={() => onChange(d.department)}
-                className={`rounded-full border px-3 py-1 text-sm ${value === d.department ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
-          {d.name ?? DEPT_LABEL[d.department] ?? d.department}{d.batches ? <span className="ml-1 text-xs opacity-70">{d.batches}</span> : null}
-        </button>
-      ))}
+    <div className="mb-4 rounded-xl border-2 border-primary/30 bg-primary/5 p-3" data-tour-id="stock-dept-bar">
+      <p className="mb-2 text-base font-semibold">
+        Showing: <span className="text-primary">{cur?.name ?? DEPT_LABEL[value] ?? value}</span>
+        <span className="ml-2 text-sm font-normal text-muted-foreground">choose a department — every tab below follows it</span>
+      </p>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Department">
+        {depts.map((d) => {
+          const on = value === d.department;
+          return (
+            <button key={d.department} role="radio" aria-checked={on} onClick={() => onChange(d.department)}
+                    className={`min-h-11 rounded-lg border-2 px-4 py-2 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/40 ${
+                      on ? "border-primary bg-primary text-primary-foreground shadow" : "border-border bg-background text-foreground hover:border-primary hover:bg-primary/10"}`}>
+              {on && <span aria-hidden className="mr-1.5">✓</span>}
+              {d.name ?? DEPT_LABEL[d.department] ?? d.department}
+              {d.batches ? <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-medium ${on ? "bg-primary-foreground/20" : "bg-muted"}`}>{d.batches}</span> : null}
+              {d.department !== "PHARMACY" && d.in_books === false && Number(d.batches) > 0 && <span className={`ml-1.5 text-xs font-normal ${on ? "" : "text-amber-700"}`}>· not in books</span>}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -67,9 +81,26 @@ export function DepartmentStock({ dept, onAdjustPharmacy, onItem }: { dept: stri
     if (!(await askConfirm(`Put ${DEPT_LABEL[dept] ?? dept} stock in the books?\nOnly after the store has been counted. The unexpired stock on the shelves (${naira(Number(cur?.value ?? 0) - Number(cur?.expired_value ?? 0))}) is posted to inventory; from then on every movement posts a journal.`))) return;
     if (await act(() => books.post(`/inventory/departments/${dept}/confirm`, {}), "Stock put in the books")) qc.invalidateQueries({ queryKey: [api.prefix] });
   };
+  // Every store speaks to the books, like the pharmacy (finance, 9 Dec 2026): the ones still outside, in one press.
+  const outside = depts.filter((d) => !d.in_books && Number(d.batches ?? 0) > 0);
+  const outsideValue = outside.reduce((s, d) => s + Number(d.value ?? 0) - Number(d.expired_value ?? 0), 0);
+  const confirmAll = async () => {
+    if (!(await askConfirm(`Put every store in the books?\n${outside.map((d) => `${DEPT_LABEL[d.department] ?? d.department}: ${naira(Number(d.value ?? 0) - Number(d.expired_value ?? 0))}`).join("\n")}\n\nEach store's unexpired stock goes in at cost (Dr the store's stock, Cr Beginning Balance Equity). From then on every delivery, use, count and write-off in a store posts a journal, the same as the pharmacy. Best done after each store has been counted.`))) return;
+    const r = await act(() => books.post<Dict>("/inventory/departments/confirm-all", {}), "Every store is in the books");
+    if (r) qc.invalidateQueries({ queryKey: [api.prefix] });
+  };
   return (
     <div className="space-y-4">
       {isLoading && <Loading />}<ErrorNote error={error} />
+      {api.finance && outside.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-amber-400 bg-amber-50 px-4 py-3 dark:border-amber-500/50 dark:bg-amber-500/10">
+          <div className="text-sm">
+            <p className="text-base font-semibold">{outside.length === 1 ? "1 store is" : `${outside.length} stores are`} not in the books yet: {outside.map((d) => DEPT_LABEL[d.department] ?? d.department).join(", ")} · {naira(outsideValue)} at cost</p>
+            <p>Until a store is in the books, what it receives and uses does not reach the ledger, the stock value or cost of sales. Put them in to make every department speak to the books like the pharmacy.</p>
+          </div>
+          <Button className="h-11 px-5 text-base" onClick={confirmAll}>Put every store in the books</Button>
+        </div>
+      )}
       <div className="flex justify-end">
         <Button size="sm" variant="outline" data-tour-id="stock-add-item" onClick={() => setAdding(true)}><Plus className="mr-1 h-4 w-4" />Add item to {dept === "PHARMACY" ? "a store" : DEPT_LABEL[dept] ?? dept}</Button>
       </div>
@@ -172,7 +203,8 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
         <Table>
           <TableHeader><TableRow>
             <TableHead>Item</TableHead><TableHead>Batch</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead>
-            <TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Value</TableHead><TableHead />
+            <TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Selling price</TableHead>
+            <TableHead className="text-right">Margin each</TableHead><TableHead className="text-right">Value</TableHead><TableHead />
           </TableRow></TableHeader>
           <TableBody>{rows.map((r) => (
             <TableRow key={r.id} className={`cursor-pointer hover:bg-muted/50 ${r.expired ? "text-red-600" : ""}`} onClick={() => onAdjust(r)}>
@@ -181,6 +213,8 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
               <TableCell>{r.expiry_date ? fmtDate(r.expiry_date) : "—"}</TableCell>
               <TableCell className="text-right">{num(r.quantity)}</TableCell>
               <TableCell className="text-right">{r.unit_cost ? <Amount value={r.unit_cost} /> : <span className="text-xs text-amber-600">no cost</span>}</TableCell>
+              <TableCell className="text-right">{Number(r.sale_price) ? <Amount value={r.sale_price} /> : <span className="text-xs text-muted-foreground">-</span>}</TableCell>
+              <TableCell className="text-right"><Margin cost={r.unit_cost} price={r.sale_price} /></TableCell>
               <TableCell className="text-right"><Amount value={r.value} blankZero /></TableCell>
               <TableCell><Button size="sm" variant="outline" className="h-7 text-xs" data-tour-id="stock-adjust" onClick={() => onAdjust(r)}>Adjust</Button></TableCell>
             </TableRow>
@@ -188,6 +222,71 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
         </Table>
       ))}
     </Section>
+  );
+}
+
+/** Selling price less unit cost, each and as a percentage of the price (red when selling at or below cost). */
+function Margin({ cost, price }: { cost: unknown; price: unknown }) {
+  const c = Number(cost ?? 0), p = Number(price ?? 0);
+  if (!p || !c) return <span className="text-xs text-muted-foreground">-</span>;
+  const m = p - c;
+  return <span className={m <= 0 ? "font-medium text-red-600" : "text-emerald-700"}>{naira(m)} <span className="text-xs">({Math.round((m / p) * 1000) / 10}%)</span></span>;
+}
+
+/** Pricing tab of a store item (finance meeting, 9 Dec 2026): each batch's unit cost (what the supplier charged for
+ *  one; values the shelf and is the cost when used) and selling price (what one is sold for, where it is sold), both
+ *  editable, with the margin. Changing the cost of a batch the books hold revalues what is left of it in the books
+ *  (Dr / Cr the store's stock against stock adjustments), with an audit record. */
+function StorePricing({ batches }: { batches: Dict[] }) {
+  const qc = useQueryClient();
+  const api = useContext(StoreApiContext);
+  const [edit, setEdit] = useState<Record<number, { unit_cost: string; sale_price: string }>>({});
+  const [busy, setBusy] = useState<number | null>(null);
+  const field = (b: Dict, k: "unit_cost" | "sale_price") => edit[b.id]?.[k] ?? "";
+  const set = (b: Dict, k: "unit_cost" | "sale_price", v: string) =>
+    setEdit((e) => ({ ...e, [b.id]: { unit_cost: e[b.id]?.unit_cost ?? "", sale_price: e[b.id]?.sale_price ?? "", [k]: v } }));
+  const save = async (b: Dict) => {
+    const e = edit[b.id];
+    if (!e || (!e.unit_cost && !e.sale_price)) return;
+    if (e.unit_cost && b.in_books && Number(b.unit_cost) && Number(e.unit_cost) !== Number(b.unit_cost)
+        && !(await askConfirm(`Change the unit cost from ${naira(b.unit_cost)} to ${naira(e.unit_cost)} each?\nThe ${num(b.quantity)} left of batch ${b.batch_number ?? ""} is revalued in the books.`))) return;
+    setBusy(b.id);
+    const r = await act(() => api.post(`/inventory/department-stock/${b.id}/prices`, {
+      unit_cost: e.unit_cost || undefined, sale_price: e.sale_price || undefined }), "Prices saved");
+    setBusy(null);
+    if (r) {
+      setEdit((x) => { const n = { ...x }; delete n[b.id]; return n; });
+      qc.invalidateQueries({ queryKey: [api.prefix] });
+    }
+  };
+  return (
+    <>
+      <p className="text-xs text-muted-foreground">
+        Unit cost is what the supplier charged for one: it values the shelf and is the cost when used. Selling price is what one is sold for.
+        Type a new figure and press Save. A new unit cost on a batch the books hold revalues what is left of it.
+      </p>
+      <Table>
+        <TableHeader><TableRow><TableHead>Batch</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead>
+          <TableHead className="text-right">Selling price</TableHead><TableHead className="text-right">Margin each</TableHead><TableHead className="text-right">Value</TableHead><TableHead /></TableRow></TableHeader>
+        <TableBody>{batches.map((b) => (
+          <TableRow key={b.id}>
+            <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
+            <TableCell className="text-right">{num(b.quantity)}</TableCell>
+            <TableCell className="text-right">
+              <div>{b.unit_cost ? naira(b.unit_cost) : <span className="text-xs text-amber-600">none</span>}</div>
+              <Input type="number" min="0" step="0.01" className="ml-auto h-8 w-24" placeholder="new cost" value={field(b, "unit_cost")} onChange={(e) => set(b, "unit_cost", e.target.value)} />
+            </TableCell>
+            <TableCell className="text-right">
+              <div>{Number(b.sale_price) ? naira(b.sale_price) : <span className="text-xs text-muted-foreground">none</span>}</div>
+              <Input type="number" min="0" step="0.01" className="ml-auto h-8 w-24" placeholder="new price" value={field(b, "sale_price")} onChange={(e) => set(b, "sale_price", e.target.value)} />
+            </TableCell>
+            <TableCell className="text-right"><Margin cost={field(b, "unit_cost") || b.unit_cost} price={field(b, "sale_price") || b.sale_price} /></TableCell>
+            <TableCell className="text-right"><Amount value={b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)} blankZero /></TableCell>
+            <TableCell>{(field(b, "unit_cost") || field(b, "sale_price")) && <Button size="sm" className="h-8" disabled={busy === b.id} onClick={() => void save(b)}>Save</Button>}</TableCell>
+          </TableRow>
+        ))}</TableBody>
+      </Table>
+    </>
   );
 }
 
@@ -319,18 +418,7 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
 
           {/* ── Pricing ── */}
           <TabsContent value="pricing" className="mt-0 space-y-2">
-            <p className="text-xs text-muted-foreground">Unit cost per batch. Department stores carry what each delivery cost; the shelf is valued at these costs.</p>
-            <Table>
-              <TableHeader><TableRow><TableHead>Batch</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
-              <TableBody>{batches.map((b) => (
-                <TableRow key={b.id}>
-                  <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
-                  <TableCell className="text-right">{b.unit_cost ? naira(b.unit_cost) : "—"}</TableCell>
-                  <TableCell className="text-right">{num(b.quantity)}</TableCell>
-                  <TableCell className="text-right"><Amount value={b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)} blankZero /></TableCell>
-                </TableRow>
-              ))}</TableBody>
-            </Table>
+            <StorePricing batches={batches} />
           </TabsContent>
 
           {/* ── Trend ── */}

@@ -1,0 +1,37 @@
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)
+
+When I was waiting for Dr. M, so I'd rather just be adding up the stock. So, yes, without batch. I don't need that batch.
+
+But... I don't need it. I don't need it especially. I don't need it because sometimes I don't.
+
+You still need batch, yeah? Because for example now, the injection I'm currently using that is going in December, and it was giving to me flu. So, if I have to move to this new software, I want to have clarity so that they will say that this one, you know, of a low-bud deal, free injection. I might just put a price, but... So that I will know that once the stock remains on the system.
+
+Because by January 1st now, I will not want to use that stock again. So maybe if they gave me 100, and by December 31st I have 50 left, you know, that stock, maybe automatically the system should just archive it. Especially the fact that I did not even pay for it, because I won't even buy something that I would want to expire within a minute, do you understand? That kind of volume.
+
+But some situations whereby they will give me products free, and me, as a typical Nigerian, I will not. Do you get my point? So like the Cephtriazone I'm currently using now, I'm not updating the stock. I'm just updating it gradually, because it's a free stock.
+
+So I don't want a situation whereby the auditor will come and tell me where they allow Cephtriazone to expire on me. So I have those issues on Dr. M's suit. Do you get it? Okay.
+
+But ordinarily, I don't want like different batches. Like let me just have the same batch, even if I get, even if the product varies, or the price varies a little bit. Let me just have, because when we stock, I don't want just one supplier for everybody.
+
+Because most of the people do disappoint. Most times they do disappoint. So they do disappoint.
+
+How do you want to issue? Mufi, ask the necessary questions. All right. So from what I understand, what you're saying now is that sometimes a stock could come in for like a trial and it's free, and that after a certain period, you want to archive the rest of the stock.
+
+So what I can do for you now is to give you notifications and pop-up buttons that when you click on it, it can archive that stock for you. And then regards to the batch incident, what we can do is we can, you can add a particular new stock to an already existence. Let's say you want to update or replenish a particular order.
+
+It would save as the new order, probably under the same batch, but a different expiring date. And if the price is different, it would also save that this particular stock, the price is different. So I'm talking about the problems you had, Ma.
+
+I can give you the UI button so that you can archive the stocks you want to archive yourself. So what we can do is, what we can do is, that receive stock page, once they add the new batch, it doesn't really want to separate the batches. So even if we put it's a new batch or latest batch, right? She'll put the quantity received, the unit cost, expiring date, manufactured.
+
+And then she says that some stock may be given free. So let's put on that supplier's invoice page, the button that will load the supplier's invoice, and it will just be supplier's invoice or free. And if it's free, when she clicks free, it means that at a particular period, she would want to go back to that stock and archive the remaining stocks.
+
+So let's say she receives free stock of 100, right? That stock comes in, and by January, 1st of January, there's only 50 items in that stock left. She can archive that particular free stock. It's only that free stock that she can archive and not the one that the company paid for.
+
+So I hope you understand that. Thank you. Hello.
+
+Hello. Hi, Joe. How's it going? Hello, sir.
+
+So my question is, what does that mean? Can you go on 45? What do you call my people? But this is not a letter. No, it's not a letter. I know it's fine, so we can do it on Friday sir, like we can, yes.
+
+(Transcribed by TurboScribe. Go Unlimited to remove this message.)

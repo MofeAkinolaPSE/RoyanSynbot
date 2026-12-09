@@ -84,7 +84,7 @@ def store_item(stock_id: int, user=Depends(verify_jwt)):
                         FROM royan_department_stock s WHERE s.id=%s""", (stock_id,))
         if not r:
             raise HTTPException(status_code=404, detail="Not found")
-        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, manufacture_date, quantity, unit_cost, quantity * COALESCE(unit_cost,0) AS value
+        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, manufacture_date, quantity, unit_cost, sale_price, in_books, quantity * COALESCE(unit_cost,0) AS value
                                   FROM royan_department_stock WHERE department=%s AND item_name=%s AND is_active
                                   ORDER BY expiry_date NULLS LAST""", (r["department"], r["item_name"]))
         return r
@@ -100,6 +100,13 @@ def store_moves(stock_id: int, user=Depends(verify_jwt)):
 def store_adjust(stock_id: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
     _can_move(user)
     return _run(lambda c, x: dept_stock.adjust(c, x, stock_id, _dates(payload)), user)
+
+
+@router.post("/inventory/department-stock/{stock_id}/prices")
+def store_prices(stock_id: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    """Unit cost (revalues the batch in the books once the store is there) and selling price of a batch."""
+    _can_move(user)
+    return _run(lambda c, x: dept_stock.set_prices(c, x, stock_id, payload), user)
 
 
 # ── Reorder queue (pharmacy + department stores) ───────────────────────────

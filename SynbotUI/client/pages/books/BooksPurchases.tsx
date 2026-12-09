@@ -33,20 +33,20 @@ export default function BooksPurchases() {
     <BooksShell title="Purchases & Payables"
                 actions={<>
                   <Button size="sm" onClick={() => open("new", "bill")}><Plus className="mr-1 h-4 w-4" />Supplier bill</Button>
-                  <Button size="sm" variant="outline" onClick={() => open("new", "payment")}>Pay supplier</Button>
+                  <Button size="sm" variant="outline" data-tour-id="books-pay-supplier" onClick={() => open("new", "payment")}>Pay supplier</Button>
                   <Button size="sm" variant="outline" onClick={() => open("new", "oneoff")}>One-off payment</Button>
                   <Button size="sm" variant="outline" onClick={() => open("new", "debitnote")}>Return to supplier</Button>
                 </>}>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="flex-wrap">
-          <TabsTrigger value="bills">Bills</TabsTrigger>
-          <TabsTrigger value="stores">From the stores</TabsTrigger>
-          <TabsTrigger value="ledgers">Supplier ledgers</TabsTrigger>
-          {currentCompany() !== "SCN" && <TabsTrigger value="history">Purchase history (Hope)</TabsTrigger>}
-          <TabsTrigger value="payments">Payments</TabsTrigger>
-          <TabsTrigger value="debit">Returns / debit notes</TabsTrigger>
-          <TabsTrigger value="aging">Aged payables</TabsTrigger>
-          <TabsTrigger value="statement">Supplier statement</TabsTrigger>
+          <TabsTrigger value="bills" data-tour-id="books-purchases-bills">Bills</TabsTrigger>
+          <TabsTrigger value="stores" data-tour-id="books-purchases-stores">From the stores</TabsTrigger>
+          <TabsTrigger value="ledgers" data-tour-id="books-purchases-ledgers">Supplier ledgers</TabsTrigger>
+          {currentCompany() !== "SCN" && <TabsTrigger value="history" data-tour-id="books-purchases-history">Purchase history (Hope)</TabsTrigger>}
+          <TabsTrigger value="payments" data-tour-id="books-purchases-payments">Payments</TabsTrigger>
+          <TabsTrigger value="debit" data-tour-id="books-purchases-debit">Returns / debit notes</TabsTrigger>
+          <TabsTrigger value="aging" data-tour-id="books-purchases-aging">Aged payables</TabsTrigger>
+          <TabsTrigger value="statement" data-tour-id="books-purchases-statement">Supplier statement</TabsTrigger>
         </TabsList>
         <TabsContent value="bills"><BillList onOpen={(id) => open("bill", id)} /></TabsContent>
         <TabsContent value="stores"><StoreInvoices /></TabsContent>
@@ -83,7 +83,7 @@ function BillList({ onOpen }: { onOpen: (id: string) => void }) {
         <DateRange from={range.from} to={range.to} onChange={(f, t) => setRange({ from: f ?? range.from, to: t })} />
       </div>
       {isLoading && <Loading />}<ErrorNote error={error} />
-      {data && (data.items.length === 0 ? <Empty>No bills in this period.</Empty> : (
+      {data && (data.items.length === 0 ? (search || openOnly ? <Empty>No bills match.</Empty> : <NoPayablesYet />) : (
         <Table>
           <TableHeader><TableRow><TableHead>Bill</TableHead><TableHead>Supplier inv.</TableHead><TableHead>Date</TableHead><TableHead>Supplier</TableHead><TableHead>Due</TableHead><TableHead className="text-right">Total</TableHead><TableHead className="text-right">Balance</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
           <TableBody>{data.items.map((b: Dict) => (
@@ -155,8 +155,8 @@ function DebitNoteList({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-type BLine = { line_type: string; product: Dict | null; account: Dict | null; description: string; quantity: string; unit_cost: string; line_total: string; batch_number: string; expiry_date: string };
-const blankBLine = (): BLine => ({ line_type: "ITEM", product: null, account: null, description: "", quantity: "", unit_cost: "", line_total: "", batch_number: "", expiry_date: "" });
+type BLine = { line_type: string; product: Dict | null; account: Dict | null; description: string; quantity: string; unit_cost: string; selling_price: string; line_total: string; batch_number: string; expiry_date: string };
+const blankBLine = (): BLine => ({ line_type: "ITEM", product: null, account: null, description: "", quantity: "", unit_cost: "", selling_price: "", line_total: "", batch_number: "", expiry_date: "" });
 const bLineTotal = (l: BLine) => (l.line_total ? Number(l.line_total) : Number(l.quantity || 0) * Number(l.unit_cost || 0));
 
 function BillForm({ open, onClose }: { open: boolean; onClose: (id?: string) => void }) {
@@ -174,6 +174,7 @@ function BillForm({ open, onClose }: { open: boolean; onClose: (id?: string) => 
       supplier_id: supplier?.id, ...f, due_date: f.due_date || undefined,
       lines: L.lines.map((l) => ({ line_type: l.line_type, sku: l.product?.sku, account_id: l.account?.id, description: l.description || undefined,
         quantity: l.quantity || 1, unit_cost: l.unit_cost || 0, line_total: l.line_total || undefined, batch_number: l.batch_number || undefined,
+        selling_price: l.line_type === "ITEM" && l.selling_price ? l.selling_price : undefined,
         expiry_date: l.expiry_date || undefined })),
     }, idem), "Bill posted");
     setBusy(false);
@@ -201,11 +202,19 @@ function BillForm({ open, onClose }: { open: boolean; onClose: (id?: string) => 
                 : <AccountPick value={l.account} onChange={(a) => L.update(i, { account: a })} accountType={l.line_type === "ASSET" ? "ASSET" : undefined} />}</div>
               <Button size="icon" variant="ghost" onClick={() => L.remove(i)}><Trash2 className="h-4 w-4" /></Button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <Input className="h-8" type="number" placeholder="Qty" value={l.quantity} onChange={(e) => L.update(i, { quantity: e.target.value })} />
-              <Input className="h-8" type="number" placeholder="Unit cost" value={l.unit_cost} onChange={(e) => L.update(i, { unit_cost: e.target.value })} />
-              <Input className="h-8" type="number" placeholder="Line total (as on invoice)" value={l.line_total} onChange={(e) => L.update(i, { line_total: e.target.value })} />
+            <div className={`grid gap-2 ${l.line_type === "ITEM" ? "grid-cols-2 md:grid-cols-4" : "grid-cols-3"}`}>
+              <div className="space-y-0.5"><Label className="text-xs">Quantity</Label><Input className="h-10 text-base" type="number" placeholder="Qty" value={l.quantity} onChange={(e) => L.update(i, { quantity: e.target.value })} /></div>
+              <div className="space-y-0.5"><Label className="text-xs">Unit cost (supplier's price for one)</Label><Input className="h-10 text-base" type="number" placeholder="Unit cost" value={l.unit_cost} onChange={(e) => L.update(i, { unit_cost: e.target.value })} /></div>
+              {l.line_type === "ITEM" && <div className="space-y-0.5"><Label className="text-xs">Selling price (what one sells for)</Label>
+                <Input className="h-10 text-base" type="number" placeholder={l.product?.selling_price ? `now ${naira(l.product.selling_price)}` : "optional"} value={l.selling_price} onChange={(e) => L.update(i, { selling_price: e.target.value })} /></div>}
+              <div className="space-y-0.5"><Label className="text-xs">Line total (as on invoice)</Label><Input className="h-10 text-base" type="number" placeholder="optional" value={l.line_total} onChange={(e) => L.update(i, { line_total: e.target.value })} /></div>
             </div>
+            {l.line_type === "ITEM" && Number(l.selling_price) > 0 && Number(l.unit_cost) > 0 && (
+              <p className={`text-xs ${Number(l.selling_price) <= Number(l.unit_cost) ? "font-medium text-red-600" : "text-emerald-700"}`}>
+                Profit each {naira(Number(l.selling_price) - Number(l.unit_cost))} ({Math.round(((Number(l.selling_price) - Number(l.unit_cost)) / Number(l.selling_price)) * 1000) / 10}%)
+                {Number(l.quantity) > 0 && <> · {num(l.quantity)} sell for {naira(Number(l.quantity) * Number(l.selling_price))}</>}. Saving the bill sets this drug's selling price; new patient bills charge it.
+              </p>
+            )}
             {l.line_type === "ITEM" ? (
               <div className="grid grid-cols-2 gap-2">
                 <Input className="h-8" placeholder="Batch / lot number" value={l.batch_number} onChange={(e) => L.update(i, { batch_number: e.target.value })} />
@@ -473,7 +482,8 @@ function AgedPayables() {
     <Section title="Aged payables (by due date)" actions={<CsvButton filename={`aged-payables-${asOf}.csv`} rows={data?.rows.map((r: Dict) => ({ supplier: r.supplier_name, ...Object.fromEntries(data.buckets.map((b: string, i: number) => [b, r.buckets[i]])), total: r.total }))} />}>
       <DateRange single to={asOf} onChange={(_, t) => setAsOf(t)} />
       {isLoading && <Loading />}<ErrorNote error={error} />
-      {data && (
+      {data && data.rows.length === 0 && <div className="mt-3"><NoPayablesYet /></div>}
+      {data && data.rows.length > 0 && (
         <Table className="mt-3">
           <TableHeader><TableRow><TableHead>Supplier</TableHead>{data.buckets.map((b: string) => <TableHead key={b} className="text-right">{b}</TableHead>)}<TableHead className="text-right">Total</TableHead></TableRow></TableHeader>
           <TableBody>
@@ -694,6 +704,23 @@ function StoreInvoices() {
           )}
         </TableBody>
       </Table>
+    </div>
+  );
+}
+
+/** Why Bills / Aged payables can be empty right after go-live, and the three ways supplier balances arrive. */
+function NoPayablesYet() {
+  return (
+    <div className="space-y-2 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm dark:border-sky-500/40 dark:bg-sky-500/10">
+      <p className="font-semibold">Nothing is owed to suppliers in the books yet. That is expected straight after go-live:</p>
+      <ul className="list-disc space-y-1 pl-5">
+        <li><strong>Sage never kept supplier accounts.</strong> Drugs and supplies were expensed when they were paid for, so Sage brought no supplier balances across (its only payable, salaries, was cleared to ₦0).</li>
+        <li><strong>Nothing has been billed since go-live.</strong> A bill appears here when a store receives goods <em>with the supplier's invoice</em> (Pharmacy › Receive stock, or a department store) or when finance records a bill.</li>
+        <li>Hope's goods-received records (<a className="text-primary underline" href="/finance/books/purchases?tab=history">Purchase history</a>) show what was bought, but not what was paid, so they cannot tell us what is still owed.</li>
+      </ul>
+      <p><strong>To bring in what the hospital owes today:</strong> upload each supplier's unpaid invoices as at go-live in{" "}
+        <a className="text-primary underline" href="/finance/books/setup?tab=migration">Setup › Sage transfer &amp; opening stock</a> (Open payables),
+        or record them one by one with <strong>Record supplier bill</strong>. From then on every delivery with an invoice lands here by itself.</p>
     </div>
   );
 }

@@ -140,6 +140,16 @@ def create_bill(conn, ctx, data: Dict[str, Any], *, is_opening: bool = False) ->
     ex(conn, "UPDATE fin_supplier_bills SET journal_id=%s WHERE id=%s", (j["id"], b["id"]))
     audit.record(conn, ctx, "BILL_POSTED", "supplier_bill", b["id"], ref=number,
                  metadata={"supplier": s["name"], "total": str(total), "journal": j["journal_number"]})
+    # A stock line can carry the price the item sells at (finance: "the value cost beside the unit cost"): the drug's
+    # selling price is set with it, so the bill, the shelf and the next patient bill agree.
+    for l in lines:
+        sp = l.get("selling_price")
+        if sp in (None, "", 0, "0") or not l.get("sku"):
+            continue
+        prod = q1(conn, "SELECT formulary_id FROM fin_products WHERE legal_entity_id=%s AND sku=%s", (ctx.entity_id, l["sku"]))
+        if prod and prod["formulary_id"]:
+            from src.fin import hospital
+            hospital.set_selling_price(conn, ctx, prod["formulary_id"], sp, reason=f"Bill {number}")
     return get_bill(conn, ctx.entity_id, b["id"])
 
 

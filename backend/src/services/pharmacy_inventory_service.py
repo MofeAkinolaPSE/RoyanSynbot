@@ -172,13 +172,29 @@ def upsert_batch(
     manufacture_date: Optional[str] = None,
     notes: Optional[str] = None,
     created_by: Optional[str] = None,
+    is_free: bool = False,
 ) -> Dict[str, Any]:
     """Receive stock. Re-receiving the same batch number tops up the
-    existing row (real pharmacy practice) instead of creating a duplicate."""
+    existing row (real pharmacy practice) instead of creating a duplicate.
+
+    Pharmacy meeting (Dec 2026): "let me just have the same batch, even if the price varies a little". A top-up at a
+    different unit cost leaves the batch at the weighted average of the two (what is on the shelf is then valued as
+    Roy Books values it: the old units at the old cost plus the new at the new). Free stock (is_free: no supplier
+    invoice, nil cost) is kept apart from paid stock of the same number, as "<number> FREE", so it alone can be
+    archived later."""
+    if is_free:
+        unit_cost = 0
+        paid = (db.table(TABLE_INVENTORY_BATCHES).select("id,is_free")
+                .eq("formulary_id", formulary_id).ilike("batch_number", batch_number).limit(1).execute()).data
+        if paid and not paid[0].get("is_free"):
+            batch_number = f"{batch_number} FREE"
     existing_resp = (
         db.table(TABLE_INVENTORY_BATCHES).select("*")
         .eq("formulary_id", formulary_id).ilike("batch_number", batch_number).limit(1).execute()
     )
+    if existing_resp.data and bool(existing_resp.data[0].get("is_free")) != bool(is_free):
+        raise ValueError(f"Batch {batch_number} is {'free' if existing_resp.data[0].get('is_free') else 'paid-for'} stock: "
+                         f"receive {'paid' if is_free is False else 'free'} stock under its own batch number")
     if existing_resp.data:
         row = existing_resp.data[0]
         updates: Dict[str, Any] = {
@@ -187,7 +203,12 @@ def upsert_batch(
             "updated_at": _now_iso(),
         }
         if unit_cost is not None:
-            updates["unit_cost"] = unit_cost
+            old_q, old_c = float(row.get("quantity_on_hand") or 0), float(row.get("unit_cost") or 0)
+            new_q = float(quantity_received)
+            if old_q > 0 and old_c > 0 and float(unit_cost) > 0 and abs(old_c - float(unit_cost)) > 1e-9:
+                updates["unit_cost"] = round((old_q * old_c + new_q * float(unit_cost)) / (old_q + new_q), 4)
+            else:
+                updates["unit_cost"] = unit_cost
         if supplier:
             updates["supplier"] = supplier
         if location:
@@ -215,6 +236,7 @@ def upsert_batch(
         "manufacture_date": manufacture_date,
         "notes": notes,
         "created_by": created_by,
+        "is_free": bool(is_free),
     }
     result = db.table(TABLE_INVENTORY_BATCHES).insert(data).execute()
     invalidate_cache_tags(*_CACHE_TAGS)

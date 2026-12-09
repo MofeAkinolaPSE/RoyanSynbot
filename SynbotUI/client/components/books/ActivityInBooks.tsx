@@ -46,7 +46,7 @@ export function ActivityInBooks() {
               ? <>Live since {fmtDate(data.live_since)}: every bill, payment, dispense, purchase and expense posts as it happens.{!data.auto_post && " Automatic posting is PAUSED (Setup › Settings)."}</>
               : <>Not live: nothing the hospital does reaches the books until Setup › Settings › Go live now.</>}
           </p>
-          <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4 lg:grid-cols-7">
+          <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
             {([["Revenue", t.revenue, "/finance/books/statements?tab=pl"], ["Cost of sales", t.cost_of_sales, "/finance/books/statements?tab=pl"],
                ["Expenses", t.expenses, "/finance/books/statements?tab=opex"], ["Cash in / (out)", t.cash, "/finance/books/banking"],
                ["Receivables +/-", t.receivables, "/finance/books/sales?tab=aging"], ["Payables +/-", t.payables, "/finance/books/purchases?tab=aging"],
