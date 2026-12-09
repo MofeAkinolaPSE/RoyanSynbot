@@ -78,13 +78,27 @@ Status key: **Done** = built and checked locally · **Next** = in progress · **
 |---|------|--------|
 | U1 | New roles: Pharmacy technician and Laboratory technician, each with its own page set. | Done |
 
-## Signature pad recommendation
-- **Cheapest that works with the browser:** a Windows tablet or any touchscreen. The app's signature box already works with finger or stylus, so no driver is needed.
-- **Dedicated pad:** the Wacom One small pen tablet (CTL-472). It works as a pen-mouse in any browser, with no extra software beyond the Wacom driver. Approx. ₦60–90k.
-- **Avoid** pads that need vendor SDKs (Topaz, Wacom STU): they need a local bridge service to talk to a web app.
+## Second review (9 Dec 2026)
+| # | Item | Status |
+|---|------|--------|
+| R1 | **Signing tablet.** A tablet stays open on the Signing tablet page. The pharmacist presses Send to signing tablet. The patient's name and the visit's drugs appear on the tablet, and the patient signs with the pen. The signature lands on the HMO claims form and the pharmacist's screen updates by itself. The sign pop-up opens by itself when the last drug on an HMO visit is dispensed; Later leaves it on the Signature tab. The separate per-dispense Capture signature button is gone (one signature per visit). Migration 295. | Done |
+| R2 | Pharmacy queue and Dispensed today: one row per visit, with a drug count and numbered drug names. Lab, ScanCare and pharmacy Done today rows group by visit too. The pharmacy panel numbers the visit's drugs and moves to the next drug after each dispense. Batch and expiry are labelled optional (they record the pack's own batch when it differs from the stock batch picked). | Done |
+| R3 | Lab: pressing Record Result no longer clears typed values. The visit's tests are a numbered list with each test's next step. Each test has its own report. Email to patient can add the visit's other verified tests, each as its own PDF in the same email. The signatory's saved signature prints above the name on screen and in the PDF. | Done |
+| R4 | Prescribe: the drugs added are a numbered list (click for details). Per dose counts tablets, capsules or mL, not packs. A one-line summary (form, strength, class, route, pack size) shows for the picked drug. | Done |
+| R5 | Billing: the side panel is larger and coloured, with numbered lines and a total. The "General Consultation x 2 - no price" line came from a bill raised on 1 Dec, before the consultation had a price, and "Edit lines" carried the ₦0 over. A ₦0 line from the price list now takes today's price when the bill is edited: open the bill, Edit lines, Save. | Done |
+| R6 | Finance: the Receipts list shows the cashiers' receipts (tagged Cashier, they open the printed receipt) until they are in the books. The Cost of Goods Sold journal shows Sage's 4,856 cost-of-sales lines. Purchases and Inventory adjustments say why they are empty (Sage had neither). An account opened from an entry opens on that entry's year. Empty months fold into one line, debits, credits and net movement are totalled, and an empty period offers "Show <year>" of the last activity. | Done |
+| R7 | Cashier end of day: How the end-of-day count works (cashier counts and submits; Counted, waiting for accounts; accounts Mark reviewed or Query; Not counted = the cashier has not submitted). Receipts open the printed receipt. Show me how and Roy updated. Receipt numbers carry the month and restart monthly: RHR-2026-12-0001, SCR-2026-12-0001 (migration 296). | Done |
+| R8 | Immunisation: the schedule showed each vaccine three times. The seed had run three times; migration 297 removes the copies and adds a key. The chart groups vaccines by age, coloured by status. Each vaccine has Give now (recorded and billed on the visit, taken from the store) and Given earlier (recorded from the card with its date, no charge, no stock). The status turns to Given. | Done |
+| R9 | Specialist clinics: the Antenatal clinic also lists visits checked in as Antenatal at the front desk. | Done |
+
+## Signing tablet: what to buy and how to set it up
+- **Tablet:** any Android tablet with a pen. The Samsung Galaxy Tab S6 Lite (S Pen included) is the economical choice; a Galaxy Tab S9 FE also works. Any tablet with Chrome works with a finger or a cheap capacitive stylus, but a pen gives a cleaner signature.
+- **Set-up:** on the tablet, open Chrome at `https://<server>/#/signing-tablet?station=pharmacy`, sign in once with a pharmacy account, and add it to the home screen. Keep the tablet on, on charge, with the screen timeout long (Settings › Display), on the hospital Wi-Fi.
+- **Use:** the pharmacist dispenses; on an HMO visit the sign pop-up opens and Send to signing tablet puts the form on the tablet. The patient signs and presses Done; the pharmacist's screen shows it signed. Sign on this screen instead stays available if the tablet is off.
 
 ## What to do on the server after deploying
 1. Pull, rebuild and restart: `docker compose build backend frontend && docker compose up -d --no-deps backend frontend`. Migrations 292 (lab templates from Hope's history) and 293 (note corrections) run at start-up.
 2. Finance: set the go-live date and run the backfill (N1/N2).
 3. Each HMO officer saves their signature once in My workspace › My signature.
-4. For the pharmacy signature: a touchscreen or the Wacom One pen tablet (see above).
+4. For the pharmacy signature: set up the signing tablet (see above). Migrations 295 (signing requests), 296 (receipt numbers by month) and 297 (vaccine schedule copies) run at start-up.
+5. Each lab scientist and radiologist saves their signature once (My workspace › My signature) so it prints on the reports they verify.

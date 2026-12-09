@@ -152,7 +152,9 @@ function Signatories({ people }: { people: Dict[] }) {
     <div className="mt-8 grid grid-cols-2 gap-6 text-[0.909em] font-bold">
       {people.map((p) => (
         <div key={p.name} className="flex flex-col">
-          <span className="mb-1 h-6 w-40 border-b border-gray-400" />
+          {p.signature
+            ? <img src={p.signature} alt={`Signature of ${p.name}`} className="mb-1 h-12 w-auto max-w-[180px] border-b border-gray-400 object-contain object-left" />
+            : <span className="mb-1 h-6 w-40 border-b border-gray-400" />}
           <span>{p.name}{p.title ? ` - ${p.title}` : ""}</span>
         </div>
       ))}
@@ -302,8 +304,9 @@ export function printReport(node: HTMLElement | null, title: string) {
     .then(() => setTimeout(go, 300));
 }
 
-export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
+export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others }: {
   kind: Kind; orderIds: Array<number | string>; open: boolean; onOpenChange: (v: boolean) => void;
+  others?: Array<{ id: number | string; test_name?: string | null }>;
 }) {
   const sheet = useRef<HTMLDivElement>(null);
   const q = useQuery({
@@ -329,6 +332,7 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
             {r && <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} />}
             {r && (
               <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)}
+                others={(others ?? []).filter((o) => !orderIds.map(String).includes(String(o.id)))}
                 disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
             )}
             {kind === "scan" && r?.patient_id && (
@@ -355,9 +359,9 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
 }
 
 /** "View report" - opens the result as Scancare's printed report. */
-export function ViewReportButton({ kind, orderIds, label = "View report", size = "sm", variant = "outline", className }: {
+export function ViewReportButton({ kind, orderIds, label = "View report", size = "sm", variant = "outline", className, others }: {
   kind: Kind; orderIds: Array<number | string>; label?: string; size?: "sm" | "default"; variant?: "outline" | "default" | "ghost" | "link";
-  className?: string;
+  className?: string; others?: Array<{ id: number | string; test_name?: string | null }>;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -365,7 +369,7 @@ export function ViewReportButton({ kind, orderIds, label = "View report", size =
       <Button size={size} variant={variant} className={cn("gap-1.5", className)} data-tour-id="view-report" onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
         <FileText className="h-3.5 w-3.5" /> {label}
       </Button>
-      {open && <ResultReportDialog kind={kind} orderIds={orderIds} open={open} onOpenChange={setOpen} />}
+      {open && <ResultReportDialog kind={kind} orderIds={orderIds} open={open} onOpenChange={setOpen} others={others} />}
     </>
   );
 }

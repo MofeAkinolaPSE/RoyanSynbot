@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DoneTodayCard, type DoneRow } from "@/components/shared/DoneTodayCard";
+import { DoneTodayCard, doneByVisit, type DoneRow } from "@/components/shared/DoneTodayCard";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -56,11 +56,20 @@ export default function PharmacyDispensing() {
     refetchInterval: 60_000,
   });
   const doneList: any[] = doneData?.prescriptions ?? [];
-  const doneRows: DoneRow[] = doneList.map((r: any) => ({
-    id: r.id, patient: r.patient_name ?? `Patient ${r.patient_id}`, mrn: r.patient_mrn,
-    what: [r.drug_name, r.quantity ? `× ${r.quantity}` : null].filter(Boolean).join(" "), at: r.dispensed_at,
-  }));
+  const doneRows: DoneRow[] = doneByVisit(doneList, (r) => [r.drug_name, r.quantity ? `× ${r.quantity}` : null].filter(Boolean).join(" "),
+    (r) => r.dispensed_at);
   const rxList: Prescription[] = Array.isArray(data?.prescriptions) ? data.prescriptions : Array.isArray(data) ? data : [];
+  // One queue row per patient visit (walkthrough, 9 Dec 2026): a patient's 2 drugs are one row with a Drugs count;
+  // the panel lists them 1, 2, 3 and moves to the next after each dispense.
+  const rxVisits: Prescription[][] = (() => {
+    const m = new Map<string, Prescription[]>();
+    for (const r of rxList as any[]) {
+      const k = r.encounter_id ? `e${r.encounter_id}` : `p${r.patient_id}-${String(r.prescribed_at ?? "").slice(0, 10)}`;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(r);
+    }
+    return Array.from(m.values());
+  })();
 
   const { data: statsData } = useQuery({
     queryKey: ["pharmacy-stats"],
@@ -169,8 +178,8 @@ export default function PharmacyDispensing() {
                     <TableRow>
                       <TableHead>Rx #</TableHead>
                       <TableHead>Patient</TableHead>
-                      <TableHead>Drug</TableHead>
-                      <TableHead>Dose / Frequency</TableHead>
+                      <TableHead>Drugs</TableHead>
+                      <TableHead>Prescribed drugs</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Prescribed</TableHead>
                     </TableRow>
@@ -182,7 +191,7 @@ export default function PharmacyDispensing() {
                           <Pill className="mx-auto mb-2 h-6 w-6 opacity-30" />No prescriptions found
                         </TableCell>
                       </TableRow>
-                    ) : rxList.map(rx => (
+                    ) : rxVisits.map(group => { const rx = group.find(r => r.status === "pending") ?? group[0]; return (
                       <TableRow key={rx.id} onClick={() => openPanel(rx)} className="cursor-pointer hover:bg-muted/50">
                         <TableCell className="font-mono text-xs text-muted-foreground">#{rx.id}</TableCell>
                         <TableCell>
@@ -193,12 +202,23 @@ export default function PharmacyDispensing() {
                             {rx.patient_mrn && <span className="font-mono text-xs text-muted-foreground">{rx.patient_mrn}</span>}
                           </div>
                         </TableCell>
-                        <TableCell className="text-sm font-medium">{rx.drug_name}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{rx.dosage ?? rx.dose} · {rx.frequency}</TableCell>
+                        <TableCell>
+                          <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-primary px-2 text-sm font-bold text-primary-foreground">
+                            {group.length}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {group.map((r, i) => (
+                            <div key={r.id} className="leading-tight" title={[r.dosage ?? r.dose, r.frequency].filter(Boolean).join(" · ")}>
+                              <span className="mr-1 text-xs font-semibold text-muted-foreground">{i + 1}.</span>
+                              <span className="font-medium">{r.drug_name}</span>
+                            </div>
+                          ))}
+                        </TableCell>
                         <TableCell><StatusBadge status={rx.status} /></TableCell>
                         <TableCell className="text-xs text-muted-foreground">{elapsed(rx.prescribed_at)}</TableCell>
                       </TableRow>
-                    ))}
+                    ); })}
                   </TableBody>
                 </Table>
               )}

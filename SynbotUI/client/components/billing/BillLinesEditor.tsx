@@ -78,16 +78,31 @@ export function BillLinesEditor({ billId, items, editable, onRevised }: Props) {
       </div>
 
       {!editing ? (
-        <ul className="space-y-1 text-xs text-muted-foreground">
-          {items.map((it: any) => (
-            <li key={it.id} className="flex justify-between gap-2">
-              <span>{it.description} × {Number(it.quantity)}{Number(it.unit_price) > 0 && <span className="text-muted-foreground/70"> @ {naira(it.unit_price)}</span>}</span>
-              <span className={cn(Number(it.unit_price) <= 0 && "text-amber-600")}>
-                {Number(it.unit_price) > 0 ? naira(lineTotal(Number(it.quantity), Number(it.unit_price))) : "no price"}
-              </span>
-            </li>
-          ))}
-        </ul>
+        // larger and coloured so the cashier reads it at a glance (walkthrough, 9 Dec 2026)
+        <div className="overflow-hidden rounded-md border-2 border-primary/25">
+          <div className="flex justify-between bg-primary/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
+            <span>{items.length} item{items.length === 1 ? "" : "s"}</span><span>Amount</span>
+          </div>
+          <ol className="divide-y text-sm">
+            {items.map((it: any, i: number) => (
+              <li key={it.id} className={cn("flex justify-between gap-2 px-3 py-2", Number(it.unit_price) <= 0 && "bg-amber-500/10")}>
+                <span>
+                  <span className="mr-1.5 text-muted-foreground">{i + 1}.</span>
+                  <span className="font-medium">{it.description}</span> × {Number(it.quantity)}
+                  {Number(it.unit_price) > 0 && <span className="text-xs text-muted-foreground"> @ {naira(it.unit_price)}</span>}
+                </span>
+                <span className={cn("shrink-0 font-semibold", Number(it.unit_price) <= 0 && "text-amber-700 dark:text-amber-400")}
+                      title={Number(it.unit_price) <= 0 ? "No price on this line: Edit lines and Save to take today's price from the price list" : undefined}>
+                  {Number(it.unit_price) > 0 ? naira(lineTotal(Number(it.quantity), Number(it.unit_price))) : "no price"}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <div className="flex justify-between border-t-2 border-primary/25 bg-primary/5 px-3 py-2 text-sm font-bold">
+            <span>Total</span>
+            <span>{naira(items.reduce((s: number, it: any) => s + lineTotal(Number(it.quantity) || 0, Number(it.unit_price) || 0), 0))}</span>
+          </div>
+        </div>
       ) : (
         <div className="space-y-2">
           {items.map((it: any) => {

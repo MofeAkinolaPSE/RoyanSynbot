@@ -1191,3 +1191,95 @@ def approval_requests(user=Depends(verify_jwt)):
     from src.services import hmo_review
     rows = hmo_review.open_requests()
     return {"requests": rows, "count": len(rows)}
+
+
+# ─── Signing tablet (walkthrough, 9 Dec 2026) ────────────────────────────────────────────────────────────────────────
+# A tablet with a pen stays open on the app's signing page (#/signing-tablet). The pharmacist presses "Send to signing
+# tablet"; the tablet shows the patient's name, what they are signing for and a pad; the patient signs with the pen and
+# the signature goes on the visit's HMO claims form - the same place "Sign on this screen" puts it.
+
+class SignRequestCreate(BaseModel):
+    encounter_id: int
+    station: str = Field("pharmacy", min_length=1, max_length=40)
+
+
+class SignRequestComplete(BaseModel):
+    image_data: str = Field(..., min_length=50)     # data:image/png;base64,...
+
+
+def _sign_q(sql: str, params: tuple = ()):
+    from src.fin.db import q, tx
+    with tx() as conn:
+        return q(conn, sql, params)
+
+
+@router.post("/signing/requests")
+def create_sign_request(payload: SignRequestCreate, user=Depends(verify_jwt)):
+    enc = _sign_q("""SELECT e.id, p.first_name, p.last_name, p.mrn FROM royan_encounters e
+                     LEFT JOIN royan_patients p ON p.id = e.patient_id WHERE e.id = %s""", (payload.encounter_id,))
+    if not enc:
+        raise HTTPException(status_code=404, detail="Visit not found")
+    e = enc[0]
+    drugs = _sign_q("""SELECT drug_name FROM royan_prescriptions WHERE encounter_id = %s AND external_source IS NULL
+                       AND status <> 'cancelled' ORDER BY id""", (payload.encounter_id,))
+    summary = "HMO claims form for this visit" + (": " + ", ".join(d["drug_name"] for d in drugs if d.get("drug_name")) if drugs else "")
+    name = " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x) or "Patient"
+    # one request on a tablet at a time: a new one replaces any still waiting there
+    _sign_q("UPDATE royan_signature_requests SET status = 'cancelled' WHERE station = %s AND status = 'pending' RETURNING id",
+            (payload.station,))
+    row = _sign_q("""INSERT INTO royan_signature_requests (station, encounter_id, patient_name, summary, requested_by)
+                     VALUES (%s, %s, %s, %s, %s) RETURNING *""",
+                  (payload.station, payload.encounter_id, f"{name}{' (' + e['mrn'] + ')' if e.get('mrn') else ''}", summary,
+                   user.get("email") or user.get("sub")))[0]
+    return {"request": row}
+
+
+@router.get("/signing/station/{station}")
+def station_request(station: str, user=Depends(verify_jwt)):
+    """What the tablet shows: the request waiting for a signature, if any (requests older than 30 minutes lapse)."""
+    rows = _sign_q("""SELECT id, encounter_id, patient_name, summary, created_at FROM royan_signature_requests
+                      WHERE station = %s AND status = 'pending' AND created_at > now() - interval '30 minutes'
+                      ORDER BY created_at DESC LIMIT 1""", (station,))
+    return {"request": rows[0] if rows else None}
+
+
+@router.get("/signing/requests/{request_id}")
+def get_sign_request(request_id: int, user=Depends(verify_jwt)):
+    rows = _sign_q("SELECT id, encounter_id, status, signature_url, signed_at FROM royan_signature_requests WHERE id = %s", (request_id,))
+    if not rows:
+        raise HTTPException(status_code=404, detail="Request not found")
+    return {"request": rows[0]}
+
+
+@router.post("/signing/requests/{request_id}/cancel")
+def cancel_sign_request(request_id: int, user=Depends(verify_jwt)):
+    _sign_q("UPDATE royan_signature_requests SET status = 'cancelled' WHERE id = %s AND status = 'pending' RETURNING id", (request_id,))
+    return {"ok": True}
+
+
+@router.post("/signing/requests/{request_id}/sign")
+def complete_sign_request(request_id: int, payload: SignRequestComplete, user=Depends(verify_jwt)):
+    import base64
+    from src.signatures import MAX_SIGNATURE_BYTES, save_signature
+    rows = _sign_q("SELECT * FROM royan_signature_requests WHERE id = %s", (request_id,))
+    if not rows:
+        raise HTTPException(status_code=404, detail="Request not found")
+    r = rows[0]
+    if r["status"] != "pending":
+        raise HTTPException(status_code=409, detail="This request was already signed or cancelled")
+    try:
+        raw = base64.b64decode(payload.image_data.split(",", 1)[-1], validate=False)
+    except Exception:
+        raise HTTPException(status_code=422, detail="The signature image could not be read")
+    if len(raw) > MAX_SIGNATURE_BYTES:
+        raise HTTPException(status_code=413, detail="Signature image too large")
+    url = save_signature(raw, f"claim{r['encounter_id']}", "signature.png", "image/png")
+    db.table("royan_encounters").update({
+        "claim_signature_url": url, "claim_signed_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "claim_signed_by": f"patient on signing tablet ({r['station']})",
+    }).eq("id", r["encounter_id"]).execute()
+    _sign_q("UPDATE royan_signature_requests SET status = 'signed', signature_url = %s, signed_at = now() WHERE id = %s RETURNING id",
+            (url, request_id))
+    audit_event("claim_signature_captured", {"encounter_id": r["encounter_id"], "via": "signing_tablet", "station": r["station"]},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(r["encounter_id"]))
+    return {"ok": True, "signature_url": url}

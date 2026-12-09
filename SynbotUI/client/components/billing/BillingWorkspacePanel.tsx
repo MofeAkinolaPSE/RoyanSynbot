@@ -240,12 +240,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <SheetContent className={cn(PANEL_WIDTH.default, "overflow-y-auto p-0 flex flex-col")} side="right">
+      <SheetContent className={cn(PANEL_WIDTH.default, "overflow-y-auto p-0 flex flex-col border-l-4 border-l-primary")} side="right">
         {isLoading && !data ? (
           <LoadingSkeleton />
         ) : (
           <>
-            <SheetHeader className="px-5 pt-5 pb-4 border-b shrink-0">
+            <SheetHeader className="px-5 pt-5 pb-4 border-b-2 border-primary/20 bg-primary/10 shrink-0">
               <div className="flex items-start gap-3">
                 <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                   <ReceiptText className="h-5 w-5 text-primary" />

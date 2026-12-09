@@ -98,7 +98,18 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
             ex(conn, "UPDATE royan_patients SET email = %s, updated_at = now() WHERE id = %s", (to, p["id"]))
 
     from src.services.result_pdf import render
-    pdf = render(report)
+    # Lab: one report per test, each its own PDF in the same email (walkthrough, 9 Dec 2026)
+    if kind == "lab" and len(order_ids) > 1:
+        parts = []
+        for oid in order_ids:
+            one = _report(kind, [oid])
+            if company in ("ROYAN", "SCANCARE"):
+                one["company"] = company
+            tname = next((t["test_name"] for s in one["sections"] for t in s["tests"]), f"test-{oid}")
+            parts.append((tname, render(one)))
+    else:
+        parts = None
+        pdf = render(report)
     brand = "Scancare Diagnostic Centre" if report.get("company") == "SCANCARE" else "Royan Hospital"
     first = (p["first_name"] or "").strip().title() or "there"
     phone = "+234 700 722 62273" if report.get("company") == "SCANCARE" else "+234 700 342 76926"
@@ -113,11 +124,17 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
               "This email contains private medical information meant only for the person named above. "
               "If it reached you by mistake, please delete it and let us know.")
     filename = f"{'Scancare' if report.get('company') == 'SCANCARE' else 'Royan'}-results-{(p['mrn'] or p['id'])}-{dt.date.today():%Y%m%d}.pdf".replace("/", "-")
+    if parts:
+        import re as _re
+        attachments = [(f"{filename[:-4]}-{_re.sub(r'[^A-Za-z0-9]+', '-', n).strip('-')[:40]}.pdf", b, "application/pdf") for n, b in parts]
+        filename = f"{len(parts)} reports"
+    else:
+        attachments = [(filename, pdf, "application/pdf")]
 
     error = None
     try:
         from src.services import messaging
-        messaging.send_email(to, subject, body, attachments=[(filename, pdf, "application/pdf")])
+        messaging.send_email(to, subject, body, attachments=attachments)
         state = "sent"
     except ValueError:
         raise ResultEmailError(503, "Email is not set up on this server yet (item 4.5): nothing was sent")
@@ -139,4 +156,4 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
             logger.warning("results email log failed: %s", exc)
     if state == "failed":
         raise ResultEmailError(502, f"The email could not be sent: {error}")
-    return {"ok": True, "to": to, "subject": subject, "filename": filename, "bytes": len(pdf)}
+    return {"ok": True, "to": to, "subject": subject, "filename": filename, "bytes": sum(len(a[1]) for a in attachments)}

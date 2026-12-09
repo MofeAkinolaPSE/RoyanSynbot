@@ -229,7 +229,9 @@ def _quote_items(encounter_id: int, patient_id: int, items: list[dict]) -> list[
                 service_name=item["description"],
                 category=item.get("category") or "misc",
                 quantity=float(item.get("quantity") or 1),
-                unit_price=float(item.get("unit_price") or 0),
+                # no price given and a price-list service: the coverage engine prices it (payer rate or list price)
+                unit_price=(None if item.get("unit_price") is None and (item.get("service_id") or item.get("service_code"))
+                            else float(item.get("unit_price") or 0)),
             )
         )
         for item in items
@@ -255,7 +257,7 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
             "department": _department_for_category(category),
             "payer_type": payer_type,
             "quantity": item.get("quantity") or 1,
-            "unit_price": item.get("unit_price") or 0,
+            "unit_price": item.get("unit_price") if item.get("unit_price") is not None else (quote.get("service") or {}).get("unit_price", 0),
             "covered_amount": quote.get("covered_amount") or 0,
             "patient_amount": quote.get("patient_amount") or 0,
             "requires_approval": bool(quote.get("requires_approval")),
@@ -731,6 +733,10 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             if price <= 0 and it.get("source") == "prescription":
                 rx = db.table("royan_prescriptions").select("formulary_id,drug_name").eq("id", str(it.get("source_id")).split(":")[0]).limit(1).execute().data
                 price = _drug_price(conn, (rx[0] if rx else {}).get("formulary_id"), (rx[0] if rx else {}).get("drug_name") or it.get("description") or "")
+            # A N0 line from the price list (billed before the service had a price) takes today's price
+            # (walkthrough, 9 Dec 2026: "General Consultation x 2 - no price"). None lets the coverage engine price it.
+            if price <= 0 and it.get("service_id") and it.get("payer_type") != "staff":
+                price = None
             items.append({"service_id": it.get("service_id"), "service_code": it.get("service_code"), "description": it["description"],
                           "category": it.get("category") or "misc", "quantity": qty, "unit_price": price,
                           "payer_type": it.get("payer_type") if it.get("payer_type") == "staff" else None,

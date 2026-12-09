@@ -705,9 +705,9 @@ def specialist_clinics_today(user=Depends(verify_jwt)):
     with _tx() as conn:
         rows = _q(conn, """
             WITH today AS (
-                SELECT e.clinic_specialty AS specialty, e.status, e.created_at
+                SELECT COALESCE(e.clinic_specialty, 'Antenatal') AS specialty, e.status, e.created_at
                 FROM royan_encounters e
-                WHERE e.external_source IS NULL AND e.clinic_specialty IS NOT NULL
+                WHERE e.external_source IS NULL AND (e.clinic_specialty IS NOT NULL OR e.visit_purpose = 'antenatal')
                   AND (e.status <> 'discharged' OR e.discharge_at::date = CURRENT_DATE)
                   AND e.created_at > now() - interval '2 days')
             SELECT t.specialty,
@@ -972,7 +972,10 @@ def list_encounters(
         # legacy free-text `consulting_doctor` column is display-only and
         # never a reliable match target (nurses type arbitrary names into it).
         query = query.eq("doctor_id", doctor)
-    if clinic:
+    if clinic and clinic.lower() == "antenatal":
+        # The desk's "Antenatal" visit type is the antenatal clinic too (walkthrough, 9 Dec 2026: the clinic showed nobody)
+        query = query.or_("clinic_specialty.eq.Antenatal,visit_purpose.eq.antenatal")
+    elif clinic:
         query = query.eq("clinic_specialty", clinic)
     if patient_id:
         query = query.eq("patient_id", patient_id)

@@ -52,7 +52,7 @@ def _people(conn, ids: Iterable[Any]) -> Dict[str, Dict[str, Any]]:
     for r in rows:
         title = (r.get("designation") or "").strip() or {"lab": "Medical Laboratory Scientist", "radiology": "Radiologist",
                                                          "doctor": "Doctor"}.get((r.get("role") or "").lower(), "")
-        p = {"name": (r.get("full_name") or "").upper(), "title": title.upper()}
+        p = {"name": (r.get("full_name") or "").upper(), "title": title.upper(), "staff_id": r.get("staff_id")}
         for k in (r.get("staff_id"), r.get("user_id"), (r.get("email") or "").lower()):
             if k:
                 out[k] = p
@@ -60,6 +60,16 @@ def _people(conn, ids: Iterable[Any]) -> Dict[str, Dict[str, Any]]:
         if w not in out and w.lower() not in out and "@" in w:
             out[w] = {"name": w.split("@")[0].replace(".", " ").upper(), "title": ""}
     return {k: v for k, v in out.items() if k in want or k in {w.lower() for w in want}}
+
+
+def _with_signatures(people: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Each signatory's signature image (from their profile), printed above the name (walkthrough, 9 Dec 2026)."""
+    try:
+        from src.services.signatures import signatures_for
+        sigs = signatures_for(p.get("staff_id") for p in people)
+    except Exception:
+        sigs = {}
+    return [{**{k: v for k, v in p.items() if k != "staff_id"}, "signature": sigs.get(str(p.get("staff_id")))} for p in people]
 
 
 def _patient_block(conn, patient_id: int, encounter_id: Optional[int], ref_by: Optional[str]) -> Dict[str, Any]:
@@ -292,7 +302,7 @@ def lab_report(order_ids: List[int]) -> Dict[str, Any]:
         "request_no": ", ".join(str(o["id"]) for o in orders),
         "sections": list(sections.values()),
         "note": NOTE,
-        "signatories": signatories[:3],
+        "signatories": _with_signatures(signatories[:3]),
         "complete": all(t["resulted"] for s in sections.values() for t in s["tests"]),
     }
 
@@ -335,6 +345,6 @@ def scan_report(order_id: int) -> Dict[str, Any]:
         "reported_at": _when(o.get("reported_at")),
         "verified": bool(o.get("verified_at")),
         "status": o.get("status"),
-        "signatories": signatories,
+        "signatories": _with_signatures(signatories),
         "complete": bool(o.get("report") or o.get("findings") or o.get("impression")),
     }

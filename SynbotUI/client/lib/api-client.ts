@@ -1912,6 +1912,14 @@ export const api = {
       answerServiceApproval: (itemId: number | string, p: { approved: boolean; authorization_code?: string; note?: string }) =>
         sendJson<any>('/coverage/bill-items/' + itemId + '/approval', 'POST', p),
       approvalRequests: () => fetchRaw<any>('/coverage/approval-requests'),
+      /** Signing tablet: send "please sign" to the tablet, which shows the pad; the signature lands on the claims form. */
+      signRequest: (encounterId: number | string, station = 'pharmacy') =>
+        sendJson<any>('/coverage/signing/requests', 'POST', { encounter_id: Number(encounterId), station }),
+      signRequestStatus: (id: number | string) => fetchRaw<any>('/coverage/signing/requests/' + id),
+      signRequestCancel: (id: number | string) => sendJson<any>('/coverage/signing/requests/' + id + '/cancel', 'POST', {}),
+      signStation: (station: string) => fetchRaw<any>('/coverage/signing/station/' + encodeURIComponent(station)),
+      signComplete: (id: number | string, imageData: string) =>
+        sendJson<any>('/coverage/signing/requests/' + id + '/sign', 'POST', { image_data: imageData }),
     },
     hope: {
       sync: (entity: 'patients' | 'appointments' | 'admissions' | 'lab' | 'pharmacy' | 'billing', limit = 200) =>

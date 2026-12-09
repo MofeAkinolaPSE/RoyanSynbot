@@ -61,7 +61,8 @@ export function OrderDialog({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<any | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
-  const [added, setAdded] = useState<string[]>([]);   // items put on the plan while this dialog is open
+  const [added, setAdded] = useState<Array<{ name: string; detail: string }>>([]);
+  const [openAdded, setOpenAdded] = useState<number | null>(null);   // items put on the plan while this dialog is open
 
   const set = (k: string, v: string) => setForm((f) => {
     const next = { ...f, [k]: v };
@@ -92,7 +93,9 @@ export function OrderDialog({
         // A single permitted route can be filled in; more than one is a choice
         // only the prescriber can make.
         route: f.route ?? (Array.isArray(r.route) && r.route.length === 1 ? r.route[0] : ""),
-        unit: f.unit ?? (r.unit ?? unitForDoseForm(r.form) ?? ""),
+        // the dose is taken in tablets/capsules/mL, not packs: a "pack" unit only counts what is sold
+        // (walkthrough, 9 Dec 2026)
+        unit: f.unit ?? doseUnit(r),
       };
       const q = computeDispenseQuantity(next.frequency, next.duration, next.unit, next.per_dose);
       if (q != null) next.quantity = String(q);
@@ -180,7 +183,7 @@ export function OrderDialog({
         catalog_id: picked.id, name: nameOf(picked), ...(picked.service_id ? { service_id: picked.service_id } : {}),
       },
     });
-    setAdded((a) => [...a, label || nameOf(picked)]);
+    setAdded((a) => [...a, { name: nameOf(picked), detail: label || nameOf(picked) }]);
     setPicked(null);
     setForm({});
     setQuery("");
@@ -247,7 +250,12 @@ export function OrderDialog({
         ) : (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
             <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-2 py-1.5">
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(picked)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{nameOf(picked)}</span>
+                {kind === "medication" && drugInfo(picked) && (
+                  <span className="block text-[11px] text-muted-foreground">{drugInfo(picked)}</span>
+                )}
+              </span>
               <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setPicked(null)}>
                 Change
               </Button>
@@ -365,8 +373,18 @@ export function OrderDialog({
 
         {added.length > 0 && (
           <div className="shrink-0 rounded-md border border-green-500/30 bg-green-500/5 px-2 py-1.5 text-xs">
-            <span className="font-medium text-green-700 dark:text-green-400">Added to the plan ({added.length}):</span>{" "}
-            {added.join("; ")}
+            <p className="mb-1 font-medium text-green-700 dark:text-green-400">Added to the plan ({added.length}) - click one for its details:</p>
+            <ol className="space-y-0.5">
+              {added.map((a, i) => (
+                <li key={i}>
+                  <button type="button" title={a.detail} className="text-left hover:underline"
+                          onClick={() => setOpenAdded(openAdded === i ? null : i)}>
+                    {i + 1}. {a.name}
+                  </button>
+                  {openAdded === i && <p className="ml-4 text-muted-foreground">{a.detail}</p>}
+                </li>
+              ))}
+            </ol>
           </div>
         )}
         <DialogFooter className="shrink-0">
@@ -403,4 +421,29 @@ function PickOne({
       </SelectContent>
     </Select>
   );
+}
+
+const PACK_UNITS = ["pack", "packs", "box", "boxes", "strip", "strips", "carton", "card", "blister"];
+
+/** The unit a dose is counted in: tablets/capsules/mL. The formulary's "pack" is what is sold, not what is taken. */
+function doseUnit(r: any): string {
+  const u = String(r?.unit ?? "").toLowerCase();
+  if (u && !PACK_UNITS.includes(u)) return r.unit;
+  const byForm = unitForDoseForm(r?.form);
+  if (byForm) return byForm;
+  const n = String(r?.name ?? r?.drug_name ?? r?.generic_name ?? "").toUpperCase();
+  if (/\b(CAP|CAPS|CAPSULES?)\b/.test(n)) return "capsule";
+  if (/\b(SYR|SYRUP|SUSP|SUSPENSION|ELIXIR)\b/.test(n)) return "ml";
+  if (/\b(INJ|INJECTION|AMP)\b/.test(n)) return "ampoule";
+  if (/\b(CREAM|OINT|OINTMENT|GEL)\b/.test(n)) return "tube";
+  if (/\bDROPS?\b/.test(n)) return "drop";
+  return "tablet";
+}
+
+/** A one-line summary of the picked drug from the formulary. */
+function drugInfo(r: any): string {
+  const routes = Array.isArray(r?.route) ? r.route.join("/") : r?.route;
+  return [r?.generic_name && r.generic_name !== r?.name ? r.generic_name : null, r?.form, r?.strength,
+          r?.category ?? r?.therapeutic_class, routes && `route: ${routes}`,
+          r?.pack_size && `pack of ${r.pack_size}`].filter(Boolean).join(" · ");
 }

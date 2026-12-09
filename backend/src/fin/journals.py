@@ -38,7 +38,7 @@ LAYOUT = {
             _c("debit", "Debit Amount", "money"), _c("credit", "Credit Amount", "money")],
     "PJ": [_c("date", "Date", "date"), ACCT, _c("account_name", "Account Description"), _c("reference", "Invoice/CM #", link="line"),
            _c("description", "Line Description"), _c("debit", "Debit Amount", "money"), _c("credit", "Credit Amount", "money")],
-    "COGS": [_c("date", "Date", "date"), ACCT, _c("reference", "Reference", link="line"), _c("product", "Item"),
+    "COGS": [_c("date", "Date", "date"), ACCT, _c("reference", "Reference", link="line"), _c("jrnl", "Jrnl"), _c("product", "Item"),
              _c("description", "Line Description"), _c("debit", "Debit Amount", "money"), _c("credit", "Credit Amount", "money")],
     "GENJ": [_c("date", "Date", "date"), ACCT, _c("reference", "Reference", link="line"), _c("description", "Trans Description"),
              _c("debit", "Debit Amt", "money"), _c("credit", "Credit Amt", "money")],
@@ -69,6 +69,18 @@ def _search(search: Optional[str], params: List[Any]) -> str:
     return sql + ")"
 
 
+# Why a journal can be empty: Sage's export (2010-2024) holds only Sales, Cash Receipts, Cash Disbursements and
+# General journal entries; these journals start with Roy Books' own postings once the books are live.
+EMPTY_IN_SAGE = {
+    "PJ": "Sage's years have no Purchase Journal: suppliers were paid straight from the bank, so those entries are in the "
+          "Cash Disbursements Journal. Supplier bills entered in Roy Books (Purchases) appear here once the books are live.",
+    "INAJ": "Sage's years have no Inventory Adjustment Journal: stock was not kept in Sage. Stock counts, write-offs and "
+            "transfers recorded in the pharmacy appear here once the books are live.",
+    "COGS": "No cost of sales in this period. Sage's cost-of-sales lines show here from whichever journal posted them; "
+            "Roy Books posts the cost of each dispense once the books are live.",
+}
+
+
 def journal_list() -> List[Dict[str, str]]:
     """The journals the screen offers - always from here, never typed twice in the UI."""
     return [{"key": k, "code": c, "title": journal_map.KEY_TITLE[k]} for k, c in journal_map.KEY_CODE.items()]
@@ -85,7 +97,10 @@ def journal(conn, entity_id: str, key: str, f: dt.date, t: dt.date, search: Opti
         which = "g.subtype IN ('FIXED_ASSET', 'ACCUMULATED_DEPRECIATION')"
     elif code == "COGS":
         # Dispensing and stock-issue postings, plus the cost side of any sales invoice that carried stock.
-        which = """(g.jrnl = 'COGS' OR (g.jrnl = 'SJ' AND g.product_sku IS NOT NULL AND g.subtype IN ('COST_OF_SALES','INVENTORY')))"""
+        # Sage's years have no COGS journal: the cost of sales was posted through Cash Disbursements and the General
+        # Journal, so for Sage every cost-of-sales line shows here, whichever journal posted it (walkthrough, 9 Dec 2026).
+        which = """(g.jrnl = 'COGS' OR (g.jrnl = 'SJ' AND g.product_sku IS NOT NULL AND g.subtype IN ('COST_OF_SALES','INVENTORY'))
+                    OR (g.origin = 'SAGE' AND g.subtype = 'COST_OF_SALES'))"""
     else:
         params.append(list(journal_map.report_codes(code)))
         which = "g.jrnl = ANY(%s)"
@@ -96,8 +111,11 @@ def journal(conn, entity_id: str, key: str, f: dt.date, t: dt.date, search: Opti
                        WHERE g.legal_entity_id=%s AND g.journal_date BETWEEN %s AND %s AND {which} {sf}
                          AND NOT g.hidden AND (g.debit <> 0 OR g.credit <> 0)
                        ORDER BY g.journal_date, g.journal_number, g.line_no LIMIT %s""", params + [limit])
+    note = None
+    if not rows and code in EMPTY_IN_SAGE:
+        note = EMPTY_IN_SAGE[code]
     return {"key": key, "code": code, "title": journal_map.KEY_TITLE[key], "columns": LAYOUT[code], "date_from": f, "date_to": t,
-            "rows": rows, "truncated": len(rows) >= limit,
+            "rows": rows, "note": note, "truncated": len(rows) >= limit,
             "total_debit": sum((money(r["debit"]) for r in rows), ZERO),
             "total_credit": sum((money(r["credit"]) for r in rows), ZERO)}
 
@@ -188,7 +206,10 @@ def account_ledger(conn, entity_id: str, account_id: str, f: dt.date, t: dt.date
         m = dt.date(m.year + (m.month == 12), m.month % 12 + 1, 1)
     running = bal
     return {"account": acct, "date_from": f, "date_to": t, "search": search, "opening": first, "closing": running,
-            "months": out, "lines_shown": min(count, limit), "truncated": count > limit, "voided_hidden": voided_hidden}
+            "months": out, "lines_shown": min(count, limit), "truncated": count > limit, "voided_hidden": voided_hidden,
+            # so an empty period can offer "Show <year>" of the account's last activity (walkthrough, 9 Dec 2026)
+            "last_entry": q1(conn, """SELECT MAX(journal_date) d FROM fin_v_ledger WHERE legal_entity_id=%s AND account_id=%s
+                                      AND journal_type <> 'CLOSING' AND NOT hidden""", (entity_id, account_id))["d"]}
 
 
 def chart_history(conn, entity_id: str, as_of: dt.date, search: Optional[str] = None,

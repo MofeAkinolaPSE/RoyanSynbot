@@ -165,6 +165,8 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
       setParams([{ name: order.test_name ?? "", value: String(result.result_data.value), unit: result.result_data.unit ?? "",
         reference_range: result.reference_range ?? "" }]);
     } else {
+      // never wipe values already typed (walkthrough, 9 Dec 2026: "I clicked Record Result and lost everything")
+      if (params.some((c) => c.value.trim())) return;
       setParams([blankParam(order.test_name ?? "")]);
       setLinesLocked(false);
       api.hospital.lab.parameters(order.test_name ?? "", order.id).then((d: any) => {
@@ -364,21 +366,34 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                 </div>
               </div>
               {(visitOrders?.length ?? 0) > 1 && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  <span className="self-center text-xs text-muted-foreground">Tests on this visit:</span>
-                  {visitOrders!.map((o) => {
+                <div className="mt-3 rounded-md border-2 border-primary/30">
+                  <p className="border-b bg-primary/10 px-3 py-2 text-sm font-semibold">
+                    Tests on this visit: {visitOrders!.length}
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">click a test to collect, enter or view it</span>
+                  </p>
+                  <div className="divide-y">
+                  {visitOrders!.map((o, idx) => {
                     const on = String(o.id) === orderId;
-                    const done = ["resulted", "verified", "completed"].includes(String(o.status));
+                    const st = String(o.status ?? "ordered");
+                    const step = ["verified", "completed"].includes(st) ? "Verified" : st === "resulted" ? "Resulted - verify"
+                      : ["collected", "received", "processing", "in_progress"].includes(st) ? "Enter result" : "Collect specimen";
+                    const done = ["resulted", "verified", "completed"].includes(st);
                     return (
                       <button key={o.id} type="button" disabled={on}
                               onClick={() => onSwitchOrder?.(o.id, tab)}
-                              className={cn("rounded-full border px-2.5 py-0.5 text-xs",
-                                on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
-                                done && !on && "border-green-500/50 text-green-700 dark:text-green-400")}>
-                        {done ? "✓ " : ""}{o.test_name ?? `#${o.id}`}
+                              className={cn("flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm",
+                                on ? "bg-primary/10 font-semibold" : "hover:bg-muted/50")}>
+                        <span className="flex min-w-0 items-center gap-2 truncate">
+                          <span className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                            on ? "bg-primary text-primary-foreground" : done ? "bg-green-600 text-white" : "bg-muted")}>{done ? "✓" : idx + 1}</span>
+                          {o.test_name ?? `#${o.id}`}
+                        </span>
+                        <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[11px]",
+                          done ? "border-green-500/50 text-green-700 dark:text-green-400" : "border-amber-500/50 text-amber-700 dark:text-amber-400")}>{step}</span>
                       </button>
                     );
                   })}
+                  </div>
                 </div>
               )}
             </SheetHeader>
@@ -611,8 +626,11 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                         </Button>
                       )}
 
-                      <ViewReportButton kind="lab" orderIds={(visitOrders?.length ?? 0) > 1 ? visitOrders!.map((o) => o.id) : [orderId]}
-                        label={(visitOrders?.length ?? 0) > 1 ? `View report (all ${visitOrders!.length} tests)` : "View report"} className="w-full" />
+                      {/* One report per test (walkthrough, 9 Dec 2026); "Email results" in the report window can send the
+                          visit's other verified tests in the same email, each as its own report */}
+                      <ViewReportButton kind="lab" orderIds={[orderId]}
+                        others={(visitOrders ?? []).filter((o) => ["verified", "completed"].includes(String(o.status)))}
+                        label="View report" className="w-full" />
 
                       {result.verified_at && (
                         <>
@@ -841,7 +859,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                 </Button>
               )}
               {canRecordResult && (
-                <Button size="sm" className="gap-1.5" onClick={() => { setTab("result"); setResultMode("edit"); }}>
+                <Button size="sm" className="gap-1.5" onClick={() => { setTab("result"); if (result && resultMode === "view") setResultMode("edit"); }}>
                   <FlaskConical className="h-3.5 w-3.5" /> Record Result
                 </Button>
               )}

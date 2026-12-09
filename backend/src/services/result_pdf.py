@@ -154,8 +154,34 @@ def render(report: Dict[str, Any]) -> bytes:
     sig = report.get("signatories") or []
     if sig:
         cells = [_para(f"{s.get('name', '')}\n{s.get('title') or s.get('role') or ''}".strip(), "small") for s in sig]
-        t = Table([cells], colWidths=[180 * mm / len(cells)] * len(cells))
-        t.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.5, colors.grey), ("TOPPADDING", (0, 0), (-1, -1), 4)]))
-        story += [Spacer(1, 10 * mm), t]
+        imgs = [_sig_image(s.get("signature")) for s in sig]
+        widths = [180 * mm / len(cells)] * len(cells)
+        if any(imgs):   # the signer's own signature above the line (walkthrough, 9 Dec 2026)
+            t = Table([[i or "" for i in imgs], cells], colWidths=widths)
+            t.setStyle(TableStyle([("LINEABOVE", (0, 1), (-1, 1), 0.5, colors.grey), ("TOPPADDING", (0, 0), (-1, -1), 2),
+                                   ("VALIGN", (0, 0), (-1, 0), "BOTTOM")]))
+            story += [Spacer(1, 6 * mm), t]
+        else:
+            t = Table([cells], colWidths=widths)
+            t.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.5, colors.grey), ("TOPPADDING", (0, 0), (-1, -1), 4)]))
+            story += [Spacer(1, 10 * mm), t]
     doc.build(story)
     return buf.getvalue()
+
+
+def _sig_image(data_url: Any) -> Any:
+    """A signature data URL -> a small left-aligned reportlab image, or None."""
+    if not data_url or "," not in str(data_url):
+        return None
+    try:
+        import base64
+        from reportlab.lib.utils import ImageReader
+        from reportlab.platypus import Image as RLImage
+        raw = base64.b64decode(str(data_url).split(",", 1)[1])
+        w, h = ImageReader(io.BytesIO(raw)).getSize()
+        height = 14 * mm
+        img = RLImage(io.BytesIO(raw), width=min(50 * mm, height * (w / h if h else 3)), height=height)
+        img.hAlign = "LEFT"
+        return img
+    except Exception:
+        return None

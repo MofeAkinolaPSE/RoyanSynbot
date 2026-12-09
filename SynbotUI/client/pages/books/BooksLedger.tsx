@@ -283,7 +283,7 @@ function JournalsByType() {
     const v = r[c.key];
     if (c.type === "money") return <Amount value={v} blankZero />;
     if (c.type === "date") return fmtDate(v);
-    if (c.link === "account") return <DrillLink to={{ type: "account", id: r.account_id, label: r.account }}>{v}</DrillLink>;
+    if (c.link === "account") return <DrillLink to={{ type: "account", id: r.account_id, label: r.account, at: r.date }}>{v}</DrillLink>;
     if (c.link === "line") return <DrillLink to={lineTarget(r)}><span className="font-mono text-xs">{v || r.journal_number}</span></DrillLink>;
     return v ?? "";
   };
@@ -296,7 +296,7 @@ function JournalsByType() {
         <Input className="h-9 w-64 border" placeholder="Search description, reference, amount" value={typed} onChange={(e) => setTyped(e.target.value)} />
       </div>
       {isLoading && <Loading />}<ErrorNote error={error} />
-      {data && (data.rows.length === 0 ? <Empty>No {data.title.toLowerCase()} entries in this period.</Empty> : (
+      {data && (data.rows.length === 0 ? <Empty>{data.note ?? `No ${data.title.toLowerCase()} entries in this period.`}</Empty> : (
         <>
           <Table>
             <TableHeader><TableRow>{data.columns.map((c: Dict) => <TableHead key={c.key} className={c.type === "money" ? "text-right" : ""}>{c.label}</TableHead>)}</TableRow></TableHeader>

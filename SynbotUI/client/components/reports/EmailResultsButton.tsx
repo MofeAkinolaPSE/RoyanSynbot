@@ -23,9 +23,13 @@ const SENDERS = ["doctor", "nurse", "lab", "radiology", "physiotherapist", "rece
 
 const when = (s: string) => new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function EmailResultsButton({ kind, orderIds, company, disabledReason }: {
+export function EmailResultsButton({ kind, orderIds, company, disabledReason, others = [] }: {
   kind: "lab" | "scan"; orderIds: Array<number | string>; company?: string; disabledReason?: string | null;
+  /** the visit's other verified tests: tick to send them in the same email, each as its own report */
+  others?: Array<{ id: number | string; test_name?: string | null }>;
 }) {
+  const [extra, setExtra] = useState<string[]>([]);
+  const allIds = [...orderIds, ...extra];
   const qc = useQueryClient();
   const { toast } = useToast();
   const { roles } = useAuth();
@@ -39,7 +43,7 @@ export function EmailResultsButton({ kind, orderIds, company, disabledReason }: 
   useEffect(() => { if (open && q.data) setTo(q.data.patient_email ?? ""); }, [open, q.data?.patient_email]);
 
   const send = useMutation({
-    mutationFn: () => api.notifications.emailResults({ kind, order_ids: orderIds, to_email: to.trim() || undefined, save_email: save,
+    mutationFn: () => api.notifications.emailResults({ kind, order_ids: allIds, to_email: to.trim() || undefined, save_email: save,
                                                        note: note.trim() || undefined, company }),
     onSuccess: (r: any) => {
       toast({ title: "Results sent", description: `Emailed to ${r.to} as ${r.filename}` });
@@ -68,6 +72,18 @@ export function EmailResultsButton({ kind, orderIds, company, disabledReason }: 
               <label className="flex items-center gap-2 text-xs">
                 <Checkbox checked={save} onCheckedChange={(v) => setSave(!!v)} />Save this email to the patient's record
               </label>
+            )}
+            {others.length > 0 && (
+              <div className="space-y-1 rounded border p-2 text-xs">
+                <p className="font-medium">Also send (each as its own report):</p>
+                {others.map((o) => (
+                  <label key={o.id} className="flex items-center gap-2">
+                    <Checkbox checked={extra.includes(String(o.id))}
+                      onCheckedChange={(v) => setExtra((x) => (v ? [...x, String(o.id)] : x.filter((i) => i !== String(o.id))))} />
+                    {o.test_name ?? `Test #${o.id}`}
+                  </label>
+                ))}
+              </div>
             )}
             <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Message to the patient (optional)" className="text-xs" />
             {sent.length > 0 && (

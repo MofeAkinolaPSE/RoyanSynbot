@@ -379,14 +379,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Close your day: End of day",
-        body: "End of day shows what you took today split into Cash, POS and Transfer, with every receipt. Count your drawer, enter what you counted for each method and submit; if it does not match, a note is required. Previous day / Next day step through days and Print gives a sheet for your book.",
+        body: "End of day shows what you took today split into Cash, POS and Transfer, with every receipt (click a receipt number to open it). On My day, count the cash in your drawer, add up your POS slips and check transfers in the bank app, type each figure under Cash / POS / Transfer counted and press Submit my count; if it does not match, a note is required. Your line then changes from Not counted to Counted, waiting for accounts. Previous day / Next day step through days and Print gives a sheet for your book.",
         anchor: "billing-day-tab",
         action: "click",
         cue: "Click End of day",
       },
       {
         title: "Accounts review the counts",
-        body: "Finance and management see every cashier for the day with the hospital's cash, POS and transfer totals (Royan and Scancare separately). They Mark reviewed, or Query it back to you with a note. A reviewed day is locked until reopened for a recount.",
+        body: "Finance and management see every cashier for the day with the hospital's cash, POS and transfer totals (Royan and Scancare separately). Not counted means that cashier has not submitted yet; only the cashier can count. Click a cashier to check the count, then Mark reviewed to confirm it, or Query it back with a note for a recount. A reviewed day is locked until reopened. The How the end-of-day count works guide on the page lists the steps.",
       },
     ],
   },

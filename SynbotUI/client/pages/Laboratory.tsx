@@ -13,7 +13,7 @@ import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DoneTodayCard, type DoneRow } from "@/components/shared/DoneTodayCard";
+import { DoneTodayCard, doneByVisit, type DoneRow } from "@/components/shared/DoneTodayCard";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -172,9 +172,7 @@ export default function Laboratory() {
     queryFn: () => api.hospital.lab.listOrders({ view: "done" }),
     refetchInterval: 30_000,
   });
-  const doneRows: DoneRow[] = (doneData?.orders ?? []).map((o: any) => ({
-    id: o.id, patient: o.patient_name ?? `Patient ${o.patient_id}`, mrn: o.patient_mrn, what: o.test_name ?? "Lab test", at: o.updated_at,
-  }));
+  const doneRows: DoneRow[] = doneByVisit(doneData?.orders ?? [], (o) => o.test_name ?? "Lab test", (o) => o.updated_at);
   const rawOrders: LabOrder[] = Array.isArray(ordersData?.orders)
     ? ordersData.orders
     : Array.isArray(ordersData) ? ordersData : [];
