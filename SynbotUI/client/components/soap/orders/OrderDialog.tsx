@@ -14,7 +14,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName, PER_DOSE_OPTIONS,
 } from "@/lib/clinical-options";
 import type { DraftOrder } from "@/lib/soap-gate";
 import { FieldLabel } from "../soap-shared";
@@ -61,12 +61,14 @@ export function OrderDialog({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<any | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
+  const [added, setAdded] = useState<Array<{ name: string; detail: string }>>([]);
+  const [openAdded, setOpenAdded] = useState<number | null>(null);   // items put on the plan while this dialog is open
 
   const set = (k: string, v: string) => setForm((f) => {
     const next = { ...f, [k]: v };
     // Quantity follows frequency × duration for countable units (the prescriber can still edit it).
-    if (k === "frequency" || k === "duration" || k === "unit") {
-      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit);
+    if (k === "frequency" || k === "duration" || k === "unit" || k === "per_dose") {
+      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit, next.per_dose);
       if (q != null) next.quantity = String(q);
     }
     return next;
@@ -91,9 +93,11 @@ export function OrderDialog({
         // A single permitted route can be filled in; more than one is a choice
         // only the prescriber can make.
         route: f.route ?? (Array.isArray(r.route) && r.route.length === 1 ? r.route[0] : ""),
-        unit: f.unit ?? (r.unit ?? unitForDoseForm(r.form) ?? ""),
+        // the dose is taken in tablets/capsules/mL, not packs: a "pack" unit only counts what is sold
+        // (walkthrough, 9 Dec 2026)
+        unit: f.unit ?? doseUnit(r),
       };
-      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit);
+      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit, next.per_dose);
       if (q != null) next.quantity = String(q);
       return next;
     });
@@ -139,7 +143,8 @@ export function OrderDialog({
     const n = nameOf(picked);
     switch (kind) {
       case "medication":
-        return [n, form.dosage, form.route, form.frequency, form.duration && `x${form.duration}`]
+        return [n, form.dosage, Number(form.per_dose) > 0 && Number(form.per_dose) !== 1 && `(${form.per_dose} ${form.unit || "tablet"}s per dose)`,
+                form.route, form.frequency, form.duration && `x${form.duration}`]
           .filter(Boolean).join(" ");
       case "allergy":
         return [n, form.severity && `(${form.severity})`].filter(Boolean).join(" ");
@@ -170,8 +175,15 @@ export function OrderDialog({
       tempId: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       kind,
       label,
-      payload: { ...form, catalog_id: picked.id, name: nameOf(picked), ...(picked.service_id ? { service_id: picked.service_id } : {}) },
+      payload: {
+        ...form,
+        // the dose the patient takes, e.g. "2 tablets (500mg)", so the pharmacy label reads right
+        ...(kind === "medication" && Number(form.per_dose) > 0 && Number(form.per_dose) !== 1
+          ? { dosage: `${form.per_dose} ${form.unit || "tablet"}s (${form.dosage})` } : {}),
+        catalog_id: picked.id, name: nameOf(picked), ...(picked.service_id ? { service_id: picked.service_id } : {}),
+      },
     });
+    setAdded((a) => [...a, { name: nameOf(picked), detail: label || nameOf(picked) }]);
     setPicked(null);
     setForm({});
     setQuery("");
@@ -238,7 +250,12 @@ export function OrderDialog({
         ) : (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
             <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-2 py-1.5">
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(picked)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{nameOf(picked)}</span>
+                {kind === "medication" && drugInfo(picked) && (
+                  <span className="block text-[11px] text-muted-foreground">{drugInfo(picked)}</span>
+                )}
+              </span>
               <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setPicked(null)}>
                 Change
               </Button>
@@ -278,6 +295,10 @@ export function OrderDialog({
                 <div>
                   <FieldLabel>Duration</FieldLabel>
                   <PickOne value={form.duration} onChange={(v) => set("duration", v)} options={DURATION_OPTIONS} />
+                </div>
+                <div>
+                  <FieldLabel>Per dose ({form.unit || "tablet"}s)</FieldLabel>
+                  <PickOne value={form.per_dose ?? "1"} onChange={(v) => set("per_dose", v)} options={PER_DOSE_OPTIONS} />
                 </div>
                 <div>
                   <FieldLabel>Quantity</FieldLabel>
@@ -350,9 +371,25 @@ export function OrderDialog({
           </div>
         )}
 
+        {added.length > 0 && (
+          <div className="shrink-0 rounded-md border border-green-500/30 bg-green-500/5 px-2 py-1.5 text-xs">
+            <p className="mb-1 font-medium text-green-700 dark:text-green-400">Added to the plan ({added.length}) - click one for its details:</p>
+            <ol className="space-y-0.5">
+              {added.map((a, i) => (
+                <li key={i}>
+                  <button type="button" title={a.detail} className="text-left hover:underline"
+                          onClick={() => setOpenAdded(openAdded === i ? null : i)}>
+                    {i + 1}. {a.name}
+                  </button>
+                  {openAdded === i && <p className="ml-4 text-muted-foreground">{a.detail}</p>}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
         <DialogFooter className="shrink-0">
-          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button size="sm" onClick={stage} disabled={!canStage}>Add to plan</Button>
+          <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>{added.length ? "Done" : "Cancel"}</Button>
+          <Button size="sm" onClick={stage} disabled={!canStage}>{added.length ? "Add another to plan" : "Add to plan"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -384,4 +421,29 @@ function PickOne({
       </SelectContent>
     </Select>
   );
+}
+
+const PACK_UNITS = ["pack", "packs", "box", "boxes", "strip", "strips", "carton", "card", "blister"];
+
+/** The unit a dose is counted in: tablets/capsules/mL. The formulary's "pack" is what is sold, not what is taken. */
+function doseUnit(r: any): string {
+  const u = String(r?.unit ?? "").toLowerCase();
+  if (u && !PACK_UNITS.includes(u)) return r.unit;
+  const byForm = unitForDoseForm(r?.form);
+  if (byForm) return byForm;
+  const n = String(r?.name ?? r?.drug_name ?? r?.generic_name ?? "").toUpperCase();
+  if (/\b(CAP|CAPS|CAPSULES?)\b/.test(n)) return "capsule";
+  if (/\b(SYR|SYRUP|SUSP|SUSPENSION|ELIXIR)\b/.test(n)) return "ml";
+  if (/\b(INJ|INJECTION|AMP)\b/.test(n)) return "ampoule";
+  if (/\b(CREAM|OINT|OINTMENT|GEL)\b/.test(n)) return "tube";
+  if (/\bDROPS?\b/.test(n)) return "drop";
+  return "tablet";
+}
+
+/** A one-line summary of the picked drug from the formulary. */
+function drugInfo(r: any): string {
+  const routes = Array.isArray(r?.route) ? r.route.join("/") : r?.route;
+  return [r?.generic_name && r.generic_name !== r?.name ? r.generic_name : null, r?.form, r?.strength,
+          r?.category ?? r?.therapeutic_class, routes && `route: ${routes}`,
+          r?.pack_size && `pack of ${r.pack_size}`].filter(Boolean).join(" · ");
 }

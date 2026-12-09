@@ -576,7 +576,8 @@ def list_receipts(conn, entity_id: str, *, customer_id: Any = None, search: Opti
     w = " AND ".join(where)
     union = f"""SELECT r.id::text AS id, r.receipt_number, r.receipt_date, r.customer_id, c.name AS customer_name, r.method,
                        b.name AS bank_account_name, r.amount, r.wht_amount, r.amount_allocated,
-                       (r.amount + r.wht_amount - r.amount_allocated) AS unapplied, r.reference, r.status, 'ROY' AS origin
+                       (r.amount + r.wht_amount - r.amount_allocated) AS unapplied, r.reference, r.status, 'ROY' AS origin,
+                       NULL::text AS bill_id
                 FROM fin_customer_receipts r LEFT JOIN fin_v_customers c ON c.id=r.customer_id
                 LEFT JOIN fin_bank_accounts b ON b.id=r.bank_account_id WHERE {w}"""
     sp: List[Any] = []
@@ -598,9 +599,33 @@ def list_receipts(conn, entity_id: str, *, customer_id: Any = None, search: Opti
         union += f"""
                 UNION ALL
                 SELECT s.id::text, s.reference, s.receipt_date, s.customer_id, COALESCE(c.name, s.payer), 'SAGE',
-                       a.name, s.amount, 0, s.amount, 0, s.reference, 'POSTED', 'SAGE'
+                       a.name, s.amount, 0, s.amount, 0, s.reference, 'POSTED', 'SAGE', NULL::text
                 FROM fin_sage_receipts s LEFT JOIN fin_v_customers c ON c.id=s.customer_id
                 LEFT JOIN fin_accounts a ON a.id=s.bank_account_id WHERE {' AND '.join(sw)}"""
+        # The cashiers' receipts from the hospital, until they are posted to the books (the books post them once
+        # live, under the same RHR-/SCR- number), so the list is never empty for the receipts just issued
+        # (walkthrough, 9 Dec 2026). Each opens the printed receipt.
+        hw, hp = ["p.receipt_number IS NOT NULL", "p.external_source IS NULL",
+                  "NOT EXISTS (SELECT 1 FROM fin_customer_receipts fr WHERE fr.legal_entity_id=%s AND fr.receipt_number=p.receipt_number)"], [entity_id]
+        if customer_id:
+            hw.append("FALSE")
+        if date_from:
+            hw.append("(p.received_at AT TIME ZONE 'Africa/Lagos')::date >= %s")
+            hp.append(date_from)
+        if date_to:
+            hw.append("(p.received_at AT TIME ZONE 'Africa/Lagos')::date <= %s")
+            hp.append(date_to)
+        if search:
+            hw.append("(p.receipt_number ILIKE %s OR b.bill_number ILIKE %s OR concat_ws(' ', pt.first_name, pt.last_name) ILIKE %s)")
+            hp += [f"%{search}%"] * 3
+        union += f"""
+                UNION ALL
+                SELECT 'H' || p.id::text, p.receipt_number, (p.received_at AT TIME ZONE 'Africa/Lagos')::date, NULL::int,
+                       concat_ws(' ', pt.first_name, pt.last_name), upper(COALESCE(p.payment_method, '')), NULL::text,
+                       p.amount, 0, p.amount, 0, b.bill_number, upper(COALESCE(p.status, 'posted')), 'HOSPITAL', p.billing_id::text
+                FROM royan_payments p LEFT JOIN royan_billing b ON b.id=p.billing_id
+                LEFT JOIN royan_patients pt ON pt.id=p.patient_id WHERE {' AND '.join(hw)}"""
+        sp += hp
     total = q1(conn, f"SELECT COUNT(*) n FROM ({union}) u", params + sp)["n"]
     rows = q(conn, f"SELECT * FROM ({union}) u ORDER BY receipt_date DESC, receipt_number DESC LIMIT %s OFFSET %s",
              params + sp + [limit, offset])

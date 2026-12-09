@@ -9,7 +9,8 @@
  */
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, Loader2, Printer } from "lucide-react";
+import { FileText, ImageIcon, Loader2, Printer } from "lucide-react";
+import { openImages } from "@/components/radiology/PatientImages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -151,7 +152,9 @@ function Signatories({ people }: { people: Dict[] }) {
     <div className="mt-8 grid grid-cols-2 gap-6 text-[0.909em] font-bold">
       {people.map((p) => (
         <div key={p.name} className="flex flex-col">
-          <span className="mb-1 h-6 w-40 border-b border-gray-400" />
+          {p.signature
+            ? <img src={p.signature} alt={`Signature of ${p.name}`} className="mb-1 h-12 w-auto max-w-[180px] border-b border-gray-400 object-contain object-left" />
+            : <span className="mb-1 h-6 w-40 border-b border-gray-400" />}
           <span>{p.name}{p.title ? ` - ${p.title}` : ""}</span>
         </div>
       ))}
@@ -179,38 +182,71 @@ function StructuredReportText({ text }: { text: string }) {
 function LabBody({ r }: { r: Dict }) {
   return (
     <>
-      <div className="mt-2 grid grid-cols-[2fr_1fr_1fr_1.3fr] text-[0.955em] font-bold underline">
-        <span>INVESTIGATION</span><span>OBSERVED VALUE</span><span>UNITS</span><span>NORMAL RANGE</span>
-      </div>
       {(r.sections ?? []).map((s: Dict) => (
         <section key={s.heading}>
           <Heading text={s.heading} />
           {s.tests.map((t: Dict) => (
             <div key={t.order_id} className="mb-3">
-              {t.test_name && <p className="mb-1 text-[1.09em] font-bold underline">{t.test_name}</p>}
+              {/* Walkthrough (8 Dec 2026): the test name as the heading, its parameters in a table beneath. */}
+              {t.test_name && (
+                <p className="mb-0.5 text-[1.18em] font-bold uppercase" style={{ color: BLUE }}>
+                  {t.test_name}
+                  {t.priority && <span className="ml-2 text-[0.75em] text-red-600">({String(t.priority).toUpperCase()})</span>}
+                </p>
+              )}
+              {/* Walkthrough (8 Dec 2026): what was tested and when, under each test */}
+              {(t.specimen || t.collected_at || t.reported_at) && (
+                <p className="mb-1 text-[0.864em] text-gray-700">
+                  {[t.specimen && `Specimen: ${t.specimen}`, t.collected_at && `Collected: ${t.collected_at}`,
+                    t.reported_at && `Reported: ${t.reported_at}${t.reported_by ? ` by ${t.reported_by}` : ""}`,
+                    t.verified_at && `Verified: ${t.verified_at}${t.verified_by ? ` by ${t.verified_by}` : ""}`]
+                    .filter(Boolean).join("   ·   ")}
+                </p>
+              )}
               {!t.resulted && <p className="text-[1em] italic text-gray-600">Result not ready yet.</p>}
+              {t.resulted && t.rows.length > 0 && (
+                <div className="grid grid-cols-[2fr_1.2fr_0.4fr_0.9fr_1.3fr] border-y border-gray-700 bg-gray-100 px-1 text-[0.909em] font-bold">
+                  <span>PARAMETER</span><span>RESULT</span><span>FLAG</span><span>UNITS</span><span>REFERENCE RANGE</span>
+                </div>
+              )}
               {t.rows.map((row: Dict, i: number) => {
                 const flagged = !!row.flag;
+                const head = row.section && row.section !== t.rows[i - 1]?.section ? row.section : null;
                 return (
-                  <div key={i} className="grid grid-cols-[2fr_1fr_1fr_1.3fr] text-[1em] leading-[22px]">
-                    <span className="flex justify-between pr-6"><span>{row.name}</span><span>:</span></span>
-                    <span className={cn(flagged ? "font-bold text-red-600" : "text-green-700")}>
-                      {row.value ?? "—"}{flagged && row.flag !== "*" ? ` ${row.flag}` : ""}
-                    </span>
-                    <span>{row.unit ?? ""}</span>
-                    <span>{row.range ?? ""}</span>
+                  <div key={i}>
+                    {head && (
+                      <div className="mt-1 border-b border-gray-400 px-1 text-[0.909em] font-bold uppercase underline">{head}</div>
+                    )}
+                    <div className="grid grid-cols-[2fr_1.2fr_0.4fr_0.9fr_1.3fr] border-b border-gray-200 px-1 text-[1em] leading-[22px]">
+                      <span className="pr-4">{row.name}</span>
+                      <span className={cn(flagged ? "font-bold text-red-600" : "text-green-700")}>{row.value ?? "—"}</span>
+                      <span className="font-bold text-red-600">{flagged && row.flag !== "*" ? row.flag : ""}</span>
+                      <span>{row.unit ?? ""}</span>
+                      <span>{row.range ?? ""}</span>
+                    </div>
+                    {row.comment && <div className="px-1 pl-4 text-[0.909em] italic text-gray-700">{row.comment}</div>}
                   </div>
                 );
               })}
-              {t.notes?.map((n: string, i: number) => (
-                <p key={i} className="mt-1 whitespace-pre-wrap text-[0.955em]">{n}</p>
-              ))}
-              {t.amended && <p className="mt-1 text-[0.909em] italic">This result was amended after verification.</p>}
+              {t.notes?.length > 0 && (
+                <div className="mt-1 text-[0.955em]">
+                  <span className="font-bold">Comment: </span>
+                  {t.notes.map((n: string, i: number) => <span key={i} className="whitespace-pre-wrap">{i ? " " : ""}{n}</span>)}
+                </div>
+              )}
+              {t.amended && (
+                <p className="mt-1 text-[0.909em] italic">
+                  This result was amended after verification{t.amendment_reason ? `: ${t.amendment_reason}` : "."}
+                </p>
+              )}
             </div>
           ))}
         </section>
       ))}
-      <p className="mt-2 border-t border-black pt-1 text-[0.773em]">NOTE:- {r.note}</p>
+      <p className="mt-2 border-t border-black pt-1 text-[0.773em]">
+        FLAGS: H = above the reference range · L = below the reference range · A = abnormal finding · C = critical value
+      </p>
+      <p className="text-[0.773em]">NOTE:- {r.note}</p>
     </>
   );
 }
@@ -268,8 +304,9 @@ export function printReport(node: HTMLElement | null, title: string) {
     .then(() => setTimeout(go, 300));
 }
 
-export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
+export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others }: {
   kind: Kind; orderIds: Array<number | string>; open: boolean; onOpenChange: (v: boolean) => void;
+  others?: Array<{ id: number | string; test_name?: string | null }>;
 }) {
   const sheet = useRef<HTMLDivElement>(null);
   const q = useQuery({
@@ -295,7 +332,14 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
             {r && <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} />}
             {r && (
               <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)}
+                others={(others ?? []).filter((o) => !orderIds.map(String).includes(String(o.id)))}
                 disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
+            )}
+            {kind === "scan" && r?.patient_id && (
+              // the report's images, from the image server (walkthrough, 8 Dec 2026)
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void openImages(undefined, String(r.patient_id))}>
+                <ImageIcon className="h-3.5 w-3.5" /> View images
+              </Button>
             )}
             <Button size="sm" className="gap-1.5" disabled={!r} onClick={() => printReport(sheet.current, title)}>
               <Printer className="h-3.5 w-3.5" /> Print
@@ -315,9 +359,9 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange }: {
 }
 
 /** "View report" - opens the result as Scancare's printed report. */
-export function ViewReportButton({ kind, orderIds, label = "View report", size = "sm", variant = "outline", className }: {
+export function ViewReportButton({ kind, orderIds, label = "View report", size = "sm", variant = "outline", className, others }: {
   kind: Kind; orderIds: Array<number | string>; label?: string; size?: "sm" | "default"; variant?: "outline" | "default" | "ghost" | "link";
-  className?: string;
+  className?: string; others?: Array<{ id: number | string; test_name?: string | null }>;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -325,7 +369,7 @@ export function ViewReportButton({ kind, orderIds, label = "View report", size =
       <Button size={size} variant={variant} className={cn("gap-1.5", className)} data-tour-id="view-report" onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
         <FileText className="h-3.5 w-3.5" /> {label}
       </Button>
-      {open && <ResultReportDialog kind={kind} orderIds={orderIds} open={open} onOpenChange={setOpen} />}
+      {open && <ResultReportDialog kind={kind} orderIds={orderIds} open={open} onOpenChange={setOpen} others={others} />}
     </>
   );
 }

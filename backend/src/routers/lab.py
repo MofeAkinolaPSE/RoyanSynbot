@@ -121,6 +121,7 @@ class ResultParameter(BaseModel):
     unit: Optional[str] = None
     reference_range: Optional[str] = None
     is_abnormal: Optional[bool] = None
+    section: Optional[str] = None          # the sub-heading it prints under (Macroscopy, Culture, ...)
 
     model_config = {"extra": "ignore"}
 
@@ -373,8 +374,9 @@ def _build_result_row(order: dict, payload: "LabResultCreate", resulted_by: str)
         analytes_out = [{"name": p.name.strip(), "observed_value": p.value.strip(), "unit": (p.unit or "").strip() or None,
                          "reference_range": (p.reference_range or "").strip() or None,
                          "is_abnormal": bool(p.is_abnormal) if p.is_abnormal is not None
-                         else _flag(p.value, p.reference_range, None) in ("H", "L"),
-                         "is_critical": False} for p in params]
+                         else _flag(p.value, p.reference_range, None) in ("H", "L", "A"),
+                         "is_critical": False, **({"section": p.section.strip()} if (p.section or "").strip() else {})}
+                        for p in params]
         data["result_data"] = {**(payload.result_data or {}), "analytes": analytes_out}
         if not payload.result_summary:
             data["result_summary"] = "; ".join(
@@ -598,7 +600,8 @@ def get_lab_order(order_id: int, user=Depends(verify_jwt)):
             "resulted_by": "resulted_by_name",
             "verified_by": "verified_by_name",
         })
-    attach_staff_names(specimens.data or [], {"collected_by": "collected_by_name"})
+    attach_staff_names(specimens.data or [], {"collected_by": "collected_by_name", "received_by": "received_by_name"})
+    attach_staff_names([order], {"ordered_by": "ordered_by_name"})   # a name on the panel, never the login id
     return {"order": order, "result": result, "specimens": specimens.data or []}
 
 
@@ -626,9 +629,12 @@ def collect_sample(order_id: int, payload: SampleCollectedRequest, user=Depends(
             "specimen_label": payload.specimen_label,
             "volume": payload.volume,
             "container": payload.container,
-            "status": "collected",
+            # One click (client walkthrough, 8 Dec 2026): the lab collects at its own bench, so a collected sample is
+            # received at once and the order goes straight to results - no separate "Receive specimen" step.
+            "status": "received",
             "collected_by": collected_by,
             "collected_at": now_iso,
+            "received_at": now_iso,
             "notes": payload.notes,
         }).execute()
         specimen = specimen_result.data[0] if specimen_result.data else None
@@ -636,7 +642,7 @@ def collect_sample(order_id: int, payload: SampleCollectedRequest, user=Depends(
         logger.error("Lab specimen insert failed: %s", exc)
 
     db.table(TABLE_LAB_ORDERS).update({
-        "status": "sample_collected",
+        "status": "processing",
         "sample_collected_at": now_iso,
         "notes": payload.notes or order.get("notes"),
     }).eq("id", order_id).execute()
@@ -663,7 +669,7 @@ def collect_sample(order_id: int, payload: SampleCollectedRequest, user=Depends(
             performed_by=user.get("sub"),
             event_data={"specimen_type": specimen_type},
         )
-    return {"ok": True, "order_id": order_id, "status": "sample_collected", "specimen": specimen}
+    return {"ok": True, "order_id": order_id, "status": "processing", "specimen": specimen}
 
 
 @router.post("/orders/{order_id}/receive")
@@ -734,6 +740,9 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
             status_code=409,
             detail="Result already verified — use POST /lab/orders/{order_id}/result/amend to correct it",
         )
+    if not existing and order["status"] == "sample_collected":   # collected before the one-click change: receive now
+        db.table(TABLE_LAB_ORDERS).update({"status": "processing"}).eq("id", order_id).execute()
+        order["status"] = "processing"
     if not existing and order["status"] not in ("processing", "sent_out"):
         raise HTTPException(
             status_code=409,
@@ -1515,15 +1524,12 @@ def report_parameters(test_name: str = Query(..., min_length=1), order_id: Optio
         if order_id:
             o = _q1(conn, "SELECT catalog_id FROM royan_lab_orders WHERE id=%s", (order_id,))
             catalog_id = (o or {}).get("catalog_id")
-        tpl = _q1(conn, """SELECT t.analytes, t.test_name FROM royan_lab_test_templates t
-                           LEFT JOIN royan_lab_catalog c ON c.id = %s
-                           WHERE t.is_active AND (upper(t.test_name) = upper(%s) OR (c.id IS NOT NULL AND
-                                 (t.catalog_id = c.id OR upper(t.test_name) = upper(c.name))))
-                           ORDER BY (upper(t.test_name) = upper(%s)) DESC, t.version DESC LIMIT 1""",
-                   (catalog_id, test_name, test_name))
-        if tpl and tpl["analytes"]:
-            return {"source": "template", "locked": True, "template": tpl["test_name"], "parameters": [
-                {"name": a.get("name"), "unit": a.get("unit"), "reference_range": rng(a)} for a in tpl["analytes"] if a.get("name")]}
+        # template -> the test's Hope history -> a standard template (services/lab_templates); a previous result here
+        # only as a last resort, since a result typed as one pasted line is no template (client walkthrough, 8 Dec 2026)
+        from src.services.lab_templates import resolve as _resolve
+        found = _resolve(conn, test_name, catalog_id)
+        if found["parameters"]:
+            return found
         last = _q(conn, """SELECT r.result_data FROM royan_lab_results r JOIN royan_lab_orders o ON o.id = r.lab_order_id
                            WHERE upper(o.test_name) = upper(%s) AND r.external_source IS NULL
                              AND jsonb_typeof(r.result_data->'analytes') = 'array'

@@ -203,6 +203,9 @@ class ImmunisationRecord(BaseModel):
     # (default: the vaccine's mapped price-list item, royan_vaccine_service_map). service_id 0 = record only, no charge.
     encounter_id: Optional[int] = None
     service_id: Optional[int] = None
+    # Given before (elsewhere, or before the system): recorded for the card only - not billed, not taken off the
+    # store, not tied to today's visit (walkthrough, 9 Dec 2026).
+    given_earlier: bool = False
 
     model_config = {"extra": "ignore"}
 
@@ -679,7 +682,9 @@ def log_immunisation(
                                  AND status NOT IN ('discharged','cancelled') ORDER BY id DESC LIMIT 1""", (patient_id,))
         mapped = {}
         for rec in records:
-            if rec.service_id is None:
+            if rec.given_earlier:
+                mapped[id(rec)] = None
+            elif rec.service_id is None:
                 m = _q1(conn, "SELECT service_id FROM royan_vaccine_service_map WHERE lower(vaccine_name)=lower(%s)", (rec.vaccine_name,))
                 mapped[id(rec)] = (m or {}).get("service_id")
             else:
@@ -688,12 +693,15 @@ def log_immunisation(
     rows = []
     for rec in records:
         row = rec.model_dump(exclude_none=True)
+        earlier = row.pop("given_earlier", False)
         row["patient_id"]      = patient_id
         row["administered_by"] = rec.administered_by or user.get("sub") or "system"
         if "date_given" not in row:
             row["date_given"] = _now()[:10]
-        row["encounter_id"] = (visit or {}).get("id")
+        row["encounter_id"] = None if earlier else (visit or {}).get("id")
         row["service_id"] = mapped.get(id(rec))
+        if earlier:
+            row["notes"] = "; ".join(x for x in ("Given earlier - recorded from the card", row.get("notes")) if x)
         if row["encounter_id"] is None:
             row.pop("encounter_id")
         if row["service_id"] is None:
@@ -715,8 +723,10 @@ def log_immunisation(
             subject_type="immunisation",
             subject_id=str(row.get("id") or ""),
         )
-        _decrement_immunisation_store(rec.vaccine_name, patient_id)
-    bill = _bill_doses(patient_id, (visit or {}).get("id"), saved, user)
+        if not rec.given_earlier:
+            _decrement_immunisation_store(rec.vaccine_name, patient_id)
+    bill = _bill_doses(patient_id, (visit or {}).get("id"),
+                       [r for r, rec in zip(saved, records) if not rec.given_earlier], user)
     return {"ok": True, "records": saved, "count": len(saved), **({"bill": bill} if bill else {})}
 
 

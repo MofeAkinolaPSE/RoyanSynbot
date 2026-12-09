@@ -50,3 +50,27 @@ export function DoneTodayCard({ title, rows, whatLabel = "Service", byLabel, onO
     </Card>
   );
 }
+
+/**
+ * One done-today row per patient visit (walkthrough, 9 Dec 2026): a patient's 2 drugs / 3 tests stay one row after
+ * they are finished, as they were on the queue. The row opens the visit's first item; its panel switches between them.
+ */
+export function doneByVisit(list: any[], what: (r: any) => string, at: (r: any) => string | null | undefined): DoneRow[] {
+  const groups = new Map<string, any[]>();
+  for (const r of list) {
+    const k = r.encounter_id ? `e${r.encounter_id}` : `p${r.patient_id}-${String(at(r) ?? "").slice(0, 10)}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(r);
+  }
+  return Array.from(groups.values()).map((g) => {
+    const first = g[0];
+    const latest = g.map(at).filter(Boolean).sort().pop() ?? null;
+    return {
+      id: first.id,
+      patient: first.patient_name ?? `Patient ${first.patient_id}`,
+      mrn: first.patient_mrn,
+      what: g.length === 1 ? what(first) : `${g.length} items: ` + g.map((r, i) => `${i + 1}. ${what(r)}`).join("  ·  "),
+      at: latest,
+    };
+  });
+}

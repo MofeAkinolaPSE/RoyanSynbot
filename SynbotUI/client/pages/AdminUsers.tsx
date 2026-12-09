@@ -257,7 +257,7 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
       </div>
       <div className="space-y-2">
         <Label>Role template <span className="text-destructive">*</span> <span className="font-normal text-muted-foreground">- click their role and the pages it opens are ticked below; click more than one if they do more than one job</span></Label>
-        <RolePicker catalog={catalog} value={access} onChange={setAccess} />
+        <RolePicker catalog={catalog} value={access} onChange={setAccess} onJobTitle={(t) => setF((x) => ({ ...x, job_title: t }))} />
       </div>
       <PageAccess catalog={catalog} value={access} onChange={setAccess} />
       <ReasonField value={f.reason} onChange={(v) => setF({ ...f, reason: v })} />
@@ -380,7 +380,7 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
         </div>
         {!user?.is_active && <p className="text-xs text-muted-foreground">Activate this login before emailing sign-in details.</p>}
       </div>
-      <RolePicker catalog={catalog} value={access} onChange={setAccess} />
+      <RolePicker catalog={catalog} value={access} onChange={setAccess} onJobTitle={(t) => setDet((d) => ({ ...d, job_title: t }))} />
       {added.length + removed.length > 0 && (
         <div className="rounded-lg border p-3 text-xs">
           {added.length > 0 && <div><span className="font-medium text-emerald-600">Adds:</span> {added.map(label).join(", ")}</div>}

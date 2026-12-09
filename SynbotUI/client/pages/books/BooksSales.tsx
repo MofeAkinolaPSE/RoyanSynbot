@@ -129,8 +129,13 @@ function ReceiptList({ onOpen }: { onOpen: (id: string) => void }) {
           <TableBody>
             {data.items.map((r: Dict) => (
               <TableRow key={`${r.origin}-${r.id}`} className="cursor-pointer hover:bg-muted/50"
-                        onClick={() => (r.origin === "SAGE" ? drill?.open({ type: "sagereceipt", id: String(r.id), label: r.receipt_number }) : onOpen(r.id))}>
-                <TableCell className="font-mono text-xs">{r.receipt_number}{r.origin === "SAGE" && <SageTag />}</TableCell>
+                        onClick={() => (r.origin === "SAGE" ? drill?.open({ type: "sagereceipt", id: String(r.id), label: r.receipt_number })
+                          // a cashier's receipt not yet in the books: open the printed receipt
+                          : r.origin === "HOSPITAL" ? window.open(`#/hospital/billing/${r.bill_id}/invoice?receipt=${String(r.id).slice(1)}`, "_blank")
+                          : onOpen(r.id))}>
+                <TableCell className="font-mono text-xs">{r.receipt_number}{r.origin === "SAGE" && <SageTag />}
+                  {r.origin === "HOSPITAL" && <span className="ml-1 rounded bg-sky-500/15 px-1 py-0.5 text-[10px] font-sans text-sky-700 dark:text-sky-400"
+                    title="Issued by the cashier; posted to the books once Roy Books is live">Cashier</span>}</TableCell>
                 <TableCell className="whitespace-nowrap">{fmtDate(r.receipt_date)}</TableCell>
                 <TableCell className="max-w-[220px] truncate"><DrillLink to={{ type: "customer", id: String(r.customer_id ?? ""), label: r.customer_name }}>{r.customer_name}</DrillLink></TableCell>
                 <TableCell className="text-xs">{r.method.toLowerCase()} {r.reference}</TableCell>

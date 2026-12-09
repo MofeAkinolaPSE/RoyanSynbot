@@ -82,6 +82,35 @@ function EntitySplit({ byEntity }: { byEntity: Dict }) {
   );
 }
 
+/** How the end-of-day count works, in the order it happens (walkthrough, 9 Dec 2026: "how do they count? is it confirmed?"). */
+function HowCountingWorks({ open: start = false }: { open?: boolean }) {
+  const [open, setOpen] = useState(start);
+  return (
+    <div className="rounded-md border border-sky-500/40 bg-sky-500/5 px-3 py-2 text-sm">
+      <button type="button" className="font-medium text-sky-800 underline-offset-2 hover:underline dark:text-sky-300" onClick={() => setOpen(!open)}>
+        {open ? "▾" : "▸"} How the end-of-day count works
+      </button>
+      {open && (
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
+          <li><b>The cashier counts.</b> At the end of the shift the cashier opens Billing → End of day → <i>My day</i>, counts the cash in the drawer,
+            adds up the POS slips and checks the transfers in the bank app, types each figure under "Cash / POS / Transfer counted" and presses
+            <b> Submit my count</b>. If a figure does not match what the system expects, a note is needed to say why.</li>
+          <li><b>It shows as counted.</b> The cashier's line changes from <i>Not counted</i> to <i>Counted, waiting for accounts</i>, with the
+            difference (Balanced, or the amount short / over).</li>
+          <li><b>Accounts confirms.</b> Finance or admin opens the cashier here, checks the count against the money handed over, and presses
+            <b> Mark reviewed</b> (confirmed), or <b>Query it</b> with a note, which sends it back to the cashier to recount.</li>
+          <li><b>Reviewed is final</b> for the day; accounts can <i>Reopen for a recount</i> if something turns up later.</li>
+        </ol>
+      )}
+    </div>
+  );
+}
+
+const openReceipt = (e: Dict) => {
+  // the printed receipt (or the bill, for a refund); a patient-card deposit opens from the patient's card
+  if (e.kind === "payment" && e.bill_id) window.open(`#/hospital/billing/${e.bill_id}/invoice?receipt=${e.id}`, "_blank");
+};
+
 function Receipts({ entries }: { entries: Dict[] }) {
   if (!entries?.length) return <p className="py-6 text-center text-sm text-muted-foreground">No money received on this day.</p>;
   return (
@@ -92,9 +121,10 @@ function Receipts({ entries }: { entries: Dict[] }) {
       </TableRow></TableHeader>
       <TableBody>
         {entries.map((e) => (
-          <TableRow key={`${e.kind}-${e.id}`} className={cn(e.void && "text-muted-foreground line-through")}>
+          <TableRow key={`${e.kind}-${e.id}`} className={cn(e.void && "text-muted-foreground line-through", e.kind === "payment" && e.bill_id && "cursor-pointer hover:bg-muted/50")}
+                    title={e.kind === "payment" && e.bill_id ? "Open the receipt" : undefined} onClick={() => openReceipt(e)}>
             <TableCell className="text-xs">{time(e.at)}</TableCell>
-            <TableCell className="font-mono text-xs">{e.number}</TableCell>
+            <TableCell className="font-mono text-xs">{e.kind === "payment" && e.bill_id ? <span className="text-primary underline underline-offset-2">{e.number}</span> : e.number}</TableCell>
             <TableCell className="text-xs">{e.patient}{e.mrn && <span className="ml-1 text-muted-foreground">{e.mrn}</span>}</TableCell>
             <TableCell className="text-xs">{e.kind === "deposit" ? "Patient card deposit" : e.kind === "refund" ? `Refund on ${e.bill_number ?? "bill"}` : e.bill_number ?? "—"}
               {e.entity === "SCANCARE" && <Badge variant="outline" className="ml-1 text-[10px]">Scancare</Badge>}</TableCell>
@@ -154,6 +184,7 @@ function CashierDay({ day, cashier, own, canReview }: { day: string; cashier?: s
       ]} />
       <NotInHand d={d} />
       <EntitySplit byEntity={d.by_entity} />
+      {own && <HowCountingWorks />}
 
       <Card><CardContent className="space-y-3 pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -193,7 +224,11 @@ function CashierDay({ day, cashier, own, canReview }: { day: string; cashier?: s
             {close.note && <p className="text-muted-foreground">“{close.note}”</p>}
             {close.reviewed_by_name && <p className="text-xs text-muted-foreground">{close.status === "REVIEWED" ? "Reviewed" : "Queried"} by {close.reviewed_by_name}{close.reviewed_at ? ` on ${new Date(close.reviewed_at).toLocaleString()}` : ""}{close.status === "REVIEWED" && close.review_note ? `: ${close.review_note}` : ""}</p>}
           </div>
-        ) : <p className="text-sm text-muted-foreground">{future ? "This day has not happened yet." : "Not counted yet."}</p>}
+        ) : <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">{future ? "This day has not happened yet."
+                : `Not counted yet: ${d.name ?? "the cashier"} has not submitted a count for this day. The count is made from the cashier's own login (Billing → End of day → My day); once it is in, you can mark it reviewed here.`}</p>
+              {!future && <HowCountingWorks open />}
+            </div>}
         {canReview && close && (
           <div className="space-y-2 border-t pt-3">
             <Textarea rows={2} value={reviewNote} onChange={(e) => setReviewNote(e.target.value)} placeholder="Note to the cashier (needed to query)" />
@@ -210,7 +245,7 @@ function CashierDay({ day, cashier, own, canReview }: { day: string; cashier?: s
       </CardContent></Card>
 
       <div>
-        <p className="mb-1 text-sm font-medium">Receipts</p>
+        <p className="mb-1 text-sm font-medium">Receipts <span className="text-xs font-normal text-muted-foreground">- click a receipt to open it</span></p>
         <Receipts entries={d.entries ?? []} />
       </div>
     </div>
@@ -236,6 +271,7 @@ function AllCashiers({ day, onOpen }: { day: string; onOpen: (cashier: string) =
           sub: N(d.variance) ? `${money(Math.abs(N(d.variance)))} ${N(d.variance) < 0 ? "short" : "over"} overall` : d.closed ? "all balanced" : "none submitted yet" },
       ]} />
       <NotInHand d={{ ...t, voided: { count: t.voided, amount: 0 } }} />
+      <HowCountingWorks />
       <EntitySplit byEntity={t.by_entity} />
       {rows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No money was received on this day.</p> : (
         <Table>

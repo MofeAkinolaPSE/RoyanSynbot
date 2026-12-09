@@ -66,9 +66,15 @@ export function SignedNoteList({
                       {!signed && (
                         <HelpHint id="note-unsigned" />
                       )}
-                      {addenda.length > 0 && (
+                      {n.corrected_at && (
+                        <Badge variant="outline" className="border-blue-500/30 bg-blue-500/10 text-xs text-blue-700 dark:text-blue-400"
+                               title={`Corrected by ${n.corrected_by ?? "—"} on ${new Date(n.corrected_at).toLocaleString()}${n.correction_reason ? ` - ${n.correction_reason}` : ""}`}>
+                          corrected
+                        </Badge>
+                      )}
+                      {addenda.filter((a) => a.kind !== "original").length > 0 && (
                         <Badge variant="outline" className="text-xs">
-                          {addenda.length} addend{addenda.length === 1 ? "um" : "a"}
+                          {addenda.filter((a) => a.kind !== "original").length} addend{addenda.filter((a) => a.kind !== "original").length === 1 ? "um" : "a"}
                         </Badge>
                       )}
                     </div>
@@ -90,6 +96,11 @@ export function SignedNoteList({
                 </div>
 
                 <p className="whitespace-pre-wrap text-foreground">{summariseSoap(n)}</p>
+                {n.corrected_at && (
+                  <p className="mt-0.5 text-xs text-blue-700 dark:text-blue-400">
+                    Corrected by {n.corrected_by ?? "—"} · {new Date(n.corrected_at).toLocaleString()}{n.correction_reason ? ` · ${n.correction_reason}` : ""}
+                  </p>
+                )}
 
                 {signed && n.signed_by && signatures?.[String(n.signed_by)] && (
                   <div className="mt-1.5 flex items-center gap-2">
@@ -102,7 +113,22 @@ export function SignedNoteList({
                   </div>
                 )}
 
-                {addenda.map((a) => (
+                {addenda.filter((a) => a.kind === "original").length > 0 && (
+                  <details className="mt-1.5 text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">Show the wording before correction</summary>
+                    {addenda.filter((a) => a.kind === "original").map((a) => {
+                      let before: Record<string, string> = {};
+                      try { before = JSON.parse(a.content); } catch { before = { content: a.content }; }
+                      return (
+                        <div key={a.id} className="mt-1 border-l-2 border-muted-foreground/40 pl-2 text-muted-foreground">
+                          <p className="text-[11px]">Before the correction of {new Date(a.created_at).toLocaleString()} ({a.author_name ?? "—"}):</p>
+                          <p className="whitespace-pre-wrap">{summariseSoap(before as any) || Object.values(before).join("\n")}</p>
+                        </div>
+                      );
+                    })}
+                  </details>
+                )}
+                {addenda.filter((a) => a.kind !== "original").map((a) => (
                   <div key={a.id} className="mt-1.5 border-l-2 border-amber-500/60 pl-2">
                     <div className="flex items-center gap-1 text-xs text-muted-foreground">
                       <FilePlus2 className="h-2.5 w-2.5" />

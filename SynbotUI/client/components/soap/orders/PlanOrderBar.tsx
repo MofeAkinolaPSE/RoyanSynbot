@@ -111,10 +111,8 @@ export function PlanOrderBar({
           onOpenChange={(v) => !v && setOpenKind(null)}
           patientSex={patientSex}
           allergies={allergies}
-          onStage={(o) => {
-            onAdd(o);
-            setOpenKind(null);
-          }}
+          // the dialog stays open so several items go in one after another (walkthrough, 8 Dec 2026)
+          onStage={(o) => onAdd(o)}
         />
       )}
     </div>

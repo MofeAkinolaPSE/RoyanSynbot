@@ -1545,6 +1545,7 @@ export const api = {
       listInpatients: () => fetchRaw<any>('/queue/inpatients'),
         /** Doctors on seat today (room, clock, roster, leave) for the front desk's check-in picker. */
         doctorsToday: () => fetchRaw<any>('/queue/doctors-today'),
+        nursesOnline: () => fetchRaw<any>('/queue/nurses-online'),
         // Item 4.2: prompt a doctor about a patient (app + SMS / email) and the doctor's answer
         promptDoctor: (encounterId: number | string, p: { reason: string; message?: string; channels?: string[]; doctor_staff_id?: string; doctor_user_id?: string }) =>
           sendJson<any>('/queue/encounters/' + encounterId + '/prompt-doctor', 'POST', p),
@@ -1570,7 +1571,7 @@ export const api = {
         sendJson<any>('/queue/room-assignments/' + id, 'DELETE', {}),
       getActiveEncounter: (patientId: string | number) =>
         fetchRaw<{ active_encounter: any | null }>('/queue/patients/' + patientId + '/active-encounter'),
-      list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number }) => {
+      list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number; within_hours?: number }) => {
         const qs = new URLSearchParams();
         if (params?.status)      qs.set('status', params.status);
         if (params?.department)  qs.set('department', params.department);
@@ -1580,6 +1581,7 @@ export const api = {
         if (params?.clinic)      qs.set('clinic', params.clinic);
         if (params?.limit)       qs.set('limit', String(params.limit));
         if (params?.exclude_inpatients) qs.set('exclude_inpatients', 'true');
+        if (params?.within_hours) qs.set('within_hours', String(params.within_hours));
         return fetchRaw<any>('/queue/encounters' + (qs.toString() ? '?' + qs : ''));
       },
       // Item 3.4: each specialist clinic with today's queue counts
@@ -1713,6 +1715,10 @@ export const api = {
         sendJson<any>('/billing_hospital/payments/' + paymentId + '/void', 'POST', { reason }),
       voidBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/void', 'POST', { reason }),
+      // Cashier changes the lines of an unpaid bill (void and re-raise; returns the corrected bill)
+      reviseBill: (billId: number | string, p: { keep: Record<string, number>; add?: any[]; reason?: string }) =>
+        sendJson<any>('/billing_hospital/bills/' + billId + '/revise', 'POST', p),
+      billAddable: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/addable'),
       releaseBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/release', 'POST', { reason }),
       releaseOrder: (source: string, source_id: number | string, reason: string) =>
@@ -1883,6 +1889,7 @@ export const api = {
       /** HMO desk: the HMO patients on the queue now (and discharged in the last `days` days). */
       hmoDesk: (days = 0) => fetchRaw<any>('/coverage/hmo-desk?days=' + days),
       hmoDeskPatient: (encounterId: number | string) => fetchRaw<any>('/coverage/hmo-desk/' + encounterId),
+      hmoClaimsHistory: (q: string) => fetchRaw<any>('/coverage/hmo-desk/claims-history?q=' + encodeURIComponent(q)),
       hmoDeskVerify: (encounterId: number | string, verified: boolean, note?: string) =>
         sendJson<any>('/coverage/hmo-desk/' + encounterId + '/verify', 'POST', { verified, note }),
       /** The patient's signature for the visit's claims form, from the signature pad. */
@@ -1905,6 +1912,14 @@ export const api = {
       answerServiceApproval: (itemId: number | string, p: { approved: boolean; authorization_code?: string; note?: string }) =>
         sendJson<any>('/coverage/bill-items/' + itemId + '/approval', 'POST', p),
       approvalRequests: () => fetchRaw<any>('/coverage/approval-requests'),
+      /** Signing tablet: send "please sign" to the tablet, which shows the pad; the signature lands on the claims form. */
+      signRequest: (encounterId: number | string, station = 'pharmacy') =>
+        sendJson<any>('/coverage/signing/requests', 'POST', { encounter_id: Number(encounterId), station }),
+      signRequestStatus: (id: number | string) => fetchRaw<any>('/coverage/signing/requests/' + id),
+      signRequestCancel: (id: number | string) => sendJson<any>('/coverage/signing/requests/' + id + '/cancel', 'POST', {}),
+      signStation: (station: string) => fetchRaw<any>('/coverage/signing/station/' + encodeURIComponent(station)),
+      signComplete: (id: number | string, imageData: string) =>
+        sendJson<any>('/coverage/signing/requests/' + id + '/sign', 'POST', { image_data: imageData }),
     },
     hope: {
       sync: (entity: 'patients' | 'appointments' | 'admissions' | 'lab' | 'pharmacy' | 'billing', limit = 200) =>
@@ -2029,6 +2044,10 @@ export const api = {
 
       addNoteAddendum: (encounterId: number | string, noteId: number | string, p: { content: string; reason?: string }) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/notes/' + noteId + '/addendum', 'POST', p),
+      // Amend = correct the note in place (marked Corrected; the wording before is kept in its history)
+      correctNote: (encounterId: number | string, noteId: number | string,
+                    p: { subjective?: string; objective?: string; assessment?: string; plan?: string; content?: string; reason: string }) =>
+        sendJson<any>('/queue/encounters/' + encounterId + '/notes/' + noteId + '/correct', 'POST', p),
       listProblems: (patientId: number | string, status?: string) =>
         fetchRaw<any>('/clinical/patients/' + patientId + '/problems' + (status ? '?status=' + encodeURIComponent(status) : '')),
       addProblem: (patientId: number | string, p: Record<string, any>) =>

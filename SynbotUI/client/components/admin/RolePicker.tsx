@@ -66,11 +66,46 @@ export function togglePage(a: Access, p: PageOption, catalogKeys: string[]): Acc
   return { roles, hidden: [...a.hidden.filter((h) => h !== p.href), ...extra], auto: [...a.auto, r] };
 }
 
+/**
+ * Job templates (client walkthrough, 8 Dec 2026): a technician works under the department's role, with only the
+ * working pages ticked - the pharmacy technician dispenses and keeps stock (no QC, valuation, reports or finance);
+ * the laboratory technician runs the lab worklist and the lab store. The job title is set to match.
+ */
+export const JOB_TEMPLATES = [
+  { key: "pharmacy_technician", label: "Pharmacy technician", role: "pharmacist", title: "Pharmacy Technician",
+    keep: (href: string) => href.startsWith("/hospital/pharmacy") || href === "/hospital/stores" },
+  { key: "lab_technician", label: "Laboratory technician", role: "lab", title: "Laboratory Technician",
+    keep: (href: string) => href.startsWith("/hospital/lab") || href === "/hospital/stores/lab" || href === "/hospital/stores" },
+] as const;
+
+export function applyJobTemplate(a: Access, key: string): Access {
+  const t = JOB_TEMPLATES.find((x) => x.key === key);
+  if (!t) return a;
+  const base = a.roles.includes(t.role) ? a : toggleRole(a, t.role);
+  const others = base.roles.filter((r) => r !== t.role);
+  const fromOthers = new Set(templatePages(others));
+  const hide = templatePages([t.role]).filter((h) => !t.keep(h) && !fromOthers.has(h));
+  return { ...base, hidden: Array.from(new Set([...base.hidden, ...hide])) };
+}
+
 /** The role templates as one row of buttons: click a role and its pages are ticked in the checklist below. */
-export function RolePicker({ catalog, value, onChange }: { catalog: RoleDef[]; value: Access; onChange: (v: Access) => void }) {
+export function RolePicker({ catalog, value, onChange, onJobTitle }: {
+  catalog: RoleDef[]; value: Access; onChange: (v: Access) => void; onJobTitle?: (title: string) => void;
+}) {
   const chosen = catalog.filter((r) => value.roles.includes(r.key));
   return (
     <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-muted-foreground">Job templates:</span>
+        {JOB_TEMPLATES.map((t) => (
+          <button key={t.key} type="button"
+                  title={`${t.label}: the ${t.role === "lab" ? "Laboratory" : "Pharmacist"} role with only the technician's pages ticked`}
+                  onClick={() => { onChange(applyJobTemplate(value, t.key)); onJobTitle?.(t.title); }}
+                  className="rounded-full border border-dashed px-3 py-1 text-sm hover:border-primary/50 hover:bg-muted">
+            {t.label}
+          </button>
+        ))}
+      </div>
       <div className="flex flex-wrap gap-1.5" data-tour-id="users-role-templates">
         {catalog.map((r) => {
           const on = value.roles.includes(r.key);

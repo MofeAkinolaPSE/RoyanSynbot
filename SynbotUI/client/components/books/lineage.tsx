@@ -61,7 +61,7 @@ export function DrillProvider({ children }: { children: ReactNode }) {
 export function RecordView({ t }: { t: DrillTarget }) {
   switch (t.type as string) {
     case "journal": return <JournalBody id={t.id} />;
-    case "account": return <AccountBody id={t.id} />;
+    case "account": return <AccountBody id={t.id} at={t.at} />;
     case "invoice": return <InvoiceBody id={t.id} />;
     case "receipt": return <ReceiptBody id={t.id} />;
     case "creditnote": return <CreditNoteBody id={t.id} />;
@@ -182,7 +182,7 @@ function JournalContent({ j }: { j: Dict }) {
         <TableBody>
           {lines.map((l: Dict) => (
             <TableRow key={l.id}>
-              <TableCell><DrillLink to={{ type: "account", id: l.account_id, label: l.account_code }}>{l.account_code} · {l.account_name}</DrillLink>
+              <TableCell><DrillLink to={{ type: "account", id: l.account_id, label: l.account_code, at: j.journal_date }}>{l.account_code} · {l.account_name}</DrillLink>
                 <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
                   {l.description && <span>{l.description}</span>}
                   {l.customer_id && <Cust id={l.customer_id} name={`account #${l.customer_id}`} />}
@@ -204,8 +204,8 @@ function JournalContent({ j }: { j: Dict }) {
   );
 }
 
-function AccountBody({ id }: { id: string }) {
-  const [range, setRange] = useState({ from: yearStart(), to: today() });
+function AccountBody({ id, at }: { id: string; at?: string }) {
+  const [range, setRange] = useState(() => yearOf(at));
   const [showVoided, setShowVoided] = useState(false);
   const [typed, setTyped] = useState("");
   const [search, setSearch] = useState("");
@@ -218,7 +218,17 @@ function AccountBody({ id }: { id: string }) {
           <Input className="h-9 pl-8" placeholder="Search reference, description, amount" value={typed} onChange={(e) => setTyped(e.target.value)} /></div>
       </div>
       <Load path={`/accounts/${id}/ledger`} params={{ ...range, search: search || undefined, include_voided: showVoided || undefined }}>
-        {(d) => <GeneralLedgerView d={d} showVoided={showVoided} onShowVoided={setShowVoided} />}</Load>
+        {(d) => (<>
+          {Number(d.lines_shown) === 0 && !search && d.last_entry && (
+            <div className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm">
+              No entries on this account between {fmtDate(range.from)} and {fmtDate(range.to)}. Its last entry was on {fmtDate(d.last_entry)}.{" "}
+              <button className="font-medium text-primary underline" onClick={() => setRange(yearOf(d.last_entry))}>
+                Show {String(d.last_entry).slice(0, 4)}
+              </button>
+            </div>
+          )}
+          <GeneralLedgerView d={d} showVoided={showVoided} onShowVoided={setShowVoided} />
+        </>)}</Load>
     </div>
   );
 }
@@ -237,12 +247,25 @@ export function GeneralLedgerView({ d, showVoided, onShowVoided }: { d: Dict; sh
         </div>
       )}
       <Facts cols={4} items={[["Account", `${d.account.code} · ${d.account.name}`], ["Type", `${d.account.subtype.replace(/_/g, " ").toLowerCase()}`],
-        ["Beginning balance", <Amount value={d.opening} />], ["Ending balance", <Amount value={d.closing} bold />]]} />
+        ["Beginning balance", <Amount value={d.opening} />], ["Ending balance", <Amount value={d.closing} bold />],
+        ["Debits in the period", <Amount value={d.months.reduce((s: number, m: Dict) => s + Number(m.debit || 0), 0)} />],
+        ["Credits in the period", <Amount value={d.months.reduce((s: number, m: Dict) => s + Number(m.credit || 0), 0)} />],
+        ["Net movement", <Amount value={d.months.reduce((s: number, m: Dict) => s + Number(m.change || 0), 0)} bold />],
+        ["Normal balance", ["REVENUE", "LIABILITY", "EQUITY"].includes(String(d.account.account_type)) ? "Credit (a credit increases it)" : "Debit (a debit increases it)"]]} />
+      {["REVENUE", "EXPENSE"].includes(String(d.account.account_type)) && (
+        <p className="text-xs text-muted-foreground">An income or expense account starts each year at nil: Sage closes the year's total into retained earnings.</p>
+      )}
       <H right={<CsvButton filename={`general-ledger-${d.account.code}.csv`} rows={lines} />}>{d.search ? `Lines matching "${d.search}" (${d.lines_shown})` : `General Ledger (${d.lines_shown} lines)`}</H>
       <Table>
         <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Reference</TableHead><TableHead>Jrnl</TableHead><TableHead>Trans Description</TableHead>
           <TableHead className="text-right">Debit Amt</TableHead><TableHead className="text-right">Credit Amt</TableHead><TableHead className="text-right">Balance</TableHead></TableRow></TableHeader>
-        <TableBody>{d.months.map((m: Dict) => [
+        <TableBody>{collapseQuiet(d.months).map((m: Dict) => m.quiet ? (
+          // months with no entries: one line, not a Beginning Balance / Current Period Change pair each
+          <TableRow key={`${m.month}-q`} className="text-xs text-muted-foreground">
+            <TableCell className="whitespace-nowrap">{fmtDate(`${m.month}-01`)}{m.until !== m.month ? ` to ${fmtDate(`${m.until}-01`).replace(/^\d+\s/, "")}` : ""}</TableCell>
+            <TableCell /><TableCell /><TableCell className="italic">No entries{m.count > 1 ? ` (${m.count} months)` : ""}</TableCell><TableCell /><TableCell />
+            <TableCell className="text-right"><Amount value={m.ending} /></TableCell></TableRow>
+        ) : [
           <TableRow key={`${m.month}-b`} className="bg-muted/40"><TableCell className="whitespace-nowrap text-xs">{fmtDate(`${m.month}-01`)}</TableCell>
             <TableCell /><TableCell /><TableCell className="text-xs font-medium">Beginning Balance</TableCell><TableCell /><TableCell />
             <TableCell className="text-right"><Amount value={m.beginning} /></TableCell></TableRow>,
@@ -415,7 +438,7 @@ export function RefundBody({ id }: { id: string }) {
 
 const SAGE_BADGE = <Badge variant="outline">Sage 50 history — before Roy Books</Badge>;
 
-function SageLines({ lines }: { lines: Dict[] }) {
+function SageLines({ lines, at }: { lines: Dict[]; at?: string }) {
   const [list, box] = useListFilter<Dict>(lines, "Search account, description");
   if (!lines?.length) return null;
   return (
@@ -425,7 +448,7 @@ function SageLines({ lines }: { lines: Dict[] }) {
         <TableHeader><TableRow><TableHead>Account</TableHead><TableHead>Description</TableHead><TableHead className="text-right">Debit</TableHead><TableHead className="text-right">Credit</TableHead></TableRow></TableHeader>
         <TableBody>{list.map((l: Dict) => (
           <TableRow key={l.id}>
-            <TableCell>{l.account_id ? <DrillLink to={{ type: "account", id: l.account_id, label: l.account_code }}>{l.account_code} · {l.account_name}</DrillLink> : l.account_code}</TableCell>
+            <TableCell>{l.account_id ? <DrillLink to={{ type: "account", id: l.account_id, label: l.account_code, at: l.date ?? l.txn_date ?? at }}>{l.account_code} · {l.account_name}</DrillLink> : l.account_code}</TableCell>
             <TableCell className="text-xs">{l.description}{l.customer_id && <> · <Cust id={l.customer_id} name={l.customer_name} /></>}</TableCell>
             <TableCell className="text-right"><Amount value={l.debit} blankZero /></TableCell><TableCell className="text-right"><Amount value={l.credit} blankZero /></TableCell>
           </TableRow>))}</TableBody>
@@ -446,7 +469,7 @@ export function SageVoucherBody({ id }: { id: string }) {
           <div key={i.id} className="flex justify-between text-xs"><DrillLink to={{ type: "sageinvoice", id: String(i.id), label: i.invoice_number }}>Invoice {i.invoice_number} · {i.customer_name}</DrillLink><Amount value={i.amount} /></div>))}</>)}
         {v.receipts?.length > 0 && (<><H>Receipts</H>{v.receipts.map((r: Dict) => (
           <div key={r.id} className="flex justify-between text-xs"><DrillLink to={{ type: "sagereceipt", id: String(r.id), label: r.reference }}>{r.reference} · {r.payer}</DrillLink><Amount value={r.amount} /></div>))}</>)}
-        <SageLines lines={v.lines} />
+        <SageLines lines={v.lines} at={v.date} />
       </div>
     )}</Load>
   );
@@ -462,10 +485,10 @@ export function SageInvoiceBody({ id }: { id: string }) {
         <Totals rows={[["Invoiced", i.amount, true], ["Received (matched receipts)", i.amount_received], ["Not matched to a receipt", i.balance, true]]} />
         {i.receipts?.length > 0 && (<><H>Paid by</H>{i.receipts.map((r: Dict, n: number) => (
           <div key={n} className="flex justify-between text-xs"><DrillLink to={{ type: "sagereceipt", id: String(r.id), label: r.reference }}>{r.reference}</DrillLink>
-            <span className="truncate px-2 text-muted-foreground">{fmtDate(r.receipt_date)} · into {r.bank_account_id ? <DrillLink to={{ type: "account", id: r.bank_account_id, label: r.bank_account_code }}>{r.bank_account_name}</DrillLink> : r.bank_account_code}</span>
+            <span className="truncate px-2 text-muted-foreground">{fmtDate(r.receipt_date)} · into {r.bank_account_id ? <DrillLink to={{ type: "account", id: r.bank_account_id, label: r.bank_account_code, at: r.receipt_date }}>{r.bank_account_name}</DrillLink> : r.bank_account_code}</span>
             <Amount value={r.amount} /></div>))}</>)}
         {i.voucher && <DrillLink to={{ type: "sagevoucher", id: i.voucher, label: i.invoice_number }}>Open the sales-journal entry</DrillLink>}
-        <SageLines lines={i.lines} />
+        <SageLines lines={i.lines} at={i.invoice_date} />
         {!i.lines?.length && <p className="text-xs text-muted-foreground">Sage's register lists this invoice but its sales-journal lines carry no reference to match it.</p>}
       </div>
     )}</Load>
@@ -478,14 +501,14 @@ export function SageReceiptBody({ id }: { id: string }) {
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">{SAGE_BADGE}<span className="font-mono">{r.reference}</span></div>
         <Facts items={[["From", r.customer_id ? <Cust id={r.customer_id} name={r.payer} /> : r.payer], ["Date", fmtDate(r.receipt_date)],
-          ["Into", r.bank_account_id ? <DrillLink to={{ type: "account", id: r.bank_account_id, label: r.bank_account_code }}>{r.bank_account_code} · {r.bank_account_name}</DrillLink> : r.bank_account_code],
+          ["Into", r.bank_account_id ? <DrillLink to={{ type: "account", id: r.bank_account_id, label: r.bank_account_code, at: r.receipt_date }}>{r.bank_account_code} · {r.bank_account_name}</DrillLink> : r.bank_account_code],
           ["Amount", <Amount value={r.amount} bold />]]} />
         {r.invoices?.length > 0 && (<><H>Invoices settled</H>{r.invoices.map((i: Dict, n: number) => (
           <div key={n} className="flex justify-between text-xs">
             {i.invoice_id ? <DrillLink to={{ type: "sageinvoice", id: String(i.invoice_id), label: i.invoice_number }}>Invoice {i.invoice_number}</DrillLink> : <span>Invoice {i.invoice_number} (not in the register)</span>}
             <span className="text-muted-foreground">{i.invoice_date ? fmtDate(i.invoice_date) : ""}</span><Amount value={i.amount} /></div>))}</>)}
         {r.voucher && <DrillLink to={{ type: "sagevoucher", id: r.voucher, label: r.reference }}>Open the cash-receipts entry</DrillLink>}
-        <SageLines lines={r.lines} />
+        <SageLines lines={r.lines} at={r.receipt_date} />
       </div>
     )}</Load>
   );
@@ -741,7 +764,7 @@ function SupplierContent({ d }: { d: Dict }) {
             <Table><TableBody>{d.sage_payments.lines.map((l: Dict, i: number) => (
               <TableRow key={i}><TableCell className="whitespace-nowrap text-xs">{fmtDate(l.txn_date)}</TableCell>
                 <TableCell className="text-xs"><DrillLink to={{ type: "sagevoucher", id: l.voucher }}>{l.description}</DrillLink></TableCell>
-                <TableCell className="text-xs"><DrillLink to={{ type: "account", id: l.account_id, label: l.account_code }}>{l.account_code} {l.account_name}</DrillLink></TableCell>
+                <TableCell className="text-xs"><DrillLink to={{ type: "account", id: l.account_id, label: l.account_code, at: l.txn_date }}>{l.account_code} {l.account_name}</DrillLink></TableCell>
                 <TableCell className="text-right"><Amount value={l.debit} /></TableCell></TableRow>))}</TableBody></Table></>)}
         </TabsContent>
         <TabsContent value="payments">
@@ -1004,4 +1027,24 @@ function DataIssueContent({ x }: { x: Dict }) {
             {a.note ? ` — ${a.note}` : ""}{a.journal_id && <> · <J id={a.journal_id} n={a.journal_number ?? a.reference} /></>}</li>))}</ul></>)}
     </div>
   );
+}
+
+
+/** The whole year of a date (to today in the current year); this year when there is no date. */
+function yearOf(at?: string | null): { from: string; to: string } {
+  const y = at ? String(at).slice(0, 4) : "";
+  if (!/^\d{4}$/.test(y) || y === today().slice(0, 4)) return { from: yearStart(), to: today() };
+  return { from: `${y}-01-01`, to: `${y}-12-31` };
+}
+
+/** Runs of months with no entries become one row each ("No entries (5 months)"). */
+function collapseQuiet(months: Dict[]): Dict[] {
+  const out: Dict[] = [];
+  for (const m of months) {
+    if (m.lines.length || Number(m.debit) || Number(m.credit)) { out.push(m); continue; }
+    const last = out[out.length - 1];
+    if (last?.quiet) { last.until = m.month; last.count += 1; last.ending = m.ending; }
+    else out.push({ quiet: true, month: m.month, until: m.month, count: 1, ending: m.ending });
+  }
+  return out;
 }

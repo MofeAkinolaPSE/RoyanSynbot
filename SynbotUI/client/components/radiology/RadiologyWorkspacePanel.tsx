@@ -175,7 +175,8 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
 
   const startMut = useMutation({
     mutationFn: () => api.hospital.radiology.advanceStatus(orderId, { status: "in_progress" }),
-    onSuccess: () => { toast({ title: "Scan started" }); invalidateAll(); },
+    // walkthrough (8 Dec 2026): straight to the report, where the images arrive from the image server by MRN
+    onSuccess: () => { toast({ title: "Scan started", description: "Waiting for the images; write the report here." }); setTab("report"); invalidateAll(); },
     onError: async (e: any) => {
       if (await handlePayFirst(e, "radiology_order", orderId, payFirstRoles, toast)) return;
       toast({ title: "Failed to start scan", description: e.message, variant: "destructive" });
@@ -313,6 +314,10 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
 
                 {/* ── Report ── */}
                 <TabsContent value="report" className="mt-0 space-y-4">
+                  <section>
+                    <SectionLabel icon={<ImageIcon className="h-3.5 w-3.5" />} label="Images" />
+                    <PatientImages orderId={order.id} waiting={order.status === "in_progress"} />
+                  </section>
                   {order.report && reportMode === "view" ? (
                     <section className="space-y-3">
                       {order.verified_at ? (

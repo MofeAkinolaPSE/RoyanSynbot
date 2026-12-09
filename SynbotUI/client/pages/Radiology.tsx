@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DoneTodayCard, type DoneRow } from "@/components/shared/DoneTodayCard";
+import { DoneTodayCard, doneByVisit, type DoneRow } from "@/components/shared/DoneTodayCard";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -75,10 +75,8 @@ export default function Radiology() {
     queryFn: () => api.hospital.radiology.listOrders({ view: "done" }),
     refetchInterval: 60_000,
   });
-  const doneRows: DoneRow[] = (doneData?.orders ?? []).map((o: any) => ({
-    id: o.id, patient: o.patient_name ?? `Patient ${o.patient_id}`, mrn: o.patient_mrn,
-    what: [o.test_name, o.modality ? String(o.modality).toUpperCase() : null].filter(Boolean).join(" · "), at: o.reported_at,
-  }));
+  const doneRows: DoneRow[] = doneByVisit(doneData?.orders ?? [],
+    (o) => [o.test_name, o.modality ? String(o.modality).toUpperCase() : null].filter(Boolean).join(" · "), (o) => o.reported_at);
   const orders: RadiologyOrder[] = Array.isArray(data?.orders) ? data.orders : [];
 
   const { data: statsData } = useQuery({

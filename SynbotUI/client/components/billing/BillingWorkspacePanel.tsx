@@ -31,6 +31,7 @@ import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
 import { books } from "@/lib/books-api";
 import { askConfirm, askText } from "@/lib/ask";
 import { InvoiceRecalls } from "@/components/recalls/RecallWorkspace";
+import { BillLinesEditor } from "@/components/billing/BillLinesEditor";
 import {
   fmtDate, elapsed, naira, BillBadge, ClaimBadge, DetailRow,
   PAYMENT_METHODS, PAYMENT_METHOD_LABELS, CLAIM_STATUSES, OPEN_BILL_STATUSES,
@@ -72,7 +73,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const [editingClaimId, setEditingClaimId] = useState<number | null>(null);
   const [claimUpdateForm, setClaimUpdateForm] = useState({ ...emptyClaimUpdate });
 
-  const billId = String(initialBill.id);
+  // A revised bill (lines changed) is a new bill: the panel follows it.
+  const [billId, setBillId] = useState(String(initialBill.id));
 
   const { data, isLoading } = useQuery({
     queryKey: ["billing-panel-detail", billId],
@@ -81,6 +83,11 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   });
   const bill: typeof initialBill = { ...initialBill, ...(data?.bill ?? {}) };
   const items: any[] = data?.items ?? [];
+  // The "misc" bucket mostly holds the registration fee: name it after what is in it.
+  const miscItems = items.filter((it: any) => !["consultation", "lab", "pharmacy", "ward", "procedure", "imaging"].includes(String(it.category || "misc").toLowerCase()));
+  const miscLabel = miscItems.length && miscItems.every((it: any) => it.source === "registration" || /regist/i.test(it.description || ""))
+    ? "Registration"
+    : miscItems.some((it: any) => it.source === "registration" || /regist/i.test(it.description || "")) ? "Registration & other" : "Other services";
   const payments: any[] = data?.payments ?? [];
   const claims: any[] = data?.claims ?? [];
 
@@ -233,12 +240,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <SheetContent className={cn(PANEL_WIDTH.default, "overflow-y-auto p-0 flex flex-col")} side="right">
+      <SheetContent className={cn(PANEL_WIDTH.default, "overflow-y-auto p-0 flex flex-col border-l-4 border-l-primary")} side="right">
         {isLoading && !data ? (
           <LoadingSkeleton />
         ) : (
           <>
-            <SheetHeader className="px-5 pt-5 pb-4 border-b shrink-0">
+            <SheetHeader className="px-5 pt-5 pb-4 border-b-2 border-primary/20 bg-primary/10 shrink-0">
               <div className="flex items-start gap-3">
                 <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                   <ReceiptText className="h-5 w-5 text-primary" />
@@ -307,7 +314,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <DetailRow label="Pharmacy"     value={bill.pharmacy_charges ? naira(bill.pharmacy_charges) : undefined} />
                     <DetailRow label="Ward"         value={bill.ward_charges ? naira(bill.ward_charges) : undefined} />
                     <DetailRow label="Procedure"    value={bill.procedure_charges ? naira(bill.procedure_charges) : undefined} />
-                    <DetailRow label="Miscellaneous" value={bill.miscellaneous ? naira(bill.miscellaneous) : undefined} />
+                    <DetailRow label={miscLabel} value={bill.miscellaneous ? naira(bill.miscellaneous) : undefined} />
                     <DetailRow label="Subtotal"     value={naira(bill.subtotal ?? bill.total_amount)} accent="font-semibold" />
                     <DetailRow
                       label="Discount"
@@ -404,22 +411,13 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     </>
                   )}
 
-                  {items.length > 0 && (
-                    <>
-                      <Separator />
-                      <section>
-                        <SectionLabel icon={<ReceiptText className="h-3.5 w-3.5" />} label="Line Items" />
-                        <ul className="text-xs text-muted-foreground space-y-1">
-                          {items.map((it: any) => (
-                            <li key={it.id} className="flex justify-between">
-                              <span>{it.description} × {it.quantity}</span>
-                              <span>{naira(it.quantity * it.unit_price)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </section>
-                    </>
-                  )}
+                  <Separator />
+                  <BillLinesEditor
+                    billId={billId}
+                    items={items}
+                    editable={!["paid", "void"].includes(String(bill.status)) && Number(bill.amount_paid ?? 0) <= 0}
+                    onRevised={(id) => { setBillId(id); invalidateAll(); }}
+                  />
                   <Separator />
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Billing Info" />

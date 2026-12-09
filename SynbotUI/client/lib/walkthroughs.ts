@@ -379,14 +379,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Close your day: End of day",
-        body: "End of day shows what you took today split into Cash, POS and Transfer, with every receipt. Count your drawer, enter what you counted for each method and submit; if it does not match, a note is required. Previous day / Next day step through days and Print gives a sheet for your book.",
+        body: "End of day shows what you took today split into Cash, POS and Transfer, with every receipt (click a receipt number to open it). On My day, count the cash in your drawer, add up your POS slips and check transfers in the bank app, type each figure under Cash / POS / Transfer counted and press Submit my count; if it does not match, a note is required. Your line then changes from Not counted to Counted, waiting for accounts. Previous day / Next day step through days and Print gives a sheet for your book.",
         anchor: "billing-day-tab",
         action: "click",
         cue: "Click End of day",
       },
       {
         title: "Accounts review the counts",
-        body: "Finance and management see every cashier for the day with the hospital's cash, POS and transfer totals (Royan and Scancare separately). They Mark reviewed, or Query it back to you with a note. A reviewed day is locked until reopened for a recount.",
+        body: "Finance and management see every cashier for the day with the hospital's cash, POS and transfer totals (Royan and Scancare separately). Not counted means that cashier has not submitted yet; only the cashier can count. Click a cashier to check the count, then Mark reviewed to confirm it, or Query it back with a note for a recount. A reviewed day is locked until reopened. The How the end-of-day count works guide on the page lists the steps.",
       },
     ],
   },
@@ -394,7 +394,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "soap-note",
     title: "Writing a SOAP note",
-    summary: "Fill each section, add a diagnosis, order from the Plan, then sign.",
+    summary: "Fill each section, add a diagnosis (optional), order from the Plan, then sign.",
     roles: ["doctor", "admin", "management"],
     homeRoute: "/hospital/queue",
     estMinutes: 5,
@@ -445,9 +445,9 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Add diagnosis",
       },
       {
-        title: "A note needs a diagnosis to be signed",
+        title: "Diagnosis: search ICD-10 or type it in words",
         body:
-          "You can write the Plan at any time, but the note cannot be signed until Assessment has at least one diagnosis. A plan without a recorded diagnosis is a clinical and medico-legal gap.",
+          "Add a diagnosis from the ICD-10 search, or type it in your own words when there is no match. A diagnosis is recommended but no longer needed to sign the note.",
         anchor: "soap-plan-section",
         action: "observe",
         cue: "Plan: what you will do, plus orders.",
@@ -771,7 +771,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Check what is filled in",
-        body: "The quantity the doctor prescribed and the drug's unit price are already filled in. Keep Auto (FEFO) for the batch, change the quantity for a part supply, and tick Counselling given.",
+        body: "The quantity the doctor prescribed and the drug's unit price are already filled in. Keep FIFO for the batch, change the quantity for a part supply, and tick Counselling given.",
         anchor: "pharmacy-dispense-form",
         action: "observe",
         cue: "Check, do not retype.",

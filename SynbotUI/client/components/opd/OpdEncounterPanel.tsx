@@ -22,7 +22,7 @@ import { showVisitHold } from "@/lib/pay-first";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName, PER_DOSE_OPTIONS,
 } from "@/lib/clinical-options";
 import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-status";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
@@ -95,12 +95,12 @@ const MODALITY_HINTS: [string, RegExp][] = [
   ["xray", /X-?RAY|\bXR\b|\bCXR\b|RADIOGRAPH|SKELETAL SURVEY/],
 ];
 const emptyTheatre = { procedure_name: "", urgency: "elective", case_type: "", theatre_name: "", scheduled_date: "", start_time: "", surgeon_id: "", notes: "" };
-const emptyRx = { drug_name: "", dosage: "", frequency: "twice daily", duration: "5 days", route: "oral", quantity: "1", unit: "tablet" };
+const emptyRx = { drug_name: "", dosage: "", frequency: "twice daily", duration: "5 days", route: "oral", quantity: "1", unit: "tablet", per_dose: "1" };
 
 /** Re-derive quantity from frequency × duration whenever those change (countable
  * units only). The prescriber can still type over it afterwards. */
 function withAutoQty(f: typeof emptyRx): typeof emptyRx {
-  const q = computeDispenseQuantity(f.frequency, f.duration, f.unit);
+  const q = computeDispenseQuantity(f.frequency, f.duration, f.unit, f.per_dose);
   return q != null ? { ...f, quantity: String(q) } : f;
 }
 const emptyReferral = { referring_to: "", reason: "", urgency: "routine", additional_notes: "", referring_doctor: "" };
@@ -143,6 +143,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     queryKey: ["opd-panel-profile", initialEncounter.mrn],
     queryFn: () => api.hospital.patients.profile(initialEncounter.mrn),
     enabled: !!initialEncounter.mrn,
+    refetchInterval: 30_000,   // the nurse's vitals appear without reopening the panel
   });
   const patient = profileData?.patient ?? profileData;
   const latestVitals = (profileData?.vitals ?? [])[0];
@@ -299,7 +300,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       encounter_id: Number(encounterId),
       patient_id: Number(initialEncounter.patient_id),
       drug_name: rxForm.drug_name,
-      dosage: rxForm.dosage,
+      // "2 tablets (500mg)" when more than one tablet makes a dose
+      dosage: Number(rxForm.per_dose) > 0 && Number(rxForm.per_dose) !== 1
+        ? `${rxForm.per_dose} ${rxForm.unit || "tablet"}s (${rxForm.dosage})` : rxForm.dosage,
       frequency: rxForm.frequency,
       duration: rxForm.duration,
       route: rxForm.route,
@@ -477,10 +480,19 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           </Select>
         </div>
         <div className="space-y-1">
+          <Label>Per dose ({rxForm.unit || "tablet"}s)</Label>
+          <Select value={rxForm.per_dose} onValueChange={v => setRxForm(f => withAutoQty({ ...f, per_dose: v }))}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {PER_DOSE_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1">
           <Label>Quantity</Label>
           <Input type="number" value={rxForm.quantity} onChange={e => setRxForm(f => ({ ...f, quantity: e.target.value }))} />
-          {computeDispenseQuantity(rxForm.frequency, rxForm.duration, rxForm.unit) != null && (
-            <p className="text-[10px] text-muted-foreground">Auto from frequency × duration — edit if needed</p>
+          {computeDispenseQuantity(rxForm.frequency, rxForm.duration, rxForm.unit, rxForm.per_dose) != null && (
+            <p className="text-[10px] text-muted-foreground">Auto: per dose × frequency × duration — edit if needed</p>
           )}
         </div>
         <div className="space-y-1">
@@ -599,6 +611,27 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
 
                 {/* ── Vitals ── */}
                 <TabsContent value="vitals" className="mt-0 space-y-3">
+                  {/* What the nurse saved: the doctor reads it here (walkthrough, 8 Dec 2026). */}
+                  {latestVitals ? (
+                    <div className="rounded-md border bg-muted/30 p-3">
+                      <p className="mb-2 text-xs font-medium text-muted-foreground">
+                        Latest vitals{latestVitals.recorded_at || latestVitals.created_at
+                          ? ` · ${new Date(latestVitals.recorded_at ?? latestVitals.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+                        {latestVitals.recorded_by_name ? ` · ${latestVitals.recorded_by_name}` : ""}
+                      </p>
+                      <div className="grid grid-cols-3 gap-2">
+                        <VitalCell label="BP" value={latestVitals.bp_systolic && latestVitals.bp_diastolic ? `${latestVitals.bp_systolic}/${latestVitals.bp_diastolic}` : "—"} />
+                        <VitalCell label="Temp" value={latestVitals.temperature ? `${latestVitals.temperature}°C` : "—"} />
+                        <VitalCell label="Pulse" value={latestVitals.pulse ? `${latestVitals.pulse} bpm` : "—"} />
+                        <VitalCell label="SpO₂" value={latestVitals.spo2 ? `${latestVitals.spo2}%` : "—"} />
+                        <VitalCell label="RR" value={latestVitals.respiratory_rate ?? "—"} />
+                        <VitalCell label="Weight" value={latestVitals.weight ? `${latestVitals.weight}kg` : "—"} />
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="rounded-md border border-dashed p-3 text-center text-xs text-muted-foreground">No vitals recorded yet for this patient.</p>
+                  )}
+                  <p className="text-xs font-medium text-muted-foreground">Record a new set (only if they need re-taking)</p>
                   <div className="grid grid-cols-2 gap-3">
                     {[
                       { key: "bp_systolic", label: "BP Systolic (mmHg)" },

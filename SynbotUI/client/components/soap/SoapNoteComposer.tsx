@@ -11,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useSoapDraft } from "@/hooks/use-soap-draft";
-import { signBlockedReason, type DiagnosisEntry } from "@/lib/soap-gate";
+import { signBlockedReason, isFreeTextDx, FREE_TEXT_DX, type DiagnosisEntry } from "@/lib/soap-gate";
 import { composeNotePayload } from "@/lib/soap-format";
 import { SOAP_SECTIONS, FieldLabel } from "./soap-shared";
 import { SoapProgressStepper } from "./SoapProgressStepper";
@@ -248,6 +248,13 @@ export function SoapNoteComposer({
   const applyDiagnoses = (added: DiagnosisEntry[]) => {
     for (const d of added) dispatch({ type: "addDiagnosis", diagnosis: d });
   };
+  const [freeDx, setFreeDx] = useState("");
+  const addFreeDx = () => {
+    const text = freeDx.trim();
+    if (!text) return;
+    dispatch({ type: "addDiagnosis", diagnosis: { icd_code: `${FREE_TEXT_DX}${text}`, description: text, certainty: "working" } });
+    setFreeDx("");
+  };
 
   const sectionSummary = {
     s: draft.subjective.chief_complaint,
@@ -480,7 +487,7 @@ export function SoapNoteComposer({
       >
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <FieldLabel className="mb-0" required>Diagnoses</FieldLabel>
+            <FieldLabel className="mb-0">Diagnoses</FieldLabel>
             <Button
               type="button"
               variant="outline"
@@ -505,7 +512,7 @@ export function SoapNoteComposer({
                     variant="outline"
                     className={cn("font-mono text-xs", d.is_primary && "border-blue-500/40 text-blue-600")}
                   >
-                    {d.icd_code}
+                    {isFreeTextDx(d) ? "free text" : d.icd_code}
                   </Badge>
                   <span className="min-w-0 flex-1 truncate">{d.description}</span>
                   {d.is_primary ? (
@@ -532,9 +539,22 @@ export function SoapNoteComposer({
             </div>
           )}
 
+          {/* Type a diagnosis in words when the ICD search has no match (it is recorded without a code). */}
+          <div className="mb-2 flex gap-1.5">
+            <Input
+              className="h-7 text-xs"
+              placeholder="Or type a diagnosis in your own words, then Enter"
+              value={freeDx}
+              onChange={(e) => setFreeDx(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addFreeDx(); } }}
+            />
+            <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={!freeDx.trim()} onClick={addFreeDx}>
+              Add
+            </Button>
+          </div>
           {draft.assessment.diagnoses.length === 0 && (
-            <p className="rounded-md border border-dashed px-2 py-3 text-center text-xs text-muted-foreground">
-              No diagnosis yet — the note cannot be signed until one is added.
+            <p className="rounded-md border border-dashed px-2 py-2 text-center text-xs text-muted-foreground">
+              No diagnosis yet (optional): search ICD-10 or type one in words.
             </p>
           )}
         </div>

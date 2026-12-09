@@ -21,7 +21,8 @@ import { cn } from "@/lib/utils";
 import { BooksShell } from "@/components/books/BooksShell";
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
-import { BillBadge, ClaimBadge, naira, fmtDate, BILL_STATUSES, CLAIM_STATUSES } from "@/components/billing/billing-shared";
+import { BillBadge, ClaimBadge, naira, fmtDate, BILL_STATUSES, CLAIM_STATUSES, OPEN_BILL_STATUSES } from "@/components/billing/billing-shared";
+import { DoneTodayCard, doneToday, type DoneRow } from "@/components/shared/DoneTodayCard";
 import { PatientBillingHistory } from "@/components/billing/PatientBillingHistory";
 import { WardRatesCard } from "@/components/billing/WardRatesCard";
 import { RoomRatesCard } from "@/components/billing/RoomRatesCard";
@@ -88,7 +89,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
   // not on the Bills worklist) or their claims.
   const initialTab = ["bills", "claims", "history", "unbilled", "day"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "bills";
   const [tab, setTab] = useState(initialTab);
-  const [billFilter, setBillFilter]     = useState("all");
+  // Walkthrough (8 Dec 2026): the cashier works the bills still to collect; a paid bill moves to "Paid today" below.
+  const [billFilter, setBillFilter]     = useState("open");
   // Royan and Scancare are separate companies: the hospital's bills by default, Scancare's on request
   const [company, setCompany]           = useState("ROYAN");
   // HMO patients' bills apart from private ones (the HMO desk opens this page on ?payer=hmo)
@@ -108,12 +110,22 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
       ...(company !== "ALL" && { entity: company }),
       ...(payer !== "all" && { payer }),
       ...(care !== "all" && { care }),
-      ...(billFilter !== "all" && { status: billFilter }),
+      ...(billFilter !== "all" && billFilter !== "open" && { status: billFilter }),
       ...(patientIdFilter && { patient_id: patientIdFilter }),
     }),
     refetchInterval: 60_000,
   });
-  const bills: Bill[] = Array.isArray(billsData?.bills) ? billsData.bills : Array.isArray(billsData) ? billsData : [];
+  const allBills: Bill[] = Array.isArray(billsData?.bills) ? billsData.bills : Array.isArray(billsData) ? billsData : [];
+  const bills: Bill[] = billFilter === "open" ? allBills.filter((b) => (OPEN_BILL_STATUSES as readonly string[]).includes(String(b.status))) : allBills;
+  const { data: paidData } = useQuery({
+    queryKey: ["hospital-bills", "paid-today", company],
+    queryFn: () => api.hospital.billing.listBills({ ...(company !== "ALL" && { entity: company }), status: "paid" }),
+    refetchInterval: 60_000,
+    enabled: !patientIdFilter,
+  });
+  const paidToday: DoneRow[] = (Array.isArray(paidData?.bills) ? paidData.bills : [])
+    .filter((b: any) => doneToday(b.paid_at ?? b.updated_at))
+    .map((b: any) => ({ id: b.id, patient: b.patient_name ?? "—", mrn: b.patient_mrn, what: `${b.bill_number} · ${naira(b.total_amount ?? b.subtotal)}`, at: b.paid_at ?? b.updated_at }));
 
   const { data: claimsData, isLoading: claimsLoading, refetch: refetchClaims } = useQuery({
     queryKey: ["hospital-hmo-claims", claimFilter],
@@ -257,11 +269,11 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {["all", ...BILL_STATUSES].map(s => (
+            {["open", "all", ...BILL_STATUSES].map(s => (
               <button key={s} onClick={() => setBillFilter(s)}
                 className={cn("rounded-full border px-3 py-1 text-xs capitalize transition-colors",
                   billFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
-                {s === "all" ? "All" : s.replace(/_/g, " ")}
+                {s === "all" ? "All" : s === "open" ? "To collect" : s.replace(/_/g, " ")}
               </button>
             ))}
             <select className="ml-auto h-8 rounded-md border bg-background px-2 text-xs" value={payer} onChange={(e) => setPayer(e.target.value)}>
@@ -370,6 +382,10 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               )}
             </CardContent>
           </Card>
+          {!patientIdFilter && (
+            <DoneTodayCard title="Paid today" whatLabel="Bill" rows={paidToday}
+              onOpen={(id) => { const b = (paidData?.bills ?? []).find((x: any) => x.id === id); if (b) { setPanelReceive(false); setPanelTab(undefined); setPanelBill(b); } }} />
+          )}
         </TabsContent>
 
         {/* HMO Claims tab */}

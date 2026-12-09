@@ -49,6 +49,8 @@ type DoseRow = {
   isOther?: boolean;
   // what the dose is billed as: "" = the vaccine's usual price-list item, "0" = record only, else a service id
   service_id?: string;
+  // given before (elsewhere / before the system): recorded for the card only, no charge, no stock
+  earlier?: boolean;
 };
 
 const emptyOtherRow: DoseRow = {
@@ -126,7 +128,8 @@ export default function BabyVaccinationRecord() {
           next_due_date: rest.next_due_date || undefined,
           reaction: rest.reaction || undefined,
           encounter_id: encounterId ? Number(encounterId) : undefined,
-          service_id: rest.service_id ? Number(rest.service_id) : undefined,
+          service_id: rest.earlier ? 0 : rest.service_id ? Number(rest.service_id) : undefined,
+          given_earlier: rest.earlier || undefined,
         })),
     ),
     onSuccess: (res: any) => {
@@ -145,6 +148,17 @@ export default function BabyVaccinationRecord() {
     },
     onError: () => toast({ title: "Failed to log immunisation", variant: "destructive" }),
   });
+
+  /** One vaccine from the chart (walkthrough, 9 Dec 2026): "Give now" bills it on today's visit; "Given earlier"
+   *  records a dose the child already had, for the card only (no charge, no stock), with the date it was given. */
+  const openOne = (s: any, earlier: boolean) => {
+    setDoseRows([{
+      checked: true, service_id: earlier ? "0" : mappedService(s.vaccine_name), vaccine_name: s.vaccine_name,
+      dose_number: "", date_given: earlier ? (s.due_date ?? "") : todayIso(), batch_number: "", site: "", next_due_date: "",
+      reaction: "", earlier,
+    }]);
+    setDoseOpen(true);
+  };
 
   const openDoseDialog = () => {
     // Ticked: only what is due now (overdue, or due within 14 days). A child with a long backlog must not be
@@ -249,10 +263,23 @@ export default function BabyVaccinationRecord() {
         </CardContent>
       </Card>
 
-      {/* Vaccination Schedule */}
+      {/* Vaccination Schedule: by age, coloured by status; click a vaccine to give it or record it as given earlier */}
       <Card className="border-border">
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm">Vaccination Schedule</CardTitle>
+          <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+            Vaccination Schedule
+            {!scheduleLoading && (
+              <span className="ml-auto flex flex-wrap gap-1.5 text-xs font-normal">
+                {(["given", "overdue", "upcoming"] as const).map((k) => (
+                  <span key={k} className={cn("rounded-full border px-2 py-0.5", SCHEDULE_STATUS_BADGE[k])}>
+                    {schedule.filter((x) => x.status === k).length} {SCHEDULE_STATUS_LABEL[k].toLowerCase()}
+                  </span>
+                ))}
+              </span>
+            )}
+          </CardTitle>
+          <p className="text-xs text-muted-foreground">Click a vaccine: <b>Give now</b> records and bills it on today's visit;
+            <b> Given earlier</b> records a dose the child already had (from the card or another clinic) - no charge.</p>
         </CardHeader>
         <CardContent>
           {scheduleLoading ? (
@@ -260,30 +287,41 @@ export default function BabyVaccinationRecord() {
               <Loader2 className="w-4 h-4 animate-spin mr-2" /> Loading schedule…
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Age</TableHead>
-                  <TableHead>Vaccine</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {schedule.map((s, i) => (
-                  <TableRow key={i}>
-                    <TableCell className="text-sm">{s.age_milestone}</TableCell>
-                    <TableCell className="text-sm">{s.vaccine_name}{s.notes ? <span className="text-xs text-muted-foreground"> — {s.notes}</span> : null}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className={SCHEDULE_STATUS_BADGE[s.status] || ""}>
-                        {SCHEDULE_STATUS_LABEL[s.status] || s.status}
-                        {s.status === "given" && s.date_given ? ` (${s.date_given})` : ""}
-                        {s.status !== "given" && s.due_date ? ` (${s.due_date})` : ""}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <div className="space-y-3">
+              {Array.from(new Set(schedule.map((s) => s.age_milestone))).map((age) => {
+                const rows = schedule.filter((s) => s.age_milestone === age);
+                const allGiven = rows.every((r) => r.status === "given");
+                return (
+                  <div key={age} className="grid gap-2 sm:grid-cols-[110px_1fr]">
+                    <div className={cn("flex items-center gap-2 text-sm font-semibold", allGiven ? "text-green-700 dark:text-green-400" : "")}>
+                      <span className={cn("h-2.5 w-2.5 rounded-full", allGiven ? "bg-green-600" : rows.some((r) => r.status === "overdue") ? "bg-red-600" : "bg-orange-400")} />
+                      {age}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {rows.map((s, i) => (
+                        <div key={`${s.id}-${i}`} className={cn("group min-w-[180px] flex-1 rounded-md border-l-4 border bg-card px-3 py-2 sm:max-w-[260px]",
+                          s.status === "given" ? "border-l-green-600" : s.status === "overdue" ? "border-l-red-600" : "border-l-orange-400")}>
+                          <button type="button" className="w-full text-left" disabled={s.status === "given"}
+                                  onClick={() => openOne(s, false)} title={s.status === "given" ? undefined : "Give this vaccine now"}>
+                            <p className="text-sm font-medium">{s.vaccine_name}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {s.status === "given" ? `Given ${s.date_given ?? ""}` : `${SCHEDULE_STATUS_LABEL[s.status] ?? s.status}${s.due_date ? ` · due ${s.due_date}` : ""}`}
+                            </p>
+                            {s.notes && <p className="text-[11px] text-muted-foreground">{s.notes}</p>}
+                          </button>
+                          {s.status !== "given" && (
+                            <div className="mt-1.5 flex gap-1.5">
+                              <Button size="sm" className="h-6 px-2 text-xs" onClick={() => openOne(s, false)}>Give now</Button>
+                              <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => openOne(s, true)}>Given earlier</Button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </CardContent>
       </Card>
@@ -380,8 +418,14 @@ export default function BabyVaccinationRecord() {
                           className="bg-background border-border text-foreground text-sm h-8" />
                       </div>
                     ))}
+                    <label className="col-span-2 flex items-center gap-2 text-xs">
+                      <Checkbox checked={!!row.earlier}
+                        onCheckedChange={v => setDoseRows(rows => rows.map((r, j) => j === i ? { ...r, earlier: Boolean(v), service_id: v ? "0" : mappedService(r.vaccine_name), date_given: v ? "" : todayIso() } : r))} />
+                      Given earlier (from the card or another clinic) - record only, no charge, not taken from stock
+                    </label>
+                    {row.earlier && !row.date_given && <p className="col-span-2 text-xs text-amber-700">Enter the date it was given.</p>}
                     {/* Item 3.1: what the dose is billed as on today's visit (pre-filled from the vaccine's usual item). */}
-                    <div className="col-span-2 space-y-1">
+                    {!row.earlier && <div className="col-span-2 space-y-1">
                       <Label className="text-xs text-muted-foreground">Billed as</Label>
                       <select className="h-8 w-full rounded-md border bg-background px-2 text-sm"
                         value={row.service_id ?? ""}
@@ -392,7 +436,7 @@ export default function BabyVaccinationRecord() {
                           <option key={s.id} value={String(s.id)}>{s.name}{Number(s.base_price) ? ` · ₦${Number(s.base_price).toLocaleString()}` : " · no price set"}</option>
                         ))}
                       </select>
-                    </div>
+                    </div>}
                   </div>
                 </div>
               </div>
@@ -405,7 +449,7 @@ export default function BabyVaccinationRecord() {
           <DialogFooter className="mt-4">
             <Button variant="outline" className="border-border" onClick={() => setDoseOpen(false)}>Cancel</Button>
             <Button className="bg-blue-700 hover:bg-blue-800"
-              disabled={doseMut.isPending || !doseRows.some(r => r.checked && r.vaccine_name.trim())}
+              disabled={doseMut.isPending || !doseRows.some(r => r.checked && r.vaccine_name.trim()) || doseRows.some(r => r.checked && r.earlier && !r.date_given)}
               onClick={() => doseMut.mutate(doseRows)}>
               {doseMut.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
               Save {doseRows.filter(r => r.checked && r.vaccine_name.trim()).length || ""} Dose(s)

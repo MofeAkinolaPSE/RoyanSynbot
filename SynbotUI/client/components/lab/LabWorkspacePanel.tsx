@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
   User, FlaskConical, TestTube, Droplets, SendHorizonal, ShieldCheck,
-  History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle,
+  History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle, ChevronDown, ChevronRight,
 } from "lucide-react";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { api } from "@/lib/api-client";
@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { HelpHint } from "@/components/help/HelpHint";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import {
   StatusBadge, UrgencyBadge, WorkflowProgress, DetailRow, elapsed,
   SpecimenStatusBadge, SPECIMEN_TYPES,
@@ -47,12 +48,35 @@ interface LabWorkspacePanelProps {
   };
   onClose: () => void;
   initialTab?: string;
+  /** Every test ordered on this patient's visit (the queue groups them in one row); the panel switches between them. */
+  visitOrders?: Array<{ id: string | number; test_name?: string; status?: string }>;
+  onSwitchOrder?: (id: string | number, tab: string) => void;
 }
 
 const emptyCollect = { specimen_type: "", container: "", volume: "", specimen_label: "", collected_by: "", notes: "" };
 const emptySendOut = { external_lab: "", notes: "" };
 const emptyResultForm = { result_value: "", result_unit: "", reference_range: "", is_critical: false, notes: "" };
-type ParamRow = { name: string; value: string; unit: string; reference_range: string };
+type ParamRow = { name: string; value: string; unit: string; reference_range: string; options?: string[]; section?: string };
+/** A dropdown answer other than the normal one ("Reactive" where "Non-reactive" is normal) - as the report flags it. */
+const NORMAL_WORDS = ["negative", "non-reactive", "nonreactive", "not seen", "not detected", "nil", "absent", "normal",
+  "no growth", "no afb seen", "mtb not detected", "compatible", "clear", "immune"];
+function qualAbnormal(value: string, range: string) {
+  const v = (value ?? "").trim().toLowerCase(), r = (range ?? "").trim().toLowerCase();
+  return !!v && NORMAL_WORDS.includes(r) && v !== r && !v.startsWith(r);
+}
+/** Long sections (the antibiotic list) start folded until the lab needs them. */
+const FOLDED_SECTIONS = ["Antibiotic sensitivity"];
+
+const CONTAINERS = [
+  "EDTA bottle (purple)", "Plain bottle (red)", "Fluoride oxalate (grey)", "Citrate bottle (blue)", "Lithium heparin (green)",
+  "Universal urine container", "Stool container", "Swab tube", "Blood culture bottle", "Sterile container",
+];
+const VOLUMES = ["0.5 mL", "1 mL", "2 mL", "3 mL", "4 mL", "5 mL", "10 mL", "20 mL", "Random sample", "24-hour collection"];
+const DEFAULT_CONTAINER: Record<string, string> = {
+  blood: "EDTA bottle (purple)", serum: "Plain bottle (red)", plasma: "Lithium heparin (green)", urine: "Universal urine container",
+  stool: "Stool container", swab: "Swab tube", sputum: "Sterile container", csf: "Sterile container", tissue: "Sterile container",
+};
+const DEFAULT_VOLUME: Record<string, string> = { blood: "3 mL", serum: "3 mL", plasma: "3 mL", urine: "Random sample", stool: "Random sample" };
 const blankParam = (name = ""): ParamRow => ({ name, value: "", unit: "", reference_range: "" });
 
 /** H / L against the line's own normal range ("30 - 44"), as on the printed report; null when either is not a number. */
@@ -63,7 +87,7 @@ const lineFlag = (value: string, range: string): "H" | "L" | null => {
   return n < Number(m[1]) ? "L" : n > Number(m[2]) ? "H" : null;
 };
 
-export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: LabWorkspacePanelProps) {
+export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, visitOrders, onSwitchOrder }: LabWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -76,6 +100,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
   const [amendReason, setAmendReason] = useState("");
   const [params, setParams] = useState<ParamRow[]>([]);
   const [linesLocked, setLinesLocked] = useState(false);
+  const [openSections, setOpenSections] = useState<Set<string>>(new Set());
   const [linesSource, setLinesSource] = useState<string | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -125,19 +150,31 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
     if (prior.length) {
       setLinesLocked(false);
       setParams(prior.map((a: any) => ({ name: a.name ?? "", value: String(a.observed_value ?? ""), unit: a.unit ?? "",
-        reference_range: a.reference_range ?? (a.normal_low != null && a.normal_high != null ? `${a.normal_low} - ${a.normal_high}` : "") })));
+        reference_range: a.reference_range ?? (a.normal_low != null && a.normal_high != null ? `${a.normal_low} - ${a.normal_high}` : ""),
+        section: a.section ?? undefined })));
+      // the template's dropdowns back on the lines being edited
+      api.hospital.lab.parameters(order.test_name ?? "", order.id).then((d: any) => {
+        const byName = new Map<string, any>((d?.parameters ?? []).map((r: any) => [String(r.name).toLowerCase(), r]));
+        setParams((cur) => cur.map((c) => {
+          const t = byName.get(c.name.toLowerCase());
+          return t ? { ...c, options: Array.isArray(t.options) ? t.options : c.options, section: c.section ?? t.section } : c;
+        }));
+      }).catch(() => undefined);
     } else if (resultMode !== "view" && result?.result_data?.value != null) {
       setLinesLocked(false);
       setParams([{ name: order.test_name ?? "", value: String(result.result_data.value), unit: result.result_data.unit ?? "",
         reference_range: result.reference_range ?? "" }]);
     } else {
+      // never wipe values already typed (walkthrough, 9 Dec 2026: "I clicked Record Result and lost everything")
+      if (params.some((c) => c.value.trim())) return;
       setParams([blankParam(order.test_name ?? "")]);
       setLinesLocked(false);
       api.hospital.lab.parameters(order.test_name ?? "", order.id).then((d: any) => {
         const rows: any[] = d?.parameters ?? [];
         if (!rows.length) return;
         setParams((cur) => (cur.some((c) => c.value.trim()) ? cur
-          : rows.map((r) => ({ name: r.name ?? "", value: "", unit: r.unit ?? "", reference_range: r.reference_range ?? "" }))));
+          : rows.map((r) => ({ name: r.name ?? "", value: "", unit: r.unit ?? "", reference_range: r.reference_range ?? "",
+                               options: Array.isArray(r.options) ? r.options : undefined, section: r.section ?? undefined }))));
         setLinesLocked(!!d.locked);
         setLinesSource(d.locked ? `the ${d.template ?? "test"} template` : "the last result for this test");
       }).catch(() => undefined);
@@ -160,30 +197,50 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
     void qc.invalidateQueries({ queryKey: ["lab-critical-alerts"] });
   };
 
+  // The collect form starts filled (8 Dec 2026): specimen type from the order, the usual container and volume for it,
+  // and the patient's name and test as the label. The lab changes only what differs.
+  const defType = SPECIMEN_TYPES.includes((order.sample_type ?? "").toLowerCase()) ? (order.sample_type as string).toLowerCase() : "blood";
+  const collect = {
+    specimen_type: collectForm.specimen_type || defType,
+    container: collectForm.container || DEFAULT_CONTAINER[collectForm.specimen_type || defType] || "",
+    volume: collectForm.volume || DEFAULT_VOLUME[collectForm.specimen_type || defType] || "",
+    specimen_label: collectForm.specimen_label || [order.patient_name, order.test_name].filter(Boolean).join(" - "),
+  };
+  // Tests on the same visit still waiting for a specimen: one Collect takes them all (walkthrough, 8 Dec 2026).
+  const siblings = (visitOrders ?? []).filter((o) => String(o.id) !== orderId);
+  const uncollected = siblings.filter((o) => (o.status ?? "ordered") === "ordered");
+  const [collectAll, setCollectAll] = useState(true);
   const collectMut = useMutation({
-    mutationFn: () => api.hospital.lab.collect(orderId, {
-      specimen_type: collectForm.specimen_type || undefined,
-      container: collectForm.container || undefined,
-      volume: collectForm.volume || undefined,
-      specimen_label: collectForm.specimen_label || undefined,
-      collected_by: collectForm.collected_by || undefined,
-      notes: collectForm.notes || undefined,
-    }),
+    mutationFn: async () => {
+      const body = {
+        specimen_type: collect.specimen_type,
+        container: collect.container || undefined,
+        volume: collect.volume || undefined,
+        specimen_label: collect.specimen_label || undefined,
+        notes: collectForm.notes || undefined,
+      };
+      const res = await api.hospital.lab.collect(orderId, body);
+      if (collectAll) {
+        for (const o of uncollected) {
+          try {
+            await api.hospital.lab.collect(o.id, { ...body, specimen_label: [order.patient_name, o.test_name].filter(Boolean).join(" - ") });
+          } catch (e: any) {
+            toast({ title: `${o.test_name ?? "Test"}: specimen not collected`, description: e?.message, variant: "destructive" });
+          }
+        }
+      }
+      return res;
+    },
     onSuccess: () => {
-      toast({ title: "Specimen collected" });
+      toast({ title: collectAll && uncollected.length ? `Specimens collected for ${uncollected.length + 1} tests - enter the results` : "Specimen collected - enter the result" });
       setCollectForm({ ...emptyCollect });
+      setTab("result");
       invalidateAll();
     },
     onError: async (e: any) => {
       if (await handlePayFirst(e, "lab_order", orderId, payFirstRoles, toast)) return;
       toast({ title: "Failed to collect specimen", description: e.message, variant: "destructive" });
     },
-  });
-
-  const receiveMut = useMutation({
-    mutationFn: () => api.hospital.lab.receive(orderId, {}),
-    onSuccess: () => { toast({ title: "Specimen received — processing started" }); invalidateAll(); },
-    onError: (e: any) => toast({ title: "Failed to receive specimen", description: e.message, variant: "destructive" }),
   });
 
   const rejectMut = useMutation({
@@ -202,6 +259,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
     return {
       parameters: params.filter((p) => p.name.trim() && p.value.trim()).map((p) => ({
         name: p.name.trim(), value: p.value.trim(), unit: p.unit.trim() || undefined, reference_range: p.reference_range.trim() || undefined,
+        section: p.section || undefined,
       })),
       is_critical: resultForm.is_critical,
       notes: resultForm.notes || undefined,
@@ -232,6 +290,8 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
       announceResult(r, "Result saved");
       setResultMode("view");
       invalidateAll();
+      const next = siblings.find((o) => ["sample_collected", "processing", "sent_out"].includes(String(o.status)));
+      if (next && onSwitchOrder) onSwitchOrder(next.id, "result");
     },
     onError: (e: any) => toast({ title: "Failed to save result", description: e.message, variant: "destructive" }),
   });
@@ -269,10 +329,11 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
 
   const status = order.status;
   const canCollect   = status === "ordered";
-  const canReceive   = status === "sample_collected";
+  // One click (8 Dec 2026): collecting the specimen also receives it, so there is no "Receive specimen" step; an order
+  // collected before that change can go straight to its result (the server receives it on save).
   const canReject    = ["sample_collected", "processing"].includes(status ?? "");
   const canSendOut   = !["resulted", "sent_out", "cancelled"].includes(status ?? "") && !result;
-  const canRecordResult = !result && ["processing", "sent_out"].includes(status ?? "");
+  const canRecordResult = !result && ["sample_collected", "processing", "sent_out"].includes(status ?? "");
   const canVerify    = !!result && !result.verified_at;
   const canAmend     = !!result && !!result.verified_at;
   const resultFormValid = params.some((p) => p.name.trim() && p.value.trim());
@@ -304,6 +365,37 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                   <p className="text-xs text-muted-foreground mt-1">Order #{order.id} · Ordered {elapsed(order.ordered_at)} ago</p>
                 </div>
               </div>
+              {(visitOrders?.length ?? 0) > 1 && (
+                <div className="mt-3 rounded-md border-2 border-primary/30">
+                  <p className="border-b bg-primary/10 px-3 py-2 text-sm font-semibold">
+                    Tests on this visit: {visitOrders!.length}
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">click a test to collect, enter or view it</span>
+                  </p>
+                  <div className="divide-y">
+                  {visitOrders!.map((o, idx) => {
+                    const on = String(o.id) === orderId;
+                    const st = String(o.status ?? "ordered");
+                    const step = ["verified", "completed"].includes(st) ? "Verified" : st === "resulted" ? "Resulted - verify"
+                      : ["collected", "received", "processing", "in_progress"].includes(st) ? "Enter result" : "Collect specimen";
+                    const done = ["resulted", "verified", "completed"].includes(st);
+                    return (
+                      <button key={o.id} type="button" disabled={on}
+                              onClick={() => onSwitchOrder?.(o.id, tab)}
+                              className={cn("flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm",
+                                on ? "bg-primary/10 font-semibold" : "hover:bg-muted/50")}>
+                        <span className="flex min-w-0 items-center gap-2 truncate">
+                          <span className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                            on ? "bg-primary text-primary-foreground" : done ? "bg-green-600 text-white" : "bg-muted")}>{done ? "✓" : idx + 1}</span>
+                          {o.test_name ?? `#${o.id}`}
+                        </span>
+                        <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[11px]",
+                          done ? "border-green-500/50 text-green-700 dark:text-green-400" : "border-amber-500/50 text-amber-700 dark:text-amber-400")}>{step}</span>
+                      </button>
+                    );
+                  })}
+                  </div>
+                </div>
+              )}
             </SheetHeader>
 
             {/* Tabs */}
@@ -318,6 +410,8 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  {/* HMO patient: what the plan covers on this visit, per item (walkthrough, 8 Dec 2026). Nothing for private. */}
+                  {order.encounter_id && <HmoServicesCheck encounterId={order.encounter_id} />}
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name"   value={order.patient_name} />
@@ -331,7 +425,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                     <DetailRow label="Test"        value={order.test_name} />
                     <DetailRow label="LOINC Code"  value={order.loinc_code} mono />
                     <DetailRow label="Sample Type" value={order.sample_type} />
-                    <DetailRow label="Ordered by"  value={order.ordered_by} mono />
+                    <DetailRow label="Ordered by"  value={order.ordered_by_name ?? (order.ordered_by ? "Unknown staff" : undefined)} />
                     <DetailRow label="Ordered at"  value={order.ordered_at
                       ? new Date(order.ordered_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
                       : undefined}
@@ -383,7 +477,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                               {[s.container, s.volume].filter(Boolean).join(" · ") || "—"}
                             </div>
                             <div className="text-muted-foreground">
-                              Collected by {s.collected_by ?? "—"} · {elapsed(s.collected_at)} ago
+                              Collected by {s.collected_by_name ?? (s.collected_by ? "staff" : "—")} · {elapsed(s.collected_at)} ago
                               {s.received_at && ` · received ${elapsed(s.received_at)} ago`}
                             </div>
                             {s.rejection_reason && (
@@ -400,26 +494,46 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                       <section className="space-y-2">
                         <SectionLabel icon={<Droplets className="h-3.5 w-3.5" />} label="Collect Specimen" />
                         <div className="grid grid-cols-2 gap-2">
-                          <Select value={collectForm.specimen_type} onValueChange={v => setCollectForm(f => ({ ...f, specimen_type: v }))}>
-                            <SelectTrigger><SelectValue placeholder="Specimen type" /></SelectTrigger>
-                            <SelectContent>
-                              {SPECIMEN_TYPES.map(t => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}
-                            </SelectContent>
-                          </Select>
-                          <Input placeholder="Container" value={collectForm.container}
-                            onChange={e => setCollectForm(f => ({ ...f, container: e.target.value }))} />
-                          <Input placeholder="Volume, e.g. 5mL" value={collectForm.volume}
-                            onChange={e => setCollectForm(f => ({ ...f, volume: e.target.value }))} />
-                          <Input placeholder="Specimen label" value={collectForm.specimen_label}
-                            onChange={e => setCollectForm(f => ({ ...f, specimen_label: e.target.value }))} />
+                          <div className="space-y-1">
+                            <Label className="text-xs">Specimen type</Label>
+                            <Select value={collect.specimen_type} onValueChange={v => setCollectForm(f => ({ ...f, specimen_type: v, container: "" }))}>
+                              <SelectTrigger><SelectValue placeholder="Specimen type" /></SelectTrigger>
+                              <SelectContent>
+                                {SPECIMEN_TYPES.map(t => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs">Container</Label>
+                            <Select value={collect.container} onValueChange={v => setCollectForm(f => ({ ...f, container: v }))}>
+                              <SelectTrigger><SelectValue placeholder="Container" /></SelectTrigger>
+                              <SelectContent>{CONTAINERS.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs">Volume</Label>
+                            <Select value={collect.volume} onValueChange={v => setCollectForm(f => ({ ...f, volume: v }))}>
+                              <SelectTrigger><SelectValue placeholder="Volume" /></SelectTrigger>
+                              <SelectContent>{VOLUMES.map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs">Specimen label</Label>
+                            <Input value={collect.specimen_label}
+                              onChange={e => setCollectForm(f => ({ ...f, specimen_label: e.target.value }))} />
+                          </div>
                         </div>
-                        <Input placeholder="Collected by (defaults to you)" value={collectForm.collected_by}
-                          onChange={e => setCollectForm(f => ({ ...f, collected_by: e.target.value }))} />
                         <Textarea rows={2} placeholder="Notes (optional)" value={collectForm.notes}
                           onChange={e => setCollectForm(f => ({ ...f, notes: e.target.value }))} />
+                        {uncollected.length > 0 && (
+                          <label className="flex items-center gap-2 text-xs">
+                            <input type="checkbox" checked={collectAll} onChange={(e) => setCollectAll(e.target.checked)} />
+                            Also collect for {uncollected.map((o) => o.test_name ?? `#${o.id}`).join(", ")} (same visit)
+                          </label>
+                        )}
                         <Button size="sm" className="w-full gap-1.5" disabled={collectMut.isPending} onClick={() => collectMut.mutate()}>
                           {collectMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Droplets className="h-3.5 w-3.5" />}
-                          Collect Specimen
+                          {collectAll && uncollected.length ? `Collect specimens (${uncollected.length + 1} tests)` : "Collect Specimen"}
                         </Button>
                       </section>
                     </>
@@ -512,7 +626,11 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                         </Button>
                       )}
 
-                      <ViewReportButton kind="lab" orderIds={[orderId]} className="w-full" />
+                      {/* One report per test (walkthrough, 9 Dec 2026); "Email results" in the report window can send the
+                          visit's other verified tests in the same email, each as its own report */}
+                      <ViewReportButton kind="lab" orderIds={[orderId]}
+                        others={(visitOrders ?? []).filter((o) => ["verified", "completed"].includes(String(o.status)))}
+                        label="View report" className="w-full" />
 
                       {result.verified_at && (
                         <>
@@ -570,16 +688,49 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                           <div className="grid grid-cols-[1.4fr_1fr_0.8fr_1fr_28px] gap-1.5 text-xs font-medium text-muted-foreground">
                             <span>Investigation</span><span>Observed value</span><span>Units</span><span>Normal range</span><span />
                           </div>
-                          {params.map((p, i) => (
-                            <div key={i} className="grid grid-cols-[1.4fr_1fr_0.8fr_1fr_28px] items-center gap-1.5">
+                          {params.map((p, i) => {
+                            // Sub-headings as on the printed report (Macroscopy, Microscopy, Culture, Sensitivity ...)
+                            const head = p.section && p.section !== params[i - 1]?.section ? p.section : null;
+                            const sectionCount = p.section ? params.filter(x => x.section === p.section).length : 0;
+                            const sectionFilled = p.section ? params.some(x => x.section === p.section && x.value.trim()) : false;
+                            const folded = !!p.section && FOLDED_SECTIONS.includes(p.section) && !openSections.has(p.section) && !sectionFilled;
+                            return (
+                            <div key={i} className="contents">
+                            {head && (
+                              <button type="button"
+                                className="mt-1 flex w-full items-center gap-1 border-b pb-0.5 text-left text-[11px] font-semibold uppercase tracking-wide text-primary"
+                                onClick={() => setOpenSections(s => { const n = new Set(s); if (folded) n.add(head); else n.delete(head); return n; })}>
+                                {FOLDED_SECTIONS.includes(head) ? (folded ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />) : null}
+                                {head}
+                                {folded && <span className="font-normal normal-case text-muted-foreground"> - {sectionCount} lines, click to open</span>}
+                              </button>
+                            )}
+                            {!folded && (
+                            <div className="grid grid-cols-[1.4fr_1fr_0.8fr_1fr_28px] items-center gap-1.5">
                               <Input className={cn("h-8 text-xs", linesLocked && "border-transparent bg-muted/60 font-medium")} value={p.name}
                                 readOnly={linesLocked} tabIndex={linesLocked ? -1 : 0} placeholder="Investigation"
                                 onChange={e => setParams(ps => ps.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
                               <div className="relative">
+                                {p.options?.length ? (
+                                  // Qualitative line: a dropdown, as on Hope's result screen
+                                  <Select value={p.value || undefined}
+                                    onValueChange={v => setParams(ps => ps.map((x, j) => j === i ? { ...x, value: v } : x))}>
+                                    <SelectTrigger className={cn("h-8 text-xs", qualAbnormal(p.value, p.reference_range) && "font-semibold text-red-700 dark:text-red-400")}>
+                                      <SelectValue placeholder="Select" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {Array.from(new Set([...(p.value && !p.options.includes(p.value) ? [p.value] : []), ...p.options])).map(o => (
+                                        <SelectItem key={o} value={o} className="text-xs">{o}</SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                ) : (
                                 <Input value={p.value} autoFocus={i === 0}
+                                  inputMode={/\d/.test(p.reference_range) ? "decimal" : undefined}
                                   className={cn("h-8 text-xs", lineFlag(p.value, p.reference_range) && "border-red-500 pr-6 font-semibold text-red-700 dark:text-red-400")}
-                                  placeholder={p.reference_range ? `e.g. within ${p.reference_range}` : p.unit ? "Value" : "e.g. Negative"}
+                                  placeholder={/\d/.test(p.reference_range) ? "Number" : p.unit ? "Value" : "e.g. Negative"}
                                   onChange={e => setParams(ps => ps.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} />
+                                )}
                                 {lineFlag(p.value, p.reference_range) && (
                                   <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-red-600">
                                     {lineFlag(p.value, p.reference_range)}
@@ -597,7 +748,10 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             </div>
-                          ))}
+                            )}
+                            </div>
+                            );
+                          })}
                           <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => { setLinesLocked(false); setParams(ps => [...ps, blankParam()]); }}>
                             <Plus className="h-3.5 w-3.5" /> Add line
                           </Button>
@@ -692,11 +846,6 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                   <Droplets className="h-3.5 w-3.5" /> Collect Specimen
                 </Button>
               )}
-              {canReceive && (
-                <Button size="sm" variant="outline" className="gap-1.5" disabled={receiveMut.isPending} onClick={() => receiveMut.mutate()}>
-                  {receiveMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <TestTube className="h-3.5 w-3.5" />} Receive Specimen
-                </Button>
-              )}
               {canReject && (
                 <Button size="sm" variant="outline" className="gap-1.5 text-red-500 border-red-500/30 hover:bg-red-500/10"
                   disabled={rejectMut.isPending}
@@ -710,7 +859,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab }: 
                 </Button>
               )}
               {canRecordResult && (
-                <Button size="sm" className="gap-1.5" onClick={() => { setTab("result"); setResultMode("edit"); }}>
+                <Button size="sm" className="gap-1.5" onClick={() => { setTab("result"); if (result && resultMode === "view") setResultMode("edit"); }}>
                   <FlaskConical className="h-3.5 w-3.5" /> Record Result
                 </Button>
               )}

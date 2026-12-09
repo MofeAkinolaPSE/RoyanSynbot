@@ -81,6 +81,7 @@ import NurseDashboard        from "./pages/NurseDashboard";
 import AdminDashboard        from "./pages/AdminDashboard";
 import FrontDesk            from "./pages/FrontDesk";
 import QueueDisplay         from "./pages/QueueDisplay";
+import SigningTablet        from "./pages/SigningTablet";
 
 // Roy Books - the hospital's finance hub (backend /fin). Lazy-loaded: finance
 // staff use it, most roles never do, so it stays out of the main bundle.
@@ -235,6 +236,8 @@ const App = () => (
               </Route>
               {/* Public display board — no sidebar, full-screen */}
               <Route path="/hospital/display" element={<QueueDisplay />} />
+              {/* Signing tablet - full screen on the pen tablet at the pharmacy (walkthrough, 9 Dec 2026) */}
+              <Route path="/signing-tablet" element={<ProtectedRoute><SigningTablet /></ProtectedRoute>} />
               {/* Printable invoice — dedicated full page, no sidebar chrome, so
                   browser print isn't fighting a scroll-clipped Sheet layout. */}
               <Route path="/hospital/billing/:billId/invoice" element={<ProtectedRoute><HospitalInvoice /></ProtectedRoute>} />

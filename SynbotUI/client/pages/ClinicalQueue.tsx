@@ -235,12 +235,13 @@ export default function ClinicalQueue() {
   const serviceName: Record<number, string> = {};
   for (const p of purposesData?.purposes ?? []) for (const s of p.services ?? []) serviceName[Number(s.id)] = s.name;
   const { data, isLoading, refetch, isFetching } = useQuery({
-    queryKey: ["clinical-queue", filter, clinic ?? ""],
+    queryKey: ["clinical-queue", filter, clinic ?? "", queueKind],
     queryFn: () =>
       api.hospital.queue.list(
         filter === "all" || filter === WAITING_FILTER
-          ? { active_only: true, exclude_inpatients: true, clinic }
-          : { status: filter, exclude_inpatients: true, clinic },
+          // the OPD queue starts afresh every 24 h (client walkthrough: patients "waiting 142 h")
+          ? { active_only: true, exclude_inpatients: true, clinic, within_hours: queueKind === "ipd" ? undefined : 24 }
+          : { status: filter, exclude_inpatients: true, clinic, within_hours: queueKind === "ipd" ? undefined : 24 },
       ),
     refetchInterval: 30_000,
   });
@@ -265,9 +266,13 @@ export default function ClinicalQueue() {
   const doctorOptions: any[] = (Array.isArray(staffData) ? staffData : []).filter(
     (s: any) => s.role === "doctor",
   );
-  const nurseOptions: any[] = (Array.isArray(staffData) ? staffData : []).filter(
-    (s: any) => s.role === "nurse",
-  );
+  // Only nurses on duty right now (signed in to Roy recently, or on the work clock) can be given a patient.
+  const { data: nursesOnlineData } = useQuery({
+    queryKey: ["nurses-online"],
+    queryFn: () => api.hospital.queue.nursesOnline(),
+    refetchInterval: 60_000,
+  });
+  const nurseOptions: any[] = nursesOnlineData?.nurses ?? [];
 
   // Real-time: invalidate queue instantly on any encounter event
   useRealtimeChannel("encounter_updates", () => {
@@ -493,15 +498,19 @@ export default function ClinicalQueue() {
     const btn = cn(h, "px-2.5 text-xs font-semibold gap-1");
     // vitals -> doctor -> cashier -> services: the server no longer holds vitals or the doctor for payment (14 Oct 2026); kept for a visit it flags
     const held = !!enc.pay_first && ["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results"].includes(enc.status);
+    // Client walkthrough (8 Dec 2026): a new patient shows only Vitals; once vitals are saved the patient pays at the
+    // cashier; after payment the Nurse and Doctor buttons appear. Vitals are taken once.
+    const needsVitals = ["patient_registered", "triaged"].includes(enc.status);
+    const showCare = !needsVitals && !held;
     return (
       <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
-        {held && (
+        {held && !needsVitals && (
           <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
                   onClick={() => navigate("/hospital/billing")} title={`Pay first at the cashier: ${enc.pay_first!.bills.join(", ")}`}>
             <ReceiptText className="h-3.5 w-3.5" /> Pay first at cashier
           </Button>
         )}
-        {!held && ["patient_registered", "triaged"].includes(enc.status) && (
+        {needsVitals && (
           <Button size="sm" className={cn(btn, "bg-teal-600 text-white hover:bg-teal-700")} data-tour-id="queue-vitals" onClick={() => { setVitalsEnc(enc); setVitalsOpen(true); }}>
             <Syringe className="h-3.5 w-3.5" /> Vitals
           </Button>
@@ -534,14 +543,18 @@ export default function ClinicalQueue() {
             <LogOut className="h-3.5 w-3.5" /> Discharge
           </Button>
         ))}
-        <Button size="sm" variant="outline" className={cn(btn, "border-rose-500/40 text-rose-700 hover:bg-rose-500/10 dark:text-rose-400")}
-                title="Nursing note" onClick={() => setNursePanelEnc({ ...enc, patient_mrn: enc.mrn })}>
-          <HeartPulse className="h-3.5 w-3.5" /> Nurse
-        </Button>
-        <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/50 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400")}
-                title="Prompt the doctor: patient waiting, urgent result, needs attention" data-tour-id="queue-prompt" onClick={() => setPromptEnc(enc)}>
-          <BellRing className="h-3.5 w-3.5" /> Prompt
-        </Button>
+        {showCare && (
+          <>
+            <Button size="sm" variant="outline" className={cn(btn, "border-rose-500/40 text-rose-700 hover:bg-rose-500/10 dark:text-rose-400")}
+                    title="Nursing note" onClick={() => setNursePanelEnc({ ...enc, patient_mrn: enc.mrn })}>
+              <HeartPulse className="h-3.5 w-3.5" /> Nurse
+            </Button>
+            <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/50 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400")}
+                    title="Prompt the doctor: patient waiting, urgent result, needs attention" data-tour-id="queue-prompt" onClick={() => setPromptEnc(enc)}>
+              <BellRing className="h-3.5 w-3.5" /> Prompt
+            </Button>
+          </>
+        )}
       </div>
     );
   };
@@ -850,9 +863,15 @@ export default function ClinicalQueue() {
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="__none">Unassigned</SelectItem>
+                          {enc.assigned_nurse_id && !nurseOptions.some((n: any) => String(n.id) === String(enc.assigned_nurse_id)) && (
+                            <SelectItem value={enc.assigned_nurse_id}>{enc.assigned_nurse_name ?? "Assigned nurse"} (offline)</SelectItem>
+                          )}
                           {nurseOptions.map((n: any) => (
                             <SelectItem key={n.id} value={n.id}>{n.full_name ?? n.email}</SelectItem>
                           ))}
+                          {nurseOptions.length === 0 && (
+                            <div className="px-2 py-1.5 text-xs text-muted-foreground">No nurse is online right now</div>
+                          )}
                         </SelectContent>
                       </Select>
                     </TableCell>

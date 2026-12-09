@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -241,7 +241,6 @@ export default function HospitalInvoice() {
         </div>
 
         <div className="space-y-6 text-sm">
-          <p className="font-semibold">Signature of Patient : <span className="inline-block w-56 border-b border-black" /></p>
           <div className="border border-gray-500 px-4 pt-2 pb-2 text-center">
             <p className="font-bold">For {companyOf(company).name}</p>
             {/* until staff signatures are on file, each signatory's name and role stand in for the signature */}
@@ -259,11 +258,11 @@ export default function HospitalInvoice() {
 }
 
 /** A signatory's credentials (name, role, staff number) above the line where the signature will go. */
-function Signatory({ label, person }: { label: string; person?: { name?: string; title?: string; staff_number?: string } | null }) {
+function Signatory({ label, person, hideName }: { label: string; person?: { name?: string; title?: string; staff_number?: string } | null; hideName?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col items-center text-center">
       <div className="flex min-h-[34px] w-full flex-col justify-end border-b border-gray-600 pb-0.5">
-        {person?.name && <span className="font-semibold normal-case leading-tight break-words" title={person.name}>{person.name}</span>}
+        {person?.name && !hideName && <span className="font-semibold normal-case leading-tight break-words" title={person.name}>{person.name}</span>}
         {(person?.title || person?.staff_number) && (
           <span className="text-[11px] font-normal leading-tight text-gray-700 break-words">{[person.title, person.staff_number].filter(Boolean).join(" · ")}</span>
         )}
@@ -281,11 +280,15 @@ function Loading() {
   );
 }
 
-/** Royan's receipt: what was billed, this payment, what was paid before it, and what is left. */
-function Receipt({ bill, items, receipts, r, company, patientName }: {
+/** Royan's receipt: what was billed, this payment, what was paid before it, and what is left.
+ *  Walkthrough (8 Dec 2026): neater layout, an 80 mm slip for the receipt printer, no patient signature line,
+ *  and the person issuing it can leave their name off (title and signature line stay). */
+export function Receipt({ bill, items, receipts, r, company, patientName }: {
   bill: any; items: any[]; receipts: any[]; r: any; company: string; patientName: string;
 }) {
   const [brand, setBrand] = useState<Brand>(normaliseBrand(company));
+  const [paper, setPaper] = useState<"a4" | "slip">(() => (localStorage.getItem("receipt-paper") === "slip" ? "slip" : "a4"));
+  const [showName, setShowName] = useState(() => localStorage.getItem("receipt-show-name") !== "0");
   const standing = receipts.filter((p: any) => (p.status ?? "posted") !== "void");
   const at = new Date(r.received_at).getTime();
   const previous = standing.filter((p: any) => p.id !== r.id && (new Date(p.received_at).getTime() < at || (new Date(p.received_at).getTime() === at && p.id < r.id)))
@@ -294,54 +297,95 @@ function Receipt({ bill, items, receipts, r, company, patientName }: {
   const totalPaid = previous + num(r.amount);
   const balance = Math.max(totalBill - totalPaid, 0);
   const voided = (r.status ?? "posted") === "void";
-  const cell = "border border-gray-600 px-2 py-0.5";
+  const slip = paper === "slip";
+  const c = companyOf(brand);
+  const when = new Date(r.received_at).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const row = (label: string, value: ReactNode, strong = false) => (
+    <div className={`flex justify-between gap-3 ${strong ? "font-bold" : ""}`}><span className="text-gray-600">{label}</span><span>{value}</span></div>
+  );
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
+      {slip && <style>{`@page { size: 80mm auto; margin: 3mm; }`}</style>}
+      <div className="print:hidden flex flex-wrap items-center justify-end gap-3 border-b bg-background px-4 py-2 text-sm">
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={showName} onChange={(e) => { setShowName(e.target.checked); localStorage.setItem("receipt-show-name", e.target.checked ? "1" : "0"); }} />
+          Show my name
+        </label>
+        <div className="flex overflow-hidden rounded-md border">
+          {(["a4", "slip"] as const).map((k) => (
+            <button key={k} type="button" onClick={() => { setPaper(k); localStorage.setItem("receipt-paper", k); }}
+                    className={`px-2.5 py-1 text-xs ${paper === k ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}>
+              {k === "a4" ? "A4 / A5" : "80 mm slip"}
+            </button>
+          ))}
+        </div>
+      </div>
       <Toolbar label="Print receipt" brand={brand} onBrand={setBrand} />
-      <Sheet narrow>
-        <Letterhead company={brand} />
-        <table className="w-full border-collapse text-sm">
+      <div className={`${slip ? "max-w-[302px] p-3 text-[11px]" : "max-w-[720px] p-8 text-sm"} mx-auto my-6 rounded-md border bg-white text-black shadow-lg print:my-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none`}>
+        {slip ? (
+          <div className="mb-2 border-b border-dashed border-gray-500 pb-2 text-center">
+            <img src={c.logo} alt={c.short} className="mx-auto h-10 w-auto object-contain" />
+            <p className="mt-1 leading-tight">{c.address}</p>
+            <p className="leading-tight">{c.contacts[0]}</p>
+          </div>
+        ) : <Letterhead company={brand} />}
+
+        <div className={`flex items-center justify-between ${slip ? "mb-2" : "mb-4"}`}>
+          <h2 className={`${slip ? "text-sm" : "text-xl"} font-bold tracking-[0.25em]`}>RECEIPT</h2>
+          <span className="font-mono font-semibold">{r.receipt_number ?? `#${r.id}`}</span>
+        </div>
+
+        <div className={`grid ${slip ? "grid-cols-1 gap-0.5" : "grid-cols-2 gap-x-8 gap-y-1"} mb-3`}>
+          {row("Date", when)}
+          {row("Bill no.", bill.bill_number)}
+          {row("Patient", <span className="uppercase">{patientName}</span>)}
+          {bill.patient_mrn && row("MRN", bill.patient_mrn)}
+        </div>
+
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="border-y border-gray-700 text-left">
+              <th className="py-1 font-semibold">Item</th>
+              {!slip && <th className="py-1 text-right font-semibold">Unit price</th>}
+              <th className="py-1 text-right font-semibold">Qty</th>
+              <th className="py-1 text-right font-semibold">Amount</th>
+            </tr>
+          </thead>
           <tbody>
-            <tr>
-              <td className={`${cell} font-semibold`} colSpan={2}>Date : {new Date(r.received_at).toLocaleString("en-GB")}</td>
-              <td className={`${cell} text-center font-bold tracking-[0.3em]`} colSpan={2}>RECEIPT</td>
-              <td className={`${cell} text-right font-semibold`}>Bill No - {bill.bill_number}</td>
-            </tr>
-            <tr className="font-semibold">
-              <td className={cell}>PARTICULARS</td><td className={cell}>UNIT PRICE</td><td className={cell}>UNIT/S</td>
-              <td className={cell}>Discount</td><td className={`${cell} text-right`}>AMOUNT</td>
-            </tr>
             {items.map((it: any) => (
-              <tr key={it.id}>
-                <td className={`${cell} uppercase`}>{it.description}</td>
-                <td className={cell}>{plain(it.unit_price)}</td>
-                <td className={cell}>{plain(it.quantity)}</td>
-                <td className={cell}>0</td>
-                <td className={`${cell} text-right`}>{naira(it.gross_amount ?? num(it.quantity) * num(it.unit_price))}</td>
+              <tr key={it.id} className="border-b border-gray-200 align-top">
+                <td className="py-1 pr-2">{it.description}</td>
+                {!slip && <td className="py-1 text-right">{plain(it.unit_price)}</td>}
+                <td className="py-1 text-right">{plain(it.quantity)}</td>
+                <td className="py-1 text-right">{plain(it.gross_amount ?? num(it.quantity) * num(it.unit_price))}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div className="mt-1 text-right text-sm font-semibold leading-snug">
-          {num(bill.discount) > 0 && <p>Discount : {plain(bill.discount)}</p>}
-          {num(bill.hmo_covered) > 0 && <p>HMO Covered : {plain(bill.hmo_covered)}</p>}
-          <p>Total Bill Amount : {plain(totalBill)}</p>
-          <p>Total Paid Amount : {plain(totalPaid)}</p>
-          <p>Previous Amount : {plain(previous)}</p>
-          <p>Balance : {plain(balance)}</p>
+
+        <div className={`ml-auto mt-2 space-y-0.5 ${slip ? "w-full" : "w-64"}`}>
+          {num(bill.discount) > 0 && row("Discount", `- ${plain(bill.discount)}`)}
+          {num(bill.hmo_covered) > 0 && row("HMO covered", `- ${plain(bill.hmo_covered)}`)}
+          {row("Total bill", naira(totalBill), true)}
+          {previous > 0 && row("Paid before", naira(previous))}
+          <div className="my-1 border-t border-gray-700" />
+          {row(`Paid now (${method(r.payment_method)})`, naira(r.amount), true)}
+          {r.reference && row("Reference", r.reference)}
+          {row("Balance", naira(balance), true)}
         </div>
-        <p className="mt-1 text-center text-sm font-semibold">
-          By {method(r.payment_method)} : {plain(r.amount)}{r.reference ? ` (ref ${r.reference})` : ""} · Receipt {r.receipt_number ?? `#${r.id}`}
-        </p>
-        <p className="border border-gray-600 px-2 py-1 text-center text-sm font-semibold">
-          Received with thanks from <span className="uppercase">{patientName}</span> sum of {r.amount_in_words ?? ""}.
-        </p>
-        <div className="mt-8 flex items-end justify-between text-sm font-semibold">
-          <span>Name &amp; Sign. Of Patient</span>
-          <div className="min-w-[200px] text-xs"><Signatory label="Auth. Sign. (Cashier)" person={r.received_by_person} /></div>
+
+        {r.amount_in_words && (
+          <p className="mt-3 rounded border border-gray-400 px-2 py-1 text-center">
+            Received with thanks from <span className="font-semibold uppercase">{patientName}</span> the sum of <span className="font-semibold">{r.amount_in_words}</span>.
+          </p>
+        )}
+
+        <div className={`mt-8 ${slip ? "" : "ml-auto w-56"} text-xs`}>
+          <Signatory label="Cashier" person={r.received_by_person} hideName={!showName} />
         </div>
         {voided && <p className="mt-6 text-center text-lg font-bold text-red-600">VOID — {r.void_reason}</p>}
-      </Sheet>
+        <p className="mt-4 text-center text-[10px] text-gray-500">Thank you. Please keep this receipt.</p>
+      </div>
     </div>
   );
 }
@@ -406,13 +450,25 @@ function ClaimsForm({ f }: { f: any }) {
             Not covered by the HMO (paid by the patient, not claimed): {f.not_covered.map((n: any) => `${n.description} (${plain(n.cost)})`).join("; ")}
           </p>
         )}
-        <div className="mt-4 text-sm">{field("Clinical Summary", f.clinical_summary)}</div>
+        {(f.clinical_summary_parts ?? []).length > 0 ? (
+          <div className="mt-4 text-sm">
+            <p className="font-semibold">Clinical Summary</p>
+            <dl className="mt-1 grid grid-cols-[110px_1fr] gap-x-3 gap-y-0.5">
+              {f.clinical_summary_parts.map((p: any) => (
+                <Fragment key={p.label}><dt className="text-gray-600">{p.label}</dt><dd>{p.text}</dd></Fragment>
+              ))}
+            </dl>
+          </div>
+        ) : <div className="mt-4 text-sm">{field("Clinical Summary", f.clinical_summary)}</div>}
         <div className="mt-12 flex items-end justify-between text-sm">
           <div className="text-center">
-            <div className="flex h-12 w-56 flex-col justify-end border-b border-dotted border-gray-600 text-xs">
-              {f.verified_by && <><span className="font-semibold">{f.verified_by}</span><span>checked {fmtDate(f.verified_at)}</span></>}
+            <div className="flex h-12 w-56 items-end justify-center border-b border-dotted border-gray-600">
+              {f.officer_signature_url && <img src={f.officer_signature_url} alt="HMO officer's signature" className="max-h-12 object-contain" />}
             </div>
             <p className="italic">Authorized HMO Officer's Signature</p>
+            {f.verified_by && (
+              <p className="text-xs"><span className="font-semibold">{f.officer_name ?? f.verified_by}</span>{f.officer_title ? `, ${f.officer_title}` : ""} · {fmtDate(f.verified_at)}</p>
+            )}
           </div>
           <div className="text-center">
             <div className="w-56 border-b border-dotted border-gray-600 h-12 flex items-end justify-center">

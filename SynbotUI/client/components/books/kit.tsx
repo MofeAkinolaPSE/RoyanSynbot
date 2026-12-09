@@ -437,7 +437,7 @@ export function JournalSheet({ id, onClose }: { id: string | null; onClose: () =
               {j.lines.map((l: Dict) => (
                 <TableRow key={l.id}>
                   <TableCell>
-                    <div className="font-medium"><DrillLink to={{ type: "account", id: l.account_id, label: `${l.account_code} ${l.account_name}` }}>{l.account_code} · {l.account_name}</DrillLink></div>
+                    <div className="font-medium"><DrillLink to={{ type: "account", id: l.account_id, label: `${l.account_code} ${l.account_name}`, at: j.journal_date }}>{l.account_code} · {l.account_name}</DrillLink></div>
                     {l.description && <div className="text-xs text-muted-foreground">{l.description}</div>}
                     <div className="flex flex-wrap gap-2 text-xs">
                       {l.customer_id && <DrillLink to={{ type: "customer", id: String(l.customer_id) }}>customer #{l.customer_id}</DrillLink>}

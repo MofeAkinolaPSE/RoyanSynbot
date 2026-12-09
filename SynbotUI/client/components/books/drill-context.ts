@@ -13,7 +13,8 @@ export type DrillType =
   /** a Data issue (Close & Controls) - also the source of every FIX- correcting journal */
   | "dataissue";
 
-export type DrillTarget = { type: DrillType; id: string; label?: string };
+/** at: the date of the entry the link came from - an account opens on that entry's year (walkthrough, 9 Dec 2026) */
+export type DrillTarget = { type: DrillType; id: string; label?: string; at?: string };
 
 export const DrillContext = createContext<{ open: (t: DrillTarget) => void } | null>(null);
 

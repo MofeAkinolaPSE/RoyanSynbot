@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import { computeDispenseQuantity } from "@/lib/clinical-options";
 import { MedicationHistoryTab } from "@/components/pharmacy/MedicationHistoryTab";
 import {
@@ -76,6 +78,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   const [returnForm, setReturnForm] = useState({ ...emptyReturnForm });
   const [signatureRowId, setSignatureRowId] = useState<string | number | null>(null);
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
+  const [signNow, setSignNow] = useState(false);
 
   const rxId = String(initialRx.id);
   const { roles: payFirstRoles } = useAuth();
@@ -115,7 +118,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   // What the course works out to (freq × duration, countable units) — shown so
   // the pharmacist can see the full-course figure even when the prescription
   // was saved with a bare "1" (P14b).
-  const courseQty = computeDispenseQuantity(rx.frequency, rx.duration, rx.unit);
+  // "2 tablets (500mg)": the doctor set tablets per dose, so the course is per dose x frequency x days
+  const courseQty = computeDispenseQuantity(rx.frequency, rx.duration, rx.unit, /^(\d+(?:\.\d+)?)\s+[a-z]+?s?\s*\(/i.exec(String(rx.dosage ?? ""))?.[1]);
   const availableBatches: any[] = data?.available_batches ?? [];
 
   const returnsByDispensing = new Map<string, number>();
@@ -153,6 +157,13 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
       setDispenseForm({ ...emptyDispenseForm });
       setSafetyAlert(null);
       invalidateAll();
+      // walkthrough (9 Dec 2026): go on to the next drug on the visit; when the last one is given, an HMO patient signs
+      const next = visitDrugs.find((d) => String(d.id) !== rxId && ["pending", "partially_dispensed"].includes(d.status));
+      if (next && onSwitch) {
+        setTimeout(() => onSwitch({ ...initialRx, ...next }), 400);
+      } else if (hmoBill && rx.encounter_id) {
+        setSignNow(true);
+      }
     },
     onError: async (e: any) => {
       if (await handlePayFirst(e, "prescription", rxId, payFirstRoles, toast)) return;
@@ -256,13 +267,13 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <SheetContent className={cn(PANEL_WIDTH.default, "overflow-y-auto p-0 flex flex-col")} side="right">
+      <SheetContent className={cn(PANEL_WIDTH.default, "overflow-y-auto p-0 flex flex-col border-l-4 border-l-primary")} side="right">
         {isLoading && !data ? (
           <LoadingSkeleton />
         ) : (
           <>
             {/* Header */}
-            <SheetHeader className="px-5 pt-5 pb-4 border-b shrink-0">
+            <SheetHeader className="px-5 pt-5 pb-4 border-b-2 border-primary/20 bg-primary/10 shrink-0">
               <div className="flex items-start gap-3">
                 <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
                   <Pill className="h-5 w-5 text-primary" />
@@ -289,21 +300,23 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                 </div>
               </div>
               {visitDrugs.length > 0 && (
-                <div className="mt-3 rounded-md border">
-                  <p className="border-b bg-muted/40 px-3 py-1.5 text-xs font-semibold">
-                    All drugs on this visit ({visitDrugs.length})
+                <div className="mt-3 rounded-md border-2 border-primary/30">
+                  <p className="border-b bg-primary/10 px-3 py-2 text-sm font-semibold">
+                    Drugs on this visit: {visitDrugs.length}
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">click one to dispense it</span>
                   </p>
                   <ul className="divide-y">
-                    {visitDrugs.map((d) => {
+                    {visitDrugs.map((d, idx) => {
                       const current = String(d.id) === rxId;
                       return (
                         <li key={d.id}>
                           <button type="button" disabled={current || !onSwitch}
                             onClick={() => onSwitch?.({ ...initialRx, ...d })}
-                            className={cn("flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs",
-                              current ? "bg-primary/10 font-medium" : "hover:bg-muted/50")}>
+                            className={cn("flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm",
+                              current ? "bg-primary/10 font-semibold" : "hover:bg-muted/50")}>
                             <span className="min-w-0 truncate">
-                              <Pill className="mr-1 inline h-3 w-3 text-muted-foreground" />
+                              <span className={cn("mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold",
+                                current ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")}>{idx + 1}</span>
                               {d.drug_name ?? "Drug"}
                               <span className="text-muted-foreground">
                                 {[d.dosage ?? d.dose, d.frequency, d.duration, d.quantity ? `× ${d.quantity}` : null].filter(Boolean).length
@@ -328,11 +341,14 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                 <TabsTrigger value="dispense">Dispense</TabsTrigger>
                 <TabsTrigger value="administer">Administer</TabsTrigger>
                 <TabsTrigger value="history">History</TabsTrigger>
+                {rx.encounter_id && <TabsTrigger value="signature">Signature</TabsTrigger>}
               </TabsList>
 
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  {/* HMO patient: what the plan covers on this visit, per item (walkthrough, 8 Dec 2026). Nothing for private. */}
+                  {rx.encounter_id && <HmoServicesCheck encounterId={rx.encounter_id} />}
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name"   value={rx.patient_name} />
@@ -359,7 +375,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                       </p>
                     )}
                     <DetailRow label="Special Instructions" value={rx.special_instructions} />
-                    <DetailRow label="Prescribed by" value={rx.prescribed_by} mono />
+                    <DetailRow label="Prescribed by" value={rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined)} />
                     <DetailRow label="Prescribed at" value={rx.prescribed_at
                       ? new Date(rx.prescribed_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
                       : undefined}
@@ -441,12 +457,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                                   onClick={() => window.open(api.hospital.pharmacy.signatureUrl(String(d.signature_url).split("/").pop()!), "_blank")}>
                                   <Eye className="h-3 w-3" /> View Signature
                                 </Button>
-                              ) : (
-                                <Button size="sm" variant="ghost" className="h-6 px-2 text-xs gap-1"
-                                  onClick={() => { setSignatureRowId(d.id); setSignatureFile(null); }}>
-                                  <PenLine className="h-3 w-3" /> Capture Signature
-                                </Button>
-                              )}
+                              ) : null}
                             </div>
 
                             {discountRowId === d.id && (
@@ -574,11 +585,12 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                             onChange={e => setDispenseForm(f => ({ ...f, unit_cost: e.target.value }))} />
                         </div>
                         {availableBatches.length > 0 ? (
-                          <div className="col-span-2">
+                          <div className="col-span-2 space-y-1">
+                            <Label className="text-xs">Stock batch <span className="text-muted-foreground">(oldest first is right almost always)</span></Label>
                             <Select value={dispenseForm.batch_id || "auto"} onValueChange={v => setDispenseForm(f => ({ ...f, batch_id: v === "auto" ? "" : v }))}>
                               <SelectTrigger><SelectValue /></SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="auto">Auto (FEFO — recommended)</SelectItem>
+                                <SelectItem value="auto">FIFO — recommended</SelectItem>
                                 {availableBatches.map((b: any) => (
                                   <SelectItem key={b.id} value={String(b.id)}>
                                     {b.batch_number} — exp {b.expiry_date ?? "n/a"} — {b.quantity_on_hand} left
@@ -589,10 +601,17 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                           </div>
                         ) : (
                           <>
-                            <Input placeholder="Batch number" value={dispenseForm.batch_number}
-                              onChange={e => setDispenseForm(f => ({ ...f, batch_number: e.target.value }))} />
-                            <Input placeholder="Expiry date" type="date" value={dispenseForm.expiry_date}
-                              onChange={e => setDispenseForm(f => ({ ...f, expiry_date: e.target.value }))} />
+                            {/* No stock batch on record for this drug: the pack's batch and expiry, only if you want them on record */}
+                            <div className="space-y-1">
+                              <Label className="text-xs">Batch number <span className="text-muted-foreground">(optional - printed on the pack)</span></Label>
+                              <Input placeholder="e.g. B2304" value={dispenseForm.batch_number}
+                                onChange={e => setDispenseForm(f => ({ ...f, batch_number: e.target.value }))} />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Expiry date <span className="text-muted-foreground">(optional)</span></Label>
+                              <Input type="date" value={dispenseForm.expiry_date}
+                                onChange={e => setDispenseForm(f => ({ ...f, expiry_date: e.target.value }))} />
+                            </div>
                           </>
                         )}
                       </div>
@@ -670,6 +689,13 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                   )}
                 </TabsContent>
 
+              {/* ── Signature: the HMO patient signs the visit's claims form on the tablet (walkthrough, 8 Dec 2026) ── */}
+              {rx.encounter_id && (
+                <TabsContent value="signature" className="mt-0 space-y-3">
+                  <ClaimSignature encounterId={rx.encounter_id} />
+                </TabsContent>
+              )}
+
               <TabsContent value="history" className="mt-0">
                 {/* The complete regimen, built from what was dispensed. */}
                 <MedicationHistoryTab patientId={rx.patient_id} />
@@ -706,6 +732,14 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
           </>
         )}
       </SheetContent>
+      {/* The visit's drugs are all given: the HMO patient signs the claims form now (walkthrough, 9 Dec 2026) */}
+      <Dialog open={signNow} onOpenChange={setSignNow}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Patient's signature</DialogTitle></DialogHeader>
+          {rx.encounter_id && <ClaimSignature encounterId={rx.encounter_id} onSigned={() => setSignNow(false)} />}
+          <Button variant="ghost" size="sm" onClick={() => setSignNow(false)}>Later (Signature tab)</Button>
+        </DialogContent>
+      </Dialog>
     </Sheet>
   );
 }
@@ -721,5 +755,78 @@ function LoadingSkeleton() {
       <Skeleton className="h-20 w-full" />
       <Skeleton className="h-24 w-full" />
     </div>
+  );
+}
+
+
+/**
+ * The patient's signature for the visit's HMO claims form (walkthrough, 9 Dec 2026). Main way: "Send to signing
+ * tablet" - the pen tablet kept open on #/signing-tablet shows the patient's name and a pad, the patient signs there,
+ * and this screen turns to "Signed". Fallback: sign on this screen. Either way it prints on the claims form.
+ */
+export function ClaimSignature({ encounterId, onSigned }: { encounterId: number | string; onSigned?: () => void }) {
+  const { toast } = useToast();
+  const [signing, setSigning] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [requestId, setRequestId] = useState<number | null>(null);
+  const openForm = () => window.open(`#/hospital/encounter/${encounterId}/claims-form`, "_blank");
+  const done = () => { setSigning(false); setFile(null); setRequestId(null); onSigned?.(); };
+  const save = useMutation({
+    mutationFn: () => api.hospital.coverage.hmoDeskSignature(encounterId, file!),
+    onSuccess: () => { toast({ title: "Signature saved", description: "It prints on the claims form." }); done(); },
+    onError: (e: any) => toast({ title: "Signature not saved", description: e?.message, variant: "destructive" }),
+  });
+  const send = useMutation({
+    mutationFn: () => api.hospital.coverage.signRequest(encounterId),
+    onSuccess: (r: any) => setRequestId(r?.request?.id ?? null),
+    onError: (e: any) => toast({ title: "Not sent to the tablet", description: e?.message, variant: "destructive" }),
+  });
+  // while the tablet has it, watch for the patient's signature
+  const { data: status } = useQuery({
+    queryKey: ["sign-request", requestId],
+    queryFn: () => api.hospital.coverage.signRequestStatus(requestId!),
+    enabled: requestId != null,
+    refetchInterval: 2_000,
+  });
+  const st = status?.request?.status;
+  useEffect(() => {
+    if (st === "signed") { toast({ title: "Signed on the tablet", description: "The signature is on the claims form." }); done(); }
+    if (st === "cancelled") setRequestId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st]);
+
+  return (
+    <section className="space-y-3">
+      <SectionLabel icon={<PenLine className="h-3.5 w-3.5" />} label="Patient's signature for the HMO claims form" />
+      {requestId != null ? (
+        <div className="space-y-2 rounded-md border-2 border-primary/40 bg-primary/5 p-3 text-sm">
+          <p className="flex items-center gap-2 font-medium"><Loader2 className="h-4 w-4 animate-spin" /> Waiting for the patient to sign on the tablet…</p>
+          <p className="text-xs text-muted-foreground">Hand the tablet to the patient. This turns to "Signed" by itself.</p>
+          <Button variant="outline" size="sm" className="w-full"
+            onClick={() => { void api.hospital.coverage.signRequestCancel(requestId); setRequestId(null); }}>Cancel</Button>
+        </div>
+      ) : !signing ? (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">The patient signs once for the whole visit; it prints on the claims form.</p>
+          <Button className="w-full gap-1.5" disabled={send.isPending} onClick={() => send.mutate()}>
+            {send.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} Send to signing tablet
+          </Button>
+          <Button variant="outline" className="w-full" onClick={() => setSigning(true)}>Sign on this screen instead</Button>
+          <Button variant="ghost" className="w-full" onClick={openForm}>Open claims form</Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="rounded-md border-2 border-dashed border-primary/40 bg-white p-1">
+            <SignaturePad onChange={setFile} />
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" className="flex-1" onClick={() => { setSigning(false); setFile(null); }}>Cancel</Button>
+            <Button className="flex-1" disabled={!file || save.isPending} onClick={() => save.mutate()}>
+              {save.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save signature
+            </Button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

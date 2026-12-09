@@ -204,7 +204,10 @@ export default function FrontDesk() {
     setPurposeCode(code);
     setDeskServiceIds([]);
     const p = purposes.find((x) => x.code === code);
-    if (p?.default_department) setForm((f) => ({ ...f, department: p.default_department }));
+    // The visit type sets the department and the likely care setting; both can still be changed (walkthrough, 8 Dec 2026).
+    const setting = code === "antenatal" ? "maternity" : code === "procedure" ? "surgical" : "outpatient";
+    setForm((f) => ({ ...f, ...(p?.default_department ? { department: p.default_department } : {}),
+                      encounter_type: f.encounter_type === "emergency" || f.encounter_type === "inpatient" ? f.encounter_type : setting }));
   };
   const quoteQ = useQuery({
     queryKey: ["fd-consult-quote", selectedPatient?.id, form.department, doctorId, specialty, visitKind, purposeCode, deskServiceIds.join(",")],

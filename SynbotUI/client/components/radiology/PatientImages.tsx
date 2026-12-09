@@ -6,6 +6,7 @@
  * opens them in the viewer in a new tab. On a Scancare order it marks the study that belongs to the order (linked,
  * or with the order number as its accession number) and lets radiology link one.
  */
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, ImageIcon, Link2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -35,7 +36,11 @@ export async function openImages(study?: PacsStudy, mrn?: string) {
   }
 }
 
-export function PatientImages({ patientId, orderId, compact }: { patientId?: number | string; orderId?: number | string; compact?: boolean }) {
+export function PatientImages({ patientId, orderId, compact, waiting }: {
+  patientId?: number | string; orderId?: number | string; compact?: boolean;
+  /** The scan has started: poll the image server and link the study as soon as it arrives (walkthrough, 8 Dec 2026). */
+  waiting?: boolean;
+}) {
   const qc = useQueryClient();
   const { roles } = useAuth();
   const allowed = roles.some((r) => VIEW_ROLES.includes(r));
@@ -47,6 +52,7 @@ export function PatientImages({ patientId, orderId, compact }: { patientId?: num
     enabled: allowed && !!(orderId || patientId),
     staleTime: 30_000,
     retry: false,
+    refetchInterval: waiting ? 10_000 : false,
   });
   const link = useMutation({
     mutationFn: (uid: string | null) => api.hospital.radiology.linkImages(orderId!, uid),
@@ -54,13 +60,27 @@ export function PatientImages({ patientId, orderId, compact }: { patientId?: num
     onError: (e: any) => toast.error(e?.message || "Could not link"),
   });
 
+  // Started scan: the first study that arrives for this MRN on the order's day is attached to the order by itself.
+  const studiesNow = q.data?.studies ?? [];
+  const linked = studiesNow.some((s) => s.this_order);
+  const arrived = studiesNow.find((s) => s.same_day);
+  useEffect(() => {
+    if (waiting && canLink && !linked && arrived && !link.isPending) link.mutate(arrived.study_uid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, canLink, linked, arrived?.study_uid]);
+
   if (!allowed) return null;
+  const waitingBanner = waiting && !linked && (
+    <p className="mb-1.5 flex items-center gap-2 rounded-md border border-dashed border-primary/40 bg-primary/5 p-2 text-xs text-primary">
+      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Waiting for images from the image server (matched by MRN{q.data?.mrn ? ` ${q.data.mrn}` : ""})...
+    </p>
+  );
   if (q.isLoading) return <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Looking for images...</p>;
   if (q.isError) return <p className="text-xs text-muted-foreground">Images are not available right now: {(q.error as any)?.message}</p>;
   const studies = q.data?.studies ?? [];
   const mrn = q.data?.mrn;
   if (!studies.length)
-    return (
+    return waitingBanner || (
       <p className="text-xs text-muted-foreground">
         No images yet for {mrn ? <span className="font-mono">{mrn}</span> : "this patient"}. They appear here once the X-ray or CT
         machine sends them with this MRN as the Patient ID.
@@ -69,6 +89,7 @@ export function PatientImages({ patientId, orderId, compact }: { patientId?: num
   const shown = compact ? studies.slice(0, 5) : studies;
   return (
     <div className="space-y-1.5">
+      {waitingBanner}
       {shown.map((s) => (
         <div key={s.id} className={`flex flex-wrap items-center gap-2 rounded-md border p-2 text-xs ${s.this_order ? "border-primary/50 bg-primary/5" : ""}`}>
           <ImageIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
