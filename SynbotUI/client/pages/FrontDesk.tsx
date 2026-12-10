@@ -292,7 +292,7 @@ export default function FrontDesk() {
       <LogComplaintDialog open={complaintOpen} onClose={() => setComplaintOpen(false)} />
 
       <KpiStrip items={[
-        { label: "Waiting now", value: kpis.patients_waiting ?? 0, icon: Users, sub: "registered or triaged today",
+        { label: "Waiting now", value: kpis.patients_waiting ?? 0, icon: Users, sub: "before the doctor (same count as Queue & Flow)",
           onClick: () => navigate("/hospital/queue?status=waiting") },
         { label: "With a doctor", value: kpis.active_consultations ?? 0, icon: Activity, sub: "in consultation now",
           onClick: () => navigate("/hospital/queue?status=consulting") },

@@ -145,7 +145,11 @@ const ROOMS = ["Consulting Room 1", "Consulting Room 2", "Consulting Room 3", "C
  * to a list that contradicts it.
  */
 export const WAITING_FILTER = "waiting";
-export const WAITING_STATUSES = ["patient_registered", "triaged"];
+// "Waiting" = before the doctor: the same four stages every dashboard counts as waiting (services/hospital_ops.py
+// WAITING_STATUSES), so a tile saying "2 waiting" opens a list of exactly those 2 (walkthrough, 10 Dec 2026).
+export const WAITING_STATUSES = ["patient_registered", "triaged", "nurse_assessment", "called"];
+// After the doctor: at the lab, Scancare, pharmacy or cashier, or results back
+export const SERVICE_STATUSES = ["lab_ordered", "awaiting_results", "pharmacy_dispensing", "billing_pending"];
 
 export default function ClinicalQueue() {
   const qc = useQueryClient();
@@ -174,6 +178,8 @@ export default function ClinicalQueue() {
   const [filter, setFilter] = useState<string>(() => searchParams.get("status") ?? "all");
   // Item 3.4: one specialist clinic's queue (?clinic=Cardiology), opened from the Specialist Clinics page.
   const clinic = searchParams.get("clinic") || undefined;
+  // Visits left open from earlier days are not on today's queue; this shows them so they can be finished or closed.
+  const [earlier, setEarlier] = useState(searchParams.get("earlier") === "1");
   const clearClinic = () => { const next = new URLSearchParams(searchParams); next.delete("clinic"); setSearchParams(next, { replace: true }); };
 
   // Keep the URL in step, so the filtered view is shareable and survives reload.
@@ -235,14 +241,12 @@ export default function ClinicalQueue() {
   const serviceName: Record<number, string> = {};
   for (const p of purposesData?.purposes ?? []) for (const s of p.services ?? []) serviceName[Number(s.id)] = s.name;
   const { data, isLoading, refetch, isFetching } = useQuery({
-    queryKey: ["clinical-queue", filter, clinic ?? "", queueKind],
+    queryKey: ["clinical-queue", clinic ?? "", queueKind, earlier],
+    // Always the whole live queue; the status chips filter it here, so every chip and card counts from the same list.
+    // The OPD queue starts afresh every 24 h (client walkthrough: patients "waiting 142 h"); "earlier" shows the rest.
     queryFn: () =>
-      api.hospital.queue.list(
-        filter === "all" || filter === WAITING_FILTER
-          // the OPD queue starts afresh every 24 h (client walkthrough: patients "waiting 142 h")
-          ? { active_only: true, exclude_inpatients: true, clinic, within_hours: queueKind === "ipd" ? undefined : 24 }
-          : { status: filter, exclude_inpatients: true, clinic, within_hours: queueKind === "ipd" ? undefined : 24 },
-      ),
+      api.hospital.queue.list({ active_only: true, exclude_inpatients: true, clinic, limit: 200,
+        ...(queueKind === "ipd" ? {} : earlier ? { older_than_hours: 24 } : { within_hours: 24 }) }),
     refetchInterval: 30_000,
   });
   const { data: dischargedData } = useQuery({
@@ -286,9 +290,12 @@ export default function ClinicalQueue() {
     : [];
 
   const encounters: Encounter[] =
-    filter === WAITING_FILTER
-      ? allEncounters.filter((e) => WAITING_STATUSES.includes(e.status))
-      : allEncounters;
+    filter === WAITING_FILTER ? allEncounters.filter((e) => WAITING_STATUSES.includes(e.status))
+      : filter === "all" ? allEncounters
+      : allEncounters.filter((e) => e.status === filter);
+  // the hospital-wide counts (the same numbers the Workstation and the register show): how many were left open earlier
+  const { data: pulse } = useQuery({ queryKey: ["dashboard-hospital"], queryFn: api.dashboard.hospitalStatus, refetchInterval: 30_000 });
+  const leftOpen: number = Number((pulse as any)?.carried_over ?? 0);
 
   // Count by status off the UNFILTERED set — otherwise selecting "waiting"
   // would zero out every other chip, since those rows are filtered out of
@@ -632,15 +639,31 @@ export default function ClinicalQueue() {
         </div>
       </div>
 
+      {queueKind === "opd" && (earlier || leftOpen > 0) && (
+        <div className={cn("flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2.5 text-sm",
+          earlier ? "border-primary/40 bg-primary/5" : "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200")}>
+          <Clock className="h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            {earlier
+              ? "Showing visits opened more than 24 hours ago that were never discharged. Finish or discharge each one; they are not counted on today's queue."
+              : `${leftOpen} visit${leftOpen === 1 ? " was" : "s were"} left open from earlier days. ${leftOpen === 1 ? "It is" : "They are"} not on today's queue or in its counts - discharge or continue ${leftOpen === 1 ? "it" : "them"}.`}
+          </span>
+          <Button size="sm" variant={earlier ? "default" : "outline"} onClick={() => { setEarlier((v) => !v); setFilter("all"); }}>
+            {earlier ? "Back to today's queue" : `Show ${leftOpen === 1 ? "it" : "them"}`}
+          </Button>
+        </div>
+      )}
+
       {/* KPI cards — OPD only. The IPD view carries its own summary badges,
           because "awaiting triage" means nothing for someone already in a bed. */}
       {queueKind === "opd" && (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: "Total Active", value: encounters.length, icon: <Users className="h-4 w-4" />, color: "text-blue-400" },
-          { label: "Waiting for vitals", value: (counts.patient_registered ?? 0) + (counts.triaged ?? 0), icon: <Clock className="h-4 w-4" />, color: "text-amber-600" },
+          { label: earlier ? "Open from earlier days" : "On the queue", value: allEncounters.length, icon: <Users className="h-4 w-4" />, color: "text-blue-400" },
+          { label: "Waiting (before the doctor)", value: WAITING_STATUSES.reduce((n, st) => n + (counts[st] ?? 0), 0), icon: <Clock className="h-4 w-4" />, color: "text-amber-600" },
           { label: "With doctor", value: counts.consulting ?? 0, icon: <Stethoscope className="h-4 w-4" />, color: "text-blue-600" },
-          { label: "Results ready for review", value: counts.awaiting_results ?? 0, icon: <FlaskConical className="h-4 w-4" />, color: "text-teal-600" },
+          { label: `At lab, Scancare, pharmacy or cashier${counts.awaiting_results ? ` · ${counts.awaiting_results} results back` : ""}`,
+            value: SERVICE_STATUSES.reduce((n, st) => n + (counts[st] ?? 0), 0), icon: <FlaskConical className="h-4 w-4" />, color: "text-teal-600" },
         ].map(k => (
           <Card key={k.label}>
             <CardContent className="pt-5">

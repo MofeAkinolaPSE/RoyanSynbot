@@ -48,79 +48,75 @@ def _parse_minutes(interval_str: Optional[str]) -> float:
 # Patient Flow KPIs
 # ─────────────────────────────────────────────────────────────────────────────
 
+# One definition of "on the queue", used by every queue count in the system (walkthrough, 10 Dec 2026: the ROY
+# Workstation said "5 on the queue, 1 at lab", the patient register "2 waiting", while Queue & Flow showed nobody).
+# It is exactly the rule Queue & Flow lists by (routers/queue_clinical.py list_encounters with active_only,
+# exclude_inpatients and within_hours=24): a visit made in this system, not discharged, opened in the last 24 hours,
+# and not an admitted patient (registered as inpatient, or in a bed). Visits older than that are counted apart as
+# "left open from earlier days" - they are not on anyone's queue, so they must not inflate it.
+LIVE_QUEUE_HOURS = 24
+_NATIVE_OPEN = "e.external_source IS NULL AND e.status <> 'discharged'"
+_NOT_INPATIENT = """COALESCE(e.encounter_type, '') <> 'inpatient'
+    AND NOT EXISTS (SELECT 1 FROM public.royan_beds b WHERE b.current_patient_id = e.patient_id)"""
+LIVE_QUEUE_SQL = f"""{_NATIVE_OPEN} AND e.created_at > now() - interval '{LIVE_QUEUE_HOURS} hours' AND {_NOT_INPATIENT}"""
+LEFT_OPEN_SQL = f"""{_NATIVE_OPEN} AND e.created_at <= now() - interval '{LIVE_QUEUE_HOURS} hours' AND {_NOT_INPATIENT}"""
+
+WAITING_STATUSES = ("patient_registered", "triaged", "nurse_assessment", "called")      # before the doctor
+SERVICE_STATUSES = ("lab_ordered", "awaiting_results", "pharmacy_dispensing", "billing_pending")  # after the doctor
+
+
 @ttl_cache(ttl_seconds=30, ignore_kwargs=("client",), tags=("hospital", "patient_flow", "executive"))
 def get_patient_flow_kpis(client: DBClient = db) -> Dict[str, Any]:
     """
-    Real-time patient flow metrics derived from royan_encounters.
-    Only counts native system encounters (external_source IS NULL) — excludes Hope imports.
+    Live patient flow, counted from the same visits Queue & Flow lists (LIVE_QUEUE_SQL above).
 
     Returns:
-        patients_waiting        — on the queue before the doctor (registered, waiting for vitals, ready for doctor)
+        patients_waiting        — on the queue before the doctor (registered, triaged, with the nurse, called)
         active_consultations    — with the doctor now
         in_services             — at lab / Scancare / pharmacy / cashier, or waiting for results
-        on_queue                — every visit not yet discharged (= Queue & Flow's main list)
-        carried_over            — of those, visits that started before today
-        patients_seen_today     — discharged today
-        avg_wait_minutes        — mean minutes from triage_at delta (today)
-        total_encounters_today  — all native encounters opened today
-
-    Both patients_waiting and active_consultations are scoped to today. They
-    previously counted every non-discharged encounter with no date filter at
-    all, so the figure accumulated indefinitely as encounters were left open —
-    and it drives the executive briefing's "Requires Attention" trip (>20) and
-    its "Patient Flow" focus area (>10), so the drift propagated.
+        on_queue                — all of the above (= the number of rows on Queue & Flow)
+        carried_over            — visits left open from earlier days (not on the queue; someone should close them)
+        patients_seen_today     — discharged today (Lagos day)
+        avg_wait_minutes        — mean minutes from arrival to triage, today
+        total_encounters_today  — all visits opened today
+    waiting + consulting + in_services = on_queue, always.
     """
-    today = _today_iso()
     result = {
         "patients_waiting":       0,
         "active_consultations":   0,
+        "in_services":            0,
+        "on_queue":               0,
+        "carried_over":           0,
         "patients_seen_today":    0,
         "avg_wait_minutes":       0.0,
         "total_encounters_today": 0,
+        "queue_window_hours":     LIVE_QUEUE_HOURS,
     }
     conn = db.pool.getconn()
     try:
         cur = conn.cursor()
-        # The same patients Queue & Flow shows: every native visit not yet discharged, whatever day it started
-        # (a patient checked in yesterday and still waiting for results is on today's queue). "Today" figures use
-        # the Lagos calendar day. Visits are now discharged through the queue, so open visits no longer pile up.
-        cur.execute("""
-            WITH v AS (SELECT status, created_at, discharge_at,
-                              (created_at AT TIME ZONE 'Africa/Lagos')::date AS day_in,
-                              (discharge_at AT TIME ZONE 'Africa/Lagos')::date AS day_out
-                       FROM public.royan_encounters WHERE external_source IS NULL),
-                 t AS (SELECT (now() AT TIME ZONE 'Africa/Lagos')::date AS d)
+        cur.execute(f"""
+            WITH t AS (SELECT (now() AT TIME ZONE 'Africa/Lagos')::date AS d)
             SELECT
-                COUNT(*) FILTER (WHERE status IN ('patient_registered','triaged','nurse_assessment','called')),
-                COUNT(*) FILTER (WHERE status = 'consulting'),
-                COUNT(*) FILTER (WHERE status = 'discharged' AND day_out = t.d),
-                COUNT(*) FILTER (WHERE day_in = t.d),
-                COUNT(*) FILTER (WHERE status IN ('lab_ordered','awaiting_results','pharmacy_dispensing','billing_pending')),
-                COUNT(*) FILTER (WHERE status <> 'discharged'),
-                COUNT(*) FILTER (WHERE status <> 'discharged' AND day_in < t.d)
-            FROM v, t
-        """)
-        cur2 = conn.cursor()
-        cur2.execute("""
-            SELECT ROUND(EXTRACT(EPOCH FROM AVG(triage_at - created_at)) / 60.0, 1)
-            FROM public.royan_encounters
-            WHERE external_source IS NULL AND triage_at IS NOT NULL
-              AND (created_at AT TIME ZONE 'Africa/Lagos')::date = (now() AT TIME ZONE 'Africa/Lagos')::date
-        """)
+                COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL} AND e.status = ANY(%(w)s)),
+                COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL} AND e.status = 'consulting'),
+                COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL} AND e.status = ANY(%(s)s)),
+                COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL}),
+                COUNT(*) FILTER (WHERE {LEFT_OPEN_SQL}),
+                COUNT(*) FILTER (WHERE e.status = 'discharged' AND (e.discharge_at AT TIME ZONE 'Africa/Lagos')::date = t.d),
+                COUNT(*) FILTER (WHERE (e.created_at AT TIME ZONE 'Africa/Lagos')::date = t.d),
+                ROUND(EXTRACT(EPOCH FROM AVG(e.triage_at - e.created_at) FILTER (
+                    WHERE e.triage_at IS NOT NULL AND (e.created_at AT TIME ZONE 'Africa/Lagos')::date = t.d)) / 60.0, 1)
+            FROM public.royan_encounters e, t
+            WHERE e.external_source IS NULL
+        """, {"w": list(WAITING_STATUSES), "s": list(SERVICE_STATUSES)})
         row = cur.fetchone()
-        row2 = cur2.fetchone()
         if row:
-            result["patients_waiting"]       = int(row[0] or 0)
-            result["active_consultations"]   = int(row[1] or 0)
-            result["patients_seen_today"]    = int(row[2] or 0)
-            result["total_encounters_today"] = int(row[3] or 0)
-            result["in_services"]            = int(row[4] or 0)
-            result["on_queue"]               = int(row[5] or 0)
-            result["carried_over"]           = int(row[6] or 0)
-        if row2:
-            result["avg_wait_minutes"]       = float(row2[0] or 0.0)
+            (result["patients_waiting"], result["active_consultations"], result["in_services"], result["on_queue"],
+             result["carried_over"], result["patients_seen_today"], result["total_encounters_today"]) = (int(v or 0) for v in row[:7])
+            result["avg_wait_minutes"] = float(row[7] or 0.0)
     except Exception as exc:
-        logger.debug(f"get_patient_flow_kpis: SQL query failed ({exc})")
+        logger.warning(f"get_patient_flow_kpis: SQL query failed ({exc})")
     finally:
         db.pool.putconn(conn)
 
@@ -134,33 +130,28 @@ def get_patient_flow_kpis(client: DBClient = db) -> Dict[str, Any]:
 @ttl_cache(ttl_seconds=30, ignore_kwargs=("client",), tags=("hospital", "queue", "executive"))
 def get_queue_by_department(client: DBClient = db) -> List[Dict[str, Any]]:
     """
-    Count active (non-discharged) native encounters grouped by department.
-    Excludes Hope-imported historical data (external_source IS NULL only).
-
-    Returns a list sorted by waiting count descending:
-        [{"department": "OPD", "waiting": 4, "consulting": 2}, ...]
+    The live queue (LIVE_QUEUE_SQL) by department, busiest first:
+        [{"department": "OPD", "waiting": 4, "consulting": 2, "in_services": 1}, ...]
     """
     conn = db.pool.getconn()
     rows = []
     try:
         cur = conn.cursor()
-        cur.execute("""
+        cur.execute(f"""
             SELECT
-                department,
-                COUNT(*) FILTER (WHERE status IN ('patient_registered', 'triaged', 'nurse_assessment', 'called')) AS waiting,
-                COUNT(*) FILTER (WHERE status = 'consulting')                        AS consulting,
-                COUNT(*) FILTER (WHERE status IN ('lab_ordered','awaiting_results','pharmacy_dispensing','billing_pending')) AS in_services
-            FROM public.royan_encounters
-            WHERE status != 'discharged'
-              AND department IS NOT NULL
-              AND external_source IS NULL
-            GROUP BY department
+                COALESCE(e.department, 'OPD') AS department,
+                COUNT(*) FILTER (WHERE e.status = ANY(%(w)s)) AS waiting,
+                COUNT(*) FILTER (WHERE e.status = 'consulting') AS consulting,
+                COUNT(*) FILTER (WHERE e.status = ANY(%(s)s)) AS in_services
+            FROM public.royan_encounters e
+            WHERE {LIVE_QUEUE_SQL}
+            GROUP BY 1
             ORDER BY waiting DESC
             LIMIT 100
-        """)
+        """, {"w": list(WAITING_STATUSES), "s": list(SERVICE_STATUSES)})
         rows = cur.fetchall()
     except Exception as exc:
-        logger.debug(f"get_queue_by_department: SQL query failed ({exc})")
+        logger.warning(f"get_queue_by_department: SQL query failed ({exc})")
     finally:
         db.pool.putconn(conn)
 

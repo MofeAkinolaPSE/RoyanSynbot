@@ -182,7 +182,7 @@ export default function Workstation() {
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/hospital/queue"); } }}>
           <CardHeader className="pb-2 pt-4">
             <div className="flex items-center justify-between">
-              <CardDescription className="text-xs font-medium uppercase tracking-wide">On the queue</CardDescription>
+              <CardDescription className="text-xs font-medium uppercase tracking-wide">On the queue now</CardDescription>
               <Users2 className="h-4 w-4 text-muted-foreground" />
             </div>
           </CardHeader>
@@ -190,7 +190,12 @@ export default function Workstation() {
             <div className="text-3xl font-bold tabular-nums">
               {hospitalLoading ? <Skeleton className="h-8 w-16" /> : onQueue}
             </div>
-            <div className="mt-2 text-xs text-muted-foreground">{patientsWaiting} before the doctor · {inServices} at lab, Scancare, pharmacy or cashier</div>
+            <div className="mt-2 text-xs text-muted-foreground">{patientsWaiting} before the doctor · {activeConsultations} with the doctor · {inServices} at lab, Scancare, pharmacy or cashier</div>
+            {carriedOver > 0 && (
+              <div className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                + {carriedOver} left open from earlier days (not counted)
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -430,7 +435,8 @@ export default function Workstation() {
                     <div className="flex h-full flex-col items-center justify-center gap-1 text-sm text-muted-foreground">
                       <Activity className="h-6 w-6 opacity-40" />
                       <span>No new patients registered today yet.</span>
-                      {onQueue > 0 && <span className="text-xs">{onQueue} still on the queue{carriedOver ? ` (${carriedOver} from earlier days)` : ""} - see the live queue.</span>}
+                      {onQueue > 0 && <span className="text-xs">{onQueue} on the queue now - see the live queue.</span>}
+                      {carriedOver > 0 && <span className="text-xs">{carriedOver} visit{carriedOver === 1 ? "" : "s"} left open from earlier days - Queue &amp; Flow › Show them.</span>}
                     </div>
                   )}
                 </div>

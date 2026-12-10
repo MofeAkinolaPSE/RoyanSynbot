@@ -115,14 +115,15 @@ def clinical_kpis(
             # 'in_consultation' value — "active" here means anything short
             # of discharged, which also covers the intent more robustly than
             # naming specific mid-flow statuses that could change.
+            # the live queue, as every other screen counts it (services/hospital_ops.py)
+            from src.services.hospital_ops import LIVE_QUEUE_SQL
             cur.execute("""
                 SELECT
                     COUNT(*) AS active_encounters,
                     ROUND(AVG(EXTRACT(EPOCH FROM (now() - triage_at)) / 60)::numeric, 1)
                         AS avg_wait_minutes
-                FROM public.royan_encounters
-                WHERE status != 'discharged'
-                  AND discharge_at IS NULL
+                FROM public.royan_encounters e
+                WHERE """ + LIVE_QUEUE_SQL + """
             """)
             queue = cur.fetchone() or {}
 
