@@ -1009,10 +1009,20 @@ def hmo_desk(days: int = Query(0, ge=0, le=14, description="also show HMO patien
     """The HMO patients on the queue now (and those discharged in the last `days` days)."""
     rows = _hmo_desk_rows(days)
     active = [r for r in rows if r["status"] != "discharged"]
+    # "On the queue" follows the same 24-hour rule as every other queue count (services/hospital_ops.py LIVE_QUEUE_SQL;
+    # user, 10 Dec 2026). Older open HMO visits stay in the list for claims work but are not counted as on the queue.
+    from src.fin.db import q as _q, tx as _tx
+    from src.services.hospital_ops import LIVE_QUEUE_SQL
+    ids = [r["encounter_id"] for r in active]
+    live = set()
+    if ids:
+        with _tx() as conn:
+            live = {x["id"] for x in _q(conn, f"SELECT e.id FROM royan_encounters e WHERE e.id = ANY(%s) AND {LIVE_QUEUE_SQL}", (ids,))}
     return {
         "patients": rows,
         "summary": {
-            "on_queue": len(active),
+            "on_queue": len(live),
+            "open_from_earlier_days": len(active) - len(live),
             "awaiting_pharmacy": sum(1 for r in active if any(not d["dispensed"] for d in r["drugs"])),
             "to_sign": sum(1 for r in rows if r["bills"] and not r["signed"]),
             "to_verify": sum(1 for r in rows if r["bills"] and not r["verified_at"]),

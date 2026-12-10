@@ -43,6 +43,7 @@ import { BedWorkspacePanel } from "@/components/wards/BedWorkspacePanel";
 import { NoteEntryButtons } from "@/components/shared/NoteEntryButtons";
 import { NursingWorkspacePanel } from "@/components/nursing/NursingWorkspacePanel";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
+import { RemoveVisitButton } from "@/components/patient/RemoveFromRecord";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Encounter {
@@ -562,6 +563,7 @@ export default function ClinicalQueue() {
             </Button>
           </>
         )}
+        <RemoveVisitButton encounterId={enc.id} label={`${enc.patient_name} · ${enc.queue_number ?? enc.id}`} compact />
       </div>
     );
   };
@@ -684,21 +686,10 @@ export default function ClinicalQueue() {
       {queueKind === "ipd" && (
         <InpatientQueue
           onOpen={(row) => setIpdBed(row)}
-          onDoctorNote={(row) => {
-            setOpdPanelInitialTab("notes");
-            setOpdPanelEnc({ ...row, id: row.encounter_id, mrn: row.mrn });
-          }}
-          onNurseNote={(row) =>
-            setNursePanelEnc({
-              id: row.encounter_id,
-              patient_id: row.patient_id,
-              patient_name: row.patient_name,
-              patient_mrn: row.mrn,
-              department: row.ward_name,
-              status: row.status,
-              created_at: row.admitted_at,
-            })
-          }
+          // An inpatient has one workspace: the bed panel (bed & patient, and everything
+          // done on the stay). Doctor and Nurse both open it, with their actions first.
+          onDoctorNote={(row) => setIpdBed({ ...row, _role: "doctor" })}
+          onNurseNote={(row) => setIpdBed({ ...row, _role: "nurse" })}
         />
       )}
 
@@ -872,6 +863,19 @@ export default function ClinicalQueue() {
                         <StatusBadge status={enc.status} />
                         {enc.paused_at && <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-500 border-amber-500/30">Paused</Badge>}
                       </div>
+                      {/* Waiting for results: say what is still out (walkthrough, 10 Dec 2026: "labs are back but it still
+                          says waiting for results" - the visit waits for every lab AND scan before Results ready) */}
+                      {enc.status === "lab_ordered" && (() => {
+                        const labsOut = Math.max(0, (enc.lab_order_count ?? 0) - (enc.lab_resulted_count ?? 0));
+                        const scansOut = Math.max(0, (enc.radiology_order_count ?? 0) - (enc.radiology_resulted_count ?? 0));
+                        const out = [labsOut && `${labsOut} lab test${labsOut === 1 ? "" : "s"}`, scansOut && `${scansOut} scan${scansOut === 1 ? "" : "s"}`].filter(Boolean);
+                        const back = (enc.lab_resulted_count ?? 0) + (enc.radiology_resulted_count ?? 0);
+                        return out.length ? (
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            still out: <b className="text-foreground">{out.join(" + ")}</b>{back ? ` · ${back} back to view` : ""}
+                          </div>
+                        ) : null;
+                      })()}
                     </TableCell>
                     <TableCell onClick={e => e.stopPropagation()}>
                       <Select
@@ -1334,6 +1338,7 @@ export default function ClinicalQueue() {
             patient_mrn: ipdBed.mrn,
             admitted_at: ipdBed.admitted_at,
           }}
+          role={ipdBed._role}
           onClose={() => setIpdBed(null)}
         />
       )}

@@ -27,7 +27,9 @@ import {
 import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-status";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
 import { EncounterResults } from "@/components/opd/EncounterResults";
+import { Printer } from "lucide-react";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
+import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
@@ -571,6 +573,12 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                 <TabsContent value="summary" className="mt-0 space-y-4">
                   <section>
                     <SectionLabel icon={<HeartPulse className="h-3.5 w-3.5" />} label="Latest Vitals" />
+                    {latestVitals && (latestVitals.recorded_at || latestVitals.created_at) && (
+                      <p className="-mt-1 mb-1.5 text-[11px] text-muted-foreground">
+                        {new Date(latestVitals.recorded_at ?? latestVitals.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                        {latestVitals.recorded_by_name ? ` · ${latestVitals.recorded_by_name}` : ""}
+                      </p>
+                    )}
                     {latestVitals ? (
                       <div className="grid grid-cols-3 gap-2 text-sm">
                         <VitalCell label="BP" value={latestVitals.bp_systolic && latestVitals.bp_diastolic ? `${latestVitals.bp_systolic}/${latestVitals.bp_diastolic}` : "—"} />
@@ -581,6 +589,30 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                         <VitalCell label="Weight" value={latestVitals.weight ? `${latestVitals.weight}kg` : "—"} />
                       </div>
                     ) : <p className="text-xs text-muted-foreground">No vitals recorded yet.</p>}
+                    {(profileData?.vitals ?? []).length > 1 && (
+                      <div className="mt-2 overflow-x-auto rounded-md border">
+                        <table className="w-full text-xs tabular-nums">
+                          <thead className="bg-muted/40 text-[10px] uppercase text-muted-foreground">
+                            <tr>{["When", "BP", "T °C", "Pulse", "RR", "SpO₂", "Wt"].map((h) => <th key={h} className="px-2 py-1 text-left font-medium">{h}</th>)}</tr>
+                          </thead>
+                          <tbody>
+                            {(profileData?.vitals ?? []).slice(0, 5).map((v: any, i: number) => (
+                              <tr key={v.id ?? i} className="border-t">
+                                <td className="whitespace-nowrap px-2 py-1 text-muted-foreground">
+                                  {(v.recorded_at ?? v.created_at) ? new Date(v.recorded_at ?? v.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}
+                                </td>
+                                <td className="px-2 py-1">{v.bp_systolic && v.bp_diastolic ? `${v.bp_systolic}/${v.bp_diastolic}` : "—"}</td>
+                                <td className="px-2 py-1">{v.temperature ?? "—"}</td>
+                                <td className="px-2 py-1">{v.pulse ?? "—"}</td>
+                                <td className="px-2 py-1">{v.respiratory_rate ?? "—"}</td>
+                                <td className="px-2 py-1">{v.spo2 ? `${v.spo2}%` : "—"}</td>
+                                <td className="px-2 py-1">{v.weight ?? "—"}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                     {latestVitals && (
                       <Button variant="link" size="sm" className="h-auto p-0 mt-1 text-xs gap-1"
                         onClick={() => {
@@ -601,11 +633,63 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     </div>
                   </section>
                   <Separator />
+                  {/* The latest notes written out, so the summary reads like a handover. */}
                   <section>
-                    <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="Orders Summary" />
-                    <p className="text-xs text-muted-foreground">
-                      {labOrders.length} lab order(s) · {prescriptions.length} prescription(s)
-                    </p>
+                    <SectionLabel icon={<FileText className="h-3.5 w-3.5" />} label="Recent notes" />
+                    {notes.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">No notes on this visit yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {notes.slice(0, 3).map((n: any, i: number) => {
+                          const text = (n.content && String(n.content).trim()) || ["subjective", "objective", "assessment", "plan"]
+                            .filter((k) => n[k]).map((k) => `${k[0].toUpperCase()}: ${n[k]}`).join("\n") || "—";
+                          return (
+                            <div key={n.id ?? i} className="rounded-md border bg-muted/20 px-3 py-2">
+                              <p className="mb-0.5 text-[11px] text-muted-foreground">
+                                <span className="font-medium capitalize text-foreground/80">{n.note_title || String(n.note_type ?? "note").replace(/_/g, " ")}</span>
+                                {n.author_name ? ` · ${n.author_name}` : ""}
+                                {n.created_at ? ` · ${new Date(n.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+                                {n.signed_at ? " · signed" : ""}
+                              </p>
+                              <p className="line-clamp-6 whitespace-pre-wrap text-sm leading-relaxed text-foreground">{cleanNoteText(text)}</p>
+                            </div>
+                          );
+                        })}
+                        <div className="flex gap-3">
+                          {notes.length > 3 && (
+                            <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setTab("notes")}>All {notes.length} notes →</Button>
+                          )}
+                          {initialEncounter.mrn && (
+                            <Button variant="link" size="sm" className="h-auto gap-1 p-0 text-xs" onClick={() => printNotes(initialEncounter.mrn, { encounter: encounterId })}>
+                              <Printer className="h-3 w-3" /> Print this visit's notes
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                  <Separator />
+                  <section>
+                    <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="Orders on this visit" />
+                    {labOrders.length === 0 && prescriptions.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">Nothing ordered yet.</p>
+                    ) : (
+                      <ul className="space-y-1 text-xs">
+                        {labOrders.map((o: any) => (
+                          <li key={`l${o.id}`} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
+                            <span className="flex items-center gap-1.5"><FlaskConical className="h-3 w-3 text-amber-600" />{o.test_name}</span>
+                            <Badge variant="outline" className="h-4 px-1.5 text-[10px] capitalize">{String(o.status ?? "ordered").replace(/_/g, " ")}</Badge>
+                          </li>
+                        ))}
+                        {prescriptions.map((p: any) => (
+                          <li key={`p${p.id}`} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
+                            <span className="min-w-0 truncate">💊 {p.drug_name}{[p.dosage, p.frequency, p.duration].filter(Boolean).length ? ` · ${[p.dosage, p.frequency, p.duration].filter(Boolean).join(" ")}` : ""}</span>
+                            <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px] capitalize">{String(p.status ?? "prescribed").replace(/_/g, " ")}</Badge>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <Button variant="link" size="sm" className="h-auto p-0 mt-1 text-xs" onClick={() => setTab("results")}>Results and images →</Button>
                   </section>
                 </TabsContent>
 
@@ -664,8 +748,10 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     notes={notes}
                     encounterId={encounterId}
                     onChanged={invalidateAll}
-                    maxHeight="max-h-40"
+                    maxHeight="max-h-[28rem]"
                     signatures={notesData?.signatures}
+                    patientMrn={initialEncounter.mrn}
+                    printKind="visit"
                   />
 
                   {/* Two modes against one endpoint. The free-text path below is

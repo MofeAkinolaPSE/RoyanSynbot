@@ -138,6 +138,13 @@ def restore_record(archive_id: int, user=Depends(require_role(*ROLES))):
         if a["restored_at"]:
             raise HTTPException(status_code=409, detail="Already put back")
         snap = a["snapshot"] if isinstance(a["snapshot"], dict) else json.loads(a["snapshot"])
+        if a["kind"] == "visit":
+            _restore_visit(conn, snap)
+            ex(conn, "UPDATE royan_removed_records SET restored_by = %s, restored_at = now() WHERE id = %s",
+               (user.get("name") or user.get("sub"), archive_id))
+            audit_event("visit_restored", {"encounter_id": a["record_id"], "archive_id": archive_id}, actor_id=user.get("sub"),
+                        subject_type="royan_encounters", subject_id=str(a["record_id"]))
+            return {"ok": True, "note": "The visit is back. Its bills stay void - raise them again from the visit if needed."}
         _insert(conn, snap["table"], snap["row"])
         order = [t for t, _, _ in KINDS[a["kind"]]["children"]]
         for gt in [g for _, _, gs in KINDS[a["kind"]]["children"] for g, _ in gs]:
@@ -153,3 +160,157 @@ def restore_record(archive_id: int, user=Depends(require_role(*ROLES))):
     audit_event("record_entry_restored", {"kind": a["kind"], "id": a["record_id"], "archive_id": archive_id},
                 actor_id=user.get("sub"), subject_type=snap["table"], subject_id=str(a["record_id"]))
     return {"ok": True}
+
+
+# ── A whole visit (walkthrough, 10 Dec 2026) ─────────────────────────────────────────────────────────────────────────
+# "Admin needs to be able to remove somebody from the queue - it was a mistake or testing - and that clears the
+# information about that encounter, so test data never ends up in a real patient's record." Everything the visit
+# holds goes: orders and their results, notes, vitals, triage, diagnoses, prescriptions, prompts, admission requests,
+# the visit's analytics rows, and its bills (voided first, so the books reverse them). It is all kept whole in
+# royan_removed_records and can be put back. Refused when money was taken (void the receipt first) or a drug left the
+# pharmacy (return it first) - those are real stock and cash movements, not just records.
+
+class RemoveVisitBody(BaseModel):
+    encounter_id: int
+    reason: str = Field(..., min_length=5, max_length=500)
+
+
+_SKIP = {"royan_removed_records", "royan_encounters"}
+
+
+def _fk_children(conn, parent: str) -> List[tuple]:
+    """(child table, child column) for every foreign key pointing at `parent`'s id."""
+    from src.fin.db import q
+    return [(r["t"], r["c"]) for r in q(conn, """
+        SELECT con.conrelid::regclass::text AS t, a.attname AS c
+        FROM pg_constraint con
+        JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+        JOIN pg_class k ON k.oid = con.conrelid AND NOT k.relispartition   -- a partitioned table once, not each partition
+        WHERE con.contype = 'f' AND con.confrelid = %s::regclass AND array_length(con.conkey, 1) = 1""", (parent,))]
+
+
+def _visit_rows(conn, encounter_id: int, keys: Dict[str, List[tuple]]) -> Dict[str, List[Dict[str, Any]]]:
+    """Every row that belongs to the visit: tables with an encounter_id, then whatever hangs off those rows."""
+    from src.fin.db import q
+    tables = [r["t"] for r in q(conn, """SELECT c.table_name AS t FROM information_schema.columns c
+                                         JOIN information_schema.tables t ON t.table_name = c.table_name AND t.table_schema = 'public'
+                                              AND t.table_type = 'BASE TABLE'
+                                         JOIN pg_class k ON k.relname = c.table_name AND k.relnamespace = 'public'::regnamespace
+                                              AND NOT k.relispartition
+                                         WHERE c.table_schema = 'public' AND c.column_name = 'encounter_id'""")]
+    rows: Dict[str, List[Dict[str, Any]]] = {}
+
+    def add(table: str, got: List[Dict[str, Any]], col: str, vals: List[Any]) -> List[Any]:
+        if got:
+            keys.setdefault(table, []).append((col, vals))      # how to delete them (some tables have no id)
+        have = {r.get("id") for r in rows.get(table, [])}
+        new = [r for r in got if r.get("id") is None or r.get("id") not in have]
+        if new:
+            rows.setdefault(table, []).extend(new)
+        return [r["id"] for r in new if r.get("id") is not None]
+
+    frontier: List[tuple] = []
+    for t in tables:
+        if t in _SKIP:
+            continue
+        ids = add(t, _rows(conn, t, "encounter_id", [encounter_id]), "encounter_id", [encounter_id])
+        if ids:
+            frontier.append((t, ids))
+    for _depth in range(4):                      # orders -> results -> alerts, bills -> items / payments ...
+        nxt: List[tuple] = []
+        for parent, ids in frontier:
+            for child, col in _fk_children(conn, parent):
+                if child in _SKIP:
+                    continue
+                got = add(child, _rows(conn, child, col, ids), col, ids)
+                if got:
+                    nxt.append((child, got))
+        frontier = nxt
+        if not frontier:
+            break
+    return rows
+
+
+@router.post("/remove-visit")
+def remove_visit(body: RemoveVisitBody, user=Depends(require_role("admin"))):
+    """Admin only: take a mistaken or test visit off the queue and out of the patient's record, with everything in it."""
+    from src.fin.db import ex, q, q1, tx
+    who = user.get("name") or user.get("email") or user.get("sub")
+    with tx() as conn:
+        enc = q1(conn, "SELECT to_jsonb(e) AS j, e.patient_id, e.queue_number FROM royan_encounters e WHERE e.id = %s",
+                 (body.encounter_id,))
+        if not enc:
+            raise HTTPException(status_code=404, detail="That visit is not there (already removed?)")
+        if q1(conn, """SELECT 1 FROM royan_payments p JOIN royan_billing b ON b.id = p.billing_id
+                       WHERE b.encounter_id = %s AND COALESCE(p.status, 'posted') <> 'void' LIMIT 1""", (body.encounter_id,)):
+            raise HTTPException(status_code=409, detail="Money was received on this visit's bill: void the receipt on "
+                                                        "Billing & Cashier first, then remove the visit")
+        if q1(conn, """SELECT 1 FROM royan_dispensing d JOIN royan_prescriptions p ON p.id = d.prescription_id
+                       WHERE p.encounter_id = %s LIMIT 1""", (body.encounter_id,)):
+            raise HTTPException(status_code=409, detail="A drug was dispensed on this visit: return it to the pharmacy "
+                                                        "first, so the stock is right, then remove the visit")
+        open_bills = [r["id"] for r in q(conn, "SELECT id FROM royan_billing WHERE encounter_id = %s AND status <> 'void'",
+                                         (body.encounter_id,))]
+    # Unpaid bills are voided the normal way first, so Roy Books reverses their invoices.
+    if open_bills:
+        from src.routers.billing_hospital import VoidRequest, void_bill
+        for bid in open_bills:
+            void_bill(bid, VoidRequest(reason=f"Visit removed: {body.reason.strip()}"[:200]), user)
+    with tx() as conn:
+        keys: Dict[str, List[tuple]] = {}
+        rows = _visit_rows(conn, body.encounter_id, keys)
+        beds = q(conn, "SELECT to_jsonb(b) AS j FROM royan_beds b WHERE b.current_encounter_id = %s", (body.encounter_id,))
+        # Delete in an order the foreign keys accept: keep trying the tables that still have rows until none are left.
+        order: List[str] = []
+        pending = [t for t in rows]
+        for _round in range(len(pending) + 2):
+            if not pending:
+                break
+            left = []
+            for t in pending:
+                ex(conn, "SAVEPOINT rv")
+                try:
+                    for col, vals in keys.get(t, []):
+                        ex(conn, f"DELETE FROM {t} WHERE {col} = ANY(%s)", (vals,))
+                    ex(conn, "RELEASE SAVEPOINT rv")
+                    order.append(t)
+                except Exception:
+                    ex(conn, "ROLLBACK TO SAVEPOINT rv")
+                    left.append(t)
+            if len(left) == len(pending):
+                raise HTTPException(status_code=409, detail=f"Could not remove the visit's {', '.join(left)} - nothing was changed")
+            pending = left
+        ex(conn, """UPDATE royan_beds SET status = 'available', current_patient_id = NULL, current_encounter_id = NULL,
+                    admitted_at = NULL, updated_at = now() WHERE current_encounter_id = %s""", (body.encounter_id,))
+        ex(conn, "DELETE FROM royan_encounters WHERE id = %s", (body.encounter_id,))
+        label = f"Visit {enc['queue_number'] or ''} of {str(enc['j'].get('created_at') or '')[:10]}".replace("  ", " ")
+        snap = {"table": "royan_encounters", "row": enc["j"], "order": order, "rows": rows, "beds": [b["j"] for b in beds],
+                "voided_bills": open_bills}
+        saved = q1(conn, """INSERT INTO royan_removed_records (kind, record_id, patient_id, encounter_id, label, snapshot, reason, removed_by)
+                            VALUES ('visit', %s, %s, %s, %s, %s::jsonb, %s, %s) RETURNING id""",
+                   (body.encounter_id, enc["patient_id"], body.encounter_id, label, json.dumps(snap, default=str),
+                    body.reason.strip(), who))
+    try:
+        from src.cache import invalidate_cache_tags
+        invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters", "executive")
+        from src.services.realtime import realtime_hub
+        realtime_hub.publish("encounter_updates", {"event": "visit_removed", "encounter_id": body.encounter_id})
+    except Exception:
+        pass
+    audit_event("visit_removed", {"encounter_id": body.encounter_id, "reason": body.reason, "archive_id": saved["id"],
+                                  "tables": {t: len(r) for t, r in rows.items()}, "voided_bills": open_bills},
+                actor_id=user.get("sub"), subject_type="royan_encounters", subject_id=str(body.encounter_id))
+    return {"ok": True, "archive_id": saved["id"], "label": label, "removed": {t: len(r) for t, r in rows.items()},
+            "voided_bills": len(open_bills)}
+
+
+def _restore_visit(conn, snap: Dict[str, Any]) -> None:
+    from src.fin.db import ex
+    _insert(conn, "royan_encounters", snap["row"])
+    for t in reversed(snap.get("order") or []):        # parents before the rows that point at them
+        for r in (snap.get("rows") or {}).get(t, []):
+            _insert(conn, t, r)
+    for b in snap.get("beds") or []:
+        ex(conn, """UPDATE royan_beds SET status = %s, current_patient_id = %s, current_encounter_id = %s, admitted_at = %s
+                    WHERE id = %s AND current_patient_id IS NULL""",
+           (b.get("status"), b.get("current_patient_id"), b.get("current_encounter_id"), b.get("admitted_at"), b.get("id")))

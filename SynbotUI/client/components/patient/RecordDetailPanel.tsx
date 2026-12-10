@@ -127,7 +127,8 @@ export function RecordDetailPanel({
               <SectionLabel icon={<FileText className="h-3.5 w-3.5" />} label={b.label} />
               {/* Full width, wrapping preserved — the whole point of not being
                   a right-aligned value cell. */}
-              <p className="whitespace-pre-wrap rounded-md bg-muted/40 px-3 py-2 text-xs leading-relaxed">
+              {/* Full-strength text on a white card: grey on grey was "barely visible". */}
+              <p className="whitespace-pre-wrap rounded-md border border-border bg-background px-3.5 py-2.5 text-sm leading-relaxed text-foreground shadow-sm">
                 {b.text}
               </p>
             </section>

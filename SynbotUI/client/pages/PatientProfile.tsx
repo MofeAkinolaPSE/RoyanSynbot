@@ -46,6 +46,7 @@ import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS } from "@/lib/clinical-options";
 import { RecordDetailPanel, type RecordDetail } from "@/components/patient/RecordDetailPanel";
+import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
 import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
 import { PatientImages } from "@/components/radiology/PatientImages";
@@ -355,6 +356,8 @@ export default function PatientProfile() {
   // dialog covers appointments/visits, meds, labs, reminders, and
   // immunizations without repeating the same dialog shell 5 times.
   const [recordDetail, setRecordDetail] = useState<RecordDetail | null>(null);
+  // Notes tab: doctors' and nurses' notes are two records, read (and printed) apart.
+  const [noteKind, setNoteKind] = useState<"all" | "doctor" | "nursing">("all");
   // Clinical records open in the same workspace panels the worklists use, so a
   // result looks identical whether reached from the chart or from Laboratory.
   const [labPanelOrder, setLabPanelOrder] = useState<any | null>(null);
@@ -796,6 +799,8 @@ export default function PatientProfile() {
   // ── Roles (for notes write access) ───────────────────────────────────────────
   const { roles } = useAuth();
   const isDoctor = roles.some(r => ["doctor", "admin"].includes(r));
+  // The accounts' view of a patient (vouchers) is for money people, not the doctor's cover sheet.
+  const seesLedger = roles.some(r => ["admin", "finance", "accountant", "billing", "cashier", "billing_officer", "auditor", "hmo_officer"].includes(r));
 
   // ── Computed CPRS summary values ──────────────────────────────────────────────
   const activeMeds = useMemo(() =>
@@ -1099,6 +1104,15 @@ export default function PatientProfile() {
           onClick={() => window.open(`#/hospital/patients/${patient.mrn}/record-print`, "_blank")}
         >
           <Printer className="h-3.5 w-3.5" /> Print record
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1.5"
+          title="Print this patient's clinical notes (doctors' and nurses')"
+          onClick={() => printNotes(patient.mrn)}
+        >
+          <Printer className="h-3.5 w-3.5" /> Print notes
         </Button>
       </div>
 
@@ -1688,7 +1702,7 @@ export default function PatientProfile() {
                   Hope — 78,672 voucher entries that had an endpoint but no
                   screen. Sits beside Billing History because it answers the
                   same question from the accounts side. */}
-              <CoverSheetWidget
+              {seesLedger && <CoverSheetWidget
                 title="Financial Ledger" icon={Landmark}
                 count={ledgerCount}
                 isLoading={ledgerLoading}
@@ -1733,7 +1747,7 @@ export default function PatientProfile() {
                     </p>
                   )}
                 </div>
-              </CoverSheetWidget>
+              </CoverSheetWidget>}
 
 
               {/* Ward stays — no patient-centric admission view existed at all;
@@ -1827,13 +1841,13 @@ export default function PatientProfile() {
                   with their impression, which is the line a doctor actually
                   wants at a glance. */}
               <CoverSheetWidget
-                title="Radiology Reports" icon={ScanLine}
+                title="Radiology: reports & images" icon={ScanLine}
                 helpHintId="history-starts-before-golive"
                 count={reportedImaging.length}
-                isEmpty={reportedImaging.length === 0}
-                emptyLabel="No reported studies"
+                isEmpty={false}
                 onViewAll={reportedImaging.length > 6 ? () => setMainTab("orders") : undefined}
               >
+                {reportedImaging.length === 0 && <p className="py-1 text-xs italic text-muted-foreground">No reported studies yet.</p>}
                 <div className="space-y-1.5">
                   {reportedImaging.slice(0, 6).map((r: any) => (
                     <button
@@ -1853,11 +1867,11 @@ export default function PatientProfile() {
                     </button>
                   ))}
                 </div>
-              </CoverSheetWidget>
-
-              {/* X-ray / CT images from the image server (Dec 2026): what the consoles sent with this MRN, old and new. */}
-              <CoverSheetWidget title="X-ray & CT images" icon={ScanLine} isEmpty={false}>
-                <PatientImages patientId={patientNumId ?? undefined} compact />
+                {/* One radiology card: the reports, then the images the consoles sent with this MRN (old and new). */}
+                <div className="mt-2 border-t pt-2">
+                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Images on the image server</p>
+                  <PatientImages patientId={patientNumId ?? undefined} compact />
+                </div>
               </CoverSheetWidget>
 
               {/* ICU nursing flowsheet — decoded from Hope's per-hour chart. */}
@@ -2225,19 +2239,37 @@ export default function PatientProfile() {
           {/* ── Tab: Notes ── */}
           {mainTab === "notes" && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-muted-foreground">{encNotes.length} note{encNotes.length !== 1 ? "s" : ""}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex rounded-md border bg-muted p-0.5" role="tablist">
+                  {([
+                    ["all", "All notes", encNotes.length],
+                    ["doctor", "Doctors' notes", encNotes.filter((n: any) => !isNursingNote(n)).length],
+                    ["nursing", "Nurses' notes", encNotes.filter((n: any) => isNursingNote(n)).length],
+                  ] as const).map(([k, label, count]) => (
+                    <button key={k} type="button" role="tab" aria-selected={noteKind === k} onClick={() => setNoteKind(k)}
+                      className={cn("rounded px-3 py-1 text-xs font-medium transition-colors",
+                        noteKind === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                      {label} <span className="tabular-nums opacity-80">{count}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" disabled={!patient?.mrn}
+                  onClick={() => patient?.mrn && printNotes(patient.mrn, noteKind === "all" ? {} : { kind: noteKind })}>
+                  <Printer className="h-3 w-3" /> Print {noteKind === "nursing" ? "nurses' notes" : noteKind === "doctor" ? "doctors' notes" : "notes"}
+                </Button>
                 {isDoctor && hasActiveEnc && (
                   <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={() => setNoteOpen(true)}>
                     <NotebookPen className="h-3 w-3" /> Add Progress Note
                   </Button>
                 )}
+                </div>
               </div>
               {/* One row per note. The soap parse below preserves the old
                   JSON-in-content convention for notes written before the
                   structured columns existed. */}
               <RecordTable
-                rows={encNotes}
+                rows={encNotes.filter((n: any) => noteKind === "all" || (noteKind === "nursing") === isNursingNote(n))}
                 rowKey={(n: any, i: number) => n.id ?? i}
                 emptyIcon={<NotebookPen className="h-6 w-6" />}
                 emptyLabel="No progress notes yet"
@@ -2245,7 +2277,19 @@ export default function PatientProfile() {
                 onRowClick={(n: any) => {
                   const soap = noteSoap(n);
                   setRecordDetail({
-                    title: `${(n.note_type ?? "note").replace(/_/g, " ")} note`,
+                    title: `${isNursingNote(n) ? "Nurse's" : "Doctor's"} ${(n.note_type ?? "note").replace(/_/g, " ")} note`,
+                    actions: patient?.mrn ? (
+                      <div className="flex w-full flex-wrap gap-2">
+                        <Button size="sm" className="gap-1.5" onClick={() => printNotes(patient.mrn, { note: n.id })}>
+                          <Printer className="h-3.5 w-3.5" /> Print this note
+                        </Button>
+                        {n.encounter_id && (
+                          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => printNotes(patient.mrn, { encounter: n.encounter_id })}>
+                            <Printer className="h-3.5 w-3.5" /> Print all notes from this visit
+                          </Button>
+                        )}
+                      </div>
+                    ) : undefined,
                     subtitle: `${fmtDateTime(n.created_at)} · ${n.author_name ?? "—"}`,
                     icon: NotebookPen,
                     badges: [
@@ -2256,12 +2300,12 @@ export default function PatientProfile() {
                     ],
                     blocks: soap
                       ? [
-                          { label: "Subjective", text: soap.subjective },
-                          { label: "Objective", text: soap.objective },
-                          { label: "Assessment", text: soap.assessment },
-                          { label: "Plan", text: soap.plan },
+                          { label: "Subjective", text: cleanNoteText(soap.subjective) },
+                          { label: "Objective", text: cleanNoteText(soap.objective) },
+                          { label: "Assessment", text: cleanNoteText(soap.assessment) },
+                          { label: "Plan", text: cleanNoteText(soap.plan) },
                         ]
-                      : [{ label: "Note", text: n.content }],
+                      : [{ label: "Note", text: cleanNoteText(n.content) }],
                     sections: [{
                       label: "Attribution",
                       rows: [
@@ -2278,16 +2322,21 @@ export default function PatientProfile() {
                     header: "Type",
                     width: "w-[140px]",
                     cell: (n: any) => (
-                      <Badge variant="outline" className="text-xs capitalize">
-                        {(n.note_type ?? "note").replace(/_/g, " ")}
-                      </Badge>
+                      <div className="space-y-0.5">
+                        <Badge variant="outline" className={cn("text-xs",
+                          isNursingNote(n) ? "border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300"
+                                           : "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300")}>
+                          {isNursingNote(n) ? "Nurse" : "Doctor"}
+                        </Badge>
+                        <div className="text-[11px] capitalize text-muted-foreground">{(n.note_type ?? "note").replace(/_/g, " ")}</div>
+                      </div>
                     ),
                   },
                   {
                     header: "Assessment",
                     cell: (n: any) => {
                       const soap = noteSoap(n);
-                      const preview = soap?.assessment || soap?.subjective || n.content || "";
+                      const preview = cleanNoteText(soap?.assessment || soap?.subjective || n.content || "");
                       return (
                         <CellStack
                           primary={<span className="line-clamp-2 font-normal">{preview || "—"}</span>}

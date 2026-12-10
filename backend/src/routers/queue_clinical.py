@@ -2176,3 +2176,154 @@ def list_inpatients(user=Depends(verify_jwt)):
         "unpriced": sum(1 for r in out if r["needs_rate"]),
         "stale_beds": sum(1 for r in out if r["encounter_closed"]),
     }
+
+
+# ── Activity on a stay ──────────────────────────────────────────────────────
+# Everything recorded on one encounter, newest first: vitals, notes, diagnoses,
+# prescriptions and doses given, labs and results, scans and reports, charges,
+# fluids, care plans, prompts and surgery. The IPD bed panel's Activity page
+# reads it and refreshes as the ward adds to the stay.
+
+def _fmt_vitals(v: dict) -> str:
+    parts = []
+    if v.get("bp_systolic") and v.get("bp_diastolic"):
+        parts.append(f"BP {v['bp_systolic']}/{v['bp_diastolic']}")
+    for key, label, unit in (("temperature", "T", "°C"), ("pulse", "P", ""), ("respiratory_rate", "RR", ""),
+                             ("spo2", "SpO₂", "%"), ("weight", "Wt", "kg"), ("pain_score", "Pain", "/10"),
+                             ("blood_glucose", "Glucose", ""), ("gcs", "GCS", "")):
+        if v.get(key) not in (None, ""):
+            parts.append(f"{label} {v[key]}{unit}")
+    return " · ".join(parts)
+
+
+def _qty(x) -> str:
+    try:
+        f = float(x)
+        return str(int(f)) if f == int(f) else f"{f:g}"
+    except (TypeError, ValueError):
+        return str(x or "")
+
+
+def _note_text(n: dict) -> str:
+    if (n.get("content") or "").strip():
+        return n["content"].strip()
+    soap = [f"{k[0].upper()}: {n[k]}" for k in ("subjective", "objective", "assessment", "plan") if (n.get(k) or "").strip()]
+    return "\n".join(soap)
+
+
+@router.get("/encounters/{encounter_id}/activity")
+def encounter_activity(encounter_id: int, limit: int = Query(300, ge=1, le=1000), user=Depends(verify_jwt)):
+    from src.fin.db import q as _q, tx as _tx
+    from src.routers.billing_hospital import _people
+
+    items: list = []
+
+    def add(kind, at, title, detail=None, by=None, status=None, **ref):
+        if at is None:
+            return
+        items.append({"kind": kind, "at": at.isoformat() if hasattr(at, "isoformat") else str(at), "title": title,
+                      "detail": detail or None, "by": by, "status": status, "ref": ref or None})
+
+    E = (encounter_id,)
+    with _tx() as conn:
+        enc = (_q(conn, "SELECT id, patient_id, encounter_type, status, created_at, discharge_at FROM royan_encounters WHERE id = %s", E) or [None])[0]
+        if not enc:
+            raise HTTPException(404, "Encounter not found")
+        for v in _q(conn, "SELECT * FROM royan_vitals WHERE encounter_id = %s", E):
+            add("vitals", v.get("recorded_at") or v.get("created_at"), "Vitals", _fmt_vitals(v) + (f"\n{v['notes']}" if v.get("notes") else ""),
+                v.get("recorded_by"), id=v["id"], values={k: v.get(k) for k in ("bp_systolic", "bp_diastolic", "temperature", "pulse",
+                                                                                     "respiratory_rate", "spo2", "weight", "pain_score")})
+        for t in _q(conn, "SELECT * FROM royan_triage WHERE encounter_id = %s", E):
+            add("vitals", t.get("recorded_at") or t.get("created_at"), "Triage" + (f" · level {t['triage_level']}" if t.get("triage_level") else ""),
+                "\n".join(x for x in (t.get("chief_complaint"), _fmt_vitals(t), t.get("triage_notes")) if x),
+                t.get("recorded_by_id") or t.get("recorded_by"), id=t["id"])
+        for n in _q(conn, "SELECT * FROM royan_encounter_notes WHERE encounter_id = %s", E):
+            nt = (n.get("note_type") or "note").replace("_", " ")
+            title = ("Nursing note" if nt == "nursing" else f"{nt.capitalize()} note") + (f" · {n['note_title']}" if n.get("note_title") else "")
+            add("nursing_note" if nt == "nursing" else "note", n.get("created_at"), title, _note_text(n),
+                n.get("author_name") or n.get("author_id"), "signed" if n.get("signed_at") else None, id=n["id"])
+        for n in _q(conn, "SELECT * FROM royan_specialist_notes WHERE encounter_id = %s", E):
+            add("note", n.get("noted_at"), f"{(n.get('specialty') or 'Specialist').capitalize()} note",
+                "\n".join(x for x in (n.get("assessment") and f"A: {n['assessment']}", n.get("plan") and f"P: {n['plan']}") if x),
+                n.get("noted_by"), id=n["id"])
+        for d in _q(conn, "SELECT * FROM royan_clinical_diagnoses WHERE encounter_id = %s", E):
+            add("diagnosis", d.get("diagnosed_at") or d.get("created_at"), "Diagnosis",
+                " ".join(x for x in (d.get("icd_code"), d.get("description")) if x) + (f" ({d['diagnosis_type']})" if d.get("diagnosis_type") else ""),
+                d.get("diagnosed_by_id") or d.get("diagnosed_by"), id=d["id"])
+        rx = _q(conn, "SELECT * FROM royan_prescriptions WHERE encounter_id = %s", E)
+        for p in rx:
+            how = " ".join(str(x) for x in (p.get("dosage"), p.get("route"), p.get("frequency"), p.get("duration") and f"for {p['duration']}") if x)
+            add("prescription", p.get("prescribed_at"), f"Prescribed {p.get('drug_name') or 'a drug'}",
+                how + (f"\n{p['special_instructions']}" if p.get("special_instructions") else ""),
+                p.get("prescribed_by_id") or p.get("prescribed_by"), p.get("status"), id=p["id"])
+        if rx:
+            for d in _q(conn, "SELECT * FROM royan_dispensing WHERE prescription_id = ANY(%s)", ([p["id"] for p in rx],)):
+                add("dispensed", d.get("dispensed_at"), f"Dispensed {d.get('drug_name') or ''}".strip(),
+                    f"{_qty(d.get('quantity_dispensed'))} {d.get('unit') or ''}".strip(), d.get("dispensed_by"), id=d["id"])
+        for m in _q(conn, "SELECT * FROM royan_medication_admin WHERE encounter_id = %s", E):
+            st = m.get("status") or "given"
+            add("dose", m.get("admin_time") or m.get("created_at"), f"{'Dose given' if st in ('given', 'administered') else 'Dose ' + st.replace('_', ' ')}: {m.get('drug_name') or ''}",
+                " ".join(str(x) for x in (m.get("dose_given"), m.get("route"), m.get("omission_reason"), m.get("notes")) if x),
+                m.get("administered_by_id") or m.get("administered_by"), st, id=m["id"])
+        for m in _q(conn, "SELECT * FROM royan_mar_entries WHERE encounter_id = %s AND administered_at IS NOT NULL", E):
+            add("dose", m.get("administered_at"), f"Dose {(m.get('status') or 'given').replace('_', ' ')}: {m.get('drug_name') or ''}",
+                " ".join(str(x) for x in (m.get("dose"), m.get("route"), m.get("notes")) if x), m.get("administered_by"), m.get("status"), id=m["id"])
+        labs = _q(conn, "SELECT * FROM royan_lab_orders WHERE encounter_id = %s", E)
+        for o in labs:
+            add("lab", o.get("ordered_at"), f"Lab ordered: {o.get('test_name')}", o.get("urgency") if o.get("urgency") not in (None, "routine") else None,
+                o.get("ordered_by_id") or o.get("ordered_by"), o.get("status"), id=o["id"])
+            if o.get("sample_collected_at"):
+                add("lab", o["sample_collected_at"], f"Sample taken: {o.get('test_name')}", o.get("sample_type"), None, None, id=o["id"])
+        if labs:
+            names = {o["id"]: o.get("test_name") for o in labs}
+            for r in _q(conn, "SELECT * FROM royan_lab_results WHERE lab_order_id = ANY(%s)", (list(names),)):
+                add("lab_result", r.get("resulted_at"), f"Result: {names.get(r['lab_order_id'])}",
+                    r.get("result_summary") or r.get("interpretation"), r.get("resulted_by"),
+                    "critical" if r.get("is_critical") else ("verified" if r.get("verified_at") else "resulted"),
+                    id=r["lab_order_id"], result_id=r["id"])
+        for o in _q(conn, "SELECT * FROM royan_radiology_orders WHERE encounter_id = %s", E):
+            add("scan", o.get("ordered_at") or o.get("created_at"), f"Scan ordered: {o.get('test_name')}", o.get("clinical_indication"),
+                o.get("ordered_by") or o.get("ordering_doctor"), o.get("status"), id=o["id"])
+            if o.get("reported_at"):
+                add("scan_report", o["reported_at"], f"Scan report: {o.get('test_name')}", o.get("impression") or o.get("findings"),
+                    o.get("radiologist_id"), "verified" if o.get("verified_at") else "reported", id=o["id"])
+        for b in _q(conn, "SELECT * FROM royan_bill_items WHERE encounter_id = %s", E):
+            add("charge", b.get("created_at"), f"Charge: {b.get('description') or b.get('category') or 'item'}",
+                f"{_qty(b.get('quantity') or 1)} × ₦{float(b.get('unit_price') or 0):,.2f}", None, b.get("category"), id=b["id"],
+                amount=float(b.get("gross_amount") or 0))
+        for b in _q(conn, "SELECT * FROM royan_inpatient_bill_lines WHERE encounter_id = %s", E):
+            add("charge", b.get("charged_at") or b.get("created_at"), f"Charge: {b.get('description') or 'item'}",
+                f"{_qty(b.get('quantity') or 1)} × ₦{float(b.get('unit_price') or 0):,.2f}", b.get("added_by"), b.get("category"), id=b["id"],
+                amount=float(b.get("total") or 0))
+        for f in _q(conn, "SELECT * FROM royan_fluid_balance WHERE encounter_id = %s", E):
+            add("fluid", f.get("recorded_at") or f.get("created_at"), f"Fluid {(f.get('fluid_type') or '').lower() or 'entry'}: {f.get('volume_ml') or '?'} ml",
+                " ".join(str(x) for x in (f.get("fluid_name"), f.get("route"), f.get("notes")) if x), f.get("recorded_by"), id=f["id"])
+        for c in _q(conn, "SELECT * FROM royan_nursing_care_plans WHERE encounter_id = %s", E):
+            add("care_plan", c.get("created_at"), f"Care plan: {c.get('problem') or ''}".strip(),
+                "\n".join(x for x in (c.get("goal") and f"Goal: {c['goal']}", c.get("interventions") and f"Do: {c['interventions']}") if x),
+                c.get("created_by"), c.get("status"), id=c["id"])
+        for p in _q(conn, "SELECT * FROM royan_doctor_prompts WHERE encounter_id = %s", E):
+            add("prompt", p.get("sent_at"), f"Doctor prompted: {(p.get('reason') or '').replace('_', ' ')}".rstrip(": "),
+                "\n".join(x for x in (p.get("message"), p.get("response") and f"Reply: {p['response']}") if x),
+                p.get("sent_by_name") or p.get("sent_by"), "answered" if p.get("responded_at") else None, id=p["id"])
+        for t in _q(conn, "SELECT * FROM royan_theatre_cases WHERE encounter_id = %s", E):
+            add("surgery", t.get("created_at"), f"Surgery booked: {t.get('procedure_name')}", t.get("urgency"), t.get("booked_by"), t.get("status"), id=t["id"])
+
+    items.sort(key=lambda x: x["at"], reverse=True)
+    items = items[:limit]
+    who = {str(i["by"]) for i in items if i["by"]}
+    looks_like_id = [w for w in who if len(w) >= 32 or w.isdigit() or "@" in w]
+    try:
+        names = _people(looks_like_id) if looks_like_id else {}
+    except Exception:  # names are a nicety; the feed must still load
+        logger.exception("activity: staff names")
+        names = {}
+    for i in items:
+        if i["by"]:
+            name = (names.get(str(i["by"])) or {}).get("name") or str(i["by"])
+            i["by"] = None if (len(name) >= 32 and "-" in name and " " not in name) else name  # an id nobody could be found for
+    counts: dict = {}
+    for i in items:
+        counts[i["kind"]] = counts.get(i["kind"], 0) + 1
+    return {"encounter_id": encounter_id, "patient_id": enc["patient_id"], "items": items, "counts": counts,
+            "admitted_at": enc["created_at"].isoformat() if enc.get("created_at") else None}

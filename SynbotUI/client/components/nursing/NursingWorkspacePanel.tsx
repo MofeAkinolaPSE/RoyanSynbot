@@ -389,6 +389,8 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                     encounterId={encounterId}
                     onChanged={() => void qc.invalidateQueries({ queryKey: ["nursing-panel-notes", patientId] })}
                     maxHeight="max-h-[26rem]"
+                    patientMrn={initialEncounter.patient_mrn}
+                    printKind="nursing"
                   />
                 )}
               </div>

@@ -1,8 +1,9 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { AlertTriangle, FileText, FlaskConical, Loader2, NotebookPen, ScanLine } from "lucide-react";
+import { AlertTriangle, FileText, FlaskConical, ImageIcon, Loader2, NotebookPen, ScanLine } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ViewReportButton } from "@/components/reports/ResultReport";
+import { openImages } from "@/components/radiology/PatientImages";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
@@ -111,9 +112,17 @@ export function EncounterResults({ encounterId, onWriteNotes }: { encounterId: n
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><ScanLine className="h-4 w-4 text-primary" /> {sc.test_name}</p>
                   {sc.impression && <p className="mt-0.5 truncate text-xs text-foreground/70">Impression: {sc.impression}</p>}
+                  {!done && <p className="mt-0.5 text-xs text-foreground/70">
+                    {sc.status === "in_progress" ? "Being scanned - the images can be viewed now; the report follows." : "Not done yet - Scancare has not started this scan."}</p>}
                 </div>
                 <div className="flex items-center gap-2">
+                  {/* the report and the images, straight from the doctor's panel (walkthrough, 10 Dec 2026) */}
                   {done && <ViewReportButton kind="scan" orderIds={[sc.id]} />}
+                  {sc.patient_mrn && sc.status !== "ordered" && sc.status !== "scheduled" && (
+                    <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void openImages(undefined, sc.patient_mrn)}>
+                      <ImageIcon className="h-3.5 w-3.5" /> View images
+                    </Button>
+                  )}
                   <Badge variant={done ? "default" : "outline"} className="text-xs capitalize">{String(sc.status ?? "").replace(/_/g, " ")}</Badge>
                 </div>
               </div>

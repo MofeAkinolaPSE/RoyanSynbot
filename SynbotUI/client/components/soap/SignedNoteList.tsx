@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { FilePlus2, Lock, PenLine } from "lucide-react";
+import { FilePlus2, Lock, PenLine, Printer } from "lucide-react";
+import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -26,6 +27,8 @@ export function SignedNoteList({
   className,
   maxHeight = "max-h-48",
   signatures,
+  patientMrn,
+  printKind,
 }: {
   notes: any[];
   encounterId: string | number;
@@ -34,6 +37,10 @@ export function SignedNoteList({
   maxHeight?: string;
   /** {staff_id -> signature data URL}, from the notes listing; renders the signer's signature. */
   signatures?: Record<string, string>;
+  /** With the patient's MRN the list offers printing: each note, and all of them. */
+  patientMrn?: string;
+  /** What "Print all" prints: this visit's notes, or the patient's nursing / doctors' notes. */
+  printKind?: "visit" | "doctor" | "nursing";
 }) {
   const [amending, setAmending] = useState<any | null>(null);
 
@@ -41,13 +48,21 @@ export function SignedNoteList({
 
   return (
     <>
+      {patientMrn && (
+        <div className="mb-1.5 flex justify-end">
+          <Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 text-xs"
+            onClick={() => printNotes(patientMrn, printKind === "visit" || !printKind ? { encounter: encounterId } : { kind: printKind })}>
+            <Printer className="h-3 w-3" /> Print {printKind === "nursing" ? "nursing notes" : printKind === "doctor" ? "doctors' notes" : "this visit's notes"}
+          </Button>
+        </div>
+      )}
       <ScrollArea className={cn("rounded-md border", maxHeight, className)}>
         <div className="divide-y">
           {notes.map((n) => {
             const signed = !!n.signed_at;
             const addenda: any[] = n.addenda ?? [];
             return (
-              <div key={n.id} className="p-2 text-xs">
+              <div key={n.id} className="p-2.5 text-xs">
                 <div className="mb-1 flex items-start gap-1.5">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -93,9 +108,15 @@ export function SignedNoteList({
                   >
                     <PenLine className="h-3 w-3" /> Amend
                   </Button>
+                  {patientMrn && (
+                    <Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 gap-1 px-1.5 text-xs"
+                      title="Print this note" onClick={() => printNotes(patientMrn, { note: n.id })}>
+                      <Printer className="h-3 w-3" /> Print
+                    </Button>
+                  )}
                 </div>
 
-                <p className="whitespace-pre-wrap text-foreground">{summariseSoap(n)}</p>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{cleanNoteText(summariseSoap(n))}</p>
                 {n.corrected_at && (
                   <p className="mt-0.5 text-xs text-blue-700 dark:text-blue-400">
                     Corrected by {n.corrected_by ?? "—"} · {new Date(n.corrected_at).toLocaleString()}{n.correction_reason ? ` · ${n.correction_reason}` : ""}
@@ -137,7 +158,7 @@ export function SignedNoteList({
                       {a.created_at && <span>· {new Date(a.created_at).toLocaleString()}</span>}
                     </div>
                     {a.reason && <p className="text-xs italic text-muted-foreground">Reason: {a.reason}</p>}
-                    <p className="whitespace-pre-wrap text-xs">{a.content}</p>
+                    <p className="whitespace-pre-wrap text-sm text-foreground">{cleanNoteText(a.content)}</p>
                   </div>
                 ))}
               </div>

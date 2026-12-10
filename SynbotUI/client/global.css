@@ -230,3 +230,11 @@
 .pce-readable .font-medium { font-weight: 600; }
 .pce-readable .font-semibold { font-weight: 700; }
 .pce-readable .uppercase.tracking-wide { letter-spacing: 0.04em; color: hsl(var(--foreground)); }
+
+/* Readability floor (Dec 2026): clinicians read notes and summaries in side panels over
+   tinted boxes, and faded text was "barely visible". Faded text never drops below
+   these levels anywhere, whatever opacity a component asked for. */
+.text-foreground\/50, .text-foreground\/60, .text-foreground\/70,
+.text-foreground\/75, .text-foreground\/80 { color: hsl(var(--foreground) / 0.9); }
+.text-muted-foreground\/50, .text-muted-foreground\/60,
+.text-muted-foreground\/70 { color: hsl(var(--muted-foreground)); }
