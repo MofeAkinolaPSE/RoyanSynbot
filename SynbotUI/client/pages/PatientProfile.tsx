@@ -1,6 +1,6 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { encounterStatusLabel } from "@/lib/encounter-status";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -27,12 +27,13 @@ import {
   ChevronRight, FileText, Loader2, ListChecks, ShieldAlert, CheckCircle2,
   XCircle, PenLine, Thermometer, TrendingUp, ClipboardCheck, Upload, Send,
   Scissors, ScanLine, Eye, NotebookPen, Megaphone, CalendarClock, Bell, Syringe, Baby,
-  BedDouble, Landmark, Printer
+  BedDouble, Landmark, Printer, BookOpen
 } from "lucide-react";
 import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
 import { BackButton } from "@/components/BackButton";
 import { useAuth } from "@/components/AuthProvider";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
+import { VisitsTab } from "@/components/patient/VisitsTab";
 import { api } from "@/lib/api-client";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { useToast } from "@/hooks/use-toast";
@@ -348,7 +349,7 @@ export default function PatientProfile() {
   const [labOpen, setLabOpen] = useState(false);
   const [rxOpen, setRxOpen] = useState(false);
   const [duplicateRxAlert, setDuplicateRxAlert] = useState<{ existing: any[]; message: string } | null>(null);
-  const [mainTab, setMainTab] = useState<"timeline" | "problems" | "meds" | "orders" | "notes" | "labs" | "surgery" | "consent" | "specialist">("timeline");
+  const [mainTab, setMainTab] = useState<"timeline" | "visits" | "problems" | "meds" | "orders" | "notes" | "labs" | "surgery" | "consent" | "specialist">("timeline");
   const [vitalsDialogOpen, setVitalsDialogOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
   // Generic "view full record" popup shared by every Cover Sheet card —
@@ -447,6 +448,16 @@ export default function PatientProfile() {
     }
   };
   const [storyEncounterId, setStoryEncounterId] = useState<number | null>(null);
+  // ?story=<encounter id> opens that visit's Encounter Story straight away (linked from the doctor's Past visits).
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const sid = Number(searchParams.get("story"));
+    if (sid) {
+      setStoryEncounterId(sid);
+      const next = new URLSearchParams(searchParams); next.delete("story"); setSearchParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams.get("story")]);
   const [postingOpen, setPostingOpen] = useState(false);
   const [postingForm, setPostingForm] = useState({ posting_type: "alert", message: "", severity: "info" });
   const [immunisationOpen, setImmunisationOpen] = useState(false);
@@ -1276,6 +1287,10 @@ export default function PatientProfile() {
                 </strong>
                 {data.active_encounter!.department && ` · ${data.active_encounter.department}`}
               </span>
+              <Button size="sm" variant="outline" className="ml-auto h-7 gap-1 border-blue-500/40 bg-background text-xs"
+                onClick={() => setStoryEncounterId(Number(data.active_encounter!.id))}>
+                <BookOpen className="h-3.5 w-3.5" /> Story
+              </Button>
             </div>
           )}
 
@@ -1290,6 +1305,13 @@ export default function PatientProfile() {
                 {data.last_encounter.department && ` · ${data.last_encounter.department}`}
                 {data.last_encounter.created_at && ` · ${fmtDate(data.last_encounter.created_at)}`}
               </span>
+              {data.last_encounter.id && (
+                <Button size="sm" variant="outline" className="ml-auto h-7 gap-1 bg-background text-xs"
+                  onClick={() => setStoryEncounterId(Number(data.last_encounter.id))}>
+                  <BookOpen className="h-3.5 w-3.5" /> Story
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setMainTab("visits")}>All visits</Button>
             </div>
           )}
 
@@ -1299,6 +1321,7 @@ export default function PatientProfile() {
               <div className="inline-flex gap-0.5">
                 {[
                   { key: "timeline",   label: "Cover Sheet", icon: Activity },
+                  { key: "visits",     label: "Visits", icon: BookOpen },
                   { key: "problems",   label: `Problems (${problems.length})`, icon: ListChecks },
                   { key: "meds",       label: `Meds (${activeMeds.length})`, icon: Pill },
                   { key: "orders",     label: `Orders (${pendingOrders.length})`, icon: FlaskConical },
@@ -1324,6 +1347,11 @@ export default function PatientProfile() {
               </div>
             </div>
           </div>
+
+          {/* ── Tab: Visits: every encounter, each opening into its Story ── */}
+          {mainTab === "visits" && (
+            <VisitsTab patientId={patient?.id} mrn={patient?.mrn} onOpenStory={(id) => setStoryEncounterId(id)} />
+          )}
 
           {/* ── Tab: Cover Sheet ── */}
           {mainTab === "timeline" && (
@@ -3063,6 +3091,7 @@ export default function PatientProfile() {
         <EncounterStoryPanel
           encounterId={storyEncounterId}
           patientName={fullName}
+          patientMrn={patient?.mrn}
           onClose={() => { setStoryEncounterId(null); setStoryReturnId(null); }}
           onOpenRecord={openStoryRecord}
         />

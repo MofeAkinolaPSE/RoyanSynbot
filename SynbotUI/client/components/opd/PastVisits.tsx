@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, History, Loader2, Printer, Search } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, History, Loader2, Printer, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -128,11 +128,19 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{noteBody(n) || "—"}</p>
                   </div>
                 ))}
-                {mrn && v.notes.length > 0 && (
-                  <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => printNotes(mrn, { encounter: v.id })}>
-                    <Printer className="h-3.5 w-3.5" /> Print this visit's notes
-                  </Button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {mrn && (
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5" title="Everything that happened on this visit, in order (opens in a new tab)"
+                      onClick={() => window.open(`#/hospital/patients/${encodeURIComponent(mrn)}?story=${v.id}`, "_blank")}>
+                      <BookOpen className="h-3.5 w-3.5" /> Open story
+                    </Button>
+                  )}
+                  {mrn && v.notes.length > 0 && (
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => printNotes(mrn, { encounter: v.id })}>
+                      <Printer className="h-3.5 w-3.5" /> Print this visit's notes
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
           </div>

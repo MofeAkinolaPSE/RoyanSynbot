@@ -1,11 +1,13 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, DoorOpen, ClipboardCheck, HeartPulse, Stethoscope, FileText,
   FlaskConical, ScanLine, Pill, ReceiptText, Banknote, LogOut, AlertTriangle,
-  ChevronRight,
+  ChevronRight, Printer, ExternalLink,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { encounterStatusColor } from "@/lib/encounter-status";
@@ -16,6 +18,8 @@ import { RemoveFromRecordButton, RemovedEntries, type RemovableKind } from "@/co
 interface EncounterStoryPanelProps {
   encounterId: number;
   patientName?: string;
+  /** For the print buttons (notes of this visit). */
+  patientMrn?: string;
   onClose: () => void;
   /**
    * Open the record a timeline row refers to.
@@ -51,11 +55,18 @@ type StoryEvent = {
    * click handler existed.
    */
   open?: { kind: StoryRecordKind; record: any };
+  /** Which filter chip this moment belongs to. */
+  group?: StoryGroup;
   /** admin: this entry can be taken off the record (test / filler data) */
   remove?: { kind: RemovableKind; id: number; label: string };
 };
 
 export type StoryRecordKind = "lab" | "radiology" | "note" | "vitals" | "bill" | "prescription";
+type StoryGroup = "visit" | "vitals" | "notes" | "labs" | "scans" | "drugs" | "money";
+const GROUPS: { key: StoryGroup | "all"; label: string }[] = [
+  { key: "all", label: "Everything" }, { key: "notes", label: "Notes" }, { key: "vitals", label: "Vitals" },
+  { key: "labs", label: "Labs" }, { key: "scans", label: "Scans" }, { key: "drugs", label: "Drugs" }, { key: "money", label: "Bills & payments" },
+];
 
 // ── Building the story: every domain contributes its own moments (an order
 // placed, a result returned, a drug dispensed) rather than one flat "visit
@@ -93,7 +104,7 @@ function buildStory(data: any): StoryEvent[] {
     ].filter(Boolean);
     events.push({
       at: v.recorded_at ?? v.created_at, icon: HeartPulse, iconClass: "text-sky-500",
-      title: "Vitals recorded",
+      title: "Vitals recorded", group: "vitals",
       meta: v.recorded_by ? `By ${v.recorded_by}` : undefined,
       open: { kind: "vitals", record: v },
       detail: parts.length > 0 ? <p className="text-xs">{parts.join(" · ")}</p> : undefined,
@@ -104,7 +115,7 @@ function buildStory(data: any): StoryEvent[] {
     const codes = Array.isArray(enc.diagnosis_codes) ? enc.diagnosis_codes : [];
     events.push({
       at: enc.consultation_at, icon: Stethoscope, iconClass: "text-primary",
-      title: "Consultation started",
+      title: "Consultation started", group: "notes",
       meta: enc.consulting_doctor ? `Dr. ${enc.consulting_doctor}` : undefined,
       detail: (codes.length > 0 || enc.diagnosis_notes) ? (
         <div className="space-y-1">
@@ -125,12 +136,12 @@ function buildStory(data: any): StoryEvent[] {
       n.objective && `O: ${n.objective}`,
       n.assessment && `A: ${n.assessment}`,
       n.plan && `P: ${n.plan}`,
-    ].filter(Boolean).join("  ");
+    ].filter(Boolean).join("\n");
     events.push({
-      at: n.created_at, icon: FileText, iconClass: "text-violet-500",
+      at: n.created_at, icon: FileText, iconClass: "text-violet-500", group: "notes",
       title: n.note_title || (n.note_type ? `${n.note_type.replace(/_/g, " ")} note` : "Clinical note"),
       meta: n.author_name ? `By ${n.author_name}` : undefined,
-      detail: (soap || n.content) ? <p className="whitespace-pre-wrap">{soap || n.content}</p> : undefined,
+      detail: (soap || n.content) ? <p className="whitespace-pre-wrap text-sm leading-relaxed">{cleanNoteText(soap || n.content)}</p> : undefined,
       open: { kind: "note", record: n },
       remove: n.id ? { kind: "note", id: n.id, label: n.note_title || "Clinical note" } : undefined,
     });
@@ -140,7 +151,7 @@ function buildStory(data: any): StoryEvent[] {
   for (const r of data?.lab_results ?? []) resultsByOrder.set(r.lab_order_id, r);
   for (const o of data?.lab_orders ?? []) {
     events.push({
-      at: o.ordered_at, icon: FlaskConical, iconClass: "text-purple-500",
+      at: o.ordered_at, icon: FlaskConical, iconClass: "text-purple-500", group: "labs",
       title: `Lab ordered: ${o.test_name}`,
       meta: [o.urgency, o.status?.replace(/_/g, " ")].filter(Boolean).join(" · "),
       open: { kind: "lab", record: o },
@@ -149,7 +160,7 @@ function buildStory(data: any): StoryEvent[] {
     const res = resultsByOrder.get(o.id);
     if (res) {
       events.push({
-        at: res.resulted_at, icon: FlaskConical, iconClass: res.is_critical ? "text-red-500" : "text-green-500",
+        at: res.resulted_at, icon: FlaskConical, iconClass: res.is_critical ? "text-red-500" : "text-green-500", group: "labs",
         title: `Lab result: ${o.test_name}`,
         meta: res.interpretation ? res.interpretation.replace(/_/g, " ") : undefined,
         open: { kind: "lab", record: o },
@@ -169,7 +180,7 @@ function buildStory(data: any): StoryEvent[] {
 
   for (const o of data?.radiology_orders ?? []) {
     events.push({
-      at: o.ordered_at, icon: ScanLine, iconClass: "text-indigo-500",
+      at: o.ordered_at, icon: ScanLine, iconClass: "text-indigo-500", group: "scans",
       title: `Radiology ordered: ${o.modality?.toUpperCase() ?? "Imaging"}${o.body_part ? ` — ${o.body_part}` : ""}`,
       meta: [o.urgency, o.status?.replace(/_/g, " ")].filter(Boolean).join(" · "),
       detail: o.clinical_indication ? <p>{o.clinical_indication}</p> : undefined,
@@ -178,7 +189,7 @@ function buildStory(data: any): StoryEvent[] {
     });
     if (o.reported_at) {
       events.push({
-        at: o.reported_at, icon: ScanLine, iconClass: "text-green-500",
+        at: o.reported_at, icon: ScanLine, iconClass: "text-green-500", group: "scans",
         title: `Radiology report: ${o.modality?.toUpperCase() ?? "Imaging"}`,
         meta: o.radiologist_id ? `By ${o.radiologist_id}` : undefined,
         open: { kind: "radiology", record: o },
@@ -201,7 +212,7 @@ function buildStory(data: any): StoryEvent[] {
   }
   for (const rx of data?.prescriptions ?? []) {
     events.push({
-      at: rx.prescribed_at, icon: Pill, iconClass: "text-orange-500",
+      at: rx.prescribed_at, icon: Pill, iconClass: "text-orange-500", group: "drugs",
       title: `Prescribed: ${rx.drug_name}`,
       meta: [rx.dosage, rx.frequency, rx.route].filter(Boolean).join(" · "),
       detail: rx.special_instructions ? <p>{rx.special_instructions}</p> : undefined,
@@ -209,7 +220,7 @@ function buildStory(data: any): StoryEvent[] {
     });
     for (const d of dispensingByRx.get(rx.id) ?? []) {
       events.push({
-        at: d.dispensed_at, icon: Pill, iconClass: "text-green-500",
+        at: d.dispensed_at, icon: Pill, iconClass: "text-green-500", group: "drugs",
         title: `Dispensed: ${d.drug_name}`,
         meta: `${d.quantity_dispensed ?? "—"} ${d.unit ?? ""}${d.dispensed_by ? ` · By ${d.dispensed_by}` : ""}`,
         detail: d.batch_number ? <p className="text-xs text-muted-foreground">Batch {d.batch_number}</p> : undefined,
@@ -225,14 +236,15 @@ function buildStory(data: any): StoryEvent[] {
   }
   for (const b of data?.bills ?? []) {
     events.push({
-      at: b.billed_at, icon: ReceiptText, iconClass: "text-gold",
+      at: b.billed_at, icon: ReceiptText, iconClass: "text-gold", group: "money",
       title: `Bill generated: ${b.bill_number ?? `#${b.id}`}`,
       meta: `₦${Number(b.subtotal ?? 0).toLocaleString()} · ${b.status?.replace(/_/g, " ")}`,
       open: { kind: "bill", record: b },
     });
     for (const p of paymentsByBill.get(b.id) ?? []) {
       events.push({
-        at: p.received_at, icon: Banknote, iconClass: "text-green-500",
+        at: p.received_at, icon: Banknote, iconClass: "text-green-500", group: "money",
+        open: { kind: "bill", record: b },
         title: `Payment received`,
         meta: `₦${Number(p.amount ?? 0).toLocaleString()} · ${p.payment_method?.replace(/_/g, " ")}${p.reference ? ` · Ref ${p.reference}` : ""}`,
       });
@@ -246,7 +258,7 @@ function buildStory(data: any): StoryEvent[] {
       meta: enc.discharge_by ? `By ${enc.discharge_by}` : undefined,
       detail: enc.discharge_summary ? (
         <div className="space-y-1.5">
-          <p className="whitespace-pre-wrap">{enc.discharge_summary}</p>
+          <p className="whitespace-pre-wrap">{cleanNoteText(enc.discharge_summary)}</p>
           <button type="button" className="text-xs font-medium text-primary hover:underline"
             onClick={() => { void api.hospital.queue.dischargePdf(enc.id).catch((e: any) => window.alert(e?.message ?? "Could not open the summary")); }}>
             Print discharge summary
@@ -261,7 +273,8 @@ function buildStory(data: any): StoryEvent[] {
     .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 }
 
-export function EncounterStoryPanel({ encounterId, patientName, onClose, onOpenRecord }: EncounterStoryPanelProps) {
+export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onClose, onOpenRecord }: EncounterStoryPanelProps) {
+  const [group, setGroup] = useState<StoryGroup | "all">("all");
   const { data, isLoading } = useQuery({
     queryKey: ["encounter-story", encounterId],
     queryFn: () => api.hospital.queue.get(String(encounterId)),
@@ -269,6 +282,13 @@ export function EncounterStoryPanel({ encounterId, patientName, onClose, onOpenR
 
   const enc = data?.encounter;
   const story = useMemo(() => buildStory(data), [data]);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: story.length };
+    for (const e of story) c[e.group ?? "visit"] = (c[e.group ?? "visit"] ?? 0) + 1;
+    return c;
+  }, [story]);
+  const shown = group === "all" ? story : story.filter((e) => e.group === group);
+  const mrn = patientMrn ?? data?.encounter?.mrn ?? data?.encounter?.patient_mrn;
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -296,17 +316,51 @@ export function EncounterStoryPanel({ encounterId, patientName, onClose, onOpenR
               )}
             </div>
           </div>
+          {/* Direct-open buttons: the documents of this visit, one click away. */}
+          {enc && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {mrn && (counts.notes ?? 0) > 0 && (
+                <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => printNotes(mrn, { encounter: encounterId })}>
+                  <Printer className="h-3.5 w-3.5" /> Print this visit's notes
+                </Button>
+              )}
+              {enc.discharge_summary && (
+                <Button size="sm" variant="outline" className="h-8 gap-1.5"
+                  onClick={() => { void api.hospital.queue.dischargePdf(enc.id).catch((e: any) => window.alert(e?.message ?? "Could not open the summary")); }}>
+                  <LogOut className="h-3.5 w-3.5" /> Discharge summary
+                </Button>
+              )}
+              {mrn && (
+                <Button size="sm" variant="ghost" className="h-8 gap-1.5" onClick={() => window.open(`#/hospital/patients/${encodeURIComponent(mrn)}`, "_blank")}>
+                  <ExternalLink className="h-3.5 w-3.5" /> Full chart
+                </Button>
+              )}
+            </div>
+          )}
+          {story.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {GROUPS.filter((g) => g.key === "all" || (counts[g.key] ?? 0) > 0).map((g) => (
+                <button key={g.key} type="button" onClick={() => setGroup(g.key)}
+                  className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors",
+                    group === g.key ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>
+                  {g.label} <span className="tabular-nums opacity-75">{counts[g.key] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {enc?.patient_id && <div className="mb-3"><RemovedEntries patientId={enc.patient_id} /></div>}
           {isLoading ? (
             <div className="flex justify-center py-14"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+          ) : shown.length === 0 && story.length > 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-14">Nothing of this kind on this visit.</p>
           ) : story.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-14">No recorded activity for this encounter yet.</p>
           ) : (
             <ol className="relative border-l border-border ml-2.5 space-y-5">
-              {story.map((ev, i) => {
+              {shown.map((ev, i) => {
                 const Icon = ev.icon;
                 const canOpen = !!ev.open && !!onOpenRecord;
                 const body = (
@@ -316,7 +370,7 @@ export function EncounterStoryPanel({ encounterId, patientName, onClose, onOpenR
                       <span className="text-xs text-muted-foreground whitespace-nowrap">{fmtDateTime(ev.at)}</span>
                     </div>
                     {ev.meta && <p className="text-xs text-muted-foreground mt-0.5">{ev.meta}</p>}
-                    {ev.detail && <div className="text-xs text-foreground/90 mt-1 rounded-md bg-muted/40 px-2.5 py-1.5">{ev.detail}</div>}
+                    {ev.detail && <div className="mt-1 rounded-md border bg-background px-2.5 py-1.5 text-xs text-foreground">{ev.detail}</div>}
                   </>
                 );
                 return (
@@ -331,8 +385,8 @@ export function EncounterStoryPanel({ encounterId, patientName, onClose, onOpenR
                         className="group block w-full rounded-md -mx-2 px-2 py-1 text-left transition-colors hover:bg-muted/50"
                       >
                         {body}
-                        <span className="mt-1 inline-flex items-center gap-1 text-xs text-primary opacity-0 transition-opacity group-hover:opacity-100">
-                          Open record <ChevronRight className="h-3 w-3" />
+                        <span className="mt-1 inline-flex items-center gap-1 rounded border border-primary/30 px-1.5 py-0.5 text-xs font-medium text-primary group-hover:bg-primary/10">
+                          Open {ev.open!.kind === "radiology" ? "scan" : ev.open!.kind === "bill" ? "bill" : ev.open!.kind} <ChevronRight className="h-3 w-3" />
                         </span>
                       </button>
                     ) : body}
