@@ -26,19 +26,24 @@ export function LetterheadSwitch({ value, onChange, className }: {
   onChange: (b: Brand) => void;
   className?: string;
 }) {
+  // The same height and weight as the buttons beside it (Print, Email, View images), so the toolbar reads as one
+  // row (walkthrough, 10 Dec 2026: the small pill looked out of place next to them).
   return (
-    <span className={cn("print:hidden inline-flex items-center gap-1.5 text-xs text-muted-foreground", className)}>
-      <Printer className="h-3.5 w-3.5" />
-      <span className="hidden sm:inline">Letterhead</span>
-      <span className="inline-flex rounded-full border p-0.5">
+    <span className={cn("print:hidden inline-flex items-center gap-2", className)}>
+      <span className="flex items-center gap-1 text-sm font-medium text-muted-foreground">
+        <Printer className="h-4 w-4" /> Letterhead
+      </span>
+      <span role="radiogroup" aria-label="Letterhead" className="inline-flex h-9 items-stretch rounded-md border bg-background p-0.5">
         {LETTERHEADS.map((o) => (
           <button
             key={o.value}
             type="button"
+            role="radio"
+            aria-checked={value === o.value}
             onClick={() => onChange(o.value)}
             className={cn(
-              "rounded-full px-2.5 py-0.5 transition-colors",
-              value === o.value ? "bg-primary text-primary-foreground" : "hover:text-foreground",
+              "min-w-[84px] rounded-[5px] px-3 text-sm font-medium transition-colors",
+              value === o.value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             {o.label}

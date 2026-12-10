@@ -141,8 +141,51 @@ def recent(limit: int = 300) -> List[Dict[str, Any]]:
     for s in studies:
         p = known.get((s["patient_id"] or "").strip().upper())
         s["app_patient"] = {"id": p["id"], "mrn": p["mrn"], "name": p["name"]} if p else None
+    _attach_orders(studies)
     studies.sort(key=lambda s: s.get("received") or "", reverse=True)
     return studies
+
+
+def _attach_orders(studies: List[Dict[str, Any]]) -> None:
+    """Scancare's Recent studies (user, 10 Dec 2026): each upload with the scan order it belongs to, so the report can
+    be written or read from the same row. The order linked to the study, else the one whose number is the study's
+    accession number, else the patient's order nearest the study date (3 days before to 1 day after)."""
+    import datetime as _dt
+    from src.fin.db import q, tx
+    uids = [s["study_uid"] for s in studies if s.get("study_uid")]
+    pids = sorted({s["app_patient"]["id"] for s in studies if s.get("app_patient")})
+    cols = """id, patient_id, status, test_name, modality, pacs_study_uid, ordered_at, reported_at, verified_at,
+              (COALESCE(report, '') <> '' OR COALESCE(findings, '') <> '') AS has_report"""
+    with tx() as conn:
+        linked = {r["pacs_study_uid"]: r for r in q(conn, f"SELECT {cols} FROM royan_radiology_orders WHERE pacs_study_uid = ANY(%s)", (uids,))} if uids else {}
+        mine: Dict[Any, List[Dict[str, Any]]] = {}
+        if pids:
+            for r in q(conn, f"""SELECT {cols} FROM royan_radiology_orders WHERE patient_id = ANY(%s) AND external_source IS NULL
+                                 AND status <> 'cancelled' AND ordered_at > now() - interval '400 days' ORDER BY ordered_at DESC""", (pids,)):
+                mine.setdefault(r["patient_id"], []).append(r)
+    taken = {r["id"] for r in linked.values()}
+
+    def _day(v: Optional[str]):
+        try:
+            return _dt.date(int(v[:4]), int(v[4:6]), int(v[6:8])) if v and len(v) >= 8 else None
+        except ValueError:
+            return None
+
+    for s in studies:
+        o = linked.get(s.get("study_uid"))
+        cands = mine.get(s["app_patient"]["id"], []) if s.get("app_patient") else []
+        if not o and str(s.get("accession") or "").isdigit():
+            o = next((r for r in cands if str(r["id"]) == s["accession"]), None)
+        if not o and cands:
+            d = _day(s.get("date")) or _day(s.get("received"))
+            near = [r for r in cands if r["id"] not in taken and d and r["ordered_at"]
+                    and -1 <= (d - r["ordered_at"].date()).days <= 3]
+            o = min(near, key=lambda r: abs((d - r["ordered_at"].date()).days)) if near else None
+        if o:
+            taken.add(o["id"])
+        s["order"] = ({"id": o["id"], "status": o["status"], "test_name": o["test_name"], "modality": o["modality"],
+                       "has_report": o["has_report"], "verified": bool(o["verified_at"]), "linked": bool(o["pacs_study_uid"])}
+                      if o else None)
 
 
 def unmatched(limit: int = 300) -> List[Dict[str, Any]]:
