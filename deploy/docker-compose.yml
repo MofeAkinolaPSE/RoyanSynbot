@@ -384,6 +384,12 @@ services:
       ORTHANC__DICOM_MODALITIES_IN_DATABASE: "true"
       ORTHANC__OVERWRITE_INSTANCES: "true"
       ORTHANC__STABLE_AGE: "30"
+      # The index (a small database of what is stored) stays with the app's data on the main drive; the image files
+      # can go to a folder on a second disk (PACS_IMAGES_DIR, e.g. F:/RoyanPACS/images) so the main drive stays light.
+      # deploy/move-pacs-images.ps1 moves the images already stored and sets both lines in .env. Unset, nothing changes:
+      # index and images together in the orthanc_storage volume, as before.
+      ORTHANC__INDEX_DIRECTORY: "/var/lib/orthanc/db"
+      ORTHANC__STORAGE_DIRECTORY: "${PACS_STORAGE_DIRECTORY:-/var/lib/orthanc/db}"
       ORTHANC__CONCURRENT_JOBS: "2"
       ORTHANC__AUTHENTICATION_ENABLED: "true"
       ORTHANC__REGISTERED_USERS: '{"royan": "${ORTHANC_PASSWORD:-royan-pacs-change-me}"}'
@@ -395,6 +401,7 @@ services:
       VERBOSE_ENABLED: "false"
     volumes:
       - orthanc_storage:/var/lib/orthanc/db
+      - ${PACS_IMAGES_DIR:-orthanc_images}:/var/lib/orthanc/images
     networks:
       - royan_net
     deploy:
@@ -438,7 +445,8 @@ configs:
 
 volumes:
   pg_data:
-  orthanc_storage:      # the X-ray / CT images (PACS). Large: back it up separately from the database.
+  orthanc_storage:      # the PACS index, and the X-ray / CT images unless they were moved to PACS_IMAGES_DIR. Back up separately.
+  orthanc_images:       # placeholder mount when PACS_IMAGES_DIR is not set (unused then)
   backend_data:
   backend_static:
   portal_dist:
