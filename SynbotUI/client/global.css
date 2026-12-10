@@ -238,3 +238,13 @@
 .text-foreground\/75, .text-foreground\/80 { color: hsl(var(--foreground) / 0.9); }
 .text-muted-foreground\/50, .text-muted-foreground\/60,
 .text-muted-foreground\/70 { color: hsl(var(--muted-foreground)); }
+
+/* Tables fit the screen (Dec 2026). Cells marked "never wrap" pushed tables
+   wider than the page, so the last columns (often the actions) sat off-screen.
+   Inside the shared table, text wraps; figures, codes and dates stay on one
+   line; a row's buttons wrap onto a second line instead of widening the table.
+   The table still scrolls sideways if it truly cannot fit. */
+.pw-table td.whitespace-nowrap:not(.tabular-nums):not(.font-mono):not(.text-right) { white-space: normal; }
+.pw-table td { overflow-wrap: break-word; }
+.pw-table td .tabular-nums, .pw-table td .font-mono, .pw-table td.tabular-nums, .pw-table td.font-mono { overflow-wrap: normal; white-space: nowrap; }
+.pw-table td > div.flex:not(.flex-col), .pw-table td > span.flex:not(.flex-col) { flex-wrap: wrap; row-gap: 0.25rem; }

@@ -227,14 +227,14 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
           { label: "Disputed Bills",    value: stats.disputed_count ?? 0,      icon: <AlertTriangle className="h-4 w-4" />, color: "text-orange-400" },
           { label: "HMO Pending Claims", value: stats.hmo_pending_count ?? 0,  icon: <Building className="h-4 w-4" />,     color: "text-purple-400" },
         ].map(k => (
-          <Card key={k.label}>
-            <CardContent className="pt-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-muted-foreground">{k.label}</p>
-                  <p className={cn("text-xl font-bold", typeof k.value === "string" ? "text-lg" : "")}>{k.value}</p>
+          <Card key={k.label} className="shadow-sm">
+            <CardContent className="p-4">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-muted-foreground">{k.label}</p>
+                  <p className={cn("mt-1 font-bold tabular-nums leading-tight", typeof k.value === "string" ? "text-lg" : "text-2xl")}>{k.value}</p>
                 </div>
-                <span className={k.color}>{k.icon}</span>
+                <span className={cn("rounded-md bg-muted p-1.5", k.color)}>{k.icon}</span>
               </div>
             </CardContent>
           </Card>
@@ -259,40 +259,46 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
 
         {/* Bills tab */}
         <TabsContent value="bills" className="space-y-4">
-          {/* Inpatient vs outpatient queues — the cashier works one at a time. */}
-          <div className="mt-4 flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Queue</span>
-            <div className="inline-flex rounded-lg border p-0.5">
-              {[["all", "All"], ["opd", "Outpatient"], ["ipd", "Inpatient"]].map(([v, l]) => (
-                <button key={v} onClick={() => setCare(v)}
-                  className={cn("rounded-md px-3 py-1 text-xs font-medium transition-colors",
-                    care === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
-                  {l}
+          {/* One toolbar: queue (inpatient / outpatient), status, payer and company, evenly spaced. */}
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/30 px-3 py-2.5">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-muted-foreground">Queue</span>
+              <div className="inline-flex rounded-md border bg-background p-0.5">
+                {[["all", "All"], ["opd", "Outpatient"], ["ipd", "Inpatient"]].map(([v, l]) => (
+                  <button key={v} onClick={() => setCare(v)}
+                    className={cn("h-7 rounded px-3 text-xs font-medium transition-colors",
+                      care === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="h-6 w-px bg-border max-sm:hidden" />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-0.5 text-xs font-semibold text-muted-foreground">Status</span>
+              {["open", "all", ...BILL_STATUSES].map(s => (
+                <button key={s} onClick={() => setBillFilter(s)}
+                  className={cn("h-7 rounded-full border px-3 text-xs capitalize transition-colors",
+                    billFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted")}>
+                  {s === "all" ? "All" : s === "open" ? "To collect" : s.replace(/_/g, " ")}
                 </button>
               ))}
             </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {["open", "all", ...BILL_STATUSES].map(s => (
-              <button key={s} onClick={() => setBillFilter(s)}
-                className={cn("rounded-full border px-3 py-1 text-xs capitalize transition-colors",
-                  billFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
-                {s === "all" ? "All" : s === "open" ? "To collect" : s.replace(/_/g, " ")}
-              </button>
-            ))}
-            <select className="ml-auto h-8 rounded-md border bg-background px-2 text-xs" value={payer} onChange={(e) => setPayer(e.target.value)}>
-              <option value="all">All patients</option><option value="hmo">HMO patients</option><option value="private">Private patients</option>
-            </select>
-            <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
-              <option value="ROYAN">Royan Hospital bills</option><option value="SCANCARE">Scancare bills</option><option value="ALL">Both companies</option>
-            </select>
+            <div className="ml-auto flex items-center gap-2">
+              <select className="h-8 rounded-md border bg-background px-2 text-xs" value={payer} onChange={(e) => setPayer(e.target.value)}>
+                <option value="all">All patients</option><option value="hmo">HMO patients</option><option value="private">Private patients</option>
+              </select>
+              <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
+                <option value="ROYAN">Royan Hospital bills</option><option value="SCANCARE">Scancare bills</option><option value="ALL">Both companies</option>
+              </select>
+            </div>
           </div>
           <Card>
             <CardContent className="p-0">
               {billsLoading ? (
                 <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
               ) : (
-                <Table>
+                <Table className="[&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3">
                   <TableHeader>
                     <TableRow>
                       <TableHead>Bill #</TableHead>
@@ -345,26 +351,27 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                             <span className="font-mono">{b.patient_id != null ? String(b.patient_id) : "—"}</span>
                           )}
                         </TableCell>
-                        <TableCell className="text-right text-sm">{naira(b.subtotal)}</TableCell>
-                        <TableCell className="text-right text-xs">
+                        <TableCell className="whitespace-nowrap text-right text-sm tabular-nums">{naira(b.subtotal)}</TableCell>
+                        <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
                           {(b.hmo_covered ?? 0) > 0 ? (
                             <span className="text-green-700 dark:text-green-400 font-medium">{naira(b.hmo_covered)}</span>
                           ) : "—"}
                         </TableCell>
-                        <TableCell className="text-right text-xs text-muted-foreground">
+                        <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
                           {b.discount != null && b.discount > 0 ? naira(b.discount) : "—"}
                         </TableCell>
-                        <TableCell className={cn("text-right text-sm font-semibold", ((b as any).outstanding ?? b.patient_balance ?? 0) > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>
+                        <TableCell className={cn("whitespace-nowrap text-right text-sm font-semibold tabular-nums", ((b as any).outstanding ?? b.patient_balance ?? 0) > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>
                           {naira(b.patient_balance)}
                           {(b as any).amount_paid > 0 && ((b as any).outstanding ?? 0) > 0 && (
                             <span className="block text-xs font-normal text-muted-foreground">{naira((b as any).outstanding)} owing</span>
                           )}
                         </TableCell>
                         <TableCell><BillBadge status={b.status} /></TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
                           {b.billed_at ? new Date(b.billed_at).toLocaleDateString() : "—"}
                         </TableCell>
-                        <TableCell className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                        <TableCell className="w-[1%] text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex flex-wrap items-center justify-end gap-1">
                           {["pending", "partial"].includes(String(b.status)) && ((b as any).outstanding ?? 0) > 0 && (
                             <Button size="sm" className="h-7 px-2 text-xs" onClick={() => { setPanelTab(undefined); setPanelReceive(true); setPanelBill(b); }}>
                               Receive
@@ -378,6 +385,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                           <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice`, "_blank")}>
                             Invoice
                           </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -394,11 +402,12 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
 
         {/* HMO Claims tab */}
         <TabsContent value="claims" className="space-y-4">
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/30 px-3 py-2.5">
+            <span className="mr-0.5 text-xs font-semibold text-muted-foreground">Status</span>
             {["all", ...CLAIM_STATUSES].map(s => (
               <button key={s} onClick={() => setClaimFilter(s)}
-                className={cn("rounded-full border px-3 py-1 text-xs capitalize transition-colors",
-                  claimFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
+                className={cn("h-7 rounded-full border px-3 text-xs capitalize transition-colors",
+                  claimFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted")}>
                 {s === "all" ? "All" : s.replace(/_/g, " ")}
               </button>
             ))}
