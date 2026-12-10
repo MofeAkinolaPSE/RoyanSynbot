@@ -1,4 +1,5 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, FileText, FlaskConical, ImageIcon, Loader2, NotebookPen, ScanLine } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,16 @@ export function EncounterResults({ encounterId, onWriteNotes }: { encounterId: n
     refetchInterval: 30_000,
   });
   const scans: any[] = scansQ.data?.orders ?? [];
+  // The doctor reading this tab has seen these results: they leave "Results back" on their dashboard.
+  const qc = useQueryClient();
+  const seenKey = [...doneIds.filter((id) => resultFor(id)).map((id) => `lab:${id}`),
+                   ...scans.filter((sc) => SCAN_DONE.has(sc.status)).map((sc) => `scan:${sc.id}`)].join(",");
+  useEffect(() => {
+    if (!seenKey) return;
+    const items = seenKey.split(",").map((k) => { const [kind, id] = k.split(":"); return { kind: kind as "lab" | "scan", order_id: Number(id) }; });
+    void api.hospital.queue.markResultsSeen(items).then(() => qc.invalidateQueries({ queryKey: ["results-seen"] })).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seenKey]);
 
   return (
     <div className="space-y-3">

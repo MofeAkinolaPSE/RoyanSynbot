@@ -7,8 +7,8 @@
  *   <ViewReportButton kind="lab" orderIds={[id]} />      one or more lab tests of one patient
  *   <ViewReportButton kind="scan" orderIds={[id]} />     one scan
  */
-import { useRef, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, ImageIcon, Loader2, Printer } from "lucide-react";
 import { openImages } from "@/components/radiology/PatientImages";
 import { Badge } from "@/components/ui/badge";
@@ -335,6 +335,16 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
     enabled: open && orderIds.length > 0,
   });
   const r: Dict | undefined = q.data;
+  // Opening a report counts as seeing the result: it leaves my "Results back".
+  const qc = useQueryClient();
+  useEffect(() => {
+    if (!open || !r) return;
+    const items = orderIds.map((id) => ({ kind, order_id: Number(id) })).filter((i) => Number.isFinite(i.order_id));
+    if (items.length) {
+      void api.hospital.queue.markResultsSeen(items).then(() => qc.invalidateQueries({ queryKey: ["results-seen"] })).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, !!r, kind, orderIds.join(",")]);
   // Let the user override which letterhead this prints on, without changing the data. Defaults to the report's own.
   const [brand, setBrand] = useState<Brand | null>(null);
   const shown = r ? { ...r, company: brand ?? companyKey(r) } : r;
