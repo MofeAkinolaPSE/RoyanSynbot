@@ -20,6 +20,15 @@ FROM python:3.12-slim-bookworm
 # Apply OS security patches to the runtime image
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 
+# pg_dump for the nightly database backup (src/services/backups.py). It must be at least the server's major
+# version (the db service runs PostgreSQL 17) and Debian bookworm ships 15, so it comes from the PostgreSQL apt repo.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+ && install -d /usr/share/postgresql-common/pgdg \
+ && python -c "import urllib.request; urllib.request.urlretrieve('https://www.postgresql.org/media/keys/ACCC4CF8.asc', '/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc')" \
+ && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /backend
 
 COPY --from=builder /root/.local /root/.local

@@ -4,6 +4,7 @@ import ProfileSetup from "./ProfileSetup";
 import { NotificationBell } from "./NotificationBell";
 import { CriticalResultAlert } from "./lab/CriticalResultAlert";
 import { DoctorPromptAlert } from "./opd/DoctorPromptAlert";
+import { BackupAlert } from "./admin/BackupPanel";
 import { ClockPill } from "./staff/ws-kit";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -96,6 +97,7 @@ const Layout = () => {
             <NotificationBell />
           </div>
         </div>
+        {isAuthenticated && <BackupAlert />}
         {/* Page content */}
         <div className="relative z-10 px-3 pb-8 pt-5 sm:px-6">
           <Outlet />
