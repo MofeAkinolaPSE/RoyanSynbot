@@ -1590,7 +1590,7 @@ export const api = {
         sendJson<any>('/queue/room-assignments/' + id, 'DELETE', {}),
       getActiveEncounter: (patientId: string | number) =>
         fetchRaw<{ active_encounter: any | null }>('/queue/patients/' + patientId + '/active-encounter'),
-      list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number; within_hours?: number }) => {
+      list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number; within_hours?: number; older_than_hours?: number }) => {
         const qs = new URLSearchParams();
         if (params?.status)      qs.set('status', params.status);
         if (params?.department)  qs.set('department', params.department);
@@ -1601,6 +1601,7 @@ export const api = {
         if (params?.limit)       qs.set('limit', String(params.limit));
         if (params?.exclude_inpatients) qs.set('exclude_inpatients', 'true');
         if (params?.within_hours) qs.set('within_hours', String(params.within_hours));
+        if (params?.older_than_hours) qs.set('older_than_hours', String(params.older_than_hours));
         return fetchRaw<any>('/queue/encounters' + (qs.toString() ? '?' + qs : ''));
       },
       // Item 3.4: each specialist clinic with today's queue counts

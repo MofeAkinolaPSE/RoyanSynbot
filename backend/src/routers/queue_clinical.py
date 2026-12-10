@@ -702,6 +702,7 @@ def specialist_clinics_today(user=Depends(verify_jwt)):
     and the longest wait of anyone not yet seen. Busy clinics first; quiet ones follow so a clinic can be opened
     even before its first patient arrives."""
     from src.fin.db import q as _q, tx as _tx
+    from src.services.hospital_ops import LIVE_QUEUE_SQL
     pre = list(PRE_DOCTOR_STATUSES)
     with _tx() as conn:
         rows = _q(conn, """
@@ -709,8 +710,10 @@ def specialist_clinics_today(user=Depends(verify_jwt)):
                 SELECT COALESCE(e.clinic_specialty, 'Antenatal') AS specialty, e.status, e.created_at
                 FROM royan_encounters e
                 WHERE e.external_source IS NULL AND (e.clinic_specialty IS NOT NULL OR e.visit_purpose = 'antenatal')
-                  AND (e.status <> 'discharged' OR e.discharge_at::date = CURRENT_DATE)
-                  AND e.created_at > now() - interval '2 days')
+                  -- the same live queue as everywhere else (services/hospital_ops.py LIVE_QUEUE_SQL), plus today's
+                  -- discharges for "seen and gone home today"
+                  AND (({live})
+                       OR (e.status = 'discharged' AND (e.discharge_at AT TIME ZONE 'Africa/Lagos')::date = (now() AT TIME ZONE 'Africa/Lagos')::date)))
             SELECT t.specialty,
                    count(d.*) FILTER (WHERE d.status = ANY(%(pre)s)) AS waiting,
                    count(d.*) FILTER (WHERE d.status = 'consulting') AS with_doctor,
@@ -720,7 +723,7 @@ def specialist_clinics_today(user=Depends(verify_jwt)):
             FROM (SELECT specialty FROM royan_consultation_tariffs WHERE is_active AND specialty <> 'General Practice'
                   UNION SELECT specialty FROM today) t
             LEFT JOIN today d ON d.specialty = t.specialty
-            GROUP BY t.specialty""", {"pre": pre})
+            GROUP BY t.specialty""".replace("{live}", LIVE_QUEUE_SQL), {"pre": pre})
     for r in rows:
         for k in ("waiting", "with_doctor", "after_doctor", "done_today"):
             r[k] = int(r[k] or 0)
@@ -938,6 +941,9 @@ def list_encounters(
     ),
     within_hours: Optional[int] = Query(None, ge=1, le=24 * 31,
                                         description="Only visits opened in the last N hours: the OPD queue starts afresh every 24 h"),
+    older_than_hours: Optional[int] = Query(None, ge=1, le=24 * 365,
+                                            description="Only visits opened MORE than N hours ago: the visits left open from earlier "
+                                                        "days, which are not on today's queue (Queue & Flow's 'Open from earlier days')"),
     limit: int = Query(50, ge=1, le=200),
     user=Depends(verify_jwt),
 ):
@@ -984,6 +990,9 @@ def list_encounters(
         from datetime import timedelta as _td
         since = (datetime.now(timezone.utc) - _td(hours=within_hours)).isoformat()
         query = query.gte("created_at", since)
+    if older_than_hours:
+        from datetime import timedelta as _td
+        query = query.lt("created_at", (datetime.now(timezone.utc) - _td(hours=older_than_hours)).isoformat())
     result = query.execute()
     encounters = _enrich_encounters(result.data or [])
 
