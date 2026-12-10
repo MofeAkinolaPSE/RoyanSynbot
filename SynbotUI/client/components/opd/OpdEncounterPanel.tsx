@@ -30,6 +30,7 @@ import { EncounterResults } from "@/components/opd/EncounterResults";
 import { Printer } from "lucide-react";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
+import { PastVisits, usePastVisits } from "@/components/opd/PastVisits";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
@@ -130,6 +131,10 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const [referralForm, setReferralForm] = useState({ ...emptyReferral });
 
   const encounterId = String(initialEncounter.id);
+  // Earlier encounters (with their notes) for the Past visits tab and the Summary's last-visit line.
+  const { visits: pastVisits } = usePastVisits(initialEncounter.patient_id, initialEncounter.id);
+  const pastWithNotes = pastVisits.filter((v) => v.notes.length).length;
+  const lastVisit = pastVisits[0];
 
   // Live encounter (status/orders can change from actions taken inside this panel)
   const { data: encData, isLoading: encLoading } = useQuery({
@@ -555,6 +560,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
             <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col min-h-0">
               <TabsList className="mx-5 mt-3 bg-muted border border-border shrink-0 flex-wrap h-auto">
                 <TabsTrigger value="summary">Summary</TabsTrigger>
+                <TabsTrigger value="history">Past visits{pastWithNotes > 0 ? ` (${pastWithNotes})` : ""}</TabsTrigger>
                 <TabsTrigger value="vitals">Vitals</TabsTrigger>
                 <TabsTrigger value="results" data-tour-id="consult-results-tab">Results</TabsTrigger>
                 <TabsTrigger value="notes">Notes</TabsTrigger>
@@ -569,8 +575,26 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   <EncounterResults encounterId={encounterId} onWriteNotes={() => setTab("notes")} />
                 </TabsContent>
 
+                {/* ── Past visits: earlier encounters with their notes, readable here and printable per visit ── */}
+                <TabsContent value="history" className="mt-0">
+                  <PastVisits patientId={initialEncounter.patient_id} mrn={initialEncounter.mrn} currentEncounterId={encounterId} />
+                </TabsContent>
+
                 {/* ── Summary ── */}
                 <TabsContent value="summary" className="mt-0 space-y-4">
+                  {lastVisit && (
+                    <button type="button" onClick={() => setTab("history")}
+                      className="w-full rounded-md border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-left transition-colors hover:bg-blue-500/10">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-800 dark:text-blue-300">
+                        Last visit · {new Date(lastVisit.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                        {lastVisit.department ? ` · ${lastVisit.department}` : ""}
+                      </p>
+                      <p className="line-clamp-2 text-sm text-foreground">
+                        {lastVisit.chief_complaint || (lastVisit.notes[0] ? cleanNoteText(lastVisit.notes[lastVisit.notes.length - 1].assessment || lastVisit.notes[lastVisit.notes.length - 1].content) : "No notes on that visit")}
+                      </p>
+                      <p className="text-xs font-medium text-primary">All {pastVisits.length} earlier visit{pastVisits.length === 1 ? "" : "s"} →</p>
+                    </button>
+                  )}
                   <section>
                     <SectionLabel icon={<HeartPulse className="h-3.5 w-3.5" />} label="Latest Vitals" />
                     {latestVitals && (latestVitals.recorded_at || latestVitals.created_at) && (
