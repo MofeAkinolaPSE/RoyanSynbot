@@ -624,6 +624,7 @@ from src.routers.nursing import router as nursing_router
 from src.routers.radiology import router as radiology_router
 from src.routers.pacs import router as pacs_router
 from src.routers.record_cleanup import router as record_cleanup_router
+from src.routers.backups import router as backups_router
 from src.routers.theatre import router as theatre_router
 from src.routers.mch_obgyn import router as mch_router
 from src.routers.notifications import router as notifications_router
@@ -665,6 +666,7 @@ app.include_router(consent_router)
 app.include_router(fee_schedule_router)
 app.include_router(nursing_router)
 app.include_router(pacs_router)        # before radiology: /radiology/images, /radiology/viewer, /radiology/image-server
+app.include_router(backups_router)   # /admin/backups: nightly database dump + PACS image copy (Settings > Backups)
 app.include_router(record_cleanup_router)   # /clinical/records: admin removes test entries from a record
 app.include_router(radiology_router)
 from src.routers.department_stores import router as department_stores_router
@@ -908,6 +910,33 @@ async def _start_campaign_sender():
         asyncio.create_task(_loop())
     except Exception:
         pass
+
+@app.on_event("startup")
+async def _start_backups():
+    """User, 10 Dec 2026: the database dump and the PACS image copy run on their own every night at the hour set in
+    Settings > Backups; one missed while the server was off is made when it is back (services/backups.py). Leader only."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import backups as _b
+        await asyncio.sleep(90)
+        while True:
+            try:
+                started = await asyncio.to_thread(_b.tick)
+                if started:
+                    logging.info("backups started: %s", started)
+            except Exception:
+                logging.exception("backup schedule check failed")
+            await asyncio.sleep(300)
+
+    try:
+        asyncio.create_task(_loop())
+    except Exception:
+        pass
+
 
 @app.on_event("startup")
 async def _start_inbox_poller():

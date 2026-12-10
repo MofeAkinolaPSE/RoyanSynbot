@@ -36,9 +36,19 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-royan}:${POSTGRES_PASSWORD:-royan_secure_pass}@db:5432/${POSTGRES_DB:-royan_hospital}
       - POSTGRES_HOST=db
       - REDIS_URL=redis://redis:6379/0
+      # Backups (Settings > Backups): the same folders as the server sees them, for the screen. Empty = not set up.
+      - BACKUP_MAIN_HOST=${BACKUP_DIR:-deploy/backups}
+      - BACKUP_COPY_HOST=${BACKUP_COPY_DIR:-}
+      - PACS_BACKUP_HOST=${PACS_BACKUP_DIR:-}
     volumes:
       - backend_data:/app/data
       - backend_static:/app/static
+      # Nightly backups (backend/src/services/backups.py; set the folders in .env - see .env.example)
+      - ${BACKUP_DIR:-./backups}:/backups/main
+      - ${BACKUP_COPY_DIR:-backup_copy}:/backups/copy
+      - ${PACS_BACKUP_DIR:-pacs_backup}:/backups/pacs
+      - orthanc_storage:/pacs/index:ro
+      - ${PACS_IMAGES_DIR:-orthanc_images}:/pacs/images:ro
     networks:
       - royan_net
     depends_on:
@@ -410,38 +420,9 @@ services:
           cpus: '1.0'
           memory: 1G
 
-  # ── Daily Backup Job ──────────────────────────────────────────────────────
-  backup:
-    image: postgres:18-alpine
-    container_name: royan_backup
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD:-royan_secure_pass}
-    volumes:
-      - backup_data:/backups
-      - ./scripts/backup.sh:/backup.sh:ro
-    networks:
-      - royan_net
-    depends_on:
-      db:
-        condition: service_healthy
-    # Run backup every day at 02:00; container stays up via cron
-    entrypoint: ["/bin/sh", "-c", "crond -f -d 8 & tail -f /dev/null"]
-    command: []
-    # Inject crontab on startup
-    configs:
-      - source: backup_cron
-        target: /var/spool/cron/crontabs/root
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 256M
-
-configs:
-  backup_cron:
-    content: "0 2 * * * /backup.sh >> /backups/backup.log 2>&1\n"
+  # The nightly database backup and PACS image copy are made by the backend itself (Settings > Backups,
+  # backend/src/services/backups.py) - the old 02:00 cron container is gone. Remove its leftover container with
+  # docker compose up -d --remove-orphans. Its old dumps stay in the backup_data volume below.
 
 volumes:
   pg_data:
@@ -450,7 +431,9 @@ volumes:
   backend_data:
   backend_static:
   portal_dist:
-  backup_data:
+  backup_data:          # the old cron container's dumps (no longer written)
+  backup_copy:          # placeholder mount when BACKUP_COPY_DIR is not set (no second copy then)
+  pacs_backup:          # placeholder mount when PACS_BACKUP_DIR is not set (PACS not backed up then)
   nginx_ssl:
   glitchtip_uploads:
   certbot_conf:

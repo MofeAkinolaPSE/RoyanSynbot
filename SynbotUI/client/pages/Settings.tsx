@@ -10,6 +10,8 @@ import { getSynbotConfig } from "@/lib/wp-config";
 import { authClient } from "@/lib/auth-client";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
+import { useAuth } from "@/components/AuthProvider";
+import { BackupPanel } from "@/components/admin/BackupPanel";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -35,6 +37,8 @@ function loadStoredSettings(): Partial<SettingsPayload> {
 }
 
 const Settings = () => {
+  const { roles } = useAuth();
+  const isAdmin = roles.includes("admin");
   const { theme, setTheme } = useTheme();
   const isDark = theme === "dark" || (theme === "system" && typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 
@@ -119,7 +123,7 @@ const Settings = () => {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={motionTransitions.standard}
-      className="pw-page-surface max-w-4xl space-y-8 p-8"
+      className="pw-page-surface max-w-6xl space-y-8 p-8"
     >
       {/* Header */}
       <div>
@@ -128,6 +132,16 @@ const Settings = () => {
           Local UI preferences and runtime session/config visibility for Royan Hospital
         </p>
       </div>
+
+      {isAdmin && (
+        <section id="backups" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
+          <div>
+            <h2 className="text-xl font-semibold text-foreground">Backups</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Every night the whole database is saved on the server (and a second copy on another disk), and new X-ray / CT images are copied to the backup disk.</p>
+          </div>
+          <BackupPanel />
+        </section>
+      )}
 
       {(!hasConfigApi || !hasSessionToken) && (
         <div className="flex gap-3 rounded-xl border border-warning/30 bg-warning/15 p-4">

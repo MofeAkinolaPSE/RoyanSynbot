@@ -55,3 +55,6 @@ deploy/hospital-ca/
 # ScanCare PACS site-visit photos and recordings - they show real patients. Only the prep notes go in git.
 backend/docs/Post-deployment-mods/Scancare pacs/*
 !backend/docs/Post-deployment-mods/Scancare pacs/PACS_MEETING_PREP.md
+
+# Nightly database dumps when BACKUP_DIR is not set (deploy/backups) - patient data, never in git
+deploy/backups/

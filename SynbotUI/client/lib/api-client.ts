@@ -302,6 +302,16 @@ async function downloadGet(endpoint: string): Promise<void> {
   triggerBlobDownload(await res.blob(), match ? match[1] : "download");
 }
 
+/** GET with the session token and hand back the raw Response - for large files streamed straight to disk. */
+async function fetchResponse(endpoint: string): Promise<Response> {
+  let token = await getBearerToken();
+  const doFetch = () => fetch(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
+  let res = await doFetch();
+  if (res.status === 401 && await authClient.refresh()) { token = await getBearerToken(); res = await doFetch(); }
+  if (!res.ok) throw await toApiError(res, `Download failed for ${endpoint}`);
+  return res;
+}
+
 /** GET a file (e.g. an inspection photo) with the session token, as a blob - for <img> via URL.createObjectURL. */
 async function fetchBlob(endpoint: string): Promise<Blob> {
   let token = await getBearerToken();
@@ -437,6 +447,14 @@ async function sendDelete<T>(endpoint: string): Promise<T> {
 }
 
 export const api = {
+  /** Settings > Backups (administrators): nightly database dump + PACS image copy (backend services/backups.py). */
+  adminBackups: {
+    summary: () => fetchRaw<any>("/admin/backups"),
+    saveSettings: (body: { db_enabled: boolean; pacs_enabled: boolean; run_hour: number; keep_last: number }) =>
+      sendJson<any>("/admin/backups/settings", "PUT", body),
+    run: (what: "DATABASE" | "PACS") => sendJson<any>("/admin/backups/run", "POST", { what }),
+    download: (id: string) => fetchResponse(`/admin/backups/${id}/download`),
+  },
   dashboard: {
     inventory: () => fetchJson<InventoryDashboardData>("/dashboard/inventory"),
     workforce: () => fetchJson<WorkforceDashboardData>("/dashboard/workforce"),
