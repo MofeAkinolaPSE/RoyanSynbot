@@ -1620,6 +1620,8 @@ export const api = {
       callPatient:  (id: string | number, room?: string) => sendJson<any>('/queue/encounters/' + id + '/call', 'POST', { room }),
       assignNurse:  (id: string | number, nurseId: string | null) => sendJson<any>('/queue/encounters/' + id + '/assign-nurse', 'PATCH', { nurse_id: nurseId }),
       listNotes:    (id: string) => fetchRaw<any>('/queue/encounters/' + id + '/notes'),
+      /** Everything recorded on one encounter, newest first (vitals, notes, drugs, labs, scans, charges…). */
+      activity:     (id: string | number) => fetchRaw<any>('/queue/encounters/' + id + '/activity'),
       addNote:      (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/notes', 'POST', p),
       pauseConsultation:  (id: string | number, reason?: string) => sendJson<any>('/queue/encounters/' + id + '/pause', 'POST', { reason }),
       resumeConsultation: (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/resume', 'POST', {}),
@@ -1754,6 +1756,9 @@ export const api = {
       sendToCashier: (encounterId: number | string) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/send-to-cashier', 'POST', {}),
       /** Admin: take a test / filler entry off a patient's record (kept, can be put back). */
+      removeVisit: (encounterId: number | string, reason: string) =>
+        sendJson<{ ok: boolean; archive_id: number; label: string; removed: Record<string, number>; voided_bills: number }>(
+          '/clinical/records/remove-visit', 'POST', { encounter_id: Number(encounterId), reason }),
       removeRecordEntry: (kind: 'lab' | 'scan' | 'note' | 'prescription', id: number | string, reason: string) =>
         sendJson<{ ok: boolean; archive_id: number; label: string }>('/clinical/records/remove', 'POST', { kind, id: Number(id), reason }),
       removedRecordEntries: (patientId?: number | string) =>

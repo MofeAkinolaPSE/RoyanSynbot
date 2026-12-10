@@ -1,8 +1,9 @@
 import { useEffect } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, Printer } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { cleanNoteText, isNursingNote } from "@/lib/note-text";
 
 /**
  * Full patient record, print-ready — for the legal / court requests the client
@@ -24,6 +25,12 @@ const fmt = (v?: string | null) => (v ? new Date(v).toLocaleString() : "—");
 
 export default function PatientRecordPrint() {
   const { mrn } = useParams<{ mrn: string }>();
+  // ?notes=1 prints notes only; kind=doctor|nursing, encounter=<id> and note=<id> narrow it.
+  const [params] = useSearchParams();
+  const notesOnly = params.get("notes") === "1";
+  const kind = params.get("kind");
+  const onlyEncounter = params.get("encounter");
+  const onlyNote = params.get("note");
 
   const profileQ = useQuery({
     queryKey: ["record-print-profile", mrn],
@@ -51,7 +58,14 @@ export default function PatientRecordPrint() {
 
   const loading = profileQ.isLoading || encQ.isLoading || notesQ.isLoading;
   const encounters: any[] = encQ.data?.encounters ?? [];
-  const notes: any[] = notesQ.data?.notes ?? [];
+  const notes: any[] = (notesQ.data?.notes ?? []).filter((n: any) =>
+    (!onlyNote || String(n.id) === onlyNote)
+    && (!onlyEncounter || String(n.encounter_id) === onlyEncounter)
+    && (kind !== "nursing" || isNursingNote(n))
+    && (kind !== "doctor" || !isNursingNote(n)));
+  const docTitle = !notesOnly ? "Confidential patient medical record"
+    : onlyNote ? "Clinical note"
+    : kind === "nursing" ? "Nurses' notes" : kind === "doctor" ? "Doctors' notes" : "Clinical notes";
   const signatures: Record<string, string> = notesQ.data?.signatures ?? {};
   const problems: any[] = problemsQ.data?.problems ?? [];
 
@@ -115,7 +129,7 @@ export default function PatientRecordPrint() {
       <div className="rp-head">
         <div>
           <h1>Royan Hospital</h1>
-          <div className="rp-muted">Confidential patient medical record</div>
+          <div className="rp-muted">{docTitle}</div>
         </div>
         <div className="rp-muted" style={{ textAlign: "right" }}>
           Printed {new Date().toLocaleString()}<br />
@@ -133,7 +147,7 @@ export default function PatientRecordPrint() {
         <div><span className="rp-label">Blood group:</span> {patient.blood_group ?? "—"}</div>
       </div>
 
-      {problems.length > 0 && (
+      {!notesOnly && problems.length > 0 && (
         <>
           <h2>Problem list</h2>
           <ul style={{ fontSize: 13, margin: 0, paddingLeft: 18 }}>
@@ -147,10 +161,16 @@ export default function PatientRecordPrint() {
         </>
       )}
 
-      <h2>Encounters</h2>
-      {encounters.length === 0 && <p className="rp-muted">No encounters on record.</p>}
-      {encounters.map((e: any) => {
+      <h2>{notesOnly ? docTitle : "Encounters"}</h2>
+      {notesOnly && notes.length === 0 && <p className="rp-muted">No notes match.</p>}
+      {!notesOnly && encounters.length === 0 && <p className="rp-muted">No encounters on record.</p>}
+      {[...encounters, ...[...notesByEncounter.keys()].filter((k) => !encounters.some((e: any) => String(e.id) === k)).map((k) => ({ id: k, orphan: true }))]
+        .filter((e: any) => !notesOnly || (notesByEncounter.get(String(e.id)) ?? []).length > 0)
+        .map((e: any) => {
         const encNotes = notesByEncounter.get(String(e.id)) ?? [];
+        if (e.orphan) {
+          return <div key={`o${e.id}`} className="rp-enc"><h3>{e.id === "none" ? "Notes not tied to a visit" : "Notes from an earlier visit"}</h3>{encNotes.map((n: any) => <PrintedNote key={n.id} n={n} signatures={signatures} />)}</div>;
+        }
         return (
           <div key={e.id} className="rp-enc">
             <h3>
@@ -166,37 +186,39 @@ export default function PatientRecordPrint() {
             {encNotes.length === 0 ? (
               <p className="rp-muted" style={{ marginTop: 8 }}>No notes recorded for this encounter.</p>
             ) : (
-              encNotes.map((n: any) => (
-                <div key={n.id} className="rp-note">
-                  <div className="rp-muted">
-                    {(n.note_title || n.note_type || "Clinical note")} · {fmt(n.created_at)}
-                    {n.author_name ? ` · ${n.author_name}` : ""}{n.signed_at ? " · signed" : " · unsigned"}
-                  </div>
-                  {n.subjective && <div className="rp-field"><span className="rp-label">S: </span>{n.subjective}</div>}
-                  {n.objective && <div className="rp-field"><span className="rp-label">O: </span>{n.objective}</div>}
-                  {n.assessment && <div className="rp-field"><span className="rp-label">A: </span>{n.assessment}</div>}
-                  {n.plan && <div className="rp-field"><span className="rp-label">P: </span>{n.plan}</div>}
-                  {!n.subjective && !n.objective && !n.assessment && !n.plan && n.content && (
-                    <div className="rp-field">{n.content}</div>
-                  )}
-                  {(n.addenda ?? []).map((a: any) => (
-                    <div key={a.id} className="rp-field" style={{ paddingLeft: 12, color: "#475569" }}>
-                      <span className="rp-label">Addendum</span>{a.author_name ? ` (${a.author_name})` : ""}: {a.content}
-                    </div>
-                  ))}
-                  {n.signed_at && n.signed_by && signatures[String(n.signed_by)] && (
-                    <img className="rp-sig" src={signatures[String(n.signed_by)]} alt="Signature" />
-                  )}
-                </div>
-              ))
+              encNotes.map((n: any) => <PrintedNote key={n.id} n={n} signatures={signatures} />)
             )}
           </div>
         );
       })}
 
       <p className="rp-muted" style={{ marginTop: 24, borderTop: "1px solid #cbd5e1", paddingTop: 8 }}>
-        End of record for {fullName} ({patient.mrn}). Generated by Royan Hospital on {new Date().toLocaleString()}.
+        End of {notesOnly ? docTitle.toLowerCase() : "record"} for {fullName} ({patient.mrn}). Generated by Royan Hospital on {new Date().toLocaleString()}.
       </p>
+    </div>
+  );
+}
+
+function PrintedNote({ n, signatures }: { n: any; signatures: Record<string, string> }) {
+  const soap = (["subjective", "objective", "assessment", "plan"] as const).filter((k) => n[k]);
+  return (
+    <div className="rp-note">
+      <div className="rp-muted">
+        <b>{isNursingNote(n) ? "Nursing" : "Doctor"}</b> · {(n.note_title || String(n.note_type || "clinical").replace(/_/g, " ") + " note")} · {fmt(n.created_at)}
+        {n.author_name ? ` · ${n.author_name}` : ""}{n.signed_at ? " · signed" : " · unsigned"}
+      </div>
+      {soap.map((k) => (
+        <div key={k} className="rp-field"><span className="rp-label">{k[0].toUpperCase()}: </span>{cleanNoteText(n[k])}</div>
+      ))}
+      {soap.length === 0 && n.content && <div className="rp-field">{cleanNoteText(n.content)}</div>}
+      {(n.addenda ?? []).map((a: any) => (
+        <div key={a.id} className="rp-field" style={{ paddingLeft: 12, color: "#334155" }}>
+          <span className="rp-label">Addendum</span>{a.author_name ? ` (${a.author_name})` : ""}: {cleanNoteText(a.content)}
+        </div>
+      ))}
+      {n.signed_at && n.signed_by && signatures[String(n.signed_by)] && (
+        <img className="rp-sig" src={signatures[String(n.signed_by)]} alt="Signature" />
+      )}
     </div>
   );
 }

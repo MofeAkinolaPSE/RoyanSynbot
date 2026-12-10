@@ -26,9 +26,12 @@ import { HeartPulse, NotebookPen, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
-import { Pill, Stethoscope, BellRing } from "lucide-react";
+import { Pill, Stethoscope, BellRing, Printer } from "lucide-react";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
+import { StayActivity } from "@/components/wards/StayActivity";
+import { cleanNoteText, printNotes } from "@/lib/note-text";
+import { RemoveVisitButton } from "@/components/patient/RemoveFromRecord";
 
 interface BedWorkspacePanelProps {
   bed: {
@@ -47,6 +50,10 @@ interface BedWorkspacePanelProps {
     notes?: string;
   } & Record<string, any>;
   onClose: () => void;
+  /** Which page opens first: the bed and patient, or everything done on the stay. */
+  initialPage?: "bed" | "activity";
+  /** Who opened it: their actions are listed first. */
+  role?: "doctor" | "nurse";
 }
 
 function ageFromDob(dob?: string): string {
@@ -72,7 +79,8 @@ function bedLengthOfStay(admitted?: string | null): string | undefined {
   return `${days} day${days === 1 ? "" : "s"}${hours ? `, ${hours}h` : ""}`;
 }
 
-export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePanelProps) {
+export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed", role }: BedWorkspacePanelProps) {
+  const [page, setPage] = useState<"bed" | "activity">(initialPage);
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -136,7 +144,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
     enabled: !!initialBed.patient_mrn && !!initialBed.current_patient_id,
     refetchInterval: 30_000,
   });
-  const latestVitals: any = (profileData?.vitals ?? [])[0];
+  const allVitals: any[] = profileData?.vitals ?? [];
+  const latestVitals: any = allVitals[0];
 
   // The occupant's theatre cases — the Surgery shortcut opens the most recent, or books one.
   const { data: theatreData } = useQuery({
@@ -189,7 +198,16 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
     enabled: !!b.current_encounter_id,
     refetchInterval: 30_000,
   });
-  const recentNotes: any[] = (notesData?.notes ?? notesData ?? []).slice?.(0, 3) ?? [];
+  const recentNotes: any[] = (notesData?.notes ?? notesData ?? []).slice?.(0, 4) ?? [];
+  // This stay's vitals, newest first: the trend a ward round reads, not just the last set.
+  const stayVitals: any[] = allVitals.filter((v: any) => !b.current_encounter_id || !v.encounter_id
+    || String(v.encounter_id) === String(b.current_encounter_id)).slice(0, 6);
+  // Whatever a sub-panel saved shows here (and on Activity) as soon as it closes.
+  const refreshStay = () => {
+    void qc.invalidateQueries({ queryKey: ["stay-activity"] });
+    void qc.invalidateQueries({ queryKey: ["bed-panel-notes"] });
+    void qc.invalidateQueries({ queryKey: ["bed-panel-profile"] });
+  };
 
   // Quick orders from the bedside — a lab test or a scan on the occupant's encounter.
   const [orderKind, setOrderKind] = useState<"lab" | "rad" | null>(null);
@@ -211,6 +229,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
     onSuccess: () => {
       toast({ title: orderKind === "lab" ? "Lab ordered" : "Scan ordered" });
       resetOrder();
+      refreshStay();
     },
     onError: (e: any) => toast({ title: "Could not place the order", description: e.message, variant: "destructive" }),
   });
@@ -306,10 +325,23 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
               </div>
             </div>
           </div>
+          {b.current_patient_id && b.current_encounter_id && (
+            <div className="mt-3 grid grid-cols-2 gap-1 rounded-md bg-muted p-1" role="tablist">
+              {([["bed", "Bed & patient", BedDouble], ["activity", "Activity on this stay", Activity]] as const).map(([k, label, Icon]) => (
+                <button key={k} type="button" role="tab" aria-selected={page === k} onClick={() => setPage(k)}
+                  className={cn("flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors",
+                    page === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                  <Icon className="h-3.5 w-3.5" /> {label}
+                </button>
+              ))}
+            </div>
+          )}
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {isLoading && !bedsData ? (
+          {page === "activity" && b.current_encounter_id ? (
+            <StayActivity encounterId={b.current_encounter_id} patientMrn={b.patient_mrn} />
+          ) : isLoading && !bedsData ? (
             <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
           ) : (
             <>
@@ -363,6 +395,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
                         )}
                       </p>
                       {latestVitals ? (
+                        <>
                         <div className="grid grid-cols-3 gap-1.5 text-sm">
                           <VitalCell label="BP" value={latestVitals.bp_systolic && latestVitals.bp_diastolic ? `${latestVitals.bp_systolic}/${latestVitals.bp_diastolic}` : "—"} />
                           <VitalCell label="Temp" value={latestVitals.temperature ? `${latestVitals.temperature}°C` : "—"} />
@@ -371,6 +404,30 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
                           <VitalCell label="RR" value={latestVitals.respiratory_rate ?? "—"} />
                           <VitalCell label="Weight" value={latestVitals.weight ? `${latestVitals.weight}kg` : "—"} />
                         </div>
+                        {stayVitals.length > 1 && (
+                          <div className="mt-2 overflow-x-auto rounded-md border">
+                            <table className="w-full text-xs tabular-nums">
+                              <thead className="bg-muted/40 text-[10px] uppercase text-muted-foreground">
+                                <tr>{["When", "BP", "T °C", "Pulse", "RR", "SpO₂"].map((h) => <th key={h} className="px-2 py-1 text-left font-medium">{h}</th>)}</tr>
+                              </thead>
+                              <tbody>
+                                {stayVitals.map((v: any, i: number) => (
+                                  <tr key={v.id ?? i} className="border-t">
+                                    <td className="whitespace-nowrap px-2 py-1 text-muted-foreground">
+                                      {v.recorded_at ? new Date(v.recorded_at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}
+                                    </td>
+                                    <td className="px-2 py-1">{v.bp_systolic && v.bp_diastolic ? `${v.bp_systolic}/${v.bp_diastolic}` : "—"}</td>
+                                    <td className="px-2 py-1">{v.temperature ?? "—"}</td>
+                                    <td className="px-2 py-1">{v.pulse ?? "—"}</td>
+                                    <td className="px-2 py-1">{v.respiratory_rate ?? "—"}</td>
+                                    <td className="px-2 py-1">{v.spo2 ? `${v.spo2}%` : "—"}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                        </>
                       ) : (
                         <p className="text-xs text-muted-foreground">No vitals recorded yet.</p>
                       )}
@@ -390,74 +447,91 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
                                 {(n.author_name || n.created_by_name) ? ` · ${n.author_name ?? n.created_by_name}` : ""}
                                 {n.created_at ? ` · ${new Date(n.created_at).toLocaleString()}` : ""}
                               </p>
-                              <p className="line-clamp-4 whitespace-pre-wrap text-xs">{notePreview(n)}</p>
+                              <p className="line-clamp-6 whitespace-pre-wrap text-sm leading-relaxed text-foreground">{cleanNoteText(notePreview(n))}</p>
                             </div>
                           ))}
+                        </div>
+                        <div className="flex gap-3">
+                          <Button variant="link" size="sm" className="h-6 px-0 text-xs" onClick={() => setPage("activity")}>
+                            Everything on this stay →
+                          </Button>
+                          {b.patient_mrn && (
+                            <Button variant="link" size="sm" className="h-6 gap-1 px-0 text-xs" onClick={() => printNotes(b.patient_mrn!, { encounter: b.current_encounter_id! })}>
+                              <Printer className="h-3 w-3" /> Print this stay's notes
+                            </Button>
+                          )}
                         </div>
                       </div>
                     )}
 
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {/* This panel used to offer bed administration only: no
-                          vitals, notes, MAR or care plans. Clicking an occupied
-                          bed is usually about the patient in it, not the bed. */}
-                      <Button variant="outline" size="sm" className="gap-1.5"
-                        disabled={!b.current_encounter_id}
-                        onClick={() => setNursingTab("detail")}>
-                        <HeartPulse className="h-3.5 w-3.5" /> Nursing record
-                      </Button>
-                      <Button variant="outline" size="sm" className="gap-1.5"
-                        disabled={!b.current_encounter_id}
-                        onClick={() => setNursingTab("notes")}>
-                        <NotebookPen className="h-3.5 w-3.5" /> Notes
-                      </Button>
-                      <Button variant="outline" size="sm" className="gap-1.5"
-                        disabled={!b.current_encounter_id}
-                        onClick={() => setNursingTab("vitals")}>
-                        <Activity className="h-3.5 w-3.5" /> Vitals
-                      </Button>
-                      <Button variant="outline" size="sm" className="gap-1.5"
-                        disabled={!b.current_encounter_id}
-                        onClick={() => setDoctorTab("notes")}>
-                        <Stethoscope className="h-3.5 w-3.5" /> Doctor's notes
-                      </Button>
-                      <Button variant="outline" size="sm" className="gap-1.5"
-                        disabled={!b.current_encounter_id}
-                        onClick={() => setDoctorTab("prescribe")}>
-                        <Pill className="h-3.5 w-3.5" /> Prescribe
-                      </Button>
-                      <Button variant="outline" size="sm" className="gap-1.5 border-amber-400 text-amber-700"
-                        disabled={!b.current_encounter_id}
-                        onClick={() => setPromptOpen(true)}>
-                        <BellRing className="h-3.5 w-3.5" /> Prompt doctor
-                      </Button>
-                      {/* Surgery shortcut — opens the theatre workspace (pre-op,
-                          anaesthetic record, operative + post-op notes) for this
-                          patient, or books a case first if there is none. */}
-                      <Button variant="outline" size="sm" className="gap-1.5"
-                        disabled={!b.current_encounter_id}
-                        onClick={openSurgery}>
-                        <Scissors className="h-3.5 w-3.5" /> Surgery
-                        {theatreCases.length > 0 && (
-                          <Badge variant="secondary" className="ml-0.5 h-4 px-1 text-[10px]">{theatreCases.length}</Badge>
-                        )}
-                      </Button>
-                      <Button variant="outline" size="sm" className="gap-1.5"
-                        disabled={!b.current_encounter_id}
-                        onClick={() => { setOrderKind("lab"); setOrderName(""); }}>
-                        <FlaskConical className="h-3.5 w-3.5" /> Order lab
-                      </Button>
-                      <Button variant="outline" size="sm" className="gap-1.5"
-                        disabled={!b.current_encounter_id}
-                        onClick={() => { setOrderKind("rad"); setOrderName(""); }}>
-                        <ScanLine className="h-3.5 w-3.5" /> Order scan
-                      </Button>
-                      <Button variant="ghost" size="sm" className="gap-1.5"
-                        disabled={!b.patient_mrn}
-                        onClick={() => { if (b.patient_mrn) { navigate(`/hospital/patients/${b.patient_mrn}`); onClose(); } }}>
-                        <ExternalLink className="h-3.5 w-3.5" /> Full record
-                      </Button>
-                    </div>
+                    {/* The doctor's and the nurse's actions, each in its own row; whoever
+                        opened the panel sees theirs first. */}
+                    {(() => {
+                      const off = !b.current_encounter_id;
+                      const doctorRow = (
+                        <div key="doctor" className="rounded-md border border-blue-500/30 bg-blue-500/5 p-2">
+                          <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-400">
+                            <Stethoscope className="h-3 w-3" /> Doctor
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            <Button size="sm" className="h-8 gap-1.5 bg-blue-600 text-white hover:bg-blue-700" disabled={off} onClick={() => setDoctorTab("notes")}>
+                              <Stethoscope className="h-3.5 w-3.5" /> Ward round note
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => setDoctorTab("prescribe")}>
+                              <Pill className="h-3.5 w-3.5" /> Prescribe
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => { setOrderKind("lab"); setOrderName(""); }}>
+                              <FlaskConical className="h-3.5 w-3.5" /> Order lab
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => { setOrderKind("rad"); setOrderName(""); }}>
+                              <ScanLine className="h-3.5 w-3.5" /> Order scan
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => setDoctorTab("results")}>
+                              <FlaskConical className="h-3.5 w-3.5" /> Results
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={openSurgery}>
+                              <Scissors className="h-3.5 w-3.5" /> Surgery
+                              {theatreCases.length > 0 && <Badge variant="secondary" className="ml-0.5 h-4 px-1 text-[10px]">{theatreCases.length}</Badge>}
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                      const nurseRow = (
+                        <div key="nurse" className="rounded-md border border-rose-500/30 bg-rose-500/5 p-2">
+                          <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
+                            <HeartPulse className="h-3 w-3" /> Nurse
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            <Button size="sm" className="h-8 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" disabled={off} onClick={() => setNursingTab("vitals")}>
+                              <Activity className="h-3.5 w-3.5" /> Record vitals
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => setNursingTab("notes")}>
+                              <NotebookPen className="h-3.5 w-3.5" /> Nursing note
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => setNursingTab("detail")}>
+                              <HeartPulse className="h-3.5 w-3.5" /> Nursing record
+                            </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5 border-amber-400 text-amber-700" disabled={off} onClick={() => setPromptOpen(true)}>
+                              <BellRing className="h-3.5 w-3.5" /> Prompt doctor
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                      return (
+                        <div className="mt-3 space-y-2">
+                          {role === "nurse" ? [nurseRow, doctorRow] : [doctorRow, nurseRow]}
+                          <div className="flex flex-wrap gap-1.5">
+                            <Button variant="ghost" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => setPage("activity")}>
+                              <Activity className="h-3.5 w-3.5" /> Activity on this stay
+                            </Button>
+                            <Button variant="ghost" size="sm" className="h-8 gap-1.5" disabled={!b.patient_mrn}
+                              onClick={() => { if (b.patient_mrn) { navigate(`/hospital/patients/${b.patient_mrn}`); onClose(); } }}>
+                              <ExternalLink className="h-3.5 w-3.5" /> Full record
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {orderKind && b.current_encounter_id && (
                       <div className="mt-3 space-y-2 rounded-md border p-3">
@@ -647,6 +721,11 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
               <Wrench className="h-3.5 w-3.5" /> Mark Maintenance
             </Button>
           )}
+          {b.current_encounter_id && (
+            <RemoveVisitButton encounterId={b.current_encounter_id} label={`${b.patient_name ?? "This patient"} · bed ${b.bed_number ?? bedId}`}
+              className="ml-auto h-8 gap-1 border-red-300 px-2 text-xs text-red-700 hover:bg-red-50"
+              onRemoved={() => { invalidateAll(); onClose(); }} />
+          )}
           {canMarkAvailable && (
             <Button size="sm" variant="outline" className="gap-1.5 text-green-500 border-green-500/30 hover:bg-green-500/10" disabled={statusMut.isPending}
               onClick={() => statusMut.mutate("available")}>
@@ -670,7 +749,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
             created_at: b.admitted_at,
           }}
           initialTab={nursingTab}
-          onClose={() => setNursingTab(null)}
+          onClose={() => { setNursingTab(null); refreshStay(); }}
         />
       )}
 
@@ -681,7 +760,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
           encounter={{ id: b.current_encounter_id, mrn: b.patient_mrn, patient_id: b.current_patient_id ?? undefined,
                        patient_name: b.patient_name ?? undefined, status: "consulting" }}
           initialTab={doctorTab}
-          onClose={() => setDoctorTab(null)}
+          onClose={() => { setDoctorTab(null); refreshStay(); }}
         />
       )}
 
@@ -697,6 +776,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose }: BedWorkspacePane
           }}
           onClose={() => {
             setSurgeryCase(null);
+            refreshStay();
             void qc.invalidateQueries({ queryKey: ["bed-panel-theatre", initialBed.current_patient_id] });
           }}
         />

@@ -67,6 +67,58 @@ export function RemoveFromRecordButton({ kind, id, label, onRemoved, className }
   );
 }
 
+/**
+ * Admin only: take a mistaken or test visit off the queue and out of the patient's record, with everything in it
+ * (walkthrough, 10 Dec 2026). Unpaid bills are voided so the books reverse them; refused when money was taken or a drug
+ * was dispensed. Kept whole, and can be put back from the patient's record (Removed entries).
+ */
+export function RemoveVisitButton({ encounterId, label, onRemoved, className, compact }: {
+  encounterId: number | string; label: string; onRemoved?: () => void; className?: string; compact?: boolean;
+}) {
+  const { roles } = useAuth();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("Test visit made during staff training - not a real visit");
+  const m = useMutation({
+    mutationFn: () => api.hospital.billing.removeVisit(encounterId, reason.trim()),
+    onSuccess: (r) => {
+      toast.success(`Visit removed: ${label}`, { description: r.voided_bills ? `${r.voided_bills} unpaid bill(s) voided.` : undefined });
+      setOpen(false);
+      void qc.invalidateQueries();
+      onRemoved?.();
+    },
+    onError: (e: any) => toast.error("Could not remove the visit", { description: e?.message }),
+  });
+  if (!roles.includes("admin")) return null;
+  return (
+    <>
+      <Button size="sm" variant="outline" title="Admin: remove this visit - a mistake or a test"
+              className={className ?? "h-8 gap-1 border-red-300 px-2 text-xs text-red-700 hover:bg-red-50 hover:text-red-800"}
+              onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
+        <Trash2 className="h-3.5 w-3.5" />{compact ? "" : " Remove"}
+      </Button>
+      {open && (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>
+            <DialogHeader><DialogTitle>Remove this visit?</DialogTitle></DialogHeader>
+            <div className="space-y-2 text-sm">
+              <p><span className="font-medium">{label}</span> leaves the queue and the patient's record, with everything recorded on it:
+                vitals, notes, orders and results, prescriptions, and its bills (unpaid bills are voided, so the books reverse them).</p>
+              <p className="text-xs text-muted-foreground">Only for a visit opened by mistake or for testing. It is kept with your name and the reason,
+                and can be put back from the patient's record. Not possible once money was received (void the receipt first) or a drug was dispensed (return it first).</p>
+              <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Why the visit is being removed" />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setOpen(false)}>Keep it</Button>
+              <Button variant="destructive" disabled={reason.trim().length < 5 || m.isPending} onClick={() => m.mutate()}>Remove the visit</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 /** What was removed from this patient's record, with Put back. Shows nothing for other roles or when empty. */
 export function RemovedEntries({ patientId }: { patientId?: number | string }) {
   const allowed = useCanRemoveRecords();
