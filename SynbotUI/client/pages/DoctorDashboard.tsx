@@ -4,8 +4,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
-import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
-import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
+import { InvestigationList } from "@/components/doctor/MyInvestigationsCard";
+import { useMyInvestigations } from "@/components/doctor/use-my-investigations";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/table";
 import {
   Stethoscope, CalendarCheck, FlaskConical, Clock, User, ArrowRight, Loader2,
-  CheckCircle2, Video, FileText, PhoneCall, Play, ScanLine, Hourglass, AlertTriangle,
+  CheckCircle2, Video, FileText, PhoneCall, Play, Hourglass, ListChecks, CheckCheck,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
@@ -22,7 +22,6 @@ import { motionTransitions } from "@/lib/motion";
 import { api } from "@/lib/api-client";
 import { showVisitHold } from "@/lib/pay-first";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
-import { ViewReportButton } from "@/components/reports/ResultReport";
 import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
 import { authClient } from "@/lib/auth-client";
 import { AlertBanner } from "@/components/AlertBanner";
@@ -76,8 +75,6 @@ function DoctorPatients() {
   // user with an email claim, so this needs the untranslated sub.
   const jwtSub = authClient.getSubject() ?? "";
   const [opdPanelEnc, setOpdPanelEnc] = useState<any | null>(null);
-  const [labPanelOrder, setLabPanelOrder] = useState<any | null>(null);
-  const [radPanelOrder, setRadPanelOrder] = useState<any | null>(null);
   const [notifyTarget, setNotifyTarget] = useState<{ patientId: number; name?: string; test?: string } | null>(null);
 
   // Encounters and appointments, however, key off the doctor's actual
@@ -148,21 +145,9 @@ function DoctorPatients() {
     },
   });
 
-  const { data: labData } = useQuery({
-    queryKey: ["doctor-lab-pending", jwtSub],
-    // Scoped to orders this doctor actually placed — otherwise this card
-    // shows the whole hospital's lab queue, not "your" results.
-    queryFn: () => api.hospital.lab.listOrders({ ordered_by: jwtSub || undefined }),
-    enabled: !!jwtSub,
-    staleTime: 60_000,
-  });
-
-  const { data: radData } = useQuery({
-    queryKey: ["doctor-radiology-pending", jwtSub],
-    queryFn: () => api.hospital.radiology.listOrders({ ordered_by: jwtSub || undefined }),
-    enabled: !!jwtSub,
-    staleTime: 60_000,
-  });
+  // My investigations: the same lists and counts as the Workstation card (results I have not opened,
+  // what is still out, what I requested today).
+  const inv = useMyInvestigations();
 
   const { data: teleData } = useQuery({
     queryKey: ["doctor-tele-today", today, doctorId],
@@ -189,34 +174,6 @@ function DoctorPatients() {
     );
   }, [encData]);
 
-  const resultedLabs = useMemo(() => {
-    const list = Array.isArray(labData?.orders) ? labData.orders : [];
-    return list.filter((o: any) => o.status === "resulted");
-  }, [labData]);
-
-  const reportedRadiology = useMemo(() => {
-    const list = Array.isArray(radData?.orders) ? radData.orders : [];
-    return list.filter((o: any) => o.status === "reported");
-  }, [radData]);
-
-  // Investigations this doctor ordered that have NOT come back yet — the "we
-  // missed one and it didn't go for almost a year" safety net. Oldest first;
-  // anything over a week is flagged to be chased.
-  const OUTSTANDING_WARN_DAYS = 7;
-  const ageDays = (iso?: string) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000) : 0);
-  const outstandingInvestigations = useMemo(() => {
-    const labs = (Array.isArray(labData?.orders) ? labData.orders : [])
-      .filter((o: any) => !["resulted", "cancelled"].includes(o.status))
-      .map((o: any) => ({ ...o, _kind: "lab" as const, _label: o.test_name, _when: o.created_at ?? o.ordered_at }));
-    const scans = (Array.isArray(radData?.orders) ? radData.orders : [])
-      .filter((o: any) => !["reported", "cancelled", "completed"].includes(o.status))
-      .map((o: any) => ({ ...o, _kind: "scan" as const, _label: `${(o.modality ?? "").toUpperCase()}${o.body_part ? " — " + o.body_part : ""}`, _when: o.created_at ?? o.ordered_at }));
-    return [...labs, ...scans]
-      .map((o) => ({ ...o, _age: ageDays(o._when) }))
-      .sort((a, b) => b._age - a._age);
-  }, [labData, radData]);
-  const overdueCount = outstandingInvestigations.filter((o) => o._age >= OUTSTANDING_WARN_DAYS).length;
-
   const teleSessions: any[] = Array.isArray(teleData?.sessions) ? teleData.sessions : [];
   const consultNotes: any[] = Array.isArray(consultData?.notes) ? consultData.notes : [];
 
@@ -225,9 +182,9 @@ function DoctorPatients() {
   const kpis = [
     { label: "Today's Appointments", value: todayApts.length, icon: CalendarCheck, color: "text-blue-600", anchor: "sec-appointments" },
     { label: "Active Encounters", value: activeEncounters.length, icon: Stethoscope, color: "text-green-600", anchor: "sec-encounters" },
-    { label: "Lab Results to Review", value: resultedLabs.length, icon: FlaskConical, color: resultedLabs.length > 0 ? "text-red-600" : "text-slate-600", anchor: "sec-labs" },
-    { label: "Image Results to Review", value: reportedRadiology.length, icon: ScanLine, color: reportedRadiology.length > 0 ? "text-red-600" : "text-slate-600", anchor: "sec-imaging" },
-    { label: "Investigations Outstanding", value: outstandingInvestigations.length, icon: Hourglass, color: overdueCount > 0 ? "text-red-600" : "text-slate-600", anchor: "sec-outstanding" },
+    { label: "Results back to read", value: inv.back.length, icon: FlaskConical, color: inv.back.length > 0 ? "text-red-600" : "text-slate-600", anchor: "sec-results" },
+    { label: "Requested today", value: inv.today.length, icon: ListChecks, color: "text-blue-600", anchor: "sec-today" },
+    { label: "Investigations Outstanding", value: inv.out.length, icon: Hourglass, color: inv.chase > 0 ? "text-red-600" : "text-slate-600", anchor: "sec-outstanding" },
   ];
 
   const scrollTo = (id: string) =>
@@ -504,154 +461,63 @@ function DoctorPatients() {
 
       </div>
 
-      {/* ── Outstanding investigations (ordered, not yet back) ──────────────── */}
-      <Card id="sec-outstanding" className={overdueCount > 0 ? "border-red-500/40" : "shadow-elevation-1"}>
-        <CardHeader className="pb-2 flex flex-row items-center justify-between">
-          <CardTitle className="text-base font-semibold flex items-center gap-2">
-            <Hourglass className={cn("h-4 w-4", overdueCount > 0 ? "text-red-500" : "text-muted-foreground")} />
+      {/* ── My investigations: results back (until I open them), requested today, still out ── */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card id="sec-results" className={inv.back.length ? "border-emerald-500/40" : "shadow-elevation-1"}>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <CheckCircle2 className={cn("h-4 w-4", inv.back.length ? "text-emerald-600" : "text-muted-foreground")} />
+              Results back
+              {inv.back.length > 0 && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{inv.back.length}</span>}
+            </CardTitle>
+            {inv.back.length > 1 && (
+              <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs" disabled={inv.markSeen.isPending} onClick={() => inv.markSeen.mutate(inv.back)}>
+                <CheckCheck className="h-3.5 w-3.5" /> All seen
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="p-0">
+            <p className="border-b px-4 pb-2 text-xs text-muted-foreground">A result leaves this list once you open it or press Seen.</p>
+            <InvestigationList rows={inv.back} mode="back" limit={8} loading={inv.loading} empty="Nothing new to read."
+              onSeen={(r) => inv.markSeen.mutate([r])} actions={(r) => (
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-primary" title="Text / email the patient that this result is ready"
+                  onClick={(e) => { e.stopPropagation(); if (r.patientId) setNotifyTarget({ patientId: r.patientId, name: r.patient, test: r.label }); }}>
+                  Notify
+                </Button>
+              )} />
+          </CardContent>
+        </Card>
+
+        <Card id="sec-today" className="shadow-elevation-1">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <ListChecks className="h-4 w-4 text-blue-600" /> Requested today
+              {inv.today.length > 0 && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">{inv.today.length}</span>}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <p className="border-b px-4 pb-2 text-xs text-muted-foreground">Every lab and scan you asked for today, and where it is. Starts empty each morning.</p>
+            <InvestigationList rows={inv.today} mode="today" limit={8} loading={inv.loading} empty="You have not requested anything today." isBack={inv.isBack} />
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card id="sec-outstanding" className={inv.chase > 0 ? "border-red-500/40" : "shadow-elevation-1"}>
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-base font-semibold">
+            <Hourglass className={cn("h-4 w-4", inv.chase > 0 ? "text-red-500" : "text-muted-foreground")} />
             Investigations Outstanding
-            {outstandingInvestigations.length > 0 && (
-              <span className="rounded-full bg-muted text-foreground text-xs font-semibold px-2 py-0.5">
-                {outstandingInvestigations.length}
-              </span>
-            )}
-            {overdueCount > 0 && (
-              <span className="rounded-full bg-red-100 text-red-700 text-xs font-semibold px-2 py-0.5">
-                {overdueCount} to chase
-              </span>
-            )}
+            {inv.out.length > 0 && <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">{inv.out.length}</span>}
+            {inv.chase > 0 && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">{inv.chase} to chase</span>}
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          {outstandingInvestigations.length === 0 ? (
-            <p className="px-4 py-5 text-sm text-center text-muted-foreground">Nothing you ordered is still pending — all results are back.</p>
-          ) : (
-            <ul className="divide-y divide-border">
-              {outstandingInvestigations.slice(0, 10).map((o: any) => {
-                const overdue = o._age >= OUTSTANDING_WARN_DAYS;
-                return (
-                  <li key={`${o._kind}-${o.id}`}
-                    className="flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-muted/40 transition-colors cursor-pointer"
-                    onClick={() => (o._kind === "lab" ? setLabPanelOrder(o) : setRadPanelOrder(o))}>
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium truncate">
-                        {o._kind === "lab" ? <FlaskConical className="inline h-3 w-3 mr-1 text-muted-foreground" /> : <ScanLine className="inline h-3 w-3 mr-1 text-muted-foreground" />}
-                        {o._label || (o._kind === "lab" ? "Lab test" : "Imaging")}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {o.patient_name ?? `Patient #${o.patient_id}`} · {String(o.status ?? "").replace(/_/g, " ")}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className={cn("flex items-center gap-1 text-xs tabular-nums", overdue ? "font-semibold text-red-600" : "text-muted-foreground")}>
-                        {overdue && <AlertTriangle className="h-3 w-3" />}
-                        {o._age === 0 ? "today" : `${o._age}d`}
-                      </span>
-                      {o.patient_mrn && (
-                        <Button variant="ghost" size="sm" asChild className="h-6 px-2 text-xs shrink-0 text-primary" onClick={(e) => e.stopPropagation()}>
-                          <Link to={`/hospital/patients/${o.patient_mrn}`}>PCE</Link>
-                        </Button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <InvestigationList rows={inv.out} mode="out" limit={10} loading={inv.loading} empty="Nothing you ordered is still pending: all results are back." />
         </CardContent>
       </Card>
 
       {/* ── Action Inbox ─────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-4">
-
-        {/* Lab Results to Review */}
-        <Card id="sec-labs" className="shadow-elevation-1">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <CheckCircle2 className={cn("h-4 w-4", resultedLabs.length > 0 ? "text-red-500" : "text-muted-foreground")} />
-              Lab Results to Review
-              {resultedLabs.length > 0 && (
-                <span className="ml-auto rounded-full bg-red-100 text-red-700 text-xs font-semibold px-2 py-0.5">{resultedLabs.length}</span>
-              )}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            {resultedLabs.length === 0 ? (
-              <p className="px-4 py-5 text-sm text-center text-muted-foreground">No new results</p>
-            ) : (
-              <ul className="divide-y divide-border">
-                {resultedLabs.slice(0, 8).map((o: any) => (
-                  <li key={o.id} className="flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-muted/40 transition-colors cursor-pointer"
-                    onClick={() => setLabPanelOrder(o)}>
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium truncate">{o.test_name}</p>
-                      <p className="text-xs text-muted-foreground">Patient #{o.patient_id} · {o.result_summary ?? "—"}</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <ViewReportButton kind="lab" orderIds={[o.id]} label="Report" variant="ghost" className="h-6 px-2 text-xs" />
-                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs shrink-0 text-primary"
-                        title="Text / email the patient that this result is ready"
-                        onClick={e => { e.stopPropagation(); setNotifyTarget({ patientId: o.patient_id, name: o.patient_name, test: o.test_name }); }}>
-                        Notify
-                      </Button>
-                      {o.patient_mrn && (
-                      <Button variant="ghost" size="sm" asChild className="h-6 px-2 text-xs shrink-0 text-primary"
-                        onClick={e => e.stopPropagation()}>
-                        <Link to={`/hospital/patients/${o.patient_mrn}`}>PCE</Link>
-                      </Button>
-                    )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Imaging Reports to Review */}
-        <Card id="sec-imaging" className="shadow-elevation-1">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <ScanLine className={cn("h-4 w-4", reportedRadiology.length > 0 ? "text-red-500" : "text-muted-foreground")} />
-              Imaging Reports to Review
-              {reportedRadiology.length > 0 && (
-                <span className="ml-auto rounded-full bg-red-100 text-red-700 text-xs font-semibold px-2 py-0.5">{reportedRadiology.length}</span>
-              )}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            {reportedRadiology.length === 0 ? (
-              <p className="px-4 py-5 text-sm text-center text-muted-foreground">No new reports</p>
-            ) : (
-              <ul className="divide-y divide-border">
-                {reportedRadiology.slice(0, 8).map((o: any) => (
-                  <li key={o.id} className="flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-muted/40 transition-colors cursor-pointer"
-                    onClick={() => setRadPanelOrder(o)}>
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium truncate">{o.modality?.toUpperCase()} {o.body_part ? `— ${o.body_part}` : ""}</p>
-                      {/* Name + patient only — the full report/impression opens when the row is clicked, like the lab card. */}
-                      <p className="text-xs text-muted-foreground truncate">{o.patient_name ?? `Patient #${o.patient_id}`}</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <ViewReportButton kind="scan" orderIds={[o.id]} label="Report" variant="ghost" className="h-6 px-2 text-xs" />
-                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs shrink-0 text-primary"
-                        title="Text / email the patient that this report is ready"
-                        onClick={e => { e.stopPropagation(); setNotifyTarget({ patientId: o.patient_id, name: o.patient_name, test: `${(o.modality ?? "").toUpperCase()}${o.body_part ? " " + o.body_part : ""}`.trim() }); }}>
-                        Notify
-                      </Button>
-                    {o.patient_mrn && (
-                      <Button variant="ghost" size="sm" asChild className="h-6 px-2 text-xs shrink-0 text-primary"
-                        onClick={e => e.stopPropagation()}>
-                        <Link to={`/hospital/patients/${o.patient_mrn}`}>PCE</Link>
-                      </Button>
-                    )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
 
         {/* Today's Telemedicine */}
         <Card className="shadow-elevation-1">
@@ -732,15 +598,6 @@ function DoctorPatients() {
           }}
           onClose={() => setOpdPanelEnc(null)}
         />
-      )}
-
-      {/* ── Lab Workspace panel (inline order lifecycle) ──────────────────── */}
-      {labPanelOrder && (
-        <LabWorkspacePanel order={labPanelOrder} onClose={() => setLabPanelOrder(null)} />
-      )}
-
-      {radPanelOrder && (
-        <RadiologyWorkspacePanel order={radPanelOrder} onClose={() => setRadPanelOrder(null)} />
       )}
 
       {notifyTarget && (

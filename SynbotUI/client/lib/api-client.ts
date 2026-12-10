@@ -1622,6 +1622,11 @@ export const api = {
       listNotes:    (id: string) => fetchRaw<any>('/queue/encounters/' + id + '/notes'),
       /** Everything recorded on one encounter, newest first (vitals, notes, drugs, labs, scans, charges…). */
       activity:     (id: string | number) => fetchRaw<any>('/queue/encounters/' + id + '/activity'),
+      /** Results I have seen ("lab:12" -> when), for the given kind:id keys. */
+      resultsSeen:  (keys: string[]) => fetchRaw<{ seen: Record<string, string> }>('/clinical/results/seen?ids=' + encodeURIComponent(keys.join(','))),
+      /** Mark results seen by me: they leave my "Results back". */
+      markResultsSeen: (items: { kind: "lab" | "scan"; order_id: number }[], how: "opened" | "marked" = "opened") =>
+        sendJson<{ marked: number }>('/clinical/results/seen', 'POST', { items, how }),
       addNote:      (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/notes', 'POST', p),
       pauseConsultation:  (id: string | number, reason?: string) => sendJson<any>('/queue/encounters/' + id + '/pause', 'POST', { reason }),
       resumeConsultation: (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/resume', 'POST', {}),
@@ -2313,8 +2318,9 @@ export const api = {
       // Core lab methods (consolidated here to avoid duplicate key override)
       stats: () => fetchRaw<any>('/lab/stats'),
       placeOrder: (p: Record<string, any>) => sendJson<any>('/lab/orders', 'POST', p),
-      listOrders: (params?: { status?: string; urgency?: string; patient_id?: number; ordered_by?: string; encounter_id?: number; view?: "active" | "done" }) => {
+      listOrders: (params?: { status?: string; urgency?: string; patient_id?: number; ordered_by?: string; encounter_id?: number; view?: "active" | "done"; limit?: number }) => {
         const qs = new URLSearchParams();
+        if (params?.limit) qs.set('limit', String(params.limit));
         if (params?.view) qs.set('view', params.view);
         if (params?.encounter_id) qs.set('encounter_id', String(params.encounter_id));
         if (params?.status)     qs.set('status',     params.status);
@@ -2449,8 +2455,9 @@ export const api = {
       fetchImageSource: (name: string, p: { date_from?: string; date_to?: string; patient_id?: string; method?: 'C-MOVE' | 'C-GET' }) =>
         sendJson<{ count: number; job_id: string | null; message?: string }>('/radiology/image-server/sources/' + encodeURIComponent(name) + '/fetch', 'POST', p),
       imageServerJobs: () => fetchRaw<{ jobs: Array<{ id: string; state: string; progress: number; created: string; finished?: string; error?: string; details?: string }> }>('/radiology/image-server/jobs'),
-      listOrders: (params?: { status?: string; modality?: string; patient_id?: number; encounter_id?: number; urgency?: string; date?: string; ordered_by?: string; view?: "active" | "done" }) => {
+      listOrders: (params?: { status?: string; modality?: string; patient_id?: number; encounter_id?: number; urgency?: string; date?: string; ordered_by?: string; view?: "active" | "done"; limit?: number }) => {
         const qs = new URLSearchParams();
+        if (params?.limit) qs.set('limit', String(params.limit));
         if (params?.view) qs.set('view', params.view);
         if (params?.status) qs.set('status', params.status);
         if (params?.modality) qs.set('modality', params.modality);
