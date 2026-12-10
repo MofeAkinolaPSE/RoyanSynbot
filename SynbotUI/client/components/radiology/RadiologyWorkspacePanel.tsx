@@ -44,9 +44,44 @@ interface RadiologyWorkspacePanelProps {
   };
   onClose: () => void;
   initialTab?: string;
+  /** "edit": open straight into writing / editing the report (the worklist's Write report / Edit report buttons) */
+  initialMode?: "view" | "edit";
+  /** Every study booked on this patient's visit (the worklist shows them as one row); the panel switches between them. */
+  visitOrders?: Array<{ id: string | number; test_name?: string; modality?: string; status?: string; verified_at?: string | null }>;
+  onSwitchOrder?: (id: string | number, tab?: string) => void;
 }
 
-const emptyReportForm = { report: "", impression: "", findings: "", radiologist_id: "" };
+// The report is written in three boxes in the order it prints (walkthrough, 10 Dec 2026): indication & technique,
+// findings, impression. It is still stored as one report text (head, then "FINDINGS:" and the findings) plus the
+// impression, so every screen and printout that reads the report keeps working. `findings` is the old separate
+// "structured findings" field, kept only for reports that already have it.
+const emptyReportForm = { head: "", body: "", impression: "", findings: "", radiologist_id: "" };
+
+const FINDINGS_HEAD = /(^|\n)[ \t]*FINDINGS?[ \t]*(?::[ \t]*|(?=\n))/i;
+const HEAD_LABEL = /^\s*((CLINICAL\s+)?INDICATIONS?|CLINICAL\s+(HISTORY|DETAILS?|INFORMATION)|HISTORY|COMPARISON(\s+IMAGES?)?|TECHNIQUES?|PROCEDURE)\s*:/i;
+const ANY_LABEL = /^\s*[A-Z][A-Z0-9 \/&()'.-]{1,48}:/;
+
+/** Split a report into what comes before the findings (title, indication, comparison, technique) and the findings. */
+export function splitReport(text: string): { head: string; body: string } {
+  const t = String(text ?? "").replace(/\r\n/g, "\n");
+  const m = FINDINGS_HEAD.exec(t);
+  if (m) return { head: t.slice(0, m.index).trim(), body: t.slice(m.index + m[0].length).trim() };
+  // No FINDINGS heading: the indication / technique blocks at the top are the head, the rest is the findings.
+  const lines = t.split("\n");
+  let end = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (HEAD_LABEL.test(lines[i])) {
+      end = i;
+      while (end + 1 < lines.length && lines[end + 1].trim() && !ANY_LABEL.test(lines[end + 1]) && !/^\s*findings?\b/i.test(lines[end + 1])) end++;
+    }
+  }
+  if (end < 0) return { head: "", body: t.trim() };
+  return { head: lines.slice(0, end + 1).join("\n").trim(), body: lines.slice(end + 1).join("\n").trim() };
+}
+
+export function joinReport(head: string, body: string): string {
+  return [head.trim(), body.trim() ? `FINDINGS:\n${body.trim()}` : ""].filter(Boolean).join("\n\n");
+}
 
 // A radiology template is written as one block; split its IMPRESSION/CONCLUSION tail into the
 // Impression box and the rest into the Findings/report box, so each flows to the right field (like the SOAP note).
@@ -58,7 +93,7 @@ function splitRadTemplate(text: string): { body: string; impression: string } {
   return { body: text.trim(), impression: "" };
 }
 
-export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialTab }: RadiologyWorkspacePanelProps) {
+export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialTab, initialMode, visitOrders, onSwitchOrder }: RadiologyWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -66,7 +101,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
 
   const [scheduledAt, setScheduledAt] = useState("");
   const [reportForm, setReportForm] = useState({ ...emptyReportForm });
-  const [reportMode, setReportMode] = useState<"view" | "edit" | "amend">("view");
+  const [reportMode, setReportMode] = useState<"view" | "edit" | "amend">(initialMode ?? "view");
   const [amendReason, setAmendReason] = useState("");
 
   const orderId = String(initialOrder.id);
@@ -108,8 +143,10 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
   const templates: any[] = templatesData?.templates ?? [];
   const loadTemplate = (t: any) => {
     const p = splitRadTemplate(t?.template_text ?? "");
-    // Findings go to the Report box, the IMPRESSION/CONCLUSION tail to the Impression box.
-    setReportForm((f) => ({ ...f, report: p.body, impression: p.impression || f.impression }));
+    // Indication / technique to the first box, the findings to Findings, the IMPRESSION/CONCLUSION tail to Impression.
+    // A template with no indication of its own keeps the one already written.
+    const parts = splitReport(p.body);
+    setReportForm((f) => ({ ...f, head: parts.head || f.head, body: parts.body, impression: p.impression || f.impression }));
   };
 
   // A new report starts from Scancare's standard wording for this study (its latest normal report of the same type,
@@ -121,12 +158,16 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
     enabled: writingNew || reportMode !== "view",
     staleTime: 300_000,
   });
-  const applyPrefill = () => prefill && setReportForm((f) => ({ ...f, report: prefill.report ?? "", impression: prefill.impression ?? "" }));
+  const applyPrefill = () => {
+    if (!prefill) return;
+    const parts = splitReport(prefill.report ?? "");
+    setReportForm((f) => ({ ...f, head: parts.head, body: parts.body, impression: prefill.impression ?? "" }));
+  };
   useEffect(() => {
-    if (writingNew && prefill?.report && !reportForm.report.trim() && !reportForm.impression.trim()) applyPrefill();
+    if (writingNew && prefill?.report && !reportForm.head.trim() && !reportForm.body.trim() && !reportForm.impression.trim()) applyPrefill();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill, writingNew]);
-  const blanks = (reportForm.report.match(/___/g) ?? []).length + (reportForm.impression.match(/___/g) ?? []).length;
+  const blanks = [reportForm.head, reportForm.body, reportForm.impression].reduce((n, t) => n + (t.match(/___/g) ?? []).length, 0);
   const phrases: { section: string; text: string }[] = prefill?.phrases ?? [];
   const confirmBlanks = () => blanks === 0 ||
     window.confirm(`${blanks} measurement blank${blanks === 1 ? "" : "s"} (___) not filled in. Save the report anyway?`);
@@ -134,14 +175,14 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
   useEffect(() => {
     if (reportMode === "edit") {
       setReportForm({
-        report: order.report ?? "",
+        ...splitReport(order.report ?? ""),
         impression: order.impression ?? "",
         findings: order.findings ?? "",
         radiologist_id: order.radiologist_id ?? "",
       });
     } else if (reportMode === "amend") {
       // an amendment corrects the report: start from what was written, not an empty box
-      setReportForm({ report: order.report ?? "", impression: order.impression ?? "", findings: order.findings ?? "",
+      setReportForm({ ...splitReport(order.report ?? ""), impression: order.impression ?? "", findings: order.findings ?? "",
         radiologist_id: order.radiologist_id ?? "" });
       setAmendReason("");
     }
@@ -186,7 +227,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
 
   const reportMut = useMutation({
     mutationFn: () => api.hospital.radiology.submitReport(orderId, {
-      report: reportForm.report,
+      report: joinReport(reportForm.head, reportForm.body),
       impression: reportForm.impression || undefined,
       findings: reportForm.findings || undefined,
       radiologist_id: reportForm.radiologist_id || undefined,
@@ -203,7 +244,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
 
   const amendMut = useMutation({
     mutationFn: () => api.hospital.radiology.amendReport(orderId, {
-      report: reportForm.report,
+      report: joinReport(reportForm.head, reportForm.body),
       impression: reportForm.impression || undefined,
       findings: reportForm.findings || undefined,
       radiologist_id: reportForm.radiologist_id || undefined,
@@ -220,7 +261,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
   const canEditReport  = status === "reported" && !order.verified_at;
   const canVerify      = status === "reported" && !order.verified_at && !!order.report;
   const canAmend       = status === "reported" && !!order.verified_at;
-  const reportFormValid = !!reportForm.report.trim();
+  const reportFormValid = !!(reportForm.body.trim() || reportForm.head.trim());
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -248,6 +289,35 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                   <p className="text-xs text-muted-foreground mt-1">Order #{order.id} · Ordered {elapsed(order.ordered_at)} ago</p>
                 </div>
               </div>
+              {(visitOrders?.length ?? 0) > 1 && (
+                <div className="mt-3 rounded-md border-2 border-primary/30 text-left">
+                  <p className="border-b bg-primary/10 px-3 py-2 text-sm font-semibold">
+                    Studies on this visit: {visitOrders!.length}
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">click a study to work on it</span>
+                  </p>
+                  <div className="divide-y">
+                    {visitOrders!.map((o, idx) => {
+                      const on = String(o.id) === orderId;
+                      const st = String(o.status ?? "ordered");
+                      const done = st === "reported" && !!o.verified_at;
+                      const step = done ? "Verified" : st === "reported" ? "Reported - verify" : st === "in_progress" ? "Write report" : "Start scan";
+                      return (
+                        <button key={o.id} type="button" disabled={on} onClick={() => onSwitchOrder?.(o.id, tab)}
+                          className={cn("flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm",
+                            on ? "bg-primary/10 font-semibold" : "hover:bg-muted/50")}>
+                          <span className="flex min-w-0 items-center gap-2 truncate">
+                            <span className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold",
+                              on ? "bg-primary text-primary-foreground" : done ? "bg-green-600 text-white" : "bg-muted")}>{done ? "✓" : idx + 1}</span>
+                            {o.test_name ?? `${(o.modality ?? "Study").toUpperCase()} #${o.id}`}
+                          </span>
+                          <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[11px]",
+                            done ? "border-green-500/50 text-green-700 dark:text-green-400" : "border-amber-500/50 text-amber-700 dark:text-amber-400")}>{step}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </SheetHeader>
 
             {/* Tabs */}
@@ -436,31 +506,45 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                             {phrases.slice(0, 16).map((ph, i) => (
                               <button key={i} type="button" title={ph.text}
                                 className="max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs hover:bg-muted"
-                                onClick={() => setReportForm((f) => ({ ...f, report: (f.report ? f.report.replace(/\s*$/, "\n") : "") + ph.text }))}>
+                                onClick={() => setReportForm((f) => /OPINION|IMPRESSION|CONCLUSION/i.test(ph.section)
+                                  ? { ...f, impression: (f.impression ? f.impression.replace(/\s*$/, "\n") : "") + ph.text }
+                                  : { ...f, body: (f.body ? f.body.replace(/\s*$/, "\n") : "") + ph.text })}>
                                 <span className="font-semibold">{ph.section}:</span> {ph.text.length > 70 ? ph.text.slice(0, 70) + "\u2026" : ph.text}
                               </button>
                             ))}
                           </div>
                         </div>
                       )}
+                      {blanks > 0 && (
+                        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+                          {blanks} measurement blank{blanks === 1 ? "" : "s"} (___) still to fill in
+                        </p>
+                      )}
                       <div className="space-y-1">
-                        <Label>Report *{blanks > 0 && <span className="ml-2 font-normal text-amber-700 dark:text-amber-400">{blanks} blank{blanks === 1 ? "" : "s"} to fill</span>}</Label>
-                        <Textarea rows={14} value={reportForm.report} data-tour-id="radiology-report-text"
-                          onChange={e => setReportForm(f => ({ ...f, report: e.target.value }))}
-                          placeholder="Detailed radiological findings..." className="font-mono text-sm" />
+                        <Label htmlFor="rad-head">1. Indication &amp; technique</Label>
+                        <Textarea id="rad-head" rows={4} value={reportForm.head}
+                          onChange={e => setReportForm(f => ({ ...f, head: e.target.value }))}
+                          placeholder={"INDICATION:\n…\nTECHNIQUE: …"} className="font-mono text-sm" />
                       </div>
                       <div className="space-y-1">
-                        <Label>Impression / Conclusion</Label>
-                        <Textarea rows={3} value={reportForm.impression}
+                        <Label htmlFor="rad-body">2. Findings *</Label>
+                        <Textarea id="rad-body" rows={12} value={reportForm.body} data-tour-id="radiology-report-text"
+                          onChange={e => setReportForm(f => ({ ...f, body: e.target.value }))}
+                          placeholder="What the images show, organ by organ…" className="font-mono text-sm" />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="rad-imp">3. Impression / conclusion</Label>
+                        <Textarea id="rad-imp" rows={3} value={reportForm.impression}
                           onChange={e => setReportForm(f => ({ ...f, impression: e.target.value }))}
-                          placeholder="Brief impression and clinical recommendation..." />
+                          placeholder="The conclusion, and any recommendation…" className="font-mono text-sm" />
                       </div>
-                      <div className="space-y-1">
-                        <Label>Structured Findings</Label>
-                        <Textarea rows={2} value={reportForm.findings}
-                          onChange={e => setReportForm(f => ({ ...f, findings: e.target.value }))}
-                          placeholder="Optional structured findings..." />
-                      </div>
+                      {reportForm.findings && (
+                        <div className="space-y-1">
+                          <Label htmlFor="rad-old">Additional findings (written before the report was split into sections)</Label>
+                          <Textarea id="rad-old" rows={2} value={reportForm.findings}
+                            onChange={e => setReportForm(f => ({ ...f, findings: e.target.value }))} />
+                        </div>
+                      )}
                       {reportMode === "amend" && (
                         <div className="space-y-1">
                           <Label>Amendment Reason *</Label>

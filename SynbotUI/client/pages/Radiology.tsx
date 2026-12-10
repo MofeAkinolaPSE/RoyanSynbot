@@ -1,7 +1,13 @@
 import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useToast } from "@/hooks/use-toast";
+import { handlePayFirst } from "@/lib/pay-first";
+import { RecentStudies, useRecentStudies, receivedAt } from "@/components/radiology/RecentStudies";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +21,7 @@ import {
 } from "@/components/ui/table";
 import {
   ScanLine, RefreshCw, Loader2, Clock, CheckCircle2, AlertTriangle,
-  Timer, BarChart3, Plus
+  Timer, BarChart3, Plus, MoreHorizontal, PenLine, Play, ShieldCheck, FileText, UserRound, History, Images,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
@@ -41,6 +47,10 @@ const MODALITIES = ["xray", "ultrasound", "ct", "mri", "ecg", "echo", "fluorosco
 
 interface RadiologyOrder {
   id: string;
+  encounter_id?: string | number | null;
+  test_name?: string;
+  verified_at?: string | null;
+  report?: string | null;
   patient_id?: string | number;
   patient_name?: string;
   patient_mrn?: string;
@@ -63,6 +73,8 @@ export default function Radiology() {
 
   const [panelOrder, setPanelOrder]           = useState<RadiologyOrder | null>(null);
   const [panelInitialTab, setPanelInitialTab] = useState<string | undefined>(undefined);
+  const [panelMode, setPanelMode]             = useState<"view" | "edit" | undefined>(undefined);
+  const [panelVisit, setPanelVisit]           = useState<RadiologyOrder[] | null>(null);
 
   // ── Queries ──────────────────────────────────────────────────────────────
   const { data, isLoading, refetch, isFetching } = useQuery({
@@ -81,6 +93,23 @@ export default function Radiology() {
   const doneRows: DoneRow[] = doneByVisit(doneData?.orders ?? [],
     (o) => [o.test_name, o.modality ? String(o.modality).toUpperCase() : null].filter(Boolean).join(" · "), (o) => o.reported_at);
   const orders: RadiologyOrder[] = Array.isArray(data?.orders) ? data.orders : [];
+  // One worklist row per patient visit (walkthrough, 10 Dec 2026): two scans booked for one patient are one row, as
+  // on the lab and pharmacy queues; the panel switches between them.
+  const visitGroups = useMemo(() => {
+    const m = new Map<string, RadiologyOrder[]>();
+    for (const o of orders) {
+      const k = o.encounter_id ? `e${o.encounter_id}` : `p${o.patient_id}-${String(o.ordered_at ?? "").slice(0, 10)}`;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(o);
+    }
+    return Array.from(m.values());
+  }, [orders]);
+  // what came in from the consoles today (the "Images received today" tile opens Recent studies)
+  const recent = useRecentStudies();
+  const receivedToday = useMemo(() => {
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    return (recent.data?.studies ?? []).filter((s) => { const d = receivedAt(s); return !!d && d >= t; });
+  }, [recent.data]);
 
   const { data: statsData } = useQuery({
     queryKey: ["radiology-stats"],
@@ -96,9 +125,11 @@ export default function Radiology() {
   const reportedCount   = stats.reported ?? 0;
   const statCount       = stats.stat_pending ?? 0;
 
-  function openPanel(order: RadiologyOrder, initialTab?: string) {
+  function openPanel(order: RadiologyOrder, initialTab?: string, mode?: "view" | "edit", visit?: RadiologyOrder[]) {
     setPanelOrder(order);
     setPanelInitialTab(initialTab);
+    setPanelMode(mode);
+    setPanelVisit(visit && visit.length > 1 ? visit : null);
   }
 
   // The image server (X-ray / CT images, Dec 2026): set up and fetch old images - admin and management.
@@ -108,6 +139,8 @@ export default function Radiology() {
   function closePanel() {
     setPanelOrder(null);
     setPanelInitialTab(undefined);
+    setPanelMode(undefined);
+    setPanelVisit(null);
   }
 
   return (
@@ -138,7 +171,7 @@ export default function Radiology() {
       <FrontDeskWalkIns purpose="scan" />
 
       {/* KPI cards — each opens the Worklist filtered to what it counts (drill-down) */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className={cn("grid grid-cols-2 gap-3", recent.data ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4")}>
         {[
           { label: "Pending / Scheduled", value: pendingCount,    icon: <Clock className="h-4 w-4" />,       color: "text-yellow-400",
             onClick: () => { setTab("worklist"); setModalityFilter("all"); setStatusFilter("ordered"); } },
@@ -148,6 +181,8 @@ export default function Radiology() {
             onClick: () => { setTab("worklist"); setModalityFilter("all"); setStatusFilter("reported"); } },
           { label: "STAT Orders",         value: statCount,       icon: <AlertTriangle className="h-4 w-4" />,color: statCount > 0 ? "text-red-400" : "text-slate-400",
             onClick: () => { setTab("worklist"); setModalityFilter("all"); setStatusFilter("active"); } },
+          ...(recent.data ? [{ label: "Images received today", value: receivedToday.length, icon: <Images className="h-4 w-4" />, color: "text-sky-500",
+            onClick: () => setTab("recent") }] : []),
         ].map(k => (
           <button key={k.label} type="button" onClick={k.onClick} className="text-left" title={`Open the worklist — ${k.label}`}>
             <Card className="h-full transition-colors hover:border-primary/40 hover:bg-muted/30">
@@ -170,6 +205,7 @@ export default function Radiology() {
           <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
           <TabsTrigger value="billing">Billing & cashier</TabsTrigger>
           <TabsTrigger value="worklist" data-tour-id="radiology-worklist-tab">Worklist</TabsTrigger>
+          {recent.data && <TabsTrigger value="recent">Recent studies</TabsTrigger>}
           <TabsTrigger value="tobill">Not yet billed</TabsTrigger>
           <TabsTrigger value="stats">TAT & Volume</TabsTrigger>
           {canManageImages && <TabsTrigger value="images" data-tour-id="radiology-image-server-tab">Image server</TabsTrigger>}
@@ -180,6 +216,9 @@ export default function Radiology() {
         <TabsContent value="dashboard" className="mt-4"><ScancareDashboard /></TabsContent>
         <TabsContent value="billing" className="mt-4"><ScancareBilling /></TabsContent>
         <TabsContent value="tobill" className="mt-4"><ScancareToBill /></TabsContent>
+        <TabsContent value="recent" className="mt-4">
+          <RecentStudies onOpenOrder={(o, t, m) => openPanel({ id: String(o.id), patient_name: o.patient_name, patient_mrn: o.patient_mrn }, t, m)} />
+        </TabsContent>
 
         {/* ── Worklist Tab ───────────────────────────────────────────────── */}
         <TabsContent value="worklist" className="space-y-4">
@@ -211,33 +250,37 @@ export default function Radiology() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Order #</TableHead>
+                      <TableHead className="w-[84px]">Order #</TableHead>
                       <TableHead>Patient</TableHead>
-                      <TableHead>Modality</TableHead>
-                      <TableHead>Body Part / Indication</TableHead>
-                      <TableHead>Urgency</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Elapsed</TableHead>
-                      <TableHead />
+                      <TableHead>Studies</TableHead>
+                      <TableHead className="w-[96px]">Urgency</TableHead>
+                      <TableHead className="w-[150px]">Status</TableHead>
+                      <TableHead className="w-[84px]">Waiting</TableHead>
+                      <TableHead className="w-[1%] whitespace-nowrap text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {orders.length === 0 ? (
+                    {visitGroups.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                        <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
                           <ScanLine className="mx-auto mb-2 h-6 w-6 opacity-30" />No radiology orders found
                         </TableCell>
                       </TableRow>
-                    ) : orders.map((order) => (
+                    ) : visitGroups.map((group) => {
+                      const order = nextInVisit(group);
+                      const done = group.filter((o) => o.status === "reported").length;
+                      return (
                       <TableRow
-                        key={order.id}
-                        onClick={() => openPanel(order)}
+                        key={group[0].id}
+                        onClick={() => openPanel(order, undefined, undefined, group)}
                         className={cn(
                           "cursor-pointer transition-colors border-l-2 hover:bg-muted/50",
                           URGENCY_LEFT_BORDER[order.urgency ?? "routine"],
                         )}
                       >
-                        <TableCell className="font-mono text-xs text-muted-foreground">#{order.id}</TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          #{group[0].id}{group.length > 1 && <span className="ml-1 font-sans">(+{group.length - 1})</span>}
+                        </TableCell>
                         <TableCell>
                           <div className="flex flex-col gap-0.5">
                             <span className="text-sm font-medium leading-tight">
@@ -248,23 +291,32 @@ export default function Radiology() {
                             )}
                           </div>
                         </TableCell>
-                        <TableCell><ModalityBadge modality={order.modality} /></TableCell>
                         <TableCell className="text-sm">
-                          <div className="flex flex-col gap-0.5">
-                            <span className="font-medium">{order.body_part ?? "—"}</span>
-                            <span className="text-xs text-muted-foreground truncate max-w-[200px]">{order.clinical_indication ?? ""}</span>
+                          <div className="flex flex-col gap-1">
+                            {group.map((o) => (
+                              <div key={o.id} className="flex min-w-0 items-center gap-1.5">
+                                <ModalityBadge modality={o.modality} />
+                                <span className="truncate font-medium">{o.test_name ?? o.body_part ?? "—"}</span>
+                                {group.length > 1 && o.status === "reported" && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-green-600" aria-label="reported" />}
+                              </div>
+                            ))}
+                            {order.clinical_indication && <span className="truncate text-xs text-muted-foreground">{order.clinical_indication}</span>}
                           </div>
                         </TableCell>
                         <TableCell><UrgencyBadge urgency={order.urgency} /></TableCell>
-                        <TableCell><StatusBadge status={order.status} /></TableCell>
+                        <TableCell>
+                          <StatusBadge status={order.status} />
+                          {group.length > 1 && <div className="mt-1 text-xs text-muted-foreground">{done} of {group.length} reported</div>}
+                        </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{elapsed(order.ordered_at)}</TableCell>
-                        {/* the report and the images side by side, like the main queue's buttons (walkthrough, 9 Dec 2026):
-                            the report opens here, the images in their own tab */}
+                        {/* Actions (walkthrough, 10 Dec 2026): the next step as the main button, images beside it, the
+                            rest under More - each opens exactly what it says */}
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                          <ScanButtons mrn={order.patient_mrn} reportIds={["reported", "verified", "completed"].includes(order.status ?? "") ? [order.id] : []} />
+                          <WorklistActions group={group} order={order} onOpen={(o, t, m) => openPanel(o, t, m, group)} />
                         </TableCell>
                       </TableRow>
-                    ))}
+                      );
+                    })}
                   </TableBody>
                 </Table>
               )}
@@ -329,7 +381,9 @@ export default function Radiology() {
           RADIOLOGY WORKSPACE PANEL — opens inline on row click, no navigation
       ════════════════════════════════════════════════════════════════════ */}
       {panelOrder && (
-        <RadiologyWorkspacePanel order={panelOrder} initialTab={panelInitialTab} onClose={closePanel} />
+        <RadiologyWorkspacePanel key={panelOrder.id} order={panelOrder} initialTab={panelInitialTab} initialMode={panelMode}
+          visitOrders={panelVisit ?? undefined} onClose={closePanel}
+          onSwitchOrder={(id, t) => { const o = panelVisit?.find((x) => String(x.id) === String(id)); if (o) { setPanelOrder(o); setPanelInitialTab(t); setPanelMode(undefined); } }} />
       )}
       <WalkInOrderDialog open={walkInOpen} onOpenChange={setWalkInOpen} />
 
@@ -347,6 +401,94 @@ function ScanButtons({ mrn, reportIds }: { mrn?: string; reportIds: Array<string
           <ImageIcon className="h-3.5 w-3.5" /> View images
         </Button>
       )}
+    </div>
+  );
+}
+
+/** The study on a visit to work on next: one being scanned, then one waiting to start, then one to verify. */
+function nextInVisit(group: RadiologyOrder[]): RadiologyOrder {
+  return group.find((o) => o.status === "in_progress")
+    ?? group.find((o) => o.status === "ordered" || o.status === "scheduled")
+    ?? group.find((o) => o.status === "reported" && !o.verified_at)
+    ?? group[0];
+}
+
+/** The worklist's Actions cell: the next step for the visit, View images, and More. */
+function WorklistActions({ group, order, onOpen }: {
+  group: RadiologyOrder[]; order: RadiologyOrder;
+  onOpen: (o: RadiologyOrder, tab?: string, mode?: "view" | "edit") => void;
+}) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { roles } = useAuth();
+  const [starting, setStarting] = useState(false);
+  const st = order.status ?? "ordered";
+  const reportedIds = group.filter((o) => o.status === "reported" || o.status === "completed" || o.status === "verified").map((o) => o.id);
+
+  const start = async () => {
+    setStarting(true);
+    try {
+      await api.hospital.radiology.advanceStatus(order.id, { status: "in_progress" });
+      toast({ title: "Scan started", description: `${order.test_name ?? "Study"} - write the report when the images are in.` });
+      void qc.invalidateQueries({ queryKey: ["radiology-orders"] });
+      void qc.invalidateQueries({ queryKey: ["radiology-stats"] });
+    } catch (e: any) {
+      if (!(await handlePayFirst(e, "radiology_order", order.id, roles, toast))) {
+        toast({ title: "Could not start the scan", description: e?.message, variant: "destructive" });
+      }
+    }
+    setStarting(false);
+  };
+
+  let primary: React.ReactNode;
+  if (st === "ordered" || st === "scheduled") {
+    primary = (
+      <Button size="sm" className="h-8 gap-1" disabled={starting} onClick={start}>
+        {starting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}Start scan
+      </Button>
+    );
+  } else if (st === "in_progress") {
+    primary = <Button size="sm" className="h-8 gap-1" onClick={() => onOpen(order, "report", "edit")}><PenLine className="h-3.5 w-3.5" />Write report</Button>;
+  } else if (st === "reported" && !order.verified_at) {
+    primary = <Button size="sm" className="h-8 gap-1 bg-green-600 hover:bg-green-700" onClick={() => onOpen(order, "report")}><ShieldCheck className="h-3.5 w-3.5" />Verify</Button>;
+  } else if (reportedIds.length) {
+    primary = <ViewReportButton kind="scan" orderIds={[order.id]} className="h-8" label="View report" />;
+  }
+
+  return (
+    <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+      {primary}
+      {order.patient_mrn && (
+        <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => void openImages(undefined, order.patient_mrn)}>
+          <ImageIcon className="h-3.5 w-3.5" />Images
+        </Button>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline" className="h-8 w-8 p-0" aria-label="More actions"><MoreHorizontal className="h-4 w-4" /></Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuItem onClick={() => onOpen(order, "detail")}><ScanLine className="mr-2 h-4 w-4" />Open details</DropdownMenuItem>
+          {group.filter((o) => o.status === "reported" && !o.verified_at).map((o) => (
+            <DropdownMenuItem key={`e${o.id}`} onClick={() => onOpen(o, "report", "edit")}>
+              <FileText className="mr-2 h-4 w-4" />Modify report{group.length > 1 ? ` - ${o.test_name ?? `#${o.id}`}` : ""}
+            </DropdownMenuItem>
+          ))}
+          {group.filter((o) => o.status === "in_progress" && o.id !== order.id).map((o) => (
+            <DropdownMenuItem key={`w${o.id}`} onClick={() => onOpen(o, "report", "edit")}>
+              <PenLine className="mr-2 h-4 w-4" />Write report - {o.test_name ?? `#${o.id}`}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuItem onClick={() => onOpen(order, "history")}><History className="mr-2 h-4 w-4" />Previous studies</DropdownMenuItem>
+          {order.patient_mrn && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => navigate(`/hospital/patients/${order.patient_mrn}`)}><UserRound className="mr-2 h-4 w-4" />Patient record</DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

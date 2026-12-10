@@ -162,14 +162,28 @@ function Signatories({ people }: { people: Dict[] }) {
   );
 }
 
-/** Narrative report text with its "LABEL:" section headers bolded — gives a radiology report structure instead of
- *  a wall of text. Blank lines become spacing. */
+// The main parts of a scan report. On their own line, or leading a line, they become a section heading with space
+// above it, so every report reads INDICATION / TECHNIQUE / FINDINGS / IMPRESSION in the same rhythm (walkthrough,
+// 10 Dec 2026: "balance the report"). Shorter labels inside findings (LIVER:, KIDNEYS:) stay bold and inline.
+const MAIN_SECTION = /^\s*((?:CLINICAL\s+)?INDICATIONS?|CLINICAL\s+(?:HISTORY|DETAILS?|INFORMATION)|HISTORY|COMPARISON(?:\s+IMAGES?)?|TECHNIQUES?|PROCEDURE|FINDINGS?|IMPRESSIONS?|CONCLUSIONS?|OPINIONS?|COMMENTS?|RECOMMENDATIONS?)\s*:\s*(.*)$/i;
+
+/** Narrative report text: main sections as headings, other "LABEL:" lines bolded - structure instead of a wall of
+ *  text. Blank lines become spacing. */
 function StructuredReportText({ text }: { text: string }) {
   const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
   return (
     <div className="text-[1em] leading-[18px]">
       {lines.map((ln, i) => {
-        if (!ln.trim()) return <div key={i} className="h-2" />;
+        if (!ln.trim()) return <div key={i} className="h-1.5" />;
+        const main = ln.match(MAIN_SECTION);
+        if (main) {
+          return (
+            <div key={i} className={i ? "mt-2.5" : undefined}>
+              <p className="font-bold uppercase tracking-wide underline underline-offset-2">{main[1].trim()}:</p>
+              {main[2] && <p className="whitespace-pre-wrap">{main[2]}</p>}
+            </div>
+          );
+        }
         const m = ln.match(/^\s*([A-Z][A-Z0-9 \/&()'.-]{1,48}?):\s*(.*)$/);
         return m
           ? <p key={i}><span className="font-bold">{m[1].trim()}:</span>{m[2] ? ` ${m[2]}` : ""}</p>
@@ -252,19 +266,25 @@ function LabBody({ r }: { r: Dict }) {
 }
 
 function ScanBody({ r }: { r: Dict }) {
+  const report = String(r.report ?? "");
+  const hasFindings = /(^|\n)\s*FINDINGS?\s*:/i.test(report);
   return (
     <>
       <Heading text={r.heading} />
-      {r.test_name && <p className="mb-2 text-[1.09em] font-bold underline">{r.test_name}</p>}
-      {r.clinical_indication && !String(r.report ?? "").toUpperCase().includes("INDICATION") && (
-        <p className="mb-2 text-[1em]"><span className="font-bold">INDICATION: </span>{r.clinical_indication}</p>
+      {r.test_name && <p className="mb-2 text-center text-[1.09em] font-bold uppercase underline underline-offset-2">{r.test_name}</p>}
+      {r.clinical_indication && !report.toUpperCase().includes("INDICATION") && (
+        <StructuredReportText text={`INDICATION: ${r.clinical_indication}`} />
       )}
-      {r.report && <StructuredReportText text={r.report} />}
+      {report && <div className="mt-2.5"><StructuredReportText text={report} /></div>}
+      {/* findings kept apart from the report text (older reports): under their own heading, unless the report has one */}
       {r.findings && r.findings !== r.report && (
-        <div className="mt-2 text-[1em]"><p className="font-bold">FINDINGS:</p><StructuredReportText text={r.findings} /></div>
+        <div className="mt-2.5"><StructuredReportText text={hasFindings ? r.findings : `FINDINGS:\n${r.findings}`} /></div>
       )}
       {r.impression && (
-        <div className="mt-3 text-[1em]"><p className="font-bold">IMPRESSION:</p><p className="whitespace-pre-wrap font-semibold leading-[18px]">{r.impression}</p></div>
+        <div className="mt-3 border-t border-black pt-2 text-[1em]">
+          <p className="font-bold uppercase tracking-wide underline underline-offset-2">Impression:</p>
+          <p className="whitespace-pre-wrap font-semibold leading-[18px]">{r.impression}</p>
+        </div>
       )}
       {!r.complete && <p className="text-[1em] italic text-gray-600">The report has not been written yet.</p>}
     </>
@@ -323,27 +343,32 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[94vh] max-w-[880px] overflow-y-auto bg-slate-100 p-4 dark:bg-slate-900">
-        <DialogHeader className="flex-row items-center justify-between gap-2 space-y-0 pr-8">
+        <DialogHeader className="space-y-3 pr-8">
           <DialogTitle className="flex items-center gap-2 text-base">
             <FileText className="h-4 w-4" /> {kind === "scan" ? "Scancare report" : "Lab report"}
+            {r && <span className="truncate font-normal text-muted-foreground">· {r.patient_name}{kind === "scan" && r.test_name ? ` · ${r.test_name}` : ""}</span>}
             {unverified && <Badge variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-400">Not yet verified</Badge>}
           </DialogTitle>
-          <div className="flex items-center gap-3">
-            {r && <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} />}
-            {r && (
-              <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)}
-                others={(others ?? []).filter((o) => !orderIds.map(String).includes(String(o.id)))}
-                disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
-            )}
-            {kind === "scan" && r?.patient_id && (
-              // the report's images, from the image server (walkthrough, 8 Dec 2026)
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void openImages(undefined, String(r.patient_id))}>
-                <ImageIcon className="h-3.5 w-3.5" /> View images
+          {/* One toolbar, every control the same height (walkthrough, 10 Dec 2026): which paper on the left, what to do
+              with the report on the right, Print last as the main action. */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background p-2">
+            {r ? <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} /> : <span />}
+            <div className="flex flex-wrap items-center gap-2">
+              {kind === "scan" && r?.patient_id && (
+                // the report's images, from the image server (walkthrough, 8 Dec 2026)
+                <Button size="sm" variant="outline" className="gap-1.5" onClick={() => void openImages(undefined, String(r.patient_id))}>
+                  <ImageIcon className="h-3.5 w-3.5" /> View images
+                </Button>
+              )}
+              {r && (
+                <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)}
+                  others={(others ?? []).filter((o) => !orderIds.map(String).includes(String(o.id)))}
+                  disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
+              )}
+              <Button size="sm" className="min-w-[96px] gap-1.5" disabled={!r} onClick={() => printReport(sheet.current, title)}>
+                <Printer className="h-3.5 w-3.5" /> Print
               </Button>
-            )}
-            <Button size="sm" className="gap-1.5" disabled={!r} onClick={() => printReport(sheet.current, title)}>
-              <Printer className="h-3.5 w-3.5" /> Print
-            </Button>
+            </div>
           </div>
         </DialogHeader>
         {q.isLoading && <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
