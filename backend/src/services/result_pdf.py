@@ -8,7 +8,7 @@ import os
 from typing import Any, Dict, List
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -42,6 +42,24 @@ def _esc(v: Any) -> str:
 
 def _para(text: Any, style: str = "body") -> Paragraph:
     return Paragraph(_esc(text).replace("\n", "<br/>"), S[style])
+
+
+_ALIGN = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT, "justify": TA_JUSTIFY}
+
+
+def _rich_paras(text: Any) -> List[Any]:
+    """Report text as written: bold / italic / underline / alignment / lists from the report editor kept; plain text as before."""
+    from src.services import rich_text
+    if not rich_text.is_rich(str(text or "")):
+        return [_para(text)]
+    out: List[Any] = []
+    for markup, align in rich_text.to_reportlab(str(text)):
+        style = ParagraphStyle(f"rich-{align}", parent=S["body"], alignment=_ALIGN.get(align, TA_LEFT))
+        try:
+            out.append(Paragraph(markup, style))
+        except Exception:      # markup ReportLab will not take: the words, unformatted
+            out.append(Paragraph(_esc(rich_text.to_plain(markup)).replace("\n", "<br/>"), style))
+    return out or [_para(rich_text.to_plain(str(text)))]
 
 
 def _letterhead(brand: Dict[str, str]) -> List[Any]:
@@ -137,7 +155,7 @@ def _scan_body(r: Dict[str, Any]) -> List[Any]:
         out += [_para("Clinical indication", "label"), _para(r["clinical_indication"])]
     for label, key in (("Report", "report"), ("Findings", "findings"), ("Impression", "impression")):
         if r.get(key):
-            out += [_para(label, "label"), _para(r[key])]
+            out += [_para(label, "label")] + _rich_paras(r[key])
     if r.get("reported_at"):
         out += [Spacer(1, 2 * mm), _para(f"Reported {r['reported_at']}", "small")]
     return out

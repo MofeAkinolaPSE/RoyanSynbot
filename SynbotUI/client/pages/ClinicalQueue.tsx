@@ -102,11 +102,19 @@ const TRIAGE_COLORS: Record<string, string> = {
   non_urgent:  "bg-green-500/20 text-green-700 dark:text-green-400 border-green-500/30",
 };
 
-function StatusBadge({ status }: { status: string }) {
+// A lab / scan-only visit never waits for vitals or a doctor: its own words for where it is (11 Dec 2026)
+const SERVICE_ONLY_LABELS: Record<string, string> = {
+  patient_registered: "Tests at cashier", triaged: "Tests at cashier", nurse_assessment: "Tests at cashier", called: "Tests at cashier",
+  consulting: "At the lab", lab_ordered: "At the lab", awaiting_results: "Results out", billing_pending: "Done - pay / discharge",
+  pharmacy_dispensing: "At the pharmacy",
+};
+
+function StatusBadge({ status, purpose }: { status: string; purpose?: string | null }) {
+  const serviceOnly = ["lab", "scan", "investigation", "pharmacy"].includes(purpose ?? "");
   const cls = STATUS_COLORS[status] ?? "bg-slate-500/20 text-slate-700 dark:text-slate-300 border-slate-500/30";
   return (
     <Badge variant="outline" className={cn("text-xs font-semibold whitespace-nowrap", cls)}>
-      {encounterStatusLabel(status)}
+      {(serviceOnly && SERVICE_ONLY_LABELS[status]) || encounterStatusLabel(status)}
     </Badge>
   );
 }
@@ -501,6 +509,7 @@ export default function ClinicalQueue() {
     Math.max(0, (enc.lab_order_count ?? 0) - (enc.lab_resulted_count ?? 0)) +
     Math.max(0, (enc.radiology_order_count ?? 0) - (enc.radiology_resulted_count ?? 0)) +
     Math.max(0, (enc.prescription_count ?? 0) - (enc.prescription_dispensed_count ?? 0));
+  const isServiceOnly = (enc: Encounter) => ["lab", "scan", "investigation", "pharmacy"].includes(enc.visit_purpose ?? "");
   const renderActions = (enc: Encounter, compact = false) => {
     const h = compact ? "h-6" : "h-8";
     const btn = cn(h, "px-2.5 text-xs font-semibold gap-1");
@@ -508,6 +517,43 @@ export default function ClinicalQueue() {
     const held = !!enc.pay_first && ["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results"].includes(enc.status);
     // Client walkthrough (8 Dec 2026): a new patient shows only Vitals; once vitals are saved the patient pays at the
     // cashier; after payment the Nurse and Doctor buttons appear. Vitals are taken once.
+    // Lab / scan only (11 Dec 2026): no vitals, no doctor. The tests are picked and paid at the cashier, the patient
+    // waits on the lab / scan queue, and once the results are out the visit is done (pay / discharge).
+    if (isServiceOnly(enc)) {
+      const scanOnly = enc.visit_purpose === "scan";
+      const tests = (enc.lab_order_count ?? 0) + (enc.radiology_order_count ?? 0) + (enc.prescription_count ?? 0);
+      // still at the lab / scan first; the pharmacy once only medicines are left
+      const labLeft = Math.max(0, (enc.lab_order_count ?? 0) - (enc.lab_resulted_count ?? 0))
+        + Math.max(0, (enc.radiology_order_count ?? 0) - (enc.radiology_resulted_count ?? 0));
+      const where = labLeft > 0 ? (scanOnly ? { to: "/hospital/radiology", label: "At Scancare" } : { to: "/hospital/lab", label: "At the lab" })
+                                : { to: "/hospital/pharmacy", label: "At the pharmacy" };
+      return (
+        <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          {tests === 0 && !["billing_pending", "discharged"].includes(enc.status) ? (
+            <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
+                    onClick={() => navigate(`/hospital/billing`)} title="The cashier picks the tests / medicines and takes the payment">
+              <ReceiptText className="h-3.5 w-3.5" /> Tests at cashier
+            </Button>
+          ) : pendingServices(enc) > 0 ? (
+            <Button size="sm" className={cn(btn, "bg-indigo-600 text-white hover:bg-indigo-700")}
+                    onClick={() => navigate(where.to)} title="Waiting on the lab / pharmacy queue">
+              <FlaskConical className="h-3.5 w-3.5" /> {where.label}
+            </Button>
+          ) : owed(enc) > 0.009 ? (
+            <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
+                    onClick={() => navigate(`/hospital/billing?patient_id=${enc.patient_id}`)} title="Still to pay at the cashier">
+              <ReceiptText className="h-3.5 w-3.5" /> At cashier
+            </Button>
+          ) : (
+            <Button size="sm" className={cn(btn, "bg-green-600 text-white hover:bg-green-700")} onClick={() => { setActiveEnc(enc); setDischargeOpen(true); }}
+                    title="Results are out and paid: the visit is done">
+              <LogOut className="h-3.5 w-3.5" /> Done
+            </Button>
+          )}
+          <RemoveVisitButton encounterId={enc.id} label={`${enc.patient_name} · ${enc.queue_number ?? enc.id}`} compact />
+        </div>
+      );
+    }
     const needsVitals = ["patient_registered", "triaged"].includes(enc.status);
     const showCare = !needsVitals && !held;
     return (
@@ -831,7 +877,7 @@ export default function ClinicalQueue() {
                       {enc.visit_purpose && enc.visit_purpose !== "consultation" && (
                         <Badge variant="outline" className="mr-1 text-xs whitespace-nowrap border-violet-400 text-violet-800 dark:text-violet-300">
                           {({ specialist: "Specialist", antenatal: "ANC", immunisation: "Immunisation", procedure: "Procedure",
-                             dressing: "Dressing", investigation: "Lab / scan only", lab: "Lab only", scan: "Scan only" } as Record<string, string>)[enc.visit_purpose] ?? enc.visit_purpose}
+                             dressing: "Dressing", investigation: "Lab / scan only", lab: "Lab only", scan: "Scan only", pharmacy: "Medicines only" } as Record<string, string>)[enc.visit_purpose] ?? enc.visit_purpose}
                           {enc.clinic_specialty ? `: ${enc.clinic_specialty}` : ""}
                           {enc.visit_purpose === "procedure" && (enc.visit_services ?? []).length > 0 &&
                             `: ${(enc.visit_services as number[]).map((id) => serviceName[Number(id)] ?? "").filter(Boolean).join(", ").toLowerCase()}`}
@@ -860,7 +906,7 @@ export default function ClinicalQueue() {
                     <TableCell className="text-xs whitespace-nowrap">{enc.department ?? "—"}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
-                        <StatusBadge status={enc.status} />
+                        <StatusBadge status={enc.status} purpose={enc.visit_purpose} />
                         {enc.paused_at && <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-500 border-amber-500/30">Paused</Badge>}
                       </div>
                       {/* Waiting for results: say what is still out (walkthrough, 10 Dec 2026: "labs are back but it still

@@ -1760,6 +1760,12 @@ export const api = {
         fetchRaw<any>('/billing_hospital/patients/' + patientId + '/owed' + (excludeBill ? '?exclude_bill=' + excludeBill : '')),
       sendToCashier: (encounterId: number | string) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/send-to-cashier', 'POST', {}),
+      /** Lab / scan only: open the visit on the lab queue (no vitals, no doctor), order the tests and bill them. */
+      serviceVisit: (p: { patient_id: number; lab_tests: number[]; scans?: number[]; drugs?: { formulary_id: number; quantity: number }[]; clinical_indication?: string;
+                          payer_type?: string; membership_id?: string; payer_hmo_id?: number }) =>
+        sendJson<any>('/queue/service-visit', 'POST', p),
+      /** Medicines the cashier can sell over the counter, with the price the bill will charge. */
+      counterDrugs: (q?: string) => fetchRaw<{ drugs: any[] }>('/queue/counter-drugs' + (q ? '?q=' + encodeURIComponent(q) : '')),
       /** Admin: take a test / filler entry off a patient's record (kept, can be put back). */
       removeVisit: (encounterId: number | string, reason: string) =>
         sendJson<{ ok: boolean; archive_id: number; label: string; removed: Record<string, number>; voided_bills: number }>(
@@ -2514,10 +2520,11 @@ export const api = {
         return fetchRaw<any>('/radiology/patients/' + patientId + '/history' + qs);
       },
       stats: () => fetchRaw<any>('/radiology/stats'),
-      listTemplates: (params?: { modality?: string; search?: string }) => {
+      listTemplates: (params?: { modality?: string; search?: string; test_name?: string }) => {
         const qs = new URLSearchParams();
         if (params?.modality) qs.set('modality', params.modality);
         if (params?.search) qs.set('search', params.search);
+        if (params?.test_name) qs.set('test_name', params.test_name);
         const q = qs.toString();
         return fetchRaw<any>('/radiology/templates' + (q ? '?' + q : ''));
       },

@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { plainPreview } from "@/components/shared/RichTextEditor";
 import { encounterStatusLabel } from "@/lib/encounter-status";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -1926,7 +1927,7 @@ export default function PatientProfile() {
                         <span className="shrink-0 text-muted-foreground">{fmtDate(r.reported_at)}</span>
                       </div>
                       {r.impression && (
-                        <p className="truncate text-xs text-muted-foreground">{r.impression}</p>
+                        <p className="truncate text-xs text-muted-foreground">{plainPreview(r.impression)}</p>
                       )}
                     </button>
                   ))}
@@ -2289,7 +2290,7 @@ export default function PatientProfile() {
                         />
                       ),
                     },
-                    { header: "Impression", cell: (o: any) => o.impression ?? <span className="text-muted-foreground">—</span> },
+                    { header: "Impression", cell: (o: any) => (o.impression ? plainPreview(o.impression) : null) ?? <span className="text-muted-foreground">—</span> },
                     { header: "Status", width: "w-[120px]", cell: (o: any) => <Badge variant="outline" className="text-xs capitalize">{o.status?.replace(/_/g, " ") ?? "—"}</Badge> },
                     { header: "Ordered", width: "w-[110px]", className: "text-muted-foreground", cell: (o: any) => fmtDate(o.ordered_at) },
                     { header: "", width: "w-[130px]", cell: (o: any) => (o.report || o.impression || o.findings)

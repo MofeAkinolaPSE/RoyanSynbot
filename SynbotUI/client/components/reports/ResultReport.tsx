@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { isRich } from "@/lib/rich-text";
+import { RichText } from "@/components/shared/RichTextEditor";
 import { LetterheadSwitch, type Brand } from "./LetterheadSwitch";
 import { EmailResultsButton } from "./EmailResultsButton";
 
@@ -175,6 +177,8 @@ function StructuredReportText({ text }: { text: string }) {
     <div className="text-[1em] leading-[18px]">
       {lines.map((ln, i) => {
         if (!ln.trim()) return <div key={i} className="h-1.5" />;
+        // a formatted section (bold, alignment, lists... from the report editor) prints as it was written
+        if (isRich(ln)) return <RichText key={i} text={ln} />;
         const main = ln.match(MAIN_SECTION);
         if (main) {
           return (
@@ -283,7 +287,7 @@ function ScanBody({ r }: { r: Dict }) {
       {r.impression && (
         <div className="mt-3 border-t border-black pt-2 text-[1em]">
           <p className="font-bold uppercase tracking-wide underline underline-offset-2">Impression:</p>
-          <p className="whitespace-pre-wrap font-semibold leading-[18px]">{r.impression}</p>
+          <RichText text={r.impression} className="font-semibold leading-[18px]" />
         </div>
       )}
       {!r.complete && <p className="text-[1em] italic text-gray-600">The report has not been written yet.</p>}

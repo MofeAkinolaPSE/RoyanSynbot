@@ -312,6 +312,13 @@ def lab_report(order_ids: List[int]) -> Dict[str, Any]:
     }
 
 
+def _section_text(v: Any) -> Optional[str]:
+    """A report section: plain text with Hope's &amp; entities decoded; formatted text (report editor) as saved."""
+    from src.services.rich_text import is_rich
+    t = (v or "").replace("\r\n", "\n").strip()
+    return (t if is_rich(t) else html.unescape(t)) or None
+
+
 def scan_report(order_id: int) -> Dict[str, Any]:
     with tx() as conn:
         o = q1(conn, "SELECT * FROM royan_radiology_orders WHERE id=%s", (order_id,))
@@ -344,9 +351,9 @@ def scan_report(order_id: int) -> Dict[str, Any]:
         "heading": heading,
         "test_name": name,
         "clinical_indication": o.get("clinical_indication"),
-        "report": html.unescape(o.get("report") or "").replace("\r\n", "\n").strip() or None,
-        "findings": html.unescape(o.get("findings") or "").replace("\r\n", "\n").strip() or None,
-        "impression": html.unescape(o.get("impression") or "").replace("\r\n", "\n").strip() or None,
+        "report": _section_text(o.get("report")),
+        "findings": _section_text(o.get("findings")),
+        "impression": _section_text(o.get("impression")),
         "reported_at": _when(o.get("reported_at")),
         "verified": bool(o.get("verified_at")),
         "status": o.get("status"),

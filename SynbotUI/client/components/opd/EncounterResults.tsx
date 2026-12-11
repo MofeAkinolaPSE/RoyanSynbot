@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { plainPreview } from "@/components/shared/RichTextEditor";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, FileText, FlaskConical, ImageIcon, Loader2, NotebookPen, ScanLine } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -122,7 +123,7 @@ export function EncounterResults({ encounterId, onWriteNotes }: { encounterId: n
               <div key={sc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
                 <div className="min-w-0">
                   <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><ScanLine className="h-4 w-4 text-primary" /> {sc.test_name}</p>
-                  {sc.impression && <p className="mt-0.5 truncate text-xs text-foreground/70">Impression: {sc.impression}</p>}
+                  {sc.impression && <p className="mt-0.5 truncate text-xs text-foreground/70">Impression: {plainPreview(sc.impression)}</p>}
                   {!done && <p className="mt-0.5 text-xs text-foreground/70">
                     {sc.status === "in_progress" ? "Being scanned - the images can be viewed now; the report follows." : "Not done yet - Scancare has not started this scan."}</p>}
                 </div>

@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.db import db, audit_event
 from src.services.clinical_shared import attach_staff_names
@@ -93,6 +93,14 @@ class ReportSubmit(BaseModel):
     findings: Optional[str] = None        # structured findings JSON string
 
     model_config = {"extra": "ignore"}
+
+    # Formatted report text (bold, alignment, lists from the report editor) keeps formatting tags only - never a
+    # script or a link - before it is saved; plain text passes through untouched.
+    @field_validator("report", "impression", "findings")
+    @classmethod
+    def _clean_formatting(cls, v):
+        from src.services.rich_text import sanitize
+        return sanitize(v)
 
 
 class StatusAdvance(BaseModel):
@@ -540,13 +548,20 @@ def list_report_templates(
     modality: Optional[str] = Query(None),
     search: Optional[str] = Query(None, description="Match against variant_name"),
     limit: int = Query(100, ge=1, le=500),
+    test_name: Optional[str] = Query(None, description="The order's study: its standard report comes first"),
     user=Depends(verify_jwt),
 ):
     """List canned-findings report templates, e.g. to populate a study-type
     picker before the radiologist edits and submits their report."""
     # Search (11 Dec 2026): the name, the study type and the wording, hyphens ignored ("xray" finds "X-RAY -
-    # ..."), names matching first.
+    # ..."), this study's standard report first, then names matching. Scancare's standard reports (one per study,
+    # from its past reports) are built the first time on a new server (services/standard_templates).
     from src.fin.db import q, tx
+    try:
+        from src.services.standard_templates import ensure
+        ensure()
+    except Exception as exc:
+        logger.warning("standard report templates not built: %s", exc)
     s = (search or "").strip()
     norm = "%" + s.replace("-", "").replace(" ", "%") + "%" if s else None
     with tx() as conn:
@@ -556,8 +571,10 @@ def list_report_templates(
                AND (%(mod)s::text IS NULL OR modality = %(mod)s)
                AND (%(s)s::text IS NULL OR replace(variant_name, '-', '') ILIKE %(s)s OR modality ILIKE %(s)s
                     OR template_text ILIKE %(s)s OR (%(s)s ILIKE '%%xray%%' AND modality = 'xray'))
-             ORDER BY (%(s)s::text IS NOT NULL AND replace(variant_name, '-', '') ILIKE %(s)s) DESC, variant_name
-             LIMIT %(lim)s""", {"mod": modality.lower() if modality else None, "s": norm, "lim": limit})
+             ORDER BY (source_file = 'standard:' || upper(trim(COALESCE(%(test)s, '')))) DESC,
+                      (%(s)s::text IS NOT NULL AND replace(variant_name, '-', '') ILIKE %(s)s) DESC,
+                      (source_file LIKE 'standard:%%') DESC, variant_name
+             LIMIT %(lim)s""", {"mod": modality.lower() if modality else None, "s": norm, "lim": limit, "test": test_name})
     return {"templates": rows, "count": len(rows)}
 
 

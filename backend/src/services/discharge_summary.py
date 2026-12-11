@@ -18,6 +18,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from src.fin.db import q, q1, tx
+from src.services.rich_text import to_plain
 
 LAGOS = dt.timezone(dt.timedelta(hours=1))
 TO_FILL = "[to complete]"
@@ -113,7 +114,7 @@ def _scan_lines(conn, encounter_id: int) -> tuple:
     done, pending = [], []
     for r in rows:
         name = (r["test_name"] or "Scan").strip()
-        said = r.get("impression") or r.get("findings") or r.get("report")
+        said = to_plain(r.get("impression") or r.get("findings") or r.get("report"))   # formatted reports: the words
         if said:
             done.append(f"{name}: {_one_line(said)[:300]}")
         else:

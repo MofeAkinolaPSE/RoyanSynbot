@@ -30,6 +30,8 @@ import { RoomRatesCard } from "@/components/billing/RoomRatesCard";
 import { DiscountApprovalsCard } from "@/components/billing/DiscountApprovalsCard";
 import { CashierDayPanel } from "@/components/billing/CashierDayPanel";
 import { OwedBanner } from "@/components/billing/OwedBanner";
+import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
+import { FlaskConical } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Bill {
@@ -72,6 +74,8 @@ interface UnbilledEncounter {
   status?: string;
   /** orders (drugs, tests, scans, procedures) not on a bill yet */
   unbilled_orders?: number;
+  /** what the patient came for: lab / scan / investigation = a test only (no vitals, no doctor) */
+  visit_purpose?: string | null;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -109,6 +113,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
   const [panelReceive, setPanelReceive] = useState(false);
   const [panelTab, setPanelTab]         = useState<string | undefined>(undefined);
   const [generateEncounter, setGenerateEncounter] = useState<UnbilledEncounter | null>(null);
+  // Lab / scan only (11 Dec 2026): true for a new walk-in, or the patient already on a lab-only visit
+  const [serviceWalkIn, setServiceWalkIn] = useState<boolean | any>(false);
 
   // Queries
   const { data: billsData, isLoading: billsLoading, refetch: refetchBills, isFetching: billingFetching } = useQuery({
@@ -152,6 +158,11 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
     refetchInterval: 30_000,
   });
   const unbilled: UnbilledEncounter[] = Array.isArray(unbilledData?.encounters) ? unbilledData.encounters : [];
+  // Came only for a test and nothing chosen yet (registered at the front desk as lab / scan only)
+  const isServiceOnly = (e: UnbilledEncounter) => ["lab", "scan", "investigation", "pharmacy"].includes(e.visit_purpose ?? "");
+  const waitingTests = unbilled.filter((e) => isServiceOnly(e) && !e.unbilled_orders);
+  const chooseTests = (e: UnbilledEncounter) =>
+    setServiceWalkIn({ id: e.patient_id, patient_name: e.patient_name, patient_mrn: e.patient_mrn });
   // Bill a visit's waiting orders with their prices and links (the same as the doctor's send-to-cashier).
   const billOrdersMut = useMutation({
     mutationFn: (encounterId: number) => api.hospital.billing.sendToCashier(encounterId),
@@ -258,6 +269,29 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
           </Card>
         ))}
       </div>
+
+      {/* Lab / scan only: the patient comes to the cashier, the tests are picked and paid, the patient goes to the lab */}
+      {!patientIdFilter && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-500/30 bg-teal-500/5 px-3 py-2.5">
+          <FlaskConical className="h-4 w-4 text-teal-600" />
+          <span className="text-sm font-medium">Only a lab test or medicines?</span>
+          {waitingTests.length > 0 ? (
+            <>
+              <span className="text-xs text-muted-foreground">Waiting for their tests to be chosen:</span>
+              {waitingTests.slice(0, 6).map((e) => (
+                <Button key={e.id} size="sm" variant="outline" className="h-7 gap-1 border-teal-500/50 px-2 text-xs" onClick={() => chooseTests(e)}>
+                  {e.patient_name ?? "Patient"}{e.queue_number && <span className="font-mono text-muted-foreground">{e.queue_number}</span>}
+                </Button>
+              ))}
+            </>
+          ) : (
+            <span className="text-xs text-muted-foreground">Pick the tests or over-the-counter medicines, take the payment, and the patient goes straight to the lab or the pharmacy (no vitals, no doctor).</span>
+          )}
+          <Button size="sm" className="ml-auto h-8 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" onClick={() => setServiceWalkIn(true)}>
+            <FlaskConical className="h-3.5 w-3.5" /> Lab / medicines walk-in
+          </Button>
+        </div>
+      )}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
@@ -513,13 +547,20 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">{e.department ?? "—"}</TableCell>
                       <TableCell className="text-xs text-muted-foreground max-w-[180px] truncate">{e.chief_complaint ?? "—"}</TableCell>
-                      <TableCell className="text-xs">{e.unbilled_orders ? `${e.unbilled_orders} order${e.unbilled_orders === 1 ? "" : "s"}` : <span className="text-muted-foreground">no bill</span>}</TableCell>
+                      <TableCell className="text-xs">{e.unbilled_orders ? `${e.unbilled_orders} order${e.unbilled_orders === 1 ? "" : "s"}`
+                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">came for a test / medicines - choose them</span>
+                        : <span className="text-muted-foreground">no bill</span>}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{fmtDate(e.created_at)}</TableCell>
                       <TableCell className="w-[1%] text-right" onClick={(ev) => ev.stopPropagation()}>
                         {!!e.unbilled_orders && (
                           <Button size="sm" className="h-7 gap-1 px-2 text-xs" disabled={billOrdersMut.isPending}
                             onClick={() => billOrdersMut.mutate(e.id)}>
                             <FilePlus2 className="h-3.5 w-3.5" /> Bill the orders
+                          </Button>
+                        )}
+                        {!e.unbilled_orders && isServiceOnly(e) && (
+                          <Button size="sm" className="h-7 gap-1 bg-teal-600 px-2 text-xs text-white hover:bg-teal-700" onClick={() => chooseTests(e)}>
+                            <FlaskConical className="h-3.5 w-3.5" /> Choose tests / medicines
                           </Button>
                         )}
                       </TableCell>
@@ -541,6 +582,13 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
           <CashierDayPanel />
         </TabsContent>
       </Tabs>
+
+      <ServiceWalkIn open={!!serviceWalkIn} initialClient={serviceWalkIn === true ? null : serviceWalkIn}
+        onClose={(bills) => {
+          setServiceWalkIn(false);
+          // straight to taking the payment (the lab bill first; a Scancare bill stays on the Bills list)
+          if (bills?.length) { setPanelTab(undefined); setPanelReceive(true); setPanelBill(bills[0]); }
+        }} />
 
       {panelBill && (
         <BillingWorkspacePanel key={`${panelBill.id}:${panelReceive}:${panelTab}`} bill={panelBill} receive={panelReceive} initialTab={panelTab}

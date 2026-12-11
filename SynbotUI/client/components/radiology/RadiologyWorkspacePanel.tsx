@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { RichTextEditor, RichText, plainPreview } from "@/components/shared/RichTextEditor";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
@@ -136,6 +137,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
     queryFn: () => api.hospital.radiology.listTemplates({
       modality: tplAll ? undefined : order.modality,
       search: tplSearch.trim() || undefined,
+      test_name: order.test_name ?? undefined,
     }),
     enabled: tab === "report" && reportMode !== "view",
     staleTime: 60_000,
@@ -433,18 +435,18 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                       <div className="rounded-md border p-3 space-y-2 text-sm">
                         <div>
                           <p className="text-xs text-muted-foreground mb-0.5">Report</p>
-                          <p className="whitespace-pre-wrap">{order.report}</p>
+                          <RichText text={order.report} />
                         </div>
                         {order.impression && (
                           <div>
                             <p className="text-xs text-muted-foreground mb-0.5">Impression</p>
-                            <p className="font-medium">{order.impression}</p>
+                            <RichText text={order.impression} className="font-medium" />
                           </div>
                         )}
                         {order.findings && (
                           <div>
                             <p className="text-xs text-muted-foreground mb-0.5">Findings</p>
-                            <p className="whitespace-pre-wrap text-xs">{order.findings}</p>
+                            <RichText text={order.findings} className="text-xs" />
                           </div>
                         )}
                         <p className="text-xs text-muted-foreground">
@@ -542,20 +544,20 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                       )}
                       <div className="space-y-1">
                         <Label htmlFor="rad-head">1. Indication &amp; technique</Label>
-                        <Textarea id="rad-head" rows={4} value={reportForm.head}
-                          onChange={e => setReportForm(f => ({ ...f, head: e.target.value }))}
+                        <RichTextEditor id="rad-head" minRows={4} value={reportForm.head}
+                          onChange={v => setReportForm(f => ({ ...f, head: v }))}
                           placeholder={"INDICATION:\n…\nTECHNIQUE: …"} className="font-mono text-base leading-relaxed" />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="rad-body">2. Findings *</Label>
-                        <Textarea id="rad-body" rows={16} value={reportForm.body} data-tour-id="radiology-report-text"
-                          onChange={e => setReportForm(f => ({ ...f, body: e.target.value }))}
+                        <RichTextEditor id="rad-body" minRows={16} value={reportForm.body} data-tour-id="radiology-report-text"
+                          onChange={v => setReportForm(f => ({ ...f, body: v }))}
                           placeholder="What the images show, organ by organ…" className="font-mono text-base leading-relaxed" />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="rad-imp">3. Impression / conclusion</Label>
-                        <Textarea id="rad-imp" rows={4} value={reportForm.impression}
-                          onChange={e => setReportForm(f => ({ ...f, impression: e.target.value }))}
+                        <RichTextEditor id="rad-imp" minRows={4} value={reportForm.impression}
+                          onChange={v => setReportForm(f => ({ ...f, impression: v }))}
                           placeholder="The conclusion, and any recommendation…" className="font-mono text-base leading-relaxed" />
                       </div>
                       {reportForm.findings && (
@@ -608,7 +610,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                         {reportHistory.map((v: any, i: number) => (
                           <div key={i} className="rounded-md border p-2 text-xs space-y-0.5">
                             <div className="flex items-center justify-between">
-                              <span className="font-medium">{v.impression ?? v.report?.slice(0, 60) ?? "—"}</span>
+                              <span className="font-medium">{plainPreview(v.impression) || plainPreview(v.report).slice(0, 60) || "—"}</span>
                               {v.verified_at
                                 ? <Badge variant="outline" className="text-xs text-green-700 dark:text-green-400 border-green-500/30">was verified</Badge>
                                 : <Badge variant="outline" className="text-xs text-yellow-700 dark:text-yellow-400 border-yellow-500/30">unverified</Badge>}
@@ -630,7 +632,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                         {patientHistory.slice(0, 8).map((h: any) => (
                           <li key={h.id} className="flex justify-between">
                             <span>{h.modality?.toUpperCase()} {h.body_part ? `— ${h.body_part}` : ""}</span>
-                            <span>{h.impression ?? h.status}</span>
+                            <span>{h.impression ? plainPreview(h.impression) : h.status}</span>
                           </li>
                         ))}
                       </ul>
