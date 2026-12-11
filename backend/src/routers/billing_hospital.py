@@ -1081,7 +1081,7 @@ def unbilled_encounters(limit: int = Query(50, ge=1, le=200), user=Depends(verif
              WHERE o.n > 0
                 OR (c.status = 'billing_pending' AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = c.id))
                 -- a lab / scan-only visit with nothing chosen yet: the cashier picks the tests (11 Dec 2026)
-                OR (c.visit_purpose IN ('lab', 'scan', 'investigation') AND c.status <> 'discharged'
+                OR (c.visit_purpose IN ('lab', 'scan', 'investigation', 'pharmacy') AND c.status <> 'discharged'
                     AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = c.id))
              ORDER BY c.created_at DESC
              LIMIT %s""", (limit,))

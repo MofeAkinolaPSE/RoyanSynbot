@@ -159,7 +159,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
   });
   const unbilled: UnbilledEncounter[] = Array.isArray(unbilledData?.encounters) ? unbilledData.encounters : [];
   // Came only for a test and nothing chosen yet (registered at the front desk as lab / scan only)
-  const isServiceOnly = (e: UnbilledEncounter) => ["lab", "scan", "investigation"].includes(e.visit_purpose ?? "");
+  const isServiceOnly = (e: UnbilledEncounter) => ["lab", "scan", "investigation", "pharmacy"].includes(e.visit_purpose ?? "");
   const waitingTests = unbilled.filter((e) => isServiceOnly(e) && !e.unbilled_orders);
   const chooseTests = (e: UnbilledEncounter) =>
     setServiceWalkIn({ id: e.patient_id, patient_name: e.patient_name, patient_mrn: e.patient_mrn });
@@ -274,7 +274,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
       {!patientIdFilter && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-500/30 bg-teal-500/5 px-3 py-2.5">
           <FlaskConical className="h-4 w-4 text-teal-600" />
-          <span className="text-sm font-medium">Came only for a test?</span>
+          <span className="text-sm font-medium">Only a lab test or medicines?</span>
           {waitingTests.length > 0 ? (
             <>
               <span className="text-xs text-muted-foreground">Waiting for their tests to be chosen:</span>
@@ -285,10 +285,10 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               ))}
             </>
           ) : (
-            <span className="text-xs text-muted-foreground">Pick the tests, take the payment, and the patient goes straight to the lab queue (no vitals, no doctor).</span>
+            <span className="text-xs text-muted-foreground">Pick the tests or over-the-counter medicines, take the payment, and the patient goes straight to the lab or the pharmacy (no vitals, no doctor).</span>
           )}
           <Button size="sm" className="ml-auto h-8 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" onClick={() => setServiceWalkIn(true)}>
-            <FlaskConical className="h-3.5 w-3.5" /> Lab / scan walk-in
+            <FlaskConical className="h-3.5 w-3.5" /> Lab / medicines walk-in
           </Button>
         </div>
       )}
@@ -548,7 +548,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                       <TableCell className="text-xs text-muted-foreground">{e.department ?? "—"}</TableCell>
                       <TableCell className="text-xs text-muted-foreground max-w-[180px] truncate">{e.chief_complaint ?? "—"}</TableCell>
                       <TableCell className="text-xs">{e.unbilled_orders ? `${e.unbilled_orders} order${e.unbilled_orders === 1 ? "" : "s"}`
-                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">test only - choose the tests</span>
+                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">came for a test / medicines - choose them</span>
                         : <span className="text-muted-foreground">no bill</span>}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{fmtDate(e.created_at)}</TableCell>
                       <TableCell className="w-[1%] text-right" onClick={(ev) => ev.stopPropagation()}>
@@ -560,7 +560,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                         )}
                         {!e.unbilled_orders && isServiceOnly(e) && (
                           <Button size="sm" className="h-7 gap-1 bg-teal-600 px-2 text-xs text-white hover:bg-teal-700" onClick={() => chooseTests(e)}>
-                            <FlaskConical className="h-3.5 w-3.5" /> Choose tests
+                            <FlaskConical className="h-3.5 w-3.5" /> Choose tests / medicines
                           </Button>
                         )}
                       </TableCell>

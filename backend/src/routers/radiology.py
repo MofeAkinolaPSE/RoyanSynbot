@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.db import db, audit_event
 from src.services.clinical_shared import attach_staff_names
@@ -93,6 +93,14 @@ class ReportSubmit(BaseModel):
     findings: Optional[str] = None        # structured findings JSON string
 
     model_config = {"extra": "ignore"}
+
+    # Formatted report text (bold, alignment, lists from the report editor) keeps formatting tags only - never a
+    # script or a link - before it is saved; plain text passes through untouched.
+    @field_validator("report", "impression", "findings")
+    @classmethod
+    def _clean_formatting(cls, v):
+        from src.services.rich_text import sanitize
+        return sanitize(v)
 
 
 class StatusAdvance(BaseModel):

@@ -18,6 +18,7 @@ from typing import Any, Dict, List
 
 from src.fin.db import ex, q, q1, tx
 from src.services.radiology_prefill import blank_measurements, with_indication
+from src.services.rich_text import to_plain
 
 log = logging.getLogger(__name__)
 _done = False
@@ -52,8 +53,8 @@ def _best_reports(conn) -> List[Dict[str, Any]]:
 
 
 def _text(r: Dict[str, Any]) -> str:
-    body = with_indication(blank_measurements(html.unescape(r["report"] or "").replace("\r\n", "\n").strip()), None)
-    imp = blank_measurements(html.unescape(r["impression"] or "").replace("\r\n", "\n").strip())
+    body = with_indication(blank_measurements(to_plain(r["report"]).replace("\r\n", "\n").strip()), None)
+    imp = blank_measurements(to_plain(r["impression"]).replace("\r\n", "\n").strip())
     if imp and imp.lower() not in body.lower():
         body = f"{body}\n\nIMPRESSION:\n{imp}"
     return body

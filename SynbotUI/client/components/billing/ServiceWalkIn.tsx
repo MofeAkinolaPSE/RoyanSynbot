@@ -5,17 +5,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
-import { FlaskConical, Loader2, Plus, ReceiptText, ScanLine, X } from "lucide-react";
+import { FlaskConical, Loader2, Pill, Plus, ReceiptText, X } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
-type Picked = { kind: "lab" | "scan"; id: number; name: string; price: number };
+type Picked = { kind: "lab" | "drug"; id: number; name: string; price: number; qty: number };
 
-/** A patient comes only for a test (11 Dec 2026): the cashier finds or registers them, picks the lab tests (and any
- *  scans), and one click opens the visit on the lab queue - no vitals, no doctor - orders the tests and raises the
- *  bills, which come back to take payment. */
+/** A patient comes only for a lab test or to buy medicines over the counter (11 Dec 2026): the cashier finds or
+ *  registers them, picks the tests / medicines, and one click opens the visit - no vitals, no doctor - on the lab queue
+ *  (or the pharmacy's, medicines only), places the orders and raises the bill, which opens to take payment.
+ *  Scans are booked at Scancare's own front desk. */
 export function ServiceWalkIn({ open, onClose, initialClient }: {
   open: boolean; onClose: (bills?: any[]) => void; initialClient?: any | null;
 }) {
@@ -26,7 +27,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
   useEffect(() => { if (open && initialClient) setClient(initialClient); }, [open, initialClient]);
   const [newClient, setNewClient] = useState<{ first_name: string; last_name: string; phone: string; gender: string; date_of_birth: string } | null>(null);
   const [payer, setPayer] = useState<Payer>(EMPTY_PAYER);
-  const [kind, setKind] = useState<"lab" | "scan">("lab");
+  const [kind, setKind] = useState<"lab" | "drug">("lab");
   const [testQ, setTestQ] = useState("");
   const [picked, setPicked] = useState<Picked[]>([]);
   const [indication, setIndication] = useState("");
@@ -36,12 +37,12 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
   const matches: any[] = found.data?.patients ?? (Array.isArray(found.data) ? found.data : []);
   const labCat = useQuery({ queryKey: ["lab-catalog", testQ], queryFn: () => api.hospital.lab.listCatalog({ q: testQ.trim() || undefined }),
                             enabled: open && kind === "lab", staleTime: 60_000 });
-  const scanCat = useQuery({ queryKey: ["radiology-catalog-search", testQ], queryFn: () => api.hospital.clinical.searchRadiologyCatalog(testQ.trim() || undefined),
-                             enabled: open && kind === "scan", staleTime: 60_000 });
-  const options: Picked[] = (kind === "lab" ? labCat.data?.tests ?? [] : scanCat.data?.tests ?? [])
-    .map((t: any) => ({ kind, id: Number(t.id), name: t.name, price: Number(t.base_price ?? t.price ?? 0) }))
+  const drugCat = useQuery({ queryKey: ["counter-drugs", testQ], queryFn: () => api.hospital.billing.counterDrugs(testQ.trim() || undefined),
+                             enabled: open && kind === "drug", staleTime: 60_000 });
+  const options: Picked[] = (kind === "lab" ? labCat.data?.tests ?? [] : drugCat.data?.drugs ?? [])
+    .map((t: any) => ({ kind, id: Number(t.id), name: t.name + (kind === "drug" && t.form && t.form !== "other" ? ` (${t.form})` : ""), price: Number(t.base_price ?? t.price ?? 0), qty: 1 }))
     .filter((t: Picked) => !picked.some((p) => p.kind === t.kind && p.id === t.id));
-  const total = picked.reduce((n, p) => n + p.price, 0);
+  const total = picked.reduce((n, p) => n + p.price * p.qty, 0);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -56,7 +57,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
       return api.hospital.billing.serviceVisit({
         patient_id: Number(patient.id),
         lab_tests: picked.filter((p) => p.kind === "lab").map((p) => p.id),
-        scans: picked.filter((p) => p.kind === "scan").map((p) => p.id),
+        drugs: picked.filter((p) => p.kind === "drug").map((p) => ({ formulary_id: p.id, quantity: p.qty })),
         clinical_indication: indication.trim() || undefined,
       });
     },
@@ -79,8 +80,8 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
     <Dialog open={open} onOpenChange={(o) => { if (!o) { reset(); onClose(); } }}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><FlaskConical className="h-4 w-4 text-primary" /> Lab / scan walk-in</DialogTitle>
-          <DialogDescription>For a patient who came only for a test: no vitals and no doctor. Pick the tests, take the payment, and the patient goes to the lab queue.</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><FlaskConical className="h-4 w-4 text-primary" /> Lab / medicines walk-in</DialogTitle>
+          <DialogDescription>For a patient who came only for a lab test or to buy medicines over the counter: no vitals and no doctor. Pick them, take the payment, and the patient goes to the lab (or the pharmacy). For a scan, send the patient to Scancare.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
@@ -120,7 +121,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
             <div className="flex items-center justify-between">
               <Label className="text-xs">Tests</Label>
               <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
-                {([["lab", "Lab tests", FlaskConical], ["scan", "Scans (Scancare)", ScanLine]] as const).map(([k, label, Icon]) => (
+                {([["lab", "Lab tests", FlaskConical], ["drug", "Medicines (over the counter)", Pill]] as const).map(([k, label, Icon]) => (
                   <button key={k} type="button" onClick={() => setKind(k)}
                     className={cn("flex items-center gap-1 rounded px-3 py-1 font-medium", kind === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>
                     <Icon className="h-3.5 w-3.5" />{label}</button>
@@ -129,14 +130,21 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
             </div>
             {picked.map((p) => (
               <div key={`${p.kind}:${p.id}`} className="flex items-center justify-between rounded-md border px-3 py-1.5 text-sm">
-                <span className="flex items-center gap-1.5">{p.kind === "lab" ? <FlaskConical className="h-3.5 w-3.5 text-muted-foreground" /> : <ScanLine className="h-3.5 w-3.5 text-muted-foreground" />}{p.name}</span>
-                <span className="flex items-center gap-2">{p.price ? naira(p.price) : <span className="text-xs text-amber-600">no price</span>}
+                <span className="flex items-center gap-1.5">{p.kind === "lab" ? <FlaskConical className="h-3.5 w-3.5 text-muted-foreground" /> : <Pill className="h-3.5 w-3.5 text-muted-foreground" />}{p.name}</span>
+                <span className="flex items-center gap-2">
+                  {p.kind === "drug" && (
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">Qty
+                      <Input type="number" min={1} step={1} className="h-7 w-16 px-1.5 text-sm" value={p.qty}
+                        onChange={(e) => setPicked(picked.map((x) => (x === p ? { ...x, qty: Math.max(1, Number(e.target.value) || 1) } : x)))} />
+                      {p.price ? `× ${naira(p.price)} =` : ""}</span>
+                  )}
+                  {p.price ? naira(p.price * p.qty) : <span className="text-xs text-amber-600">no price</span>}
                   <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setPicked(picked.filter((x) => x !== p))}><X className="h-3.5 w-3.5" /></Button></span>
               </div>
             ))}
-            <Input placeholder={kind === "lab" ? "Search lab tests (e.g. FBC, malaria, urinalysis)" : "Search scans (e.g. ultrasound pelvis)"} value={testQ} onChange={(e) => setTestQ(e.target.value)} />
+            <Input placeholder={kind === "lab" ? "Search lab tests (e.g. FBC, malaria, urinalysis)" : "Search medicines (e.g. paracetamol, ORS, vitamin C)"} value={testQ} onChange={(e) => setTestQ(e.target.value)} />
             <div className="max-h-48 overflow-y-auto rounded-md border">
-              {(kind === "lab" ? labCat.isLoading : scanCat.isLoading) && <div className="flex justify-center py-3"><Loader2 className="h-4 w-4 animate-spin" /></div>}
+              {(kind === "lab" ? labCat.isLoading : drugCat.isLoading) && <div className="flex justify-center py-3"><Loader2 className="h-4 w-4 animate-spin" /></div>}
               {options.slice(0, 40).map((t) => (
                 <button key={`${t.kind}:${t.id}`} className="flex w-full justify-between px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setPicked([...picked, t])}>
                   <span>{t.name}</span><span className="text-muted-foreground">{t.price ? naira(t.price) : "no price"}</span></button>
@@ -148,7 +156,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
         <DialogFooter className="items-center">
           <span className="mr-auto text-sm font-semibold">Total {naira(total)}</span>
           <Button disabled={!ready || save.isPending} onClick={() => save.mutate()}>
-            {save.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}<ReceiptText className="mr-1 h-4 w-4" /> Bill and send to the lab
+            {save.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}<ReceiptText className="mr-1 h-4 w-4" /> Bill and send on
           </Button>
         </DialogFooter>
       </DialogContent>

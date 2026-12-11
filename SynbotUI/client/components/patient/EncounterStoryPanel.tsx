@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { plainPreview } from "@/components/shared/RichTextEditor";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
@@ -235,8 +236,8 @@ function buildStory(data: any): StoryEvent[] {
         open: { kind: "radiology", record: o },
         detail: (
           <div className="space-y-1">
-            {o.impression && <p><span className="text-muted-foreground">Impression: </span>{o.impression}</p>}
-            {o.findings && <p><span className="text-muted-foreground">Findings: </span>{o.findings}</p>}
+            {o.impression && <p><span className="text-muted-foreground">Impression: </span>{plainPreview(o.impression)}</p>}
+            {o.findings && <p><span className="text-muted-foreground">Findings: </span>{plainPreview(o.findings)}</p>}
             <ViewReportButton kind="scan" orderIds={[o.id]} variant="ghost" className="-ml-2 h-7" />
           </div>
         ),
