@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.constants import (
     ENCOUNTER_STATUS_ALLOWED,
@@ -148,6 +148,13 @@ class AdvanceRequest(BaseModel):
 
 class DischargeRequest(BaseModel):
     discharge_summary: str = Field(..., min_length=1)
+
+    # formatted text from the summary editor (bold, lists, alignment) keeps formatting tags only (services/rich_text)
+    @field_validator("discharge_summary")
+    @classmethod
+    def _clean_formatting(cls, v):
+        from src.services.rich_text import sanitize
+        return sanitize(v)
 
 
 class CallPatientRequest(BaseModel):

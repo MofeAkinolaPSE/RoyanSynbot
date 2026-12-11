@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { RichTextEditor, RichText } from "@/components/shared/RichTextEditor";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -404,14 +405,14 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
                       )}
                       <div className="rounded-md border p-3 space-y-2 text-sm">
                         {c.operative_notes?.incision && <div><p className="text-xs text-muted-foreground mb-0.5">Incision</p><p>{c.operative_notes.incision}</p></div>}
-                        <div><p className="text-xs text-muted-foreground mb-0.5">Findings</p><p className="whitespace-pre-wrap">{c.operative_notes?.findings}</p></div>
-                        <div><p className="text-xs text-muted-foreground mb-0.5">Procedure Performed</p><p className="whitespace-pre-wrap">{c.operative_notes?.procedure_performed}</p></div>
+                        <div><p className="text-xs text-muted-foreground mb-0.5">Findings</p><RichText text={c.operative_notes?.findings} /></div>
+                        <div><p className="text-xs text-muted-foreground mb-0.5">Procedure Performed</p><RichText text={c.operative_notes?.procedure_performed} /></div>
                         {c.operative_notes?.specimens_sent && <div><p className="text-xs text-muted-foreground mb-0.5">Specimens Sent</p><p>{c.operative_notes.specimens_sent}</p></div>}
                         {c.operative_notes?.closure_method && <div><p className="text-xs text-muted-foreground mb-0.5">Closure Method</p><p>{c.operative_notes.closure_method}</p></div>}
                         {c.operative_notes?.blood_loss_ml != null && <div><p className="text-xs text-muted-foreground mb-0.5">Blood Loss</p><p>{c.operative_notes.blood_loss_ml} mL</p></div>}
                         <p className="text-xs">Drains inserted: {c.operative_notes?.drains_inserted ? "Yes" : "No"}</p>
-                        {c.operative_notes?.complications && <div><p className="text-xs text-muted-foreground mb-0.5">Complications</p><p className="whitespace-pre-wrap">{c.operative_notes.complications}</p></div>}
-                        {c.operative_notes?.surgeon_notes && <div><p className="text-xs text-muted-foreground mb-0.5">Surgeon Notes</p><p className="whitespace-pre-wrap">{c.operative_notes.surgeon_notes}</p></div>}
+                        {c.operative_notes?.complications && <div><p className="text-xs text-muted-foreground mb-0.5">Complications</p><RichText text={c.operative_notes.complications} /></div>}
+                        {c.operative_notes?.surgeon_notes && <div><p className="text-xs text-muted-foreground mb-0.5">Surgeon Notes</p><RichText text={c.operative_notes.surgeon_notes} /></div>}
                         <p className="text-xs text-muted-foreground">Recorded by {c.operative_notes_by}</p>
                       </div>
                       {!opVerified && (
@@ -448,7 +449,7 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
                         <div key={f.key} className="space-y-1">
                           <Label>{f.label}</Label>
                           {f.textarea
-                            ? <Textarea rows={3} value={(opForm as any)[f.key] || ""} onChange={e => setOpForm(p => ({ ...p, [f.key]: e.target.value }))} />
+                            ? <RichTextEditor minRows={3} value={(opForm as any)[f.key] || ""} onChange={v => setOpForm(p => ({ ...p, [f.key]: v }))} />
                             : <Input type={f.type || "text"} value={(opForm as any)[f.key] || ""} onChange={e => setOpForm(p => ({ ...p, [f.key]: e.target.value }))} />
                           }
                         </div>

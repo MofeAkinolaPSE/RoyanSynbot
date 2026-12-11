@@ -20,7 +20,7 @@ import re
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.db import db, audit_event
 from src.middleware import verify_jwt, require_role
@@ -111,6 +111,13 @@ class BedDischargeRequest(BaseModel):
     discharge_summary: Optional[str] = None
 
     model_config = {"extra": "ignore"}
+
+    # formatted text from the summary editor keeps formatting tags only (services/rich_text)
+    @field_validator("discharge_summary")
+    @classmethod
+    def _clean_formatting(cls, v):
+        from src.services.rich_text import sanitize
+        return sanitize(v)
 
 
 # ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@
  * Patients arrive here when the front desk picks "Specialist clinic" and the clinic.
  */
 import { useEffect, useMemo, useState } from "react";
+import { richToPlain } from "@/lib/rich-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -272,7 +273,7 @@ export function SpecialistClinicDashboard() {
                 {seenToday.map((e) => (
                   // one short line per patient: the diagnosis only, the full summary on hover (walkthrough, 9 Dec 2026:
                   // the whole summary stretched the page sideways)
-                  <div key={e.id} className="flex min-w-0 items-center gap-x-3 text-xs" title={e.discharge_summary || undefined}>
+                  <div key={e.id} className="flex min-w-0 items-center gap-x-3 text-xs" title={e.discharge_summary ? richToPlain(e.discharge_summary) : undefined}>
                     <span className="shrink-0 font-mono text-muted-foreground">{e.queue_number}</span>
                     <span className="shrink-0 font-medium">{e.patient_name}</span>
                     <span className="shrink-0 text-muted-foreground">{e.mrn}</span>
@@ -360,7 +361,7 @@ export function SpecialistClinicDashboard() {
 
 /** "Diagnosis: Malaria (B50) - primary ..." out of a discharge summary, short; else its first words. */
 function shortSummary(text: string): string {
-  const t = String(text).replace(/\s+/g, " ");
+  const t = richToPlain(text).replace(/\s+/g, " ");   // formatted summaries: the words
   const m = t.match(/Diagnosis:\s*-?\s*(.+?)(?:\s+-\s+primary|Examination|Investigations|Plan|$)/i);
   const out = m ? `Dx: ${m[1].replace(/\s*\(.*?\)/g, "").trim()}` : t;
   return out.length > 90 ? `${out.slice(0, 90)}…` : out;

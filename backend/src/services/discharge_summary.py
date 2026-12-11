@@ -18,7 +18,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from src.fin.db import q, q1, tx
-from src.services.rich_text import to_plain
+from src.services.rich_text import is_rich, to_plain
 
 LAGOS = dt.timezone(dt.timedelta(hours=1))
 TO_FILL = "[to complete]"
@@ -291,6 +291,8 @@ def pdf(encounter_id: int) -> tuple:
     for line in text.split("\n"):
         if not line.strip():
             story.append(Spacer(1, 2 * mm))
+        elif is_rich(line):              # written with formatting (bold, lists, alignment): printed as written
+            story += rp._rich_paras(line)
         elif heading.match(line.strip()):
             story.append(rp._para(line.strip()[:-1], "label"))
         else:

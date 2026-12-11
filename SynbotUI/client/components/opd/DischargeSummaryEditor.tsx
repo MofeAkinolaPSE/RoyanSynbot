@@ -11,7 +11,7 @@ import { useState } from "react";
 import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextEditor } from "@/components/shared/RichTextEditor";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 
@@ -57,7 +57,8 @@ export function DischargeSummaryEditor({ encounterId, value, onChange, required 
           {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />} Draft from this visit
         </Button>
       </div>
-      <Textarea rows={rows} value={value} onChange={(e) => onChange(e.target.value)} className="font-mono text-xs leading-relaxed"
+      {/* Word-style formatting (bold, lists, alignment...): plain text until something is formatted (lib/rich-text) */}
+      <RichTextEditor minRows={rows} value={value} onChange={onChange} className="font-mono text-xs leading-relaxed"
         placeholder="Write the summary, or press 'Draft from this visit' and edit it: diagnosis, treatment, condition at discharge, follow-up…" />
       {pending && pending.length > 0 && (
         <p className="flex items-start gap-1.5 rounded bg-amber-50 p-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">

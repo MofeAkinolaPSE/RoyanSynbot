@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.db import db, audit_event
 from src.middleware import verify_jwt
@@ -112,6 +112,13 @@ class OperativeNotes(BaseModel):
     surgeon_notes: Optional[str] = None
 
     model_config = {"extra": "ignore"}
+
+    # Formatted text from the note editor (bold, lists, alignment) keeps formatting tags only; plain text untouched.
+    @field_validator("findings", "procedure_performed", "complications", "surgeon_notes")
+    @classmethod
+    def _clean_formatting(cls, v):
+        from src.services.rich_text import sanitize
+        return sanitize(v)
 
 
 class PostOpRecord(BaseModel):

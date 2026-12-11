@@ -232,7 +232,8 @@ class EncounterSummaryAgent(BaseAgent):
             lines.append("DISCHARGE:")
             lines.append(f"  Condition: {discharge.get('discharge_condition','?')}")
             if discharge.get("discharge_summary"):
-                lines.append(f"  Summary: {discharge['discharge_summary']}")
+                from src.services.rich_text import to_plain
+                lines.append(f"  Summary: {to_plain(discharge['discharge_summary'])}")
             if discharge.get("follow_up_date"):
                 lines.append(f"  Follow-up: {discharge['follow_up_date']} — "
                              f"{discharge.get('follow_up_instructions','')}")
