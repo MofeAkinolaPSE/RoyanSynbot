@@ -33,10 +33,11 @@ import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspa
 import { ImageServerCard } from "@/components/radiology/ImageServerCard";
 import { openImages } from "@/components/radiology/PatientImages";
 import { ViewReportButton } from "@/components/reports/ResultReport";
-import { ImageIcon } from "lucide-react";
+import { ImageIcon, UserPlus } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { HelpHint } from "@/components/help/HelpHint";
-import { WalkInOrderDialog } from "@/components/radiology/WalkInOrderDialog";
+import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
+import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { ScancareDashboard, ScancareToBill } from "@/components/radiology/ScancareDashboard";
 import { ScancareBilling } from "@/components/radiology/ScancareBilling";
 import { ReferredPatients, ReferringDoctors } from "@/components/radiology/ScancareReferrals";
@@ -64,7 +65,9 @@ interface RadiologyOrder {
 }
 
 export default function Radiology() {
-  const [walkInOpen, setWalkInOpen] = useState(false);
+  const [walkInOpen, setWalkInOpen] = useState<boolean | any>(false);   // true, or a just-registered client
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [walkInBill, setWalkInBill] = useState<any | null>(null);
   // ?tab=billing opens Scancare's own Billing & cashier (Scancare Books links here)
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(searchParams.get("tab") ?? "dashboard");
@@ -158,7 +161,10 @@ export default function Radiology() {
             {/* Radiology could only ever RECEIVE work. ScanCare also takes
                 clients off the street, so it needs to originate an order. */}
             <Button size="sm" className="ml-2 gap-1.5" onClick={() => setWalkInOpen(true)}>
-              <Plus className="h-3.5 w-3.5" /> Walk-in study
+              <Plus className="h-3.5 w-3.5" /> Walk-in registration
+            </Button>
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setRegisterOpen(true)}>
+              <UserPlus className="h-3.5 w-3.5" /> Register client
             </Button>
           </div>
           <p className="text-sm text-muted-foreground">Scancare's studies, worklist, reporting and billing. Every scan is billed on a Scancare invoice and posts to Scancare Books.</p>
@@ -395,7 +401,10 @@ export default function Radiology() {
           visitOrders={panelVisit ?? undefined} onClose={closePanel}
           onSwitchOrder={(id, t) => { const o = panelVisit?.find((x) => String(x.id) === String(id)); if (o) { setPanelOrder(o); setPanelInitialTab(t); setPanelMode(undefined); } }} />
       )}
-      <WalkInOrderDialog open={walkInOpen} onOpenChange={setWalkInOpen} />
+      <WalkInBill open={!!walkInOpen} initialClient={walkInOpen === true ? null : walkInOpen}
+        onClose={(bill) => { setWalkInOpen(false); if (bill) setWalkInBill(bill); }} />
+      <ScancareRegisterDialog open={registerOpen} onClose={(p) => { setRegisterOpen(false); if (p) setWalkInOpen(p); }} />
+      {walkInBill && <BillingWorkspacePanel key={walkInBill.id} bill={walkInBill} receive onClose={() => setWalkInBill(null)} />}
 
     </motion.div>
   );
