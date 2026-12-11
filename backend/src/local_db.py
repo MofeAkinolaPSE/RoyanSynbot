@@ -648,14 +648,16 @@ class RPCQuery:
             # Generic single-json param RPC
             # Treat None or empty dict as "no arguments" — empty dict is the
             # conventional no-op placeholder used by callers like generate_mrn({}).
+            # Committed: a function may write (the receipt counter does). Without the commit the pool rolled the
+            # connection back on return, the counter never moved, every payment was numbered RHR-YYYY-MM-0001 and
+            # the second payment of a month failed on the unique receipt number.
             if not self.payload:
                 cur.execute(f"select * from public.{self.name}()")
-                rows = cur.fetchall()
-                return Result(rows)
             else:
                 cur.execute(f"select * from public.{self.name}(%s)", (psycopg2.extras.Json(self.payload),))
-                rows = cur.fetchall()
-                return Result(rows)
+            rows = cur.fetchall()
+            conn.commit()
+            return Result(rows)
         except Exception as e:
             logging.error(f"local_db RPC execute error ({self.name}): {e}")
             try:

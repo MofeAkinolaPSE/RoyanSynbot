@@ -1323,6 +1323,8 @@ async def end_consultation(encounter_id: int, payload: EndConsultationRequest, u
             "ok": True, "encounter_id": encounter_id, "status": target, "routed_to": target,
             "routing_reason": f"already {target.replace('_', ' ')} — {reason}",
             "evidence": {"pending_labs": len(pending_labs), "pending_prescriptions": len(pending_rx)},
+            # still bill what was ordered since: this path used to return before billing
+            "billing": await _send_to_cashier(encounter_id, user),
         }
 
     _assert_transition(encounter["status"], target)
@@ -1360,8 +1362,15 @@ async def _send_to_cashier(encounter_id: int, user: dict) -> dict:
 
 @router.post("/encounters/{encounter_id}/send-to-cashier")
 async def send_to_cashier(encounter_id: int, user=Depends(verify_jwt)):
-    """Doctor (or cashier): bill everything ordered so far that is not on a bill yet."""
-    _get_encounter(encounter_id)
+    """Doctor (or cashier): bill everything ordered so far that is not on a bill yet.
+
+    Also called straight after an order is placed from the doctor's side-panel tabs (Prescribe, Lab, Imaging,
+    Theatre), so those orders reach Billing & Cashier at once: before, they waited for End consultation, which
+    needs a clinical note, and an order placed without one was never billed. An admitted patient's orders stay
+    on the running inpatient bill (settled at discharge), so nothing is billed here for them."""
+    enc = _get_encounter(encounter_id)
+    if (enc.get("encounter_type") or "outpatient") != "outpatient" or enc.get("bed_id"):
+        return {"ok": True, "bills": [], "admitted": True}
     return {"ok": True, **(await _send_to_cashier(encounter_id, user))}
 
 

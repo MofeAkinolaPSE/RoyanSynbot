@@ -192,6 +192,26 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   });
   const labCatalogResults: any[] = labCatalogData?.tests ?? [];
 
+  /**
+   * An order from these tabs goes to the cashier at once. Before, orders waited for End consultation, which needs
+   * a clinical note, so an order placed here without one never reached Billing & Cashier. (Admitted patients are
+   * skipped by the server: their orders stay on the running bill.)
+   */
+  const billNow = async () => {
+    try {
+      const r: any = await api.hospital.billing.sendToCashier(encounterId);
+      const bills: any[] = r?.bills ?? [];
+      if (bills.length) {
+        toast({ title: "Sent to the cashier", description: bills.map((b: any) => b?.bill_number).filter(Boolean).join(", ") || undefined });
+        void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
+        void qc.invalidateQueries({ queryKey: ["hospital-unbilled-encounters"] });
+      }
+      if (r?.unpriced?.length) toast({ title: "No price on file", description: `${r.unpriced.join(", ")}: the cashier sets the price.` });
+    } catch (e: any) {
+      toast({ title: "Ordered, but not billed yet", description: `${e?.message ?? "Billing failed"}. The cashier will see it under Awaiting Generation.`, variant: "destructive" });
+    }
+  };
+
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["opd-panel-encounter", encounterId] });
     void qc.invalidateQueries({ queryKey: ["opd-panel-notes", encounterId] });
@@ -247,6 +267,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       toast({ title: "Lab order placed" });
       setLabForm({ ...emptyLab });
       invalidateAll();
+      void billNow();
     },
     onError: (e: any) => toast({ title: "Failed to order lab test", description: e.message, variant: "destructive" }),
   });
@@ -266,6 +287,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       toast({ title: "Radiology order placed" });
       setRadForm({ ...emptyRad });
       invalidateAll();
+      void billNow();
     },
     onError: (e: any) => toast({ title: "Failed to order imaging", description: e.message, variant: "destructive" }),
   });
@@ -293,6 +315,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     onSuccess: () => {
       toast({ title: "Surgery booked" });
       setTheatreForm({ ...emptyTheatre });
+      void billNow();
       void qc.invalidateQueries({ queryKey: ["opd-panel-theatre-cases", initialEncounter.patient_id] });
       invalidateAll();
     },
@@ -330,6 +353,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       setRxForm(withAutoQty({ ...emptyRx }));
       setDrugSearch("");
       invalidateAll();
+      void billNow();
     },
     onError: (e: any) => toast({ title: "Failed to write prescription", description: e.message, variant: "destructive" }),
   });

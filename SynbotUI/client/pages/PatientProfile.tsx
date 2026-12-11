@@ -571,6 +571,13 @@ export default function PatientProfile() {
         return;
       }
       toast({ title: "Prescription written" });
+      // to the cashier at once (the server leaves an admitted patient's orders on the running bill)
+      const eid = data?.active_encounter?.id;
+      if (eid) {
+        void api.hospital.billing.sendToCashier(eid)
+          .then((r: any) => { if (r?.bills?.length) toast({ title: "Sent to the cashier", description: r.bills.map((b: any) => b?.bill_number).filter(Boolean).join(", ") }); })
+          .catch(() => toast({ title: "Prescribed, but not billed yet", description: "The cashier will see it under Awaiting Generation.", variant: "destructive" }));
+      }
       setRxOpen(false);
       setDuplicateRxAlert(null);
       setRxForm({ drug_name: "", frequency: "twice daily", dosage: "", duration: "5 days", route: "oral" });

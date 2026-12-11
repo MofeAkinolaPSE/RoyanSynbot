@@ -618,11 +618,20 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
         # is neither unique nor ours to cite in an audit.
         "receipt_number": _generate_receipt_number(bill.get("entity") or "ROYAN"),
     }
-    try:
-        result = db.table(TABLE_PAYMENTS).insert(data).execute()
-    except Exception as exc:
-        logger.error("Payment insert failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to record payment")
+    result = None
+    for attempt in range(5):
+        try:
+            result = db.table(TABLE_PAYMENTS).insert(data).execute()
+            break
+        except Exception as exc:
+            # A receipt number already used (numbers issued before the counter committed, see local_db.RPCQuery):
+            # take the next one rather than turn the cashier away.
+            if "uq_payments_receipt_number" in str(exc) and attempt < 4:
+                logger.warning("Receipt number %s already used; taking the next", data.get("receipt_number"))
+                data["receipt_number"] = _generate_receipt_number(bill.get("entity") or "ROYAN")
+                continue
+            logger.error("Payment insert failed for bill %s: %s", bill_id, exc)
+            raise HTTPException(status_code=500, detail="Failed to record payment")
 
     new_status = _refresh_bill_status(bill_id)
 
@@ -1044,29 +1053,37 @@ def write_off_bill(bill_id: int, user=Depends(require_role("admin"))):
 
 @router.get("/unbilled-encounters")
 def unbilled_encounters(limit: int = Query(50, ge=1, le=200), user=Depends(verify_jwt)):
-    """Encounters that reached billing_pending with no royan_billing row yet.
-    royan_billing.encounter_id has an index but no UNIQUE constraint, so this
-    is a two-query diff, mirroring pharmacy_dispensing.py's
-    administration_queue (dispensed prescriptions with zero
-    royan_medication_admin rows yet)."""
-    encounters = (
-        db.table(TABLE_ENCOUNTERS)
-        .select("id,patient_id,queue_number,department,chief_complaint,status,created_at")
-        .eq("status", "billing_pending")
-        .is_("external_source", None)
-        .order("created_at", desc=True)
-        .limit(limit)
-        .execute().data or []
-    )
-    if not encounters:
+    """Outpatient encounters with something to bill: orders (drugs, lab tests, scans, procedures) not on any live
+    bill yet, or routed to billing with no bill at all. Before Dec 2026 only the second kind was listed, so a
+    patient who had paid the consultation fee and was then prescribed for never showed here.
+    `unbilled_orders` counts the orders waiting; "Bill the orders" (send-to-cashier) bills them with their links."""
+    from src.fin.db import q as _q, tx as _tx
+    open_order = """NOT EXISTS (SELECT 1 FROM royan_bill_items bi WHERE bi.source = %s AND bi.source_id = x.id::text)"""
+    with _tx() as conn:
+        unbilled = _q(conn, f"""
+            WITH cand AS (
+                SELECT e.id, e.patient_id, e.queue_number, e.department, e.chief_complaint, e.status, e.created_at
+                  FROM royan_encounters e
+                 WHERE e.external_source IS NULL AND e.created_at > now() - interval '30 days'
+                   AND coalesce(e.encounter_type, 'outpatient') = 'outpatient' AND e.bed_id IS NULL
+                   AND coalesce(e.status, '') NOT IN ('cancelled', 'removed')
+            )
+            SELECT c.*, o.n AS unbilled_orders FROM cand c
+            CROSS JOIN LATERAL (SELECT
+                (SELECT count(*) FROM royan_prescriptions x WHERE x.encounter_id = c.id AND x.external_source IS NULL
+                    AND coalesce(x.status, '') NOT IN ('cancelled', 'returned') AND {open_order.replace('%s', "'prescription'")})
+              + (SELECT count(*) FROM royan_lab_orders x WHERE x.encounter_id = c.id AND x.external_source IS NULL
+                    AND coalesce(x.status, '') NOT IN ('cancelled', 'rejected') AND {open_order.replace('%s', "'lab_order'")})
+              + (SELECT count(*) FROM royan_radiology_orders x WHERE x.encounter_id = c.id AND x.external_source IS NULL
+                    AND coalesce(x.status, '') NOT IN ('cancelled') AND {open_order.replace('%s', "'radiology_order'")})
+              + (SELECT count(*) FROM royan_theatre_cases x WHERE x.encounter_id = c.id
+                    AND coalesce(x.status, '') NOT IN ('cancelled') AND {open_order.replace('%s', "'theatre_case'")}) AS n) o
+             WHERE o.n > 0
+                OR (c.status = 'billing_pending' AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = c.id))
+             ORDER BY c.created_at DESC
+             LIMIT %s""", (limit,))
+    if not unbilled:
         return {"encounters": [], "count": 0}
-
-    enc_ids = [e["id"] for e in encounters]
-    billed_ids = {
-        r["encounter_id"] for r in
-        (db.table(TABLE_BILLING).select("encounter_id").in_("encounter_id", enc_ids).execute().data or [])
-    }
-    unbilled = [e for e in encounters if e["id"] not in billed_ids]
 
     if unbilled:
         patient_ids = list({e["patient_id"] for e in unbilled if e.get("patient_id") is not None})
