@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { plainPreview } from "@/components/shared/RichTextEditor";
+import { plainPreview, RichText } from "@/components/shared/RichTextEditor";
+import { isRich } from "@/lib/rich-text";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
@@ -299,7 +300,9 @@ function buildStory(data: any): StoryEvent[] {
       meta: enc.discharge_by ? `By ${enc.discharge_by}` : undefined,
       detail: enc.discharge_summary ? (
         <div className="space-y-1.5">
-          <p className="whitespace-pre-wrap">{cleanNoteText(enc.discharge_summary)}</p>
+          {isRich(enc.discharge_summary)
+            ? <RichText text={enc.discharge_summary} />
+            : <p className="whitespace-pre-wrap">{cleanNoteText(enc.discharge_summary)}</p>}
           <button type="button" className="text-xs font-medium text-primary hover:underline"
             onClick={() => { void api.hospital.queue.dischargePdf(enc.id).catch((e: any) => window.alert(e?.message ?? "Could not open the summary")); }}>
             Print discharge summary

@@ -292,4 +292,10 @@ def portal_encounters(claims: dict = Depends(portal_jwt)):
         .limit(50)
         .execute()
     )
-    return {"encounters": result.data or []}
+    rows = result.data or []
+    # the portal shows text: a summary written with formatting (bold, lists) reaches the patient as its words
+    from src.services.rich_text import is_rich, to_plain
+    for r in rows:
+        if is_rich(r.get("discharge_summary")):
+            r["discharge_summary"] = to_plain(r["discharge_summary"])
+    return {"encounters": rows}
