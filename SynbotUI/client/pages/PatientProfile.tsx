@@ -1355,7 +1355,7 @@ export default function PatientProfile() {
 
           {/* ── Tab: Cover Sheet ── */}
           {mainTab === "timeline" && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-3.5 sm:grid-cols-2 lg:grid-cols-3 dark:border-border dark:bg-muted/20">
               {/* Active Problems */}
               <CoverSheetWidget
                 title="Active Problems" icon={ListChecks}
@@ -1388,12 +1388,12 @@ export default function PatientProfile() {
                   {structuredAllergies.length > 0
                     ? structuredAllergies.slice(0, 6).map((a: any) => (
                       <div key={a.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="min-w-0 truncate font-medium text-red-600 dark:text-red-400">{a.allergen}</span>
+                        <span className="min-w-0 truncate font-semibold">{a.allergen}</span>
                         <Badge variant="outline" className="text-xs capitalize shrink-0">{a.severity}</Badge>
                       </div>
                     ))
                     : (patient.allergies ?? []).slice(0, 6).map((a: string) => (
-                      <div key={a} className="text-xs font-medium text-red-600 dark:text-red-400">{a}</div>
+                      <div key={a} className="font-semibold">{a}</div>
                     ))}
                 </div>
               </CoverSheetWidget>
@@ -1434,8 +1434,8 @@ export default function PatientProfile() {
                     <div key={p.id} className="flex items-start justify-between gap-2 text-xs">
                       <div className="min-w-0">
                         <Badge variant="outline" className={cn("text-xs capitalize mr-1.5",
-                          p.severity === "critical" ? "border-red-500/30 text-red-500 bg-red-500/10" :
-                          p.severity === "warning" ? "border-amber-500/30 text-amber-500 bg-amber-500/10" :
+                          p.severity === "critical" ? "border-primary/40 bg-primary/10 text-primary font-semibold" :
+                          p.severity === "warning" ? "border-slate-400 bg-slate-100 text-slate-700" :
                           "border-slate-500/30 text-slate-700 dark:text-slate-400"
                         )}>{p.posting_type}</Badge>
                         <span className="align-middle">{p.message}</span>
@@ -1484,7 +1484,7 @@ export default function PatientProfile() {
                             ["External ID", rx.external_id],
                           ],
                         })}
-                        className="flex w-full items-center justify-between gap-2 text-xs text-left rounded px-1 -mx-1 py-0.5 hover:bg-muted/60 transition-colors"
+                        className="flex w-full items-center justify-between gap-2 text-left"
                       >
                         <span className={cn("min-w-0 truncate", noDetail && "italic text-muted-foreground")}>
                           {noDetail ? "No drug detail captured" : rx.drug_name}
@@ -1513,7 +1513,7 @@ export default function PatientProfile() {
                       // history. Re-flattening it here gave a worse view of
                       // the same data.
                       onClick={() => setLabPanelOrder(o)}
-                      className="flex w-full items-center justify-between gap-2 text-xs text-left rounded px-1 -mx-1 py-0.5 hover:bg-muted/60 transition-colors"
+                      className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <span className="min-w-0 truncate">{o.test_name}</span>
                       <span className="shrink-0 text-muted-foreground">{o.result_summary}</span>
@@ -1589,13 +1589,13 @@ export default function PatientProfile() {
                           ],
                         });
                       }}
-                      className="flex w-full items-center justify-between gap-2 text-xs text-left rounded px-1 -mx-1 py-0.5 hover:bg-muted/60 transition-colors"
+                      className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <div className="min-w-0">
-                        <span className="text-muted-foreground mr-1">{fmtDate(v.date)}</span>
-                        <span className="truncate">{v.label}</span>
+                        <p className="font-semibold tabular-nums text-slate-800 dark:text-foreground">{fmtDate(v.date)}</p>
+                        <p className="truncate text-xs text-slate-500 dark:text-muted-foreground">{v.label}</p>
                       </div>
-                      <Badge variant="outline" className="text-xs capitalize shrink-0">{v.status?.replace(/_/g, " ")}</Badge>
+                      <span className="shrink-0 rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium capitalize text-slate-600 dark:border-border dark:bg-transparent dark:text-muted-foreground">{v.status?.replace(/_/g, " ")}</span>
                     </button>
                   ))}
                 </div>
@@ -1666,7 +1666,7 @@ export default function PatientProfile() {
                           ["Notes", im.notes],
                         ],
                       })}
-                      className="flex w-full items-center justify-between gap-2 text-xs text-left rounded px-1 -mx-1 py-0.5 hover:bg-muted/60 transition-colors"
+                      className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <span className="min-w-0 truncate">{im.vaccine_name}{im.dose_number ? ` (dose ${im.dose_number})` : ""}</span>
                       <span className="shrink-0 text-muted-foreground">{fmtDate(im.date_given)}</span>
@@ -1715,7 +1715,7 @@ export default function PatientProfile() {
                           ["Remark", b.remark],
                         ],
                       })}
-                      className="flex w-full items-center justify-between gap-2 rounded px-1 -mx-1 py-0.5 text-left text-xs transition-colors hover:bg-muted/60"
+                      className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <span className="min-w-0 truncate">{b.bill_number || "—"}</span>
                       <span className="shrink-0 text-muted-foreground">
@@ -1753,7 +1753,7 @@ export default function PatientProfile() {
                           ["Date", v.entry_date ? fmtDateTime(v.entry_date) : null],
                         ],
                       })}
-                      className="flex w-full items-center justify-between gap-2 rounded px-1 -mx-1 py-0.5 text-left text-xs transition-colors hover:bg-muted/60"
+                      className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <span className="min-w-0 truncate">{v.narration || v.entry_type || "Entry"}</span>
                       <span className="shrink-0 tabular-nums text-muted-foreground">
@@ -1811,7 +1811,7 @@ export default function PatientProfile() {
                           ["Length of stay", lengthOfStay(w.admitted_at, w.discharged_at)],
                         ],
                       })}
-                      className="flex w-full items-center justify-between gap-2 rounded px-1 -mx-1 py-0.5 text-left text-xs transition-colors hover:bg-muted/60"
+                      className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <span className="min-w-0 truncate">
                         {w.ward_name || "Ward"}
@@ -1854,7 +1854,7 @@ export default function PatientProfile() {
                           ["File available", d.is_migrated ? "Yes" : "No — archived in the legacy system"],
                         ],
                       })}
-                      className="flex w-full items-center justify-between gap-2 rounded px-1 -mx-1 py-0.5 text-left text-xs transition-colors hover:bg-muted/60"
+                      className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <span className="min-w-0 truncate">{d.description || d.filename}</span>
                       <span className="shrink-0 text-muted-foreground">{fmtDate(d.document_date)}</span>
@@ -1883,7 +1883,7 @@ export default function PatientProfile() {
                       // Opens on the report tab — a radiology row is clicked to
                       // read the findings, not to inspect order metadata.
                       onClick={() => { setRadPanelOrder(r); setRadPanelTab("report"); }}
-                      className="w-full rounded px-1 -mx-1 py-0.5 text-left text-xs transition-colors hover:bg-muted/60"
+                      className="w-full text-left"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="min-w-0 truncate font-medium">{r.test_name || r.modality}</span>
@@ -1926,7 +1926,7 @@ export default function PatientProfile() {
                           ["Recorded by", whoDid(f.recorded_by_name, f.recorded_by)],
                         ],
                       })}
-                      className="flex w-full items-center justify-between gap-2 rounded px-1 -mx-1 py-0.5 text-left text-xs transition-colors hover:bg-muted/60"
+                      className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <span className="min-w-0 truncate" title={f.sub_category_name || undefined}>
                         {f.observation_name}

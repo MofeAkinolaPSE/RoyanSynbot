@@ -1,6 +1,5 @@
-import { type LucideIcon, Plus, Loader2 } from "lucide-react";
+import { type LucideIcon, Plus, Loader2, ChevronRight } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { HelpHint } from "@/components/help/HelpHint";
@@ -20,46 +19,16 @@ interface CoverSheetWidgetProps {
   helpHintId?: string;
   children?: React.ReactNode;
   className?: string;
-  /** Accent colour; by default chosen from the title so each kind of card is recognisable at a glance. */
-  tone?: Tone;
-}
-
-type Tone = "red" | "amber" | "violet" | "teal" | "blue" | "sky" | "emerald" | "slate" | "rose" | "indigo";
-
-// Each tone: card accent bar, icon chip, count badge (when there is something to count).
-const TONES: Record<Tone, { bar: string; chip: string; count: string }> = {
-  red:     { bar: "before:bg-red-500",     chip: "bg-red-500/12 text-red-700 dark:text-red-300",         count: "border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300" },
-  amber:   { bar: "before:bg-amber-500",   chip: "bg-amber-500/15 text-amber-800 dark:text-amber-300",   count: "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300" },
-  violet:  { bar: "before:bg-violet-500",  chip: "bg-violet-500/12 text-violet-700 dark:text-violet-300", count: "border-violet-500/40 bg-violet-500/10 text-violet-800 dark:text-violet-300" },
-  teal:    { bar: "before:bg-teal-500",    chip: "bg-teal-500/12 text-teal-700 dark:text-teal-300",       count: "border-teal-500/40 bg-teal-500/10 text-teal-800 dark:text-teal-300" },
-  blue:    { bar: "before:bg-blue-500",    chip: "bg-blue-500/12 text-blue-700 dark:text-blue-300",       count: "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300" },
-  sky:     { bar: "before:bg-sky-500",     chip: "bg-sky-500/12 text-sky-700 dark:text-sky-300",          count: "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300" },
-  emerald: { bar: "before:bg-emerald-500", chip: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300", count: "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" },
-  slate:   { bar: "before:bg-slate-400",   chip: "bg-slate-500/12 text-slate-700 dark:text-slate-300",    count: "border-slate-500/40 bg-slate-500/10 text-slate-800 dark:text-slate-200" },
-  rose:    { bar: "before:bg-rose-500",    chip: "bg-rose-500/12 text-rose-700 dark:text-rose-300",       count: "border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300" },
-  indigo:  { bar: "before:bg-indigo-500",  chip: "bg-indigo-500/12 text-indigo-700 dark:text-indigo-300", count: "border-indigo-500/40 bg-indigo-500/10 text-indigo-800 dark:text-indigo-300" },
-};
-
-function toneFor(title: string): Tone {
-  const t = title.toLowerCase();
-  if (t.includes("allerg")) return "red";
-  if (t.includes("problem") || t.includes("posting") || t.includes("reminder")) return "amber";
-  if (t.includes("medication") || t.includes("prescri")) return "violet";
-  if (t.includes("vital") || t.includes("observation")) return "teal";
-  if (t.includes("lab")) return "emerald";
-  if (t.includes("radiology") || t.includes("image") || t.includes("x-ray")) return "sky";
-  if (t.includes("visit") || t.includes("appointment") || t.includes("ward")) return "blue";
-  if (t.includes("immuni") || t.includes("bab")) return "rose";
-  if (t.includes("document")) return "indigo";
-  return "slate";
 }
 
 /**
- * One CPRS cover-sheet card shell — a compact, independently-scrollable
- * widget with a header (icon, title, count badge, optional add action) and
- * a bounded-height body. Shared across all 9 cover-sheet widgets so the page
- * doesn't repeat the same wrapper markup 9 times, and so future cover-sheet
- * work (more widgets are coming) has one place to adjust the shell.
+ * One CPRS cover-sheet card.
+ *
+ * Look (Dec 2026, after the walkthrough): the hospital's own blue and grey only.
+ * Per-card rainbow accents read as busy, so every card shares one restrained
+ * style: a white card lifted off the page by a border and shadow, a lightly
+ * tinted header band, and rows that clearly light up (blue tint plus a blue
+ * edge) under the pointer so it is obvious what a click will open.
  */
 export function CoverSheetWidget({
   title,
@@ -75,72 +44,61 @@ export function CoverSheetWidget({
   helpHintId,
   children,
   className,
-  tone,
 }: CoverSheetWidgetProps) {
-  const T = TONES[tone ?? toneFor(title)];
   return (
-    // A coloured bar along the top and a lift on hover, so the cards read as
-    // distinct, live things rather than one grey wall.
     <Card className={cn(
-      "group relative flex flex-col overflow-hidden border-border/80 shadow-sm transition-all duration-150",
-      "before:absolute before:inset-x-0 before:top-0 before:h-1 before:content-['']", T.bar,
-      "hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md",
+      "flex flex-col overflow-hidden rounded-xl border border-slate-300/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.08)] transition-shadow duration-150",
+      "hover:shadow-[0_4px_14px_rgba(15,23,42,0.10)] dark:border-border dark:bg-card",
       className)}>
-      <CardHeader className="flex-row items-center gap-2 space-y-0 border-b border-border/60 bg-muted/30 px-3 pb-2 pt-3.5">
-        <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-md", T.chip)}>
+      <CardHeader className="flex-row items-center gap-2 space-y-0 border-b border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-border dark:bg-muted/40">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
           <Icon className="h-4 w-4" />
         </span>
         <CardTitle
-          className={cn("text-[13px] font-semibold tracking-tight text-foreground", onViewAll && "cursor-pointer hover:text-primary")}
+          className={cn("text-[13px] font-semibold tracking-tight text-slate-800 dark:text-foreground", onViewAll && "cursor-pointer hover:text-primary")}
           onClick={onViewAll}
         >
           {title}
         </CardTitle>
         {helpHintId && <HelpHint id={helpHintId} />}
         {typeof count === "number" && (
-          <Badge variant="outline" className={cn("h-5 px-1.5 py-0 text-xs font-semibold tabular-nums",
-            count > 0 ? T.count : "text-muted-foreground")}>
+          <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
+            count > 0 ? "bg-primary/10 text-primary" : "bg-slate-200/70 text-slate-500 dark:bg-muted dark:text-muted-foreground")}>
             {count}
-          </Badge>
+          </span>
         )}
         {onAdd && (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="ml-auto h-7 w-7 shrink-0 rounded-md border border-transparent hover:border-border hover:bg-background"
-            onClick={onAdd}
-            aria-label={addLabel}
-            title={addLabel}
-          >
-            <Plus className="h-3.5 w-3.5" />
+          <Button size="icon" variant="ghost"
+            className="ml-auto h-7 w-7 shrink-0 rounded-md text-slate-500 hover:bg-primary/10 hover:text-primary"
+            onClick={onAdd} aria-label={addLabel} title={addLabel}>
+            <Plus className="h-4 w-4" />
           </Button>
         )}
       </CardHeader>
-      <CardContent className="flex min-h-0 flex-1 flex-col px-3 pb-2.5 pt-2">
-        {/* Raised alongside the type-scale bump: at 14px, max-h-44 showed only
-            about four of the six preview rows, so a third of each widget sat
-            behind a scrollbar nobody would notice. */}
-        {/* Rows inside a card get a hover highlight and full-strength text, whatever markup the card uses. */}
-        <div className={cn("max-h-56 flex-1 overflow-y-auto pr-0.5 text-foreground",
-          "[&>div>*]:-mx-1.5 [&>div>*]:rounded-md [&>div>*]:px-1.5 [&>div>*]:py-1 [&>div>*]:transition-colors",
-          "[&>div>*:hover]:bg-muted/80 [&>div>*:nth-child(even)]:bg-muted/25")}>
+      <CardContent className="flex min-h-0 flex-1 flex-col px-2 pb-2 pt-1.5">
+        {/* Rows: whatever markup a card uses, each row is a block that tints blue with a blue
+            left edge on hover. No negative margins: rows stay inside the card (no sideways scroll). */}
+        <div className={cn(
+          "max-h-60 flex-1 overflow-y-auto overflow-x-hidden text-[13px] text-slate-800 dark:text-foreground",
+          "[&>div]:space-y-0.5 [&>div>*]:rounded-md [&>div>*]:px-2 [&>div>*]:py-1.5 [&>div>*]:transition-colors",
+          "[&>div>button]:w-full [&>div>button]:cursor-pointer",
+          "[&>div>*:hover]:bg-primary/[0.07] [&>div>*:hover]:shadow-[inset_3px_0_0_hsl(var(--primary))]",
+          "[&>div>button:focus-visible]:outline-none [&>div>button:focus-visible]:ring-2 [&>div>button:focus-visible]:ring-primary/40",
+          "[&>div.grid>*]:rounded-none [&>div.grid>*]:px-1 [&>div.grid>*:hover]:bg-transparent [&>div.grid>*:hover]:shadow-none")}>
           {isLoading ? (
             <div className="flex items-center justify-center py-6 text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" />
             </div>
           ) : isEmpty ? (
-            <p className="my-1 rounded-md border border-dashed py-3 text-center text-xs italic text-muted-foreground">{emptyLabel}</p>
+            <p className="m-1.5 rounded-md bg-slate-50 py-4 text-center text-xs text-slate-500 dark:bg-muted/30 dark:text-muted-foreground">{emptyLabel}</p>
           ) : (
             children
           )}
         </div>
         {onViewAll && !isEmpty && !isLoading && (
-          <button
-            type="button"
-            onClick={onViewAll}
-            className="mt-2 shrink-0 self-start rounded px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10"
-          >
-            {viewAllLabel} →
+          <button type="button" onClick={onViewAll}
+            className="mx-1 mt-1.5 flex shrink-0 items-center gap-0.5 self-start rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10">
+            {viewAllLabel} <ChevronRight className="h-3.5 w-3.5" />
           </button>
         )}
       </CardContent>
