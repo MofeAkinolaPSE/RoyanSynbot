@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Boxes, Loader2, Truck, Wand2
 } from "lucide-react";
 import { api } from "@/lib/api-client";
-import { SupplierInvoiceFields, afterReceive, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
+import { StockKindChoice, SupplierInvoiceFields, afterReceive, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
 import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/hooks/use-toast";
 import { RiskTierBadge, DetailRow } from "@/components/pharmacy/pharmacy-shared";
@@ -312,6 +312,8 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                 {/* ── Receive Stock ── */}
                 {canWrite && (
                   <TabsContent value="receive" className="mt-0 space-y-3">
+                    <StockKindChoice free={!!invoice.free}
+                      onChange={(free) => setInvoice((v) => ({ ...v, free, ...(free ? { number: "", amount: "" } : {}) }))} />
                     {suggestion?.based_on && (
                       <div className="rounded-md border bg-muted/40 p-2.5 text-xs">
                         <p className="font-medium">Last delivery</p>
@@ -353,7 +355,9 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs">Unit Cost</Label>
-                        <Input type="number" value={receiveForm.unit_cost} onChange={e => setReceiveForm(f => ({ ...f, unit_cost: e.target.value }))} />
+                        {invoice.free
+                          ? <Input disabled value="Free (nil cost)" />
+                          : <Input type="number" value={receiveForm.unit_cost} onChange={e => setReceiveForm(f => ({ ...f, unit_cost: e.target.value }))} />}
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs">Expiry Date</Label>
@@ -368,13 +372,13 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                         <Input value={receiveForm.location} onChange={e => setReceiveForm(f => ({ ...f, location: e.target.value }))} />
                       </div>
                     </div>
-                    <SupplierInvoiceFields value={invoice} onChange={setInvoice}
+                    <SupplierInvoiceFields value={invoice} onChange={setInvoice} kindAbove
                       goods={Number(receiveForm.quantity_received) * Number(receiveForm.unit_cost) || undefined} />
                     <Button size="sm" className="w-full gap-1.5"
                       disabled={!receiveForm.batch_number.trim() || !receiveForm.quantity_received.trim() || !invoiceReady(invoice, receiveForm.unit_cost) || receiveMut.isPending}
                       onClick={() => receiveMut.mutate()}>
                       {receiveMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Boxes className="h-3.5 w-3.5" />}
-                      Receive Batch
+                      {invoice.free ? "Receive free stock" : "Receive Batch"}
                     </Button>
                   </TabsContent>
                 )}

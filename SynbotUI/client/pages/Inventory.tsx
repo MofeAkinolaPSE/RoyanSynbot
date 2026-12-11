@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { DrugInventoryCard, type DrugCard } from "@/components/pharmacy/DrugInventoryCard";
 import { InventoryDrugPanel } from "@/components/pharmacy/InventoryDrugPanel";
-import { SupplierInvoiceFields, afterReceive, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
+import { StockKindChoice, SupplierInvoiceFields, afterReceive, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
 import { elapsed } from "@/components/pharmacy/pharmacy-shared";
 import { ExpiredStockTab } from "@/components/pharmacy/ExpiredStockTab";
 import { InventoryReportTab } from "@/components/pharmacy/InventoryReportTab";
@@ -660,6 +660,8 @@ export default function Inventory() {
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {matchedDrug ? "New Batch (required)" : "First Batch (optional)"}
               </p>
+              <StockKindChoice className="mt-2" free={!!invoice.free}
+                onChange={(free) => setInvoice((v) => ({ ...v, free, ...(free ? { number: "", amount: "" } : {}) }))} />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Batch Number</Label>
@@ -671,7 +673,9 @@ export default function Inventory() {
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Unit Cost</Label>
-              <Input type="number" value={drugForm.unit_cost} onChange={e => setDrugForm(f => ({ ...f, unit_cost: e.target.value }))} />
+              {invoice.free
+                ? <Input disabled value="Free (nil cost)" />
+                : <Input type="number" value={drugForm.unit_cost} onChange={e => setDrugForm(f => ({ ...f, unit_cost: e.target.value }))} />}
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Expiry Date</Label>
@@ -683,7 +687,7 @@ export default function Inventory() {
             </div>
           </div>
           {(matchedDrug || drugForm.batch_number.trim()) && (
-            <SupplierInvoiceFields value={invoice} onChange={setInvoice}
+            <SupplierInvoiceFields value={invoice} onChange={setInvoice} kindAbove
               goods={Number(drugForm.quantity_received) * Number(drugForm.unit_cost) || undefined} />
           )}
           <DialogFooter>

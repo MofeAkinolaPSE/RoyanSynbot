@@ -2076,6 +2076,9 @@ export const api = {
         fetchRaw<any>('/clinical/patients/' + patientId + '/medication-administration'),
       listPatientEncounters: (patientId: number | string, limit = 100) =>
         fetchRaw<any>('/clinical/patients/' + patientId + '/encounters?limit=' + limit),
+      /** One row per real visit: an imported day's billing / pharmacy / lab / OPD encounters together. */
+      listPatientVisits: (patientId: number | string, limit = 200) =>
+        fetchRaw<any>('/clinical/patients/' + patientId + '/visits?limit=' + limit),
       financialLedger: (patientId: number | string, limit = 100) =>
         fetchRaw<any>('/clinical/patients/' + patientId + '/financial-ledger?limit=' + limit),
       doctorSchedule: (doctorRef?: string) =>

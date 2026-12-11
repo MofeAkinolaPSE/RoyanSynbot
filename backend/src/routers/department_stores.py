@@ -84,7 +84,7 @@ def store_item(stock_id: int, user=Depends(verify_jwt)):
                         FROM royan_department_stock s WHERE s.id=%s""", (stock_id,))
         if not r:
             raise HTTPException(status_code=404, detail="Not found")
-        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, manufacture_date, quantity, unit_cost, sale_price, in_books, quantity * COALESCE(unit_cost,0) AS value
+        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, manufacture_date, quantity, unit_cost, sale_price, in_books, is_free, quantity * COALESCE(unit_cost,0) AS value
                                   FROM royan_department_stock WHERE department=%s AND item_name=%s AND is_active
                                   ORDER BY expiry_date NULLS LAST""", (r["department"], r["item_name"]))
         return r
