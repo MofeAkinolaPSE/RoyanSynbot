@@ -31,6 +31,7 @@ import { Printer } from "lucide-react";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { PastVisits, usePastVisits } from "@/components/opd/PastVisits";
+import { visitDate } from "@/lib/visit-date";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
@@ -586,7 +587,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     <button type="button" onClick={() => setTab("history")}
                       className="w-full rounded-md border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-left transition-colors hover:bg-blue-500/10">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-800 dark:text-blue-300">
-                        Last visit · {new Date(lastVisit.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                        Last visit · {visitDate(lastVisit, false)}
                         {lastVisit.department ? ` · ${lastVisit.department}` : ""}
                       </p>
                       <p className="line-clamp-2 text-sm text-foreground">

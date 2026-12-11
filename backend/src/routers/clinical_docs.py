@@ -1186,6 +1186,93 @@ def list_patient_encounters(
     }
 
 
+_FRAGMENT_DEPTS = ("Billing & Finance", "Pharmacy", "Laboratory & Diagnostics")
+
+
+@router.get("/patients/{patient_id}/visits")
+def list_patient_visits(
+    patient_id: int,
+    limit: int = Query(200, ge=1, le=1000),
+    user=Depends(verify_jwt),
+):
+    """The patient's visits, newest first: one row per real visit.
+
+    The Hope import made a separate "encounter" for every bill, pharmacy issue
+    and lab order, beside the visit itself. Read one by one, a single day at the
+    hospital became four rows (billing, pharmacy, lab, OPD) that each told a
+    fragment. Here every imported encounter of one calendar day (Lagos time) is
+    one visit; an encounter made in Synbot is always its own visit. Each visit
+    carries its encounter_ids, so the Encounter Story can tell all of it.
+
+    date_source says how sure the date is: records (from what was billed,
+    prescribed or tested), matched, estimated (placed by Hope's visit number),
+    unknown (nothing inside to date it), or live (made in Synbot).
+    """
+    from src.fin.db import q, tx
+
+    with tx() as conn:
+        visits = q(conn, """
+            WITH e AS (
+                SELECT id, encounter_type, department, status, chief_complaint, consulting_doctor,
+                       created_at, discharge_at, external_source, date_source,
+                       CASE WHEN external_source IS NULL THEN 'e' || id
+                            ELSE 'd' || (created_at AT TIME ZONE 'Africa/Lagos')::date END AS vkey,
+                       (department IS NULL OR department NOT IN %(frag)s) AS is_main
+                  FROM royan_encounters
+                 WHERE patient_id = %(pid)s AND coalesce(status, '') <> 'removed'
+            )
+            SELECT vkey,
+                   min(created_at) AS started_at,
+                   max(discharge_at) AS discharged_at,
+                   array_agg(id ORDER BY is_main DESC, created_at) AS encounter_ids,
+                   (array_agg(id ORDER BY is_main DESC, created_at))[1] AS main_encounter_id,
+                   array_agg(DISTINCT department) FILTER (WHERE department IS NOT NULL) AS departments,
+                   (array_agg(department ORDER BY is_main DESC, created_at) FILTER (WHERE department IS NOT NULL))[1] AS department,
+                   (array_agg(encounter_type ORDER BY is_main DESC, created_at))[1] AS encounter_type,
+                   (array_agg(chief_complaint ORDER BY created_at) FILTER (WHERE coalesce(chief_complaint, '') <> ''))[1] AS chief_complaint,
+                   (array_agg(consulting_doctor ORDER BY created_at) FILTER (WHERE coalesce(consulting_doctor, '') <> ''))[1] AS consulting_doctor,
+                   (array_agg(status ORDER BY is_main DESC, created_at))[1] AS status,
+                   bool_or(external_source IS NOT NULL) AS is_migrated,
+                   CASE WHEN bool_and(external_source IS NULL) THEN 'live'
+                        WHEN bool_or(date_source = 'records') THEN 'records'
+                        WHEN bool_or(date_source = 'matched') THEN 'matched'
+                        WHEN bool_or(date_source = 'estimated') THEN 'estimated'
+                        ELSE 'unknown' END AS date_source
+              FROM e
+             GROUP BY vkey
+             ORDER BY min(created_at) DESC
+             LIMIT %(lim)s
+        """, {"pid": patient_id, "frag": _FRAGMENT_DEPTS, "lim": limit})
+
+        ids = [i for v in visits for i in v["encounter_ids"]]
+        counts: dict = {}
+        if ids:
+            for r in q(conn, """
+                SELECT encounter_id, kind, count(*) AS n FROM (
+                    SELECT encounter_id, 'notes' AS kind FROM royan_encounter_notes WHERE encounter_id = ANY(%(ids)s)
+                    UNION ALL SELECT encounter_id, 'labs' FROM royan_lab_orders WHERE encounter_id = ANY(%(ids)s)
+                    UNION ALL SELECT encounter_id, 'scans' FROM royan_radiology_orders WHERE encounter_id = ANY(%(ids)s)
+                    UNION ALL SELECT encounter_id, 'drugs' FROM royan_prescriptions WHERE encounter_id = ANY(%(ids)s)
+                    UNION ALL SELECT encounter_id, 'bills' FROM royan_billing WHERE encounter_id = ANY(%(ids)s)
+                    UNION ALL SELECT encounter_id, 'vitals' FROM royan_vitals WHERE encounter_id = ANY(%(ids)s)
+                ) x GROUP BY 1, 2
+            """, {"ids": ids}):
+                counts.setdefault(r["encounter_id"], {})[r["kind"]] = r["n"]
+
+    for v in visits:
+        c: dict = {}
+        for i in v["encounter_ids"]:
+            for k, n in counts.get(i, {}).items():
+                c[k] = c.get(k, 0) + n
+        v["counts"] = c
+        v["id"] = v.pop("vkey")
+        if v["is_migrated"]:
+            # An imported visit is over: Hope's last status ("consulting",
+            # "patient registered") describes the import, not the patient.
+            v["status"] = "past_visit"
+    return {"visits": visits, "count": len(visits)}
+
+
 @router.get("/patients/{patient_id}/notes")
 def list_patient_notes(
     patient_id: int,

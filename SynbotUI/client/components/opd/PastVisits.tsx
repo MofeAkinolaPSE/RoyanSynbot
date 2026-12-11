@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
+import { DATE_SOURCE_HINT, visitDate } from "@/lib/visit-date";
 
 const fmt = (v?: string | null) =>
   v ? new Date(v).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -17,11 +18,17 @@ function noteBody(n: any): string {
   return soap.length ? soap.join("\n") : cleanNoteText(n.content);
 }
 
-/** The patient's earlier visits, newest first, each with its notes: read in place, printed per visit. */
+/**
+ * The patient's earlier visits, newest first, each with its notes: read in place, printed per visit.
+ *
+ * A visit is what the patient lived through on one day. An imported day's OPD,
+ * billing, pharmacy and lab records come back as one visit (encounter_ids holds
+ * them all; main_encounter_id is the consultation, if there was one).
+ */
 export function usePastVisits(patientId?: number | string, currentEncounterId?: number | string) {
   const encQ = useQuery({
-    queryKey: ["past-visits-encounters", String(patientId)],
-    queryFn: () => api.hospital.clinical.listPatientEncounters(patientId!, 200),
+    queryKey: ["patient-visits", String(patientId)],
+    queryFn: () => api.hospital.clinical.listPatientVisits(patientId!, 300),
     enabled: !!patientId, staleTime: 60_000,
   });
   const notesQ = useQuery({
@@ -36,9 +43,15 @@ export function usePastVisits(patientId?: number | string, currentEncounterId?: 
       const k = String(n.encounter_id ?? "none");
       (byEnc.get(k) ?? byEnc.set(k, []).get(k)!).push(n);
     }
-    return ((encQ.data?.encounters ?? []) as any[])
-      .filter((e) => String(e.id) !== String(currentEncounterId ?? ""))
-      .map((e) => ({ ...e, notes: (byEnc.get(String(e.id)) ?? []).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))) }));
+    const current = String(currentEncounterId ?? "");
+    return ((encQ.data?.visits ?? []) as any[])
+      .filter((v) => !(v.encounter_ids ?? []).some((id: any) => String(id) === current))
+      .map((v) => ({
+        ...v,
+        created_at: v.started_at,
+        notes: (v.encounter_ids ?? []).flatMap((id: any) => byEnc.get(String(id)) ?? [])
+          .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at))),
+      }));
   }, [encQ.data, notesQ.data, currentEncounterId]);
   return { visits, loading: encQ.isLoading || notesQ.isLoading };
 }
@@ -97,8 +110,8 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
               {isOpen ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />}
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-foreground">
-                  {fmt(v.created_at)}
-                  <span className="font-normal capitalize text-muted-foreground">{[v.encounter_type, v.department].filter(Boolean).join(" · ")}</span>
+                  <span title={DATE_SOURCE_HINT[v.date_source] ?? undefined}>{visitDate(v)}</span>
+                  <span className="font-normal text-muted-foreground">{(v.departments?.length ? v.departments : [v.department]).filter(Boolean).join(", ")}</span>
                   {v.is_migrated && <Badge variant="outline" className="h-4 px-1 text-[10px]">before go-live</Badge>}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
@@ -131,12 +144,12 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
                 <div className="flex flex-wrap gap-2">
                   {mrn && (
                     <Button size="sm" variant="outline" className="h-8 gap-1.5" title="Everything that happened on this visit, in order (opens in a new tab)"
-                      onClick={() => window.open(`#/hospital/patients/${encodeURIComponent(mrn)}?story=${v.id}`, "_blank")}>
+                      onClick={() => window.open(`#/hospital/patients/${encodeURIComponent(mrn)}?story=${v.main_encounter_id}`, "_blank")}>
                       <BookOpen className="h-3.5 w-3.5" /> Open story
                     </Button>
                   )}
                   {mrn && v.notes.length > 0 && (
-                    <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => printNotes(mrn, { encounter: v.id })}>
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => printNotes(mrn, { encounter: v.encounter_ids.join(",") })}>
                       <Printer className="h-3.5 w-3.5" /> Print this visit's notes
                     </Button>
                   )}

@@ -748,6 +748,12 @@ export default function PatientProfile() {
     staleTime: 60_000,
   });
   const vitals: any[] = Array.isArray(vitalsData?.vitals) ? vitalsData.vitals : [];
+  // Visits, one per real visit (an imported day's OPD / billing / pharmacy / lab together).
+  const { data: visitsData } = useQuery({
+    queryKey: ["patient-visits", String(patient?.id)],
+    queryFn: () => api.hospital.clinical.listPatientVisits(patient!.id, 300),
+    enabled: !!patient?.id, staleTime: 60_000,
+  });
   const lastVitals = vitals[0] ?? null;
 
   // ── Specialist notes query ────────────────────────────────────────────────────
@@ -1037,15 +1043,16 @@ export default function PatientProfile() {
         record: a,
       };
     });
-    const visits = (data?.encounters ?? []).map((e: any) => ({
+    const visits = ((visitsData?.visits ?? []) as any[]).map((v: any) => ({
       kind: "visit" as const,
-      date: e.created_at,
-      label: e.department ? `${e.department} · ${(e.encounter_type ?? "").replace(/_/g, " ")}` : (e.encounter_type ?? "Visit"),
-      status: e.status,
-      record: e,
+      date: v.started_at,
+      approx: v.date_source === "estimated",
+      label: [(v.departments?.length ? v.departments : [v.department]).filter(Boolean).join(", ") || "Visit", v.chief_complaint].filter(Boolean).join(" · "),
+      status: v.status,
+      record: { ...v, id: v.main_encounter_id },
     }));
     return [...appts, ...visits].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
-  }, [data?.appointments, data?.encounters]);
+  }, [data?.appointments, visitsData]);
 
   // Note writing lives in SoapNoteComposer now (see the Add Progress Note
   // dialog below) — it owns its own draft, gating, sign mutation and toasts.
@@ -1532,13 +1539,35 @@ export default function PatientProfile() {
                 onViewAll={vitals.length > 0 ? () => setVitalsDialogOpen(true) : undefined}
               >
                 {lastVitals && (
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                    {lastVitals.bp_systolic != null && <div><span className="text-muted-foreground">BP </span>{lastVitals.bp_systolic}/{lastVitals.bp_diastolic}</div>}
-                    {lastVitals.pulse != null && <div><span className="text-muted-foreground">Pulse </span>{lastVitals.pulse}</div>}
-                    {lastVitals.temperature != null && <div><span className="text-muted-foreground">Temp </span>{lastVitals.temperature}°C</div>}
-                    {lastVitals.spo2 != null && <div><span className="text-muted-foreground">SpO2 </span>{lastVitals.spo2}%</div>}
-                    {lastVitals.weight != null && <div><span className="text-muted-foreground">Wt </span>{lastVitals.weight}kg</div>}
-                    {lastVitals.height != null && <div><span className="text-muted-foreground">Ht </span>{lastVitals.height}cm</div>}
+                  // Each set of vitals opens on its own: the latest in full, then the ones before it.
+                  <div className="space-y-1.5">
+                    {vitals.slice(0, 4).map((v: any, i: number) => {
+                      const parts: [string, string][] = [
+                        ...(v.bp_systolic != null ? [["BP", `${v.bp_systolic}/${v.bp_diastolic ?? "—"}`] as [string, string]] : []),
+                        ...(v.pulse != null ? [["Pulse", String(v.pulse)] as [string, string]] : []),
+                        ...(v.temperature != null ? [["Temp", `${v.temperature}°C`] as [string, string]] : []),
+                        ...(v.spo2 != null ? [["SpO2", `${v.spo2}%`] as [string, string]] : []),
+                        ...(v.respiratory_rate != null ? [["RR", String(v.respiratory_rate)] as [string, string]] : []),
+                        ...(v.weight != null ? [["Wt", `${v.weight}kg`] as [string, string]] : []),
+                        ...(v.height != null && i === 0 ? [["Ht", `${v.height}cm`] as [string, string]] : []),
+                      ];
+                      return (
+                        <button key={v.id ?? i} type="button" onClick={() => openStoryRecord("vitals", v)}
+                          title="Open these vitals" className="block w-full text-left">
+                          <p className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold tabular-nums text-slate-800 dark:text-foreground">{v.recorded_at ? fmtDateTime(v.recorded_at) : "—"}</span>
+                            {i === 0 && <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">Latest</span>}
+                          </p>
+                          {i === 0 ? (
+                            <span className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
+                              {parts.map(([k, val]) => <span key={k}><span className="text-muted-foreground">{k} </span>{val}</span>)}
+                            </span>
+                          ) : (
+                            <span className="block truncate text-xs text-slate-600 dark:text-muted-foreground">{parts.map(([k, val]) => `${k} ${val}`).join(" · ") || "No readings"}</span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </CoverSheetWidget>
@@ -1592,7 +1621,7 @@ export default function PatientProfile() {
                       className="flex w-full items-center justify-between gap-2 text-left"
                     >
                       <div className="min-w-0">
-                        <p className="font-semibold tabular-nums text-slate-800 dark:text-foreground">{fmtDate(v.date)}</p>
+                        <p className="font-semibold tabular-nums text-slate-800 dark:text-foreground">{(v as any).approx ? "≈ " : ""}{fmtDate(v.date)}</p>
                         <p className="truncate text-xs text-slate-500 dark:text-muted-foreground">{v.label}</p>
                       </div>
                       <span className="shrink-0 rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium capitalize text-slate-600 dark:border-border dark:bg-transparent dark:text-muted-foreground">{v.status?.replace(/_/g, " ")}</span>

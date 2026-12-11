@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2, Printer } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { cleanNoteText, isNursingNote } from "@/lib/note-text";
+import { visitDate } from "@/lib/visit-date";
 
 /**
  * Full patient record, print-ready — for the legal / court requests the client
@@ -21,7 +22,10 @@ function age(dob?: string): string {
   return isNaN(y) ? "—" : `${y}y`;
 }
 
-const fmt = (v?: string | null) => (v ? new Date(v).toLocaleString() : "—");
+const fmt = (v?: string | null) => (v ? new Date(v).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
+
+/** Note text for paper: cleaned, no trailing spaces, never more than one blank line in a row. */
+const tidy = (s?: string | null) => cleanNoteText(s).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
 export default function PatientRecordPrint() {
   const { mrn } = useParams<{ mrn: string }>();
@@ -29,7 +33,8 @@ export default function PatientRecordPrint() {
   const [params] = useSearchParams();
   const notesOnly = params.get("notes") === "1";
   const kind = params.get("kind");
-  const onlyEncounter = params.get("encounter");
+  // encounter=<id> or a visit's ids, comma-separated
+  const onlyEncounters = new Set((params.get("encounter") ?? "").split(",").filter(Boolean));
   const onlyNote = params.get("note");
 
   const profileQ = useQuery({
@@ -41,8 +46,8 @@ export default function PatientRecordPrint() {
   const patientId = patient?.id;
 
   const encQ = useQuery({
-    queryKey: ["record-print-encounters", patientId],
-    queryFn: () => api.hospital.clinical.listPatientEncounters(patientId!),
+    queryKey: ["record-print-visits", patientId],
+    queryFn: () => api.hospital.clinical.listPatientVisits(patientId!, 1000),
     enabled: !!patientId,
   });
   const notesQ = useQuery({
@@ -57,10 +62,13 @@ export default function PatientRecordPrint() {
   });
 
   const loading = profileQ.isLoading || encQ.isLoading || notesQ.isLoading;
-  const encounters: any[] = encQ.data?.encounters ?? [];
+  // One block per visit: an imported day's OPD, billing, pharmacy and lab records are one visit.
+  const encounters: any[] = encQ.data?.visits ?? [];
+  const visitOf = new Map<string, string>();
+  for (const v of encounters) for (const id of v.encounter_ids ?? []) visitOf.set(String(id), String(v.id));
   const notes: any[] = (notesQ.data?.notes ?? []).filter((n: any) =>
     (!onlyNote || String(n.id) === onlyNote)
-    && (!onlyEncounter || String(n.encounter_id) === onlyEncounter)
+    && (onlyEncounters.size === 0 || onlyEncounters.has(String(n.encounter_id)))
     && (kind !== "nursing" || isNursingNote(n))
     && (kind !== "doctor" || !isNursingNote(n)));
   const docTitle = !notesOnly ? "Confidential patient medical record"
@@ -71,7 +79,7 @@ export default function PatientRecordPrint() {
 
   const notesByEncounter = new Map<string, any[]>();
   for (const n of notes) {
-    const k = String(n.encounter_id ?? "none");
+    const k = visitOf.get(String(n.encounter_id)) ?? "none";
     (notesByEncounter.get(k) ?? notesByEncounter.set(k, []).get(k)!).push(n);
   }
 
@@ -108,9 +116,16 @@ export default function PatientRecordPrint() {
           border-bottom: 2px solid #0f172a; padding-bottom: 12px; }
         .rp-muted { color: #475569; font-size: 12px; }
         .rp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 24px; font-size: 13px; margin-top: 8px; }
-        .rp-enc { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin: 12px 0; page-break-inside: avoid; }
-        .rp-note { border-top: 1px dashed #cbd5e1; margin-top: 8px; padding-top: 8px; }
-        .rp-field { font-size: 13px; margin: 2px 0; white-space: pre-wrap; }
+        /* A visit may run across pages: holding it together pushed long visits
+           to the next page and left most of a page blank. Only a heading is
+           kept with what follows it. */
+        .rp-enc { border-top: 2px solid #94a3b8; padding: 8px 0 2px; margin: 16px 0 0; }
+        .rp-enc h3 { font-size: 13.5px; break-after: avoid; page-break-after: avoid; }
+        .rp-enc-empty { display: flex; gap: 8px; font-size: 12px; color: #475569; border-top: 1px solid #e2e8f0; padding: 4px 0; margin: 0; }
+        .rp-note { border-top: 1px dashed #cbd5e1; margin-top: 6px; padding-top: 6px; }
+        .rp-note > .rp-muted { break-after: avoid; page-break-after: avoid; margin-bottom: 2px; }
+        .rp-field { font-size: 13px; line-height: 1.45; margin: 1px 0; white-space: pre-line; orphans: 3; widows: 3; }
+        @page { margin: 14mm 12mm; }
         .rp-label { font-weight: bold; }
         .rp-sig { max-height: 48px; border: 1px solid #e2e8f0; margin-top: 4px; }
         .no-print { }
@@ -133,7 +148,7 @@ export default function PatientRecordPrint() {
         </div>
         <div className="rp-muted" style={{ textAlign: "right" }}>
           Printed {new Date().toLocaleString()}<br />
-          {encounters.length} encounter{encounters.length === 1 ? "" : "s"} · {notes.length} note{notes.length === 1 ? "" : "s"}
+          {encounters.length} visit{encounters.length === 1 ? "" : "s"} · {notes.length} note{notes.length === 1 ? "" : "s"}
         </div>
       </div>
 
@@ -161,7 +176,7 @@ export default function PatientRecordPrint() {
         </>
       )}
 
-      <h2>{notesOnly ? docTitle : "Encounters"}</h2>
+      <h2>{notesOnly ? docTitle : "Visits"}</h2>
       {notesOnly && notes.length === 0 && <p className="rp-muted">No notes match.</p>}
       {!notesOnly && encounters.length === 0 && <p className="rp-muted">No encounters on record.</p>}
       {[...encounters, ...[...notesByEncounter.keys()].filter((k) => !encounters.some((e: any) => String(e.id) === k)).map((k) => ({ id: k, orphan: true }))]
@@ -171,23 +186,27 @@ export default function PatientRecordPrint() {
         if (e.orphan) {
           return <div key={`o${e.id}`} className="rp-enc"><h3>{e.id === "none" ? "Notes not tied to a visit" : "Notes from an earlier visit"}</h3>{encNotes.map((n: any) => <PrintedNote key={n.id} n={n} signatures={signatures} />)}</div>;
         }
+        const where = (e.departments?.length ? e.departments : [e.department]).filter(Boolean).join(", ");
+        if (encNotes.length === 0) {
+          // A visit with nothing written: one line, not an empty box.
+          return (
+            <p key={e.id} className="rp-enc-empty">
+              <b style={{ color: "#0f172a" }}>{visitDate(e)}</b>
+              <span>{where}{e.chief_complaint ? ` · ${e.chief_complaint}` : ""} · no notes</span>
+            </p>
+          );
+        }
         return (
           <div key={e.id} className="rp-enc">
             <h3>
-              {fmt(e.created_at)} · {(e.encounter_type ?? "visit")}{e.department ? ` · ${e.department}` : ""}
-              {e.is_migrated ? " · (migrated history)" : ""}
+              {visitDate(e)}{where ? ` · ${where}` : ""}
+              {e.is_migrated ? " · (imported history)" : ""}
             </h3>
             <div className="rp-muted">
               {e.chief_complaint ? `Chief complaint: ${e.chief_complaint}` : "No chief complaint recorded"}
               {e.consulting_doctor ? ` · Doctor: ${e.consulting_doctor}` : ""}
-              {e.status ? ` · ${String(e.status).replace(/_/g, " ")}` : ""}
             </div>
-
-            {encNotes.length === 0 ? (
-              <p className="rp-muted" style={{ marginTop: 8 }}>No notes recorded for this encounter.</p>
-            ) : (
-              encNotes.map((n: any) => <PrintedNote key={n.id} n={n} signatures={signatures} />)
-            )}
+            {encNotes.map((n: any) => <PrintedNote key={n.id} n={n} signatures={signatures} />)}
           </div>
         );
       })}
@@ -208,12 +227,12 @@ function PrintedNote({ n, signatures }: { n: any; signatures: Record<string, str
         {n.author_name ? ` · ${n.author_name}` : ""}{n.signed_at ? " · signed" : " · unsigned"}
       </div>
       {soap.map((k) => (
-        <div key={k} className="rp-field"><span className="rp-label">{k[0].toUpperCase()}: </span>{cleanNoteText(n[k])}</div>
+        <div key={k} className="rp-field"><span className="rp-label">{k[0].toUpperCase()}: </span>{tidy(n[k])}</div>
       ))}
-      {soap.length === 0 && n.content && <div className="rp-field">{cleanNoteText(n.content)}</div>}
+      {soap.length === 0 && n.content && <div className="rp-field">{tidy(n.content)}</div>}
       {(n.addenda ?? []).map((a: any) => (
         <div key={a.id} className="rp-field" style={{ paddingLeft: 12, color: "#334155" }}>
-          <span className="rp-label">Addendum</span>{a.author_name ? ` (${a.author_name})` : ""}: {cleanNoteText(a.content)}
+          <span className="rp-label">Addendum</span>{a.author_name ? ` (${a.author_name})` : ""}: {tidy(a.content)}
         </div>
       ))}
       {n.signed_at && n.signed_by && signatures[String(n.signed_by)] && (
