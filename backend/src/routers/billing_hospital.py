@@ -1062,7 +1062,7 @@ def unbilled_encounters(limit: int = Query(50, ge=1, le=200), user=Depends(verif
     with _tx() as conn:
         unbilled = _q(conn, f"""
             WITH cand AS (
-                SELECT e.id, e.patient_id, e.queue_number, e.department, e.chief_complaint, e.status, e.created_at
+                SELECT e.id, e.patient_id, e.queue_number, e.department, e.chief_complaint, e.status, e.created_at, e.visit_purpose
                   FROM royan_encounters e
                  WHERE e.external_source IS NULL AND e.created_at > now() - interval '30 days'
                    AND coalesce(e.encounter_type, 'outpatient') = 'outpatient' AND e.bed_id IS NULL
@@ -1080,6 +1080,9 @@ def unbilled_encounters(limit: int = Query(50, ge=1, le=200), user=Depends(verif
                     AND coalesce(x.status, '') NOT IN ('cancelled') AND {open_order.replace('%s', "'theatre_case'")}) AS n) o
              WHERE o.n > 0
                 OR (c.status = 'billing_pending' AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = c.id))
+                -- a lab / scan-only visit with nothing chosen yet: the cashier picks the tests (11 Dec 2026)
+                OR (c.visit_purpose IN ('lab', 'scan', 'investigation') AND c.status <> 'discharged'
+                    AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = c.id))
              ORDER BY c.created_at DESC
              LIMIT %s""", (limit,))
     if not unbilled:

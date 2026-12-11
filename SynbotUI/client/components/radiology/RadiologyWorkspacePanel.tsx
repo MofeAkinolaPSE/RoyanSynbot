@@ -136,6 +136,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
     queryFn: () => api.hospital.radiology.listTemplates({
       modality: tplAll ? undefined : order.modality,
       search: tplSearch.trim() || undefined,
+      test_name: order.test_name ?? undefined,
     }),
     enabled: tab === "report" && reportMode !== "view",
     staleTime: 60_000,
