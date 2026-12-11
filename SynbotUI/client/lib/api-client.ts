@@ -2467,6 +2467,8 @@ export const api = {
         else if (p.mrn) qs.set('mrn', p.mrn);
         return fetchRaw<{ mrn: string; studies: PacsStudy[] }>('/radiology/images?' + qs);
       },
+      orderFromStudy: (p: { study_uid: string; patient_id: number; modalities: string[]; description?: string; study_date?: string }) =>
+        sendJson<{ ok: boolean; order_id: number; existing: boolean }>('/radiology/images/order-from-study', 'POST', p),
       linkImages: (order_id: number | string, study_uid: string | null) =>
         sendJson<any>('/radiology/images/link', 'POST', { order_id: Number(order_id), study_uid }),
       viewerSession: () => sendJson<{ ok: boolean; viewer_path: string }>('/radiology/images/viewer-session', 'POST', {}),

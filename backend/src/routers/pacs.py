@@ -115,6 +115,45 @@ def link_study(body: LinkBody, user=Depends(require_role("admin", "management", 
     return {"ok": True}
 
 
+class StudyOrderBody(BaseModel):
+    study_uid: str = Field(..., max_length=128)
+    patient_id: int
+    modalities: list[str] = []
+    description: Optional[str] = Field(None, max_length=200)
+    study_date: Optional[str] = Field(None, max_length=20)
+
+
+DICOM_MODALITY = {"CR": "xray", "DX": "xray", "DR": "xray", "RF": "fluoroscopy", "US": "ultrasound", "CT": "ct",
+                  "MR": "mri", "MG": "mammography", "ECG": "ecg", "ES": "endoscopy"}
+
+
+@router.post("/images/order-from-study")
+def order_from_study(body: StudyOrderBody, user=Depends(require_role("admin", "management", "radiology", "doctor"))):
+    """Write a report on images that came in without a scan order (Scancare, 11 Dec 2026): the radiographer scanned
+    a client who was never booked on Synbot. This books the order from the study - its type from the DICOM
+    modality, its name from the study description - linked to the images and awaiting its report. With no bill it
+    shows under "Not yet billed" so the cashier still charges it."""
+    from src.fin.db import q1, tx
+    mod = next((DICOM_MODALITY[m.upper()] for m in body.modalities if m.upper() in DICOM_MODALITY), "other")
+    with tx() as conn:
+        if not q1(conn, "SELECT 1 AS x FROM royan_patients WHERE id = %s", (body.patient_id,)):
+            raise HTTPException(status_code=404, detail="Patient not found")
+        have = q1(conn, "SELECT id FROM royan_radiology_orders WHERE pacs_study_uid = %s", (body.study_uid,))
+        if have:
+            return {"ok": True, "order_id": have["id"], "existing": True}
+        desc = (body.description or "").strip()
+        name = (desc if desc.lower() not in ("", "study", "unknown", "default") else "") or {"xray": "X-RAY", "ultrasound": "ULTRASOUND", "ct": "CT SCAN",
+                                                     "mri": "MRI", "mammography": "MAMMOGRAPHY"}.get(mod, "IMAGING STUDY")
+        o = q1(conn, """INSERT INTO royan_radiology_orders (patient_id, modality, test_name, status, urgency, ordered_by,
+                               ordered_at, started_at, pacs_study_uid, images_received_at, referral_source, notes)
+                        VALUES (%s, %s, %s, 'in_progress', 'routine', %s, now(), now(), %s, now(), 'self',
+                                'Booked from images received without an order')
+                        RETURNING id""", (body.patient_id, mod, name.upper(), user.get("sub"), body.study_uid))
+    audit_event("radiology_order_from_images", {"order_id": o["id"], "study_uid": body.study_uid, "modality": mod},
+                actor_id=user.get("sub"), subject_type="radiology_order", subject_id=str(o["id"]))
+    return {"ok": True, "order_id": o["id"], "existing": False}
+
+
 # ── The viewer ────────────────────────────────────────────────────────────────
 
 @router.post("/images/viewer-session")
