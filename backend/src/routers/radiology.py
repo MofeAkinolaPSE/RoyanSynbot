@@ -261,7 +261,24 @@ def list_orders(
 
     # Who ordered it, as a name not a raw JWT sub (the worklist, Scancare billing and the doctor dashboard all read this).
     attach_staff_names(orders, {"ordered_by": "ordered_by_name"})
+    _attach_payment(orders)
     return {"orders": orders, "count": len(orders)}
+
+
+def _attach_payment(orders: list) -> None:
+    """Pay before the scan (Scancare, 11 Dec 2026): register, pay, then join the queue - a Royan referral too. Each
+    order not yet scanned carries payment = {ok, reason, bill_id, bill_number} from the pay-first rule (stage_billing:
+    private outpatients pay first; HMO / staff scheme and admitted patients are not held), so the queue shows
+    "Awaiting payment" and Start scan stays locked until the bill is paid."""
+    from src.services.stage_billing import clearance
+    for o in orders:
+        if o.get("status") in ("ordered", "scheduled") and not o.get("pacs_study_uid"):
+            try:
+                c = clearance("radiology_order", o["id"])
+                o["payment"] = {"ok": bool(c.get("ok")), "reason": c.get("reason"),
+                                "bill_id": c.get("bill_id"), "bill_number": c.get("bill_number")}
+            except Exception as exc:
+                logger.info("payment check skipped for radiology order %s: %s", o.get("id"), exc)
 
 
 @router.get("/orders/{order_id}")
@@ -274,6 +291,7 @@ def get_order(order_id: int, user=Depends(verify_jwt)):
         "verified_by": "verified_by_name",
         "radiologist_id": "radiologist_name",
     })
+    _attach_payment([order])
     return {"order": order}
 
 
