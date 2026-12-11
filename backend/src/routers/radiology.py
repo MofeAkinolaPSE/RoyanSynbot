@@ -78,6 +78,10 @@ class RadiologyOrderCreate(BaseModel):
     radiology_catalog_id: Optional[int] = None
     test_name: Optional[str] = None
     ordering_doctor: Optional[str] = None
+    # How the client came to Scancare: self (walked in), royan (a Royan doctor), doctor (an outside referring
+    # doctor - referrer_id - who earns a rebate). Defaults: from a consultation = royan, else self.
+    referral_source: Optional[str] = Field(None, pattern="^(self|royan|doctor)$")
+    referrer_id: Optional[int] = None
 
     model_config = {"extra": "ignore"}
 
@@ -148,6 +152,11 @@ def create_order(payload: RadiologyOrderCreate, user=Depends(verify_jwt)):
         raise HTTPException(status_code=422, detail=f"urgency must be one of {URGENCIES}")
 
     data = payload.model_dump(exclude_none=True)
+    data.setdefault("referral_source", "royan" if payload.encounter_id else "self")
+    if data["referral_source"] == "doctor" and not payload.referrer_id:
+        raise HTTPException(status_code=422, detail="Choose the referring doctor")
+    if data["referral_source"] != "doctor":
+        data.pop("referrer_id", None)
     data["modality"]   = mod
     data["ordered_by"] = payload.ordered_by or user.get("sub") or "system"
     data["status"]     = "ordered"
@@ -883,6 +892,8 @@ class ScancareWalkIn(BaseModel):
     urgency: str = "routine"
     clinical_indication: Optional[str] = None
     referred_by: Optional[str] = None
+    referral_source: str = Field("self", pattern="^(self|royan|doctor)$")
+    referrer_id: Optional[int] = None
 
 
 @router.post("/scancare/walk-in", status_code=201)
@@ -894,6 +905,16 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
     with _tx() as conn:
         cat = {r["id"]: r for r in _q(conn, "SELECT id, name, modality, base_price FROM royan_radiology_catalog WHERE id = ANY(%s)",
                                       (payload.studies,))}
+    referrer = None
+    if payload.referral_source == "doctor":
+        if not payload.referrer_id:
+            raise HTTPException(status_code=422, detail="Choose the doctor who referred the client")
+        with _tx() as conn:
+            referrer = (_q(conn, "SELECT id, name, facility FROM scancare_referrers WHERE id = %s", (payload.referrer_id,)) or [None])[0]
+        if not referrer:
+            raise HTTPException(status_code=404, detail="Referring doctor not found")
+    referred_by = (f"Dr {referrer['name']}" + (f" ({referrer['facility']})" if referrer.get("facility") else "")) if referrer \
+        else "Royan Hospital" if payload.referral_source == "royan" else (payload.referred_by or None)
     missing = [s for s in payload.studies if s not in cat]
     if missing:
         raise HTTPException(status_code=404, detail=f"Studies not in the radiology tariff: {missing}")
@@ -906,11 +927,14 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
         o = create_order(RadiologyOrderCreate(patient_id=payload.patient_id, modality=(c["modality"] or "other").lower(),
                                               radiology_catalog_id=sid, test_name=c["name"], urgency=payload.urgency,
                                               clinical_indication=payload.clinical_indication,
-                                              ordered_by=payload.referred_by or "Walk-in (Scancare)"), user)
+                                              ordered_by=referred_by or "Walk-in (Scancare)",
+                                              ordering_doctor=referred_by or None,
+                                              referral_source=payload.referral_source,
+                                              referrer_id=payload.referrer_id if referrer else None), user)
         oid = (o.get("order") or o)["id"]
         orders.append(oid)
         items.append({"description": c["name"], "category": "imaging", "quantity": 1, "unit_price": float(c["base_price"]),
                       "source": "radiology_order", "source_id": str(oid)})
     bill = create_coverage_bill(None, payload.patient_id, items, user, entity="SCANCARE", stage="services",
-                                notes="Scancare walk-in" + (f" - referred by {payload.referred_by}" if payload.referred_by else ""))
+                                notes="Scancare walk-in" + (f" - referred by {referred_by}" if referred_by else ""))
     return {"ok": True, "orders": orders, **bill}

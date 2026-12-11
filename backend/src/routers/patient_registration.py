@@ -22,6 +22,8 @@ from src.constants import (
     TABLE_BILLING,
     TABLE_ENCOUNTERS,
     TABLE_LAB_ORDERS,
+    TABLE_HMOS,
+    TABLE_PATIENT_INSURANCE,
     TABLE_PATIENTS,
     TABLE_PRESCRIPTIONS,
 )
@@ -52,7 +54,14 @@ class PatientCreate(BaseModel):
     allergies: Optional[list[str]] = None
     hmo_provider: Optional[str] = None
     hmo_id: Optional[str] = None
-    patient_type: Optional[str] = None  # cash | private | hmo — defaults from hmo_provider when omitted
+    # Who pays (registration, Dec 2026): private | hmo | staff (RHS, Royan Hospital Staff scheme). Defaults from
+    # hmo_provider when omitted (legacy callers). With hmo/staff, payer_scheme_id is the HMO or staff scheme
+    # (royan_hmos) and hmo_id the membership / staff number: a policy is opened so the front desk bills it.
+    patient_type: Optional[str] = None
+    payer_scheme_id: Optional[int] = None
+    # Where the patient was registered: ROYAN (hospital) or SCANCARE (its own walk-in registration). One shared
+    # record and MRN either way, so scans and images link to the same person.
+    registered_entity: Optional[str] = Field(None, pattern="^(ROYAN|SCANCARE)$")
     external_source: Optional[str] = None
     external_id: Optional[str] = None
 
@@ -69,7 +78,7 @@ class PatientCreate(BaseModel):
     @field_validator("patient_type")
     @classmethod
     def _valid_patient_type(cls, v):
-        allowed = {"cash", "private", "hmo"}
+        allowed = {"cash", "private", "hmo", "staff"}
         if v and v not in allowed:
             raise ValueError(f"patient_type must be one of {allowed}")
         return v
@@ -383,7 +392,18 @@ def register_patient(
     data["mrn"] = mrn
     data["registered_by"] = user.get("sub") or user.get("email") or "system"
     if "patient_type" not in data:
-        data["patient_type"] = "hmo" if (payload.hmo_provider or payload.hmo_id) else "cash"
+        data["patient_type"] = "hmo" if (payload.hmo_provider or payload.hmo_id or payload.payer_scheme_id) else "cash"
+    scheme_id = data.pop("payer_scheme_id", None)
+    scheme = None
+    if scheme_id and data["patient_type"] in ("hmo", "staff"):
+        scheme = (db.table(TABLE_HMOS).select("id,name").eq("id", scheme_id).limit(1).execute().data or [None])[0]
+        if not scheme:
+            raise HTTPException(status_code=422, detail="That HMO / staff scheme is not on the list")
+        data.setdefault("hmo_provider", scheme["name"])
+        if data["patient_type"] == "staff":
+            data["staff_scheme_id"] = scheme["id"]
+    elif data["patient_type"] in ("private", "cash"):
+        data.pop("hmo_provider", None); data.pop("hmo_id", None)
 
     try:
         result = db.table(TABLE_PATIENTS).insert(data).execute()
@@ -392,9 +412,19 @@ def register_patient(
         raise HTTPException(status_code=500, detail="Registration failed")
 
     patient = result.data[0] if result.data else {"mrn": mrn}
+    if scheme and patient.get("id"):
+        # the payer chosen at registration becomes the patient's policy, which the front desk defaults the visit to
+        try:
+            db.table(TABLE_PATIENT_INSURANCE).insert({
+                "patient_id": patient["id"], "hmo_id": scheme["id"], "status": "active", "is_primary": True,
+                "membership_id": (payload.hmo_id or "").strip() or mrn, "source": "registration",
+            }).execute()
+        except Exception as exc:
+            logger.warning("Registration policy for %s not opened: %s", mrn, exc)
     audit_event(
         "patient_registered",
-        {"patient_id": patient.get("id"), "mrn": mrn},
+        {"patient_id": patient.get("id"), "mrn": mrn, "payer": data.get("patient_type"),
+         "registered_entity": data.get("registered_entity") or "ROYAN"},
         actor_id=user.get("sub"),
         subject_type="patient",
         subject_id=str(patient.get("id") or mrn),

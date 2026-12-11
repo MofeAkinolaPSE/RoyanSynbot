@@ -622,6 +622,7 @@ from src.routers.consent import router as consent_router
 from src.routers.fee_schedule import router as fee_schedule_router
 from src.routers.nursing import router as nursing_router
 from src.routers.radiology import router as radiology_router
+from src.routers.scancare_referrals import router as scancare_referrals_router
 from src.routers.pacs import router as pacs_router
 from src.routers.record_cleanup import router as record_cleanup_router
 from src.routers.backups import router as backups_router
@@ -670,6 +671,7 @@ app.include_router(pacs_router)        # before radiology: /radiology/images, /r
 app.include_router(backups_router)   # /admin/backups: nightly database dump + PACS image copy (Settings > Backups)
 app.include_router(result_reviews_router)   # /clinical/results/seen: a result leaves my "Results back" once I have seen it
 app.include_router(record_cleanup_router)   # /clinical/records: admin removes test entries from a record
+app.include_router(scancare_referrals_router)
 app.include_router(radiology_router)
 from src.routers.department_stores import router as department_stores_router
 app.include_router(department_stores_router)

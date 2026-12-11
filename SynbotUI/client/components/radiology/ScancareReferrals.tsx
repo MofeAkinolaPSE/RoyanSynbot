@@ -1,0 +1,468 @@
+/**
+ * Scancare referrals (Scancare meeting, 11 Dec 2026).
+ *
+ * Outside doctors send clients to Scancare and earn a rebate: a share (5% to start, a setting) of what the client
+ * paid, due once the bill is settled. Clients sent by Royan Hospital, and those who walked in, earn no rebate.
+ *
+ *   ReferrerPicker     choose the referring doctor on a walk-in registration (or add a new one there)
+ *   ReferredPatients   "Patients referred": every study in a period, who referred it, billed / paid / rebate
+ *   ReferringDoctors   the doctors (with bank details), each doctor's dues for a period, Mark paid, the rate
+ */
+import { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Banknote, Loader2, Pencil, Plus, Search, Stethoscope, UserPlus, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { CsvButton } from "@/components/books/kit";
+import { api } from "@/lib/api-client";
+import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/components/AuthProvider";
+import { cn } from "@/lib/utils";
+
+const naira = (v: unknown) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—");
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const monthStart = () => { const d = new Date(); return iso(new Date(d.getFullYear(), d.getMonth(), 1)); };
+
+export const SOURCE_LABEL: Record<string, string> = { self: "Walk-in (self)", royan: "Royan Hospital", doctor: "Referring doctor" };
+
+function useCanPay() {
+  const roles: string[] = (useAuth().roles ?? []).map((r: string) => String(r).toLowerCase());
+  return roles.some((r) => ["admin", "finance", "management", "accountant", "cfo"].includes(r));
+}
+
+function Period({ from, to, onFrom, onTo }: { from: string; to: string; onFrom: (v: string) => void; onTo: (v: string) => void }) {
+  return (
+    <div className="flex items-end gap-2">
+      <div className="space-y-1"><Label className="text-xs">From</Label><Input type="date" className="h-9 w-[150px]" value={from} onChange={(e) => onFrom(e.target.value)} /></div>
+      <div className="space-y-1"><Label className="text-xs">To</Label><Input type="date" className="h-9 w-[150px]" value={to} onChange={(e) => onTo(e.target.value)} /></div>
+    </div>
+  );
+}
+
+// ── Add / edit a referring doctor ───────────────────────────────────────────
+
+const EMPTY = { name: "", facility: "", phone: "", email: "", bank_name: "", account_name: "", account_number: "", notes: "" };
+
+export function ReferrerDialog({ open, referrer, initialName, onClose }: {
+  open: boolean; referrer?: any | null; initialName?: string; onClose: (saved?: any) => void;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [f, setF] = useState<Record<string, string>>(EMPTY);
+  const [seeded, setSeeded] = useState<string | null>(null);
+  const key = open ? String(referrer?.id ?? "new") + (initialName ?? "") : null;
+  if (open && seeded !== key) {
+    setSeeded(key);
+    setF(referrer ? Object.fromEntries(Object.keys(EMPTY).map((k) => [k, referrer[k] ?? ""])) : { ...EMPTY, name: initialName ?? "" });
+  }
+  if (!open && seeded !== null) setSeeded(null);
+  const save = useMutation({
+    mutationFn: () => {
+      const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim() || null]));
+      return referrer ? api.hospital.radiology.updateReferrer(referrer.id, body) : api.hospital.radiology.createReferrer(body);
+    },
+    onSuccess: (r: any) => {
+      toast({ title: referrer ? "Doctor updated" : `${r.referrer?.name} added` });
+      void qc.invalidateQueries({ queryKey: ["scancare-referrers"] });
+      onClose(r.referrer);
+    },
+    onError: (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" }),
+  });
+  const field = (k: string, label: string, placeholder?: string, span2 = false) => (
+    <div className={cn("space-y-1", span2 && "col-span-2")}>
+      <Label className="text-xs">{label}</Label>
+      <Input value={f[k] ?? ""} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+    </div>
+  );
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{referrer ? "Edit referring doctor" : "Add a referring doctor"}</DialogTitle>
+          <DialogDescription>An outside doctor who sends clients to Scancare. The bank details are where their rebate is paid.</DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3">
+          {field("name", "Doctor's name *", "e.g. Dr Omesiri Jokoh")}
+          {field("facility", "Hospital / clinic", "e.g. Jokoh Ojodu PHC")}
+          {field("phone", "Phone")}
+          {field("email", "Email")}
+          <p className="col-span-2 mt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bank details for the rebate</p>
+          {field("bank_name", "Bank", "e.g. Guaranty Trust Bank")}
+          {field("account_number", "Account number")}
+          {field("account_name", "Account name", undefined, true)}
+          {field("notes", "Notes", undefined, true)}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onClose()}>Cancel</Button>
+          <Button disabled={!f.name?.trim() || save.isPending} onClick={() => save.mutate()}>
+            {save.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}{referrer ? "Save" : "Add doctor"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ── Picker used on a walk-in registration ───────────────────────────────────
+
+export function ReferrerPicker({ value, onChange }: { value: any | null; onChange: (r: any | null) => void }) {
+  const [q, setQ] = useState("");
+  const [adding, setAdding] = useState(false);
+  const list = useQuery({ queryKey: ["scancare-referrers", q], queryFn: () => api.hospital.radiology.referrers({ search: q || undefined }), staleTime: 30_000 });
+  const rows: any[] = list.data?.referrers ?? [];
+  if (value) {
+    return (
+      <div className="flex items-center justify-between rounded-md border border-primary/40 bg-primary/[0.04] px-3 py-2 text-sm">
+        <span><Stethoscope className="mr-1.5 inline h-3.5 w-3.5 text-primary" />Dr {value.name}{value.facility && <span className="text-muted-foreground"> · {value.facility}</span>}</span>
+        <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => onChange(null)}><X className="h-3.5 w-3.5" /></Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+          <Input className="pl-8" placeholder="Search referring doctors or their clinic…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <Button type="button" variant="outline" className="gap-1.5" onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> New doctor</Button>
+      </div>
+      <div className="max-h-40 overflow-y-auto rounded-md border">
+        {list.isLoading ? <p className="p-2 text-xs text-muted-foreground">Loading…</p>
+          : rows.length === 0 ? <p className="p-2 text-xs text-muted-foreground">No doctor matches. Add them with <b>New doctor</b>.</p>
+          : rows.map((r) => (
+            <button key={r.id} type="button" onClick={() => onChange(r)} className="flex w-full items-center justify-between px-3 py-1.5 text-left text-sm hover:bg-primary/[0.07]">
+              <span>Dr {r.name}{r.facility && <span className="text-muted-foreground"> · {r.facility}</span>}</span>
+              <span className="text-[11px] text-muted-foreground">{r.referrals} referral{r.referrals === 1 ? "" : "s"}</span>
+            </button>
+          ))}
+      </div>
+      <ReferrerDialog open={adding} initialName={q} onClose={(r) => { setAdding(false); if (r) onChange(r); }} />
+    </div>
+  );
+}
+
+// ── Patients referred (report) ──────────────────────────────────────────────
+
+export function ReferredPatients() {
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(iso(new Date()));
+  const [source, setSource] = useState<string>("");
+  const [doctor, setDoctor] = useState<any | null>(null);
+  const [pick, setPick] = useState(false);
+  const { data, isLoading } = useQuery({
+    queryKey: ["scancare-referrals", from, to, source, doctor?.id],
+    queryFn: () => api.hospital.radiology.referrals({ date_from: from, date_to: to, source: source || undefined, referrer_id: doctor?.id }),
+  });
+  const rows: any[] = data?.rows ?? [];
+  const t = data?.totals ?? {};
+  const by = data?.by_source ?? {};
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <Period from={from} to={to} onFrom={setFrom} onTo={setTo} />
+        <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
+          {[["", "All"], ["doctor", "Referring doctors"], ["royan", "Royan Hospital"], ["self", "Walk-in"]].map(([k, label]) => (
+            <button key={k} type="button" onClick={() => setSource(k)}
+              className={cn("rounded px-2.5 py-1 font-medium", source === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>{label}{k === source ? ` (${rows.length})` : ""}</button>
+          ))}
+        </div>
+        {doctor ? (
+          <Badge variant="outline" className="h-9 gap-1.5 px-3 text-sm">Dr {doctor.name}<button onClick={() => setDoctor(null)}><X className="h-3.5 w-3.5" /></button></Badge>
+        ) : <Button variant="outline" size="sm" className="h-9" onClick={() => setPick(true)}>One doctor…</Button>}
+        <div className="ml-auto"><CsvButton filename={`scancare-referrals-${from}-to-${to}`} rows={rows} columns={[
+          { key: "patient_name", label: "Patient" }, { key: "mrn", label: "Patient ID" }, { key: "test_name", label: "Study" },
+          { key: "referral_source", label: "Referred by" }, { key: "referrer_name", label: "Referring doctor" }, { key: "referrer_facility", label: "Facility" },
+          { key: "amount", label: "Radiology amount" }, { key: "paid", label: "Radiology paid" }, { key: "lab_amount", label: "Laboratory amount" },
+          { key: "lab_paid", label: "Laboratory paid" }, { key: "rebate", label: "Rebate due" }, { key: "rebate_status", label: "Rebate" }]} /></div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Every Scancare study in the period and who sent the client. A referring doctor earns <b>{data?.rate_percent ?? 5}%</b> of what the client paid, once the bill is settled.
+        Royan Hospital referrals and walk-ins earn no rebate.
+        {!source && rows.length > 0 && <> This period: {by.doctor ?? 0} from referring doctors, {by.royan ?? 0} from Royan Hospital, {by.self ?? 0} walk-ins.</>}
+      </p>
+      <Card><CardContent className="p-0">
+        {isLoading ? <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>Patient</TableHead><TableHead>Study</TableHead><TableHead>Referred by</TableHead>
+              <TableHead className="text-right">Radiology</TableHead><TableHead className="text-right">Paid</TableHead>
+              <TableHead className="text-right">Laboratory</TableHead><TableHead className="text-right">Lab paid</TableHead>
+              <TableHead className="text-right">Rebate due</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>
+              {rows.length === 0 ? (
+                <TableRow><TableCell colSpan={8} className="py-10 text-center text-muted-foreground">No Scancare studies in this period.</TableCell></TableRow>
+              ) : rows.map((r) => (
+                <TableRow key={r.order_id}>
+                  <TableCell>
+                    <div className="text-sm font-medium">{r.patient_name || "—"}</div>
+                    <div className="font-mono text-xs text-muted-foreground">{r.mrn}{r.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 font-sans text-[10px] text-primary">Scancare reg.</span>}</div>
+                  </TableCell>
+                  <TableCell className="text-xs">{r.test_name || r.modality}<div className="text-muted-foreground">{fmtDate(r.ordered_at)}</div></TableCell>
+                  <TableCell className="text-xs">
+                    {r.referral_source === "doctor" ? <>Dr {r.referrer_name}{r.referrer_facility && <div className="text-muted-foreground">{r.referrer_facility}</div>}</> : SOURCE_LABEL[r.referral_source]}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(r.amount)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(r.paid)}</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{naira(r.lab_amount)}</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{naira(r.lab_paid)}</TableCell>
+                  <TableCell className="text-right">
+                    <span className="tabular-nums font-semibold">{r.rebate ? naira(r.rebate) : "—"}</span>
+                    {r.referral_source === "doctor" && <div className={cn("text-[11px]", r.rebate_status === "paid" ? "text-emerald-700 dark:text-emerald-300" : r.rebate_status === "due" ? "text-primary" : "text-muted-foreground")}>{r.rebate_status}</div>}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {rows.length > 0 && (
+                <TableRow className="bg-muted/40 font-semibold">
+                  <TableCell colSpan={3}>Total ({rows.length})</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(t.amount)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(t.paid)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(t.lab_amount)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(t.lab_paid)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(t.rebate)}</TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent></Card>
+      <Dialog open={pick} onOpenChange={setPick}>
+        <DialogContent><DialogHeader><DialogTitle>Show one referring doctor</DialogTitle></DialogHeader>
+          <ReferrerPicker value={null} onChange={(r) => { setDoctor(r); setSource("doctor"); setPick(false); }} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// ── Referring doctors: the list, dues, Mark paid, rate ──────────────────────
+
+export function ReferringDoctors() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const canPay = useCanPay();
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(iso(new Date()));
+  const [editing, setEditing] = useState<any | null | undefined>(undefined);   // undefined = closed, null = new
+  const [paying, setPaying] = useState<any | null>(null);
+  const [payForm, setPayForm] = useState({ paid_on: iso(new Date()), paid_from: "bank" as "bank" | "cash", reference: "" });
+  const [search, setSearch] = useState("");
+  const [rateEdit, setRateEdit] = useState<string | null>(null);
+
+  const dues = useQuery({ queryKey: ["scancare-dues", from, to], queryFn: () => api.hospital.radiology.referrerDues({ date_from: from, date_to: to }) });
+  const doctors = useQuery({ queryKey: ["scancare-referrers", "all", search], queryFn: () => api.hospital.radiology.referrers({ search: search || undefined, include_inactive: true }) });
+  const payments = useQuery({ queryKey: ["scancare-rebate-payments"], queryFn: () => api.hospital.radiology.rebatePayments() });
+  const dueRows: any[] = dues.data?.doctors ?? [];
+  const t = dues.data?.totals ?? {};
+  const list: any[] = doctors.data?.referrers ?? [];
+  const rate = dues.data?.rate_percent ?? 5;
+
+  const pay = useMutation({
+    mutationFn: () => api.hospital.radiology.payReferrer(paying.referrer_id, { date_from: from, date_to: to, ...payForm, reference: payForm.reference.trim() || undefined }),
+    onSuccess: (r: any) => {
+      toast({ title: `Paid ${naira(r.payment?.amount)} to Dr ${paying.name}`, description: r.journal_number ? `Draft journal ${r.journal_number} is in Scancare Books to post.` : undefined });
+      setPaying(null);
+      void qc.invalidateQueries({ queryKey: ["scancare-dues"] });
+      void qc.invalidateQueries({ queryKey: ["scancare-referrals"] });
+      void qc.invalidateQueries({ queryKey: ["scancare-rebate-payments"] });
+      void qc.invalidateQueries({ queryKey: ["scancare-referrers"] });
+    },
+    onError: (e: any) => toast({ title: "Could not record the payment", description: e?.message, variant: "destructive" }),
+  });
+  const setRate = useMutation({
+    mutationFn: (v: number) => api.hospital.radiology.setRebateRate(v),
+    onSuccess: () => { setRateEdit(null); toast({ title: "Rebate rate saved" }); void qc.invalidateQueries({ queryKey: ["scancare-dues"] }); void qc.invalidateQueries({ queryKey: ["scancare-referrals"] }); },
+    onError: (e: any) => toast({ title: "Could not save the rate", description: e?.message, variant: "destructive" }),
+  });
+  const toggleActive = useMutation({
+    mutationFn: (r: any) => api.hospital.radiology.updateReferrer(r.id, { is_active: !r.is_active }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["scancare-referrers"] }),
+  });
+
+  const totalOwed = useMemo(() => dueRows.reduce((n, d) => n + Number(d.rebate_to_pay || 0), 0), [dueRows]);
+
+  return (
+    <div className="space-y-5">
+      {/* Dues for the period */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base"><Banknote className="h-4 w-4 text-primary" /> Referring doctor dues</CardTitle>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Each doctor earns {rateEdit === null ? (
+                  <><b>{rate}%</b> of what their clients paid{canPay && <button className="ml-1 text-primary hover:underline" onClick={() => setRateEdit(String(rate))}>change</button>}</>
+                ) : (
+                  <span className="inline-flex items-center gap-1">
+                    <Input className="inline h-7 w-16 px-2" type="number" value={rateEdit} onChange={(e) => setRateEdit(e.target.value)} />%
+                    <Button size="sm" className="h-7 px-2" disabled={setRate.isPending} onClick={() => setRate.mutate(Number(rateEdit))}>Save</Button>
+                    <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setRateEdit(null)}>Cancel</Button>
+                  </span>
+                )}, counted once the bill is settled. {totalOwed > 0 && <>To pay for the period: <b>{naira(totalOwed)}</b>.</>}
+              </p>
+            </div>
+            <div className="flex items-end gap-2">
+              <Period from={from} to={to} onFrom={setFrom} onTo={setTo} />
+              <CsvButton filename={`scancare-doctor-dues-${from}-to-${to}`} rows={dueRows} columns={[
+                { key: "name", label: "Doctor" }, { key: "facility", label: "Facility" }, { key: "bank_name", label: "Bank" },
+                { key: "account_name", label: "Account name" }, { key: "account_number", label: "Account number" }, { key: "clients", label: "Clients" },
+                { key: "amount", label: "Radiology amount" }, { key: "paid", label: "Radiology paid" }, { key: "lab_amount", label: "Laboratory amount" },
+                { key: "lab_paid", label: "Laboratory paid" }, { key: "rebate", label: "Rebate" }, { key: "rebate_paid", label: "Rebate paid" }, { key: "rebate_to_pay", label: "To pay" }]} />
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {dues.isLoading ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>Doctor</TableHead><TableHead>Bank</TableHead><TableHead className="text-right">Clients</TableHead>
+                <TableHead className="text-right">Radiology</TableHead><TableHead className="text-right">Paid</TableHead>
+                <TableHead className="text-right">Rebate</TableHead><TableHead className="text-right">To pay</TableHead><TableHead />
+              </TableRow></TableHeader>
+              <TableBody>
+                {dueRows.length === 0 ? (
+                  <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">No referrals from outside doctors in this period.</TableCell></TableRow>
+                ) : dueRows.map((d) => (
+                  <TableRow key={d.referrer_id}>
+                    <TableCell><div className="text-sm font-medium">Dr {d.name}</div><div className="text-xs text-muted-foreground">{d.facility}</div></TableCell>
+                    <TableCell className="text-xs">{d.bank_name || <span className="text-amber-700 dark:text-amber-300">no bank details</span>}
+                      {d.account_number && <div className="font-mono text-muted-foreground">{d.account_number}{d.account_name ? ` · ${d.account_name}` : ""}</div>}</TableCell>
+                    <TableCell className="text-right tabular-nums">{d.clients}{d.awaiting > 0 && <div className="text-[11px] text-muted-foreground">{d.awaiting} not settled</div>}</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(d.amount)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(d.paid)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(d.rebate)}{d.rebate_paid > 0 && <div className="text-[11px] text-emerald-700 dark:text-emerald-300">{naira(d.rebate_paid)} paid</div>}</TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">{naira(d.rebate_to_pay)}</TableCell>
+                    <TableCell className="w-[1%] text-right">
+                      {canPay && d.rebate_to_pay > 0 && (
+                        <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => { setPayForm({ paid_on: iso(new Date()), paid_from: "bank", reference: "" }); setPaying(d); }}>
+                          <Banknote className="h-3.5 w-3.5" /> Mark paid
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {dueRows.length > 0 && (
+                  <TableRow className="bg-muted/40 font-semibold">
+                    <TableCell colSpan={3}>Total</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(t.amount)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(t.paid)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(t.rebate)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(t.rebate_to_pay)}</TableCell>
+                    <TableCell />
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* The doctors */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base"><Stethoscope className="h-4 w-4 text-primary" /> Referring doctors ({list.length})</CardTitle>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                <Input className="h-9 w-56 pl-8" placeholder="Search doctor or clinic…" value={search} onChange={(e) => setSearch(e.target.value)} />
+              </div>
+              <Button size="sm" className="h-9 gap-1.5" onClick={() => setEditing(null)}><Plus className="h-4 w-4" /> Add doctor</Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader><TableRow>
+              <TableHead>Doctor</TableHead><TableHead>Phone</TableHead><TableHead>Bank details</TableHead>
+              <TableHead className="text-right">Referrals</TableHead><TableHead className="text-right">Rebates paid</TableHead><TableHead />
+            </TableRow></TableHeader>
+            <TableBody>
+              {list.length === 0 ? (
+                <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No referring doctors yet. Add the first with <b>Add doctor</b>.</TableCell></TableRow>
+              ) : list.map((r) => (
+                <TableRow key={r.id} className={cn(!r.is_active && "opacity-60")}>
+                  <TableCell><div className="text-sm font-medium">Dr {r.name}{!r.is_active && <Badge variant="outline" className="ml-1.5 text-[10px]">inactive</Badge>}</div><div className="text-xs text-muted-foreground">{r.facility}</div></TableCell>
+                  <TableCell className="text-xs">{r.phone || "—"}{r.email && <div className="text-muted-foreground">{r.email}</div>}</TableCell>
+                  <TableCell className="text-xs">{r.bank_name || <span className="text-amber-700 dark:text-amber-300">not given</span>}{r.account_number && <div className="font-mono text-muted-foreground">{r.account_number}{r.account_name ? ` · ${r.account_name}` : ""}</div>}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.referrals}{r.last_referral && <div className="text-[11px] text-muted-foreground">last {fmtDate(r.last_referral)}</div>}</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(r.rebates_paid)}</TableCell>
+                  <TableCell className="w-[1%] whitespace-nowrap text-right">
+                    <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => setEditing(r)}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => toggleActive.mutate(r)}>{r.is_active ? "Deactivate" : "Reactivate"}</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      {/* Payments made */}
+      {(payments.data?.payments ?? []).length > 0 && (
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-base">Rebates paid</CardTitle></CardHeader>
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader><TableRow><TableHead>Paid on</TableHead><TableHead>Doctor</TableHead><TableHead>Period</TableHead><TableHead className="text-right">Clients</TableHead><TableHead className="text-right">Amount</TableHead><TableHead>Reference</TableHead><TableHead>Journal</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {(payments.data?.payments ?? []).map((p: any) => (
+                  <TableRow key={p.id}>
+                    <TableCell className="text-xs">{fmtDate(p.paid_on)}</TableCell>
+                    <TableCell className="text-sm">Dr {p.referrer_name}<div className="text-xs text-muted-foreground">{p.facility}</div></TableCell>
+                    <TableCell className="text-xs">{fmtDate(p.date_from)} – {fmtDate(p.date_to)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{p.orders}</TableCell>
+                    <TableCell className="text-right font-semibold tabular-nums">{naira(p.amount)}</TableCell>
+                    <TableCell className="text-xs">{p.reference || "—"} · {p.paid_from}</TableCell>
+                    <TableCell className="font-mono text-xs">{p.journal_number || "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      <ReferrerDialog open={editing !== undefined} referrer={editing ?? null} onClose={() => setEditing(undefined)} />
+
+      <Dialog open={!!paying} onOpenChange={(o) => { if (!o) setPaying(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Pay Dr {paying?.name}</DialogTitle>
+            <DialogDescription>
+              {naira(paying?.rebate_to_pay)} for {paying?.clients} client{paying?.clients === 1 ? "" : "s"}, {fmtDate(from)} – {fmtDate(to)}.
+              Those referrals are marked paid, and a draft journal (Referral Rebates / {payForm.paid_from === "bank" ? "Bank" : "Cash"}) goes to Scancare Books to post.
+            </DialogDescription>
+          </DialogHeader>
+          {paying && (
+            <div className="space-y-3">
+              <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                {paying.bank_name ? <>{paying.bank_name} · <span className="font-mono">{paying.account_number}</span>{paying.account_name ? ` · ${paying.account_name}` : ""}</>
+                  : <span className="text-amber-700 dark:text-amber-300">No bank details on file. Add them under Referring doctors.</span>}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1"><Label className="text-xs">Paid on</Label><Input type="date" value={payForm.paid_on} onChange={(e) => setPayForm({ ...payForm, paid_on: e.target.value })} /></div>
+                <div className="space-y-1"><Label className="text-xs">Paid from</Label>
+                  <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={payForm.paid_from} onChange={(e) => setPayForm({ ...payForm, paid_from: e.target.value as "bank" | "cash" })}>
+                    <option value="bank">Bank transfer</option><option value="cash">Cash</option>
+                  </select></div>
+                <div className="col-span-2 space-y-1"><Label className="text-xs">Transfer reference</Label><Input value={payForm.reference} onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })} /></div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPaying(null)}>Cancel</Button>
+            <Button disabled={pay.isPending} onClick={() => pay.mutate()}>{pay.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Mark {naira(paying?.rebate_to_pay)} paid</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

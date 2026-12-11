@@ -2426,8 +2426,34 @@ export const api = {
         return fetchRaw<any>('/radiology/scancare/overview' + (qs.toString() ? '?' + qs : ''));
       },
       billStudy: (orderId: number | string) => sendJson<any>('/radiology/orders/' + orderId + '/bill', 'POST', {}),
-      scancareWalkIn: (p: { patient_id: number; studies: number[]; urgency?: string; clinical_indication?: string; referred_by?: string }) =>
+      scancareWalkIn: (p: { patient_id: number; studies: number[]; urgency?: string; clinical_indication?: string; referred_by?: string;
+                            referral_source?: "self" | "royan" | "doctor"; referrer_id?: number }) =>
         sendJson<any>('/radiology/scancare/walk-in', 'POST', p),
+      // Scancare referrals: referring doctors, the referral report, doctors' rebate dues (backend scancare_referrals.py)
+      referrers: (p: { search?: string; include_inactive?: boolean } = {}) => {
+        const qs = new URLSearchParams();
+        if (p.search) qs.set('search', p.search);
+        if (p.include_inactive) qs.set('include_inactive', 'true');
+        return fetchRaw<any>('/radiology/scancare/referrers' + (qs.toString() ? '?' + qs : ''));
+      },
+      createReferrer: (p: Record<string, any>) => sendJson<any>('/radiology/scancare/referrers', 'POST', p),
+      updateReferrer: (id: number | string, p: Record<string, any>) => sendJson<any>('/radiology/scancare/referrers/' + id, 'PATCH', p),
+      referrals: (p: { date_from?: string; date_to?: string; referrer_id?: number; source?: string } = {}) => {
+        const qs = new URLSearchParams();
+        Object.entries(p).forEach(([k, v]) => { if (v != null && v !== '') qs.set(k, String(v)); });
+        return fetchRaw<any>('/radiology/scancare/referrals' + (qs.toString() ? '?' + qs : ''));
+      },
+      referrerDues: (p: { date_from?: string; date_to?: string } = {}) => {
+        const qs = new URLSearchParams();
+        Object.entries(p).forEach(([k, v]) => { if (v) qs.set(k, String(v)); });
+        return fetchRaw<any>('/radiology/scancare/dues' + (qs.toString() ? '?' + qs : ''));
+      },
+      payReferrer: (id: number | string, p: { date_from?: string; date_to?: string; paid_on?: string; paid_from?: "bank" | "cash"; reference?: string }) =>
+        sendJson<any>('/radiology/scancare/referrers/' + id + '/pay', 'POST', p),
+      rebatePayments: (referrerId?: number | string) =>
+        fetchRaw<any>('/radiology/scancare/rebate-payments' + (referrerId ? '?referrer_id=' + referrerId : '')),
+      rebateSettings: () => fetchRaw<any>('/radiology/scancare/rebate-settings'),
+      setRebateRate: (rate_percent: number) => sendJson<any>('/radiology/scancare/rebate-settings', 'PUT', { rate_percent }),
       chargePreview: (orderId: number | string) =>
         fetchRaw<any>('/radiology/orders/' + orderId + '/charge-preview'),
       /** Scancare image-server (PACS) viewer-URL link — read by everyone, set by admins. */

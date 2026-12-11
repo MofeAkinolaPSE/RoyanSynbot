@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
+import { ReferrerPicker } from "@/components/radiology/ScancareReferrals";
 import { Loader2, Plus, ReceiptText, X } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -93,9 +95,11 @@ function WalkInBill({ open, onClose }: { open: boolean; onClose: (bill?: any) =>
   const [newClient, setNewClient] = useState<{ first_name: string; last_name: string; phone: string; gender: string; date_of_birth: string } | null>(null);
   const [studyQ, setStudyQ] = useState("");
   const [studies, setStudies] = useState<any[]>([]);
-  const [referredBy, setReferredBy] = useState("");
+  const [payer, setPayer] = useState<Payer>(EMPTY_PAYER);
+  const [source, setSource] = useState<"self" | "royan" | "doctor">("self");
+  const [referrer, setReferrer] = useState<any | null>(null);
   const [indication, setIndication] = useState("");
-  const reset = () => { setQ(""); setClient(null); setNewClient(null); setStudyQ(""); setStudies([]); setReferredBy(""); setIndication(""); };
+  const reset = () => { setQ(""); setClient(null); setNewClient(null); setStudyQ(""); setStudies([]); setPayer(EMPTY_PAYER); setSource("self"); setReferrer(null); setIndication(""); };
   const found = useQuery({ queryKey: ["scancare-client", q], queryFn: () => api.hospital.patients.search(q), enabled: open && q.trim().length >= 2 && !client });
   const cat = useQuery({ queryKey: ["radiology-catalog-search", studyQ], queryFn: () => api.hospital.clinical.searchRadiologyCatalog(studyQ || undefined), enabled: open });
   const matches: any[] = found.data?.patients ?? (Array.isArray(found.data) ? found.data : []);
@@ -105,13 +109,16 @@ function WalkInBill({ open, onClose }: { open: boolean; onClose: (bill?: any) =>
     mutationFn: async () => {
       let patient = client;
       if (!patient && newClient) {
-        const r = await api.hospital.patients.register({ ...newClient, date_of_birth: newClient.date_of_birth || undefined, address: undefined });
+        // Registered at Scancare: a Royan MRN (one record across both), marked as a Scancare registration
+        const r = await api.hospital.patients.register({ ...newClient, date_of_birth: newClient.date_of_birth || undefined, address: undefined,
+          ...payerFields(payer), registered_entity: "SCANCARE" } as any);
         if (r?.duplicate) throw new Error(`Already registered: ${(r.matches ?? []).map((m: any) => `${m.name} (${m.mrn})`).join(", ")}. Search for them instead.`);
         patient = r.patient;
       }
       if (!patient?.id) throw new Error("Choose or register the client");
       return api.hospital.radiology.scancareWalkIn({ patient_id: patient.id, studies: studies.map((s) => s.id),
-        referred_by: referredBy.trim() || undefined, clinical_indication: indication.trim() || undefined });
+        referral_source: source, referrer_id: source === "doctor" ? referrer?.id : undefined,
+        clinical_indication: indication.trim() || undefined });
     },
     onSuccess: (r: any) => {
       toast({ title: `Scancare invoice ${r.bill?.bill_number ?? ""} raised`, description: `${naira(r.bill?.patient_balance)} to pay` });
@@ -122,11 +129,15 @@ function WalkInBill({ open, onClose }: { open: boolean; onClose: (bill?: any) =>
     },
     onError: (e: any) => toast({ title: "Could not raise the invoice", description: e?.message, variant: "destructive" }),
   });
-  const ready = (client || (newClient && newClient.first_name.trim() && newClient.last_name.trim() && newClient.phone.trim())) && studies.length > 0;
+  const ready = (client || (newClient && newClient.first_name.trim() && newClient.last_name.trim() && newClient.phone.trim() && payerReady(payer)))
+    && studies.length > 0 && (source !== "doctor" || !!referrer);
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { reset(); onClose(); } }}>
       <DialogContent className="sm:max-w-2xl">
-        <DialogHeader><DialogTitle>New Scancare walk-in</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>Scancare walk-in registration</DialogTitle>
+          <DialogDescription>Find the client or register them here (they get a hospital number and are marked as registered at Scancare), choose the studies and who sent them.</DialogDescription>
+        </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
             <Label className="text-xs">Client</Label>
@@ -145,6 +156,10 @@ function WalkInBill({ open, onClose }: { open: boolean; onClose: (bill?: any) =>
                 <div className="col-span-2 flex items-center gap-2"><Label className="text-xs">Date of birth</Label>
                   <Input type="date" className="w-44" value={newClient.date_of_birth} onChange={(e) => setNewClient({ ...newClient, date_of_birth: e.target.value })} />
                   <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setNewClient(null)}>Search instead</Button></div>
+                <div className="col-span-2 space-y-1 border-t pt-2">
+                  <Label className="text-xs">Who pays</Label>
+                  <PayerChooser value={payer} onChange={setPayer} />
+                </div>
               </div>
             ) : (
               <>
@@ -175,10 +190,17 @@ function WalkInBill({ open, onClose }: { open: boolean; onClose: (bill?: any) =>
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Input placeholder="Referred by (optional)" value={referredBy} onChange={(e) => setReferredBy(e.target.value)} />
-            <Input placeholder="Clinical indication (optional)" value={indication} onChange={(e) => setIndication(e.target.value)} />
+          <div className="space-y-2">
+            <Label className="text-xs">Referral</Label>
+            <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
+              {([["self", "Walk-in (self)"], ["royan", "Referred by Royan Hospital"], ["doctor", "Referred by a doctor"]] as const).map(([k, label]) => (
+                <button key={k} type="button" onClick={() => setSource(k)}
+                  className={cn("rounded px-3 py-1 font-medium", source === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>{label}</button>
+              ))}
+            </div>
+            {source === "doctor" && <ReferrerPicker value={referrer} onChange={setReferrer} />}
           </div>
+          <Input placeholder="Clinical indication (optional)" value={indication} onChange={(e) => setIndication(e.target.value)} />
         </div>
         <DialogFooter className="items-center">
           <span className="mr-auto text-sm font-semibold">Total {naira(total)}</span>
