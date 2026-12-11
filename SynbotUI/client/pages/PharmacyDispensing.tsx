@@ -207,6 +207,7 @@ export default function PharmacyDispensing() {
                               {rx.patient_name ?? <span className="text-muted-foreground italic text-xs">ID {rx.patient_id}</span>}
                             </span>
                             {rx.patient_mrn && <span className="font-mono text-xs text-muted-foreground">{rx.patient_mrn}</span>}
+                            <PayerChip rx={rx} />
                           </div>
                         </TableCell>
                         <TableCell>
@@ -219,6 +220,7 @@ export default function PharmacyDispensing() {
                             <div key={r.id} className="leading-tight" title={[r.dosage ?? r.dose, r.frequency].filter(Boolean).join(" · ")}>
                               <span className="mr-1 text-xs font-semibold text-muted-foreground">{i + 1}.</span>
                               <span className="font-medium">{r.drug_name}</span>
+                              {(r as any).hmo_state && <HmoStateChip state={(r as any).hmo_state} code={(r as any).hmo_code} />}
                             </div>
                           ))}
                         </TableCell>
@@ -294,4 +296,28 @@ export default function PharmacyDispensing() {
       )}
     </motion.div>
   );
+}
+
+/** Who pays, and whether the patient is admitted (an open prescription, issued per shift and billed as issued). */
+function PayerChip({ rx }: { rx: any }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {rx.payer === "hmo" && <span className="rounded bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">HMO</span>}
+      {rx.payer === "staff" && <span className="rounded bg-slate-100 px-1.5 text-[10px] font-semibold text-slate-700">Staff</span>}
+      {rx.inpatient && <span className="rounded bg-sky-100 px-1.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">Admitted</span>}
+    </span>
+  );
+}
+
+/** Pharmacy meeting (Dec 2026): the HMO's answer on each drug, on the queue - no need to phone to ask. */
+function HmoStateChip({ state, code }: { state: string; code?: string | null }) {
+  const m: Record<string, [string, string]> = {
+    covered: ["Covered", "bg-emerald-100 text-emerald-800"],
+    approved: ["HMO approved", "bg-emerald-100 text-emerald-800"],
+    approval_requested: ["Waiting for HMO approval", "bg-amber-100 text-amber-900"],
+    not_covered: ["Not covered - patient pays", "bg-red-100 text-red-800"],
+    not_billed: ["Not billed yet", "bg-slate-100 text-slate-700"],
+  };
+  const [label, cls] = m[state] ?? [state, "bg-slate-100 text-slate-700"];
+  return <span className={`ml-1 rounded px-1.5 text-[10px] font-semibold ${cls}`}>{label}{code ? ` · ${code}` : ""}</span>;
 }

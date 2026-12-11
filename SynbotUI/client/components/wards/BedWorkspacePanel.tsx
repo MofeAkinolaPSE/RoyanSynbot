@@ -30,6 +30,7 @@ import { Pill, Stethoscope, BellRing, Printer } from "lucide-react";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 import { StayActivity } from "@/components/wards/StayActivity";
+import { RunningDrugs } from "@/components/wards/RunningDrugs";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { RemoveVisitButton } from "@/components/patient/RemoveFromRecord";
 
@@ -532,6 +533,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                         </div>
                       );
                     })()}
+
+                    {b.current_encounter_id && <RunningDrugs encounterId={b.current_encounter_id} />}
 
                     {orderKind && b.current_encounter_id && (
                       <div className="mt-3 space-y-2 rounded-md border p-3">

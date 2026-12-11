@@ -272,10 +272,22 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         royan.append({"service_id": o["service_id"], "description": o["procedure_name"] or "Procedure", "category": "procedure", "quantity": 1,
                       "unit_price": float(o["base_price"] or 0), "source": "theatre_case", "source_id": str(o["id"]),
                       "priced": o["base_price"] is not None})
-    for p in q(conn, """SELECT id, drug_name, formulary_id, quantity FROM royan_prescriptions
+    for p in q(conn, """SELECT id, drug_name, formulary_id, quantity, is_open FROM royan_prescriptions
                         WHERE encounter_id=%s AND external_source IS NULL AND COALESCE(status,'') NOT IN ('cancelled','returned')""",
                (encounter_id,)):
         if ("prescription", str(p["id"])) in billed:
+            continue
+        if p["is_open"]:
+            # an open (inpatient) prescription is billed issue by issue, at the price it went out at
+            for d in q(conn, """SELECT id, quantity_dispensed, unit_cost, collected_by,
+                                       to_char(dispensed_at AT TIME ZONE 'Africa/Lagos', 'DD Mon HH24:MI') AS at_local FROM royan_dispensing
+                                WHERE prescription_id=%s ORDER BY dispensed_at""", (p["id"],)):
+                if ("rx_issue", str(d["id"])) in billed:
+                    continue
+                price = float(d["unit_cost"] or 0) or _drug_price(conn, p["formulary_id"], p["drug_name"])
+                royan.append({"description": f"{p['drug_name'] or 'Medication'} ({d['at_local']})",
+                              "category": "pharmacy", "quantity": float(d["quantity_dispensed"] or 1), "unit_price": price,
+                              "source": "rx_issue", "source_id": str(d["id"]), "priced": price > 0})
             continue
         price = _drug_price(conn, p["formulary_id"], p["drug_name"])
         royan.append({"description": p["drug_name"] or "Medication", "category": "pharmacy", "quantity": float(p["quantity"] or 1),

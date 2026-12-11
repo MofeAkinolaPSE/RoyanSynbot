@@ -1257,7 +1257,9 @@ def _require_drugs_posted(encounter_id: int) -> None:
     claims form for the drugs actually dispensed, so every drug on the visit must be dispensed - or recorded not given
     - first. Otherwise the stock never balances (the patient signed, nobody posted)."""
     open_rx = _sign_q("""SELECT drug_name FROM royan_prescriptions WHERE encounter_id = %s AND external_source IS NULL
-                         AND status IN ('pending', 'partially_dispensed') ORDER BY id""", (encounter_id,))
+                         AND status IN ('pending', 'partially_dispensed')
+                         AND NOT (is_open AND EXISTS (SELECT 1 FROM royan_dispensing d WHERE d.prescription_id = royan_prescriptions.id))
+                         ORDER BY id""", (encounter_id,))
     if open_rx:
         names = ", ".join(r.get("drug_name") or "a drug" for r in open_rx[:5])
         raise HTTPException(status_code=409, detail=f"Post the drugs first: {names} not yet dispensed. Dispense each (or mark "

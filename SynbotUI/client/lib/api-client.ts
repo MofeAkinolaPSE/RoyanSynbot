@@ -2167,6 +2167,9 @@ export const api = {
       // pharmacy meeting (Dec 2026): the pharmacist changes what is given (the doctor's order is kept), or records it not given
       modifyRx: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/modify', 'POST', p),
       notGiven: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/not-given', 'POST', { reason }),
+      // open (inpatient) prescriptions: only the doctor stops one; open / one-off before anything is given
+      discontinue: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/discontinue', 'POST', { reason }),
+      setOpen: (id: string | number, is_open: boolean) => sendJson<any>('/pharmacy/prescriptions/' + id + '/open', 'POST', { is_open }),
       administer: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/administer', 'POST', p),
       // Allergies
       listAllergies: (patientId: number | string) =>

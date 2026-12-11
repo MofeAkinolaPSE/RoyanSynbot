@@ -1917,7 +1917,7 @@ def request_discount(bill_id: int, payload: DiscountRequest, user=Depends(verify
         with _tx() as _c:
             approvers = [r["id"] for r in _q(_c, """SELECT id::text AS id FROM royan_users WHERE is_active
                                                     AND roles && ARRAY['admin','management']::text[]""")]
-            notify(_c, approvers, "discount_request", "warning",
+            notify(_c, approvers, "discount_request", "action",
                    f"Discount to approve: ₦{float(payload.amount):,.2f} on bill {bill.get('bill_number') or bill_id}",
                    payload.reason, link_type="bill", link_id=str(bill_id), actor=user.get("sub"))
     except Exception as exc:

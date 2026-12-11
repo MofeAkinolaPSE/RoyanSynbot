@@ -57,7 +57,8 @@ interface PharmacyWorkspacePanelProps {
   onSwitch?: (rx: any) => void;
 }
 
-const emptyDispenseForm = { quantity_dispensed: "", batch_id: "", batch_number: "", expiry_date: "", unit_cost: "", counselling_given: false, counselling_notes: "" };
+const emptyDispenseForm = { quantity_dispensed: "", batch_id: "", batch_number: "", expiry_date: "", unit_cost: "", counselling_given: false, counselling_notes: "",
+  collected_by: "", posted_after: false, given_at: "" };
 const emptyAdministerForm = { dose_given: "", route: "", site: "", status: "given", omission_reason: "", witnessed_by: "", notes: "" };
 const emptyReturnForm = { quantity_returned: "", reason: "", restock: false };
 
@@ -151,6 +152,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
       unit_cost: dispenseForm.unit_cost ? Number(dispenseForm.unit_cost) : undefined,
       counselling_given: dispenseForm.counselling_given,
       counselling_notes: dispenseForm.counselling_notes || undefined,
+      collected_by: isOpen ? dispenseForm.collected_by.trim() || undefined : undefined,
+      given_at: isOpen && dispenseForm.posted_after && dispenseForm.given_at ? new Date(dispenseForm.given_at).toISOString() : undefined,
       ...accepted.current,
     }); },
     onSuccess: (res: any) => {
@@ -160,8 +163,11 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
         else if (res.ddi_alert) setSafetyAlert({ kind: "ddi", items: res.interactions ?? [], message: res.message });
         return;
       }
-      toast({ title: "Dispensed", description: `${dispenseForm.quantity_dispensed} ${rx.unit ?? ""} — status: ${res.prescription_status}` });
+      toast({ title: isOpen ? "Issued for this shift" : "Dispensed",
+        description: isOpen ? `${dispenseForm.quantity_dispensed} ${rx.unit ?? ""} to ${dispenseForm.collected_by.trim()} - billed to the patient's visit`
+          : `${dispenseForm.quantity_dispensed} ${rx.unit ?? ""} — status: ${res.prescription_status}` });
       setDispenseForm({ ...emptyDispenseForm });
+      if (isOpen) { setSafetyAlert(null); setBrandAlert(null); accepted.current = {}; invalidateAll(); return; }
       setSafetyAlert(null);
       setBrandAlert(null);
       accepted.current = {};
@@ -266,7 +272,14 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   });
 
   const status = rx.status;
-  const canDispense  = remainingQuantity > 0 && !["cancelled", "returned"].includes(status ?? "");
+  // open (inpatient) prescription (pharmacy meeting, Dec 2026): the nurse collects it shift by shift until the doctor stops it
+  const isOpen = !!rx.is_open;
+  const canDispense  = (isOpen || remainingQuantity > 0) && !["cancelled", "returned", "discontinued"].includes(status ?? "");
+  const setOpenMut = useMutation({
+    mutationFn: (v: boolean) => api.hospital.pharmacy.setOpen(rxId, v),
+    onSuccess: (_r: any, v: boolean) => { toast({ title: v ? "Now an open prescription" : "Now a one-off prescription" }); invalidateAll(); },
+    onError: (e: any) => toast({ title: "Could not change it", description: e.message, variant: "destructive" }),
+  });
 
   // The dispense form starts with what the doctor prescribed (the quantity still to give) and the drug's price, so
   // the pharmacist checks and confirms instead of typing. Filled once per prescription; their edits are kept.
@@ -278,7 +291,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
     prefilledFor.current = rxId;
     setDispenseForm((f) => ({
       ...f,
-      quantity_dispensed: f.quantity_dispensed || String(remainingQuantity),
+      quantity_dispensed: f.quantity_dispensed || (rx.is_open ? "" : String(remainingQuantity)),
       unit_cost: f.unit_cost || (data.unit_price ? String(data.unit_price) : ""),
     }));
     if (!initialTab) setTab("dispense");
@@ -431,6 +444,27 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
 
                 {/* ── Dispense ── */}
                 <TabsContent value="dispense" className="mt-0 space-y-4">
+                  {status === "discontinued" && (
+                    <p className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 dark:bg-red-950/30 dark:text-red-200">
+                      Stopped{rx.discontinued_at ? ` ${new Date(rx.discontinued_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}: {rx.discontinue_reason ?? "by the doctor"}. Nothing more goes out.
+                    </p>
+                  )}
+                  {isOpen ? (
+                  <section className="rounded-md border border-sky-300 bg-sky-50/60 p-3 text-sm space-y-1 dark:bg-sky-950/20">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium text-sky-900 dark:text-sky-200">Open prescription (ward)</p>
+                      <p className="text-xs text-muted-foreground">Issued so far: <span className="font-semibold text-foreground">{totalDispensed} {rx.unit}</span></p>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      The nurse collects it shift by shift until the doctor stops it. Each issue is billed to the patient's visit as it goes out
+                      {rx.dosage || rx.frequency ? ` (order: ${[rx.dosage, rx.frequency].filter(Boolean).join(", ")})` : ""}.
+                    </p>
+                    {totalDispensed === 0 && status === "pending" && (
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={setOpenMut.isPending}
+                        onClick={() => setOpenMut.mutate(false)}>Make it a one-off ({rx.quantity} {rx.unit}, billed whole)</Button>
+                    )}
+                  </section>
+                  ) : (
                   <section className="rounded-md border p-3 text-sm flex items-center justify-between">
                     <div>
                       <p className="text-xs text-muted-foreground">Total Dispensed</p>
@@ -439,8 +473,13 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                     <div className="text-right">
                       <p className="text-xs text-muted-foreground">Remaining</p>
                       <p className={cn("font-semibold", remainingQuantity > 0 ? "text-yellow-500" : "text-green-500")}>{remainingQuantity} {rx.unit}</p>
+                      {totalDispensed === 0 && status === "pending" && rx.encounter_id && (
+                        <button type="button" className="text-xs text-sky-700 underline dark:text-sky-400" disabled={setOpenMut.isPending}
+                          onClick={() => setOpenMut.mutate(true)}>Make it open (ward, per shift)</button>
+                      )}
                     </div>
                   </section>
+                  )}
 
                   {/* Brands by payer (pharmacy meeting, Dec 2026): the product this patient's payer gets */}
                   {data?.payer && (
@@ -512,12 +551,13 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                         return (
                           <div key={d.id} className="rounded-md border p-2 text-xs space-y-1">
                             <div className="flex items-center justify-between">
-                              <span className="font-medium">{d.quantity_dispensed} {d.unit} dispensed</span>
+                              <span className="font-medium">{d.quantity_dispensed} {d.unit} {isOpen ? "issued" : "dispensed"}{d.collected_by ? ` - collected by ${d.collected_by}` : ""}</span>
                               <span className="text-muted-foreground">{elapsed(d.dispensed_at)} ago</span>
                             </div>
                             <div className="text-muted-foreground">
                               {[d.batch_number && `Batch ${d.batch_number}`, d.expiry_date && `Exp ${d.expiry_date}`, `by ${d.dispensed_by}`].filter(Boolean).join(" · ")}
                             </div>
+                            {d.posted_after && <p className="text-amber-600">Emergency - given {new Date(d.dispensed_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, posted after</p>}
                             {d.counselling_given && <p className="text-green-500">Counselling given</p>}
                             {returned > 0 && <p className="text-orange-500">{returned} {d.unit} returned</p>}
                             {d.discount_status && d.discount_status !== "none" && (
@@ -668,11 +708,32 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
 
                   {canDispense && !safetyAlert && (
                     <section className="space-y-2 border-t pt-3" data-tour-id="pharmacy-dispense-form">
-                      <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Dispense</Label>
+                      <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isOpen ? "Issue for this shift" : "Dispense"}</Label>
+                      {isOpen && (
+                        <div className="space-y-2 rounded-md border p-2">
+                          <div className="space-y-1">
+                            <Label className="text-xs">Collected by <span className="text-muted-foreground">(the nurse taking it to the ward)</span></Label>
+                            <Input placeholder="Nurse's name" value={dispenseForm.collected_by}
+                              onChange={e => setDispenseForm(f => ({ ...f, collected_by: e.target.value }))} />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Checkbox id="posted-after" checked={dispenseForm.posted_after}
+                              onCheckedChange={v => setDispenseForm(f => ({ ...f, posted_after: !!v }))} />
+                            <Label htmlFor="posted-after" className="text-xs cursor-pointer">Emergency - it was given first, posting it now</Label>
+                          </div>
+                          {dispenseForm.posted_after && (
+                            <div className="space-y-1">
+                              <Label className="text-xs">When it was given</Label>
+                              <Input type="datetime-local" value={dispenseForm.given_at}
+                                onChange={e => setDispenseForm(f => ({ ...f, given_at: e.target.value }))} />
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
-                          <Label className="text-xs">Quantity <span className="text-muted-foreground">(prescribed {remainingQuantity} {rx.unit ?? ""} to give)</span></Label>
-                          <Input placeholder={`Quantity (max ${remainingQuantity})`} type="number" value={dispenseForm.quantity_dispensed}
+                          <Label className="text-xs">Quantity <span className="text-muted-foreground">{isOpen ? "(for this shift)" : `(prescribed ${remainingQuantity} ${rx.unit ?? ""} to give)`}</span></Label>
+                          <Input placeholder={isOpen ? "Quantity for this shift" : `Quantity (max ${remainingQuantity})`} type="number" value={dispenseForm.quantity_dispensed}
                             onChange={e => setDispenseForm(f => ({ ...f, quantity_dispensed: e.target.value }))} />
                         </div>
                         <div className="space-y-1">
@@ -731,10 +792,11 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                           onChange={e => setDispenseForm(f => ({ ...f, counselling_notes: e.target.value }))} />
                       )}
                       <Button size="sm" className="w-full gap-1.5" data-tour-id="pharmacy-dispense-button"
-                        disabled={!dispenseForm.quantity_dispensed.trim() || Number(dispenseForm.quantity_dispensed) > remainingQuantity || dispenseMut.isPending}
+                        disabled={!dispenseForm.quantity_dispensed.trim() || (!isOpen && Number(dispenseForm.quantity_dispensed) > remainingQuantity)
+                          || (isOpen && (!dispenseForm.collected_by.trim() || (dispenseForm.posted_after && !dispenseForm.given_at))) || dispenseMut.isPending}
                         onClick={() => dispenseMut.mutate({})}>
                         {dispenseMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pill className="h-3.5 w-3.5" />}
-                        Dispense
+                        {isOpen ? "Issue" : "Dispense"}
                       </Button>
                     </section>
                   )}
