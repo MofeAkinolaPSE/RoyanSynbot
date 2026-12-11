@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { BackButton } from "@/components/BackButton";
@@ -68,6 +69,9 @@ interface UnbilledEncounter {
   department?: string;
   chief_complaint?: string;
   created_at?: string;
+  status?: string;
+  /** orders (drugs, tests, scans, procedures) not on a bill yet */
+  unbilled_orders?: number;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -85,6 +89,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
     enabled: !!patientIdFilter,
   });
   const billingPatient = patientData?.patient;
+  const qc = useQueryClient();
+  const { toast } = useToast();
 
   // Honour ?tab= so a link can open straight on a patient's account (the HMO desk's "Open full account" lands here,
   // not on the Bills worklist) or their claims.
@@ -146,6 +152,18 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
     refetchInterval: 30_000,
   });
   const unbilled: UnbilledEncounter[] = Array.isArray(unbilledData?.encounters) ? unbilledData.encounters : [];
+  // Bill a visit's waiting orders with their prices and links (the same as the doctor's send-to-cashier).
+  const billOrdersMut = useMutation({
+    mutationFn: (encounterId: number) => api.hospital.billing.sendToCashier(encounterId),
+    onSuccess: (r: any) => {
+      const bills: any[] = r?.bills ?? [];
+      toast({ title: bills.length ? `Billed: ${bills.map((b: any) => b?.bill_number).filter(Boolean).join(", ")}` : "Nothing left to bill",
+        description: r?.unpriced?.length ? `No price on file for ${r.unpriced.join(", ")}: set it on the bill.` : undefined });
+      void refetchUnbilled();
+      void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
+    },
+    onError: (e: any) => toast({ title: "Could not bill the orders", description: e?.message, variant: "destructive" }),
+  });
 
   // KPIs — sourced from /billing_hospital/stats, not client-side aggregation
   // over a possibly filter/tab-scoped worklist (the exact bug this replaces).
@@ -462,7 +480,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
         {/* Awaiting Generation tab */}
         <TabsContent value="unbilled" className="space-y-4">
           <p className="mt-4 text-xs text-muted-foreground">
-            Encounters routed to billing with no bill generated yet. Click one to create its bill.
+            Visits with something not billed yet: drugs, tests, scans or procedures ordered but not on a bill, or a visit routed to billing with no bill.
+            <b> Bill the orders</b> puts them on a bill with their prices; or click the row to write the bill by hand.
           </p>
           <Card>
             <CardContent className="p-0">
@@ -473,13 +492,15 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                     <TableHead>Patient</TableHead>
                     <TableHead>Department</TableHead>
                     <TableHead>Chief Complaint</TableHead>
-                    <TableHead>Ready Since</TableHead>
+                    <TableHead>Not billed</TableHead>
+                    <TableHead>Since</TableHead>
+                    <TableHead />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {unbilled.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                      <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                         <FilePlus2 className="mx-auto mb-2 h-6 w-6 opacity-30" />Nothing awaiting a bill
                       </TableCell>
                     </TableRow>
@@ -492,7 +513,16 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">{e.department ?? "—"}</TableCell>
                       <TableCell className="text-xs text-muted-foreground max-w-[180px] truncate">{e.chief_complaint ?? "—"}</TableCell>
+                      <TableCell className="text-xs">{e.unbilled_orders ? `${e.unbilled_orders} order${e.unbilled_orders === 1 ? "" : "s"}` : <span className="text-muted-foreground">no bill</span>}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{fmtDate(e.created_at)}</TableCell>
+                      <TableCell className="w-[1%] text-right" onClick={(ev) => ev.stopPropagation()}>
+                        {!!e.unbilled_orders && (
+                          <Button size="sm" className="h-7 gap-1 px-2 text-xs" disabled={billOrdersMut.isPending}
+                            onClick={() => billOrdersMut.mutate(e.id)}>
+                            <FilePlus2 className="h-3.5 w-3.5" /> Bill the orders
+                          </Button>
+                        )}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
