@@ -23,8 +23,10 @@ const day = (d?: string) => (d && d.length === 8 ? new Date(`${d.slice(0, 4)}-${
 const fmt = (d?: string) => day(d)?.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) ?? "date not recorded";
 
 /** Open one study (or all of a patient's, by MRN) in the viewer. The tab opens first so the browser does not block it. */
-export async function openImages(study?: PacsStudy, mrn?: string) {
-  const tab = window.open("about:blank", "_blank");
+/*  beside (11 Dec 2026): a window of its own over the left of the screen, clear of the side panel, so the images and
+ *  the report (or the report being written) sit side by side; the same window is reused for the next study. */
+export async function openImages(study?: PacsStudy, mrn?: string, opts?: { beside?: boolean }) {
+  const tab = opts?.beside ? openBeside() : window.open("about:blank", "_blank");
   try {
     const s = await api.hospital.radiology.viewerSession();
     const qs = study ? `study=${encodeURIComponent(study.study_uid)}` : `patient=${encodeURIComponent(mrn ?? "")}`;
@@ -34,6 +36,16 @@ export async function openImages(study?: PacsStudy, mrn?: string) {
     tab?.close();
     toast.error(e?.message || "The images could not be opened");
   }
+}
+
+/** The viewer window, placed over the left of the screen and leaving the right-hand side panel (~680px) clear. */
+function openBeside(): Window | null {
+  const panel = Math.min(720, Math.round(window.outerWidth * 0.45));
+  const width = Math.max(600, window.outerWidth - panel);
+  const features = `popup=yes,left=${window.screenX},top=${window.screenY},width=${width},height=${window.outerHeight}`;
+  const w = window.open("about:blank", "scancare-viewer", features);
+  w?.focus();
+  return w;
 }
 
 export function PatientImages({ patientId, orderId, compact, waiting }: {
@@ -109,13 +121,13 @@ export function PatientImages({ patientId, orderId, compact, waiting }: {
               <Link2 className="h-3 w-3" />Link to order
             </Button>
           )}
-          <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => void openImages(s)}>
+          <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => void openImages(s, undefined, { beside: true })}>
             <ExternalLink className="h-3 w-3" />View images
           </Button>
         </div>
       ))}
       {compact && studies.length > shown.length && (
-        <Button size="sm" variant="link" className="h-auto p-0 text-xs" onClick={() => void openImages(undefined, mrn)}>
+        <Button size="sm" variant="link" className="h-auto p-0 text-xs" onClick={() => void openImages(undefined, mrn, { beside: true })}>
           All {studies.length} studies in the viewer
         </Button>
       )}

@@ -6,7 +6,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, ExternalLink, FileText, ImageIcon, Loader2, PenLine, Search, TriangleAlert, UserRound } from "lucide-react";
+import { CheckCircle2, ExternalLink, FileText, ImageIcon, Loader2, PanelRightOpen, PenLine, Search, TriangleAlert, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { openImages } from "@/components/radiology/PatientImages";
-import { ViewReportButton } from "@/components/reports/ResultReport";
 
 export type RecentStudy = {
   id: string; study_uid: string; date?: string; time?: string; description: string; accession: string; modalities: string[];
@@ -136,7 +135,8 @@ export function RecentStudies({ onOpenOrder }: {
                     const o = s.order;
                     const who = s.app_patient ? { id: o?.id ?? 0, patient_name: s.app_patient.name, patient_mrn: s.app_patient.mrn } : null;
                     return (
-                      <tr key={s.id} className="border-b last:border-0 align-top hover:bg-muted/30">
+                      <tr key={s.id} onClick={o && who ? () => onOpenOrder({ ...who, id: o.id }, "report") : undefined}
+                        className={cn("border-b last:border-0 align-top hover:bg-muted/30", o && who && "cursor-pointer")}>
                         <td className="whitespace-nowrap px-3 py-2.5">
                           {at ? at.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}
                           <div className="text-xs text-muted-foreground">{at ? at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""}</div>
@@ -155,8 +155,14 @@ export function RecentStudies({ onOpenOrder }: {
                         <td className="px-3 py-2.5 text-right tabular-nums">{s.images ?? "—"}</td>
                         <td className="px-3 py-2.5"><ReportState s={s} /></td>
                         <td className="px-3 py-2.5">
-                          <div className="flex flex-wrap justify-end gap-1.5">
-                            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => void openImages(s as any)}>
+                          <div className="flex flex-wrap justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            {o && who && (
+                              <Button size="sm" variant={o.has_report ? "default" : "outline"} className="h-8 gap-1" title="The patient's scan panel, as on the Worklist: details, images and report, history"
+                                onClick={() => onOpenOrder({ ...who, id: o.id }, "report")}>
+                                <PanelRightOpen className="h-3.5 w-3.5" />Open
+                              </Button>
+                            )}
+                            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => void openImages(s as any, undefined, { beside: true })}>
                               <ImageIcon className="h-3.5 w-3.5" />Images
                             </Button>
                             {o && who && !o.has_report && (
@@ -164,7 +170,6 @@ export function RecentStudies({ onOpenOrder }: {
                                 <PenLine className="h-3.5 w-3.5" />Write report
                               </Button>
                             )}
-                            {o && o.has_report && <ViewReportButton kind="scan" orderIds={[o.id]} className="h-8" label="Report" />}
                             {o && who && o.has_report && !o.verified && (
                               <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => onOpenOrder({ ...who, id: o.id }, "report")}>
                                 <FileText className="h-3.5 w-3.5" />Verify
@@ -195,3 +200,4 @@ export function RecentStudies({ onOpenOrder }: {
     </div>
   );
 }
+

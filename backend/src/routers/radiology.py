@@ -200,6 +200,12 @@ def list_orders(
     user=Depends(verify_jwt),
 ):
     """Radiology worklist with optional filters."""
+    if view != "done":
+        try:   # images just in -> their orders move to awaiting report
+            from src.services.pacs import sync_arrivals
+            sync_arrivals()
+        except Exception as exc:
+            logger.info("Image arrival check skipped: %s", exc)
     # Live worklist = native orders only (external_source IS NULL). The ~24k
     # Hope-imported historical rows must never count as active queue entries —
     # same rule as queue_clinical.py's encounter queue and lab.py's /orders.

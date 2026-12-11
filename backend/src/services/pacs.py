@@ -300,3 +300,41 @@ def jobs(limit: int = 20) -> List[Dict[str, Any]]:
              "created": j.get("CreationTime"), "finished": j.get("CompletionTime"),
              "error": j.get("ErrorDescription") if j.get("State") == "Failure" else None,
              "details": (j.get("ErrorDetails") or "")[:300] or None} for j in keep[:limit]]
+
+
+# ── Images in -> awaiting report (11 Dec 2026) ───────────────────────────────
+# The radiographer sends the study from the console; it is matched to the patient's open scan order (the linked
+# study, the order number as accession number, else the order nearest the study date - as Recent studies shows it),
+# linked, and the order moves to in progress with images_received_at set: the worklist reads that as "Awaiting
+# report". Run from the worklist fetch at most every 20 seconds; an unreachable image server backs off 5 minutes.
+_next_sync = 0.0
+
+
+def sync_arrivals(min_interval: int = 20) -> int:
+    import time
+    global _next_sync
+    if time.time() < _next_sync:
+        return 0
+    _next_sync = time.time() + min_interval
+    try:
+        studies = recent(80)
+    except Exception as exc:                       # image server down or not set up: the worklist still loads
+        _next_sync = time.time() + 300
+        log.info("Image arrivals not checked: %s", exc)
+        return 0
+    from src.fin.db import ex, tx
+    n = 0
+    with tx() as conn:
+        for s in studies:
+            o = s.get("order")
+            if not o or o.get("linked") or o.get("status") not in ("ordered", "scheduled", "in_progress") or not s.get("study_uid"):
+                continue
+            ex(conn, """UPDATE royan_radiology_orders
+                           SET pacs_study_uid = %s, images_received_at = coalesce(images_received_at, now()),
+                               status = CASE WHEN status IN ('ordered', 'scheduled') THEN 'in_progress' ELSE status END,
+                               started_at = coalesce(started_at, now()), updated_at = now()
+                         WHERE id = %s AND pacs_study_uid IS NULL""", (s["study_uid"], o["id"]))
+            n += 1
+    if n:
+        log.info("Images arrived for %d scan order(s): now awaiting report", n)
+    return n
