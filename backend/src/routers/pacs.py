@@ -101,8 +101,15 @@ def link_study(body: LinkBody, user=Depends(require_role("admin", "management", 
     with tx() as conn:
         if not q1(conn, "SELECT 1 FROM royan_radiology_orders WHERE id = %s", (body.order_id,)):
             raise HTTPException(status_code=404, detail="Order not found")
-        ex(conn, "UPDATE royan_radiology_orders SET pacs_study_uid = %s, updated_at = now() WHERE id = %s",
-           ((body.study_uid or "").strip() or None, body.order_id))
+        uid = (body.study_uid or "").strip() or None
+        if uid:   # the images are in: the order is awaiting its report (11 Dec 2026)
+            ex(conn, """UPDATE royan_radiology_orders SET pacs_study_uid = %s, updated_at = now(),
+                               images_received_at = coalesce(images_received_at, now()), started_at = coalesce(started_at, now()),
+                               status = CASE WHEN status IN ('ordered', 'scheduled') THEN 'in_progress' ELSE status END
+                         WHERE id = %s""", (uid, body.order_id))
+        else:
+            ex(conn, """UPDATE royan_radiology_orders SET pacs_study_uid = NULL, images_received_at = NULL, updated_at = now()
+                         WHERE id = %s""", (body.order_id,))
     audit_event("radiology_images_linked", {"order_id": body.order_id, "study_uid": body.study_uid},
                 actor_id=user.get("sub"), subject_type="radiology_order", subject_id=str(body.order_id))
     return {"ok": True}

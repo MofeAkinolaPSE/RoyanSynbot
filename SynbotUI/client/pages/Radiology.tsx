@@ -42,7 +42,7 @@ import { ScancareDashboard, ScancareToBill } from "@/components/radiology/Scanca
 import { ScancareBilling } from "@/components/radiology/ScancareBilling";
 import { ReferredPatients, ReferringDoctors } from "@/components/radiology/ScancareReferrals";
 import {
-  StatusBadge, UrgencyBadge, ModalityBadge, elapsed, MODALITY_COLORS, URGENCY_LEFT_BORDER,
+  StatusBadge, StageBadge, UrgencyBadge, ModalityBadge, elapsed, MODALITY_COLORS, URGENCY_LEFT_BORDER,
 } from "@/components/radiology/radiology-shared";
 
 const MODALITIES = ["xray", "ultrasound", "ct", "mri", "ecg", "echo", "fluoroscopy", "mammography", "endoscopy", "other"];
@@ -321,7 +321,7 @@ export default function Radiology() {
                         </TableCell>
                         <TableCell><UrgencyBadge urgency={order.urgency} /></TableCell>
                         <TableCell>
-                          <StatusBadge status={order.status} />
+                          <StageBadge order={order as any} />
                           {group.length > 1 && <div className="mt-1 text-xs text-muted-foreground">{done} of {group.length} reported</div>}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{elapsed(order.ordered_at)}</TableCell>
@@ -461,14 +461,16 @@ function WorklistActions({ group, order, onOpen }: {
   };
 
   let primary: React.ReactNode;
-  if (st === "ordered" || st === "scheduled") {
+  // Scancare's flow (11 Dec 2026): scan, images sent, report. Writing the report is the one button; the order turns
+  // "Awaiting report" by itself when its images arrive. Start scan stays under More (it records the start time and
+  // checks a private patient has paid).
+  const imagesIn = !!((order as any).pacs_study_uid || (order as any).images_received_at);
+  if (st === "ordered" || st === "scheduled" || st === "in_progress") {
     primary = (
-      <Button size="sm" className="h-8 gap-1" disabled={starting} onClick={start}>
-        {starting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}Start scan
+      <Button size="sm" variant={imagesIn ? "default" : "outline"} className="h-8 gap-1" onClick={() => onOpen(order, "report", "edit")}>
+        <PenLine className="h-3.5 w-3.5" />Write report
       </Button>
     );
-  } else if (st === "in_progress") {
-    primary = <Button size="sm" className="h-8 gap-1" onClick={() => onOpen(order, "report", "edit")}><PenLine className="h-3.5 w-3.5" />Write report</Button>;
   } else if (st === "reported" && !order.verified_at) {
     primary = <Button size="sm" className="h-8 gap-1 bg-green-600 hover:bg-green-700" onClick={() => onOpen(order, "report")}><ShieldCheck className="h-3.5 w-3.5" />Verify</Button>;
   } else if (reportedIds.length) {
@@ -489,12 +491,17 @@ function WorklistActions({ group, order, onOpen }: {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
           <DropdownMenuItem onClick={() => onOpen(order, "detail")}><ScanLine className="mr-2 h-4 w-4" />Open details</DropdownMenuItem>
+          {(st === "ordered" || st === "scheduled") && (
+            <DropdownMenuItem disabled={starting} onClick={start}>
+              {starting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}Start scan
+            </DropdownMenuItem>
+          )}
           {group.filter((o) => o.status === "reported" && !o.verified_at).map((o) => (
             <DropdownMenuItem key={`e${o.id}`} onClick={() => onOpen(o, "report", "edit")}>
               <FileText className="mr-2 h-4 w-4" />Modify report{group.length > 1 ? ` - ${o.test_name ?? `#${o.id}`}` : ""}
             </DropdownMenuItem>
           ))}
-          {group.filter((o) => o.status === "in_progress" && o.id !== order.id).map((o) => (
+          {group.filter((o) => ["ordered", "scheduled", "in_progress"].includes(o.status ?? "ordered") && o.id !== order.id).map((o) => (
             <DropdownMenuItem key={`w${o.id}`} onClick={() => onOpen(o, "report", "edit")}>
               <PenLine className="mr-2 h-4 w-4" />Write report - {o.test_name ?? `#${o.id}`}
             </DropdownMenuItem>

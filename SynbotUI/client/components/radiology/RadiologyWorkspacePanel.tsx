@@ -14,7 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
-  User, ScanLine, FileText, CalendarClock, Play, ShieldCheck,
+  User, ScanLine, FileText, CalendarClock, Play, ShieldCheck, PenLine,
   History, ExternalLink, Loader2, CheckCircle2, Image as ImageIcon, Download,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
@@ -24,7 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { cn } from "@/lib/utils";
 import {
-  StatusBadge, UrgencyBadge, ModalityBadge, WorkflowProgress, DetailRow, elapsed,
+  StageBadge, scanStage, UrgencyBadge, ModalityBadge, WorkflowProgress, DetailRow, elapsed,
 } from "@/components/radiology/radiology-shared";
 
 interface RadiologyWorkspacePanelProps {
@@ -225,14 +225,23 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
     },
   });
 
+  // Save report (11 Dec 2026): one click files the report and signs it off, so the result is ready; "Save, verify
+  // later" keeps it as a draft for someone else to check first.
   const reportMut = useMutation({
-    mutationFn: () => api.hospital.radiology.submitReport(orderId, {
-      report: joinReport(reportForm.head, reportForm.body),
-      impression: reportForm.impression || undefined,
-      findings: reportForm.findings || undefined,
-      radiologist_id: reportForm.radiologist_id || undefined,
-    }),
-    onSuccess: () => { toast({ title: "Report saved" }); setReportMode("view"); invalidateAll(); },
+    mutationFn: async (finalize: boolean) => {
+      await api.hospital.radiology.submitReport(orderId, {
+        report: joinReport(reportForm.head, reportForm.body),
+        impression: reportForm.impression || undefined,
+        findings: reportForm.findings || undefined,
+        radiologist_id: reportForm.radiologist_id || undefined,
+      });
+      if (finalize) await api.hospital.radiology.verify(orderId, {});
+      return finalize;
+    },
+    onSuccess: (finalize) => {
+      toast({ title: finalize ? "Report saved - the result is ready" : "Report saved", description: finalize ? undefined : "Verify it to release the result." });
+      setReportMode("view"); invalidateAll();
+    },
     onError: (e: any) => toast({ title: "Failed to save report", description: e.message, variant: "destructive" }),
   });
 
@@ -256,8 +265,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
 
   const status = order.status;
   const canSchedule    = status === "ordered";
-  const canStart       = ["ordered", "scheduled"].includes(status ?? "");
-  const canReport      = status === "in_progress";
+  const canReport      = ["ordered", "scheduled", "in_progress"].includes(status ?? "ordered");
   const canEditReport  = status === "reported" && !order.verified_at;
   const canVerify      = status === "reported" && !order.verified_at && !!order.report;
   const canAmend       = status === "reported" && !!order.verified_at;
@@ -265,7 +273,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <SheetContent className={cn(PANEL_WIDTH.default, "overflow-y-auto p-0 flex flex-col")} side="right">
+      <SheetContent className={cn(PANEL_WIDTH.wide, "overflow-y-auto p-0 flex flex-col text-[15px]")} side="right">
         {isLoading && !data ? (
           <LoadingSkeleton />
         ) : (
@@ -284,7 +292,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                     <span className="text-xs text-muted-foreground">{order.patient_name ?? `Patient ID ${order.patient_id}`}</span>
                     {order.patient_mrn && <Badge variant="outline" className="text-xs font-mono">{order.patient_mrn}</Badge>}
                     <UrgencyBadge urgency={order.urgency} />
-                    <StatusBadge status={status} />
+                    <StageBadge order={order} />
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Order #{order.id} · Ordered {elapsed(order.ordered_at)} ago</p>
                 </div>
@@ -300,7 +308,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                       const on = String(o.id) === orderId;
                       const st = String(o.status ?? "ordered");
                       const done = st === "reported" && !!o.verified_at;
-                      const step = done ? "Verified" : st === "reported" ? "Reported - verify" : st === "in_progress" ? "Write report" : "Start scan";
+                      const step = scanStage(o as any).label;
                       return (
                         <button key={o.id} type="button" disabled={on} onClick={() => onSwitchOrder?.(o.id, tab)}
                           className={cn("flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm",
@@ -381,13 +389,19 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                       </section>
                     </>
                   )}
+                  {["ordered", "scheduled"].includes(status ?? "") && (
+                    <Button size="sm" variant="outline" className="w-full gap-1.5" disabled={startMut.isPending} onClick={() => startMut.mutate()}>
+                      {startMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+                      Start scan (optional: the order moves on by itself when the images arrive)
+                    </Button>
+                  )}
                 </TabsContent>
 
                 {/* ── Report ── */}
                 <TabsContent value="report" className="mt-0 space-y-4">
                   <section>
                     <SectionLabel icon={<ImageIcon className="h-3.5 w-3.5" />} label="Images" />
-                    <PatientImages orderId={order.id} waiting={order.status === "in_progress"} />
+                    <PatientImages orderId={order.id} waiting={!order.report && !order.pacs_study_uid && order.status !== "cancelled"} />
                   </section>
                   {order.report && reportMode === "view" ? (
                     <section className="space-y-3">
@@ -524,19 +538,19 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                         <Label htmlFor="rad-head">1. Indication &amp; technique</Label>
                         <Textarea id="rad-head" rows={4} value={reportForm.head}
                           onChange={e => setReportForm(f => ({ ...f, head: e.target.value }))}
-                          placeholder={"INDICATION:\n…\nTECHNIQUE: …"} className="font-mono text-sm" />
+                          placeholder={"INDICATION:\n…\nTECHNIQUE: …"} className="font-mono text-base leading-relaxed" />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="rad-body">2. Findings *</Label>
-                        <Textarea id="rad-body" rows={12} value={reportForm.body} data-tour-id="radiology-report-text"
+                        <Textarea id="rad-body" rows={16} value={reportForm.body} data-tour-id="radiology-report-text"
                           onChange={e => setReportForm(f => ({ ...f, body: e.target.value }))}
-                          placeholder="What the images show, organ by organ…" className="font-mono text-sm" />
+                          placeholder="What the images show, organ by organ…" className="font-mono text-base leading-relaxed" />
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor="rad-imp">3. Impression / conclusion</Label>
-                        <Textarea id="rad-imp" rows={3} value={reportForm.impression}
+                        <Textarea id="rad-imp" rows={4} value={reportForm.impression}
                           onChange={e => setReportForm(f => ({ ...f, impression: e.target.value }))}
-                          placeholder="The conclusion, and any recommendation…" className="font-mono text-sm" />
+                          placeholder="The conclusion, and any recommendation…" className="font-mono text-base leading-relaxed" />
                       </div>
                       {reportForm.findings && (
                         <div className="space-y-1">
@@ -552,17 +566,26 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                             placeholder="Why is this report being corrected?" />
                         </div>
                       )}
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="outline" className="flex-1" onClick={() => setReportMode("view")}>Cancel</Button>
-                        <Button size="sm" className="flex-1 gap-1.5"
-                          disabled={
-                            !reportFormValid ||
-                            (reportMode === "amend" ? !amendReason.trim() || amendMut.isPending : reportMut.isPending)
-                          }
-                          onClick={() => { if (!confirmBlanks()) return; reportMode === "amend" ? amendMut.mutate() : reportMut.mutate(); }}>
-                          {(reportMode === "amend" ? amendMut.isPending : reportMut.isPending) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          {reportMode === "amend" ? "Save Amendment" : "Save Report"}
-                        </Button>
+                      <div className="sticky bottom-0 -mx-5 flex flex-wrap gap-2 border-t bg-background px-5 py-3">
+                        <Button variant="outline" onClick={() => setReportMode("view")}>Cancel</Button>
+                        {reportMode === "amend" ? (
+                          <Button className="flex-1 gap-1.5" disabled={!reportFormValid || !amendReason.trim() || amendMut.isPending}
+                            onClick={() => { if (confirmBlanks()) amendMut.mutate(); }}>
+                            {amendMut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}Save amendment
+                          </Button>
+                        ) : (
+                          <>
+                            <Button variant="outline" disabled={!reportFormValid || reportMut.isPending}
+                              onClick={() => { if (confirmBlanks()) reportMut.mutate(false); }}>
+                              Save, verify later
+                            </Button>
+                            <Button className="flex-1 gap-1.5 bg-green-600 text-base hover:bg-green-700" disabled={!reportFormValid || reportMut.isPending}
+                              onClick={() => { if (confirmBlanks()) reportMut.mutate(true); }}>
+                              {reportMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                              Save report - result ready
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </section>
                   )}
@@ -614,19 +637,10 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
             {/* Footer action bar */}
             <Separator className="shrink-0" />
             <div className="px-5 py-3 flex flex-wrap gap-2 shrink-0">
-              {canSchedule && (
-                <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setTab("detail")}>
-                  <CalendarClock className="h-3.5 w-3.5" /> Schedule
-                </Button>
-              )}
-              {canStart && (
-                <Button size="sm" variant="outline" className="gap-1.5" disabled={startMut.isPending} onClick={() => startMut.mutate()}>
-                  {startMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />} Start Scan
-                </Button>
-              )}
-              {canReport && (
-                <Button size="sm" className="gap-1.5" onClick={() => { setTab("report"); setReportMode("edit"); }}>
-                  <FileText className="h-3.5 w-3.5" /> Submit Report
+              {/* one step: write the report (11 Dec 2026). Scheduling and Start scan stay on the Detail tab. */}
+              {canReport && !(tab === "report") && (
+                <Button className="gap-1.5" onClick={() => { setTab("report"); setReportMode("edit"); }}>
+                  <PenLine className="h-4 w-4" /> Write report
                 </Button>
               )}
               {canEditReport && reportMode === "view" && (

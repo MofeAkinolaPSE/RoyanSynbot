@@ -107,3 +107,24 @@ export function WorkflowProgress({ status, verified }: { status?: string; verifi
 }
 
 // ─── Detail row: label + value ─────────────────────────────────────────────
+
+/**
+ * Where a scan is in Scancare's flow (11 Dec 2026): registered and queued -> scanned, images sent to the image
+ * server -> report written on Synbot -> result ready. The order moves to "Awaiting report" by itself when its images
+ * arrive, so nobody has to click Start scan / End test.
+ */
+export function scanStage(o: { status?: string | null; pacs_study_uid?: string | null; images_received_at?: string | null;
+  verified_at?: string | null; report?: string | null }): { key: string; label: string; cls: string } {
+  const st = o.status ?? "ordered";
+  if (st === "cancelled") return { key: "cancelled", label: "Cancelled", cls: ORDER_STATUS_COLORS.cancelled };
+  if (st === "reported" && o.verified_at) return { key: "ready", label: "Result ready", cls: ORDER_STATUS_COLORS.reported };
+  if (st === "reported") return { key: "verify", label: "Reported - to verify", cls: "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30" };
+  if (o.pacs_study_uid || o.images_received_at) return { key: "report", label: "Awaiting report", cls: "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30" };
+  if (st === "in_progress") return { key: "images", label: "Awaiting images", cls: ORDER_STATUS_COLORS.in_progress };
+  return { key: "scan", label: "Awaiting scan", cls: ORDER_STATUS_COLORS.ordered };
+}
+
+export function StageBadge({ order, className }: { order: Parameters<typeof scanStage>[0]; className?: string }) {
+  const s = scanStage(order);
+  return <Badge variant="outline" className={cn("text-xs", s.cls, className)}>{s.label}</Badge>;
+}
