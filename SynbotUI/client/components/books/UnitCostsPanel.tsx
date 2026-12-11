@@ -22,6 +22,8 @@ import { useToast } from "@/hooks/use-toast";
 type Row = {
   key: string; id: string | number; formulary_id?: string; name: string; code?: string; batch?: string; expiry?: string; expired?: boolean;
   qty: number; unit_cost: number | null; price: number | null; in_books: boolean; book_qty?: number; is_free?: boolean; store: boolean;
+  /** Pharmacy only: this batch's own (promo / near-expiry) price, and the drug's normal price. */
+  batch_price?: number | null; drug_price?: number | null;
 };
 
 const fromPharmacy = (r: Dict): Row => ({
@@ -29,7 +31,110 @@ const fromPharmacy = (r: Dict): Row => ({
   code: r.sku, batch: r.batch_number, expiry: r.expiry_date, expired: !!r.expired, qty: Number(r.shelf_qty ?? 0),
   unit_cost: r.no_cost ? null : Number(r.unit_cost), price: r.selling_price ? Number(r.selling_price) : null,
   in_books: r.batch_status !== "NOT IN BOOKS", book_qty: Number(r.book_qty ?? 0), is_free: !!r.is_free, store: false,
+  batch_price: r.batch_price != null ? Number(r.batch_price) : null, drug_price: r.drug_price != null ? Number(r.drug_price) : null,
 });
+
+/** The price a below-cost save needs: the server refuses it unless it is meant, with a reason. */
+const belowCostReason = (what: string, price: number, cost: number): string | null => {
+  const why = window.prompt(`${what}: ${naira(price)} is below what the stock cost (${naira(cost)} each) - every sale loses money.\n\nIf this is meant, say why (it is kept with the price). Cancel to check the price again.`);
+  return why && why.trim() ? why.trim() : null;
+};
+
+/**
+ * Prices to confirm (pharmacy meeting, Dec 2026). Hope held several prices for some drugs (one per old price list);
+ * the go-live kept the one that matches the latest cost, but the pharmacist confirms each. Below-cost drugs first.
+ */
+function PriceReview() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const pr = useBooks<Dict>(["price-review"], "/inventory/price-review");
+  const [val, setVal] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [open, setOpen] = useState(false);
+  const drugs: Dict[] = pr.data?.drugs ?? [];
+  if (!pr.data || drugs.length === 0) return null;
+  const shown = drugs.filter((d) => !filter || `${d.name} ${d.sku ?? ""}`.toLowerCase().includes(filter.toLowerCase()));
+
+  const confirm = async (d: Dict, price: number) => {
+    if (!(price > 0)) { toast({ title: "Enter a selling price above zero", variant: "destructive" }); return; }
+    const cost = d.cost != null ? Number(d.cost) : null;
+    let reason: string | null = null;
+    if (cost != null && price < cost) {
+      reason = belowCostReason(d.name, price, cost);
+      if (!reason) return;
+    }
+    setBusy(String(d.formulary_id));
+    try {
+      const res: Dict = await books.post(`/inventory/items/${d.formulary_id}/selling-price`,
+        { price, ...(reason ? { allow_below_cost: true, reason } : { reason: "Price confirmed (price check list)" }) });
+      toast({ title: `${res.name}: sells at ${naira(res.selling_price)}`, description: "Confirmed - off the list." });
+      setVal((v) => { const n = { ...v }; delete n[d.formulary_id]; return n; });
+      void qc.invalidateQueries({ queryKey: ["books"] });
+    } catch (e: any) {
+      toast({ title: "Could not confirm the price", description: e?.message, variant: "destructive" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="mb-4 rounded-lg border-2 border-amber-300 bg-amber-50/60 p-3 dark:border-amber-700 dark:bg-amber-950/20">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex-1">
+          <p className="font-semibold">Prices to confirm: {num(pr.data.count)} drugs{Number(pr.data.below_cost) ? <span className="text-red-700 dark:text-red-400"> · {num(pr.data.below_cost)} below cost</span> : null}</p>
+          <p className="text-sm text-foreground/75">Hope had more than one price for these, or the price is below what the stock cost. The price kept is the one that matches the latest cost; check it against the shelf and confirm, or pick another.</p>
+        </div>
+        <Button variant="outline" onClick={() => setOpen((o) => !o)}>{open ? "Hide" : "Review prices"}</Button>
+      </div>
+      {open && (
+        <div className="mt-3">
+          <Input className="mb-2 h-10 w-72" placeholder="Find a drug" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <div className="max-h-[480px] overflow-auto rounded-md border bg-background">
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>Drug</TableHead><TableHead className="text-right">Cost (one)</TableHead><TableHead className="text-right">Price now</TableHead>
+                <TableHead>Prices Hope had (click to use)</TableHead><TableHead className="w-[230px]">Confirm</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{shown.slice(0, 300).map((d) => {
+                const k = String(d.formulary_id);
+                const cur = d.price != null ? Number(d.price) : null;
+                const cost = d.cost != null ? Number(d.cost) : null;
+                return (
+                  <TableRow key={k} className="align-top">
+                    <TableCell>{d.name}<div className="font-mono text-xs text-foreground/70">{d.sku}{d.unit ? ` · per ${String(d.unit).toLowerCase()}` : ""}{d.on_hand != null ? ` · ${num(d.on_hand)} on shelf` : ""}</div></TableCell>
+                    <TableCell className="text-right">{cost == null ? "—" : naira(cost)}</TableCell>
+                    <TableCell className={`text-right font-medium ${d.below_cost ? "text-red-600" : ""}`}>{cur == null ? "none" : naira(cur)}{d.below_cost && <div className="text-xs">below cost</div>}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">{(d.prices ?? []).map((p: any) => {
+                        const n = Number(p);
+                        return (
+                          <button key={p} type="button" onClick={() => setVal((v) => ({ ...v, [k]: String(n) }))}
+                                  className={`rounded border px-2 py-0.5 text-xs ${n === cur ? "border-primary bg-primary/10 font-semibold" : "bg-background"} ${cost != null && n < cost ? "text-red-600" : ""}`}>
+                            {naira(n)}
+                          </button>
+                        );
+                      })}</div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1.5">
+                        <Input type="number" min="0" step="0.01" className="h-9 w-28 text-right" placeholder={cur != null ? String(cur) : "price"}
+                               value={val[k] ?? ""} onChange={(e) => setVal((v) => ({ ...v, [k]: e.target.value }))} />
+                        <Button size="sm" className="h-9" disabled={busy === k || (val[k] == null && cur == null)}
+                                onClick={() => void confirm(d, Number(val[k] ?? cur))}>{val[k] ? "Set" : "Confirm"}</Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}</TableBody>
+            </Table>
+          </div>
+          {shown.length > 300 && <p className="mt-1 text-xs text-muted-foreground">Showing 300 of {num(shown.length)}. Search to narrow it.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
 const fromStore = (r: Dict): Row => ({
   key: `s${r.id}`, id: r.id, name: r.item_name, code: r.item_code, batch: r.batch_number, expiry: r.expiry_date, expired: !!r.expired,
   qty: Number(r.quantity ?? 0), unit_cost: Number(r.unit_cost) ? Number(r.unit_cost) : null, price: Number(r.sale_price) ? Number(r.sale_price) : null,
@@ -115,13 +220,46 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
         await books.post(`/inventory/department-stock/${r.id}/prices`, { sale_price: Number(v) });
         toast({ title: `${r.name}: sells at ${naira(v)}` });
       } else {
-        const res: Dict = await books.post(`/inventory/items/${r.formulary_id}/selling-price`, { price: Number(v) });
+        let extra: Dict = {};
+        if (r.unit_cost != null && !r.is_free && Number(v) < r.unit_cost) {
+          const reason = belowCostReason(r.name, Number(v), r.unit_cost);
+          if (!reason) return;
+          extra = { allow_below_cost: true, reason };
+        }
+        const res: Dict = await books.post(`/inventory/items/${r.formulary_id}/selling-price`, { price: Number(v), ...extra });
         toast({ title: `${res.name}: sells at ${naira(res.selling_price)}`, description: res.before ? `Was ${naira(res.before)}. New bills charge the new price.` : "New bills charge this price." });
       }
       setPrice((c) => { const n = { ...c }; delete n[k]; return n; });
       refresh();
     } catch (e: any) {
       toast({ title: "Could not set the selling price", description: e?.message, variant: "destructive" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** A promo / near-expiry batch sold at its own price; the bill charges it because that batch is given first. */
+  const setBatchPrice = async (r: Row) => {
+    const ans = window.prompt(
+      `${r.name}, batch ${r.batch ?? ""}: sell this batch at its own price (a promo or near-expiry batch bought cheaper)?\n\n`
+      + `Normal price: ${r.drug_price != null ? naira(r.drug_price) : "none"}. Enter the batch price, or leave it empty to use the normal price.`,
+      r.batch_price != null ? String(r.batch_price) : "");
+    if (ans === null) return;
+    const p = ans.trim() === "" ? null : Number(ans);
+    if (p != null && !(p > 0)) { toast({ title: "Enter a price above zero, or leave it empty", variant: "destructive" }); return; }
+    let reason: string | null = null;
+    if (p != null && r.unit_cost != null && !r.is_free && p < r.unit_cost) {
+      reason = belowCostReason(`${r.name} batch ${r.batch ?? ""}`, p, r.unit_cost);
+      if (!reason) return;
+    }
+    setBusy(`b${r.key}`);
+    try {
+      await books.post(`/inventory/batches/${r.id}/selling-price`, { price: p, reason });
+      toast({ title: p == null ? `${r.name} batch ${r.batch ?? ""}: back to the normal price` : `${r.name} batch ${r.batch ?? ""}: sells at ${naira(p)}`,
+              description: p == null ? undefined : "Bills charge it while this batch is the one given first (earliest expiry)." });
+      refresh();
+    } catch (e: any) {
+      toast({ title: "Could not set the batch price", description: e?.message, variant: "destructive" });
     } finally {
       setBusy(null);
     }
@@ -146,20 +284,21 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
   return (
     <Section title={`Unit cost and selling price · ${where}`} actions={<CsvButton filename={`unit-costs-${dept.toLowerCase()}.csv`} rows={rows} />}>
       {isLoading && <Loading />}<ErrorNote error={error} />
+      {pharmacy && <PriceReview />}
       {loaded && (
         <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Stat label="Stock at cost" value={naira(atCost)} sub={`what the shelf cost · ${num(all.length)} batches`} />
           <Stat label="Stock at selling price" value={naira(atPrice)} sub={`what it sells for${priced.length < all.length ? ` (${num(priced.length)} priced batches)` : ""}`} />
           <Stat label="Profit if all sold" value={naira(profit)} tone={profit < 0 ? "bad" : undefined} sub="at price less at cost, where both are known" />
           <Stat label="Without a unit cost" value={String(noCost)} tone={noCost ? "warn" : "good"} sub={noCost ? "not valued: enter their cost" : "every batch is costed"} />
-          <Stat label="Without a selling price" value={String(noPrice)} tone={noPrice ? "warn" : "good"} sub={noPrice ? (pharmacy ? "items billed at cost until priced" : "batches with no price") : "everything is priced"} />
+          <Stat label="Without a selling price" value={String(noPrice)} tone={noPrice ? "warn" : "good"} sub={noPrice ? (pharmacy ? "not billed until priced" : "batches with no price") : "everything is priced"} />
         </div>
       )}
       <details className="mb-3 rounded-lg border bg-muted/30 px-4 py-3 text-sm" open>
         <summary className="cursor-pointer font-semibold">How to read this table</summary>
         <div className="mt-2 grid gap-x-6 gap-y-1.5 md:grid-cols-2">
           <p><strong>Unit cost</strong> — what the supplier charged for <em>one</em>. It values the stock, and becomes cost of sales when it is used or dispensed.</p>
-          <p><strong>Selling price</strong> — what <em>one</em> is sold for.{pharmacy ? " Bills charge it, so it becomes revenue. It applies to every batch of the drug." : ""}</p>
+          <p><strong>Selling price</strong> — what <em>one</em> is sold for.{pharmacy ? " Bills charge it, so it becomes revenue. It applies to every batch of the drug, unless a batch has its own price (a promo or near-expiry batch)." : ""}</p>
           <p><strong>Value at cost</strong> = quantity × unit cost: what the stock on the shelf cost the hospital.{sample ? <> E.g. {sample.name}: {num(sample.qty)} × {naira(sample.unit_cost)} = <strong>{naira(sample.qty * (sample.unit_cost ?? 0))}</strong>.</> : " E.g. 2 × ₦4,000 = ₦8,000."} It is <em>not</em> profit.</p>
           <p><strong>Value at price</strong> = quantity × selling price. <strong>Profit each</strong> = selling price − unit cost.{sample ? <> {sample.name}: {naira(sample.price)} − {naira(sample.unit_cost)} = <strong>{naira((sample.price ?? 0) - (sample.unit_cost ?? 0))}</strong> profit on each one sold.</> : ""}</p>
           <p className="md:col-span-2"><strong>In the books</strong> — whether Roy Books holds the batch. "Yes": its value is in the balance sheet and every movement posts. "Not yet": {pharmacy
@@ -209,7 +348,16 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
                   </TableCell>
                   <TableCell className="text-right">
                     <div className={r.price == null ? "font-medium text-amber-700" : "font-medium"}>{r.price == null ? "none" : <Amount value={r.price} />}</div>
-                    {edit(price[pk] ?? "", (v) => setPrice((c) => ({ ...c, [pk]: v })), () => void savePrice(r), busy === `p${r.key}`, "new price")}
+                    {r.batch_price != null && (
+                      <div className="text-xs font-medium text-violet-700 dark:text-violet-400">this batch's own price{r.drug_price != null ? ` · normal ${naira(r.drug_price)}` : ""}</div>
+                    )}
+                    {!r.store && r.batch_price != null
+                      ? null
+                      : edit(price[pk] ?? "", (v) => setPrice((c) => ({ ...c, [pk]: v })), () => void savePrice(r), busy === `p${r.key}`, "new price")}
+                    {!r.store && (
+                      <button type="button" className="mt-1 text-xs text-primary underline-offset-2 hover:underline" disabled={busy === `b${r.key}`}
+                              onClick={() => void setBatchPrice(r)}>{r.batch_price != null ? "Change batch price" : "Own price for this batch"}</button>
+                    )}
                   </TableCell>
                   <TableCell className={`text-right ${m == null ? "text-muted-foreground" : m <= 0 ? "font-medium text-red-600" : "text-emerald-700 dark:text-emerald-400"}`}>
                     {m == null ? "—" : <>{naira(m)}{r.price ? <div className="text-xs">{Math.round((m / r.price) * 1000) / 10}%</div> : null}</>}

@@ -393,7 +393,8 @@ def count_overview(conn, entity_id: str) -> Dict[str, Any]:
                f.strength, b.batch_number, b.expiry_date, b.quantity_on_hand AS shelf_qty, b.unit_cost, b.is_free,
                b.quantity_on_hand * COALESCE(b.unit_cost, 0) AS shelf_value, b.location,
                COALESCE(fb.status, 'NOT IN BOOKS') AS batch_status, bk.book_qty, bk.book_value, lc.last_counted,
-               sp.price AS selling_price
+               COALESCE(b.selling_price, sp.price) AS selling_price, sp.price AS drug_price, b.selling_price AS batch_price,
+               f.price_confirmed_at
         FROM royan_inventory_batches b
         JOIN royan_drug_formulary f ON f.id = b.formulary_id
         LEFT JOIN LATERAL (SELECT COALESCE(NULLIF(r.mrp, 0), NULLIF(r.sale_price, 0)) AS price FROM royan_pharmacy_item_rates r
@@ -601,9 +602,19 @@ def _revalue_batch(conn, ctx, b: Dict[str, Any], uc: Decimal, reason: Optional[s
             "journal": j["journal_number"] if j else None, "revalued": True}
 
 
-def set_selling_price(conn, ctx, formulary_id: int, price: Any, reason: Optional[str] = None) -> Dict[str, Any]:
+def _shelf_cost(conn, formulary_id: int) -> Optional[Decimal]:
+    """The highest unit cost on the shelf for a drug (paid stock only): a selling price under it loses money."""
+    r = q1(conn, """SELECT MAX(unit_cost) c FROM royan_inventory_batches WHERE formulary_id=%s AND quantity_on_hand > 0
+                    AND unit_cost > 0 AND NOT COALESCE(is_free, false)""", (formulary_id,))
+    return Decimal(str(r["c"])) if r and r["c"] is not None else None
+
+
+def set_selling_price(conn, ctx, formulary_id: int, price: Any, reason: Optional[str] = None,
+                      allow_below_cost: bool = False) -> Dict[str, Any]:
     """The price a drug sells at (finance: "value cost") - what the bill charges, so revenue. Kept as a new pharmacy
-    rate; the earlier ones stay as history (inactive). Its unit cost stays on the batches (cost of sales)."""
+    rate; the earlier ones stay as history (inactive). Its unit cost stays on the batches (cost of sales).
+    Pharmacy meeting (Dec 2026): a price below what the stock cost is refused unless it is meant (allow_below_cost,
+    with a reason); setting the price also marks it confirmed (the price check list)."""
     ctx.require("inventory.adjustment.create")
     try:
         p = money(Decimal(str(price)))
@@ -614,6 +625,15 @@ def set_selling_price(conn, ctx, formulary_id: int, price: Any, reason: Optional
     f = q1(conn, "SELECT id, code, COALESCE(generic_name, brand_name) AS name FROM royan_drug_formulary WHERE id=%s", (formulary_id,))
     if not f:
         raise not_found("Drug", formulary_id)
+    cost = _shelf_cost(conn, formulary_id)
+    if cost is not None and p < cost:
+        if not allow_below_cost:
+            raise invalid(f"{f['name']}: ₦{p:,.2f} is below what the stock cost (₦{cost:,.2f} each) - every sale would lose money. "
+                          "Check the price, or confirm it is meant (with a reason).")
+        if not (reason or "").strip():
+            raise invalid("Say why this drug sells below its cost")
+    ex(conn, "UPDATE royan_drug_formulary SET price_confirmed_at=now(), price_confirmed_by=%s WHERE id=%s",
+       (ctx.actor_name or ctx.actor_id, formulary_id))
     old = q1(conn, """SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates WHERE formulary_id=%s
                       AND is_active ORDER BY created_at DESC LIMIT 1""", (formulary_id,))
     ex(conn, "UPDATE royan_pharmacy_item_rates SET is_active=false WHERE formulary_id=%s AND is_active", (formulary_id,))
@@ -623,6 +643,58 @@ def set_selling_price(conn, ctx, formulary_id: int, price: Any, reason: Optional
                  before={"price": str(old["p"]) if old and old["p"] is not None else None}, after={"price": str(p)}, reason=reason)
     return {"formulary_id": formulary_id, "name": f["name"], "selling_price": str(p),
             "before": str(old["p"]) if old and old["p"] is not None else None}
+
+
+def set_batch_selling_price(conn, ctx, ops_batch_id: int, price: Any, reason: Optional[str] = None) -> Dict[str, Any]:
+    """A batch sold at its own price (pharmacy meeting, Dec 2026): a promo / near-expiry batch bought cheaper is sold
+    cheaper, and since the pharmacy gives the earliest-expiring batch first, the bill charges that batch's price -
+    nobody has to remember to pick it. Empty price: the batch sells at the drug's normal price again."""
+    ctx.require("inventory.adjustment.create")
+    b = q1(conn, """SELECT b.id, b.batch_number, b.selling_price, b.unit_cost, b.is_free, COALESCE(f.generic_name, f.brand_name) AS name
+                    FROM royan_inventory_batches b JOIN royan_drug_formulary f ON f.id=b.formulary_id WHERE b.id=%s""", (ops_batch_id,))
+    if not b:
+        raise not_found("Batch", ops_batch_id)
+    p = None
+    if price not in (None, ""):
+        try:
+            p = money(Decimal(str(price)))
+        except Exception:
+            raise invalid("Enter the batch price as a number")
+        if p <= 0:
+            raise invalid("The batch price must be more than zero (leave it empty to use the drug's price)")
+        if b["unit_cost"] and not b["is_free"] and p < Decimal(str(b["unit_cost"])) and not (reason or "").strip():
+            raise invalid(f"₦{p:,.2f} is below this batch's cost (₦{Decimal(str(b['unit_cost'])):,.2f}) - say why it sells at a loss")
+    ex(conn, "UPDATE royan_inventory_batches SET selling_price=%s, updated_at=now() WHERE id=%s", (p, ops_batch_id))
+    audit.record(conn, ctx, "BATCH_SELLING_PRICE_SET", "batch", str(ops_batch_id), ref=f"{b['name']} {b['batch_number']}",
+                 before={"price": str(b["selling_price"]) if b["selling_price"] is not None else None},
+                 after={"price": str(p) if p is not None else None}, reason=reason)
+    return {"ops_batch_id": ops_batch_id, "selling_price": str(p) if p is not None else None}
+
+
+def price_review(conn) -> Dict[str, Any]:
+    """Drugs whose selling price needs the pharmacist's word (pharmacy meeting, Dec 2026): Hope gave them more than
+    one price, or the price is below what the stock cost. Each with its price now, the other prices seen, and its cost."""
+    rows = q(conn, """
+        WITH cur AS (SELECT DISTINCT ON (formulary_id) formulary_id, COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) AS price
+                       FROM royan_pharmacy_item_rates WHERE is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
+                      ORDER BY formulary_id, created_at DESC, id DESC),
+             seen AS (SELECT formulary_id, array_agg(DISTINCT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0))
+                                                     ORDER BY COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0))) AS prices
+                        FROM royan_pharmacy_item_rates WHERE COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL GROUP BY 1),
+             cost AS (SELECT formulary_id, MAX(unit_cost) AS cost, SUM(quantity_on_hand) AS on_hand FROM royan_inventory_batches
+                       WHERE quantity_on_hand > 0 AND unit_cost > 0 AND NOT COALESCE(is_free, false) GROUP BY 1)
+        SELECT f.id AS formulary_id, f.code AS sku, COALESCE(f.generic_name, f.brand_name) AS name, f.unit,
+               cur.price, seen.prices, cost.cost, cost.on_hand,
+               (cur.price IS NOT NULL AND cost.cost IS NOT NULL AND cur.price < cost.cost) AS below_cost
+          FROM royan_drug_formulary f
+          JOIN seen ON seen.formulary_id = f.id
+          LEFT JOIN cur ON cur.formulary_id = f.id
+          LEFT JOIN cost ON cost.formulary_id = f.id
+         WHERE f.is_active AND f.price_confirmed_at IS NULL
+           AND (cardinality(seen.prices) > 1 OR (cur.price IS NOT NULL AND cost.cost IS NOT NULL AND cur.price < cost.cost))
+         ORDER BY (cur.price IS NOT NULL AND cost.cost IS NOT NULL AND cur.price < cost.cost) DESC,
+                  (cost.on_hand IS NULL), lower(COALESCE(f.generic_name, f.brand_name))""")
+    return {"drugs": rows, "count": len(rows), "below_cost": sum(1 for r in rows if r["below_cost"])}
 
 
 def stock_match(conn, entity_id: str) -> Dict[str, Any]:

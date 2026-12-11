@@ -29,6 +29,7 @@ from src.middleware import verify_jwt, require_role
 from src.services.event_service import emit_clinical_event
 from src.services.realtime import realtime_hub
 from src.services.clinical_shared import get_patient_allergies, attach_staff_names
+from src.services import prescription_changes
 from src.services import pharmacy_inventory_service as inv
 from src.constants import (
     PRESCRIPTION_ROUTES_ALLOWED, PRESCRIPTION_STATUS_ALLOWED,
@@ -145,6 +146,12 @@ def create_prescription(payload: PrescriptionCreate, user=Depends(verify_jwt)):
         raise HTTPException(status_code=422, detail="dosage is required")
     data["prescribed_by"] = user.get("sub") or "system"
     data["status"] = "pending"
+    # The unit follows the drug (pharmacy meeting, Dec 2026): a syrup is given in bottles, an injection in vials -
+    # not the form's default "tablet".
+    if data.get("formulary_id") and (data.get("unit") or "tablet") == "tablet":
+        f = db.table("royan_drug_formulary").select("unit").eq("id", data["formulary_id"]).limit(1).execute().data
+        if f and f[0].get("unit") and f[0]["unit"] not in ("Pack", "unit"):
+            data["unit"] = f[0]["unit"]
 
     try:
         result = db.table(TABLE_PRESCRIPTIONS).insert(data).execute()
@@ -304,7 +311,51 @@ def get_prescription(prescription_id: int, user=Depends(verify_jwt)):
         "remaining_quantity": max(0.0, ordered_qty - total_dispensed),
         "resolved_formulary_id": resolved_formulary_id,
         "available_batches": available_batches,
+        # what the pharmacist changed from the doctor's order (pharmacy meeting, Dec 2026)
+        "changes": prescription_changes.history(prescription_id),
     }
+
+
+class PrescriptionModify(BaseModel):
+    formulary_id: Optional[int] = None
+    drug_name: Optional[str] = Field(None, max_length=200)
+    dosage: Optional[str] = Field(None, max_length=120)
+    frequency: Optional[str] = Field(None, max_length=120)
+    duration: Optional[str] = Field(None, max_length=120)
+    route: Optional[str] = None
+    quantity: Optional[float] = Field(None, gt=0)
+    unit: Optional[str] = Field(None, max_length=40)
+    special_instructions: Optional[str] = Field(None, max_length=500)
+    reason: str = Field(..., min_length=3, max_length=500)
+
+    model_config = {"extra": "ignore"}
+
+
+class NotGivenRequest(BaseModel):
+    reason: str = Field("Out of stock", min_length=3, max_length=500)
+
+
+@router.post("/prescriptions/{prescription_id}/modify",
+             dependencies=[Depends(require_role("pharmacist", "admin"))])
+def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=Depends(verify_jwt)):
+    """The pharmacist changes what is given (product, strength, quantity, dose...) before dispensing; the doctor's
+    original order is kept and the bill follows. See services/prescription_changes."""
+    rx = _get_prescription(prescription_id)
+    out = prescription_changes.modify(rx, payload.model_dump(exclude={"reason"}), payload.reason.strip(), user)
+    invalidate_cache_tags("pharmacy", "billing", "hospital")
+    return out
+
+
+@router.post("/prescriptions/{prescription_id}/not-given",
+             dependencies=[Depends(require_role("pharmacist", "admin"))])
+def prescription_not_given(prescription_id: int, payload: NotGivenRequest, user=Depends(verify_jwt)):
+    """A prescribed drug the pharmacy cannot give (out of stock...): recorded as not given and taken off the bill."""
+    rx = _get_prescription(prescription_id)
+    out = prescription_changes.not_given(rx, payload.reason.strip(), user)
+    if rx.get("encounter_id"):
+        _advance_after_pharmacy(rx["encounter_id"])
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+    return out
 
 
 @router.post("/prescriptions/{prescription_id}/dispense")

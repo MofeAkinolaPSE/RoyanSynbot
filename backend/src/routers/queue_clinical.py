@@ -732,25 +732,30 @@ class ServiceVisitCreate(BaseModel):
 
 
 @router.get("/counter-drugs")
-def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1, le=100), user=Depends(verify_jwt)):
+def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1, le=100), include_controlled: bool = False,
+                 user=Depends(verify_jwt)):
     """Medicines the cashier can sell over the counter, with the price the bill will charge (the pharmacy's rate)."""
     from src.fin.db import q as _q, tx as _tx
     term = f"%{q.strip()}%"
     with _tx() as conn:
         rows = _q(conn, """
             SELECT f.id, f.generic_name, f.brand_name, f.strength, f.form, f.unit, f.requires_prescription, f.is_controlled,
-                   COALESCE(r.p, NULLIF(f.unit_cost, 0)) AS price
+                   r.p AS price,         -- the selling price only, never the cost
+                   (SELECT COALESCE(SUM(b.quantity_on_hand), 0) FROM royan_inventory_batches b WHERE b.formulary_id = f.id
+                       AND b.quantity_on_hand > 0 AND COALESCE(b.status, 'AVAILABLE') = 'AVAILABLE'
+                       AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)) AS on_hand
               FROM royan_drug_formulary f
               LEFT JOIN LATERAL (SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates
                                   WHERE formulary_id = f.id AND is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
                                   ORDER BY created_at DESC LIMIT 1) r ON TRUE
-             WHERE f.is_active AND NOT COALESCE(f.is_controlled, false)
+             WHERE f.is_active AND (%(ctl)s OR NOT COALESCE(f.is_controlled, false))
                AND (%(t)s = '%%' OR f.generic_name ILIKE %(t)s OR f.brand_name ILIKE %(t)s OR f.code ILIKE %(t)s)
              ORDER BY (r.p IS NULL), f.generic_name
-             LIMIT %(n)s""", {"t": term, "n": limit})
+             LIMIT %(n)s""", {"t": term, "n": limit, "ctl": include_controlled})
     for r in rows:
         r["name"] = " ".join(x for x in (r.get("generic_name") or r.get("brand_name"), r.get("strength")) if x)
         r["price"] = float(r["price"]) if r.get("price") is not None else None
+        r["on_hand"] = float(r.get("on_hand") or 0)
     return {"drugs": rows}
 
 

@@ -207,11 +207,18 @@ def _drug_price(conn, formulary_id: Any, drug_name: str) -> float:
         except Exception:
             formulary_id = None
     if formulary_id:
-        r = q1(conn, """SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates
-                        WHERE formulary_id=%s AND is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
-                        ORDER BY created_at DESC LIMIT 1""", (formulary_id,))
+        # The batch the pharmacy will give first (FEFO, as dispensing does) may carry its own price - a promo /
+        # near-expiry batch sold cheaper (pharmacy meeting, Dec 2026) - so the bill charges what is handed over.
+        r = q1(conn, """SELECT selling_price p FROM royan_inventory_batches
+                        WHERE formulary_id=%s AND quantity_on_hand > 0 AND COALESCE(status, 'AVAILABLE') = 'AVAILABLE'
+                          AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+                        ORDER BY expiry_date ASC NULLS LAST, received_at ASC, id ASC LIMIT 1""", (formulary_id,))
         if not r or not r["p"]:
-            r = q1(conn, "SELECT unit_cost p FROM royan_drug_formulary WHERE id=%s", (formulary_id,))
+            r = q1(conn, """SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates
+                            WHERE formulary_id=%s AND is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
+                            ORDER BY created_at DESC, id DESC LIMIT 1""", (formulary_id,))
+        # No fallback to the formulary's unit_cost: that is what the drug COST, not its price (the dispense panel was
+        # showing it as the price). No price -> 0, and the bill lists the drug as having no price to set.
     if (not r or not r.get("p")) and drug_name:
         r = q1(conn, """SELECT base_price p FROM royan_service_catalog WHERE category='pharmacy' AND upper(name)=upper(%s)
                         AND base_price > 0 LIMIT 1""", (drug_name,))

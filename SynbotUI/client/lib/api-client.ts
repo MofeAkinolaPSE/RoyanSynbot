@@ -1765,7 +1765,7 @@ export const api = {
                           payer_type?: string; membership_id?: string; payer_hmo_id?: number }) =>
         sendJson<any>('/queue/service-visit', 'POST', p),
       /** Medicines the cashier can sell over the counter, with the price the bill will charge. */
-      counterDrugs: (q?: string) => fetchRaw<{ drugs: any[] }>('/queue/counter-drugs' + (q ? '?q=' + encodeURIComponent(q) : '')),
+      counterDrugs: (q?: string, includeControlled = false) => fetchRaw<{ drugs: any[] }>('/queue/counter-drugs?q=' + encodeURIComponent(q ?? '') + (includeControlled ? '&include_controlled=true' : '')),
       /** Admin: take a test / filler entry off a patient's record (kept, can be put back). */
       removeVisit: (encounterId: number | string, reason: string) =>
         sendJson<{ ok: boolean; archive_id: number; label: string; removed: Record<string, number>; voided_bills: number }>(
@@ -2163,6 +2163,9 @@ export const api = {
       getRx: (id: string | number) => fetchRaw<any>('/pharmacy/prescriptions/' + id),
       dispense: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/dispense', 'POST',  p),
       cancel:   (id: string | number, p: Record<string, any> = {}) => sendJson<any>('/pharmacy/prescriptions/' + id + '/cancel',   'POST', p),
+      // pharmacy meeting (Dec 2026): the pharmacist changes what is given (the doctor's order is kept), or records it not given
+      modifyRx: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/modify', 'POST', p),
+      notGiven: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/not-given', 'POST', { reason }),
       administer: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/administer', 'POST', p),
       // Allergies
       listAllergies: (patientId: number | string) =>

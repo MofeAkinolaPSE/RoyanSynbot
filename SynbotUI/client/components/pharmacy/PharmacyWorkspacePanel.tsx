@@ -20,8 +20,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
   User, Pill, ClipboardList, ShieldAlert, Undo2, PenLine, Eye,
-  ExternalLink, Loader2, XCircle, Percent
+  ExternalLink, Loader2, XCircle, Percent, Ban
 } from "lucide-react";
+import { RxChangeDialog, orderLine, changedFields } from "@/components/pharmacy/RxChangeDialog";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -79,6 +80,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   const [signatureRowId, setSignatureRowId] = useState<string | number | null>(null);
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [signNow, setSignNow] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
 
   const rxId = String(initialRx.id);
   const { roles: payFirstRoles } = useAuth();
@@ -189,6 +191,17 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
     onError: (e: any) => toast({ title: "Failed to record administration", description: e.message, variant: "destructive" }),
   });
 
+  // Out of stock / not given (pharmacy meeting, Dec 2026): recorded with the reason and taken off the bill
+  const notGivenMut = useMutation({
+    mutationFn: (reason: string) => api.hospital.pharmacy.notGiven(rxId, reason),
+    onSuccess: (res: any) => { toast({ title: "Recorded as not given", description: res?.bill_note }); invalidateAll(); },
+    onError: (e: any) => toast({ title: "Could not record it", description: e.message, variant: "destructive" }),
+  });
+  const askNotGiven = () => {
+    const reason = window.prompt(`${rx.drug_name ?? "This drug"} is not given. Why?`, "Out of stock");
+    if (reason && reason.trim()) notGivenMut.mutate(reason.trim());
+  };
+
   const cancelMut = useMutation({
     mutationFn: () => api.hospital.pharmacy.cancel(rxId, {}),
     onSuccess: () => { toast({ title: "Prescription cancelled" }); invalidateAll(); },
@@ -264,6 +277,16 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   }, [data, rxId, canDispense]);
   const canAdminister = ["dispensed", "partially_dispensed"].includes(status ?? "");
   const canCancel    = !["dispensed", "cancelled"].includes(status ?? "");
+  // the pharmacist may change the order until it is fully given (a product change only before any is given)
+  const canChange    = !["dispensed", "cancelled", "returned"].includes(status ?? "");
+  const changes: any[] = data?.changes ?? [];
+  const afterChange = () => {
+    prefilledFor.current = null;          // the price / quantity are filled again from the changed order
+    setDispenseForm({ ...emptyDispenseForm });
+    invalidateAll();
+    void qc.invalidateQueries({ queryKey: ["pharmacy-panel-visit-rx", encounterId] });
+  };
+  const selectedBatch = availableBatches.find((b: any) => String(b.id) === dispenseForm.batch_id) ?? availableBatches[0];
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -375,6 +398,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                       </p>
                     )}
                     <DetailRow label="Special Instructions" value={rx.special_instructions} />
+                    {rx.not_given_reason && <DetailRow label="Not given" value={rx.not_given_reason} />}
+                    <PharmacyChanges rx={rx} changes={changes} />
                     <DetailRow label="Prescribed by" value={rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined)} />
                     <DetailRow label="Prescribed at" value={rx.prescribed_at
                       ? new Date(rx.prescribed_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
@@ -405,6 +430,29 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                       <p className={cn("font-semibold", remainingQuantity > 0 ? "text-yellow-500" : "text-green-500")}>{remainingQuantity} {rx.unit}</p>
                     </div>
                   </section>
+
+                  {(rx.original_order || canChange) && (
+                    <section className="rounded-md border p-3 text-sm space-y-2">
+                      <div>
+                        <p className="text-xs text-muted-foreground">{rx.original_order ? "Giving (changed by the pharmacy)" : "Prescribed"}</p>
+                        <p className="font-medium">{orderLine(rx)}</p>
+                        {rx.original_order && <p className="text-xs text-muted-foreground mt-0.5">Doctor wrote: {orderLine(rx.original_order)}</p>}
+                      </div>
+                      {canChange && (
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setChangeOpen(true)}>
+                            <PenLine className="h-3.5 w-3.5" /> Change what is given
+                          </Button>
+                          {totalDispensed === 0 && (
+                            <Button size="sm" variant="outline" className="gap-1.5 text-red-600 border-red-500/30 hover:bg-red-500/10"
+                              disabled={notGivenMut.isPending} onClick={askNotGiven}>
+                              <Ban className="h-3.5 w-3.5" /> Not given (out of stock)
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
 
                   {dispensingRecords.length === 0 ? (
                     <p className="text-xs text-muted-foreground">No dispensing events recorded yet.</p>
@@ -580,9 +628,18 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                             onChange={e => setDispenseForm(f => ({ ...f, quantity_dispensed: e.target.value }))} />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-xs">Unit price (₦) <span className="text-muted-foreground">{data?.unit_price ? "from the price list" : "not on the price list - enter it"}</span></Label>
-                          <Input placeholder="Unit price" type="number" value={dispenseForm.unit_cost}
+                          {/* The SELLING price of one (what the patient pays), never what the stock cost (pharmacy meeting, Dec 2026) */}
+                          <Label className="text-xs">Selling price, per {(rx.unit ?? "unit").toString().toLowerCase()} (₦) <span className="text-muted-foreground">{data?.unit_price ? "as billed / price list" : "not on the price list - enter it"}</span></Label>
+                          <Input placeholder="Selling price" type="number" value={dispenseForm.unit_cost}
                             onChange={e => setDispenseForm(f => ({ ...f, unit_cost: e.target.value }))} />
+                          {Number(dispenseForm.unit_cost) > 0 && Number(dispenseForm.quantity_dispensed) > 0 && (
+                            <p className="text-xs text-muted-foreground">
+                              {dispenseForm.quantity_dispensed} × ₦{Number(dispenseForm.unit_cost).toLocaleString()} = <span className="font-medium text-foreground">₦{(Number(dispenseForm.quantity_dispensed) * Number(dispenseForm.unit_cost)).toLocaleString()}</span>
+                            </p>
+                          )}
+                          {selectedBatch?.selling_price != null && Number(selectedBatch.selling_price) > 0 && (
+                            <p className="text-xs text-violet-700 dark:text-violet-400">Batch {selectedBatch.batch_number} sells at its own price: ₦{Number(selectedBatch.selling_price).toLocaleString()}</p>
+                          )}
                         </div>
                         {availableBatches.length > 0 ? (
                           <div className="col-span-2 space-y-1">
@@ -732,6 +789,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
           </>
         )}
       </SheetContent>
+      <RxChangeDialog rx={rx} open={changeOpen} onOpenChange={setChangeOpen} onDone={afterChange} partlyGiven={totalDispensed > 0} />
       {/* The visit's drugs are all given: the HMO patient signs the claims form now (walkthrough, 9 Dec 2026) */}
       <Dialog open={signNow} onOpenChange={setSignNow}>
         <DialogContent className="max-w-md">
@@ -741,6 +799,27 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
         </DialogContent>
       </Dialog>
     </Sheet>
+  );
+}
+
+/** The doctor's order and what the pharmacy changed (who, when, why, and what the bill did). */
+function PharmacyChanges({ rx, changes }: { rx: Record<string, any>; changes: any[] }) {
+  if (!rx.original_order && changes.length === 0) return null;
+  return (
+    <div className="mt-2 rounded-md border border-amber-300/70 bg-amber-50/60 p-2 text-xs dark:border-amber-700 dark:bg-amber-950/20">
+      {rx.original_order && <p><span className="text-muted-foreground">Doctor wrote:</span> <span className="font-medium">{orderLine(rx.original_order)}</span></p>}
+      {changes.map((c) => (
+        <div key={c.id} className="mt-1.5 border-t border-amber-300/50 pt-1.5">
+          <p className="font-medium">
+            {c.kind === "not_given" ? "Not given" : "Changed by the pharmacy"}
+            <span className="font-normal text-muted-foreground"> · {c.changed_by_name ?? "staff"} · {c.changed_at ? new Date(c.changed_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span>
+          </p>
+          {changedFields(c.before, c.after).map((t) => <p key={t}>{t}</p>)}
+          {c.reason && <p className="text-muted-foreground">Why: {c.reason}</p>}
+          {c.bill_note && <p className="text-muted-foreground">Bill: {c.bill_note}</p>}
+        </div>
+      ))}
+    </div>
   );
 }
 
