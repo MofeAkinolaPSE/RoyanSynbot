@@ -1084,6 +1084,7 @@ async def hmo_desk_signature(encounter_id: int, file: UploadFile = File(...), us
     enc = db.table("royan_encounters").select("id").eq("id", encounter_id).limit(1).execute().data
     if not enc:
         raise HTTPException(status_code=404, detail="Visit not found")
+    _require_drugs_posted(encounter_id)
     if file.content_type not in ALLOWED_SIGNATURE_TYPES:
         raise HTTPException(status_code=422, detail="The signature must be a PNG, JPEG or WEBP image")
     contents = await file.read()
@@ -1236,6 +1237,7 @@ def create_sign_request(payload: SignRequestCreate, user=Depends(verify_jwt)):
     if not enc:
         raise HTTPException(status_code=404, detail="Visit not found")
     e = enc[0]
+    _require_drugs_posted(payload.encounter_id)
     drugs = _sign_q("""SELECT drug_name FROM royan_prescriptions WHERE encounter_id = %s AND external_source IS NULL
                        AND status <> 'cancelled' ORDER BY id""", (payload.encounter_id,))
     summary = "HMO claims form for this visit" + (": " + ", ".join(d["drug_name"] for d in drugs if d.get("drug_name")) if drugs else "")
@@ -1248,6 +1250,18 @@ def create_sign_request(payload: SignRequestCreate, user=Depends(verify_jwt)):
                   (payload.station, payload.encounter_id, f"{name}{' (' + e['mrn'] + ')' if e.get('mrn') else ''}", summary,
                    user.get("email") or user.get("sub")))[0]
     return {"request": row}
+
+
+def _require_drugs_posted(encounter_id: int) -> None:
+    """No signature before the pharmacy has posted what it gave (pharmacy meeting, Dec 2026): the patient signs the
+    claims form for the drugs actually dispensed, so every drug on the visit must be dispensed - or recorded not given
+    - first. Otherwise the stock never balances (the patient signed, nobody posted)."""
+    open_rx = _sign_q("""SELECT drug_name FROM royan_prescriptions WHERE encounter_id = %s AND external_source IS NULL
+                         AND status IN ('pending', 'partially_dispensed') ORDER BY id""", (encounter_id,))
+    if open_rx:
+        names = ", ".join(r.get("drug_name") or "a drug" for r in open_rx[:5])
+        raise HTTPException(status_code=409, detail=f"Post the drugs first: {names} not yet dispensed. Dispense each (or mark "
+                                                    "it not given) so the patient signs for what they actually received.")
 
 
 def _receipt_sign_request(payload: SignRequestCreate, user: dict) -> dict:
@@ -1271,7 +1285,7 @@ def _receipt_sign_request(payload: SignRequestCreate, user: dict) -> dict:
 @router.get("/signing/station/{station}")
 def station_request(station: str, user=Depends(verify_jwt)):
     """What the tablet shows: the request waiting for a signature, if any (requests older than 30 minutes lapse)."""
-    rows = _sign_q("""SELECT id, encounter_id, patient_name, summary, created_at FROM royan_signature_requests
+    rows = _sign_q("""SELECT id, encounter_id, purpose, patient_name, summary, created_at FROM royan_signature_requests
                       WHERE station = %s AND status = 'pending' AND created_at > now() - interval '30 minutes'
                       ORDER BY created_at DESC LIMIT 1""", (station,))
     return {"request": rows[0] if rows else None}

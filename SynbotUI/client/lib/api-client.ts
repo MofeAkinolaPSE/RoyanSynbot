@@ -1761,11 +1761,12 @@ export const api = {
       sendToCashier: (encounterId: number | string) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/send-to-cashier', 'POST', {}),
       /** Lab / scan only: open the visit on the lab queue (no vitals, no doctor), order the tests and bill them. */
-      serviceVisit: (p: { patient_id: number; lab_tests: number[]; scans?: number[]; drugs?: { formulary_id: number; quantity: number }[]; clinical_indication?: string;
+      serviceVisit: (p: { patient_id: number; lab_tests: number[]; scans?: number[]; clinical_indication?: string; paper_prescriber?: string;
+                          drugs?: { formulary_id: number; quantity: number; dosage?: string; frequency?: string; duration?: string }[];
                           payer_type?: string; membership_id?: string; payer_hmo_id?: number }) =>
         sendJson<any>('/queue/service-visit', 'POST', p),
       /** Medicines the cashier can sell over the counter, with the price the bill will charge. */
-      counterDrugs: (q?: string, includeControlled = false) => fetchRaw<{ drugs: any[] }>('/queue/counter-drugs?q=' + encodeURIComponent(q ?? '') + (includeControlled ? '&include_controlled=true' : '')),
+      counterDrugs: (q?: string, includeControlled = false, encounterId?: number | string) => fetchRaw<{ drugs: any[] }>('/queue/counter-drugs?q=' + encodeURIComponent(q ?? '') + (includeControlled ? '&include_controlled=true' : '') + (encounterId ? '&encounter_id=' + encounterId : '')),
       /** Admin: take a test / filler entry off a patient's record (kept, can be put back). */
       removeVisit: (encounterId: number | string, reason: string) =>
         sendJson<{ ok: boolean; archive_id: number; label: string; removed: Record<string, number>; voided_bills: number }>(
@@ -2234,6 +2235,8 @@ export const api = {
         drugRates: (formularyId: number | string) =>
           fetchRaw<any>('/pharmacy/inventory/drugs/' + formularyId + '/rates'),
         addDrug: (p: Record<string, any>) => sendJson<any>('/pharmacy/inventory/drugs', 'POST', p),
+        updateDrug: (formularyId: number | string, p: Record<string, any>) => sendJson<any>('/pharmacy/inventory/drugs/' + formularyId, 'PATCH', p),
+        brandLists: (hmoId?: number | string) => fetchRaw<any>('/pharmacy/inventory/brand-lists' + (hmoId ? '?hmo_id=' + hmoId : '')),
         receiveBatch: (formularyId: number | string, p: Record<string, any>) =>
           sendJson<any>('/pharmacy/inventory/drugs/' + formularyId + '/receive', 'POST', p),
         freeStock: () => fetchRaw<any>('/pharmacy/inventory/free-stock'),

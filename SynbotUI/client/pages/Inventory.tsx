@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { UnitCostsPanel } from "@/components/books/UnitCostsPanel";
+import { BrandListsTab } from "@/components/pharmacy/BrandListsTab";
 import { FreeStockTab, FreeStockReminder } from "@/components/pharmacy/FreeStockTab";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -354,6 +355,7 @@ export default function Inventory() {
           <TabsTrigger value="expired">Expired Stock</TabsTrigger>
           <TabsTrigger value="costs">Unit costs</TabsTrigger>
           <TabsTrigger value="free" data-tour-id="inventory-free-stock">Free stock</TabsTrigger>
+          <TabsTrigger value="brands">Brands by payer</TabsTrigger>
           <TabsTrigger value="report">Report</TabsTrigger>
         </TabsList>
 
@@ -569,6 +571,7 @@ export default function Inventory() {
         {/* the same unit costs Finance sees in Roy Books > Stock: pharmacy and finance work from one list */}
         <TabsContent value="costs" className="mt-4"><UnitCostsPanel /></TabsContent>
         <TabsContent value="free" className="mt-4"><FreeStockTab /></TabsContent>
+        <TabsContent value="brands" className="mt-4"><BrandListsTab /></TabsContent>
 
         <TabsContent value="report" className="mt-4">
           <InventoryReportTab />

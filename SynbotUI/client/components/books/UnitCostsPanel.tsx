@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Amount, CsvButton, Empty, ErrorNote, Loading, Section, Stat, useBooks } from "@/components/books/kit";
 import { books, Dict, fmtDate, naira, num } from "@/lib/books-api";
 import { useToast } from "@/hooks/use-toast";
+import { DrugDetailsDialog } from "@/components/pharmacy/DrugDetailsDialog";
 
 /**
  * Unit cost and selling price of every batch in the department chosen in the bar (finance meeting, 9 Dec 2026):
@@ -50,6 +51,7 @@ function PriceReview() {
   const pr = useBooks<Dict>(["price-review"], "/inventory/price-review");
   const [val, setVal] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [editDrug, setEditDrug] = useState<number | string | null>(null);
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState(false);
   const drugs: Dict[] = pr.data?.drugs ?? [];
@@ -80,6 +82,7 @@ function PriceReview() {
 
   return (
     <div className="mb-4 rounded-lg border-2 border-amber-300 bg-amber-50/60 p-3 dark:border-amber-700 dark:bg-amber-950/20">
+      <DrugDetailsDialog drug={editDrug != null ? { id: editDrug } : null} open={editDrug != null} onOpenChange={(o) => { if (!o) setEditDrug(null); }} onSaved={() => void qc.invalidateQueries({ queryKey: ["books"] })} />
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1">
           <p className="font-semibold">Prices to confirm: {num(pr.data.count)} drugs{Number(pr.data.below_cost) ? <span className="text-red-700 dark:text-red-400"> · {num(pr.data.below_cost)} below cost</span> : null}</p>
@@ -102,7 +105,7 @@ function PriceReview() {
                 const cost = d.cost != null ? Number(d.cost) : null;
                 return (
                   <TableRow key={k} className="align-top">
-                    <TableCell>{d.name}<div className="font-mono text-xs text-foreground/70">{d.sku}{d.unit ? ` · per ${String(d.unit).toLowerCase()}` : ""}{d.on_hand != null ? ` · ${num(d.on_hand)} on shelf` : ""}</div></TableCell>
+                    <TableCell>{d.name}<div className="font-mono text-xs text-foreground/70">{d.sku}{d.unit ? ` · per ${String(d.unit).toLowerCase()}` : ""}{d.on_hand != null ? ` · ${num(d.on_hand)} on shelf` : ""} · <button type="button" className="font-sans text-primary hover:underline" onClick={() => setEditDrug(d.formulary_id)}>edit drug</button></div></TableCell>
                     <TableCell className="text-right">{cost == null ? "—" : naira(cost)}</TableCell>
                     <TableCell className={`text-right font-medium ${d.below_cost ? "text-red-600" : ""}`}>{cur == null ? "none" : naira(cur)}{d.below_cost && <div className="text-xs">below cost</div>}</TableCell>
                     <TableCell>
@@ -156,6 +159,7 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
   const [cost, setCost] = useState<Record<string, string>>({});
   const [price, setPrice] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [editDrug, setEditDrug] = useState<number | string | null>(null);
   const ph = useBooks<Dict>(["count-overview"], "/inventory/counts/overview", undefined, pharmacy);
   const st = useQuery<Dict[]>({ queryKey: ["books", "unit-costs-store", dept], queryFn: () => books.get(`/inventory/departments/${dept}`), enabled: !pharmacy, staleTime: 0 });
   const isLoading = pharmacy ? ph.isLoading : st.isLoading;
@@ -185,6 +189,8 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
   const saveCost = async (r: Row) => {
     const v = cost[r.key];
     if (!v || Number(v) <= 0) { toast({ title: "Enter a unit cost above zero", variant: "destructive" }); return; }
+    if (r.price != null && Number(v) > r.price && !r.is_free
+        && !window.confirm(`${r.name}: a cost of ${naira(v)} is above its selling price (${naira(r.price)}) - every sale would lose money.\n\nIs the cost for ONE unit (not a whole pack)? Save it anyway? (Then raise the selling price.)`)) return;
     if (r.unit_cost != null && r.in_books
         && !window.confirm(`Change ${r.name} batch ${r.batch ?? ""} from ${naira(r.unit_cost)} to ${naira(v)} each? What is left of the batch is revalued in the books.`)) return;
     setBusy(`c${r.key}`);
@@ -285,6 +291,7 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
     <Section title={`Unit cost and selling price · ${where}`} actions={<CsvButton filename={`unit-costs-${dept.toLowerCase()}.csv`} rows={rows} />}>
       {isLoading && <Loading />}<ErrorNote error={error} />
       {pharmacy && <PriceReview />}
+      <DrugDetailsDialog drug={editDrug != null ? { id: editDrug } : null} open={editDrug != null} onOpenChange={(o) => { if (!o) setEditDrug(null); }} onSaved={refresh} />
       {loaded && (
         <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Stat label="Stock at cost" value={naira(atCost)} sub={`what the shelf cost · ${num(all.length)} batches`} />
@@ -338,7 +345,7 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
               const pk = r.store ? r.key : String(r.formulary_id);
               return (
                 <TableRow key={r.key} className="align-top">
-                  <TableCell className="break-words">{r.name}{r.code && <div className="font-mono text-xs text-foreground/70">{r.code}</div>}</TableCell>
+                  <TableCell className="break-words">{r.name}{r.code && <div className="font-mono text-xs text-foreground/70">{r.code}</div>}{!r.store && r.formulary_id && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setEditDrug(r.formulary_id!)}>edit drug</button>}</TableCell>
                   <TableCell className="break-all font-mono text-xs">{r.batch ?? "—"}{r.is_free && <span className="ml-1 rounded bg-emerald-100 px-1 font-sans text-[10px] font-medium text-emerald-800">FREE</span>}</TableCell>
                   <TableCell className={`whitespace-nowrap ${r.expired ? "text-red-600" : ""}`}>{r.expiry ? fmtDate(r.expiry) : "—"}</TableCell>
                   <TableCell className="text-right text-base font-medium">{num(r.qty)}</TableCell>

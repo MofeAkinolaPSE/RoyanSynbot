@@ -87,6 +87,7 @@ class DispenseRequest(BaseModel):
     notes: Optional[str] = None
     override_allergy: bool = False      # pharmacist must explicitly acknowledge allergy
     acknowledge_ddi: bool = False       # pharmacist acknowledges DDI warnings
+    brand_override: bool = False        # give a product not on the payer's brand list anyway (pharmacy meeting, Dec 2026)
 
     model_config = {"extra": "ignore"}
 
@@ -313,7 +314,24 @@ def get_prescription(prescription_id: int, user=Depends(verify_jwt)):
         "available_batches": available_batches,
         # what the pharmacist changed from the doctor's order (pharmacy meeting, Dec 2026)
         "changes": prescription_changes.history(prescription_id),
+        # billed / paid / any difference still to pay - shown before the pharmacist changes anything
+        "bill": prescription_changes.bill_state(prescription_id),
+        **_brand_view(rx, resolved_formulary_id),
     }
+
+
+def _brand_view(rx: dict, formulary_id) -> dict:
+    """Who pays for this patient, whether the prescribed product is one their payer gets, and the products that stand
+    in for it (pharmacy meeting, Dec 2026: the pharmacy gives the HMO's brand or the private brand)."""
+    try:
+        from src.services import payer_brands
+        payer = payer_brands.payer_of(rx.get("encounter_id"), rx.get("patient_id"))
+        fid = rx.get("formulary_id") or formulary_id
+        return {"payer": payer, "brand_check": payer_brands.check(fid, payer),
+                "alternatives": payer_brands.alternatives(fid, payer)}
+    except Exception:
+        logger.exception("brand view failed")
+        return {}
 
 
 class PrescriptionModify(BaseModel):
@@ -450,6 +468,20 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
             "message": "Contraindicated drug interaction detected. Set acknowledge_ddi=true to proceed.",
         }
 
+    # Brands by payer (pharmacy meeting, Dec 2026): the product must be one this patient's payer gets - an HMO brand
+    # for an HMO patient, a private brand for a private one. The pharmacist changes the product, or says why not.
+    if not payload.brand_override:
+        try:
+            from src.services import payer_brands
+            payer = payer_brands.payer_of(rx.get("encounter_id"), rx.get("patient_id"))
+            verdict = payer_brands.check(rx.get("formulary_id"), payer)
+        except Exception:
+            logger.exception("brand check failed")
+            verdict = {"ok": True}
+        if not verdict.get("ok"):
+            return {"ok": False, "brand_alert": True, "message": verdict.get("why"),
+                    "alternatives": payer_brands.alternatives(rx.get("formulary_id"), payer)}
+
     # Determine new prescription status from the cumulative dispensed amount
     # (including this call), not just this call in isolation.
     dispensed_qty = payload.quantity_dispensed
@@ -463,8 +495,16 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
     # (audit-correct — a single row can't honestly represent two lots).
     resolved_formulary_id = inv.resolve_formulary_id(rx["drug_name"], rx.get("formulary_id"))
     disp_rows_written: list = []
+    listed = _rx_unit_price(prescription_id, rx, resolved_formulary_id)
     if not payload.unit_cost:
-        payload.unit_cost = _rx_unit_price(prescription_id, rx, resolved_formulary_id)
+        payload.unit_cost = listed
+    elif listed and abs(float(payload.unit_cost) - float(listed)) > 0.009:
+        # a different price at the counter is a price change: the pharmacist's (or admin's), not a technician's
+        # (pharmacy meeting, Dec 2026); a lower price for a patient goes through Request discount
+        roles = set(user.get("roles") or [])
+        if not roles & {"pharmacist", "admin"}:
+            raise HTTPException(status_code=403, detail=f"Only a pharmacist can change the selling price (it is ₦{float(listed):,.2f}). "
+                                                        "For a lower price, dispense at the listed price and request a discount.")
 
     if resolved_formulary_id:
         taken = inv.apply_fefo_deduction(resolved_formulary_id, dispensed_qty, batch_id=payload.batch_id)

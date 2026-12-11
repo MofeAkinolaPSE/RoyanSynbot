@@ -374,6 +374,17 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
             return {"ok": True, "reason": "admitted - on the running bill"}
         if not item:
             return {"ok": False, "reason": "Not billed yet - send the patient to the cashier (the doctor's 'Send to cashier')."}
+        if item["status"] in ("paid", "waived") and source == "prescription":
+            # the pharmacy changed the drug after it was paid and it costs more: the difference is paid first
+            # (pharmacy meeting, Dec 2026) - see services/prescription_changes
+            extra = q1(conn, """SELECT b.id, b.bill_number, b.status, b.released_at, b.patient_balance
+                                FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+                                WHERE i.source='prescription_change' AND i.source_id LIKE %s AND b.status NOT IN ('void','paid','waived')
+                                ORDER BY i.id DESC LIMIT 1""", (f"{source_id}:%",))
+            if extra and not (extra["status"] == "partial" and extra["released_at"]):
+                return {"ok": False, "bill_id": extra["id"], "bill_number": extra["bill_number"],
+                        "reason": f"The pharmacy changed this drug after it was paid: the difference "
+                                  f"(N{float(extra['patient_balance'] or 0):,.2f}, bill {extra['bill_number']}) is paid at the cashier first."}
         if item["status"] in ("paid", "waived"):
             return {"ok": True, "reason": f"bill {item['bill_number']} {item['status']}"}
         if item["status"] == "partial" and item["released_at"]:

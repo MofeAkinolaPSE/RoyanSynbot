@@ -36,7 +36,7 @@ def _bill_line(prescription_id: int) -> Optional[Dict[str, Any]]:
     from src.fin.db import q1, tx
     with tx() as conn:
         return q1(conn, """SELECT i.id AS item_id, i.billing_id, i.quantity, i.unit_price, i.description,
-                                  b.status, b.encounter_id, b.patient_id, b.bill_number,
+                                  b.status, b.encounter_id, b.patient_id, b.bill_number, b.discount_status, b.discount,
                                   EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id
                                           AND COALESCE(p.status, 'posted') <> 'void') AS has_payment
                            FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
@@ -154,6 +154,29 @@ def not_given(rx: Dict[str, Any], reason: str, user: Dict[str, Any]) -> Dict[str
     audit_event("prescription_not_given", {"drug": rx.get("drug_name"), "reason": reason, "bill": bill_note},
                 actor_id=user.get("sub"), subject_type="prescription", subject_id=str(rx["id"]))
     return {"ok": True, "bill_note": bill_note}
+
+
+def bill_state(rx_id: int) -> Optional[Dict[str, Any]]:
+    """Where the drug stands on the bill, so the pharmacist sees it before changing anything: billed or not, paid or
+    not, for how much, and any difference from an earlier change still to pay."""
+    line = _bill_line(rx_id)
+    from src.fin.db import q1, tx
+    with tx() as conn:
+        extra = q1(conn, """SELECT COALESCE(SUM(b.patient_balance), 0) AS due, string_agg(DISTINCT b.bill_number, ', ') AS bills
+                            FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+                            WHERE i.source='prescription_change' AND i.source_id LIKE %s
+                              AND b.status NOT IN ('void','paid','waived')""", (f"{rx_id}:%",))
+    if not line and not float((extra or {}).get("due") or 0):
+        return None
+    out: Dict[str, Any] = {"extra_due": float((extra or {}).get("due") or 0), "extra_bills": (extra or {}).get("bills")}
+    if line:
+        out.update({"bill_number": line["bill_number"], "quantity": float(line["quantity"] or 0),
+                    "unit_price": float(line["unit_price"] or 0),
+                    "amount": round(float(line["quantity"] or 0) * float(line["unit_price"] or 0), 2),
+                    "paid": bool(line["has_payment"]) or line["status"] == "paid", "status": line["status"],
+                    "billing_id": line["billing_id"], "discount_status": line.get("discount_status"),
+                    "discount": float(line.get("discount") or 0)})
+    return out
 
 
 def history(rx_id: int) -> list:

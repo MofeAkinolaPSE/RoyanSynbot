@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from src.db import db, audit_event
 from src.middleware import verify_jwt, require_role
-from src.constants import TABLE_REPLENISHMENT_REQUESTS, INVENTORY_CATEGORY_ALLOWED, TABLE_INVENTORY_BATCHES, TABLE_DISPENSING
+from src.constants import TABLE_REPLENISHMENT_REQUESTS, INVENTORY_CATEGORY_ALLOWED, TABLE_INVENTORY_BATCHES, TABLE_DISPENSING, TABLE_DRUG_FORMULARY
 from src.cache import invalidate_cache_tags
 from src.services import pharmacy_inventory_service as inv
 
@@ -162,6 +162,14 @@ def get_drug_drilldown(formulary_id: int, user=Depends(verify_jwt)):
     detail = inv.get_drug_detail(formulary_id)
     if not detail:
         raise HTTPException(status_code=404, detail=f"Drug {formulary_id} not found")
+    # who the product is for (brands by payer, pharmacy meeting Dec 2026)
+    try:
+        from src.services import payer_brands
+        from src.fin.db import tx as _tx
+        with _tx() as _c:
+            detail["payer_rule"] = payer_brands._rule(_c, formulary_id)
+    except Exception:
+        logger.exception("payer rule read failed")
     return detail
 
 
@@ -331,6 +339,70 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
     else:
         invoice = None
     return {"ok": True, "drug": drug, "batch": batch, "invoice": invoice}
+
+
+class DrugDetailsUpdate(BaseModel):
+    """What the pharmacist may correct on a drug (client, 11 Dec 2026: "as easily modifiable as possible in the right
+    places"): the names, strength, form, the unit it is sold in, and whether it needs a prescription / is controlled."""
+    generic_name: Optional[str] = Field(None, max_length=200)
+    brand_name: Optional[str] = Field(None, max_length=200)
+    strength: Optional[str] = Field(None, max_length=80)
+    form: Optional[str] = None
+    unit: Optional[str] = Field(None, max_length=40)
+    requires_prescription: Optional[bool] = None
+    is_controlled: Optional[bool] = None
+    # brands by payer: who the product is for (all / private / hmo), the named HMOs it is kept for, its generic group
+    sold_to: Optional[str] = None
+    hmo_ids: Optional[list] = None
+    generic_group: Optional[str] = Field(None, max_length=120)
+    reason: Optional[str] = Field(None, max_length=300)
+
+
+DRUG_FORMS = ("tablet", "capsule", "syrup", "injection", "cream", "ointment", "drops", "inhaler", "patch", "suppository", "other")
+
+
+@router.patch("/inventory/drugs/{formulary_id}", dependencies=[Depends(require_role("pharmacist!", "admin"))])
+def update_drug_details(formulary_id: int, payload: DrugDetailsUpdate, user=Depends(verify_jwt)):
+    cur = db.table(TABLE_DRUG_FORMULARY).select("*").eq("id", formulary_id).limit(1).execute().data
+    if not cur:
+        raise HTTPException(status_code=404, detail="Drug not found")
+    upd = {k: (v.strip() if isinstance(v, str) else v) for k, v in payload.model_dump(exclude={"reason", "hmo_ids"}).items() if v is not None}
+    if "generic_group" in upd:
+        upd["generic_group"] = upd["generic_group"].upper() or None
+    if "sold_to" in upd and upd["sold_to"] not in ("all", "private", "hmo"):
+        raise HTTPException(status_code=422, detail="Who it is for must be all, private or hmo")
+    if "form" in upd and upd["form"] not in DRUG_FORMS:
+        raise HTTPException(status_code=422, detail=f"Form must be one of: {', '.join(DRUG_FORMS)}")
+    if upd.get("generic_name") == "" and not (upd.get("brand_name") or cur[0].get("brand_name")):
+        raise HTTPException(status_code=422, detail="The drug needs a name")
+    hmo_changed = False
+    if payload.hmo_ids is not None:
+        from src.services import payer_brands
+        from src.fin.db import tx as _tx
+        with _tx() as _c:
+            before_hmos = sorted(str(h["hmo_id"]) for h in payer_brands._rule(_c, formulary_id)["hmos"])
+        after_hmos = sorted(dict.fromkeys(str(x) for x in payload.hmo_ids if str(x).strip()))
+        if before_hmos != after_hmos:
+            payer_brands.set_rule(formulary_id, None, after_hmos, user)
+            hmo_changed = True
+            audit_event("drug_hmo_brands_set", {"before": before_hmos, "after": after_hmos, "reason": payload.reason},
+                        actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(formulary_id))
+    upd = {k: v for k, v in upd.items() if v != cur[0].get(k)}
+    if not upd:
+        return {"ok": True, "drug": cur[0], "changed": ({"hmo_ids": payload.hmo_ids} if hmo_changed else {})}
+    out = db.table(TABLE_DRUG_FORMULARY).update(upd).eq("id", formulary_id).execute().data
+    audit_event("drug_details_updated", {"before": {k: cur[0].get(k) for k in upd}, "after": upd, "reason": payload.reason},
+                actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(formulary_id))
+    if hmo_changed:
+        upd["hmo_ids"] = payload.hmo_ids
+    return {"ok": True, "drug": (out or cur)[0], "changed": upd}
+
+
+@router.get("/inventory/brand-lists")
+def brand_lists(hmo_id: Optional[int] = None, user=Depends(verify_jwt)):
+    """What is kept for private patients, for HMO patients and for each named HMO (pharmacy meeting, Dec 2026)."""
+    from src.services import payer_brands
+    return payer_brands.lists(hmo_id)
 
 
 @router.post("/inventory/drugs/{formulary_id}/receive", status_code=201, dependencies=[Depends(require_role("pharmacist", "admin"))])

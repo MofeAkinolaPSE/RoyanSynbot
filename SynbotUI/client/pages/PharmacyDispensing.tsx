@@ -9,8 +9,9 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  Pill, RefreshCw, Loader2, ClipboardList, CheckCircle2, Undo2, Boxes,
+  Pill, RefreshCw, Loader2, ClipboardList, CheckCircle2, Undo2, Boxes, FilePlus2,
 } from "lucide-react";
+import { PaperPrescriptionDialog } from "@/components/pharmacy/PaperPrescriptionDialog";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { AlertBanner } from "@/components/AlertBanner";
@@ -94,6 +95,8 @@ export default function PharmacyDispensing() {
   const dispensedCount = stats.dispensed ?? 0;
   const returnedCount  = stats.returned ?? 0;
 
+  const [paperOpen, setPaperOpen] = useState(false);
+
   function openPanel(rx: Prescription, initialTab?: string) {
     setPanelRx(rx);
     setPanelInitialTab(initialTab);
@@ -106,6 +109,7 @@ export default function PharmacyDispensing() {
   return (
     <motion.div className="space-y-6" {...motionTransitions.fadeInUp}>
       <AlertBanner />
+      <PaperPrescriptionDialog open={paperOpen} onClose={() => { setPaperOpen(false); void refetch(); }} />
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -116,6 +120,9 @@ export default function PharmacyDispensing() {
           <p className="text-sm text-muted-foreground">Prescriptions, dispensing, and returns</p>
         </div>
         <div className="flex gap-2">
+          <Button size="sm" className="gap-2" onClick={() => setPaperOpen(true)}>
+            <FilePlus2 className="h-3.5 w-3.5" /> Paper prescription
+          </Button>
           <Button variant="outline" size="sm" className="gap-2" data-tour-id="pharmacy-inventory-link" onClick={() => navigate("/hospital/pharmacy/inventory")}>
             <Boxes className="h-3.5 w-3.5" /> Inventory Workspace
           </Button>

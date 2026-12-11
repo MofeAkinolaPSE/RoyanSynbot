@@ -20,6 +20,7 @@ import { DispensingTrendChart } from "@/components/pharmacy/DispensingTrendChart
 import { HelpHint } from "@/components/help/HelpHint";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { cn } from "@/lib/utils";
+import { DrugDetailsDialog } from "@/components/pharmacy/DrugDetailsDialog";
 
 const INVENTORY_WRITE_ROLES = ["pharmacist", "admin"];
 
@@ -32,7 +33,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
   /** Open straight to a tab, e.g. "receive" for a one-click Refill. */
   initialTab?: string;
 }) {
-  const { roles } = useAuth();
+  const { roles, isPharmTech } = useAuth();
   const canWrite = roles.some(r => INVENTORY_WRITE_ROLES.includes(r) || r === "admin");
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -40,6 +41,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
   const [receiveForm, setReceiveForm] = useState({ ...emptyReceiveForm });
   const [invoice, setInvoice] = useState<InvoiceState>(emptyInvoice); // item 6.1: the supplier's invoice with the delivery
   const [adjustingId, setAdjustingId] = useState<number | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ["inventory-drug", formularyId],
@@ -202,7 +204,12 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                     <DetailRow label="Unit" value={formulary.unit} />
                     <DetailRow label="Requires prescription" value={formulary.requires_prescription ? "Yes" : "No"} />
                     <DetailRow label="Controlled substance" value={formulary.is_controlled ? "Yes" : "No"} />
+                    {canWrite && !isPharmTech && (
+                      <Button size="sm" variant="outline" className="mt-2 w-full" onClick={() => setEditOpen(true)}>Edit drug details (name, form, unit…)</Button>
+                    )}
                   </section>
+                  <DrugDetailsDialog drug={formulary?.id ? formulary : null} open={editOpen} onOpenChange={setEditOpen}
+                    onSaved={() => { void qc.invalidateQueries(); }} />
                 </TabsContent>
 
                 {/* ── Batches ── */}

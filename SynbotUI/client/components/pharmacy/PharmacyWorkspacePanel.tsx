@@ -81,9 +81,13 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [signNow, setSignNow] = useState(false);
   const [changeOpen, setChangeOpen] = useState(false);
+  // brands by payer (pharmacy meeting, Dec 2026): the dispense refused a product this patient's payer does not get
+  const [brandAlert, setBrandAlert] = useState<{ message: string; alternatives: any[] } | null>(null);
+  const [changeTo, setChangeTo] = useState<any | null>(null);
+  const accepted = useRef<Record<string, boolean>>({});
 
   const rxId = String(initialRx.id);
-  const { roles: payFirstRoles } = useAuth();
+  const { roles: payFirstRoles, isPharmTech } = useAuth();
 
   const { data, isLoading } = useQuery({
     queryKey: ["pharmacy-panel-rx", rxId],
@@ -139,7 +143,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   };
 
   const dispenseMut = useMutation({
-    mutationFn: (overrideFlags: Record<string, boolean> = {}) => api.hospital.pharmacy.dispense(rxId, {
+    mutationFn: (overrideFlags: Record<string, boolean> = {}) => { accepted.current = { ...accepted.current, ...overrideFlags }; return api.hospital.pharmacy.dispense(rxId, {
       quantity_dispensed: Number(dispenseForm.quantity_dispensed),
       batch_id: dispenseForm.batch_id ? Number(dispenseForm.batch_id) : undefined,
       batch_number: dispenseForm.batch_id ? undefined : (dispenseForm.batch_number || undefined),
@@ -147,10 +151,11 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
       unit_cost: dispenseForm.unit_cost ? Number(dispenseForm.unit_cost) : undefined,
       counselling_given: dispenseForm.counselling_given,
       counselling_notes: dispenseForm.counselling_notes || undefined,
-      ...overrideFlags,
-    }),
+      ...accepted.current,
+    }); },
     onSuccess: (res: any) => {
       if (res?.ok === false) {
+        if (res.brand_alert) { setBrandAlert({ message: res.message, alternatives: res.alternatives ?? [] }); return; }
         if (res.allergy_alert) setSafetyAlert({ kind: "allergy", items: res.allergies ?? [], message: res.message });
         else if (res.ddi_alert) setSafetyAlert({ kind: "ddi", items: res.interactions ?? [], message: res.message });
         return;
@@ -158,6 +163,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
       toast({ title: "Dispensed", description: `${dispenseForm.quantity_dispensed} ${rx.unit ?? ""} — status: ${res.prescription_status}` });
       setDispenseForm({ ...emptyDispenseForm });
       setSafetyAlert(null);
+      setBrandAlert(null);
+      accepted.current = {};
       invalidateAll();
       // walkthrough (9 Dec 2026): go on to the next drug on the visit; when the last one is given, an HMO patient signs
       const next = visitDrugs.find((d) => String(d.id) !== rxId && ["pending", "partially_dispensed"].includes(d.status));
@@ -264,6 +271,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   // The dispense form starts with what the doctor prescribed (the quantity still to give) and the drug's price, so
   // the pharmacist checks and confirms instead of typing. Filled once per prescription; their edits are kept.
   const prefilledFor = useRef<string | null>(null);
+  // another drug of the visit opened in this panel: its alerts and overrides start afresh
+  useEffect(() => { setBrandAlert(null); setSafetyAlert(null); accepted.current = {}; }, [rxId]);
   useEffect(() => {
     if (!data || prefilledFor.current === rxId || !canDispense) return;
     prefilledFor.current = rxId;
@@ -282,6 +291,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   const changes: any[] = data?.changes ?? [];
   const afterChange = () => {
     prefilledFor.current = null;          // the price / quantity are filled again from the changed order
+    setBrandAlert(null);
+    accepted.current = {};
     setDispenseForm({ ...emptyDispenseForm });
     invalidateAll();
     void qc.invalidateQueries({ queryKey: ["pharmacy-panel-visit-rx", encounterId] });
@@ -400,7 +411,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                     <DetailRow label="Special Instructions" value={rx.special_instructions} />
                     {rx.not_given_reason && <DetailRow label="Not given" value={rx.not_given_reason} />}
                     <PharmacyChanges rx={rx} changes={changes} />
-                    <DetailRow label="Prescribed by" value={rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined)} />
+                    <DetailRow label="Prescribed by" value={rx.paper_prescriber ? `${rx.paper_prescriber} (paper prescription)` : (rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined))} />
                     <DetailRow label="Prescribed at" value={rx.prescribed_at
                       ? new Date(rx.prescribed_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
                       : undefined}
@@ -431,6 +442,43 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                     </div>
                   </section>
 
+                  {/* Brands by payer (pharmacy meeting, Dec 2026): the product this patient's payer gets */}
+                  {data?.payer && (
+                    <BrandBox payer={data.payer} check={brandAlert ? { ok: false, why: brandAlert.message } : data.brand_check}
+                      alternatives={brandAlert?.alternatives?.length ? brandAlert.alternatives : (data.alternatives ?? [])}
+                      canChange={canChange && totalDispensed === 0}
+                      onPick={(alt) => { setChangeTo(alt); setChangeOpen(true); }}
+                      onOverride={brandAlert ? () => { if (window.confirm("Give this product even though it is not on this patient's brand list?")) dispenseMut.mutate({ brand_override: true }); } : undefined} />
+                  )}
+                  {/* Discount before payment (pharmacy meeting, Dec 2026): asked here, approved by an admin from anywhere;
+                      the bill cannot be paid until it is decided. The cashier does not give discounts. */}
+                  {data?.bill?.billing_id && !data.bill.paid && (
+                    data.bill.discount_status === "pending" ? (
+                      <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                        Discount of ₦{Number(data.bill.discount).toLocaleString()} on bill {data.bill.bill_number} is waiting for an admin's approval - the bill cannot be paid until it is decided.
+                      </p>
+                    ) : (
+                      <Button size="sm" variant="outline" className="gap-1.5" onClick={async () => {
+                        const amt = window.prompt(`Discount on ${rx.drug_name ?? "this drug"} (bill ${data.bill.bill_number}, ₦${Number(data.bill.amount ?? 0).toLocaleString()}). Amount in naira:`);
+                        if (!amt || !(Number(amt) > 0)) return;
+                        const why = window.prompt("Why? (the admin sees this)");
+                        if (!why || !why.trim()) return;
+                        try {
+                          await api.hospital.billing.requestDiscount(data.bill.billing_id, Number(amt), `Pharmacy - ${rx.drug_name ?? ""}: ${why.trim()}`);
+                          toast({ title: "Discount sent for approval", description: "The admin is notified. The bill waits for the decision." });
+                          invalidateAll();
+                        } catch (e: any) { toast({ title: "Could not request it", description: e?.message, variant: "destructive" }); }
+                      }}>
+                        <Percent className="h-3.5 w-3.5" /> Request a discount (admin approves)
+                      </Button>
+                    )
+                  )}
+                  {Number(data?.bill?.extra_due) > 0 && (
+                    <div className="rounded-md border-2 border-amber-400 bg-amber-50 p-3 text-sm dark:bg-amber-950/30">
+                      <p className="font-semibold text-amber-900 dark:text-amber-200">₦{Number(data.bill.extra_due).toLocaleString()} still to pay for the change</p>
+                      <p className="text-xs text-amber-900/80 dark:text-amber-200/80">The drug was changed after it was paid (bill {data.bill.extra_bills}). Send the patient to the cashier for the difference before handing it over.</p>
+                    </div>
+                  )}
                   {(rx.original_order || canChange) && (
                     <section className="rounded-md border p-3 text-sm space-y-2">
                       <div>
@@ -630,7 +678,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                         <div className="space-y-1">
                           {/* The SELLING price of one (what the patient pays), never what the stock cost (pharmacy meeting, Dec 2026) */}
                           <Label className="text-xs">Selling price, per {(rx.unit ?? "unit").toString().toLowerCase()} (₦) <span className="text-muted-foreground">{data?.unit_price ? "as billed / price list" : "not on the price list - enter it"}</span></Label>
-                          <Input placeholder="Selling price" type="number" value={dispenseForm.unit_cost}
+                          <Input placeholder="Selling price" type="number" value={dispenseForm.unit_cost} readOnly={isPharmTech && !!data?.unit_price}
+                            title={isPharmTech ? "Only a pharmacist changes the price - for less, request a discount after dispensing" : undefined}
                             onChange={e => setDispenseForm(f => ({ ...f, unit_cost: e.target.value }))} />
                           {Number(dispenseForm.unit_cost) > 0 && Number(dispenseForm.quantity_dispensed) > 0 && (
                             <p className="text-xs text-muted-foreground">
@@ -789,7 +838,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
           </>
         )}
       </SheetContent>
-      <RxChangeDialog rx={rx} open={changeOpen} onOpenChange={setChangeOpen} onDone={afterChange} partlyGiven={totalDispensed > 0} />
+      <RxChangeDialog rx={rx} open={changeOpen} onOpenChange={(o) => { setChangeOpen(o); if (!o) setChangeTo(null); }} onDone={afterChange} partlyGiven={totalDispensed > 0}
+        bill={data?.bill ?? null} currentPrice={data?.unit_price ? Number(data.unit_price) : undefined} initialDrug={changeTo} />
       {/* The visit's drugs are all given: the HMO patient signs the claims form now (walkthrough, 9 Dec 2026) */}
       <Dialog open={signNow} onOpenChange={setSignNow}>
         <DialogContent className="max-w-md">
@@ -799,6 +849,48 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
         </DialogContent>
       </Dialog>
     </Sheet>
+  );
+}
+
+/** Who pays, whether the prescribed product is one their payer gets, and the products that stand in for it. */
+function BrandBox({ payer, check, alternatives, canChange, onPick, onOverride }: {
+  payer: any; check?: { ok: boolean; why?: string } | null; alternatives: any[]; canChange: boolean;
+  onPick: (alt: any) => void; onOverride?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const bad = check && check.ok === false;
+  const others = alternatives.filter((a) => !a.current);
+  if (!bad && others.length === 0) {
+    return <p className="text-xs text-muted-foreground">Paying: <span className="font-medium text-foreground">{payer.kind === "hmo" ? `HMO${payer.hmo_name ? ` · ${payer.hmo_name}` : ""}` : payer.kind === "staff" ? "Staff scheme" : "Private"}</span></p>;
+  }
+  const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString()}`;
+  return (
+    <section className={cn("rounded-md border p-3 text-sm space-y-2", bad ? "border-2 border-red-400 bg-red-50 dark:bg-red-950/20" : "")}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs">Paying: <span className="font-semibold">{payer.kind === "hmo" ? `HMO${payer.hmo_name ? ` · ${payer.hmo_name}` : ""}` : payer.kind === "staff" ? "Staff scheme" : "Private"}</span></p>
+        {!bad && <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setOpen((o) => !o)}>{open ? "Hide" : `Other products of this drug (${others.length})`}</Button>}
+      </div>
+      {bad && <p className="font-medium text-red-700 dark:text-red-300">{check?.why}</p>}
+      {(bad || open) && (
+        <ul className="divide-y rounded border bg-background">
+          {alternatives.map((a) => (
+            <li key={a.id} className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+              <span className="min-w-0">
+                <span className={cn("font-medium", a.current && "underline")}>{a.name}</span>
+                <span className="text-muted-foreground"> · {a.price != null ? naira(a.price) : "no price"} · {a.on_hand > 0 ? `${Number(a.on_hand).toLocaleString()} in stock` : "out of stock"}</span>
+                {!a.payer_ok && <span className="ml-1 text-red-600">not for this patient</span>}
+                {a.current && <span className="ml-1 text-muted-foreground">(prescribed)</span>}
+              </span>
+              {!a.current && a.payer_ok && canChange && (
+                <Button size="sm" variant="outline" className="h-6 shrink-0 px-2 text-xs" onClick={() => onPick(a)}>Give this instead</Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {bad && !canChange && <p className="text-xs text-muted-foreground">Part of it was given already: change the quantity, or mark the rest not given.</p>}
+      {onOverride && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onOverride}>Give it anyway</Button>}
+    </section>
   );
 }
 

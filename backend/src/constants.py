@@ -512,6 +512,9 @@ STAFF_ROLES: list[str] = [
     "doctor",
     "nurse",
     "pharmacist",
+    # Pharmacy meeting (Dec 2026): a pharmacy technician dispenses like a pharmacist but does not set prices, edit
+    # drugs or the HMO brand lists (middleware: "pharm_tech" passes a "pharmacist" check unless it is "pharmacist!")
+    "pharm_tech",
     "lab",
     "radiology",
     "receptionist",

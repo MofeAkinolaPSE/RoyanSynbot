@@ -567,7 +567,20 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
     bill["billed_by_name"] = "Hope (imported)" if bill.get("billed_by") == "hope_sync" else who(bill.get("billed_by"))
     for p in pays:
         p["received_by_name"] = who(p.get("received_by"))
-    return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or []}
+    # Medicines the pharmacy has not looked at yet: it may still change one (out of stock, another strength), and a
+    # change after payment sends the patient back to pay the difference - the cashier is told (client, 11 Dec 2026)
+    rx_ids = [int(i["source_id"]) for i in (items.data or []) if i.get("source") == "prescription" and str(i.get("source_id") or "").isdigit()]
+    unchecked: list = []
+    if rx_ids and bill.get("status") not in ("paid", "void", "waived"):
+        try:
+            from src.fin.db import q as _q, tx as _tx
+            with _tx() as _c:
+                unchecked = [r["drug_name"] for r in _q(_c, """SELECT drug_name FROM royan_prescriptions WHERE id = ANY(%s)
+                                                               AND status = 'pending' AND modified_at IS NULL""", (rx_ids,))]
+        except Exception:
+            unchecked = []
+    return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
+            "pharmacy_unchecked": unchecked}
 
 
 @router.post("/bills/{bill_id}/payment")
@@ -1578,7 +1591,8 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
         note = _q1(conn, """SELECT subjective, assessment, plan FROM royan_encounter_notes WHERE encounter_id=%s
                             ORDER BY (signed_at IS NULL), created_at DESC LIMIT 1""", (enc["id"],)) if enc else None
         meds = _q(conn, """SELECT p.id, p.drug_name, p.dosage, p.frequency, p.duration, p.quantity,
-                                  d.drug_name AS dispensed_name, d.quantity_dispensed, d.total_cost, d.signature_url, d.dispensed_at
+                                  d.drug_name AS dispensed_name, d.quantity_dispensed, d.total_cost, d.signature_url, d.dispensed_at,
+                                  d.dispensed_by, p.status
                            FROM royan_prescriptions p LEFT JOIN LATERAL (
                                SELECT * FROM royan_dispensing x WHERE x.prescription_id=p.id ORDER BY x.dispensed_at DESC LIMIT 1) d ON true
                            WHERE p.encounter_id=%s ORDER BY p.prescribed_at""", (enc["id"],)) if enc else []
@@ -1596,7 +1610,18 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
     medications = [{"name": _drug_name(m), "dosage": _dosage(m),
                     "duration": m.get("duration"), "quantity": m.get("quantity_dispensed") or m.get("quantity"),
                     "cost": priced.get(str(m["id"]), float(m.get("total_cost") or 0)), "dispensed": bool(m.get("dispensed_at"))}
-                   for m in meds if str(m["id"]) not in excluded_rx]
+                   for m in meds if str(m["id"]) not in excluded_rx
+                   # a drug the pharmacy did not give (out of stock...) is not claimed (pharmacy meeting, Dec 2026)
+                   and not (m.get("status") == "cancelled" and not m.get("dispensed_at"))]
+    # who gave the drugs: the pharmacist's name prints on the form beside the patient's signature
+    dispensers: list = []
+    try:
+        from src.services.clinical_shared import attach_staff_names
+        given = [m for m in meds if m.get("dispensed_by") and m.get("dispensed_at")]
+        attach_staff_names(given, {"dispensed_by": "dispensed_by_name"})
+        dispensers = list(dict.fromkeys(m.get("dispensed_by_name") for m in given if m.get("dispensed_by_name")))
+    except Exception:
+        dispensers = []
     # the patient signs once for the visit (HMO desk or pharmacy pad); an older visit falls back to the drug-collection
     # signature. Embedded inline: the image route needs a token an <img> tag cannot send.
     from src.signatures import signature_data_url
@@ -1669,6 +1694,7 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
             "consultation", "registration", "lab", "radiology", "imaging", "procedure", "surgery", "theatre", "ward",
             "admission", "nursing", "pharmacy", "drug"})],
         "medications": medications,
+        "dispensed_by": ", ".join(dispensers) or None,
         "total": total,
         "not_covered": [{"description": i["description"], "cost": float(i["gross_amount"] or 0)} for i in not_covered],
         "approval_codes": sorted({i["hmo_approval_code"] for i in items if i.get("hmo_approval_code")}),
@@ -1853,7 +1879,12 @@ def _generate_receipt_number(entity: str = "ROYAN") -> Optional[str]:
 
 @router.post("/bills/{bill_id}/request-discount")
 def request_discount(bill_id: int, payload: DiscountRequest, user=Depends(verify_jwt)):
-    """Cashier applies a discount, which goes to an admin for a decision."""
+    """A discount is asked for and goes to an admin for a decision (approved from anywhere - the admin is notified).
+    Pharmacy meeting (Dec 2026): the cashier does not give discounts - their job is to receive payment; the
+    department (the pharmacy, the doctor, finance, the HMO desk) asks for it."""
+    roles = {str(r) for r in (user.get("roles") or [])}
+    if roles and roles <= {"cashier", "receptionist"}:
+        raise HTTPException(status_code=403, detail="The cashier does not give discounts - the department asks for one and an admin approves it.")
     bill = _get_bill(bill_id)
     if bill.get("status") == "paid":
         raise HTTPException(status_code=409, detail="This bill is already settled.")
@@ -1879,6 +1910,18 @@ def request_discount(bill_id: int, payload: DiscountRequest, user=Depends(verify
         {"bill_id": bill_id, "amount": payload.amount, "reason": payload.reason},
         actor_id=user.get("sub"), subject_type="bill", subject_id=str(bill_id),
     )
+    # the approvers hear of it wherever they are (laptop or phone) - the bill waits for their decision
+    try:
+        from src.fin.db import q as _q, tx as _tx
+        from src.services.staff_workspace import notify
+        with _tx() as _c:
+            approvers = [r["id"] for r in _q(_c, """SELECT id::text AS id FROM royan_users WHERE is_active
+                                                    AND roles && ARRAY['admin','management']::text[]""")]
+            notify(_c, approvers, "discount_request", "warning",
+                   f"Discount to approve: ₦{float(payload.amount):,.2f} on bill {bill.get('bill_number') or bill_id}",
+                   payload.reason, link_type="bill", link_id=str(bill_id), actor=user.get("sub"))
+    except Exception as exc:
+        logger.warning("Discount notification failed: %s", exc)
     invalidate_cache_tags("billing", "hospital", "executive")
     return {"ok": True, "discount_status": "pending", "discount": payload.amount}
 
