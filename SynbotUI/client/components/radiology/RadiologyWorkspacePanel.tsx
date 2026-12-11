@@ -399,6 +399,12 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
 
                 {/* ── Report ── */}
                 <TabsContent value="report" className="mt-0 space-y-4">
+                  {order.payment && !order.payment.ok && !order.pacs_study_uid && (
+                    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+                      <p className="font-semibold">Awaiting payment - the client pays before the scan</p>
+                      <p className="mt-0.5">{order.payment.reason}</p>
+                    </div>
+                  )}
                   <section>
                     <SectionLabel icon={<ImageIcon className="h-3.5 w-3.5" />} label="Images" />
                     <PatientImages orderId={order.id} waiting={!order.report && !order.pacs_study_uid && order.status !== "cancelled"} />

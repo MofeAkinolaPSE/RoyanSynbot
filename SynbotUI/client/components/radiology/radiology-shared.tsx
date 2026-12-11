@@ -114,12 +114,13 @@ export function WorkflowProgress({ status, verified }: { status?: string; verifi
  * arrive, so nobody has to click Start scan / End test.
  */
 export function scanStage(o: { status?: string | null; pacs_study_uid?: string | null; images_received_at?: string | null;
-  verified_at?: string | null; report?: string | null }): { key: string; label: string; cls: string } {
+  verified_at?: string | null; report?: string | null; payment?: { ok: boolean } | null }): { key: string; label: string; cls: string } {
   const st = o.status ?? "ordered";
   if (st === "cancelled") return { key: "cancelled", label: "Cancelled", cls: ORDER_STATUS_COLORS.cancelled };
   if (st === "reported" && o.verified_at) return { key: "ready", label: "Result ready", cls: ORDER_STATUS_COLORS.reported };
   if (st === "reported") return { key: "verify", label: "Reported - to verify", cls: "bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30" };
   if (o.pacs_study_uid || o.images_received_at) return { key: "report", label: "Awaiting report", cls: "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30" };
+  if (o.payment && !o.payment.ok) return { key: "pay", label: "Awaiting payment", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/40" };
   if (st === "in_progress") return { key: "images", label: "Awaiting images", cls: ORDER_STATUS_COLORS.in_progress };
   return { key: "scan", label: "Awaiting scan", cls: ORDER_STATUS_COLORS.ordered };
 }

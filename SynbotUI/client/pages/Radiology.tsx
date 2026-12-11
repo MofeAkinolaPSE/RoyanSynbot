@@ -33,7 +33,7 @@ import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspa
 import { ImageServerCard } from "@/components/radiology/ImageServerCard";
 import { openImages } from "@/components/radiology/PatientImages";
 import { ViewReportButton } from "@/components/reports/ResultReport";
-import { ImageIcon, UserPlus } from "lucide-react";
+import { Banknote, ImageIcon, UserPlus } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { HelpHint } from "@/components/help/HelpHint";
 import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
@@ -42,7 +42,7 @@ import { ScancareDashboard, ScancareToBill } from "@/components/radiology/Scanca
 import { ScancareBilling } from "@/components/radiology/ScancareBilling";
 import { ReferredPatients, ReferringDoctors } from "@/components/radiology/ScancareReferrals";
 import {
-  StatusBadge, StageBadge, UrgencyBadge, ModalityBadge, elapsed, MODALITY_COLORS, URGENCY_LEFT_BORDER,
+  StageBadge, UrgencyBadge, ModalityBadge, elapsed, MODALITY_COLORS, URGENCY_LEFT_BORDER,
 } from "@/components/radiology/radiology-shared";
 
 const MODALITIES = ["xray", "ultrasound", "ct", "mri", "ecg", "echo", "fluoroscopy", "mammography", "endoscopy", "other"];
@@ -328,7 +328,7 @@ export default function Radiology() {
                         {/* Actions (walkthrough, 10 Dec 2026): the next step as the main button, images beside it, the
                             rest under More - each opens exactly what it says */}
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                          <WorklistActions group={group} order={order} onOpen={(o, t, m) => openPanel(o, t, m, group)} />
+                          <WorklistActions group={group} order={order} onOpen={(o, t, m) => openPanel(o, t, m, group)} onBill={() => setTab("billing")} />
                         </TableCell>
                       </TableRow>
                       );
@@ -433,9 +433,10 @@ function nextInVisit(group: RadiologyOrder[]): RadiologyOrder {
 }
 
 /** The worklist's Actions cell: the next step for the visit, View images, and More. */
-function WorklistActions({ group, order, onOpen }: {
+function WorklistActions({ group, order, onOpen, onBill }: {
   group: RadiologyOrder[]; order: RadiologyOrder;
   onOpen: (o: RadiologyOrder, tab?: string, mode?: "view" | "edit") => void;
+  onBill: () => void;
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -465,7 +466,22 @@ function WorklistActions({ group, order, onOpen }: {
   // "Awaiting report" by itself when its images arrive. Start scan stays under More (it records the start time and
   // checks a private patient has paid).
   const imagesIn = !!((order as any).pacs_study_uid || (order as any).images_received_at);
-  if (st === "ordered" || st === "scheduled" || st === "in_progress") {
+  // Pay before the scan: an unpaid private client shows "Take payment" (the Scancare invoice opens on Receive) or,
+  // with no invoice yet, "Bill study" - the scan waits until it is paid.
+  const pay = (order as any).payment as { ok: boolean; reason?: string; bill_id?: number; bill_number?: string } | undefined;
+  const [payBill, setPayBill] = useState<any | null>(null);
+  if (pay && !pay.ok && !imagesIn) {
+    primary = pay.bill_id ? (
+      <Button size="sm" className="h-8 gap-1 bg-amber-600 hover:bg-amber-700" title={pay.reason}
+        onClick={() => setPayBill({ id: pay.bill_id, bill_number: pay.bill_number })}>
+        <Banknote className="h-3.5 w-3.5" />Take payment
+      </Button>
+    ) : (
+      <Button size="sm" className="h-8 gap-1 bg-amber-600 hover:bg-amber-700" title={pay.reason} onClick={onBill}>
+        <Banknote className="h-3.5 w-3.5" />Bill study
+      </Button>
+    );
+  } else if (st === "ordered" || st === "scheduled" || st === "in_progress") {
     primary = (
       <Button size="sm" variant={imagesIn ? "default" : "outline"} className="h-8 gap-1" onClick={() => onOpen(order, "report", "edit")}>
         <PenLine className="h-3.5 w-3.5" />Write report
@@ -479,6 +495,8 @@ function WorklistActions({ group, order, onOpen }: {
 
   return (
     <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+      {payBill && <BillingWorkspacePanel key={payBill.id} bill={payBill} receive
+        onClose={() => { setPayBill(null); void qc.invalidateQueries({ queryKey: ["radiology-orders"] }); }} />}
       {primary}
       {order.patient_mrn && (
         <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => void openImages(undefined, order.patient_mrn)}>
