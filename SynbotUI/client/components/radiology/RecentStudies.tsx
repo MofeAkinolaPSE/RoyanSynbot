@@ -1,19 +1,30 @@
 /**
- * Scancare › Recent studies (walkthrough, 10 Dec 2026): what the X-ray / CT consoles sent to the image server, newest
- * first, each with its patient and the scan order it belongs to - so a radiologist sees what has come in and goes
- * straight to the images or the report. The Worklist stays the day-to-day list of orders; this is the uploads view.
+ * Scancare › Recent studies: what the X-ray / CT / ultrasound consoles sent to the image server, newest first, each
+ * with its patient and the scan order it belongs to.
+ *
+ * 11 Dec 2026: laid out and worked like the Worklist - status, a main button for the next step (Write report /
+ * Verify / View report), Images, and a ⋯ menu. A row opens the same side panel. Images that arrived without a scan
+ * order (the client was scanned without being booked on Synbot) get "Write report" too: it books the order from the
+ * study, linked to the images, and opens the report.
  */
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, ExternalLink, FileText, ImageIcon, Loader2, PanelRightOpen, PenLine, Search, TriangleAlert, UserRound } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink, FileText, History, ImageIcon, Loader2, MoreHorizontal, PenLine, ScanLine, Search, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
 import { openImages } from "@/components/radiology/PatientImages";
+import { ViewReportButton } from "@/components/reports/ResultReport";
+import { ModalityBadge, StageBadge } from "@/components/radiology/radiology-shared";
 
 export type RecentStudy = {
   id: string; study_uid: string; date?: string; time?: string; description: string; accession: string; modalities: string[];
@@ -48,24 +59,24 @@ const PERIODS = [
   { key: "all", label: "All recent", days: null },
 ] as const;
 
-function ReportState({ s }: { s: RecentStudy }) {
-  const o = s.order;
-  if (!s.app_patient) return <span className="inline-flex items-center gap-1 text-sm text-amber-700 dark:text-amber-400"><TriangleAlert className="h-4 w-4" />Patient ID not recognised</span>;
-  if (!o) return <span className="text-sm text-muted-foreground">No scan order found</span>;
-  if (o.verified) return <span className="inline-flex items-center gap-1 text-sm text-green-700 dark:text-green-400"><CheckCircle2 className="h-4 w-4" />Reported &amp; verified</span>;
-  if (o.has_report) return <span className="text-sm font-medium text-amber-700 dark:text-amber-400">Reported - to verify</span>;
-  return <span className="text-sm font-semibold text-red-700 dark:text-red-400">Awaiting report</span>;
-}
+const DICOM_TO_MODALITY: Record<string, string> = { CR: "xray", DX: "xray", DR: "xray", US: "ultrasound", CT: "ct", MR: "mri", MG: "mammography", RF: "fluoroscopy" };
+
+type OpenOrder = (order: { id: number | string; patient_name?: string; patient_mrn?: string }, tab?: string, mode?: "view" | "edit") => void;
+
+/** The study's order as the stage badge reads it. */
+const stageOf = (o: NonNullable<RecentStudy["order"]>) => ({
+  status: o.status, pacs_study_uid: o.linked ? "linked" : "images", report: o.has_report ? "yes" : null, verified_at: o.verified ? "yes" : null,
+});
 
 export function RecentStudies({ onOpenOrder }: {
   /** open the scan order's panel (tab "report", mode "edit" to write it) */
-  onOpenOrder: (order: { id: number | string; patient_name?: string; patient_mrn?: string }, tab?: string, mode?: "view" | "edit") => void;
+  onOpenOrder: OpenOrder;
 }) {
-  const navigate = useNavigate();
   const { data, isLoading, error } = useRecentStudies();
   const [period, setPeriod] = useState<(typeof PERIODS)[number]["key"]>("7");
   const [needsReport, setNeedsReport] = useState(false);
   const [search, setSearch] = useState("");
+  const toReport = (s: RecentStudy) => !!s.app_patient && (!s.order || !s.order.has_report) && s.order?.status !== "cancelled";
 
   const rows = useMemo(() => {
     const all = data?.studies ?? [];
@@ -77,7 +88,7 @@ export function RecentStudies({ onOpenOrder }: {
     return all.filter((s) => {
       const at = receivedAt(s);
       if (days !== null && days !== undefined && (!at || at < from)) return false;
-      if (needsReport && (!s.order || s.order.has_report)) return false;
+      if (needsReport && !toReport(s)) return false;
       if (!t) return true;
       return [s.app_patient?.name, s.patient_name, s.app_patient?.mrn, s.patient_id, s.description, s.order?.test_name]
         .some((v) => String(v ?? "").toLowerCase().includes(t));
@@ -89,7 +100,7 @@ export function RecentStudies({ onOpenOrder }: {
   }
   if (error) return <p className="py-10 text-center text-sm text-muted-foreground">The image server could not be reached.</p>;
 
-  const awaiting = (data?.studies ?? []).filter((s) => s.order && !s.order.has_report).length;
+  const awaiting = (data?.studies ?? []).filter(toReport).length;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -117,83 +128,21 @@ export function RecentStudies({ onOpenOrder }: {
           ) : rows.length === 0 ? (
             <p className="py-12 text-center text-sm text-muted-foreground">No images received in this period.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b bg-muted/40 text-left text-xs font-semibold text-muted-foreground">
-                    <th className="px-3 py-2.5">Received</th>
-                    <th className="px-3 py-2.5">Patient</th>
-                    <th className="px-3 py-2.5">Study</th>
-                    <th className="px-3 py-2.5 text-right">Images</th>
-                    <th className="px-3 py-2.5">Report</th>
-                    <th className="px-3 py-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((s) => {
-                    const at = receivedAt(s);
-                    const o = s.order;
-                    const who = s.app_patient ? { id: o?.id ?? 0, patient_name: s.app_patient.name, patient_mrn: s.app_patient.mrn } : null;
-                    return (
-                      <tr key={s.id} onClick={o && who ? () => onOpenOrder({ ...who, id: o.id }, "report") : undefined}
-                        className={cn("border-b last:border-0 align-top hover:bg-muted/30", o && who && "cursor-pointer")}>
-                        <td className="whitespace-nowrap px-3 py-2.5">
-                          {at ? at.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}
-                          <div className="text-xs text-muted-foreground">{at ? at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""}</div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <div className="font-medium">{s.app_patient?.name ?? s.patient_name ?? "Unknown"}</div>
-                          <div className="font-mono text-xs text-muted-foreground">{s.app_patient?.mrn ?? s.patient_id ?? ""}</div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {s.modalities.map((m) => <Badge key={m} variant="outline" className="text-[11px]">{m}</Badge>)}
-                            <span>{o?.test_name ?? (s.description || "Study")}</span>
-                          </div>
-                          {o && <div className="text-xs text-muted-foreground">Order #{o.id}{o.linked ? "" : " · matched by date"}</div>}
-                        </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">{s.images ?? "—"}</td>
-                        <td className="px-3 py-2.5"><ReportState s={s} /></td>
-                        <td className="px-3 py-2.5">
-                          <div className="flex flex-wrap justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            {o && who && (
-                              <Button size="sm" variant={o.has_report ? "default" : "outline"} className="h-8 gap-1" title="The patient's scan panel, as on the Worklist: details, images and report, history"
-                                onClick={() => onOpenOrder({ ...who, id: o.id }, "report")}>
-                                <PanelRightOpen className="h-3.5 w-3.5" />Open
-                              </Button>
-                            )}
-                            <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => void openImages(s as any, undefined, { beside: true })}>
-                              <ImageIcon className="h-3.5 w-3.5" />Images
-                            </Button>
-                            {o && who && !o.has_report && (
-                              <Button size="sm" className="h-8 gap-1" onClick={() => onOpenOrder({ ...who, id: o.id }, "report", "edit")}>
-                                <PenLine className="h-3.5 w-3.5" />Write report
-                              </Button>
-                            )}
-                            {o && who && o.has_report && !o.verified && (
-                              <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => onOpenOrder({ ...who, id: o.id }, "report")}>
-                                <FileText className="h-3.5 w-3.5" />Verify
-                              </Button>
-                            )}
-                            {s.app_patient ? (
-                              <Button size="sm" variant="ghost" className="h-8 gap-1" title="Open the patient's record"
-                                onClick={() => navigate(`/hospital/patients/${s.app_patient!.mrn}`)}>
-                                <UserRound className="h-3.5 w-3.5" />Record
-                              </Button>
-                            ) : (
-                              <Button size="sm" variant="ghost" className="h-8 gap-1" title="Correct the Patient ID on the Image server tab"
-                                onClick={() => navigate("/hospital/radiology?tab=images")}>
-                                <ExternalLink className="h-3.5 w-3.5" />Fix ID
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[96px]">Received</TableHead>
+                  <TableHead>Patient</TableHead>
+                  <TableHead>Study</TableHead>
+                  <TableHead className="w-[70px] text-right">Images</TableHead>
+                  <TableHead className="w-[170px]">Status</TableHead>
+                  <TableHead className="w-[1%] whitespace-nowrap text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((s) => <StudyRow key={s.id} s={s} onOpenOrder={onOpenOrder} />)}
+              </TableBody>
+            </Table>
           )}
         </CardContent>
       </Card>
@@ -201,3 +150,114 @@ export function RecentStudies({ onOpenOrder }: {
   );
 }
 
+function StudyRow({ s, onOpenOrder }: { s: RecentStudy; onOpenOrder: OpenOrder }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [booking, setBooking] = useState(false);
+  const at = receivedAt(s);
+  const o = s.order;
+  const p = s.app_patient;
+  const who = p ? { patient_name: p.name, patient_mrn: p.mrn } : null;
+  const open = (tab?: string, mode?: "view" | "edit") => { if (o && who) onOpenOrder({ ...who, id: o.id }, tab, mode); };
+
+  // Images with no scan order: book it from the study, then open the report
+  const bookAndWrite = async () => {
+    if (!p) return;
+    setBooking(true);
+    try {
+      const r = await api.hospital.radiology.orderFromStudy({ study_uid: s.study_uid, patient_id: p.id, modalities: s.modalities,
+        description: s.description || undefined, study_date: s.date });
+      void qc.invalidateQueries({ queryKey: ["pacs-recent"] });
+      void qc.invalidateQueries({ queryKey: ["radiology-orders"] });
+      if (!r.existing) toast({ title: `Scan order #${r.order_id} booked from the images`, description: "It is on Not yet billed for the cashier." });
+      onOpenOrder({ ...who!, id: r.order_id }, "report", "edit");
+    } catch (e: any) {
+      toast({ title: "Could not book the order", description: e?.message, variant: "destructive" });
+    }
+    setBooking(false);
+  };
+
+  let primary: React.ReactNode = null;
+  if (!p) {
+    primary = (
+      <Button size="sm" variant="outline" className="h-8 gap-1 border-amber-500/50 text-amber-800 dark:text-amber-300"
+        title="The Patient ID on these images is not a hospital number" onClick={() => navigate("/hospital/radiology?tab=images")}>
+        <ExternalLink className="h-3.5 w-3.5" />Fix ID
+      </Button>
+    );
+  } else if (!o) {
+    primary = (
+      <Button size="sm" className="h-8 gap-1" disabled={booking} onClick={bookAndWrite}>
+        {booking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PenLine className="h-3.5 w-3.5" />}Write report
+      </Button>
+    );
+  } else if (!o.has_report) {
+    primary = <Button size="sm" className="h-8 gap-1" onClick={() => open("report", "edit")}><PenLine className="h-3.5 w-3.5" />Write report</Button>;
+  } else if (!o.verified) {
+    primary = <Button size="sm" className="h-8 gap-1 bg-green-600 hover:bg-green-700" onClick={() => open("report")}><ShieldCheck className="h-3.5 w-3.5" />Verify</Button>;
+  } else {
+    primary = <ViewReportButton kind="scan" orderIds={[o.id]} className="h-8" label="View report" />;
+  }
+
+  const modality = DICOM_TO_MODALITY[(s.modalities[0] ?? "").toUpperCase()] ?? o?.modality ?? "other";
+  return (
+    <TableRow onClick={o && who ? () => open("report") : undefined}
+      className={cn("transition-colors hover:bg-muted/50", o && who && "cursor-pointer")}>
+      <TableCell className="whitespace-nowrap text-sm">
+        {at ? at.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}
+        <div className="text-xs text-muted-foreground">{at ? at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""}</div>
+      </TableCell>
+      <TableCell>
+        <div className="text-sm font-medium leading-tight">{p?.name ?? s.patient_name ?? "Unknown"}</div>
+        <div className="font-mono text-xs text-muted-foreground">{p?.mrn ?? s.patient_id ?? ""}</div>
+      </TableCell>
+      <TableCell className="text-sm">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <ModalityBadge modality={o?.modality ?? modality} />
+          <span className="truncate font-medium">{o?.test_name ?? (s.description && s.description.toLowerCase() !== "study" ? s.description : "Study")}</span>
+        </div>
+        {o && <div className="text-xs text-muted-foreground">Order #{o.id}{o.linked ? "" : " · matched by date"}</div>}
+      </TableCell>
+      <TableCell className="text-right tabular-nums">{s.images ?? "—"}</TableCell>
+      <TableCell>
+        {!p ? (
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"><TriangleAlert className="h-3.5 w-3.5" />Patient ID not recognised</span>
+        ) : o ? (
+          <StageBadge order={stageOf(o)} />
+        ) : (
+          <Badge variant="outline" className="border-red-500/30 bg-red-500/15 text-xs text-red-700 dark:text-red-300">Awaiting report · no order</Badge>
+        )}
+      </TableCell>
+      <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+          {primary}
+          <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => void openImages(s as any, undefined, { beside: true })}>
+            <ImageIcon className="h-3.5 w-3.5" />Images
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline" className="h-8 w-8 p-0" aria-label="More actions"><MoreHorizontal className="h-4 w-4" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              {o && who && <DropdownMenuItem onClick={() => open("detail")}><ScanLine className="mr-2 h-4 w-4" />Open details</DropdownMenuItem>}
+              {o && who && o.has_report && !o.verified && (
+                <DropdownMenuItem onClick={() => open("report", "edit")}><FileText className="mr-2 h-4 w-4" />Modify report</DropdownMenuItem>
+              )}
+              {o && who && <DropdownMenuItem onClick={() => open("history")}><History className="mr-2 h-4 w-4" />Previous studies</DropdownMenuItem>}
+              <DropdownMenuItem onClick={() => void openImages(s as any)}><ExternalLink className="mr-2 h-4 w-4" />Images in a new tab</DropdownMenuItem>
+              {p ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => navigate(`/hospital/patients/${p.mrn}`)}><UserRound className="mr-2 h-4 w-4" />Patient record</DropdownMenuItem>
+                </>
+              ) : (
+                <DropdownMenuItem onClick={() => navigate("/hospital/radiology?tab=images")}><TriangleAlert className="mr-2 h-4 w-4" />Fix the Patient ID</DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}

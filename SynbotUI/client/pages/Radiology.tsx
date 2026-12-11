@@ -1,5 +1,5 @@
 import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -71,6 +71,8 @@ export default function Radiology() {
   // ?tab=billing opens Scancare's own Billing & cashier (Scancare Books links here)
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(searchParams.get("tab") ?? "dashboard");
+  // a link to ?tab=... from inside the page (e.g. Fix ID on Recent studies) switches the tab too
+  useEffect(() => { const t = searchParams.get("tab"); if (t) setTab(t); }, [searchParams]);
   // "active" = still to do, any day; reported scans move to "Reported today" (starts empty each morning)
   const [statusFilter, setStatusFilter]     = useState("active");
   const [modalityFilter, setModalityFilter] = useState("all");

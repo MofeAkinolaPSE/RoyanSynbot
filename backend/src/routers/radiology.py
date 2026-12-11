@@ -544,19 +544,21 @@ def list_report_templates(
 ):
     """List canned-findings report templates, e.g. to populate a study-type
     picker before the radiologist edits and submits their report."""
-    query = (
-        db.table(TABLE_REPORT_TEMPLATES)
-        .select("id,modality,body_part,variant_name,template_text,source_file")
-        .eq("is_active", True)
-        .order("variant_name")
-        .limit(limit)
-    )
-    if modality:
-        query = query.eq("modality", modality.lower())
-    if search:
-        query = query.ilike("variant_name", f"%{search.strip()}%")
-    result = query.execute()
-    return {"templates": result.data or [], "count": len(result.data or [])}
+    # Search (11 Dec 2026): the name, the study type and the wording, hyphens ignored ("xray" finds "X-RAY -
+    # ..."), names matching first.
+    from src.fin.db import q, tx
+    s = (search or "").strip()
+    norm = "%" + s.replace("-", "").replace(" ", "%") + "%" if s else None
+    with tx() as conn:
+        rows = q(conn, f"""
+            SELECT id, modality, body_part, variant_name, template_text, source_file FROM {TABLE_REPORT_TEMPLATES}
+             WHERE is_active
+               AND (%(mod)s::text IS NULL OR modality = %(mod)s)
+               AND (%(s)s::text IS NULL OR replace(variant_name, '-', '') ILIKE %(s)s OR modality ILIKE %(s)s
+                    OR template_text ILIKE %(s)s OR (%(s)s ILIKE '%%xray%%' AND modality = 'xray'))
+             ORDER BY (%(s)s::text IS NOT NULL AND replace(variant_name, '-', '') ILIKE %(s)s) DESC, variant_name
+             LIMIT %(lim)s""", {"mod": modality.lower() if modality else None, "s": norm, "lim": limit})
+    return {"templates": rows, "count": len(rows)}
 
 
 @router.get("/templates/{template_id}")
