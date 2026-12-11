@@ -1,3 +1,4 @@
+import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -93,6 +94,7 @@ export default function HospitalPatients() {
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
+  const [payer, setPayer] = useState<Payer>(EMPTY_PAYER);
   const [cprsMrn, setCprsMrn] = useState<string | null>(null);
 
   // Hospital KPIs
@@ -144,11 +146,12 @@ export default function HospitalPatients() {
   const fromFrontDesk = !!(location.state as any)?.fromFrontDesk;
   useEffect(() => { if (fromFrontDesk) setDialogOpen(true); }, [fromFrontDesk]);
   const registerMut = useMutation({
-    mutationFn: () => api.hospital.patients.register(form),
+    mutationFn: () => api.hospital.patients.register({ ...form, ...payerFields(payer) } as any),
     onSuccess: (res: any) => {
       toast({ title: "Patient registered", description: `${form.first_name} ${form.last_name} added to registry${res?.mrn ? ` (${res.mrn})` : ""}.` });
       setDialogOpen(false);
       setForm({ ...emptyForm });
+      setPayer(EMPTY_PAYER);
       void qc.invalidateQueries({ queryKey: ["patients-search"] });
       if (fromFrontDesk && res?.patient?.id) navigate("/hospital/front-desk", { state: { prefillPatient: res.patient } });
     },
@@ -160,7 +163,7 @@ export default function HospitalPatients() {
     [],
   );
 
-  const canSubmit = form.first_name.trim() && form.last_name.trim();
+  const canSubmit = form.first_name.trim() && form.last_name.trim() && payerReady(payer);
 
   return (
     <motion.div className="space-y-6" {...motionTransitions.fadeInUp}>
@@ -254,7 +257,7 @@ export default function HospitalPatients() {
                     onClick={() => setCprsMrn(p.mrn)}
                   >
                     <TableCell className="font-mono text-xs font-semibold text-primary">{p.mrn}</TableCell>
-                    <TableCell className="font-medium">{displayName(p)}</TableCell>
+                    <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}</TableCell>
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
                     <TableCell className="text-sm">
@@ -319,7 +322,7 @@ export default function HospitalPatients() {
                     onClick={() => setCprsMrn(p.mrn)}
                   >
                     <TableCell className="font-mono text-xs font-semibold text-primary">{p.mrn}</TableCell>
-                    <TableCell className="font-medium">{displayName(p)}</TableCell>
+                    <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}</TableCell>
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
                     <TableCell className="text-sm">{p.phone || "—"}</TableCell>
@@ -410,13 +413,9 @@ export default function HospitalPatients() {
               <Label>Address</Label>
               <Input value={form.address} onChange={e => field("address", e.target.value)} placeholder="Street, City, State" />
             </div>
-            <div className="space-y-1">
-              <Label>HMO Provider</Label>
-              <Input value={form.hmo_provider} onChange={e => field("hmo_provider", e.target.value)} placeholder="e.g. AXA Mansard" />
-            </div>
-            <div className="space-y-1">
-              <Label>HMO ID</Label>
-              <Input value={form.hmo_id} onChange={e => field("hmo_id", e.target.value)} placeholder="Membership number" />
+            <div className="col-span-2 space-y-1">
+              <Label>Who pays</Label>
+              <PayerChooser value={payer} onChange={setPayer} />
             </div>
             <div className="space-y-1">
               <Label>Next of Kin Name</Label>

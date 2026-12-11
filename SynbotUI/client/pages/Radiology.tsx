@@ -39,6 +39,7 @@ import { HelpHint } from "@/components/help/HelpHint";
 import { WalkInOrderDialog } from "@/components/radiology/WalkInOrderDialog";
 import { ScancareDashboard, ScancareToBill } from "@/components/radiology/ScancareDashboard";
 import { ScancareBilling } from "@/components/radiology/ScancareBilling";
+import { ReferredPatients, ReferringDoctors } from "@/components/radiology/ScancareReferrals";
 import {
   StatusBadge, UrgencyBadge, ModalityBadge, elapsed, MODALITY_COLORS, URGENCY_LEFT_BORDER,
 } from "@/components/radiology/radiology-shared";
@@ -207,13 +208,22 @@ export default function Radiology() {
           <TabsTrigger value="worklist" data-tour-id="radiology-worklist-tab">Worklist</TabsTrigger>
           {recent.data && <TabsTrigger value="recent">Recent studies</TabsTrigger>}
           <TabsTrigger value="tobill">Not yet billed</TabsTrigger>
+          <TabsTrigger value="referrals">Patients referred</TabsTrigger>
+          <TabsTrigger value="doctors">Referring doctors</TabsTrigger>
           <TabsTrigger value="stats">TAT & Volume</TabsTrigger>
           {canManageImages && <TabsTrigger value="images" data-tour-id="radiology-image-server-tab">Image server</TabsTrigger>}
         </TabsList>
 
         {canManageImages && <TabsContent value="images" className="mt-4"><ImageServerCard /></TabsContent>}
 
-        <TabsContent value="dashboard" className="mt-4"><ScancareDashboard /></TabsContent>
+        <TabsContent value="dashboard" className="mt-4 space-y-4">
+          <ScancareDashboard />
+          {recent.data && (
+            <RecentStudies onOpenOrder={(o, t, m) => openPanel({ id: String(o.id), patient_name: o.patient_name, patient_mrn: o.patient_mrn }, t, m)} />
+          )}
+        </TabsContent>
+        <TabsContent value="referrals" className="mt-4"><ReferredPatients /></TabsContent>
+        <TabsContent value="doctors" className="mt-4"><ReferringDoctors /></TabsContent>
         <TabsContent value="billing" className="mt-4"><ScancareBilling /></TabsContent>
         <TabsContent value="tobill" className="mt-4"><ScancareToBill /></TabsContent>
         <TabsContent value="recent" className="mt-4">
