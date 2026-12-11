@@ -2170,6 +2170,23 @@ export const api = {
       // open (inpatient) prescriptions: only the doctor stops one; open / one-off before anything is given
       discontinue: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/discontinue', 'POST', { reason }),
       setOpen: (id: string | number, is_open: boolean) => sendJson<any>('/pharmacy/prescriptions/' + id + '/open', 'POST', { is_open }),
+      // ward requisitions, consumables in use, stock vs what is owed (pharmacy meeting, Dec 2026)
+      requisitions: {
+        departments: () => fetchRaw<{ departments: { code: string; name: string }[] }>('/pharmacy/requisition-departments'),
+        list: (status: 'open' | 'issued' | 'cancelled' | 'all' = 'open', mine = false) =>
+          fetchRaw<any>('/pharmacy/requisitions?status=' + status + (mine ? '&mine=true' : '')),
+        get: (id: number | string) => fetchRaw<any>('/pharmacy/requisitions/' + id),
+        create: (p: Record<string, any>) => sendJson<any>('/pharmacy/requisitions', 'POST', p),
+        issue: (id: number | string, p: { collected_by: string; lines?: { line_id: number; quantity: number }[] }) =>
+          sendJson<any>('/pharmacy/requisitions/' + id + '/issue', 'POST', p),
+        cancel: (id: number | string, reason: string) => sendJson<any>('/pharmacy/requisitions/' + id + '/cancel', 'POST', { reason }),
+        inUse: (state: 'open' | 'finished' | 'all' = 'open', department?: string) =>
+          fetchRaw<any>('/pharmacy/consumables-in-use?state=' + state + (department ? '&department=' + encodeURIComponent(department) : '')),
+        openContainer: (p: Record<string, any>) => sendJson<any>('/pharmacy/consumables-in-use', 'POST', p),
+        finished: (id: number | string) => sendJson<any>('/pharmacy/consumables-in-use/' + id + '/finished', 'POST', {}),
+        spend: (months = 6) => fetchRaw<any>('/pharmacy/consumables-spend?months=' + months),
+        stockVsOwed: () => fetchRaw<any>('/pharmacy/stock-vs-owed'),
+      },
       administer: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/administer', 'POST', p),
       // Allergies
       listAllergies: (patientId: number | string) =>

@@ -351,6 +351,7 @@ class DrugDetailsUpdate(BaseModel):
     unit: Optional[str] = Field(None, max_length=40)
     requires_prescription: Optional[bool] = None
     is_controlled: Optional[bool] = None
+    charge_to_patient: Optional[bool] = None    # false: the ward's own use (Dettol, plaster...), never on a patient's bill
     # brands by payer: who the product is for (all / private / hmo), the named HMOs it is kept for, its generic group
     sold_to: Optional[str] = None
     hmo_ids: Optional[list] = None

@@ -292,6 +292,14 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         price = _drug_price(conn, p["formulary_id"], p["drug_name"])
         royan.append({"description": p["drug_name"] or "Medication", "category": "pharmacy", "quantity": float(p["quantity"] or 1),
                       "unit_price": price, "source": "prescription", "source_id": str(p["id"]), "priced": price > 0})
+    # items the ward asked the pharmacy for this patient (a requisition), once issued (pharmacy meeting, Dec 2026)
+    for l in q(conn, """SELECT id, item_name, qty_issued, unit_price FROM royan_requisition_lines
+                        WHERE encounter_id=%s AND charge_patient AND qty_issued > 0""", (encounter_id,)):
+        if ("requisition_line", str(l["id"])) in billed:
+            continue
+        price = float(l["unit_price"] or 0)
+        royan.append({"description": f"{l['item_name']} (ward requisition)", "category": "pharmacy", "quantity": float(l["qty_issued"]),
+                      "unit_price": price, "source": "requisition_line", "source_id": str(l["id"]), "priced": price > 0})
     return {"ROYAN": royan, "SCANCARE": scancare}
 
 

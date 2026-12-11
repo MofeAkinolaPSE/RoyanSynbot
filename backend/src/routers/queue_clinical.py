@@ -747,6 +747,7 @@ def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1
     with _tx() as conn:
         rows = _q(conn, """
             SELECT f.id, f.generic_name, f.brand_name, f.strength, f.form, f.unit, f.requires_prescription, f.is_controlled,
+                   f.charge_to_patient, f.category,
                    r.p AS price,         -- the selling price only, never the cost
                    (SELECT COALESCE(SUM(b.quantity_on_hand), 0) FROM royan_inventory_batches b WHERE b.formulary_id = f.id
                        AND b.quantity_on_hand > 0 AND COALESCE(b.status, 'AVAILABLE') = 'AVAILABLE'

@@ -31,6 +31,7 @@ import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 import { StayActivity } from "@/components/wards/StayActivity";
 import { RunningDrugs } from "@/components/wards/RunningDrugs";
+import { RequisitionDialog } from "@/components/pharmacy/RequisitionDialog";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { RemoveVisitButton } from "@/components/patient/RemoveFromRecord";
 
@@ -215,6 +216,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
   // The doctor's side of the stay (ward-round notes, new prescriptions): the same doctor's panel as the OPD and IPD queues.
   const [doctorTab, setDoctorTab] = useState<string | null>(null);
   const [promptOpen, setPromptOpen] = useState(false);   // item 4.2
+  const [askPharmacy, setAskPharmacy] = useState(false);
   const [orderName, setOrderName] = useState("");
   const [orderUrgency, setOrderUrgency] = useState("routine");
   const resetOrder = () => { setOrderKind(null); setOrderName(""); setOrderUrgency("routine"); };
@@ -515,6 +517,9 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                             <Button variant="outline" size="sm" className="h-8 gap-1.5 border-amber-400 text-amber-700" disabled={off} onClick={() => setPromptOpen(true)}>
                               <BellRing className="h-3.5 w-3.5" /> Prompt doctor
                             </Button>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => setAskPharmacy(true)}>
+                              <Pill className="h-3.5 w-3.5" /> Ask the pharmacy
+                            </Button>
                           </div>
                         </div>
                       );
@@ -535,6 +540,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                     })()}
 
                     {b.current_encounter_id && <RunningDrugs encounterId={b.current_encounter_id} />}
+                    <RequisitionDialog open={askPharmacy} onClose={() => setAskPharmacy(false)}
+                      patient={b.current_patient_id ? { id: b.current_patient_id, name: b.patient_name ?? undefined } : null} />
 
                     {orderKind && b.current_encounter_id && (
                       <div className="mt-3 space-y-2 rounded-md border p-3">

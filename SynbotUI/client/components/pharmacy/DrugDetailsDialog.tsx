@@ -42,7 +42,7 @@ export function DrugDetailsDialog({ drug, open, onOpenChange, onSaved }: {
     const init = {
       generic_name: src.generic_name ?? "", brand_name: src.brand_name ?? "", strength: src.strength ?? "",
       form: src.form ?? "other", unit: src.unit ?? "", requires_prescription: src.requires_prescription !== false,
-      is_controlled: !!src.is_controlled,
+      is_controlled: !!src.is_controlled, charge_to_patient: src.charge_to_patient !== false,
       sold_to: rule?.sold_to ?? src.sold_to ?? "all", generic_group: rule?.generic_group ?? src.generic_group ?? "",
       hmo_ids: (rule?.hmos ?? []).map((h: any) => String(h.hmo_id)).sort().join(","),
     };
@@ -102,6 +102,9 @@ export function DrugDetailsDialog({ drug, open, onOpenChange, onSaved }: {
           onChange={(e) => setF((s) => ({ ...s, requires_prescription: e.target.checked }))} /> Needs a prescription (unticked: can be sold over the counter)</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!f.is_controlled}
           onChange={(e) => setF((s) => ({ ...s, is_controlled: e.target.checked }))} /> Controlled drug</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!f.charge_to_patient}
+          onChange={(e) => setF((s) => ({ ...s, charge_to_patient: e.target.checked }))} /> Charged to the patient it is used on
+          <span className="text-xs text-muted-foreground">(unticked: the ward's own use - Dettol, plaster - opened at cost, nobody billed)</span></label>
         {/* Brands by payer (pharmacy meeting, Dec 2026) */}
         <div className="space-y-2 rounded-md border p-2">
           <p className="text-xs font-semibold">Who this product is for</p>

@@ -12,6 +12,7 @@ import {
   Pill, RefreshCw, Loader2, ClipboardList, CheckCircle2, Undo2, Boxes, FilePlus2,
 } from "lucide-react";
 import { PaperPrescriptionDialog } from "@/components/pharmacy/PaperPrescriptionDialog";
+import { RequisitionsQueue } from "@/components/pharmacy/Requisitions";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { AlertBanner } from "@/components/AlertBanner";
@@ -96,6 +97,10 @@ export default function PharmacyDispensing() {
   const returnedCount  = stats.returned ?? 0;
 
   const [paperOpen, setPaperOpen] = useState(false);
+  // ward requisitions waiting (pharmacy meeting, Dec 2026)
+  const { data: reqData } = useQuery({ queryKey: ["requisitions", "open"], queryFn: () => api.hospital.pharmacy.requisitions.list("open"),
+                                       refetchInterval: 30_000 });
+  const openReqs = (reqData?.requisitions ?? []).length;
 
   function openPanel(rx: Prescription, initialTab?: string) {
     setPanelRx(rx);
@@ -157,8 +162,12 @@ export default function PharmacyDispensing() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="prescriptions" data-tour-id="pharmacy-queue">Prescriptions</TabsTrigger>
+          <TabsTrigger value="requisitions" className="gap-1.5">Ward requisitions
+            {openReqs > 0 && <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white">{openReqs}</span>}
+          </TabsTrigger>
           <TabsTrigger value="returns">Returns</TabsTrigger>
         </TabsList>
+        <TabsContent value="requisitions"><RequisitionsQueue /></TabsContent>
 
         {/* ── Prescriptions Tab ─────────────────────────────────────────── */}
         <TabsContent value="prescriptions" className="space-y-4">
