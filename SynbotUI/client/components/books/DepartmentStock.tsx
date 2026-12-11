@@ -11,6 +11,7 @@ import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { act, Amount, CsvButton, Empty, ErrorNote, Loading, Section, Stat, useBooks } from "@/components/books/kit";
 import { books, Dict, fmtDate, naira, num, today } from "@/lib/books-api";
 import { askConfirm } from "@/lib/ask";
+import { StockKindChoice } from "@/components/stores/SupplierInvoiceFields";
 
 
 /** Where the store screens read and write: Roy Books (finance's view, can put a store in the books) or the departments'
@@ -292,7 +293,9 @@ function StorePricing({ batches }: { batches: Dict[] }) {
 
 /** The department-store item panel: the same shape as Pharmacy › Inventory — Detail, Stock (batches), Pricing,
  *  Trend, Bin card, and Adjust / Receive — so a reagent or vaccine reads like a drug does. */
-export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClose: () => void }) {
+export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | null; onClose: () => void;
+  /** "adjust" opens straight on Receive new stock (the card's Refill button). */
+  initialTab?: "detail" | "adjust" }) {
   const qc = useQueryClient();
   const api = useContext(StoreApiContext);
   const [tab, setTab] = useState("detail");
@@ -302,11 +305,12 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
   // batch already on the shelf. Receiving is the default — it is what staff reach for most.
   const [mode, setMode] = useState<"receive" | "move">("receive");
   const [rf, setRf] = useState({ item_code: "", batch_number: "", manufacture_date: "", expiry_date: "", quantity: "", unit_cost: "", reorder_level: "" });
+  const [rfFree, setRfFree] = useState(false);
   useEffect(() => {
-    setBatchId(given?.id ?? null); setTab("detail"); setMode("receive");
+    setBatchId(given?.id ?? null); setTab(initialTab ?? "detail"); setMode("receive"); setRfFree(false);
     setRf({ item_code: given?.item_code ?? "", batch_number: "", manufacture_date: "", expiry_date: "", quantity: "", unit_cost: "",
       reorder_level: given?.reorder_level != null ? String(given.reorder_level) : "" });
-  }, [given?.id]);
+  }, [given?.id, initialTab]);
   const { data: full } = useStore<Dict>(["dept-item", batchId], `/inventory/department-stock/${batchId}`, undefined, !!given && batchId != null);
   const item: Dict | null = given ? { ...given, ...(full ?? {}) } : null;
   const [f, setF] = useState({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "" });
@@ -352,8 +356,9 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
     setBusy(true);
     const r = await act(() => api.post(`/inventory/departments/${item!.department}/items`, {
       item_name: item!.item_name, item_code: rf.item_code || undefined, batch_number: rf.batch_number || undefined,
-      manufacture_date: rf.manufacture_date || undefined, expiry_date: rf.expiry_date || undefined, quantity: rf.quantity || undefined, unit_cost: rf.unit_cost || undefined,
-      reorder_level: rf.reorder_level || undefined }), "Stock received");
+      manufacture_date: rf.manufacture_date || undefined, expiry_date: rf.expiry_date || undefined, quantity: rf.quantity || undefined,
+      unit_cost: rfFree ? undefined : rf.unit_cost || undefined, free: rfFree || undefined,
+      reorder_level: rf.reorder_level || undefined }), rfFree ? "Free stock received" : "Stock received");
     setBusy(false);
     if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); onClose(); }
   };
@@ -362,7 +367,7 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
   const moveOpts = MOVES.filter((m) => m.value !== "RECEIVE");
   const footer = tab !== "adjust" ? undefined
     : mode === "receive"
-      ? <Button disabled={busy || !rf.quantity} onClick={receiveSubmit}>{busy ? "Saving…" : "Add stock"}</Button>
+      ? <Button disabled={busy || !rf.quantity} onClick={receiveSubmit}>{busy ? "Saving…" : rfFree ? "Add free stock" : "Add stock"}</Button>
       : <Button disabled={busy || !f.quantity || !f.reason.trim() || after < 0 || after === cur} onClick={submit}>{busy ? "Saving…" : "Save movement"}</Button>;
 
   const cell = "px-2 py-1.5";
@@ -405,11 +410,11 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
               <TableHeader><TableRow><TableHead>Batch</TableHead><TableHead>Made</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
               <TableBody>{batches.map((b) => (
                 <TableRow key={b.id} className={b.expired || (b.expiry_date && b.expiry_date < today()) ? "text-red-600" : ""}>
-                  <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
+                  <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}{b.is_free && <span className="ml-1 rounded bg-emerald-100 px-1 font-sans text-[10px] font-medium text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200">FREE</span>}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{b.manufacture_date ? fmtDate(b.manufacture_date) : "—"}</TableCell>
                   <TableCell>{b.expiry_date ? fmtDate(b.expiry_date) : "—"}</TableCell>
                   <TableCell className="text-right">{num(b.quantity)}</TableCell>
-                  <TableCell className="text-right">{b.unit_cost ? naira(b.unit_cost) : <span className="text-xs text-amber-600">no cost</span>}</TableCell>
+                  <TableCell className="text-right">{b.is_free ? <span className="text-xs text-emerald-700 dark:text-emerald-300">free</span> : b.unit_cost ? naira(b.unit_cost) : <span className="text-xs text-amber-600">no cost</span>}</TableCell>
                   <TableCell className="text-right"><Amount value={b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)} blankZero /></TableCell>
                 </TableRow>
               ))}</TableBody>
@@ -479,6 +484,7 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
             {mode === "receive" ? (
               /* A new delivery — adds a new batch of this item to the shelf, the same as Add item. */
               <div className="space-y-3">
+                <StockKindChoice free={rfFree} onChange={setRfFree} />
                 <p className="text-xs text-muted-foreground">A new delivery of <span className="font-medium text-foreground">{item.item_name}</span> — enter the batch and quantity received. It is added as a new batch on the {DEPT_LABEL[item.department] ?? item.department} shelf.</p>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1"><Label className="text-xs">Code</Label><Input value={rf.item_code} onChange={(e) => setRf({ ...rf, item_code: e.target.value })} /></div>
@@ -486,11 +492,13 @@ export function DeptAdjust({ item: given, onClose }: { item: Dict | null; onClos
                   <div className="space-y-1"><Label className="text-xs">Manufactured</Label><Input type="date" value={rf.manufacture_date} onChange={(e) => setRf({ ...rf, manufacture_date: e.target.value })} /></div>
                   <div className="space-y-1"><Label className="text-xs">Expiry</Label><Input type="date" value={rf.expiry_date} onChange={(e) => setRf({ ...rf, expiry_date: e.target.value })} /></div>
                   <div className="space-y-1"><Label className="text-xs">Quantity received</Label><Input type="number" value={rf.quantity} onChange={(e) => setRf({ ...rf, quantity: e.target.value })} /></div>
-                  <div className="space-y-1"><Label className="text-xs">Unit cost</Label><Input type="number" placeholder={item.unit_cost ? String(item.unit_cost) : "0"} value={rf.unit_cost} onChange={(e) => setRf({ ...rf, unit_cost: e.target.value })} /></div>
+                  <div className="space-y-1"><Label className="text-xs">Unit cost</Label>{rfFree
+                    ? <Input disabled value="Free (nil cost)" />
+                    : <Input type="number" placeholder={item.unit_cost ? String(item.unit_cost) : "0"} value={rf.unit_cost} onChange={(e) => setRf({ ...rf, unit_cost: e.target.value })} />}</div>
                   <div className="space-y-1"><Label className="text-xs">Reorder level</Label><Input type="number" value={rf.reorder_level} onChange={(e) => setRf({ ...rf, reorder_level: e.target.value })} /></div>
                 </div>
                 {rf.quantity && Number(rf.quantity) > 0 && (
-                  <div className="rounded-md border px-3 py-2 text-sm">Adds <span className="font-semibold">{num(rf.quantity)}</span> to the shelf · {naira(Number(rf.quantity) * Number(rf.unit_cost || item.unit_cost || 0))} at cost{item.in_books ? " · posts a journal" : " · not in the books yet"}</div>
+                  <div className="rounded-md border px-3 py-2 text-sm">Adds <span className="font-semibold">{num(rf.quantity)}</span> to the shelf · {rfFree ? "free, at nil cost" : `${naira(Number(rf.quantity) * Number(rf.unit_cost || item.unit_cost || 0))} at cost`}{item.in_books ? " · posts a journal" : " · not in the books yet"}</div>
                 )}
               </div>
             ) : (
@@ -542,6 +550,7 @@ export function DeptAdd({ open, dept, onClose, initialName, initialItem }: { ope
   const api = useContext(StoreApiContext);
   const blank = { department: dept, item_name: "", item_code: "", batch_number: "", manufacture_date: "", expiry_date: "", quantity: "", unit_cost: "", reorder_level: "" };
   const [f, setF] = useState(blank);
+  const [free, setFree] = useState(false);
   const [busy, setBusy] = useState(false);
   // Opened from a "known item" chip (e.g. a vaccine from the records) — start with its name filled in
   // so staff pick a quantity and receive it instead of retyping the name.
@@ -559,9 +568,9 @@ export function DeptAdd({ open, dept, onClose, initialName, initialItem }: { ope
   const submit = async () => {
     setBusy(true);
     const r = await act(() => api.post(`/inventory/departments/${f.department || dept}/items`, { ...f, department: undefined,
-      manufacture_date: f.manufacture_date || undefined, expiry_date: f.expiry_date || undefined, quantity: f.quantity || undefined, unit_cost: f.unit_cost || undefined, reorder_level: f.reorder_level || undefined }), "Item added");
+      manufacture_date: f.manufacture_date || undefined, expiry_date: f.expiry_date || undefined, quantity: f.quantity || undefined, unit_cost: free ? undefined : f.unit_cost || undefined, free: free || undefined, reorder_level: f.reorder_level || undefined }), free ? "Free stock added" : "Item added");
     setBusy(false);
-    if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); setF(blank); onClose(); }
+    if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); setF(blank); setFree(false); onClose(); }
   };
   return (
     <DetailSheet open={open} onOpenChange={(o) => !o && onClose()} title="Add an item to a department store"
@@ -573,6 +582,7 @@ export function DeptAdd({ open, dept, onClose, initialName, initialItem }: { ope
           </select>
           <p className="text-xs text-muted-foreground">Pharmacy stock is received in Pharmacy › Inventory.</p>
         </div>
+        <StockKindChoice free={free} onChange={setFree} />
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label className="text-xs">Item</Label>
@@ -596,7 +606,9 @@ export function DeptAdd({ open, dept, onClose, initialName, initialItem }: { ope
           <div className="space-y-1"><Label className="text-xs">Manufactured</Label><Input type="date" value={f.manufacture_date} onChange={(e) => setF({ ...f, manufacture_date: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Expiry</Label><Input type="date" value={f.expiry_date} onChange={(e) => setF({ ...f, expiry_date: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Quantity on the shelf</Label><Input type="number" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
-          <div className="space-y-1"><Label className="text-xs">Unit cost</Label><Input type="number" value={f.unit_cost} onChange={(e) => setF({ ...f, unit_cost: e.target.value })} /></div>
+          <div className="space-y-1"><Label className="text-xs">Unit cost</Label>{free
+            ? <Input disabled value="Free (nil cost)" />
+            : <Input type="number" value={f.unit_cost} onChange={(e) => setF({ ...f, unit_cost: e.target.value })} />}</div>
           <div className="space-y-1"><Label className="text-xs">Reorder level</Label><Input type="number" value={f.reorder_level} onChange={(e) => setF({ ...f, reorder_level: e.target.value })} /></div>
         </div>
       </div>

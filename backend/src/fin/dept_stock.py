@@ -315,13 +315,16 @@ def add_item(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:
         # movement after it posts (there is no earlier stock to count first)
         live = q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (ctx.entity_id,))
         in_books = bool(live and live["cutover_date"] and live["cutover_date"] <= dt.date.today())
+    # Free stock (a supplier's trial or donation): no invoice, nil cost, marked as free on its batch.
+    free = bool(data.get("free"))
+    unit_cost = 0 if free else (data.get("unit_cost") or None)
     s = q1(conn, """INSERT INTO royan_department_stock (department, item_code, item_name, batch_number, expiry_date, manufacture_date,
-                    quantity, unit_cost, reorder_level, source, in_books) VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s,'MANUAL',%s) RETURNING *""",
+                    quantity, unit_cost, reorder_level, source, in_books, is_free) VALUES (%s,%s,%s,%s,%s,%s,0,%s,%s,'MANUAL',%s,%s) RETURNING *""",
            (dept, data.get("item_code") or None, name, data.get("batch_number") or None, data.get("expiry_date") or None,
-            data.get("manufacture_date") or None, data.get("unit_cost") or None, data.get("reorder_level") or None, in_books))
+            data.get("manufacture_date") or None, unit_cost, data.get("reorder_level") or None, in_books, free))
     if qty(data.get("quantity") or 0) > 0:
-        adjust(conn, ctx, s["id"], {"move_type": "RECEIVE", "quantity": data["quantity"], "unit_cost": data.get("unit_cost"),
-                                    "reason": data.get("reason") or "Added to the store"})
+        adjust(conn, ctx, s["id"], {"move_type": "RECEIVE", "quantity": data["quantity"], "unit_cost": unit_cost,
+                                    "reason": data.get("reason") or ("Received free (trial or donation)" if free else "Added to the store")})
     return q1(conn, "SELECT * FROM royan_department_stock WHERE id=%s", (s["id"],))
 
 

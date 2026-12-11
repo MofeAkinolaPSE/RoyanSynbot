@@ -50,7 +50,7 @@ export function FreeStockTab() {
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base"><Gift className="h-4 w-4 text-emerald-600" /> Free stock on the shelf ({rows.length})</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Stock received free (tick <strong>Free stock</strong> when receiving). It sells at the drug's selling price with no cost against it.
+            Stock received free: press <strong>Refill</strong> on a drug (or Add drug) and choose <strong>Free stock</strong> at the top. It sells at the drug's selling price with no cost against it.
             Archive what is left at your cut-off (for example 1 January) or when it expires: it leaves the shelf and the books, and the reason is kept.
             Only free stock can be archived here.
           </p>

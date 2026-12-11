@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   Boxes, Package, AlertTriangle, AlertOctagon, CheckCircle2, Clock, Plus, Search,
-  Truck, Syringe, FlaskConical, Boxes as BoxesIcon, ChevronRight, PackageCheck,
+  Truck, Syringe, FlaskConical, Boxes as BoxesIcon, ChevronRight, PackageCheck, PackagePlus,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -133,13 +133,13 @@ export function StoresOverview() {
 }
 
 // ─── A grouped item (several batches of the same item on one shelf) ─────────
-type ItemGroup = { rep: Dict; name: string; code?: string; qty: number; batches: number; value: number; nearest?: string; reorder?: number; expiredQty: number };
+type ItemGroup = { rep: Dict; name: string; code?: string; qty: number; batches: number; value: number; nearest?: string; reorder?: number; expiredQty: number; freeQty: number };
 
 function groupItems(rows: Dict[]): ItemGroup[] {
   const m = new Map<string, ItemGroup>();
   for (const r of rows) {
     const key = (r.item_name || "").toUpperCase();
-    const g = m.get(key) ?? { rep: r, name: r.item_name, code: r.item_code, qty: 0, batches: 0, value: 0, nearest: undefined, reorder: undefined, expiredQty: 0 };
+    const g = m.get(key) ?? { rep: r, name: r.item_name, code: r.item_code, qty: 0, batches: 0, value: 0, nearest: undefined, reorder: undefined, expiredQty: 0, freeQty: 0 };
     const q = Number(r.quantity || 0);
     g.qty += q;
     if (q > 0) g.batches += 1;
@@ -147,6 +147,7 @@ function groupItems(rows: Dict[]): ItemGroup[] {
     if (r.expiry_date && (!g.nearest || r.expiry_date < g.nearest)) g.nearest = r.expiry_date;
     if (r.reorder_level != null) g.reorder = Number(r.reorder_level);
     if (r.expired && q > 0) g.expiredQty += q;
+    if (r.is_free && q > 0) g.freeQty += q;
     m.set(key, g);
   }
   return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -158,7 +159,9 @@ function daysUntil(iso?: string): number | null {
 }
 
 /** One item card — the department-store equivalent of Pharmacy's DrugInventoryCard. */
-function ItemCard({ g, onOpen, onReorder }: { g: ItemGroup; onOpen: (r: Dict) => void; onReorder: (g: ItemGroup) => void }) {
+function ItemCard({ g, onOpen, onReorder, onRefill }: { g: ItemGroup; onOpen: (r: Dict) => void; onReorder: (g: ItemGroup) => void;
+  /** Receive a new delivery of this item straight away (as on the pharmacy's drug cards). */
+  onRefill: (r: Dict) => void }) {
   const belowReorder = g.reorder != null && g.qty <= g.reorder;
   const expDays = daysUntil(g.nearest);
   const expiringSoon = expDays != null && expDays >= 0 && expDays <= 30;
@@ -185,13 +188,20 @@ function ItemCard({ g, onOpen, onReorder }: { g: ItemGroup; onOpen: (r: Dict) =>
             </Badge>
           )}
           {g.expiredQty > 0 && <Badge variant="outline" className="text-red-500 border-red-400/40">{num(g.expiredQty)} expired</Badge>}
+          {g.freeQty > 0 && <Badge variant="outline" className="text-emerald-700 border-emerald-400/50 dark:text-emerald-300">{num(g.freeQty)} free</Badge>}
         </div>
-        {belowReorder && (
-          <Button size="sm" variant="outline" className="w-full gap-1.5 h-7 text-xs border-amber-400/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
-                  onClick={(e) => { e.stopPropagation(); onReorder(g); }}>
-            <Truck className="h-3.5 w-3.5" /> Prompt reorder{g.reorder != null ? ` — ${num(Math.max(1, g.reorder * 2 - g.qty))}` : ""}
+        <div className="flex gap-1.5">
+          <Button size="sm" variant="outline" className="flex-1 gap-1.5 h-7 text-xs"
+                  onClick={(e) => { e.stopPropagation(); onRefill(g.rep); }}>
+            <PackagePlus className="h-3.5 w-3.5" /> Refill
           </Button>
-        )}
+          {belowReorder && (
+            <Button size="sm" variant="outline" className="flex-1 gap-1.5 h-7 text-xs border-amber-400/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                    onClick={(e) => { e.stopPropagation(); onReorder(g); }}>
+              <Truck className="h-3.5 w-3.5" /> Reorder{g.reorder != null ? ` ${num(Math.max(1, g.reorder * 2 - g.qty))}` : ""}
+            </Button>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
@@ -460,6 +470,8 @@ export function StorePage({ dept }: { dept: string }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [adjusting, setAdjusting] = useState<Dict | null>(null);
+  const [adjustTab, setAdjustTab] = useState<"detail" | "adjust">("detail");
+  const open = (r: Dict, tab: "detail" | "adjust" = "detail") => { setAdjustTab(tab); setAdjusting(r); };
   const [adding, setAdding] = useState(false);
   const [prefillItem, setPrefillItem] = useState<Dict | undefined>(undefined);
   const [reorderItem, setReorderItem] = useState<ItemGroup | null>(null);
@@ -558,7 +570,7 @@ export function StorePage({ dept }: { dept: string }) {
         </CardContent></Card>
       ) : (
         <div data-tour-id="store-item-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((g) => <ItemCard key={g.name} g={g} onOpen={setAdjusting} onReorder={setReorderItem} />)}
+          {shown.map((g) => <ItemCard key={g.name} g={g} onOpen={(r) => open(r)} onRefill={(r) => open(r, "adjust")} onReorder={setReorderItem} />)}
         </div>
       )}
 
@@ -577,7 +589,7 @@ export function StorePage({ dept }: { dept: string }) {
           <CardContent className="p-0">
             <div className="divide-y divide-border/60">
               {expiredBatches.map((r) => (
-                <button key={r.id} onClick={() => setAdjusting(r)}
+                <button key={r.id} onClick={() => open(r)}
                         className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-muted/40">
                   <div className="min-w-0">
                     <p className="font-medium truncate">{r.item_name}</p>
@@ -596,7 +608,7 @@ export function StorePage({ dept }: { dept: string }) {
       {/* What each vaccine is charged at: set here by the team that stocks them */}
       {dept === "IMMUNISATION" && <VaccinePrices defaultOpen />}
 
-      <DeptAdjust item={adjusting} onClose={() => setAdjusting(null)} />
+      <DeptAdjust item={adjusting} initialTab={adjustTab} onClose={() => setAdjusting(null)} />
       <DeptAdd open={adding} dept={dept} initialItem={prefillItem as any} onClose={() => { setAdding(false); setPrefillItem(undefined); }} />
       <ReorderDialog dept={dept} item={reorderItem} onClose={() => setReorderItem(null)} onDone={() => qc.invalidateQueries({ queryKey: [api.prefix] })} />
     </div>

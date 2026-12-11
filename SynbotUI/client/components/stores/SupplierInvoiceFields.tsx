@@ -45,7 +45,39 @@ export async function afterReceive(result: any, file: File | null, notify: (titl
   notify(inv.status === "BILLED" ? `Bill ${inv.bill_number} posted to Purchases & Payables` : "Invoice saved for Finance", inv.status_note ?? undefined);
 }
 
-export function SupplierInvoiceFields({ value, onChange, goods }: { value: InvoiceState; onChange: (v: InvoiceState) => void; goods?: number }) {
+/**
+ * Bought or free: the first question when stock comes in, asked as two plain choices at the top of every receive
+ * form (pharmacy and department stores) instead of a small toggle further down.
+ */
+export function StockKindChoice({ free, onChange, className }: { free: boolean; onChange: (free: boolean) => void; className?: string }) {
+  const opt = (on: boolean, title: string, sub: string, isFree: boolean) => (
+    <button type="button" onClick={() => onChange(isFree)} aria-pressed={on}
+      className={`flex-1 rounded-lg border-2 px-3 py-2 text-left transition-colors ${on
+        ? (isFree ? "border-emerald-600 bg-emerald-50 dark:bg-emerald-500/10" : "border-primary bg-primary/[0.06]")
+        : "border-border hover:border-primary/40 hover:bg-muted/40"}`}>
+      <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+        <span className={`flex h-4 w-4 items-center justify-center rounded-full border-2 ${on ? (isFree ? "border-emerald-600" : "border-primary") : "border-muted-foreground/40"}`}>
+          {on && <span className={`h-2 w-2 rounded-full ${isFree ? "bg-emerald-600" : "bg-primary"}`} />}
+        </span>
+        {title}
+      </span>
+      <span className="mt-0.5 block pl-6 text-xs text-muted-foreground">{sub}</span>
+    </button>
+  );
+  return (
+    <div className={className} data-tour-id="receive-free-toggle">
+      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Is this stock free?</p>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        {opt(!free, "Bought stock", "Paid for: a supplier's invoice and a unit cost.", false)}
+        {opt(free, "Free stock", "A trial or donation: no invoice, nil cost, kept as its own batch.", true)}
+      </div>
+    </div>
+  );
+}
+
+export function SupplierInvoiceFields({ value, onChange, goods, kindAbove }: { value: InvoiceState; onChange: (v: InvoiceState) => void; goods?: number;
+  /** The Bought / Free choice is shown above the form (StockKindChoice): leave the toggle out here. */
+  kindAbove?: boolean }) {
   const set = (p: Partial<InvoiceState>) => onChange({ ...value, ...p });
   const [search, setSearch] = useState(value.supplier_name);
   const [open, setOpen] = useState(false);
@@ -65,10 +97,10 @@ export function SupplierInvoiceFields({ value, onChange, goods }: { value: Invoi
       <div className="col-span-2 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground" data-tour-id="supplier-invoice">How it came in</p>
-          <div className="inline-flex rounded-md border p-0.5 text-xs" data-tour-id="receive-free-toggle">
+          {!kindAbove && <div className="inline-flex rounded-md border p-0.5 text-xs" data-tour-id="receive-free-toggle">
             <button type="button" className={`rounded px-2.5 py-1 ${!free ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`} onClick={() => set({ free: false })}>Supplier's invoice</button>
             <button type="button" className={`rounded px-2.5 py-1 ${free ? "bg-emerald-600 text-white" : "hover:bg-muted"}`} onClick={() => set({ free: true, number: "", amount: "" })}>Free stock</button>
-          </div>
+          </div>}
         </div>
         {free ? (
           <p className="rounded-md bg-emerald-500/10 px-2 py-1.5 text-[11px] text-emerald-900 dark:text-emerald-200">
