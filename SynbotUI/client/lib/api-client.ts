@@ -2428,7 +2428,8 @@ export const api = {
       },
       reportUrl: (filename: string) => apiUrl('/lab/reports/' + encodeURIComponent(filename)),
       /** The printed lab report (Scancare template) for one or more orders of one patient. */
-      report: (orderIds: Array<number | string>) => fetchRaw<any>('/lab/report?orders=' + orderIds.join(',')),
+      report: (orderIds: Array<number | string>, showNames = false) =>
+        fetchRaw<any>('/lab/report?orders=' + orderIds.join(',') + (showNames ? '&names=true' : '')),
       /** Report lines to fill for a test with no template (last used here, else Hope's). */
       parameters: (testName: string, orderId?: number | string) =>
         fetchRaw<any>('/lab/parameters?test_name=' + encodeURIComponent(testName) + (orderId ? '&order_id=' + orderId : '')),
@@ -2688,7 +2689,7 @@ export const api = {
     // Item 4.3: email a verified result to the patient as a PDF
     resultEmailStatus: (kind: string, orderIds: Array<number | string>) =>
       fetchRaw<any>('/notifications/results/email?kind=' + kind + '&order_ids=' + orderIds.join(',')),
-    emailResults: (p: { kind: string; order_ids: Array<number | string>; to_email?: string; save_email?: boolean; note?: string; company?: string }) =>
+    emailResults: (p: { kind: string; order_ids: Array<number | string>; to_email?: string; save_email?: boolean; note?: string; company?: string; show_names?: boolean }) =>
       sendJson<any>('/notifications/results/email', 'POST', p),
     send: (p: Record<string, any>) => sendJson<any>('/notifications/send', 'POST', p),
     bulkSend: (p: Record<string, any>) => sendJson<any>('/notifications/bulk', 'POST', p),
