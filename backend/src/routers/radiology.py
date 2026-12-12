@@ -934,11 +934,10 @@ def bill_study(order_id: int, user=Depends(verify_jwt)):
     if not price or not float(price.get("base_price") or 0):
         raise HTTPException(status_code=422, detail="This study has no price in the radiology tariff - set its price first")
     amount = float(price["base_price"])
-    if not order.get("encounter_id") and order.get("referral_source") != "royan":   # Scancare's own client, paying there
-        from src.services.coverage import catalogue_prices, get_active_patient_insurance, scancare_price_list
-        if not get_active_patient_insurance(int(order["patient_id"])):
-            own = catalogue_prices((scancare_price_list() or {}).get("id"), labs=[], scans=[price["id"]])
-            amount = own["scan"].get(int(price["id"])) or amount
+    if not order.get("encounter_id") and order.get("referral_source") != "royan":   # Scancare's own client: Scancare's prices
+        from src.services.coverage import catalogue_prices, scancare_price_list
+        own = catalogue_prices((scancare_price_list() or {}).get("id"), labs=[], scans=[price["id"]])
+        amount = own["scan"].get(int(price["id"])) or amount
     item = {"description": order.get("test_name") or price["name"], "category": "imaging", "quantity": 1,
             "unit_price": amount, "source": "radiology_order", "source_id": str(order_id)}
     return create_coverage_bill(order.get("encounter_id"), int(order["patient_id"]), [item], user, entity="SCANCARE",
@@ -954,9 +953,8 @@ class ScancareWalkIn(BaseModel):
     referred_by: Optional[str] = None
     referral_source: str = Field("self", pattern="^(self|royan|doctor)$")
     referrer_id: Optional[int] = None
-    # Who pays, picked at the counter. scancare or private: the client pays, at Scancare's own price list ("Scancare
-    # Radiology and Lab": its prices are its own, as its books are - user, 12 Dec 2026); hmo and staff: the standard
-    # price. Not given -> the payer on the record.
+    # Who pays, picked at the counter; not given -> the payer on the record. Whoever pays, the prices are Scancare's own
+    # list ("Scancare Radiology and Lab"): Scancare and Royan are separate businesses (user, 12 Dec 2026).
     payer_type: Optional[str] = Field(None, pattern="^(private|scancare|hmo|staff)$")
     payer_hmo_id: Optional[int] = None
     membership_id: Optional[str] = None
@@ -964,8 +962,7 @@ class ScancareWalkIn(BaseModel):
 
 @router.get("/scancare/price-list")
 def scancare_prices(user=Depends(verify_jwt)):
-    """Scancare's own price list, for clients who pay at its till: the walk-in shows what will be charged. HMO and
-    staff are claimed at the standard price."""
+    """Scancare's own price list, for everyone who comes through Scancare: the walk-in shows what will be charged."""
     from src.services.coverage import catalogue_prices, scancare_price_list
     own = scancare_price_list()
     return {"scancare": own, **catalogue_prices((own or {}).get("id"))}
@@ -1009,7 +1006,7 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
         raise HTTPException(status_code=404, detail=f"Tests not in the laboratory list: {missing}")
 
     # Who pays, and the prices - settled before anything is booked, so a problem leaves nothing half done.
-    payer, price_hmo = None, None
+    payer = None
     if payload.payer_type:
         if payload.payer_type == "staff":
             schemes = {int(s["id"]) for s in staff_schemes()}
@@ -1020,9 +1017,7 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
         if payload.payer_type == "hmo" and not insurance:
             raise HTTPException(status_code=422, detail="Choose the HMO")
         payer = {"insurance": insurance}
-        if not insurance:   # the client pays Scancare: Scancare's prices. An HMO or staff scheme: the standard price
-            price_hmo = (scancare_price_list() or {}).get("id")
-    own_prices = catalogue_prices(price_hmo, labs=lab_tests, scans=studies)
+    own_prices = catalogue_prices((scancare_price_list() or {}).get("id"), labs=lab_tests, scans=studies)
     price = {("scan", s): own_prices["scan"].get(s) or float(cat[s]["base_price"] or 0) for s in studies}
     price |= {("lab", t): own_prices["lab"].get(t) or float(labs[t]["base_price"] or 0) for t in lab_tests}
     unpriced = [cat[i]["name"] if k == "scan" else labs[i]["name"] for (k, i), v in price.items() if not v]
