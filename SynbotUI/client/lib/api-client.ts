@@ -2514,7 +2514,7 @@ export const api = {
         return fetchRaw<any>('/radiology/scancare/overview' + (qs.toString() ? '?' + qs : ''));
       },
       billStudy: (orderId: number | string) => sendJson<any>('/radiology/orders/' + orderId + '/bill', 'POST', {}),
-      /** Scancare's own price list by catalogue id, for clients who pay at its till; every other payer is on the standard price. */
+      /** Scancare's own price list by catalogue id, for everyone who comes through Scancare, whoever pays. */
       scancarePrices: () =>
         fetchRaw<{ scancare: { id: number; name: string } | null; lab: Record<string, number>; scan: Record<string, number> }>('/radiology/scancare/price-list'),
       scancareWalkIn: (p: { patient_id: number; studies: number[]; lab_tests?: number[]; payer_type?: string; payer_hmo_id?: number; membership_id?: string; urgency?: string; clinical_indication?: string; referred_by?: string;
