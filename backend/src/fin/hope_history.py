@@ -36,8 +36,19 @@ from src.fin.db import ex, q, q1, tx
 
 
 def _rows(c: sqlite3.Connection, table: str):
-    for (data,) in c.execute(f"SELECT data FROM {table}"):
-        yield json.loads(data)
+    """Each staged Hope row once, its newest staged version: a table staged more
+    than once (a re-run, or a delta load on top of a full one) holds every
+    version, and one upsert batch must not carry the same key twice. Read newest
+    first and skip ids already seen, so only the ids are held in memory."""
+    seen = set()
+    for (data,) in c.execute(f"SELECT data FROM {table} ORDER BY id DESC"):
+        r = json.loads(data)
+        rid = r.get("id")
+        if rid is not None:
+            if str(rid) in seen:
+                continue
+            seen.add(str(rid))
+        yield r
 
 
 def _dec(v: Any) -> Optional[Decimal]:

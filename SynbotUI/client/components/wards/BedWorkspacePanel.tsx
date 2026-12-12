@@ -24,6 +24,7 @@ import { NursingWorkspacePanel } from "@/components/nursing/NursingWorkspacePane
 import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
 import { HeartPulse, NotebookPen, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MoveBedDialog } from "@/components/wards/MoveBedDialog";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { Pill, Stethoscope, BellRing, Printer } from "lucide-react";
@@ -49,6 +50,8 @@ interface BedWorkspacePanelProps {
     patient_name?: string;
     patient_mrn?: string;
     admitted_at?: string;
+    /** Carried over from Hope at go-live: when they really came in (admitted_at is when they were confirmed here). */
+    hope_admitted_at?: string | null;
     notes?: string;
   } & Record<string, any>;
   onClose: () => void;
@@ -200,7 +203,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
     enabled: !!b.current_encounter_id,
     refetchInterval: 30_000,
   });
-  const recentNotes: any[] = (notesData?.notes ?? notesData ?? []).slice?.(0, 4) ?? [];
+  // The list comes oldest first: the last four, newest on top.
+  const recentNotes: any[] = ((notesData?.notes ?? notesData ?? []).slice?.(-4) ?? []).reverse();
   // This stay's vitals, newest first: the trend a ward round reads, not just the last set.
   const stayVitals: any[] = allVitals.filter((v: any) => !b.current_encounter_id || !v.encounter_id
     || String(v.encounter_id) === String(b.current_encounter_id)).slice(0, 6);
@@ -296,7 +300,11 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
       invalidateAll();
       onClose();
     },
-    onError: (e: any) => toast({ title: "Discharge failed", description: e.message, variant: "destructive" }),
+    onError: (e: any) => {
+      // the stay is billed at this point even when the discharge waits for the payment
+      void qc.invalidateQueries({ queryKey: ["encounter-charges"] });
+      toast({ title: "Not discharged yet", description: e.message, variant: "destructive" });
+    },
   });
 
   const statusMut = useMutation({
@@ -322,7 +330,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
             <div className="flex-1 min-w-0">
               <SheetTitle className="text-base leading-tight">Bed {b.bed_number ?? bedId}</SheetTitle>
               <div className="flex flex-wrap items-center gap-2 mt-1">
-                <span className="text-xs text-muted-foreground">{b.ward_name ?? `Ward ${wardId}`}</span>
+                <span className="text-xs text-muted-foreground">{b.ward_name ?? initialBed.ward_name ?? `Ward ${wardId}`}</span>
                 <Badge variant="outline" className="text-xs capitalize">{b.bed_type ?? "standard"}</Badge>
                 <BedBadge status={status} />
               </div>
@@ -352,7 +360,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                 <SectionLabel icon={<BedDouble className="h-3.5 w-3.5" />} label="Bed Detail" />
                 <DetailRow label="Type"      value={b.bed_type} />
                 <DetailRow label="Status"    value={status} />
-                <DetailRow label="Admitted"  value={b.admitted_at ? new Date(b.admitted_at).toLocaleString() : undefined} />
+                <DetailRow label="Admitted"  value={b.admitted_at ? new Date(b.hope_admitted_at ?? b.admitted_at).toLocaleString() : undefined} />
                 <DetailRow label="Notes"     value={b.notes} />
               </section>
 
@@ -366,7 +374,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                     {/* Derived from admitted_at rather than stored — royan_beds
                         has no duration column, and an open stay measures to now,
                         which is what a ward round wants to know. */}
-                    <DetailRow label="Length of stay" value={bedLengthOfStay(b.admitted_at)} />
+                    <DetailRow label="Length of stay" value={bedLengthOfStay(b.hope_admitted_at ?? b.admitted_at)} />
                     {!b.current_encounter_id && (
                       <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
                         {startEncounterMut.isError ? (
@@ -608,15 +616,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                     <>
                       <Separator />
                       <section>
-                        <InpatientCharges
-                          encounterId={b.current_encounter_id}
-                          onGenerateBill={() => {
-                            if (b.patient_mrn) {
-                              navigate(`/hospital/billing?patient_mrn=${b.patient_mrn}`);
-                              onClose();
-                            }
-                          }}
-                        />
+                        <InpatientCharges encounterId={b.current_encounter_id} />
                       </section>
                     </>
                   )}
@@ -718,6 +718,10 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
               onClick={() => setShowDischarge(true)}>
               <LogOut className="h-3.5 w-3.5" /> Discharge patient
             </Button>
+          )}
+          {canFree && b.current_encounter_id && !showDischarge && (
+            <MoveBedDialog wardId={wardId} bedId={bedId} label={`${b.patient_name ?? "The patient"} · bed ${b.bed_number ?? bedId}`}
+              onMoved={() => { invalidateAll(); onClose(); }} />
           )}
           {canMarkReserved && (
             <Button size="sm" variant="outline" className="gap-1.5" disabled={statusMut.isPending}

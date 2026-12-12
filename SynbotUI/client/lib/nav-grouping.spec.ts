@@ -35,8 +35,8 @@ describe("sidebar grouping", () => {
   });
 
   it("keeps the top level short", () => {
-    // 15: Scancare is a separate business with its own top-level entry (finance meeting, Oct 2026)
-    expect(menu("admin").length).toBeLessThanOrEqual(15);
-    expect(menu("doctor").length).toBeLessThanOrEqual(10);
+    // An admin sees every section. 18 with what the client asked to stand on its own: Scancare, Department Stores, Billing & HMO (Dec 2026)
+    expect(menu("admin").length).toBeLessThanOrEqual(18);
+    expect(menu("doctor").length).toBeLessThanOrEqual(11);
   });
 });

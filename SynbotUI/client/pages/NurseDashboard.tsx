@@ -27,12 +27,14 @@ import { motionTransitions } from "@/lib/motion";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { AlertBanner } from "@/components/AlertBanner";
+import { EmergencyButton } from "@/components/shared/EmergencyButton";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { cn } from "@/lib/utils";
 import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
 import { NursingWorkspacePanel } from "@/components/nursing/NursingWorkspacePanel";
 import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
+import { HopeCarryOver } from "@/components/wards/HopeCarryOver";
 import { MyRequisitionsCard } from "@/components/pharmacy/Requisitions";
 import { RecentNursingNotes } from "@/components/nursing/RecentNursingNotes";
 import { NursingWorklist } from "@/components/nursing/NursingWorklist";
@@ -349,14 +351,20 @@ function NursingStation() {
           </h2>
           <p className="text-sm text-muted-foreground">{today}</p>
         </div>
-        <Button variant="outline" size="sm" className="gap-2" onClick={doRefresh}>
-          <RefreshCw className="h-3.5 w-3.5" /> Refresh
-        </Button>
+        <div className="flex gap-2">
+          <EmergencyButton />
+          <Button variant="outline" size="sm" className="gap-2" onClick={doRefresh}>
+            <RefreshCw className="h-3.5 w-3.5" /> Refresh
+          </Button>
+        </div>
       </div>
 
       {/* Doctors asking for a bed. Above the KPIs because it is the one
           thing on this page another clinician is actively waiting on. */}
       <AdmissionRequestsCard onOpenPatient={(r) => openNursingPanel(r, "detail")} />
+
+      {/* Going live: the patients already on the ward in Hope, to be confirmed into their beds */}
+      <HopeCarryOver />
 
       {/* Ward requisitions to the pharmacy, in the app instead of on paper (pharmacy meeting, Dec 2026) */}
       <MyRequisitionsCard />

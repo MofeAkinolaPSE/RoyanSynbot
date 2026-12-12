@@ -652,7 +652,7 @@ TABLE_RADIOLOGY_REPORT_TEMPLATE_TEXTS = "royan_radiology_report_template_texts" 
 TABLE_NURSING_FLOWSHEET     = "royan_nursing_flowsheet"     # 47,153 ICU observations
 TABLE_WARD_STAY_HISTORY     = "royan_ward_stay_history"     # 11,313 admit/discharge
 TABLE_PATIENT_DOCUMENTS_IDX = "royan_patient_documents"     # 9,145 (metadata index only)
-TABLE_MEDICATION_ADMIN      = "royan_medication_administration"  # 109
+TABLE_HOPE_MEDICATION_ADMIN = "royan_medication_administration"  # 109 from Hope, read only; doses given here go to TABLE_MEDICATION_ADMIN
 TABLE_WARD_SERVICE_CHARGES  = "royan_ward_service_charges"  # 34,036
 TABLE_WARD_CONSUMPTION      = "royan_ward_consumption"      # 9,265
 

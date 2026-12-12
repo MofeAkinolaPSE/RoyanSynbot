@@ -37,6 +37,7 @@ from psycopg2.extras import execute_values
 from src.fin.context import resolve_entity
 from src.fin.db import ex, q, tx
 from src.fin.hope_history import _clean, _date, _dec
+from src.fin.hope_history import _rows as _staged_rows
 
 ZERO = Decimal("0")
 MIS_KEYED = Decimal("1000000000")   # a single Hope line of N1bn+ is a keying error (amount typed into a quantity field)
@@ -60,8 +61,7 @@ def payer_type(tariff_id: str, name: str) -> str:
 
 
 def _rows(c: sqlite3.Connection, table: str) -> Iterator[Dict[str, Any]]:
-    for (data,) in c.execute(f"SELECT data FROM {table}"):
-        yield json.loads(data)
+    yield from _staged_rows(c, table)   # newest staged version of each row, once
 
 
 def _names(c: sqlite3.Connection, table: str) -> Dict[str, str]:

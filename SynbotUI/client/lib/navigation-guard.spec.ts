@@ -42,6 +42,7 @@ describe("navigation guardrail", () => {
     const excludedFromSidebar = new Set([
       "/login",
       "/register",                  // public sign-up, pairs with /login — deliberately outside the app shell
+      "/signing-tablet",            // full screen on the pen tablet at the pharmacy and the cashier, opened by its address
       "/hospital/display",          // public full-screen queue board, explicitly "no sidebar" in App.tsx
       "/executive/summary",         // drilldown from Executive page, not a direct nav item
       "/finance/reports/ar/:bucket", // parameterised detail route

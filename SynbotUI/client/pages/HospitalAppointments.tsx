@@ -1,9 +1,14 @@
 import { useState, useMemo } from "react";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { useAuth } from "@/components/AuthProvider";
-import { useDoctorsToday } from "@/components/frontdesk/DoctorsToday";
+import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
+import { ClinicHours } from "@/components/appointments/ClinicHours";
+import { DoctorsRota } from "@/components/appointments/DoctorsRota";
+import { arrivedMessage } from "@/components/appointments/BookedToday";
+import { dayLabel, isoDay } from "@/components/appointments/days";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,9 +16,6 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter,
   DialogHeader, DialogTitle,
@@ -25,9 +27,9 @@ import {
   Sheet, SheetContent, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
 import {
-  CalendarDays, Clock, RefreshCw, Loader2, Plus, CheckCircle2,
+  CalendarDays, Clock, RefreshCw, Loader2, CheckCircle2,
   UserCheck, UserX, XCircle, CalendarPlus, List, LayoutGrid,
-  ChevronLeft, ChevronRight, Stethoscope, MapPin, Zap, CalendarSearch,
+  ChevronLeft, ChevronRight, Stethoscope, MapPin,
   Phone, Mail, ExternalLink, ShieldCheck, History, Receipt,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -65,17 +67,6 @@ interface Appointment {
     provider_name?: string;
     department?: string;
   };
-}
-
-interface Slot {
-  id: string;
-  date?: string;
-  start_time?: string;
-  end_time?: string;
-  provider_name?: string;
-  department?: string;
-  capacity?: number;
-  booked_count?: number;
 }
 
 const APT_STATUS_COLORS: Record<string, string> = {
@@ -121,43 +112,32 @@ function addDays(date: Date, n: number): Date {
   return d;
 }
 
-function toISO(d: Date): string {
-  return d.toISOString().split("T")[0];
-}
+const toISO = isoDay;
 
 const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
-const today = new Date().toISOString().split("T")[0];
-const EMPTY_SLOT = { date: today, start_time: "08:00", end_time: "08:30", provider_name: "", doctor_id: "", department: "General OPD", capacity: 1 };
+const today = isoDay(new Date());
 // Same rule as the server (routers/appointments._doctor_scope): a doctor sees the appointments booked
 // to them; the desk, nurses, operations and management run the whole book.
 const DIARY_ROLES = ["admin", "management", "receptionist", "ops", "nurse"];
-const EMPTY_BOOK = { patient_id: "", slot_id: "", slot_date: today, appointment_type: "consultation", notes: "" };
 
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function HospitalAppointments() {
   const { roles } = useAuth();
   const personal = roles.includes("doctor") && !roles.some((r) => DIARY_ROLES.includes(r));
-  const slotDoctorsQ = useDoctorsToday();
-  const slotDoctors: any[] = slotDoctorsQ.data?.doctors ?? [];
   const qc = useQueryClient();
   const { toast } = useToast();
 
-  const [tab, setTab] = useState("today");
+  const [tab, setTab] = useState(() => (window.location.hash.match(/tab=(hours|rota)/)?.[1] ?? "today"));
   const [viewMode, setViewMode] = useState<"list" | "calendar" | "day">("list");
   const [dayView, setDayView]             = useState(today);
   const [dateFilter, setDateFilter]       = useState(today);
-  const [slotDate, setSlotDate]           = useState(today);
   const [weekStart, setWeekStart]         = useState(() => getMondayOf(new Date()));
-  const [slotOpen, setSlotOpen]           = useState(false);
   const [bookOpen, setBookOpen]           = useState(false);
   const [cancelOpen, setCancelOpen]       = useState(false);
   const [detailOpen, setDetailOpen]       = useState(false);
   const navigate = useNavigate();
-  const [nextSlotOpen, setNextSlotOpen]   = useState(false);
-  const [slotForm, setSlotForm]           = useState({ ...EMPTY_SLOT });
-  const [bookForm, setBookForm]           = useState({ ...EMPTY_BOOK });
   const [cancelReason, setCancelReason]   = useState("");
   const [activeApt, setActiveApt]         = useState<Appointment | null>(null);
   // The open patient's other appointments - history and what is still to come.
@@ -212,32 +192,6 @@ export default function HospitalAppointments() {
     return map;
   }, [calApts]);
 
-  // Slots query
-  const { data: slotsData, isLoading: slotsLoading, refetch: refetchSlots } = useQuery({
-    queryKey: ["appointment-slots", slotDate],
-    queryFn: () => api.hospital.appointments.listSlots({ date: slotDate, availableOnly: false }),
-    enabled: tab === "slots",
-    staleTime: 30_000,
-  });
-  const slots: Slot[] = Array.isArray(slotsData?.slots) ? slotsData.slots : Array.isArray(slotsData) ? slotsData : [];
-
-  // Next available slot query (on-demand)
-  const { data: nextSlotData, isLoading: nextSlotLoading, refetch: fetchNextSlot } = useQuery({
-    queryKey: ["appointments-next-slot"],
-    queryFn: () => api.hospital.appointments.nextSlot(),
-    enabled: false,
-    staleTime: 0,
-  });
-
-  // Available slots for the Book Appointment modal's slot picker
-  const { data: bookSlotsData, isLoading: bookSlotsLoading } = useQuery({
-    queryKey: ["appointment-slots", "book", bookForm.slot_date],
-    queryFn: () => api.hospital.appointments.listSlots({ date: bookForm.slot_date }),
-    enabled: bookOpen,
-    staleTime: 15_000,
-  });
-  const bookSlots: Slot[] = Array.isArray(bookSlotsData?.slots) ? bookSlotsData.slots : Array.isArray(bookSlotsData) ? bookSlotsData : [];
-
   // Day view query
   const { data: dayData, isLoading: dayLoading } = useQuery({
     queryKey: ["appointments-day", dayView],
@@ -282,12 +236,7 @@ export default function HospitalAppointments() {
   const arriveMut = useMutation({
     mutationFn: (apt: Appointment) => api.hospital.appointments.arrive(apt.id),
     onSuccess: (data: any) => {
-      toast({
-        title: "Patient arrived",
-        description: data?.queue_number
-          ? `Now on the queue as ${data.queue_number}`
-          : data?.already_active ? "Already on the queue from an earlier visit today" : undefined,
-      });
+      toast({ title: "Patient checked in", description: arrivedMessage(data) });
       invalidateAppts();
       void qc.invalidateQueries({ queryKey: ["clinical-queue"] });
     },
@@ -327,32 +276,6 @@ export default function HospitalAppointments() {
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
-  const createSlotMut = useMutation({
-    mutationFn: () => api.hospital.appointments.createSlot(slotForm),
-    onSuccess: () => {
-      toast({ title: "Slot created" });
-      setSlotOpen(false);
-      setSlotForm({ ...EMPTY_SLOT });
-      void qc.invalidateQueries({ queryKey: ["appointment-slots"] });
-    },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
-  });
-
-  const bookMut = useMutation({
-    mutationFn: () => {
-      const { slot_date, ...payload } = bookForm;
-      return api.hospital.appointments.book(payload);
-    },
-    onSuccess: () => {
-      toast({ title: "Appointment booked" });
-      setBookOpen(false);
-      setBookForm({ ...EMPTY_BOOK });
-      invalidateAppts();
-      void qc.invalidateQueries({ queryKey: ["appointment-slots"] });
-    },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
-  });
-
   const openDetail = (apt: Appointment) => {
     setActiveApt(apt);
     setDetailOpen(true);
@@ -361,7 +284,6 @@ export default function HospitalAppointments() {
   const handleRefresh = () => {
     void refetchApts();
     void refetchCal();
-    void refetchSlots();
   };
 
   return (
@@ -377,18 +299,11 @@ export default function HospitalAppointments() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" className="gap-2"
-            onClick={() => { setNextSlotOpen(true); void fetchNextSlot(); }}
-            disabled={nextSlotLoading}>
-            {nextSlotLoading
-              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              : <CalendarSearch className="h-3.5 w-3.5" />}
-            Next Slot
-          </Button>
+          <ShowMeHow only={["clinic-hours"]} />
           <Button variant="outline" size="sm" onClick={handleRefresh} disabled={aptFetching || calLoading} className="gap-2">
             <RefreshCw className={cn("h-3.5 w-3.5", (aptFetching || calLoading) && "animate-spin")} /> Refresh
           </Button>
-          <Button size="sm" onClick={() => setBookOpen(true)} className="gap-2">
+          <Button size="sm" onClick={() => setBookOpen(true)} className="gap-2" data-tour-id="appointments-book">
             <CalendarPlus className="h-3.5 w-3.5" /> Book
           </Button>
         </div>
@@ -419,7 +334,8 @@ export default function HospitalAppointments() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="today">Appointments</TabsTrigger>
-          <TabsTrigger value="slots">Slot Management</TabsTrigger>
+          <TabsTrigger value="rota" data-tour-id="appointments-rota">Doctors' rota</TabsTrigger>
+          <TabsTrigger value="hours" data-tour-id="appointments-hours">{personal ? "My clinic hours" : "Doctors' clinic hours"}</TabsTrigger>
         </TabsList>
 
         {/* Appointments tab */}
@@ -505,9 +421,9 @@ export default function HospitalAppointments() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Time</TableHead>
+                        <TableHead>When</TableHead>
                         <TableHead>Patient</TableHead>
-                        <TableHead>Provider</TableHead>
+                        <TableHead>Doctor</TableHead>
                         <TableHead>Department</TableHead>
                         <TableHead>Type</TableHead>
                         <TableHead>Status</TableHead>
@@ -524,7 +440,7 @@ export default function HospitalAppointments() {
                       ) : appointments.map(apt => (
                         <TableRow key={apt.id} className="cursor-pointer hover:bg-muted/30"
                           onClick={() => openDetail(apt)}>
-                          <TableCell className="font-mono text-xs">{apt.slot?.start_time ?? "—"}</TableCell>
+                          <TableCell className="whitespace-nowrap text-xs">{apt.slot_date ? `${dayLabel(apt.slot_date)} ` : ""}<span className="font-mono">{apt.slot?.start_time?.slice(0, 5) ?? "—"}</span></TableCell>
                           <TableCell className="text-sm"><span className="font-medium">{apt.patient_name ?? apt.mrn ?? apt.patient_mrn ?? (apt.patient_id != null ? `#${apt.patient_id}` : "—")}</span>
                             {apt.patient_name && (apt.mrn ?? apt.patient_mrn) && <span className="block font-mono text-[11px] text-muted-foreground">{apt.mrn ?? apt.patient_mrn}</span>}</TableCell>
                           <TableCell className="text-sm">{apt.slot?.provider_name ?? "—"}</TableCell>
@@ -536,7 +452,7 @@ export default function HospitalAppointments() {
                               {["scheduled", "booked", "confirmed"].includes(apt.status ?? "") && (
                                 <Button size="sm" variant="outline" className="h-7 px-2 text-xs gap-1"
                                   onClick={() => arriveMut.mutate(apt)} disabled={arriveMut.isPending}>
-                                  <UserCheck className="h-3 w-3" /> Arrive
+                                  <UserCheck className="h-3 w-3" /> Check in
                                 </Button>
                               )}
                               {apt.status === "arrived" && (
@@ -610,7 +526,7 @@ export default function HospitalAppointments() {
                                 {ns === "scheduled" && (
                                   <Button size="sm" variant="outline" className="h-7 px-2 text-xs gap-1"
                                     onClick={() => arriveMut.mutate(apt)} disabled={arriveMut.isPending}>
-                                    <UserCheck className="h-3 w-3" /> Arrive
+                                    <UserCheck className="h-3 w-3" /> Check in
                                   </Button>
                                 )}
                                 {ns === "arrived" && (
@@ -699,7 +615,7 @@ export default function HospitalAppointments() {
                                 blockCls,
                               )}
                             >
-                              <p className="font-semibold">{apt.slot?.start_time ?? "—"}</p>
+                              <p className="truncate font-semibold">{apt.slot?.start_time?.slice(0, 5) ?? "—"} {apt.patient_name ?? ""}</p>
                               <p className="truncate text-muted-foreground">{apt.slot?.provider_name ?? "—"}</p>
                               <p className="truncate capitalize opacity-70">{apt.appointment_type?.replace(/_/g, " ") ?? ""}</p>
                             </button>
@@ -714,57 +630,9 @@ export default function HospitalAppointments() {
           )}
         </TabsContent>
 
-        {/* Slots tab */}
-        <TabsContent value="slots" className="space-y-4">
-          <div className="mt-4 flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-3">
-              <Label className="shrink-0 text-sm">Date</Label>
-              <Input type="date" value={slotDate} onChange={e => setSlotDate(e.target.value)} className="w-44" />
-            </div>
-            <Button size="sm" onClick={() => setSlotOpen(true)} className="gap-2">
-              <Plus className="h-3.5 w-3.5" /> Add Slot
-            </Button>
-          </div>
-          <Card>
-            <CardContent className="p-0">
-              {slotsLoading ? (
-                <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Time</TableHead>
-                      <TableHead>Provider</TableHead>
-                      <TableHead>Department</TableHead>
-                      <TableHead>Capacity</TableHead>
-                      <TableHead>Booked</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {slots.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                          No slots for {slotDate}
-                        </TableCell>
-                      </TableRow>
-                    ) : slots.map(s => (
-                      <TableRow key={s.id}>
-                        <TableCell className="font-mono text-xs">{s.start_time} – {s.end_time}</TableCell>
-                        <TableCell className="text-sm">{s.provider_name}</TableCell>
-                        <TableCell className="text-xs">{s.department}</TableCell>
-                        <TableCell>{s.capacity}</TableCell>
-                        <TableCell className={cn("text-sm font-semibold",
-                          (s.booked_count ?? 0) >= (s.capacity ?? 1) ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>
-                          {s.booked_count ?? 0}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+        {/* When each doctor can be booked */}
+        <TabsContent value="rota" className="pt-4"><DoctorsRota /></TabsContent>
+        <TabsContent value="hours" className="pt-4"><ClinicHours own={personal} /></TabsContent>
       </Tabs>
 
       {/* ── Appointment Detail Sheet ──────────────────────────────────── */}
@@ -878,7 +746,7 @@ export default function HospitalAppointments() {
                   <Button className="w-full gap-2" size="sm"
                     onClick={() => { arriveMut.mutate(activeApt); setDetailOpen(false); }}
                     disabled={arriveMut.isPending}>
-                    <UserCheck className="h-3.5 w-3.5" /> Mark Arrived
+                    <UserCheck className="h-3.5 w-3.5" /> Check in
                   </Button>
                 )}
                 {activeApt.status === "arrived" && (
@@ -911,119 +779,7 @@ export default function HospitalAppointments() {
         </SheetContent>
       </Sheet>
 
-      {/* ── Book Appointment Dialog ────────────────────────────────────── */}
-      <Dialog open={bookOpen} onOpenChange={setBookOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Book Appointment</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-1">
-              <Label>Patient MRN *</Label>
-              <Input value={bookForm.patient_id} onChange={e => setBookForm(f => ({ ...f, patient_id: e.target.value }))} placeholder="e.g. RH2026000011" />
-            </div>
-            <div className="space-y-1">
-              <Label>Date</Label>
-              <Input
-                type="date"
-                value={bookForm.slot_date}
-                onChange={e => setBookForm(f => ({ ...f, slot_date: e.target.value, slot_id: "" }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Available Slot *</Label>
-              <Select
-                value={bookForm.slot_id}
-                onValueChange={v => setBookForm(f => ({ ...f, slot_id: v }))}
-                disabled={bookSlotsLoading || bookSlots.length === 0}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={
-                    bookSlotsLoading ? "Loading slots..." : bookSlots.length === 0 ? "No slots available this date" : "Select a slot"
-                  } />
-                </SelectTrigger>
-                <SelectContent>
-                  {bookSlots.map(s => (
-                    <SelectItem key={s.id} value={String(s.id)}>
-                      {s.start_time?.slice(0, 5)}
-                      {s.provider_name ? ` — ${s.provider_name}` : ""}
-                      {s.department ? ` (${s.department})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Appointment Type</Label>
-              <Select value={bookForm.appointment_type} onValueChange={v => setBookForm(f => ({ ...f, appointment_type: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {["consultation", "follow_up", "procedure", "review", "antenatal", "vaccination"].map(t => (
-                    <SelectItem key={t} value={t} className="capitalize">{t.replace(/_/g, " ")}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Notes</Label>
-              <Textarea value={bookForm.notes} onChange={e => setBookForm(f => ({ ...f, notes: e.target.value }))} rows={2} placeholder="Reason for appointment..." />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setBookOpen(false)}>Cancel</Button>
-            <Button disabled={!bookForm.patient_id.trim() || !bookForm.slot_id.trim() || bookMut.isPending} onClick={() => bookMut.mutate()}>
-              {bookMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Book Appointment
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Create Slot Dialog ─────────────────────────────────────────── */}
-      <Dialog open={slotOpen} onOpenChange={setSlotOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create Appointment Slot</DialogTitle>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-4 py-2">
-            <div className="col-span-2 space-y-1">
-              <Label>Date</Label>
-              <Input type="date" value={slotForm.date} onChange={e => setSlotForm(f => ({ ...f, date: e.target.value }))} />
-            </div>
-            <div className="space-y-1">
-              <Label>Start Time</Label>
-              <Input type="time" value={slotForm.start_time} onChange={e => setSlotForm(f => ({ ...f, start_time: e.target.value }))} />
-            </div>
-            <div className="space-y-1">
-              <Label>End Time</Label>
-              <Input type="time" value={slotForm.end_time} onChange={e => setSlotForm(f => ({ ...f, end_time: e.target.value }))} />
-            </div>
-            <div className="space-y-1">
-              <Label>Provider Name *</Label>
-              {/* the slot - and every appointment booked into it - belongs to this doctor */}
-              <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={slotForm.doctor_id}
-                      onChange={e => { const d = slotDoctors.find((x: any) => x.id === e.target.value); setSlotForm(f => ({ ...f, doctor_id: e.target.value, provider_name: d?.full_name ?? "" })); }}>
-                <option value="">Choose the doctor</option>
-                {slotDoctors.map((d: any) => <option key={d.id} value={d.id}>{d.full_name}{d.specialty ? ` - ${d.specialty}` : ""}</option>)}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label>Capacity</Label>
-              <Input type="number" min={1} max={50} value={slotForm.capacity}
-                onChange={e => setSlotForm(f => ({ ...f, capacity: parseInt(e.target.value) || 1 }))} />
-            </div>
-            <div className="col-span-2 space-y-1">
-              <Label>Department</Label>
-              <Input value={slotForm.department} onChange={e => setSlotForm(f => ({ ...f, department: e.target.value }))} placeholder="e.g. Cardiology" />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSlotOpen(false)}>Cancel</Button>
-            <Button disabled={!slotForm.doctor_id || createSlotMut.isPending} onClick={() => createSlotMut.mutate()}>
-              {createSlotMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Create Slot
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <BookAppointmentDialog open={bookOpen} onOpenChange={setBookOpen} />
 
       {/* ── Cancel Appointment Dialog ──────────────────────────────────── */}
       <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
@@ -1048,62 +804,6 @@ export default function HospitalAppointments() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Next Available Slot Dialog ─────────────────────────────────── */}
-      <Dialog open={nextSlotOpen} onOpenChange={setNextSlotOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CalendarSearch className="h-4 w-4 text-primary" /> Next Available Slot
-            </DialogTitle>
-          </DialogHeader>
-          <div className="py-2">
-            {nextSlotLoading ? (
-              <div className="flex justify-center py-8">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
-            ) : nextSlotData?.slot ? (
-              <div className="rounded-lg border border-border/60 bg-muted/30 p-4 space-y-2">
-                <p className="text-sm font-semibold">
-                  {nextSlotData.slot.date} at {nextSlotData.slot.start_time?.slice(0, 5)}
-                </p>
-                {nextSlotData.slot.provider_name && (
-                  <p className="text-xs text-muted-foreground flex items-center gap-1">
-                    <Stethoscope className="h-3 w-3" /> {nextSlotData.slot.provider_name}
-                  </p>
-                )}
-                {nextSlotData.slot.department && (
-                  <p className="text-xs text-muted-foreground flex items-center gap-1">
-                    <MapPin className="h-3 w-3" /> {nextSlotData.slot.department}
-                  </p>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  Capacity: {nextSlotData.slot.capacity ?? "—"} • Booked: {nextSlotData.slot.booked_count ?? 0}
-                </p>
-              </div>
-            ) : (
-              <p className="text-sm text-center text-muted-foreground py-6">
-                No available slots found
-              </p>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setNextSlotOpen(false)}>Close</Button>
-            {nextSlotData?.slot && (
-              <Button onClick={() => {
-                setBookForm(f => ({
-                  ...f,
-                  slot_id: String(nextSlotData.slot.id ?? ""),
-                  slot_date: nextSlotData.slot.date ?? f.slot_date,
-                }));
-                setNextSlotOpen(false);
-                setBookOpen(true);
-              }}>
-                Book this slot
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </motion.div>
   );
 }

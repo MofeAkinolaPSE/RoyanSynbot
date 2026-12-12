@@ -30,7 +30,7 @@ from src.constants import (
     TABLE_EXAM_TEMPLATE_FINDINGS,
     TABLE_EXAM_TEMPLATES,
     TABLE_ICD10_CODES,
-    TABLE_MEDICATION_ADMIN,
+    TABLE_HOPE_MEDICATION_ADMIN,
     TABLE_NOTE_ADDENDA,
     TABLE_NOTE_TEMPLATE_TEXTS,
     TABLE_NOTE_TEMPLATES,
@@ -1445,7 +1445,7 @@ def list_patient_medication_admin(patient_id: int, user=Depends(verify_jwt)):
     _get_patient(patient_id)
     try:
         rows = (
-            db.table(TABLE_MEDICATION_ADMIN)
+            db.table(TABLE_HOPE_MEDICATION_ADMIN)
             .select("id,performed_at,performed_by,pain_intensity,not_given,"
                     "is_signed,nurse_data")
             .eq("patient_id", patient_id)

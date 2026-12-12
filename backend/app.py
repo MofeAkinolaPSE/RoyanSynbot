@@ -706,6 +706,8 @@ from src.routers.data_flags import router as data_flags_router
 app.include_router(data_flags_router)
 from src.routers.pharmacy_recalls import router as pharmacy_recalls_router
 app.include_router(pharmacy_recalls_router)
+from src.routers.emergency import router as emergency_router
+app.include_router(emergency_router)
 from src.routers.requisitions import router as requisitions_router
 app.include_router(requisitions_router)
 from src.routers.activity_report import router as activity_report_router

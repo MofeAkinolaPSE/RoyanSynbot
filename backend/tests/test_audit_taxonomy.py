@@ -11,7 +11,7 @@ def test_derive_audit_taxonomy_auth_failure():
     details = {"reason": "bad_password", "email": "user@example.com"}
     out = db_module._derive_audit_taxonomy("auth_login_failed", details)
     assert out["event_class"] == "security"
-    assert out["outcome"] == "failed"
+    assert out["outcome"] == "failure"
     assert out["reason_code"] == "bad_password"
 
 
@@ -49,7 +49,7 @@ def test_audit_event_inserts_taxonomy_payload(monkeypatch):
     payload = captured["payload"]
     assert payload["event_type"] == "auth_refresh_failed"
     assert payload["event_class"] == "security"
-    assert payload["outcome"] == "failed"
+    assert payload["outcome"] == "failure"
     assert payload["reason_code"] == "expired"
     assert payload["actor_id"] == "u-1"
     assert payload["trace_id"] == "trace-xyz"

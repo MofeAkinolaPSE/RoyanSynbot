@@ -35,7 +35,7 @@ def test_chat_orchestration_emits_audit_events(monkeypatch):
             "data": {"ok": True},
         }
 
-    def fake_generate_response(context: str, question: str, instruction=None):
+    def fake_generate_response(context: str, question: str, instruction=None, **kwargs):
         return "ok"
 
     monkeypatch.setattr(app_module, "audit_event", fake_audit_event)
@@ -73,7 +73,7 @@ def test_chat_response_contract_shape(monkeypatch):
             "data": {"status": "ok"},
         }
 
-    def fake_generate_response(context: str, question: str, instruction=None):
+    def fake_generate_response(context: str, question: str, instruction=None, **kwargs):
         return "contract-ok"
 
     monkeypatch.setattr(app_module, "get_embedding", fake_get_embedding)
@@ -85,7 +85,7 @@ def test_chat_response_contract_shape(monkeypatch):
     assert_status(r, 200)
     body = r.json()
 
-    assert set(body.keys()) == {"answer", "bot", "sources", "orchestration"}
+    assert set(body.keys()) == {"answer", "bot", "sources", "links", "orchestration"}
     assert isinstance(body["answer"], str)
     assert isinstance(body["bot"], str)
     assert isinstance(body["sources"], list)
@@ -109,13 +109,13 @@ def test_chat_orchestration_denied_tool_path(monkeypatch):
     def fake_retrieve(embedding, k=3):
         return []
 
-    def fake_plan_tools(question: str, mode: str):
+    def fake_plan_tools(question: str, mode: str, **kwargs):
         return [("getExecutiveSummary", {})]
 
     def fake_tool_execute(name, args=None, **kwargs):
         raise app_module.ToolPermissionError("Insufficient role for tool 'getExecutiveSummary'")
 
-    def fake_generate_response(context: str, question: str, instruction=None):
+    def fake_generate_response(context: str, question: str, instruction=None, **kwargs):
         return "denied-path-ok"
 
     monkeypatch.setattr(app_module, "audit_event", fake_audit_event)
@@ -150,13 +150,13 @@ def test_chat_orchestration_tool_error_path(monkeypatch):
     def fake_retrieve(embedding, k=3):
         return []
 
-    def fake_plan_tools(question: str, mode: str):
+    def fake_plan_tools(question: str, mode: str, **kwargs):
         return [("getLatestInventorySnapshot", {"limit": 5})]
 
     def fake_tool_execute(name, args=None, **kwargs):
         raise app_module.ToolExecutionError("Tool 'getLatestInventorySnapshot' execution failed")
 
-    def fake_generate_response(context: str, question: str, instruction=None):
+    def fake_generate_response(context: str, question: str, instruction=None, **kwargs):
         return "error-path-ok"
 
     monkeypatch.setattr(app_module, "audit_event", fake_audit_event)

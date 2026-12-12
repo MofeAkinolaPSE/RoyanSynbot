@@ -24,4 +24,7 @@ TRUNCATE
 DELETE FROM royan_staff WHERE staff_number = 'ADMIN-0001' AND full_name = 'System Administrator';
 DELETE FROM royan_users;
 
+-- Paying first starts now: visits brought over from Hope before this moment are never held for payment.
+UPDATE royan_billing_settings SET value = to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') || '+00:00' WHERE key = 'pay_first_since';
+
 COMMIT;

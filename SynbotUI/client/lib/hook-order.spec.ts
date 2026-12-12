@@ -58,7 +58,8 @@ describe("hook declaration order", () => {
           "g",
         );
         for (const m of src.matchAll(pattern)) {
-          const [, name, body] = m;
+          const [, name, raw] = m;
+          const body = raw.replace(/"[^"\n]*"|'[^'\n]*'/g, '""');   // words inside quotes are not variables
           const reads = new Set(body.match(/\b[a-z]\w+\b/g) ?? []);
           for (const ident of reads) {
             // Where is this identifier declared? Only const destructuring and

@@ -503,10 +503,12 @@ def _derive_room_charges(encounter_id: int, patient_id: int) -> list:
     if admitted.tzinfo is None:
         admitted = admitted.replace(tzinfo=dt.timezone.utc)
 
-    elapsed = dt.datetime.now(dt.timezone.utc) - admitted
     # A patient admitted at any point in a day occupies the bed for that night,
     # so the first night counts immediately rather than after 24 hours.
-    nights = max(1, int(elapsed.total_seconds() // 86400) + (1 if elapsed.total_seconds() % 86400 else 0))
+    from src.services.stay_billing import nights_between
+    nights = nights_between(admitted, dt.datetime.now(dt.timezone.utc))
+    if not nights:   # moved today: tonight is charged at the bed they came from
+        return []
 
     # "First Floor · Room104 bed 2" rather than "First Floor bed 2".
     label = " · ".join(x for x in [ward.get("name"), room.get("name")] if x)
@@ -2060,12 +2062,29 @@ def list_encounter_charges(encounter_id: int, user=Depends(verify_jwt)):
     except Exception:
         rows = []
 
+    from src.services import stay_billing
     lines = rows + _derive_room_charges(encounter_id, patient_id)
     return {
         "charges": lines,
         "count": len(lines),
         "total": round(sum(_num(l.get("total")) for l in lines), 2),
+        # what is on no bill yet: the nights and charges above, and the drugs, tests and procedures of the stay
+        **stay_billing.summary(encounter_id),
     }
+
+
+@router.post("/encounters/{encounter_id}/bill-stay", status_code=201)
+def bill_the_stay(encounter_id: int, user=Depends(verify_jwt)):
+    """Put everything the stay has run up so far on a bill; the next one only holds what came after."""
+    from src.services.stay_billing import bill_stay
+    try:
+        out = bill_stay(encounter_id, user)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    if not out["bills"]:
+        raise HTTPException(status_code=409, detail="Everything on this stay is already billed.")
+    invalidate_cache_tags("billing", "hospital")
+    return {"ok": True, **out}
 
 
 @router.post("/encounters/{encounter_id}/charges", status_code=201)
@@ -2117,6 +2136,9 @@ def remove_encounter_charge(encounter_id: int, charge_id: int, user=Depends(veri
     """Remove a charge added in error. Only ad-hoc lines can be removed — the
     room charge is derived from the admission and cannot be deleted without
     changing the stay itself."""
+    on_bill = db.table(TABLE_BILL_ITEMS).select("id").eq("source", "inpatient_line").eq("source_id", str(charge_id)).limit(1).execute().data
+    if on_bill:
+        raise HTTPException(status_code=409, detail="This charge is already on a bill. The admin corrects it on the bill.")
     try:
         db.table(TABLE_INPATIENT_BILL_LINES).delete().eq("id", charge_id).eq("encounter_id", encounter_id).execute()
     except Exception as exc:

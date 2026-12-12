@@ -25,6 +25,8 @@ import { KpiStrip } from "@/components/workspace/KpiStrip";
 import { PharmacyApprovalsCard } from "@/components/frontdesk/PharmacyApprovalsCard";
 import { LogComplaintDialog } from "@/pages/QADashboard";
 import { OwedBanner } from "@/components/billing/OwedBanner";
+import { BookedToday } from "@/components/appointments/BookedToday";
+import { EmergencyButton } from "@/components/shared/EmergencyButton";
 
 const DEPARTMENTS = [
   "OPD", "A&E", "Maternity", "Surgery", "Inpatient Ward",
@@ -283,6 +285,7 @@ export default function FrontDesk() {
       <PageHeader icon={ConciergeBell} title="Front Desk"
         subtitle="Find the patient, check them in to the right doctor and room, and answer pharmacy's approval requests"
         actions={<>
+          <EmergencyButton />
           <ShowMeHow only={["find-register-patient"]} />
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/patients", { state: { fromFrontDesk: true } })}><UserPlus className="h-3.5 w-3.5" />New patient</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/display")}><Activity className="h-3.5 w-3.5" />Display board</Button>
@@ -305,7 +308,7 @@ export default function FrontDesk() {
 
       <div className="grid gap-6 lg:grid-cols-5">
         {/* ─── LEFT PANEL: Search + Registration ─────────────────────────── */}
-        <div className="lg:col-span-3 space-y-4">
+        <div className="min-w-0 space-y-4 lg:col-span-3">
 
           {/* Search bar */}
           <Card>
@@ -393,9 +396,12 @@ export default function FrontDesk() {
                       </div>
                     )}
                   </div>
-                  <Button variant="ghost" size="sm" onClick={() => { setSelectedPatient(null); setShowForm(false); }}>
-                    Change
-                  </Button>
+                  <div className="flex gap-1">
+                    <EmergencyButton patient={selectedPatient} />
+                    <Button variant="ghost" size="sm" onClick={() => { setSelectedPatient(null); setShowForm(false); }}>
+                      Change
+                    </Button>
+                  </div>
                 </div>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -729,7 +735,7 @@ export default function FrontDesk() {
                 {issuedTicket.bill?.bill && (
                   <div className="rounded-md border bg-background px-3 py-2 text-left text-sm">
                     <p className="font-medium">Bill {issuedTicket.bill.bill.bill_number} · ₦{Number(issuedTicket.bill.bill.patient_balance ?? 0).toLocaleString()} to pay</p>
-                    <p className="text-xs text-muted-foreground">Send the patient to the cashier before the doctor.</p>
+                    <p className="text-xs text-muted-foreground">{issuedTicket.encounter?.encounter_type === "emergency" ? "Emergency: the doctor sees the patient first. Pay when they can." : "Send the patient to the cashier before the doctor."}</p>
                     <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs"
                       onClick={() => window.open(`#/hospital/billing/${issuedTicket.bill.bill.id}/invoice`, "_blank")}>Print invoice</Button>
                   </div>
@@ -761,8 +767,9 @@ export default function FrontDesk() {
         </div>
 
         {/* ─── RIGHT PANEL: Live Queue Status ─────────────────────────────── */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className="min-w-0 space-y-4 lg:col-span-2">
           <div data-tour-id="frontdesk-approvals"><PharmacyApprovalsCard /></div>
+          <BookedToday />
           {/* Department breakdown */}
           <Card>
             <CardHeader className="pb-2">

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date as Date
-from typing import Optional
+from datetime import date as Date, time as Time
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -216,6 +216,7 @@ def _enrich(appointments: list[dict], slots: list[dict] | None = None) -> list[d
             "duration_mins": slot.get("duration_mins"),
             "appointment_type": appt.get("appointment_type") or appt.get("reason"),
             "slot": {
+                "date": slot.get("slot_date"),
                 "start_time": slot.get("slot_time"),
                 "end_time": _compute_end_time(slot.get("slot_time"), slot.get("duration_mins")),
                 "provider_name": slot.get("doctor_name"),
@@ -277,7 +278,7 @@ def list_slots(
     if doctor_name or provider_name:
         query = query.eq("doctor_name", doctor_name or provider_name)
     if available_only:
-        query = query.eq("is_available", True)
+        query = query.eq("is_available", True).eq("made_by_booking", False)
     result = query.execute()
     raw_slots = result.data or []
     booked_counts = _slot_booked_counts([s["id"] for s in raw_slots])
@@ -390,13 +391,258 @@ def next_available_slot(
     user=Depends(verify_jwt),
 ):
     today = Date.today().isoformat()
-    query = db.table(TABLE_APPOINTMENT_SLOTS).select("*").eq("is_available", True).gte("slot_date", today).order("slot_date").order("slot_time").limit(1)
+    query = db.table(TABLE_APPOINTMENT_SLOTS).select("*").eq("is_available", True).eq("made_by_booking", False).gte("slot_date", today).order("slot_date").order("slot_time").limit(1)
     if doctor_name:
         query = query.eq("doctor_name", doctor_name)
     if department:
         query = query.eq("department", _department(department))
     result = query.execute()
     return {"slot": (result.data or [None])[0]}
+
+
+# ─── Doctors' clinic hours, and booking into them (services/doctor_hours.py) ──────────────────────────────────────
+
+class HoursLine(BaseModel):
+    weekday: int = Field(..., ge=1, le=7)
+    starts: Time
+    ends: Time
+    visit_mins: int = Field(20, ge=5, le=240)
+
+
+class HoursWeek(BaseModel):
+    lines: list[HoursLine] = Field(default_factory=list, max_length=28)
+
+
+class HoursDay(BaseModel):
+    on_date: Date
+    starts: Time
+    ends: Time
+    visit_mins: int = Field(20, ge=5, le=240)
+
+
+class DaysOff(BaseModel):
+    day_from: Date
+    day_to: Date
+    reason: Optional[str] = Field(None, max_length=200)
+
+
+class TimeBook(BaseModel):
+    patient_id: int | str
+    doctor_id: str
+    date: Date
+    time: Time
+    length_mins: Optional[int] = Field(None, ge=5, le=240)
+    any_time: bool = False                  # outside the doctor's hours, or no hours set yet: the desk has agreed it
+    repeat: Optional[Literal["week", "2weeks", "4weeks"]] = None
+    times: int = Field(1, ge=1, le=26)
+    reason: Optional[str] = Field(None, max_length=1000)
+    appointment_type: Optional[str] = Field(None, max_length=100)
+
+
+def _hours_of(user: dict, doctor_id: str) -> str:
+    """Whose hours may be changed: a doctor their own, the desk / nurses / management anyone's."""
+    roles = {str(r).lower() for r in (user.get("roles") or [])}
+    mine = _my_staff_id(user)
+    if doctor_id == "me":
+        if not mine:
+            raise HTTPException(status_code=404, detail="Your sign-in is not linked to a staff record yet. Ask the front desk or an administrator.")
+        return mine
+    if roles & DIARY_ROLES or (mine and mine == doctor_id):
+        return doctor_id
+    raise HTTPException(status_code=403, detail="You can only change your own hours")
+
+
+def _hours_call(fn, *args, **kw):
+    from src.fin.db import tx
+    from src.services import doctor_hours
+    try:
+        with tx() as conn:
+            return fn(conn, *args, **kw)
+    except doctor_hours.Refused as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+def _tell_doctor(doctor: dict, title: str, body: str, user: dict) -> None:
+    """A note on the doctor's bell when somebody else books or cancels with them. Never stops the booking."""
+    try:
+        from src.fin.db import tx
+        from src.services.staff_workspace import notify
+        with tx() as conn:
+            notify(conn, [doctor.get("user_id")], "appointment", "info", title, body, link_type="url",
+                   link_id="/hospital/appointments", actor=user.get("sub"))
+    except Exception as exc:
+        logger.warning("Could not tell the doctor about an appointment: %s", exc)
+
+
+@router.get("/bookable-doctors")
+def bookable_doctors(user=Depends(verify_jwt)):
+    """Doctors for the booking window, with their clinic days and next free time."""
+    from src.services import doctor_hours
+    return {"doctors": _hours_call(doctor_hours.doctors), "me": _my_staff_id(user)}
+
+
+@router.get("/free-times")
+def free_times(doctor_id: str, date_from: Optional[Date] = None, days: int = Query(14, ge=1, le=62), user=Depends(verify_jwt)):
+    from src.services import doctor_hours
+    return {"days": _hours_call(doctor_hours.free_times, doctor_id, date_from or doctor_hours.now().date(), days)}
+
+
+@router.get("/hours/{doctor_id}")
+def doctor_hours_get(doctor_id: str, user=Depends(verify_jwt)):
+    from src.services import doctor_hours
+    return _hours_call(doctor_hours.get_hours, _hours_of(user, "me") if doctor_id == "me" else doctor_id)
+
+
+@router.put("/hours/{doctor_id}")
+def doctor_hours_set(doctor_id: str, payload: HoursWeek, user=Depends(verify_jwt)):
+    from src.services import doctor_hours
+    doctor_id = _hours_of(user, doctor_id)
+    _hours_call(doctor_hours.set_weekly, doctor_id, [x.model_dump() for x in payload.lines], user.get("sub"))
+    audit_event("doctor_hours_set", {"lines": len(payload.lines)}, actor_id=user.get("sub"), subject_type="staff", subject_id=doctor_id)
+    return _hours_call(doctor_hours.get_hours, doctor_id)
+
+
+@router.post("/hours/{doctor_id}/day", status_code=201)
+def doctor_hours_add_day(doctor_id: str, payload: HoursDay, user=Depends(verify_jwt)):
+    from src.services import doctor_hours
+    doctor_id = _hours_of(user, doctor_id)
+    _hours_call(doctor_hours.add_day, doctor_id, payload.on_date, payload.starts, payload.ends, payload.visit_mins, user.get("sub"))
+    return _hours_call(doctor_hours.get_hours, doctor_id)
+
+
+@router.post("/hours/{doctor_id}/off", status_code=201)
+def doctor_hours_add_off(doctor_id: str, payload: DaysOff, user=Depends(verify_jwt)):
+    """Days off. Comes back with the patients already booked on them, to be called and moved."""
+    from src.services import doctor_hours
+    doctor_id = _hours_of(user, doctor_id)
+    booked = _hours_call(doctor_hours.add_day_off, doctor_id, payload.day_from, payload.day_to, payload.reason, user.get("sub"))
+    return {**_hours_call(doctor_hours.get_hours, doctor_id), "already_booked": booked}
+
+
+@router.delete("/hours/{doctor_id}/{kind}/{row_id}")
+def doctor_hours_remove(doctor_id: str, kind: Literal["day", "off"], row_id: int, user=Depends(verify_jwt)):
+    from src.fin.db import ex
+    from src.services import doctor_hours
+    doctor_id = _hours_of(user, doctor_id)
+    sql = ("DELETE FROM royan_doctor_hours WHERE id=%s AND doctor_id=%s AND on_date IS NOT NULL" if kind == "day"
+           else "DELETE FROM royan_doctor_days_off WHERE id=%s AND doctor_id=%s")
+    _hours_call(ex, sql, (row_id, doctor_id))
+    return _hours_call(doctor_hours.get_hours, doctor_id)
+
+
+# ─── The doctors' rota (services/rota.py) ────────────────────────────────────────────────────────────────────────
+
+class RotaDay(BaseModel):
+    doctor_id: str
+    date: Date
+    code: Optional[Literal["morning", "afternoon", "night", "on_call"]] = None      # empty: off
+
+
+class RotaFill(BaseModel):
+    doctor_ids: list[str] = Field(..., min_length=1, max_length=60)
+    code: Literal["morning", "afternoon", "night", "on_call"] = "morning"
+    first: Date
+    last: Date
+    on: int = Field(2, ge=1, le=31)
+    off: int = Field(2, ge=0, le=31)
+    take_turns: bool = True
+
+
+class RotaDuty(BaseModel):
+    code: Literal["morning", "afternoon", "night", "on_call"]
+    label: str = Field(..., min_length=1, max_length=40)
+    starts: Time
+    ends: Time
+    needed: int = Field(1, ge=0, le=50)
+    bookable: bool = False
+    active: bool = True
+
+
+def _makes_rota(user: dict) -> bool:
+    from src.services.rota import MANAGERS
+    return bool({str(r).lower() for r in (user.get("roles") or [])} & MANAGERS)
+
+
+def _rota_manager(user=Depends(verify_jwt)) -> dict:
+    if not _makes_rota(user):
+        raise HTTPException(status_code=403, detail="The rota is made by the front desk, HR or management")
+    return user
+
+
+def _tell_rota(doctor_ids: list[str], body: str, user: dict) -> None:
+    try:
+        from src.fin.db import q, tx
+        from src.services.staff_workspace import notify
+        with tx() as conn:
+            who = q(conn, "SELECT user_id::text AS u FROM royan_staff WHERE id::text = ANY(%s) AND user_id IS NOT NULL", (doctor_ids,))
+            notify(conn, [w["u"] for w in who], "rota", "info", "Your rota has changed", body, link_type="url",
+                   link_id="/hospital/appointments?tab=rota", actor=user.get("sub"))
+    except Exception as exc:
+        logger.warning("Could not tell doctors about the rota: %s", exc)
+
+
+@router.get("/rota")
+def rota_month(month: Optional[str] = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"), user=Depends(verify_jwt)):
+    from src.services import doctor_hours, rota
+    y, m = (int(x) for x in month.split("-")) if month else (doctor_hours.now().year, doctor_hours.now().month)
+    out = _hours_call(rota.month, y, m)
+    return {**out, "can_edit": _makes_rota(user), "me": _my_staff_id(user),
+            "booked_when_off": _hours_call(rota.booked_when_off, out["first"], out["last"]) if _makes_rota(user) else []}
+
+
+@router.get("/rota/mine")
+def rota_mine(user=Depends(verify_jwt)):
+    from src.services import rota
+    me = _my_staff_id(user)
+    return {"duties": _hours_call(rota.mine, me) if me else []}
+
+
+@router.post("/rota/day")
+def rota_day(payload: RotaDay, user=Depends(verify_jwt)):
+    """Put a doctor on a day or take them off. A doctor can do it for themselves, on days that still need somebody."""
+    from src.services import doctor_hours, rota
+    manager = _makes_rota(user)
+    if not manager and _my_staff_id(user) != payload.doctor_id:
+        raise HTTPException(status_code=403, detail="You can only choose your own days")
+    _hours_call(rota.set_day, payload.doctor_id, payload.date, payload.code, user.get("sub"), own=not manager)
+    if manager:
+        _tell_rota([payload.doctor_id], f"{doctor_hours.say(payload.date)}: {'on duty' if payload.code else 'off'}", user)
+    audit_event("rota_day_set", {"date": str(payload.date), "duty": payload.code}, actor_id=user.get("sub"), subject_type="staff", subject_id=payload.doctor_id)
+    return {"ok": True}
+
+
+@router.post("/rota/fill")
+def rota_fill(payload: RotaFill, user=Depends(_rota_manager)):
+    from src.services import doctor_hours, rota
+    out = _hours_call(rota.fill, **payload.model_dump(), actor=user.get("sub"))
+    _tell_rota(payload.doctor_ids, f"From {doctor_hours.say(payload.first)} to {doctor_hours.say(payload.last)}", user)
+    audit_event("rota_filled", {"doctors": len(payload.doctor_ids), "from": str(payload.first), "to": str(payload.last), "days": out["made"]},
+                actor_id=user.get("sub"), subject_type="rota", subject_id=str(payload.first))
+    return {"ok": True, **out}
+
+
+@router.put("/rota/duties")
+def rota_duties(payload: list[RotaDuty], user=Depends(_rota_manager)):
+    from src.services import rota
+    _hours_call(rota.save_duties, [d.model_dump() for d in payload])
+    return {"ok": True}
+
+
+@router.post("/book-time", status_code=201)
+def book_time(payload: TimeBook, user=Depends(verify_jwt)):
+    """Book a patient with a doctor at a time, once or repeating."""
+    from src.services import doctor_hours
+    patient_id = _resolve_patient_id(payload.patient_id)
+    r = _hours_call(doctor_hours.book, patient_id=patient_id, doctor_id=payload.doctor_id, day=payload.date, at=payload.time,
+                    length=payload.length_mins, any_time=payload.any_time, repeat=payload.repeat, times=payload.times,
+                    reason=(payload.reason or "").strip() or None, appointment_type=payload.appointment_type, actor=user.get("sub"))
+    made = _enrich(r["appointments"])
+    audit_event("appointment_booked", {"patient_id": patient_id, "doctor_id": payload.doctor_id, "visits": len(made)},
+                actor_id=user.get("sub"), subject_type="appointment", subject_id=str(made[0]["id"]))
+    realtime_hub.publish("appointment_updates", {"event": "appointment_booked", "appointment_id": made[0]["id"], "slot_date": str(payload.date)})
+    _tell_doctor(r["doctor"], f"Booked: {made[0]['patient_name']}, {doctor_hours.say(payload.date)} {payload.time:%H:%M}",
+                 f"{len(made)} visits" if len(made) > 1 else (payload.reason or ""), user)
+    return {"ok": True, "appointments": made, "missed": r["missed"], "doctor": {"id": r["doctor"]["id"], "full_name": r["doctor"]["full_name"]}}
 
 
 @router.post("/book", status_code=201)
@@ -490,8 +736,20 @@ async def mark_arrived(appointment_id: int, user=Depends(verify_jwt)):
         department=department,
         chief_complaint=appt.get("reason"),
         actor_sub=user.get("sub"),
+        # the same visit the front desk opens for someone who walks in: to the doctor they are booked with (and that
+        # doctor's room today), ready for vitals
+        priority="normal",
+        doctor_id=str(slot["doctor_id"]) if slot.get("doctor_id") else None,
     )
     encounter_id = encounter.get("id")
+    bill = None
+    if encounter_id and not already_active:
+        try:
+            from src.services import stage_billing
+            bill = stage_billing.bill_front_desk(int(encounter_id), user)
+        except Exception as exc:    # on the queue all the same; the cashier can bill from the visit
+            logger.exception("Check-in bill failed for encounter %s: %s", encounter_id, exc)
+            bill = {"error": "The bill could not be created - the cashier can raise it from the encounter."}
 
     db.table(TABLE_APPOINTMENTS).update({"status": "arrived", "encounter_id": encounter_id}).eq("id", appointment_id).execute()
     audit_event(
@@ -511,6 +769,9 @@ async def mark_arrived(appointment_id: int, user=Depends(verify_jwt)):
         "encounter_id": encounter_id,
         "queue_number": encounter.get("queue_number"),
         "already_active": already_active,
+        "consulting_room": encounter.get("consulting_room"),
+        "doctor_name": slot.get("doctor_name"),
+        **({"bill": bill} if bill else {}),
     }
 
 
@@ -539,6 +800,10 @@ async def cancel_appointment(appointment_id: int, payload: AppointmentCancel, us
     max_patients = int(slot.get("max_patients") or 1)
     booked_count = _slot_booked_counts([appt["slot_id"]]).get(appt["slot_id"], 0)
     db.table(TABLE_APPOINTMENT_SLOTS).update({"is_available": booked_count < max_patients}).eq("id", appt["slot_id"]).execute()
+    if slot.get("doctor_id"):
+        doc = db.table(TABLE_STAFF).select("user_id").eq("id", str(slot["doctor_id"])).limit(1).execute().data
+        who = _enrich([appt], [slot])[0]
+        _tell_doctor(doc[0] if doc else {}, f"Cancelled: {who['patient_name']}, {slot.get('slot_date')} {str(slot.get('slot_time'))[:5]}", reason or "", user)
     audit_event("appointment_cancelled", {"reason": reason}, actor_id=user.get("sub"), subject_type="appointment", subject_id=str(appointment_id))
     realtime_hub.publish("appointment_updates", {"event": "appointment_cancelled", "appointment_id": appointment_id})
     return {"ok": True, "appointment_id": appointment_id, "status": "cancelled"}

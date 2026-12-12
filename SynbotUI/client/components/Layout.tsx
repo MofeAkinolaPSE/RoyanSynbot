@@ -4,6 +4,7 @@ import ProfileSetup from "./ProfileSetup";
 import { NotificationBell } from "./NotificationBell";
 import { CriticalResultAlert } from "./lab/CriticalResultAlert";
 import { DoctorPromptAlert } from "./opd/DoctorPromptAlert";
+import { EmergencyAlert } from "./emergency/EmergencyAlert";
 import { BackupAlert } from "./admin/BackupPanel";
 import { ClockPill } from "./staff/ws-kit";
 import { Link, Outlet, useLocation } from "react-router-dom";
@@ -58,9 +59,9 @@ const Layout = () => {
   return (
     <div className="pw-page-surface flex">
       <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
-      <main className="relative z-10 min-h-screen flex-1 bg-transparent lg:ml-64">
+      <main className="relative z-10 min-h-screen min-w-0 flex-1 bg-transparent lg:ml-64">
         {/* Slim diagnostic top bar */}
-        <div className="pw-surface-interactive mx-4 mt-4 flex items-center justify-between px-4 py-2.5 text-xs text-muted-foreground sm:mx-6 sm:px-6">
+        <div className="pw-surface-interactive mx-4 mt-4 flex flex-wrap items-center justify-between gap-y-2 px-4 py-2.5 text-xs text-muted-foreground sm:mx-6 sm:px-6">
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -75,9 +76,9 @@ const Layout = () => {
             {location.pathname !== "/" && (
               <BackButton fallback="/" className="mr-1 h-7 px-2 text-xs text-muted-foreground hover:text-foreground" />
             )}
-            <span className="font-semibold text-foreground">Royan Hospital · RoyanHealth</span>
-            <span className="opacity-40">·</span>
-            <span>Role: {hasRole ? role : <span className="text-destructive">unavailable</span>}</span>
+            <span className="hidden font-semibold text-foreground md:inline">Royan Hospital · RoyanHealth</span>
+            <span className="hidden opacity-40 md:inline">·</span>
+            <span className="hidden sm:inline">Role: {hasRole ? role : <span className="text-destructive">unavailable</span>}</span>
             {typeof wpUserId === "number" && (
               <span className="opacity-50">(WP User: {wpUserId})</span>
             )}
@@ -97,6 +98,7 @@ const Layout = () => {
             <NotificationBell />
           </div>
         </div>
+        <EmergencyAlert enabled={isAuthenticated} />
         {isAuthenticated && <BackupAlert />}
         {/* Page content */}
         <div className="relative z-10 px-3 pb-8 pt-5 sm:px-6">

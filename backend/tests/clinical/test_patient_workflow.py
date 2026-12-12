@@ -187,7 +187,7 @@ class TestStartConsultation:
             mock_db.table.return_value = tq
 
             r = client.post(
-                "/api/v1/encounters/9999/start-consultation",
+                "/api/v1/encounters/999999999/start-consultation",
                 json={"doctor_name": "Dr Adeyemi"},
                 headers=_auth(),
             )
@@ -323,7 +323,7 @@ class TestPrivacyEndpoints:
             mock_db.pool.getconn.return_value = mock_conn
             mock_db.pool.putconn = MagicMock()
 
-            r = client.get("/api/v1/privacy/consent/9999", headers=_auth())
+            r = client.get("/api/v1/privacy/consent/999999999", headers=_auth())
 
         assert r.status_code in (200, 404)
         if r.status_code == 200:

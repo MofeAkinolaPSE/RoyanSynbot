@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EmergencyButton } from "@/components/shared/EmergencyButton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -246,6 +247,7 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
             {/* Action buttons */}
             <Separator />
             <div className="px-5 py-4 flex flex-col gap-2">
+              <EmergencyButton patient={patient} className="w-full" />
               <div className="flex gap-2">
                 <Button
                   variant="outline"

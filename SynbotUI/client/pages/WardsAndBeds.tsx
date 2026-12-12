@@ -24,6 +24,7 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { BedWorkspacePanel } from "@/components/wards/BedWorkspacePanel";
+import { HopeCarryOver } from "@/components/wards/HopeCarryOver";
 import { BedBadge } from "@/components/wards/wards-shared";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -138,6 +139,8 @@ export default function WardsAndBeds() {
           </Button>
         </div>
       </div>
+
+      <HopeCarryOver />
 
       {/* KPI cards */}
       <div className="grid grid-cols-3 gap-3">

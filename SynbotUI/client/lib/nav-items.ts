@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  Siren,
   DollarSign,
   BarChart3,
   Users,
@@ -161,6 +162,13 @@ const PAGES: NavItem[] = [
     roles: ["cashier", "hmo", "admin", "ops", "nurse", "doctor", "receptionist", "management", "physiotherapist"],
     tourDescription: "Search and open any patient's full record. Alongside today's visit you will find their history going back to 2016: past notes, lab results, imaging with reports, ward stays, immunisations and billing.",
     tourEssential: true,
+  },
+  {
+    label: "Emergencies",
+    icon: Siren,
+    href: "/hospital/emergency",
+    roles: ["doctor", "nurse", "pharmacist", "lab", "radiology", "receptionist", "cashier", "hmo", "ops", "admin", "management"],
+    tourDescription: "The emergency boards: who is coming, what is needed, what has been ordered and what is still to be written down. Opened by the Emergency button on the front desk, the nursing station and every patient's record.",
   },
   {
     label: "Queue & Flow",
@@ -599,7 +607,7 @@ const SECTIONS: NavItem[] = [
 
   folder("Patients & Ward", Users,
     "Check patients in at the front desk, open any patient's full record, follow everyone through the queue, and manage ward beds.",
-    [child("Front Desk"), child("PCE / Patients", { label: "Patients (PCE)" }), child("Queue & Flow"), child("Wards & Beds")]),
+    [child("Front Desk"), child("PCE / Patients", { label: "Patients (PCE)" }), child("Queue & Flow"), child("Emergencies"), child("Wards & Beds")]),
 
   folder("Clinical Services", Stethoscope,
     "The departments a patient is sent to: lab, imaging, theatre, specialist clinics, maternity and immunisation.",

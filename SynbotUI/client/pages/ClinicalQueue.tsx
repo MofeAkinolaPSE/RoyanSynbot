@@ -839,7 +839,7 @@ export default function ClinicalQueue() {
               <TableHeader>
                 <TableRow>
                   <TableHead className="whitespace-nowrap">Queue #</TableHead>
-                  <TableHead className="whitespace-nowrap">Patient</TableHead>
+                  <TableHead className="min-w-[9rem] whitespace-nowrap">Patient</TableHead>
                   <TableHead className="whitespace-nowrap">Payer</TableHead>
                   <TableHead className="whitespace-nowrap">Type</TableHead>
                   <TableHead className="whitespace-nowrap">Department</TableHead>
@@ -849,7 +849,7 @@ export default function ClinicalQueue() {
                   <TableHead className="whitespace-nowrap">Assmt</TableHead>
                   <TableHead className="whitespace-nowrap">Triage</TableHead>
                   <TableHead className="whitespace-nowrap">Wait</TableHead>
-                  <TableHead className="whitespace-nowrap">Actions</TableHead>
+                  <TableHead className="sticky right-0 bg-card whitespace-nowrap">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -902,7 +902,7 @@ export default function ClinicalQueue() {
                         <span className="text-xs text-muted-foreground">Private</span>
                       )}
                     </TableCell>
-                    <TableCell className="capitalize text-xs whitespace-nowrap">{enc.encounter_type ?? "—"}</TableCell>
+                    <TableCell className="min-w-[5.5rem] capitalize text-xs whitespace-nowrap">{enc.encounter_type ?? "—"}</TableCell>
                     <TableCell className="text-xs whitespace-nowrap">{enc.department ?? "—"}</TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
@@ -1008,7 +1008,7 @@ export default function ClinicalQueue() {
                       ) : "—"}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{waitMins(enc.created_at)}</TableCell>
-                    <TableCell onClick={e => e.stopPropagation()}>{renderActions(enc)}</TableCell>
+                    <TableCell className="sticky right-0 bg-card" onClick={e => e.stopPropagation()}>{renderActions(enc)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

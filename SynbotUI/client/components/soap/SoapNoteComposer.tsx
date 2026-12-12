@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle, CornerUpRight, FileSignature, FileStack, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
+import { AlertTriangle, CornerUpRight, FileSignature, FileStack, Keyboard, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +20,8 @@ import { SoapTemplateButton } from "./pickers/SoapTemplateButton";
 import { WholeTemplatePicker } from "./pickers/WholeTemplatePicker";
 import { CopyForwardDialog } from "./CopyForwardDialog";
 import { DiagnosisPicker } from "./pickers/DiagnosisPicker";
-import { PlanOrderBar } from "./orders/PlanOrderBar";
+import { ORDER_KEYS, PlanOrderBar } from "./orders/PlanOrderBar";
+import type { OrderKind } from "./orders/OrderDialog";
 import { PatientContextStrip } from "./PatientContextStrip";
 import { SmartPhraseTextarea } from "./SmartPhraseTextarea";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
@@ -92,6 +93,7 @@ export function SoapNoteComposer({
   const [dxOpen, setDxOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
   const [copyFwdOpen, setCopyFwdOpen] = useState(false);
+  const [orderKind, setOrderKind] = useState<OrderKind | null>(null);
 
   // The doctor moves on when they choose (each section's Continue button, or the stepper). This used to follow the gate
   // forward on its own - and a section counts as complete after ONE character of chief complaint / examination, so the
@@ -114,9 +116,72 @@ export function SoapNoteComposer({
   const SECTION_ORDER = ["s", "o", "a", "p"] as const;
   const advanceIfDone = (sec: "s" | "o" | "a" | "p", next: Node | null) => {
     if (expanded !== sec || gate[sec].status !== "complete") return;
-    if (!next || !composerRef.current?.contains(next)) return;
+    if (!next || !composerRef.current?.contains(next) || !(next as Element).closest?.("[data-soap-section]")) return;
     const i = SECTION_ORDER.indexOf(sec);
     if (i >= 0 && i < SECTION_ORDER.length - 1) setExpanded(SECTION_ORDER[i + 1]);
+  };
+
+  // ---- The whole note from the keyboard (asked for 12 Dec 2026) ----
+  // Enter goes to the next box and, from the last box of a section, closes it and opens the next one; from the Plan it
+  // lands on Sign note, so a second Enter signs. Shift+Enter is a new line. A doctor who prefers Enter to make a new
+  // line can switch it (kept on this computer); Ctrl+Enter then moves on.
+  const [enterMoves, setEnterMoves] = useState(() => localStorage.getItem("soap-enter") !== "newline");
+  const signRef = useRef<HTMLButtonElement>(null);
+  const boxesOf = (sec: string) =>
+    Array.from(composerRef.current?.querySelectorAll<HTMLElement>(`[data-soap-section="${sec}"] :is(input, textarea)`) ?? []);
+  const goTo = (sec: (typeof SECTION_ORDER)[number]) => {
+    setExpanded(sec);
+    // the section is drawn first, then its first box takes the cursor
+    setTimeout(() => {
+      const box = boxesOf(sec)[0];
+      box?.focus({ preventScroll: true });
+      box?.closest("[data-soap-section]")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 30);
+  };
+  // A form or a template window closed: the cursor goes back into the note, so the keys go on working.
+  const windowOpen = dxOpen || tplOpen || orderKind != null;
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !windowOpen) {
+      const t = setTimeout(() => { if (!composerRef.current?.contains(document.activeElement)) goTo(expanded ?? "s"); }, 150);
+      wasOpen.current = false;
+      return () => clearTimeout(t);
+    }
+    wasOpen.current = windowOpen;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [windowOpen]);
+  const onKeys = (e: React.KeyboardEvent) => {
+    const el = e.target as HTMLElement;
+    // dialogs opened from the note pass their keys up here too: those are not ours
+    if (e.defaultPrevented || e.nativeEvent.isComposing || !composerRef.current?.contains(el)) return;
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      const n = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code);
+      const order = (Object.entries(ORDER_KEYS) as [OrderKind, string][]).find(([, k]) => e.code === `Key${k}`)?.[0];
+      if (n >= 0) goTo(SECTION_ORDER[n]);
+      else if (order) { setExpanded("p"); setOrderKind(order); }
+      else if (e.code === "KeyG") { setExpanded("a"); setDxOpen(true); }
+      else if (e.code === "KeyT") setTplOpen(true);
+      else return;
+      e.preventDefault();
+      return;
+    }
+    if (e.key !== "Enter" || e.shiftKey || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
+    if (!enterMoves && el instanceof HTMLTextAreaElement && !e.ctrlKey) return;
+    const sec = el.closest("[data-soap-section]")?.getAttribute("data-soap-section") as (typeof SECTION_ORDER)[number] | null;
+    if (!sec) return;
+    e.preventDefault();
+    const boxes = boxesOf(sec);
+    const after = e.ctrlKey ? undefined : boxes[boxes.indexOf(el) + 1];
+    if (after) { after.focus(); return; }
+    const following = SECTION_ORDER[SECTION_ORDER.indexOf(sec) + 1];
+    if (following) { goTo(following); return; }
+    if (!gate.canSign) {   // something needed is still empty: go there instead of to a button that cannot be pressed
+      const missing = SECTION_ORDER.find((k) => gate[k].status !== "complete" && gate[k].blockedReason);
+      if (missing && missing !== sec) goTo(missing);
+      return;
+    }
+    signRef.current?.focus();
+    signRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
   /**
@@ -265,7 +330,7 @@ export function SoapNoteComposer({
   } as const;
 
   return (
-    <div ref={composerRef} className={cn("space-y-3", className)}>
+    <div ref={composerRef} className={cn("space-y-3", className)} onKeyDown={onKeys}>
       {/* Recovered draft — offered, never silently restored. Quietly
           resurrecting text into a medico-legal document the clinician did not
           knowingly reopen is not acceptable. */}
@@ -303,7 +368,7 @@ export function SoapNoteComposer({
 
       <div className="flex items-center gap-2">
         <div data-tour-id="soap-stepper" className="min-w-0 flex-1">
-          <SoapProgressStepper gate={gate} onJump={setExpanded} />
+          <SoapProgressStepper gate={gate} onJump={goTo} />
         </div>
         <ShowMeHow only={["soap-note", "note-addendum", "personal-template"]} label="Help" />
       </div>
@@ -335,7 +400,22 @@ export function SoapNoteComposer({
         >
           <CornerUpRight className="h-3.5 w-3.5" /> Copy forward
         </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-7 gap-1.5 text-xs"
+          data-tour-id="soap-keyboard"
+          aria-pressed={enterMoves}
+          title="Change what Enter does"
+          onClick={() => setEnterMoves((v) => { localStorage.setItem("soap-enter", v ? "newline" : "next"); return !v; })}
+        >
+          <Keyboard className="h-3.5 w-3.5" /> Enter: {enterMoves ? "next box" : "new line"}
+        </Button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        {enterMoves ? "Shift+Enter: new line" : "Ctrl+Enter: next section"} · Alt+1 to 4: sections · Alt+M medicine · Alt+L lab · Alt+R scan · Alt+G diagnosis · Alt+T template
+      </p>
 
       {/* ── S ─────────────────────────────────────────────────────────────── */}
       <SoapSectionShell
@@ -345,9 +425,9 @@ export function SoapNoteComposer({
         state={gate.s}
         summary={sectionSummary.s}
         expanded={expanded === "s"}
-        onToggle={() => setExpanded("s")}
+        onToggle={() => expanded !== "s" && goTo("s")}
         nextLabel="Objective"
-        onNext={() => setExpanded("o")}
+        onNext={() => goTo("o")}
         onLeave={(next) => advanceIfDone("s", next)}
         templateSlot={
           <span data-tour-id="soap-template-subjective">
@@ -370,8 +450,6 @@ export function SoapNoteComposer({
             data-tour-id="soap-chief-complaint"
             value={draft.subjective.chief_complaint}
             onChange={(e) => dispatch({ type: "setChiefComplaint", value: e.target.value })}
-            // Enter on the single-line chief complaint means "done with this" — jump straight to Objective.
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && gate.s.status === "complete") { e.preventDefault(); setExpanded("o"); } }}
             placeholder="e.g. Headache for 3 days"
           />
         </div>
@@ -411,9 +489,9 @@ export function SoapNoteComposer({
         state={gate.o}
         summary={sectionSummary.o}
         expanded={expanded === "o"}
-        onToggle={() => setExpanded("o")}
+        onToggle={() => expanded !== "o" && goTo("o")}
         nextLabel="Assessment"
-        onNext={() => setExpanded("a")}
+        onNext={() => goTo("a")}
         onLeave={(next) => advanceIfDone("o", next)}
         templateSlot={
           <SoapTemplateButton
@@ -473,9 +551,9 @@ export function SoapNoteComposer({
         state={gate.a}
         summary={sectionSummary.a}
         expanded={expanded === "a"}
-        onToggle={() => setExpanded("a")}
+        onToggle={() => expanded !== "a" && goTo("a")}
         nextLabel="Plan"
-        onNext={() => setExpanded("p")}
+        onNext={() => goTo("p")}
         onLeave={(next) => advanceIfDone("a", next)}
         templateSlot={
           <SoapTemplateButton
@@ -547,7 +625,8 @@ export function SoapNoteComposer({
               placeholder="Or type a diagnosis in your own words, then Enter"
               value={freeDx}
               onChange={(e) => setFreeDx(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addFreeDx(); } }}
+              // with nothing typed, Enter moves on like in every other box
+              onKeyDown={(e) => { if (e.key === "Enter" && freeDx.trim()) { e.preventDefault(); addFreeDx(); } }}
             />
             <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={!freeDx.trim()} onClick={addFreeDx}>
               Add
@@ -579,7 +658,7 @@ export function SoapNoteComposer({
         state={gate.p}
         summary={sectionSummary.p}
         expanded={expanded === "p"}
-        onToggle={() => setExpanded("p")}
+        onToggle={() => expanded !== "p" && goTo("p")}
         templateSlot={
           <SoapTemplateButton
             sources={["note"]}
@@ -596,6 +675,8 @@ export function SoapNoteComposer({
           onRemove={(id) => dispatch({ type: "removeOrder", tempId: id })}
           patientSex={patientSex}
           allergies={allergies}
+          openKind={orderKind}
+          onOpenKind={setOrderKind}
         />
         </div>
         <div>
@@ -627,6 +708,7 @@ export function SoapNoteComposer({
         </div>
         <HelpHint id="note-signed-lock" className="mr-1.5" side="top" align="end" />
         <Button
+          ref={signRef}
           data-tour-id="soap-sign-button"
           onClick={() => signMut.mutate()}
           disabled={!gate.canSign || signMut.isPending}

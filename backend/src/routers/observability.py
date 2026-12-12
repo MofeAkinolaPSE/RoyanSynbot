@@ -750,7 +750,9 @@ def data_quality_latest(user=Depends(verify_jwt)):
     try:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
 
-            # Most recent run_id per domain
+            # Most recent run_id per domain. The table is only there where an import kept its rejections.
+            cur.execute("SELECT to_regclass('public.royan_import_rejections') IS NOT NULL AS there")
+            kept = cur.fetchone()["there"]
             cur.execute("""
                 SELECT
                     domain,
@@ -761,7 +763,7 @@ def data_quality_latest(user=Depends(verify_jwt)):
                 GROUP BY domain, run_id
                 ORDER BY MAX(rejected_at) DESC
                 LIMIT 20
-            """)
+            """ if kept else "SELECT WHERE false")
             rows = cur.fetchall()
 
             # Total patients / encounters / labs as denominator proxy

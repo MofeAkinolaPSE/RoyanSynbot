@@ -82,7 +82,16 @@ def get_staff_by_user_id(user_id: str, client: DBClient = db) -> Optional[Dict[s
     return resp.data[0] if resp.data else None
 
 def get_staff_by_email(email: str, client: DBClient = db) -> Optional[Dict[str, Any]]:
-    resp = client.table(TABLE_STAFF).select("*").eq("email", email.lower().strip()).execute()
+    """By the email on the staff record, else by the login with that email that the record is linked to
+    (staff brought over from Hope have no email of their own)."""
+    email = email.lower().strip()
+    resp = client.table(TABLE_STAFF).select("*").eq("email", email).execute()
+    if resp.data:
+        return resp.data[0]
+    login = client.table("royan_users").select("id").eq("email", email).limit(1).execute().data
+    if not login:
+        return None
+    resp = client.table(TABLE_STAFF).select("*").eq("user_id", login[0]["id"]).is_("quarantined_at", "null").limit(1).execute()
     return resp.data[0] if resp.data else None
 
 def get_my_profile(email: str, client: DBClient = db) -> Optional[Dict[str, Any]]:
@@ -110,7 +119,10 @@ def update_my_profile(email: str, patch_data: Dict[str, Any], client: DBClient =
             clean["specialty"] = clean["metadata"]["specialty"]
         if clean["metadata"].get("medical_council_number"):
             clean["license_number"] = clean["metadata"]["medical_council_number"]
-    resp = client.table(TABLE_STAFF).update(clean).eq("email", email.lower().strip()).execute()
+    mine = get_staff_by_email(email, client)
+    if not mine:
+        return None
+    resp = client.table(TABLE_STAFF).update(clean).eq("id", mine["id"]).execute()
     return resp.data[0] if resp.data else None
 
 # --- Timesheet Logic ---

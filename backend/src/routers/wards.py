@@ -12,6 +12,8 @@ Endpoints:
   POST /wards/{ward_id}/beds/{bed_id}/discharge – Free a bed
   PATCH /wards/{ward_id}/beds/{bed_id}/status  – Set bed to available/reserved/maintenance
   GET  /wards/occupancy                 – Aggregated bed occupancy view
+  GET  /wards/carry-over                – Patients on the ward in Hope, waiting to be confirmed here (go-live)
+  POST /wards/carry-over/{stay_id}/confirm | gone-home | undo
 """
 from __future__ import annotations
 
@@ -70,6 +72,9 @@ router = APIRouter(prefix="/wards", tags=["Wards & Beds"])
 WARD_TYPES = {"general", "surgical", "icu", "maternity", "paediatric", "isolation", "emergency", "private"}
 BED_TYPES  = {"standard", "icu", "isolation", "maternity", "recovery"}
 BED_STATUSES = {"available", "occupied", "reserved", "maintenance"}
+# The department of a visit is one of a fixed list (royan_encounters_department_check), so it cannot be the ward's own
+# name: "First Floor" was refused and the patient could not be admitted. The ward is on the visit as ward_id.
+INPATIENT_DEPARTMENT = "Inpatient Ward"
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +297,15 @@ def _enrich_bed_patients(beds: list) -> None:
                 b["current_encounter_id"] = enc_map.get(b.get("current_patient_id"))
         except Exception as exc:
             logger.warning("bed encounter enrichment failed: %s", exc)
+
+        # Carried over from Hope: admitted_at is when they were confirmed here, so say when they really came in.
+        try:
+            from src.services.hope_inpatients import first_admitted
+            came_in = first_admitted([int(b["current_encounter_id"]) for b in beds if b.get("current_encounter_id")])
+            for b in beds:
+                b["hope_admitted_at"] = came_in.get(b.get("current_encounter_id"))
+        except Exception as exc:
+            logger.warning("bed Hope admission lookup failed: %s", exc)
     except Exception as exc:
         logger.warning("bed patient enrichment failed: %s", exc)
 
@@ -394,6 +408,71 @@ def list_available_beds(user=Depends(verify_jwt)):
     return {"beds": beds, "count": len(beds)}
 
 
+# --------------------------------------------------------------------------- carried over from Hope (go-live)
+
+WARD_STAFF = ("nurse", "doctor", "admin")
+
+
+class CarryConfirm(BaseModel):
+    bed_id: Optional[int] = None            # the bed Hope had, unless the nurse picks another
+    chief_complaint: Optional[str] = Field(None, max_length=2000)
+    diagnosis: Optional[str] = Field(None, max_length=2000)
+    note: Optional[str] = Field(None, max_length=4000)
+
+
+class CarryGoneHome(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+def _carry(fn, *args, **kwargs):
+    from src.services.hope_inpatients import CarryError
+    try:
+        return fn(*args, **kwargs)
+    except CarryError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.get("/carry-over")
+def carry_over_list(user=Depends(require_role(*WARD_STAFF))):
+    """The patients who were on the ward in Hope, with their stay so far, for the nurse to confirm."""
+    from src.services import hope_inpatients
+    return hope_inpatients.waiting()
+
+
+@router.post("/carry-over/{stay_id}/confirm")
+def carry_over_confirm(stay_id: int, payload: CarryConfirm, user=Depends(require_role(*WARD_STAFF))):
+    from src.services import hope_inpatients
+    out = _carry(hope_inpatients.confirm, stay_id, bed_id=payload.bed_id, chief_complaint=payload.chief_complaint,
+                 diagnosis=payload.diagnosis, note=payload.note, actor=user.get("sub") or "system",
+                 actor_name=user.get("name") or user.get("email"))
+    audit_event("hope_inpatient_confirmed", {"stay_id": stay_id, "patient_id": out["patient_id"], "encounter_id": out["encounter_id"]},
+                actor_id=user.get("sub"), subject_type="bed", subject_id=str(out["bed_id"]))
+    emit_clinical_event(event_type="ENCOUNTER_ADMITTED", encounter_id=out["encounter_id"], patient_id=out["patient_id"],
+                        entity_type="bed", entity_id=out["bed_id"], performed_by=user.get("sub"),
+                        event_data={"ward_id": out["ward_id"], "bed_id": out["bed_id"], "carried_over": True})
+    return {"ok": True, **out}
+
+
+@router.post("/carry-over/{stay_id}/gone-home")
+def carry_over_gone_home(stay_id: int, payload: CarryGoneHome, user=Depends(require_role(*WARD_STAFF))):
+    from src.services import hope_inpatients
+    out = _carry(hope_inpatients.gone_home, stay_id, reason=payload.reason, actor=user.get("sub") or "system",
+                 actor_name=user.get("name") or user.get("email"))
+    audit_event("hope_inpatient_gone_home", {**out, "reason": payload.reason}, actor_id=user.get("sub"),
+                subject_type="patient", subject_id=str(out["patient_id"]))
+    return {"ok": True, **out}
+
+
+@router.post("/carry-over/{stay_id}/undo")
+def carry_over_undo(stay_id: int, user=Depends(require_role(*WARD_STAFF))):
+    from src.services import hope_inpatients
+    out = _carry(hope_inpatients.undo, stay_id)
+    audit_event("hope_inpatient_undone", out, actor_id=user.get("sub"), subject_type="patient", subject_id=str(out["patient_id"]))
+    return {"ok": True, **out}
+
+
 @router.get("/{ward_id}/beds")
 def list_beds(ward_id: int, user=Depends(verify_jwt)):
     result = db.table(TABLE_BEDS).select("*").eq("ward_id", ward_id).execute()
@@ -449,13 +528,11 @@ def admit_patient(ward_id: int, bed_id: int, payload: AdmitRequest, user=Depends
         if enc.data[0].get("patient_id") != payload.patient_id:
             raise HTTPException(status_code=409, detail="encounter_id does not belong to this patient")
     else:
-        ward = db.table(TABLE_WARDS).select("name").eq("id", ward_id).limit(1).execute().data
-        ward_name = (ward[0].get("name") if ward else None) or "Ward"
         from src.routers.queue_clinical import open_encounter_for_patient
         encounter, _reused = open_encounter_for_patient(
             int(payload.patient_id),
             encounter_type="inpatient",
-            department=ward_name,
+            department=INPATIENT_DEPARTMENT,
             actor_sub=user.get("sub"),
         )
         encounter_id = encounter.get("id")
@@ -507,14 +584,11 @@ def ensure_inpatient_encounter(ward_id: int, bed_id: int, user=Depends(verify_jw
     if not patient_id:
         raise HTTPException(status_code=409, detail="No patient is admitted to this bed")
 
-    ward = db.table(TABLE_WARDS).select("name").eq("id", ward_id).limit(1).execute().data
-    ward_name = (ward[0].get("name") if ward else None) or "Ward"
-
     from src.routers.queue_clinical import open_encounter_for_patient
     encounter, reused = open_encounter_for_patient(
         int(patient_id),
         encounter_type="inpatient",
-        department=ward_name,
+        department=INPATIENT_DEPARTMENT,
         actor_sub=user.get("sub"),
     )
     enc_id = encounter.get("id")
@@ -557,6 +631,13 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
         assert_summary_finished(payload.discharge_summary if payload else None)
         bill_rows = db.table(TABLE_BILLING).select("id,status").eq("encounter_id", encounter_id).execute().data or []
         active_bills = [b for b in bill_rows if (b.get("status") or "").lower() not in ("void", "waived", "written_off")]
+        # The consultation paid before admission is not the stay's bill: whatever the stay ran up and is on no bill yet
+        # (nights, ward charges, drugs issued) is billed now, because the nights are gone once the bed is free.
+        from src.services.emergency import settle
+        from src.services.stay_billing import bill_stay
+        settle(int(encounter_id), user)
+        raised = bill_stay(int(encounter_id), user)["bills"]
+        active_bills += raised
         if not active_bills:
             raise HTTPException(
                 status_code=409,
@@ -564,9 +645,10 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
             )
         owed = _outstanding_by_encounter([encounter_id]).get(encounter_id, 0.0)
         if owed > 0.009:
+            made = f"The stay is now billed ({', '.join(x['bill_number'] for x in raised)}). " if raised else ""
             raise HTTPException(
                 status_code=409,
-                detail=f"₦{owed:,.2f} is still unpaid on this stay - the patient pays at the cashier before discharge.",
+                detail=f"{made}₦{owed:,.2f} is still unpaid on this stay - the patient pays at the cashier before discharge.",
             )
 
     # Close the linked encounter first, so the queue and the bed never disagree.
@@ -596,10 +678,36 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
         "admitted_at": None,
     }).eq("id", bed_id).execute()
 
+    if encounter_id:
+        try:
+            from src.services.hope_inpatients import close_stay
+            close_stay(int(encounter_id))
+        except Exception as exc:
+            logger.warning("Closing the Hope stay of encounter %s failed: %s", encounter_id, exc)
+
     audit_event("bed_freed",
                 {"ward_id": ward_id, "discharged_encounter": discharged_encounter},
                 actor_id=user.get("sub"), subject_type="bed", subject_id=str(bed_id))
     return {"ok": True, "bed_id": bed_id, "status": "available", "discharged_encounter": discharged_encounter}
+
+
+class BedMove(BaseModel):
+    to_bed_id: int
+
+
+@router.post("/{ward_id}/beds/{bed_id}/move")
+def move_to_bed(ward_id: int, bed_id: int, payload: BedMove, user=Depends(require_role(*WARD_STAFF))):
+    """Move the patient to another bed. The stay goes on: the nights so far are charged at the old bed's rate."""
+    from src.services.stay_billing import StayError, move_bed
+    try:
+        out = move_bed(bed_id, payload.to_bed_id, user)
+    except StayError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    audit_event("patient_moved_bed", {"from_bed": bed_id, "to_bed": payload.to_bed_id, "encounter_id": out["encounter_id"]},
+                actor_id=user.get("sub"), subject_type="bed", subject_id=str(payload.to_bed_id))
+    return out
 
 
 BED_STATUS_TRANSITIONS = {
