@@ -161,6 +161,8 @@ class AnalyteDef(BaseModel):
     # analytes whose range isn't a simple numeric low/high. report_parameters
     # prefers this over the computed low-high when present.
     reference_range: Optional[str] = None
+    options: Optional[List[str]] = None       # answers to choose from; an empty list = typed, whatever the standard template says
+    section: Optional[str] = None             # the sub-heading it prints under
 
     model_config = {"extra": "ignore"}
 
@@ -802,6 +804,12 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
     db.table(TABLE_LAB_ORDERS).update({"status": "resulted", "updated_at": datetime.now(timezone.utc).isoformat()}).eq("id", order_id).execute()
     _advance_encounter_after_result(order.get("encounter_id"))
 
+    # the first result: the test was done, so what it uses comes off the lab's shelf (services/store_use)
+    stock_used = []
+    if not existing:
+        from src.services.store_use import take_for_order_safely
+        stock_used = await run_in_threadpool(take_for_order_safely, order_id, str(user.get("email") or user.get("sub") or "lab"))
+
     res_row = result.data[0] if result.data else {**data, "id": existing["id"] if existing else None}
     alert = None
     if is_critical:
@@ -848,7 +856,7 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
             "test_name": order.get("test_name"),
             "is_critical": is_critical,
         })
-    return {"ok": True, "result": res_row, "alert": alert, "critical_lines": [l["text"] for l in crit_lines]}
+    return {"ok": True, "result": res_row, "alert": alert, "critical_lines": [l["text"] for l in crit_lines], "stock_used": stock_used}
 
 
 @router.post("/orders/{order_id}/verify")
@@ -952,23 +960,50 @@ def list_result_versions(order_id: int, user=Depends(verify_jwt)):
 # transcribe Mindray readings into named fields per test, e.g. "Serum
 # Bilirubin" → "Total Bilirubin" / "Direct Bilirubin").
 
-@router.post("/templates", status_code=201)
+@router.get("/templates/overview")
+def lab_templates_overview(user=Depends(verify_jwt)):
+    """Every test with the lines its result form opens with, whether the lab set them, and what the lab is asked to check."""
+    from src.fin.db import plain, tx as _tx
+    from src.services.lab_templates import overview
+    with _tx() as conn:
+        return plain(overview(conn))
+
+
+@router.get("/templates/editor")
+def lab_template_editor(test_name: str = Query(..., min_length=1), catalog_id: Optional[int] = Query(None), user=Depends(verify_jwt)):
+    """One test's lines to edit: what is in use, the lines without the lab's changes, and who changed them."""
+    from src.fin.db import plain, tx as _tx
+    from src.services.lab_templates import editor
+    with _tx() as conn:
+        return plain(editor(conn, test_name, catalog_id))
+
+
+@router.post("/templates/reset", dependencies=[Depends(require_role("lab", "lab_tech", "laboratory", "admin", "management"))])
+def reset_lab_template(test_name: str = Query(..., min_length=1), user=Depends(verify_jwt)):
+    """Back to the lines the test had before the lab changed them. Past results and past versions are kept."""
+    db.table(TABLE_LAB_TEST_TEMPLATES).update({"is_active": False}).eq("test_name", test_name).eq("is_active", True).execute()
+    audit_event("lab_template_reset", {"test_name": test_name}, actor_id=user.get("sub"), subject_type="lab_test_template", subject_id=test_name)
+    return {"ok": True}
+
+
+@router.post("/templates", status_code=201, dependencies=[Depends(require_role("lab", "lab_tech", "laboratory", "admin", "management"))])
 def create_lab_template(payload: LabTemplateCreate, user=Depends(verify_jwt)):
     """Create a lab test template, or a new version if one is already active
     for this test_name (the prior version is deactivated, not deleted, so
     existing results keep resolving to the template they were entered against)."""
+    names = [a.name.strip().lower() for a in payload.analytes]
+    if len(set(names)) != len(names):
+        raise HTTPException(status_code=422, detail="Two lines have the same name")
     existing = (
         db.table(TABLE_LAB_TEST_TEMPLATES)
-        .select("id,version")
+        .select("id,version,is_active")
         .eq("test_name", payload.test_name)
-        .eq("is_active", True)
         .execute()
     )
-    next_version = 1
-    if existing.data:
-        for row in existing.data:
+    next_version = max([r["version"] for r in existing.data or []], default=0) + 1
+    for row in existing.data or []:
+        if row["is_active"]:
             db.table(TABLE_LAB_TEST_TEMPLATES).update({"is_active": False}).eq("id", row["id"]).execute()
-        next_version = max(r["version"] for r in existing.data) + 1
 
     data = {
         "test_name": payload.test_name,

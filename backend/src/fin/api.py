@@ -953,9 +953,8 @@ def department_stock_item(stock_id: int, request: Request):
                         FROM royan_department_stock s WHERE s.id=%s""", (stock_id,))
         if not r:
             raise not_found("Department stock", stock_id)
-        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, quantity, unit_cost, sale_price, in_books, quantity * COALESCE(unit_cost,0) AS value
-                                  FROM royan_department_stock WHERE department=%s AND item_name=%s AND is_active
-                                  ORDER BY expiry_date NULLS LAST""", (r["department"], r["item_name"]))
+        from src.fin import dept_stock
+        r["batches"] = dept_stock.batches(conn, r["department"], r["item_name"])
         return r
     return _run(request, fn, "inventory.view")
 
@@ -985,8 +984,8 @@ def department_stock_prices(stock_id: int, request: Request, payload: Dict[str, 
 
 @router.post("/inventory/department-stock/{stock_id}/adjust")
 def department_stock_adjust(stock_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
-    from src.fin import dept_stock
-    return _run(request, lambda c, x: dept_stock.adjust(c, x, stock_id, _dates(payload)))
+    from src.services import store_use
+    return _run(request, lambda c, x: store_use.adjust_for(c, x, stock_id, _dates(payload)))
 
 
 @router.get("/inventory/adjustments")

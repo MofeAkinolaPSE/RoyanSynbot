@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { cn } from "@/lib/utils";
 import { StoreApiContext, DeptAdjust, DeptAdd, DEPT_LABEL } from "@/components/books/DepartmentStock";
 import { act } from "@/components/books/kit";
+import { StoreUsesReport } from "@/components/stores/StoreUses";
 import { toast } from "sonner";
 import { api as apiClient } from "@/lib/api-client";
 import { Dict, naira, num, fmtDate, today } from "@/lib/books-api";
@@ -144,7 +145,7 @@ function groupItems(rows: Dict[]): ItemGroup[] {
     g.qty += q;
     if (q > 0) g.batches += 1;
     g.value += Number(r.value ?? q * Number(r.unit_cost || 0));
-    if (r.expiry_date && (!g.nearest || r.expiry_date < g.nearest)) g.nearest = r.expiry_date;
+    if (q > 0 && r.expiry_date && (!g.nearest || r.expiry_date < g.nearest)) g.nearest = r.expiry_date;
     if (r.reorder_level != null) g.reorder = Number(r.reorder_level);
     if (r.expired && q > 0) g.expiredQty += q;
     if (r.is_free && q > 0) g.freeQty += q;
@@ -505,10 +506,22 @@ export function StorePage({ dept }: { dept: string }) {
   const onShelf = new Set(groups.map((g) => norm(g.name)));
   const known: Dict[] = ((usageData?.rows as Dict[]) ?? []).filter((r) => r.item && !onShelf.has(norm(r.item)));
 
+  const [view, setView] = useState<"stock" | "uses">("stock");
   const openAdd = (item?: Dict) => { setPrefillItem(item ? { item_name: String(item.item).trim(), item_code: item.item_code, unit_cost: item.unit_cost } : undefined); setAdding(true); };
+
+  const views = (
+    <div className="inline-flex rounded-md border p-0.5 text-sm" role="tablist" data-tour-id="store-views">
+      {([["stock", "Stock"], ["uses", "Who it was used for"]] as const).map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+                className={cn("rounded px-3 py-1", view === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
+      ))}
+    </div>
+  );
+  if (view === "uses") return <div className="space-y-5">{views}<StoreUsesReport dept={dept} label={label} /></div>;
 
   return (
     <div className="space-y-5">
+      {views}
       {/* KPI row — the pharmacy-inventory metric look */}
       <div data-tour-id="store-kpis" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Kpi label="On the shelves" value={naira(cur?.value ?? 0)} icon={<Package className="h-4 w-4" />} />

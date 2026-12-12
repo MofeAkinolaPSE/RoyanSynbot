@@ -834,8 +834,12 @@ def _decrement_immunisation_store(vaccine_name: Optional[str], patient_id: int) 
         from src.fin import dept_stock
         with tx() as conn:
             ctx = system_context(conn, actor="immunisation")
-            dept_stock.consume(conn, ctx, "IMMUNISATION", vaccine_name, qty=1,
-                               reason=f"Vaccine given (patient {patient_id})")
+            m = dept_stock.consume(conn, ctx, "IMMUNISATION", vaccine_name, qty=1,
+                                   reason=f"Vaccine given (patient {patient_id})")
+            if m:
+                from src.services.store_use import log_use
+                log_use(conn, move_id=m["id"], department="IMMUNISATION", item_name=vaccine_name, patient_id=patient_id,
+                        quantity=abs(m["quantity"]), service=f"{vaccine_name} given", automatic=True, actor="immunisation")
     except Exception as exc:
         logger.warning("Immunisation store auto-decrement skipped for %r: %s", vaccine_name, exc)
 

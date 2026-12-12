@@ -32,6 +32,8 @@ import { AlertBanner } from "@/components/AlertBanner";
 import { InlineWarning } from "@/components/InlineWarning";
 import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { LabCatalogTab } from "@/components/lab/LabCatalogTab";
+import { ResultTemplatesTab } from "@/components/lab/ResultTemplatesTab";
+import { TestItemsTab } from "@/components/lab/TestItemsTab";
 import {
   StatusBadge, UrgencyBadge, elapsed, URGENCY_LEFT_BORDER,
 } from "@/components/lab/lab-shared";
@@ -93,10 +95,6 @@ export default function Laboratory() {
   // Page-level (master-data) dialogs
   const [refRangeOpen, setRefRangeOpen] = useState(false);
   const [rrForm, setRrForm]             = useState<Record<string, any>>({ test_name: "", unit: "", normal_low: "", normal_high: "" });
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [newTemplateForm, setNewTemplateForm] = useState<{ test_name: string; analytes: Array<{ name: string; unit: string; normal_low: string; normal_high: string }> }>(
-    { test_name: "", analytes: [{ name: "", unit: "", normal_low: "", normal_high: "" }] },
-  );
 
   // "Order a test" — the lab raises a test itself (P13f). Searchable patient +
   // test pickers; the order attaches to the patient's open visit server-side so
@@ -260,14 +258,6 @@ export default function Laboratory() {
   });
   const refRanges: any[] = Array.isArray(refRangeData?.ranges) ? refRangeData.ranges : [];
 
-  const { data: allTemplatesData, refetch: refetchTemplates } = useQuery({
-    queryKey: ["lab-templates"],
-    queryFn: () => api.hospital.lab.listTemplates(),
-    enabled: templatesOpen,
-    staleTime: 60_000,
-  });
-  const allTemplates: any[] = Array.isArray(allTemplatesData?.templates) ? allTemplatesData.templates : [];
-
   // KPI values
   const pending          = statsData?.pending           ?? 0;
   const sampleCollecting = statsData?.sample_collecting ?? 0;
@@ -277,25 +267,6 @@ export default function Laboratory() {
   const criticalActive   = critResults.length;
 
   // ── Mutations (page-level master data only — order workflow lives in LabWorkspacePanel) ──
-  const createTemplateMut = useMutation({
-    mutationFn: () => api.hospital.lab.createTemplate({
-      test_name: newTemplateForm.test_name,
-      analytes: newTemplateForm.analytes
-        .filter(a => a.name.trim())
-        .map(a => ({
-          name: a.name, unit: a.unit || undefined,
-          normal_low: a.normal_low !== "" ? Number(a.normal_low) : undefined,
-          normal_high: a.normal_high !== "" ? Number(a.normal_high) : undefined,
-        })),
-    }),
-    onSuccess: () => {
-      toast({ title: "Template saved" });
-      setNewTemplateForm({ test_name: "", analytes: [{ name: "", unit: "", normal_low: "", normal_high: "" }] });
-      void refetchTemplates();
-    },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
-  });
-
   const addRrMut = useMutation({
     mutationFn: () => api.hospital.lab.createReferenceRange(rrForm),
     onSuccess: () => {
@@ -464,7 +435,9 @@ export default function Laboratory() {
           <TabsTrigger value="orders" data-tour-id="lab-worklist">Order Queue</TabsTrigger>
           <TabsTrigger value="turnaround" data-tour-id="lab-result-entry">Turnaround &amp; Critical</TabsTrigger>
           <TabsTrigger value="catalog">Test Catalogue</TabsTrigger>
-          <TabsTrigger value="references">Reference Ranges</TabsTrigger>
+          <TabsTrigger value="templates">Result templates</TabsTrigger>
+          <TabsTrigger value="test-items">Tests and items</TabsTrigger>
+          <TabsTrigger value="references">Critical limits</TabsTrigger>
         </TabsList>
 
         {/* ── Order Queue tab ─────────────────────────────────────────────── */}
@@ -749,11 +722,17 @@ export default function Laboratory() {
           <LabCatalogTab />
         </TabsContent>
 
+        <TabsContent value="templates" className="mt-4">
+          <ResultTemplatesTab />
+        </TabsContent>
+
+        <TabsContent value="test-items" className="mt-4">
+          <TestItemsTab />
+        </TabsContent>
+
         <TabsContent value="references" className="space-y-4 mt-4">
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="outline" className="gap-2" onClick={() => setTemplatesOpen(true)}>
-              <TestTube className="h-3.5 w-3.5" /> Result Templates
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">The limits that alert the doctor at once. The normal range printed on a report is set under Result templates.</p>
             <Button size="sm" className="gap-2" onClick={() => setRefRangeOpen(true)}>
               <Plus className="h-3.5 w-3.5" /> Add Range
             </Button>
@@ -1011,63 +990,6 @@ export default function Laboratory() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Result Templates Manager Dialog ────────────────────────────────── */}
-      <Dialog open={templatesOpen} onOpenChange={setTemplatesOpen}>
-        <DialogContent className="sm:max-w-lg max-h-[80vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><TestTube className="h-4 w-4" /> Lab Result Templates</DialogTitle>
-            <DialogDescription>Per-test analyte fields shown in the Record Result form (e.g. "Serum Bilirubin" → Total/Direct Bilirubin).</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-2 py-2">
-            {allTemplates.length === 0 ? (
-              <p className="text-xs text-muted-foreground text-center py-4">No templates yet — create one below.</p>
-            ) : allTemplates.map((t: any) => (
-              <div key={t.id} className="rounded border p-2 text-xs">
-                <div className="font-medium">{t.test_name} <span className="text-muted-foreground">(v{t.version})</span></div>
-                <div className="text-muted-foreground mt-1">{(t.analytes ?? []).map((a: any) => a.name).join(", ")}</div>
-              </div>
-            ))}
-          </div>
-
-          <div className="border-t pt-3 space-y-3">
-            <Label>New Template</Label>
-            <Input value={newTemplateForm.test_name}
-              onChange={e => setNewTemplateForm(f => ({ ...f, test_name: e.target.value }))}
-              placeholder="Test name, e.g. Serum Bilirubin (Total And Direct)" />
-            {newTemplateForm.analytes.map((a, i) => (
-              <div key={i} className="grid grid-cols-[1fr_70px_70px_70px_auto] gap-2 items-end">
-                <Input placeholder="Analyte name" value={a.name}
-                  onChange={e => setNewTemplateForm(f => ({ ...f, analytes: f.analytes.map((x, j) => j === i ? { ...x, name: e.target.value } : x) }))} />
-                <Input placeholder="Unit" value={a.unit}
-                  onChange={e => setNewTemplateForm(f => ({ ...f, analytes: f.analytes.map((x, j) => j === i ? { ...x, unit: e.target.value } : x) }))} />
-                <Input placeholder="Low" type="number" value={a.normal_low}
-                  onChange={e => setNewTemplateForm(f => ({ ...f, analytes: f.analytes.map((x, j) => j === i ? { ...x, normal_low: e.target.value } : x) }))} />
-                <Input placeholder="High" type="number" value={a.normal_high}
-                  onChange={e => setNewTemplateForm(f => ({ ...f, analytes: f.analytes.map((x, j) => j === i ? { ...x, normal_high: e.target.value } : x) }))} />
-                <Button size="icon" variant="ghost"
-                  onClick={() => setNewTemplateForm(f => ({ ...f, analytes: f.analytes.filter((_, j) => j !== i) }))}>
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            ))}
-            <Button size="sm" variant="outline" className="gap-2"
-              onClick={() => setNewTemplateForm(f => ({ ...f, analytes: [...f.analytes, { name: "", unit: "", normal_low: "", normal_high: "" }] }))}>
-              <Plus className="h-3.5 w-3.5" /> Add Analyte
-            </Button>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTemplatesOpen(false)}>Close</Button>
-            <Button
-              disabled={!newTemplateForm.test_name.trim() || !newTemplateForm.analytes.some(a => a.name.trim()) || createTemplateMut.isPending}
-              onClick={() => createTemplateMut.mutate()}
-            >
-              {createTemplateMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null} Save Template
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </motion.div>
   );
 }

@@ -103,9 +103,13 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
   const { theme, setTheme } = useTheme();
   const isDark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 
-  // Derive user initials from roles/auth — fallback to "PW"
-  const userRole = roles[0] ?? "user";
-  const initials = userRole.slice(0, 2).toUpperCase();
+  // The person signed in: their name and their position in the hospital (their job title, else their role).
+  const { data: meData } = useQuery({ queryKey: ["staff-me"], queryFn: () => api.staff.getMe(), staleTime: 600_000, enabled: !authLoading && roles.length > 0 });
+  const me = meData?.data;
+  const roleWords = (r?: string | null) => (r ?? "").replace(/_/g, " ");
+  const userRole: string = me?.designation || roleWords(me?.role) || roleWords(roles[0]) || "Staff";
+  const userName: string = me?.full_name || me?.name || me?.email || userRole;
+  const initials = userName.split(/[\s@.]+/).filter((w) => w && !/^(dr|mr|mrs|ms|miss|prof|nurse|pharm)$/i.test(w)).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "S";
 
   return (
     <>
@@ -269,10 +273,10 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
             </div>
             {/* Name + role */}
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-sm font-medium leading-tight">
-                Roy
+              <span className="truncate text-sm font-medium leading-tight" title={me?.email ?? undefined}>
+                {userName}
               </span>
-              <span className="truncate text-xs capitalize text-sidebar-foreground/50 leading-tight">
+              <span className="truncate text-xs capitalize text-sidebar-foreground/50 leading-tight" title={userRole}>
                 {userRole}
               </span>
             </div>

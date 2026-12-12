@@ -322,20 +322,22 @@ id: lab
 menu: Clinical Services > Lab & Diagnostics
 route: /hospital/lab
 roles: admin, ops, nurse, doctor, lab, management
-keywords: lab, laboratory, lab worklist, worklist, lab orders, order queue, sample, specimen, collect specimen, receive specimen, reject specimen, result, enter result, record result, verify, verify result, authenticate, release result, amend result, send out, reference range, test catalogue, turnaround, tat, critical value, critical result, critical alert, alert the doctor, stat, result template, view report, lab report, print result, print lab result, result sheet, upload report, email result, send result to patient, email to patient, lab only, walk-in lab, sent from the front desk, lab stock
+keywords: lab, laboratory, lab worklist, worklist, lab orders, order queue, sample, specimen, collect specimen, receive specimen, reject specimen, result, enter result, record result, verify, verify result, authenticate, release result, amend result, send out, reference range, test catalogue, turnaround, tat, critical value, critical result, critical alert, alert the doctor, stat, result template, view report, lab report, print result, print lab result, result sheet, upload report, email result, send result to patient, email to patient, lab only, walk-in lab, sent from the front desk, lab stock, change range, change normal range, edit template, change unit, tests and items, cartridge, reagent used
 
-Tabs: **Order Queue**, **Test Catalogue**, **Reference Ranges**, **Turnaround & Critical**.
+Tabs: **Order Queue**, **Turnaround & Critical**, **Test Catalogue**, **Result templates**, **Tests and items**, **Critical limits**.
 Doctors' orders land on **Order Queue** immediately. STAT and urgent sort to the top.
 - **Sent from the front desk**: patients checked in for **Lab test only**. **Add test** for what they ask for, then **Send to cashier** - the tests go on the Royan bill; after payment take the sample from the normal worklist.
 Open an order, then:
 1. **Collect Specimen**, then **Receive Specimen** (or **Reject Specimen** with a reason). A private patient's test is locked until it is paid: the queue shows **Awaiting payment**, and opening the specimen, the result, a send-out or an upload shows the payment pop-up. HMO, staff, admitted and emergency patients are not held.
    - **Order a test**: the lab raises a test itself. It opens a lab visit if the patient has none and is billed at once, so the patient can pay at the cashier.
 2. **Record Result**. The test's lines are already there - investigation, units and normal range. Type only the observed values. **Edit lines** unlocks them for an exception, **Add line** adds one. Values outside the range turn red with H or L.
-3. **Critical values**: a value beyond the critical limits (set on **Reference Ranges**) alerts the ordering doctor - and the ward nurses if the patient is admitted - with a red pop-up at once. **Critical - alert the doctor & nurse** raises it yourself for anything else. **Turnaround & Critical** shows who was alerted and who has seen it; after 15 minutes unseen it turns red - phone the ward or the doctor.
+3. **Critical values**: a value beyond the critical limits (set on **Critical limits**) alerts the ordering doctor - and the ward nurses if the patient is admitted - with a red pop-up at once. **Critical - alert the doctor & nurse** raises it yourself for anything else. **Turnaround & Critical** shows who was alerted and who has seen it; after 15 minutes unseen it turns red - phone the ward or the doctor.
 4. **Verify & Authenticate**. This releases the result to the doctor, who cannot see it until you verify.
 - **View report** shows the result on the letterhead with **Print**. **Email to patient** (beside Print) sends a verified result as a PDF to the patient's email; type one in if there is none and it is saved for next time. Doctors, nurses, lab, radiology, physio, front desk, ops, management and admin can send results.
 - Wrong verified result: **Amend Result**. It keeps the original on record.
 - Sending a test to an outside lab: **Send Out**.
+- **Result templates** (lab, management, admin): every test with the lines its result form opens with. Click a test to change its units, normal ranges, lines or the answers to choose from, then **Save**. **Please check** marks a test the lab should confirm. **Back to the original lines** undoes the lab's changes. Results already recorded do not change. While entering a result, **Change this test's template** opens the same screen.
+- **Tests and items**: what each test uses from the lab store. **Agree** to a suggestion (or **Agree to all**), press the item to change how much it uses, **Add item** for one that is missing, x if the test does not use it. Once agreed, saving a test's result takes the item off the shelf and records the patient, the test and the day. Nothing comes off for a suggestion nobody has agreed to.
 - **Lab stock** opens the Laboratory's department store (reagents, strips, consumables).
 - Guided walkthrough: **Show me how** in the top bar.
 
@@ -830,12 +832,14 @@ id: department-stores
 menu: Department Stores > Overview / Laboratory / Immunisation / Urology / Ward / Theatre / Physiotherapy / Central stores
 route: /hospital/stores, /hospital/stores/:dept
 roles: finance, admin, management, pharmacist, nurse, lab, store, auditor, ops
-keywords: department store, department stores, store, stores, lab store, ward store, theatre store, immunisation store, central store, consumables, reagents, quick add, add item, receive delivery, supplier invoice, used, issued, count, stock count, counted, expired, write off, prompt reorder, in the books, bin card
+keywords: department store, department stores, store, stores, lab store, ward store, theatre store, immunisation store, central store, consumables, reagents, quick add, add item, receive delivery, supplier invoice, used, issued, count, stock count, counted, expired, write off, prompt reorder, in the books, bin card, who was it used for, used for which patient, usage report, newest batch
 
 - **Overview** lists every store with what is on its shelves, what has expired and whether it is in the books. Click a store to open it.
 - **Quick add**: items the store used before but has none of on the shelf. Click one - name, code and last cost are filled in - and set the quantity and expiry.
 - **Add item** for something new: item, batch, dates, quantity, unit cost.
-- Click an item for its panel (Detail, Stock, Pricing, Trend, Bin card, **Adjust / Receive**). **What happened**: **Received** (a delivery), **Used / issued**, **Counted** (sets the shelf to your count), **Expired** or **Damaged**. Then **Save movement**.
+- Click an item for its panel (Detail, Stock, Pricing, Used for, Trend, Bin card, **Adjust / Receive**). **What happened**: **Received** (a delivery), **Used / issued**, **Counted** (sets the shelf to your count), **Expired** or **Damaged**. Then **Save movement**.
+- **Record a movement** lists the newest batch first; expired and used up batches are at the end. For **Used / issued**, tick the patients it was **Used for** (in the lab, patients whose tests use the item come first): the quantity and the reason are filled in for you.
+- **Who it was used for** (top of a store): every use by item, test, patient and day for any dates, with its cost and what the patient was charged, and a download. Click a patient to open their record. An item's panel shows its own under **Used for**.
 - Receiving a delivery: fill in **Supplier's invoice** (supplier, invoice number, date, amount, photo up to 10 MB). It goes to Finance with the delivery.
 - **Expired stock** is listed in red at the bottom: write it off or correct the date.
 - **Prompt reorder** on a low item raises a reorder that Procurement sees on **By store**.

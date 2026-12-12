@@ -26,6 +26,8 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { HelpHint } from "@/components/help/HelpHint";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { TemplateEditor } from "@/components/lab/TemplateEditor";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import {
   StatusBadge, UrgencyBadge, WorkflowProgress, DetailRow, elapsed,
@@ -203,6 +205,29 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resultMode, result?.id, order.test_name, entering]);
 
+  // The template was changed from here: the new lines, keeping the values already typed
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const reloadLines = () => {
+    setTemplateOpen(false);
+    api.hospital.lab.parameters(order.test_name ?? "", order.id).then((d: any) => {
+      const rows: any[] = d?.parameters ?? [];
+      if (!rows.length) return;
+      setParams((cur) => {
+        const typed = new Map(cur.filter((c) => c.value.trim()).map((c) => [c.name.toLowerCase(), c]));
+        const next = rows.map((r) => {
+          const key = String(r.name ?? "").toLowerCase();
+          const was = typed.get(key);
+          typed.delete(key);
+          return { name: r.name ?? "", value: was?.value ?? "", unit: r.unit ?? "", reference_range: r.reference_range ?? "",
+                   options: Array.isArray(r.options) ? r.options : undefined, section: r.section ?? undefined };
+        });
+        return [...next, ...typed.values()];
+      });
+      setLinesLocked(!!d.locked);
+      setLinesSource(d.locked ? `the ${d.template ?? "test"} template` : "the last result for this test");
+    }).catch(() => undefined);
+  };
+
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["lab-panel-order", orderId] });
     void qc.invalidateQueries({ queryKey: ["lab-panel-result-versions", orderId] });
@@ -286,11 +311,15 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
 
   /** After saving: a critical result says who was alerted; anything else is a plain "saved". */
   function announceResult(r: any, saved: string) {
-    if (!r?.result?.is_critical) { toast({ title: saved }); return; }
+    const used: any[] = r?.stock_used ?? [];       // what the test uses, taken off the lab store by itself
+    const taken = used.filter((u) => !u.none_left).map((u) => `${Number(u.quantity)} ${u.item_name}`);
+    const missing = used.filter((u) => u.none_left).map((u) => u.item_name);
+    const stock = [taken.length ? `Off the lab store: ${taken.join(", ")}.` : "", missing.length ? `None left on the shelf: ${missing.join(", ")}.` : ""].filter(Boolean).join(" ");
+    if (!r?.result?.is_critical) { toast({ title: saved, description: stock || undefined }); return; }
     const n = r?.alert?.recipients?.length ?? 0;
     toast({
       title: n ? `Critical result - alert sent to ${n === 1 ? "the doctor" : `${n} staff`}` : "Critical result - no doctor found to alert",
-      description: [(r.critical_lines ?? []).join("; "), n ? "It stays on their screen until they acknowledge it." : "Call the doctor on duty."]
+      description: [(r.critical_lines ?? []).join("; "), n ? "It stays on their screen until they acknowledge it." : "Call the doctor on duty.", stock]
         .filter(Boolean).join(" "),
       variant: "destructive",
     });
@@ -714,11 +743,16 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                             <span>{linesLocked && linesSource
                               ? <>Lines from {linesSource} - type each observed value; this is what prints on the report.</>
                               : <>One line per investigation - this is what prints on the report (Scancare template).</>}</span>
-                            {linesLocked && (
-                              <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setLinesLocked(false)}>
-                                Edit lines
+                            <span className="flex gap-1">
+                              {linesLocked && (
+                                <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setLinesLocked(false)}>
+                                  Edit lines
+                                </Button>
+                              )}
+                              <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setTemplateOpen(true)}>
+                                Change this test's template
                               </Button>
-                            )}
+                            </span>
                           </div>
                           <div className="grid grid-cols-[1.4fr_1fr_0.8fr_1fr_28px] gap-1.5 text-xs font-medium text-muted-foreground">
                             <span>Investigation</span><span>Observed value</span><span>Units</span><span>Normal range</span><span />
@@ -921,6 +955,12 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
             </div>
           </>
         )}
+        <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
+          <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl">
+            <DialogHeader><DialogTitle>{order.test_name}</DialogTitle><DialogDescription>The lines every result of this test opens with.</DialogDescription></DialogHeader>
+            {templateOpen && <TemplateEditor testName={order.test_name ?? ""} onSaved={reloadLines} />}
+          </DialogContent>
+        </Dialog>
       </SheetContent>
     </Sheet>
   );

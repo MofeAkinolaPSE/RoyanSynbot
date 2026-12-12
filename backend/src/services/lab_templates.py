@@ -578,7 +578,7 @@ def _combined(test_name: str) -> Optional[List[Dict[str, Any]]]:
 
 def _rng(a: Dict[str, Any]) -> Optional[str]:
     if a.get("reference_range"):
-        return a["reference_range"]
+        return re.sub(r"\s*<\s*/?\s*[a-zA-Z][^<>]*>\s*", " ", a["reference_range"]).strip()      # Hope typed "<br>" into some
     lo, hi = a.get("normal_low"), a.get("normal_high")
     return f"{lo:g} - {hi:g}" if isinstance(lo, (int, float)) and isinstance(hi, (int, float)) else None
 
@@ -611,6 +611,28 @@ def from_hope(conn, test_name: str, catalog_id: Optional[int] = None) -> List[Di
         ORDER BY avg(pos)""", (test_name, code, code))
     return [{"name": r["name"], "unit": _clean_unit(r["unit"]), "reference_range": r["reference_range"]} for r in rows
             if r["name"].strip().upper() not in _NOT_LINES]
+
+
+def from_hope_all(conn) -> Dict[int, List[Dict[str, Any]]]:
+    """from_hope for every active test in one pass: by catalogue id."""
+    out: Dict[int, List[Dict[str, Any]]] = {}
+    for r in q(conn, """
+        WITH t AS (SELECT DISTINCT o.id AS oid, o.ordered_at, c.id AS cid FROM royan_lab_orders o
+                   JOIN royan_lab_catalog c ON c.is_active AND (upper(o.test_name) = upper(c.name)) WHERE o.external_source IS NOT NULL
+                   UNION SELECT o.id, o.ordered_at, c.id FROM royan_lab_orders o
+                   JOIN royan_lab_catalog c ON c.is_active AND c.code = 'HOPE' || o.test_code WHERE o.external_source IS NOT NULL),
+        r AS (SELECT t.cid, t.oid, t.ordered_at, trim(x.result_data->>'parameter') AS p, NULLIF(trim(x.result_data->>'uom'), '') AS u,
+                     NULLIF(trim(x.result_data->>'range'), '') AS rg, row_number() OVER (PARTITION BY t.cid, t.oid ORDER BY x.id) AS pos
+              FROM t JOIN royan_lab_results x ON x.lab_order_id = t.oid WHERE x.external_source IS NOT NULL AND x.result_data ? 'parameter'),
+        n AS (SELECT cid, COUNT(DISTINCT oid) AS orders FROM r GROUP BY cid)
+        SELECT cid, p AS name, avg(pos) AS apos,
+               (array_agg(u ORDER BY ordered_at DESC) FILTER (WHERE u IS NOT NULL))[1] AS unit,
+               (array_agg(rg ORDER BY ordered_at DESC) FILTER (WHERE rg IS NOT NULL))[1] AS reference_range
+        FROM r JOIN n USING (cid) WHERE p IS NOT NULL AND length(p) > 1
+        GROUP BY cid, p, n.orders HAVING COUNT(DISTINCT oid) >= GREATEST(2, 0.2 * n.orders) ORDER BY cid, avg(pos)"""):
+        if r["name"].strip().upper() not in _NOT_LINES:
+            out.setdefault(r["cid"], []).append({"name": r["name"], "unit": _clean_unit(r["unit"]), "reference_range": r["reference_range"]})
+    return out
 
 
 def _same(a: Optional[str], b: Optional[str]) -> bool:
@@ -663,8 +685,8 @@ def merge(test_name: str, hope: List[Dict[str, Any]], std: List[Dict[str, Any]])
                     d["name"] = s["name"]
             if s:
                 for k in ("options", "section"):
-                    if s.get(k):
-                        d[k] = s[k]
+                    if s.get(k) and not (k == "options" and h.get("unit") and re.search(r"\d", h.get("reference_range") or "")):
+                        d[k] = s[k]                   # (a line the lab measured, in a unit against a range, is typed)
                 if s.get("options") and d.get("reference_range") is None:
                     d["reference_range"] = s.get("reference_range")
                 if not d.get("unit") and s.get("unit"):
@@ -690,13 +712,13 @@ def merge(test_name: str, hope: List[Dict[str, Any]], std: List[Dict[str, Any]])
     return "standard", out
 
 
-def resolve(conn, test_name: str, catalog_id: Optional[int] = None) -> Dict[str, Any]:
+def resolve(conn, test_name: str, catalog_id: Optional[int] = None, saved: bool = True, hope: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     tpl = q1(conn, """SELECT t.analytes, t.test_name FROM royan_lab_test_templates t
                       LEFT JOIN royan_lab_catalog c ON c.id = %s
                       WHERE t.is_active AND (upper(t.test_name) = upper(%s) OR (c.id IS NOT NULL AND
                             (t.catalog_id = c.id OR upper(t.test_name) = upper(c.name))))
                       ORDER BY (upper(t.test_name) = upper(%s)) DESC, t.version DESC LIMIT 1""",
-             (catalog_id, test_name, test_name))
+             (catalog_id, test_name, test_name)) if saved else None
     std = standard(test_name) or []
 
     def lines(src):
@@ -705,11 +727,13 @@ def resolve(conn, test_name: str, catalog_id: Optional[int] = None) -> Dict[str,
             if not a.get("name"):
                 continue
             d = {"name": a["name"], "unit": _clean_unit(a.get("unit")), "reference_range": _rng(a)}
-            s = None if a.get("options") else next((x for x in std if _same(x["name"], a["name"])), None)
-            o = a.get("options") or (s or {}).get("options")
+            # a line the lab saved says itself whether it is chosen or typed, and its heading
+            s = None if "options" in a else next((x for x in std if _same(x["name"], a["name"])), None)
+            measured = a.get("unit") and re.search(r"\d", a.get("reference_range") or "")
+            o = a.get("options") or (None if measured else (s or {}).get("options"))
             if o:
                 d["options"] = o
-            sec = a.get("section") or (s or {}).get("section")
+            sec = a.get("section") or ("" if "section" in a else (s or {}).get("section"))
             if sec:
                 d["section"] = sec
             out.append(d)
@@ -720,7 +744,60 @@ def resolve(conn, test_name: str, catalog_id: Optional[int] = None) -> Dict[str,
     own = set_lines(test_name)
     if own:
         return {"source": "standard", "locked": True, "template": test_name, "parameters": own}
-    source, chosen = merge(test_name, from_hope(conn, test_name, catalog_id), std)
+    source, chosen = merge(test_name, from_hope(conn, test_name, catalog_id) if hope is None else hope, std)
     if chosen:
         return {"source": source, "locked": True, "template": test_name, "parameters": lines(chosen)}
     return {"source": "none", "locked": False, "parameters": []}
+
+
+# ── The lab's own page for the lines (12 Dec 2026) ─────────────────────────
+# Ranges the lab is asked to check; the question goes away once the lab has saved that test's lines, changed or not.
+_CHECK = [
+    (_R(r"HBA1C|GLYCOSYLATED"), "The normal range is 1.0 - 7.0. Is that what the lab wants printed?"),
+    (_R(r"\bCK MB\b|CARDIAC (PROFILE|ENZYME)"), "CK-MB is 3 - 100. Is this range right for the cartridge in use?"),
+    (_R(r"^ (ELECTROLYTES UREA CREATININE|E U CR|EUCR) $"), "Urea is 5 - 20 here but 10 - 50 when it is ordered on its own. Which is right?"),
+    (_R(r"^ BLOOD UREA $"), "Urea is 10 - 50 here but 5 - 20 in E/U/Cr. Which is right?"),
+    (_R(r"THYROID FUNCTION|FREE T4"), "The FT4 range looks like the one for TOTAL T4. Free T4 is usually about 12 - 22 pmol/L."),
+    (_R(r"^ VITAMIN D3 $"), "30 - 100 ng/mL is the usual range, not one from the lab. Please confirm."),
+    (_R(r"^ SERUM BILIRUBIN TOTAL AND DIRECT $"), "0.2 - 1.2 and 0 - 0.3 mg/dl are the usual ranges, not ones from the lab. Please confirm."),
+    (_R(r"HERPES 1 2 PCR"), "A PCR finds the virus' DNA, so the answer is Detected / Not detected. In Hope the lab recorded IgG and IgM. Which does the lab do?"),
+    (_R(r"^ CHOLESTEROL FLUID $"), "150 - 250 is a range for blood. Does the lab use one for fluid?"),
+]
+
+
+def _check(test_name: str) -> Optional[str]:
+    s = _spaced(test_name)
+    return next((note for pat, note in _CHECK if pat.search(s)), None)
+
+
+_SAVED = """SELECT t.id, t.test_name, t.catalog_id, t.version, t.analytes, t.created_at, t.created_by,
+                   COALESCE(NULLIF(trim(st.full_name), ''), u.email) AS saved_by
+            FROM royan_lab_test_templates t LEFT JOIN royan_users u ON u.id::text = t.created_by
+            LEFT JOIN royan_staff st ON st.user_id = u.id WHERE t.is_active"""
+_HOPE: List[Any] = [0.0, {}]      # when, and from_hope_all: what Hope recorded does not change, so it is kept for a day
+
+
+def overview(conn) -> Dict[str, Any]:
+    import time
+    if time.time() - _HOPE[0] > 86400 or not _HOPE[1]:
+        _HOPE[:] = [time.time(), from_hope_all(conn)]
+    tests = q(conn, "SELECT id, name, category FROM royan_lab_catalog WHERE is_active ORDER BY name")
+    saved = q(conn, _SAVED)
+    by_name = {s["test_name"].upper(): s for s in saved}
+    by_cat = {s["catalog_id"]: s for s in saved if s["catalog_id"]}
+    out = []
+    for t in tests:
+        s = by_name.get(t["name"].upper()) or by_cat.get(t["id"])
+        lines = resolve(conn, t["name"], t["id"], saved=bool(s), hope=_HOPE[1].get(t["id"], []))["parameters"]
+        out.append({**t, "lines": lines, "saved_by": s and (s["saved_by"] or "the lab"), "saved_at": s and s["created_at"],
+                    "check": None if s else _check(t["name"])})
+    return {"tests": out, "saved": sum(1 for x in out if x["saved_at"]), "to_check": sum(1 for x in out if x["check"])}
+
+
+def editor(conn, test_name: str, catalog_id: Optional[int] = None) -> Dict[str, Any]:
+    s = q1(conn, _SAVED + " AND (upper(t.test_name) = upper(%s) OR t.catalog_id = %s) ORDER BY (upper(t.test_name) = upper(%s)) DESC LIMIT 1",
+           (test_name, catalog_id, test_name))
+    base = resolve(conn, test_name, catalog_id, saved=False)["parameters"]
+    return {"test_name": test_name, "lines": resolve(conn, test_name, catalog_id)["parameters"] if s else base, "original": base,
+            "saved": s and {"version": s["version"], "by": s["saved_by"] or "the lab", "at": s["created_at"]},
+            "check": None if s else _check(test_name)}

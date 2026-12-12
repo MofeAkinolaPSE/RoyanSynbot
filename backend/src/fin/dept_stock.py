@@ -72,11 +72,24 @@ def overview(conn, entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
                       WHERE st.is_active AND st.code <> 'PHARMACY' ORDER BY st.sort, st.name""")
 
 
+# An item's batches as the people on the shelf need them: in-date stock first, the latest received on top, then what has
+# expired, then the empty ones. Rows are numbered in the order they came in; the lab's batch "numbers" are the dates it
+# received them ("NOV 2", "23 OCT 17"), so neither the batch number nor the expiry date can be sorted on (the lab, 12 Dec 2026).
+NEWEST_FIRST = "(quantity > 0 AND (expiry_date IS NULL OR expiry_date >= current_date)) DESC, (quantity > 0) DESC, id DESC"
+
+
+def batches(conn, department: str, item_name: str) -> List[Dict[str, Any]]:
+    return q(conn, f"""SELECT id, batch_number, expiry_date, manufacture_date, quantity, unit_cost, sale_price, in_books, is_free,
+                              quantity * COALESCE(unit_cost,0) AS value, COALESCE(expiry_date < current_date, false) AS expired
+                       FROM royan_department_stock WHERE department=%s AND item_name=%s AND is_active ORDER BY {NEWEST_FIRST}""",
+             (department, item_name))
+
+
 def items(conn, department: str, include_empty: bool = False) -> List[Dict[str, Any]]:
     return q(conn, f"""SELECT s.*, s.quantity * COALESCE(s.unit_cost,0) AS value, (s.expiry_date < current_date) AS expired,
                               (SELECT COUNT(*) FROM royan_department_stock_moves m WHERE m.stock_id=s.id) AS moves
                        FROM royan_department_stock s WHERE s.department=%s AND s.is_active
-                       {'' if include_empty else 'AND s.quantity > 0'} ORDER BY s.item_name, s.expiry_date NULLS LAST""",
+                       {'' if include_empty else 'AND s.quantity > 0'} ORDER BY s.item_name, {NEWEST_FIRST}""",
              (department,))
 
 
@@ -190,7 +203,11 @@ def usage(conn, department: str) -> Dict[str, Any]:
 
 
 def moves(conn, stock_id: int) -> List[Dict[str, Any]]:
-    return q(conn, """SELECT m.*, j.journal_number FROM royan_department_stock_moves m
+    """Every movement on a batch, newest first, with the patients a use was for."""
+    return q(conn, """SELECT m.*, j.journal_number,
+                             (SELECT string_agg(trim(concat_ws(' ', p.first_name, p.last_name)) || COALESCE(' (' || p.mrn || ')', ''), ', ' ORDER BY u.id)
+                              FROM royan_store_item_uses u JOIN royan_patients p ON p.id=u.patient_id WHERE u.move_id=m.id) AS used_for
+                      FROM royan_department_stock_moves m
                       LEFT JOIN fin_journals j ON j.id=m.journal_id WHERE m.stock_id=%s ORDER BY m.created_at DESC""", (stock_id,))
 
 

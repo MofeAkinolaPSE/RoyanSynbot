@@ -2444,6 +2444,12 @@ export const api = {
         return fetchRaw<any>('/lab/templates' + (q ? '?' + q : ''));
       },
       createTemplate: (p: Record<string, any>) => sendJson<any>('/lab/templates', 'POST', p),
+      /** Every test with the lines its result form opens with, who changed it, and what the lab should check. */
+      templatesOverview: () => fetchRaw<any>('/lab/templates/overview'),
+      templateEditor: (testName: string, catalogId?: number | string) =>
+        fetchRaw<any>('/lab/templates/editor?test_name=' + encodeURIComponent(testName) + (catalogId ? '&catalog_id=' + catalogId : '')),
+      /** Back to the original lines: the lab's own version is switched off. */
+      resetTemplate: (testName: string) => sendJson<any>('/lab/templates/reset?test_name=' + encodeURIComponent(testName), 'POST', {}),
       getTemplateForTest: (testName: string) =>
         fetchRaw<any>('/lab/templates/for-test?test_name=' + encodeURIComponent(testName)),
     },

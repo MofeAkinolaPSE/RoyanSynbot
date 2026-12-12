@@ -19,6 +19,7 @@ from src.fin.context import system_context
 from src.fin.db import plain, q, q1, tx
 from src.fin.errors import FinError
 from src.middleware import verify_jwt
+from src.services import store_use
 
 router = APIRouter(prefix="/stock/stores", tags=["Department stores"])
 
@@ -84,22 +85,55 @@ def store_item(stock_id: int, user=Depends(verify_jwt)):
                         FROM royan_department_stock s WHERE s.id=%s""", (stock_id,))
         if not r:
             raise HTTPException(status_code=404, detail="Not found")
-        r["batches"] = q(conn, """SELECT id, batch_number, expiry_date, manufacture_date, quantity, unit_cost, sale_price, in_books, is_free, quantity * COALESCE(unit_cost,0) AS value
-                                  FROM royan_department_stock WHERE department=%s AND item_name=%s AND is_active
-                                  ORDER BY expiry_date NULLS LAST""", (r["department"], r["item_name"]))
+        r["batches"] = dept_stock.batches(conn, r["department"], r["item_name"])
         return r
     return _run(fn, user)
 
 
 @router.get("/inventory/department-stock/{stock_id}/moves")
 def store_moves(stock_id: int, user=Depends(verify_jwt)):
+    _can_move(user)      # a movement names the patients it was for
     return _run(lambda c, x: dept_stock.moves(c, stock_id), user)
 
 
 @router.post("/inventory/department-stock/{stock_id}/adjust")
 def store_adjust(stock_id: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
     _can_move(user)
-    return _run(lambda c, x: dept_stock.adjust(c, x, stock_id, _dates(payload)), user)
+    return _run(lambda c, x: store_use.adjust_for(c, x, stock_id, _dates(payload)), user)
+
+
+# ── What a store's items are used for (the lab, 12 Dec 2026) ───────────────
+@router.get("/inventory/departments/{department}/uses")
+def store_uses(department: str, date_from: Optional[dt.date] = None, date_to: Optional[dt.date] = None, item: Optional[str] = None,
+               search: Optional[str] = None, patient_id: Optional[int] = None, user=Depends(verify_jwt)):
+    """Every use of the store's items: what, for which patient, which test, which day, with totals."""
+    _can_move(user)
+    return _run(lambda c, x: store_use.report(c, department, date_from, date_to, item, search, patient_id), user)
+
+
+@router.get("/inventory/departments/{department}/use-candidates")
+def store_use_candidates(department: str, item: str, search: Optional[str] = None, user=Depends(verify_jwt)):
+    """Patients an item may have been used for, for the movement's Reason."""
+    _can_move(user)
+    return _run(lambda c, x: store_use.candidates(c, department, item, search), user)
+
+
+# who decides what a test uses
+RECIPE_KEEPERS = {"admin", "lab", "lab_tech", "laboratory", "management"}
+
+
+@router.get("/test-items")
+def test_items(department: str = "LAB", user=Depends(verify_jwt)):
+    """Each test with the store items it uses: agreed, or suggested from past use."""
+    _can_move(user)
+    return _run(lambda c, x: store_use.recipes(c, department), user)
+
+
+@router.post("/test-items")
+def save_test_items(payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    if not {str(r).lower() for r in (user.get("roles") or [])} & RECIPE_KEEPERS:
+        raise HTTPException(status_code=403, detail="The laboratory decides what its tests use")
+    return _run(lambda c, x: store_use.set_recipe(c, x.actor_name, payload.get("department") or "LAB", payload.get("links") or []), user)
 
 
 @router.post("/inventory/department-stock/{stock_id}/prices")
