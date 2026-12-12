@@ -154,13 +154,22 @@ def build_patient_context(patient_id: int) -> Dict[str, Any]:
             db.table("royan_lab_results")
             .select("lab_order_id,result_summary,reference_range,interpretation,resulted_at,resulted_by,verified_by,verified_at,is_critical,notes")
             .eq("patient_id", patient_id)
+            .order("id")
             .execute()
         ).data or []
+        # Hope kept one row per line of a result (WBC, neutrophils, ...): the order shows all of them, not the last one
+        lines_of: Dict[Any, List[str]] = {}
+        for r in result_rows:
+            if r.get("result_summary"):
+                lines_of.setdefault(r.get("lab_order_id"), []).append(r["result_summary"])
         by_order_id = {r["lab_order_id"]: r for r in result_rows if r.get("lab_order_id") is not None}
         for order_row in sections.get("lab_orders", []):
             result = by_order_id.get(order_row.get("id"))
+            imported = bool(order_row.get("external_source"))
+            if imported and order_row.get("status") != "cancelled":   # Hope never closed its orders: none of them is waiting
+                order_row["status"] = "resulted" if result else "no_result"
             if result:
-                order_row["result_summary"] = result.get("result_summary")
+                order_row["result_summary"] = "; ".join(lines_of.get(order_row["id"], [])) if imported else result.get("result_summary")
                 order_row["reference_range"] = result.get("reference_range")
                 order_row["interpretation"] = result.get("interpretation")
                 order_row["resulted_at"] = result.get("resulted_at")

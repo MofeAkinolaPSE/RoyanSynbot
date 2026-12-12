@@ -1509,17 +1509,16 @@ def patient_lab_history(
     user=Depends(verify_jwt),
 ):
     """Return all lab results for a patient, optionally filtered by test name."""
-    query = (
-        db.table(TABLE_LAB_ORDERS)
-        .select("id,test_name,test_code,urgency,status,ordered_at")
-        .eq("patient_id", patient_id)
-        .eq("status", "resulted")
-        .order("ordered_at", desc=True)
-        .limit(limit)
-    )
-    if test_name:
-        query = query.ilike("test_name", f"%{test_name.strip()}%")
-    orders = query.execute().data or []
+    # Hope's orders count by having a result, not by their status (the import never closed them)
+    from src.fin.db import plain, q as _q, tx as _tx
+    with _tx() as conn:
+        orders = plain(_q(conn, """SELECT o.id, o.test_name, o.test_code, o.urgency, 'resulted' AS status, o.ordered_at, o.external_source
+                                   FROM royan_lab_orders o
+                                   WHERE o.patient_id = %s AND (o.status = 'resulted' OR (o.external_source IS NOT NULL AND o.status <> 'cancelled'
+                                         AND EXISTS (SELECT 1 FROM royan_lab_results r WHERE r.lab_order_id = o.id)))
+                                     AND (%s::text IS NULL OR o.test_name ILIKE %s)
+                                   ORDER BY o.ordered_at DESC LIMIT %s""",
+                          (patient_id, (test_name or "").strip() or None, f"%{(test_name or '').strip()}%", limit)))
     if not orders:
         return {"history": [], "count": 0, "patient_id": patient_id}
     order_ids = [o["id"] for o in orders]
@@ -1527,11 +1526,17 @@ def patient_lab_history(
         db.table(TABLE_LAB_RESULTS)
         .select("lab_order_id,result_data,result_summary,is_critical,interpretation,reference_range,resulted_at")
         .in_("lab_order_id", order_ids)
+        .order("id")
         .execute()
         .data or []
     )
     result_map = {r["lab_order_id"]: r for r in results}
-    history = [{**o, **result_map.get(o["id"], {})} for o in orders]
+    lines: dict = {}        # Hope kept one row per line of a result
+    for r in results:
+        if r.get("result_summary"):
+            lines.setdefault(r["lab_order_id"], []).append(r["result_summary"])
+    history = [{**o, **result_map.get(o["id"], {}),
+                **({"result_summary": "; ".join(lines.get(o["id"], []))} if o.get("external_source") else {})} for o in orders]
     return {"history": history, "count": len(history), "patient_id": patient_id}
 
 
