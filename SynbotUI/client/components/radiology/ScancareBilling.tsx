@@ -129,11 +129,12 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
     setPayer(scheme ? { type: "staff", scheme_id: String(scheme.id), member } : hmo ? { type: "hmo", scheme_id: String(hmo.id), member } : SCANCARE_PAYER);
   }, [client?.id, listsReady]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Scancare's own price list for a client who pays here; everyone else (private, HMO, staff) is on the standard price,
+  // Scancare's own price list for a client who pays here (Scancare or private); HMO and staff are on the standard price,
   // as the server charges it (12 Dec 2026).
+  const selfPay = payer.type === "scancare" || payer.type === "private";
   const prices = useQuery({ queryKey: ["scancare-prices"], queryFn: () => api.hospital.radiology.scancarePrices(),
-                            enabled: open && payer.type === "scancare", staleTime: 300_000 });
-  const own = payer.type === "scancare" ? prices.data : undefined;
+                            enabled: open && selfPay, staleTime: 300_000 });
+  const own = selfPay ? prices.data : undefined;
   const priceOf = (t: Picked) => Number(own?.[t.kind]?.[String(t.id)] || t.list || 0);
 
   const scans = useQuery({ queryKey: ["radiology-catalog-search", testQ], queryFn: () => api.hospital.clinical.searchRadiologyCatalog(testQ || undefined), enabled: open && kind === "scan" });
