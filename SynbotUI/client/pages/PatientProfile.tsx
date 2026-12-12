@@ -1,3 +1,4 @@
+import { showPaymentNeeded } from "@/lib/pay-first";
 import { useState, useMemo, useEffect } from "react";
 import { plainPreview } from "@/components/shared/RichTextEditor";
 import { encounterStatusLabel } from "@/lib/encounter-status";
@@ -958,7 +959,7 @@ export default function PatientProfile() {
       setImmunisationForm({ vaccine_name: "", dose_number: "", site: "" });
       void refetchImmunisations();
     },
-    onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => (await showPaymentNeeded(e)) || toast({ title: "Failed", description: e.message, variant: "destructive" }),
   });
 
   // ── Structured allergies (severity/reaction detail) ───────────────────────────

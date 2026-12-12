@@ -863,6 +863,46 @@ def _as_date(v: Any) -> Optional[dt.date]:
 # The invoice register - every invoice ever raised, Sage and Roy Books, in one list
 # ---------------------------------------------------------------------------
 
+def scancare_lab_tests(conn, entity_id: str, date_from: dt.date, date_to: dt.date, search: Optional[str] = None) -> Dict[str, Any]:
+    """The laboratory tests Scancare sold at its own desk (user, 12 Dec 2026): Scancare takes the money for the scan and
+    the lab test on one invoice, in its own books; this says how much of it is the laboratory's, test by test. A client's
+    payment covers the whole invoice, so each test carries its share of what was paid; what an HMO or a staff scheme
+    covers is shown as their claim."""
+    ent = q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,))
+    if not ent or ent["code"] != "SCN":
+        raise invalid("The lab tests sold at Scancare are in Scancare's books.")
+    term = f"%{(search or '').strip()}%"
+    rows = q(conn, """
+        SELECT i.id, (b.billed_at AT TIME ZONE 'Africa/Lagos')::date AS date, b.id AS bill_id, b.bill_number, b.status AS bill_status,
+               b.patient_id, concat_ws(' ', p.first_name, p.middle_name, p.last_name) AS client, p.mrn,
+               i.description AS test, i.gross_amount AS amount, i.covered_amount AS claim, i.patient_amount, i.payer_type,
+               h.name AS payer_name, o.status AS lab_status, b.patient_balance AS due,
+               (SELECT COALESCE(SUM(x.patient_amount), 0) FROM royan_bill_items x WHERE x.billing_id=b.id) AS lines_due,
+               (SELECT COALESCE(SUM(pm.amount), 0) FROM royan_payments pm WHERE pm.billing_id=b.id AND COALESCE(pm.status,'posted') <> 'void') AS bill_paid
+        FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+        JOIN royan_patients p ON p.id=b.patient_id
+        LEFT JOIN royan_hmos h ON h.id=b.hmo_id
+        LEFT JOIN royan_lab_orders o ON o.id::text=i.source_id
+        WHERE i.source='lab_order' AND b.entity='SCANCARE' AND b.status <> 'void'
+          AND (b.billed_at AT TIME ZONE 'Africa/Lagos')::date BETWEEN %s AND %s
+          AND (%s = '%%%%' OR i.description ILIKE %s OR b.bill_number ILIKE %s OR p.mrn ILIKE %s
+               OR concat_ws(' ', p.first_name, p.middle_name, p.last_name) ILIKE %s)
+        ORDER BY b.billed_at DESC, i.id""", (date_from, date_to, term, term, term, term, term))
+    by_test: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        due, lines, paid = money(r.pop("due")), money(r.pop("lines_due")), money(r.pop("bill_paid"))
+        share = money(r.pop("patient_amount") * due / lines) if lines else money(0)     # less any discount on the invoice
+        r["paid"] = money(share * min(paid, due) / due) if due > 0 else money(0)
+        r["owed"] = money(0) if r["bill_status"] == "waived" else money(share - r["paid"])
+        t = by_test.setdefault(r["test"], {"test": r["test"], "count": 0, "amount": money(0), "paid": money(0), "claim": money(0), "owed": money(0)})
+        t["count"] += 1
+        for k in ("amount", "paid", "claim", "owed"):
+            t[k] += money(r[k])
+    totals = {k: sum((money(r[k]) for r in rows), money(0)) for k in ("amount", "paid", "claim", "owed")}
+    return {"from": date_from, "to": date_to, "items": rows, "by_test": sorted(by_test.values(), key=lambda t: -t["amount"]),
+            "totals": {"tests": len(rows), "clients": len({r["patient_id"] for r in rows}), **totals}}
+
+
 def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date, *, search: Optional[str] = None,
                      customer_id: Any = None, status: Optional[str] = None, limit: int = 500, offset: int = 0,
                      source: Optional[str] = None) -> Dict[str, Any]:

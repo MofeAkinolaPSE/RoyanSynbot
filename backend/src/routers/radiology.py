@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
 from src.cache import invalidate_cache_tags
@@ -349,6 +350,10 @@ async def submit_report(order_id: int, payload: ReportSubmit, user=Depends(verif
     order = _get_order(order_id)
     if order["status"] == "cancelled":
         raise HTTPException(status_code=409, detail="Cannot report a cancelled order")
+    if order["status"] in ("ordered", "scheduled") and not order.get("pacs_study_uid"):
+        # a report straight onto a scan nobody started: the payment is checked here as it is on "Start scan"
+        from src.services.stage_billing import require_clearance
+        await run_in_threadpool(require_clearance, "radiology_order", order_id)
     if order["status"] == "reported" and order.get("verified_at"):
         raise HTTPException(
             status_code=409,
@@ -943,21 +948,20 @@ class ScancareWalkIn(BaseModel):
     referred_by: Optional[str] = None
     referral_source: str = Field("self", pattern="^(self|royan|doctor)$")
     referrer_id: Optional[int] = None
-    # Who pays, picked at the counter. private: the list price; scancare: the client pays, at Scancare's own price list
-    # ("Scancare Radiology and Lab"); hmo / staff: that payer, at its own prices. Not given -> the payer on the record.
+    # Who pays, picked at the counter. scancare: the client pays, at Scancare's own price list ("Scancare Radiology and
+    # Lab"); private, hmo and staff: the standard price (user, 12 Dec 2026). Not given -> the payer on the record.
     payer_type: Optional[str] = Field(None, pattern="^(private|scancare|hmo|staff)$")
     payer_hmo_id: Optional[int] = None
     membership_id: Optional[str] = None
 
 
 @router.get("/scancare/price-list")
-def scancare_prices(payer_hmo_id: Optional[int] = None, user=Depends(verify_jwt)):
-    """A payer's own prices for lab tests and scans, for the walk-in to show what will be charged. No payer given ->
-    Scancare's own list for clients who pay at its till."""
+def scancare_prices(user=Depends(verify_jwt)):
+    """Scancare's own price list, for clients who pay at its till: the walk-in shows what will be charged. Every other
+    payer is charged the standard price."""
     from src.services.coverage import catalogue_prices, scancare_price_list
     own = scancare_price_list()
-    hmo_id = payer_hmo_id or (own or {}).get("id")
-    return {"scancare": own, "payer_hmo_id": hmo_id, **catalogue_prices(hmo_id)}
+    return {"scancare": own, **catalogue_prices((own or {}).get("id"))}
 
 
 @router.post("/scancare/walk-in", status_code=201)
@@ -997,7 +1001,7 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
     if missing:
         raise HTTPException(status_code=404, detail=f"Tests not in the laboratory list: {missing}")
 
-    # Who pays, and that payer's prices - settled before anything is booked, so a problem leaves nothing half done.
+    # Who pays, and the prices - settled before anything is booked, so a problem leaves nothing half done.
     payer, price_hmo = None, None
     if payload.payer_type:
         if payload.payer_type == "staff":
@@ -1009,8 +1013,7 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
         if payload.payer_type == "hmo" and not insurance:
             raise HTTPException(status_code=422, detail="Choose the HMO")
         payer = {"insurance": insurance}
-        price_hmo = (insurance or {}).get("hmo_id")
-        if payload.payer_type == "scancare":
+        if payload.payer_type == "scancare":   # everyone else pays, or is claimed at, the standard price
             price_hmo = (scancare_price_list() or {}).get("id")
     own_prices = catalogue_prices(price_hmo, labs=lab_tests, scans=studies)
     price = {("scan", s): own_prices["scan"].get(s) or float(cat[s]["base_price"] or 0) for s in studies}

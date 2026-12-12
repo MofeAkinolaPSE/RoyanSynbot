@@ -5,6 +5,7 @@ analysis its macroscopy and microscopy, a glucose profile one line per point, a 
 
 resolve(conn, test_name, catalog_id) tries, in order:
   1. the test's active result template (royan_lab_test_templates - set up by the lab, or built by migration 245/292)
+  1b. the lines set below where Hope's history does not match what the test is (SET_LINES - the lab, 12 Dec 2026)
   2. the test's own Hope history (the parameters Hope recorded on its orders, same rule as migration 245), merged with
      the standard template below: Hope's lines, units and ranges are this lab's own and win when Hope recorded at
      least as many lines; when the standard template is fuller (Hope kept a culture as one "CULTURE" line) the
@@ -425,8 +426,91 @@ def _norm(s: Optional[str]) -> str:
     return re.sub(r"[^A-Z0-9]", "", (s or "").upper())
 
 
+# Where Hope's lines (or the keyword rule) did not match what the test asks for, these lines are used whatever Hope
+# recorded (checked test by test with the lab's remark on the pregnancy test, 12 Dec 2026). Matched like RULES, first wins.
+_PREGNANCY = [_l("Pregnancy test (hCG)", "", "", NEG)]      # Positive / Negative only, no figures; neither is "abnormal"
+_VIRAL_LOAD = [_l("Viral load", "copies/mL", "Not detected"), _l("Viral load (log10)", "log copies/mL", "")]
+_THREE_LINES = ["Negative", "Positive", "Equivocal"]
+SET_LINES: List[Tuple[Any, List[Dict[str, Any]]]] = [
+    (_R(r"PREGNANCY|\bURINE (BETA |B )?HCG\b"), _PREGNANCY),
+    (_R(r"\bB?HCG\b"), [_l("Beta hCG", "mIU/mL", "< 5 (not pregnant)"),
+                        _l("Interpretation", "", "", ["Not pregnant", "Pregnant", "Equivocal"])]),
+    # units and lines that belonged to another test
+    (_R(r"^ (ELECTROLYTES UREA CREATININE|E U CR|EUCR) $"),
+     [_l("Sodium", "mmol/L", "135 - 150"), _l("Potassium", "mmol/L", "3.3 - 5.5"), _l("Bicarbonate", "mmol/L", "23 - 34"),
+      _l("Chloride", "mmol/L", "94 - 110"), _l("Urea", "mg/dl", "5 - 20"), _l("Creatinine", "mg/dl", "0.4 - 1.6")]),
+    (_R(r"^ SERUM BILIRUBIN TOTAL AND DIRECT $"), [_l("Total bilirubin", "mg/dl", "0.2 - 1.2"), _l("Direct bilirubin", "mg/dl", "0.0 - 0.3")]),
+    (_R(r"LIVER FUNCTION|\bLFT\b"),
+     [_l("Total bilirubin", "umol/L", "0 - 17"), _l("Direct bilirubin", "umol/L", "0.0 - 4.3"), _l("Indirect bilirubin", "umol/L", "0 - 13"),
+      _l("AST (SGOT)", "U/L", "0 - 40"), _l("ALT (SGPT)", "U/L", "7 - 50"), _l("Alkaline phosphatase (ALP)", "U/L", "35 - 135"),
+      _l("Gamma GT (GGT)", "U/L", "8 - 61"), _l("Total protein", "g/dl", "6.0 - 8.3"), _l("Albumin", "g/dl", "3.5 - 5.2"),
+      _l("Globulin", "g/dl", "2.0 - 3.5")]),
+    (_R(r"^ TOTAL PROTEIN $"), [_l("Total protein", "g/dl", "5.3 - 8.9")]),
+    (_R(r"^ TRIGLYCERIDES $"), [_l("Triglycerides", "mg/dl", "30 - 210")]),
+    (_R(r"^ CHOLESTEROL $"), [_l("Total cholesterol", "mmol/L", "< 5.18")]),
+    (_R(r"^ SODIUM $"), [_l("Sodium", "mmol/L", "133 - 146")]),
+    (_R(r"^ VITAMIN D3 $"), [_l("Vitamin D3 (25-OH)", "ng/mL", "30 - 100")]),
+    (_R(r"TOTAL CALCIUM AND IONIZED"), [_l("Total calcium", "mmol/L", "2.20 - 2.55"), _l("Ionized calcium", "mmol/L", "1.06 - 1.30"),
+                                        _l("Albumin", "g/L", "34 - 54")]),
+    (_R(r"URINARY PROTEIN CREATININE RATIO"), [_l("Urine protein", "mg/dl", ""), _l("Urine creatinine", "mg/dl", ""),
+                                               _l("Protein / creatinine ratio", "mg/mg", "< 0.2")]),
+    (_R(r"HORMONAL PROFILE MALE"), [_l("Testosterone", "ng/mL", "2.5 - 10.0"), _l("LH", "mIU/mL", "1.0 - 8.0"),
+                                    _l("FSH", "mIU/mL", "1.0 - 11.0"), _l("Prolactin", "ng/mL", "3.0 - 25.0")]),
+    (_R(r"MENOPAUSAL"), [_l("FSH", "mIU/mL", "1.0 - 9.0"), _l("LH", "mIU/mL", "0.0 - 15.0"), _l("Oestradiol (E2)", "pmol/L", "49 - 294")]),
+    (_R(r"^ (INR|PT INR) $"), _COAG),
+    (_R(r"CLOTTING PROFILE"), [_l("Prothrombin time (patient)", "secs", "8.0 - 12.0"), _l("Prothrombin time (control)", "secs", "8.0 - 12.0"),
+                               _l("INR", "", "1.00 - 1.25"), _l("ISI", "", ""), _l("Prothrombin index", "%", ""),
+                               _l("APTT (patient)", "secs", "27.0 - 43.0"), _l("APTT (control)", "secs", "27.0 - 43.0")]),
+    (_R(r"^ WBC COUNT $"), [_l("White blood cells (WBC)", "x10^9/L", "5.0 - 10.0")]),
+    (_R(r"\bOGTT\b|GLUCOSE TOLERANCE"), [_l("Fasting", "mg/dl", "90 - 126"), _l("30 minutes", "mg/dl", "116 - 136"), _l("60 minutes", "mg/dl", "96 - 122"),
+                                         _l("90 minutes", "mg/dl", "86 - 108"), _l("120 minutes", "mg/dl", "< 140")]),
+    (_R(r"THREE POINT|\b3 POINT"), _points("Fasting (pre-breakfast)", "Pre-lunch", "Pre-dinner")),
+    (_R(r"FOUR POINT|\b4 POINT"), _points("Fasting (pre-breakfast)", "2 hrs after breakfast", "2 hrs after lunch", "2 hrs after dinner")),
+    (_R(r"SIX POINT|\b6 POINT"), _points("Fasting (pre-breakfast)", "2 hrs after breakfast", "Pre-lunch", "2 hrs after lunch",
+                                        "Pre-dinner", "2 hrs after dinner")),
+    # answers that are a choice, not a figure
+    (_R(r"WESTERN BLOT"), _sero("HIV 1 & 2 (Western blot)", "Negative", ["Negative", "Positive", "Indeterminate"])),
+    (_R(r"HIV VIRAL LOAD"), _VIRAL_LOAD),
+    (_R(r"(HEP(ATITIS)? B|HBV|HEP(ATITIS)? C|HCV) VIRAL LOAD"), [_l("Viral load", "IU/mL", "Not detected"), _l("Viral load (log10)", "log IU/mL", ""),
+                                                                _l("Viral load (copies)", "copies/mL", "")]),
+    (_R(r"HEPATITIS B PROFILE|HBV PROFILE|HEP B PROFILE"),
+     [_l("HBsAg", "", "Non-reactive", REACTIVE), _l("HBsAb (anti-HBs)", "mIU/mL", "> 10 = immune"), _l("HBeAg", "", "Non-reactive", REACTIVE),
+      _l("HBeAb (anti-HBe)", "", "Non-reactive", REACTIVE), _l("HBcAb (anti-HBc)", "", "Non-reactive", REACTIVE)]),
+    (_R(r"ANTI HEPATITIS B|ANTI HBS\b"), [_l("HBsAb (anti-HBs) titre", "mIU/mL", "> 10 = immune"), _l("Interpretation", "", "", IMMUNE)]),
+    (_R(r"\bBCAG\b|B CORE ANTIGEN"), [_l("Hepatitis B core", "", "Non-reactive", REACTIVE), _l("Core value", "S/CO", "< 1.0")]),
+    (_R(r"HEPATITIS C QUANTITATIVE ANTIBODY"), [_l("Anti-HCV", "", "Non-reactive", REACTIVE), _l("Anti-HCV index", "S/CO", "< 1.0")]),
+    (_R(r"CHLAMYDIA GONORR"), [_l("Chlamydia trachomatis (NAAT)", "", "Not detected", DETECTED),
+                               _l("Neisseria gonorrhoeae (NAAT)", "", "Not detected", DETECTED)]),
+    (_R(r"CHLAMYDIA SERUM"), [_l("Chlamydia trachomatis IgG", "", "Negative", _THREE_LINES), _l("Chlamydia trachomatis IgM", "", "Negative", _THREE_LINES)]),
+    (_R(r"HERPES 1 2 PCR"), [_l("Herpes simplex type 1 (HSV-1) DNA", "", "Not detected", DETECTED),
+                             _l("Herpes simplex type 2 (HSV-2) DNA", "", "Not detected", DETECTED)]),
+    (_R(r"TORCH"), [_l("Toxoplasma gondii", "", "Non-reactive", REACTIVE), _l("Rubella", "IU/mL", "> 10 = immune"),
+                    _l("Cytomegalovirus (CMV)", "", "Non-reactive", REACTIVE), _l("HIV 1 & 2", "", "Non-reactive", REACTIVE),
+                    _l("Hepatitis B (HBsAg)", "", "Non-reactive", REACTIVE)]),
+    (_R(r"AFB 3 DAYS"), [_l(f"AFB - day {d}", "", "No AFB seen", ["No AFB seen", "Scanty", "1+", "2+", "3+"]) for d in (1, 2, 3)]),
+    (_R(r"ASCITIC FLUID"),
+     _sec("Macroscopy", [_l("Appearance", "", "", _APPEAR)])
+     + _sec("Chemistry", [_l("Fluid protein", "g/L", ""), _l("Fluid glucose", "mg/dl", "")])
+     + _sec("Cell count", [_l("White cell count", "cells/mm³", "< 250"), _l("Neutrophils", "%", ""), _l("Lymphocytes", "%", ""),
+                           _l("Red cell count", "cells/mm³", "")])
+     + _sec("Cytology", [_l("Microscopy", "", ""), _l("Conclusion", "", "")])),
+]
+# Hope parameter names that are not lines of any test ("GRAND", a repeated test name)
+_NOT_LINES = {"GRAND", "GRAND TOTAL", "TOTAL"}
+
+
+def set_lines(test_name: str) -> Optional[List[Dict[str, Any]]]:
+    s = _spaced(test_name)
+    for pat, lines in SET_LINES:
+        if pat.search(s):
+            if lines is _PREGNANCY and re.search(r"\+|&|,|/|\bAND\b", (test_name or "").upper()):
+                return None      # ordered with another test ("URINALYSIS AND PREGNANCY TEST"): _combined gives both their lines
+            return [dict(x) for x in lines]
+    return None
+
+
 def _special(name: str) -> Optional[List[Dict[str, Any]]]:
-    """Rules whose lines depend on more of the name: CSF and pregnancy tests."""
+    """Rules whose lines depend on more of the name: the CSF tests."""
     n = _spaced(name)
     if re.search(r"\bCSF\b|\bC S F\b|CEREBROSPINAL", n):
         if "GLUCOSE" in n:
@@ -434,15 +518,13 @@ def _special(name: str) -> Optional[List[Dict[str, Any]]]:
         if "PROTEIN" in n:
             return [_l("CSF protein", "mg/dl", "15 - 45")]
         return _CSF
-    if re.search(r"PREGNANCY|\bHCG\b|BHCG", n):
-        if re.search(r"QUANT|BETA|BHCG|SERUM HCG|\bS HCG\b", n):
-            return [_l("Beta hCG", "mIU/mL", "< 5 (not pregnant)"),
-                    _l("Interpretation", "", "", ["Not pregnant", "Pregnant", "Equivocal"])]
-        return [_l("Pregnancy test (hCG)", "", "Negative", NEG)]
     return None
 
 
 def standard(test_name: str) -> Optional[List[Dict[str, Any]]]:
+    own = set_lines(test_name)
+    if own:
+        return own
     n = _norm(test_name)
     for names, lines in STANDARD:
         if n in names:
@@ -462,6 +544,8 @@ def _rule(test_name: str) -> Optional[List[Dict[str, Any]]]:
 
 
 def _part(name: str) -> Optional[List[Dict[str, Any]]]:
+    if re.search(r"PREGNANCY|HCG", name.upper()):
+        return set_lines(name)
     n = _norm(name)
     for names, lines in STANDARD:
         if n in names:
@@ -525,7 +609,8 @@ def from_hope(conn, test_name: str, catalog_id: Optional[int] = None) -> List[Di
         FROM r, n WHERE p IS NOT NULL AND length(p) > 1 AND p NOT IN ('', '.', '-')
         GROUP BY p, n.orders HAVING COUNT(DISTINCT oid) >= GREATEST(2, 0.2 * n.orders)
         ORDER BY avg(pos)""", (test_name, code, code))
-    return [{"name": r["name"], "unit": _clean_unit(r["unit"]), "reference_range": r["reference_range"]} for r in rows]
+    return [{"name": r["name"], "unit": _clean_unit(r["unit"]), "reference_range": r["reference_range"]} for r in rows
+            if r["name"].strip().upper() not in _NOT_LINES]
 
 
 def _same(a: Optional[str], b: Optional[str]) -> bool:
@@ -632,6 +717,9 @@ def resolve(conn, test_name: str, catalog_id: Optional[int] = None) -> Dict[str,
 
     if tpl and tpl["analytes"]:
         return {"source": "template", "locked": True, "template": tpl["test_name"], "parameters": lines(tpl["analytes"])}
+    own = set_lines(test_name)
+    if own:
+        return {"source": "standard", "locked": True, "template": test_name, "parameters": own}
     source, chosen = merge(test_name, from_hope(conn, test_name, catalog_id), std)
     if chosen:
         return {"source": source, "locked": True, "template": test_name, "parameters": lines(chosen)}

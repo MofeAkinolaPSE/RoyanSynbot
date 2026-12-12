@@ -328,7 +328,8 @@ Tabs: **Order Queue**, **Test Catalogue**, **Reference Ranges**, **Turnaround & 
 Doctors' orders land on **Order Queue** immediately. STAT and urgent sort to the top.
 - **Sent from the front desk**: patients checked in for **Lab test only**. **Add test** for what they ask for, then **Send to cashier** - the tests go on the Royan bill; after payment take the sample from the normal worklist.
 Open an order, then:
-1. **Collect Specimen**, then **Receive Specimen** (or **Reject Specimen** with a reason). Unpaid private orders are held until the patient pays.
+1. **Collect Specimen**, then **Receive Specimen** (or **Reject Specimen** with a reason). A private patient's test is locked until it is paid: the queue shows **Awaiting payment**, and opening the specimen, the result, a send-out or an upload shows the payment pop-up. HMO, staff, admitted and emergency patients are not held.
+   - **Order a test**: the lab raises a test itself. It opens a lab visit if the patient has none and is billed at once, so the patient can pay at the cashier.
 2. **Record Result**. The test's lines are already there - investigation, units and normal range. Type only the observed values. **Edit lines** unlocks them for an exception, **Add line** adds one. Values outside the range turn red with H or L.
 3. **Critical values**: a value beyond the critical limits (set on **Reference Ranges**) alerts the ordering doctor - and the ward nurses if the patient is admitted - with a red pop-up at once. **Critical - alert the doctor & nurse** raises it yourself for anything else. **Turnaround & Critical** shows who was alerted and who has seen it; after 15 minutes unseen it turns red - phone the ward or the doctor.
 4. **Verify & Authenticate**. This releases the result to the doctor, who cannot see it until you verify.
@@ -459,7 +460,7 @@ keywords: immunisation, immunization, vaccine, vaccination, vaccines due, overdu
 - **Today's immunisation queue**: everyone checked in for Immunisation, with their last dose, the dose due next (or the oldest missed), doses given today and the amount owed.
   - **Open record** opens the child's card for this visit. The dose pop-up ticks only what is due now (overdue up to 90 days or due within 14 days).
   - Each dose has **Billed as** - filled in from the vaccine's usual price item - or **Record only**. Recording bills the doses on the visit (HMO and RHS cover apply) and takes each dose off the Immunisation store.
-  - The parent pays at the cashier; **Finish** needs a dose recorded and nothing owed.
+  - A private patient pays before the dose: the first **Record** raises the bill and shows what to pay; once the cashier has taken it, record the dose again. **Finish** needs a dose recorded and nothing owed.
 - **Vaccine prices**: each vaccine with what it is billed as and its price, unpriced first. A new price applies to every patient from then on (bills already raised keep theirs); **Bill as…** links a vaccine to an existing price item. Every change is logged.
 - Filters: **All**, **Due Soon**, **Overdue**, **On Schedule**, **Complete**, **No record**. New child: **New Baby**, then **Register Baby**. Off-schedule vaccines: **Add Other Vaccine**.
 - Guided walkthrough: **Show me how** > Running the immunisation clinic.

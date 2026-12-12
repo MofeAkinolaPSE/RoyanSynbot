@@ -1651,6 +1651,14 @@ def invoice_register(request: Request, date_from: Optional[str] = Query(None, al
     return _run(request, fn, "receivables.view")
 
 
+@router.get("/sales/lab-tests")
+def scancare_lab_tests(request: Request, date_from: Optional[str] = Query(None, alias="from"),
+                       date_to: Optional[str] = Query(None, alias="to"), search: Optional[str] = None):
+    """Scancare's books: the laboratory tests sold at Scancare's desk, test by test, and the money in them."""
+    return _run(request, lambda c, x: sales.scancare_lab_tests(c, x.entity_id, *_range(date_from, date_to), search=search),
+                "receivables.view")
+
+
 @router.get("/sage/summary")
 def sage_summary(request: Request):
     return _run(request, lambda c, x: sage_history.summary(c, x.entity_id), "reports.view")

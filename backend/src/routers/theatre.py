@@ -300,6 +300,9 @@ def advance_status(case_id: int, payload: StatusAdvance, user=Depends(verify_jwt
             status_code=409,
             detail=f"Cannot transition '{current}' → '{payload.status}'. Allowed: {TRANSITIONS.get(current)}",
         )
+    if payload.status in ("pre_op", "in_theatre"):   # private day cases pay before theatre; an emergency never waits
+        from src.services.stage_billing import require_clearance
+        require_clearance("theatre_case", case_id)
     if payload.status == "in_theatre" and not case.get("pre_op_checklist"):
         raise HTTPException(status_code=409, detail="Cannot go into theatre - the pre-op checklist must be completed first (Pre-Op tab)")
     if payload.status == "recovery" and not case.get("operative_notes"):

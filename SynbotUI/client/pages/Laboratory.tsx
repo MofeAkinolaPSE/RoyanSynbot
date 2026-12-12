@@ -1,3 +1,4 @@
+import { askNotice } from "@/lib/ask";
 import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
 import { useState, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -149,9 +150,19 @@ export default function Laboratory() {
       urgency: orderUrgency,
       notes: orderNotes.trim() || undefined,
     }),
-    onSuccess: () => {
-      toast({ title: "Test ordered", description: `${orderTest?.name ?? testQuery} for ${patientLabel(orderPatient)}` });
+    onSuccess: (r: any) => {
+      const what = `${orderTest?.name ?? testQuery} for ${patientLabel(orderPatient)}`;
+      const owed = Number(r?.bill?.patient_balance ?? 0);
       closeOrder();
+      // the patient pays before the specimen: a pop-up, so it is not missed (12 Dec 2026)
+      if (r?.payment && !r.payment.ok) {
+        void askNotice(`Test ordered - payment needed first\n${what}\n${r?.bill
+          ? `Bill ${r.bill.bill_number}: ₦${owed.toLocaleString("en-NG")}. Send the patient to the cashier; the specimen and the result open once it is paid.`
+          : r?.unpriced ? `${r.unpriced} has no price on file. Send the patient to the cashier, who sets the price and takes the payment.`
+          : r.payment.reason}`);
+      } else toast({ title: "Test ordered", description: `${what}${r?.bill ? ` - on bill ${r.bill.bill_number}` : ""}` });
+      void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
+      void qc.invalidateQueries({ queryKey: ["clinical-queue"] });
       void qc.invalidateQueries({ queryKey: ["lab-orders"] });
       void qc.invalidateQueries({ queryKey: ["lab-stats"] });
     },
@@ -605,6 +616,12 @@ export default function Laboratory() {
                                 {group.filter(o => ["resulted", "verified", "completed"].includes(String(o.status))).length}/{group.length} resulted
                               </span>
                             )}
+                            {group.some(o => (o as any).payment?.ok === false) && (
+                              <Badge variant="outline" className="w-fit whitespace-nowrap border-amber-500/50 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400"
+                                title={(group.find(o => (o as any).payment?.ok === false) as any)?.payment?.reason}>
+                                Awaiting payment
+                              </Badge>
+                            )}
                             {order.status === "sent_out" && order.external_lab && (
                               <span className="text-xs text-cyan-700 dark:text-cyan-400">{order.external_lab}</span>
                             )}
@@ -827,7 +844,8 @@ export default function Laboratory() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><ClipboardPlus className="h-4 w-4" /> Order a test</DialogTitle>
             <DialogDescription>
-              Raise a lab test for a patient. It attaches to their open visit so it still goes onto their bill.
+              Raise a lab test for a patient. It is billed at once: a private patient pays at the cashier before the
+              specimen is taken, an HMO or staff patient's goes to their cover.
             </DialogDescription>
           </DialogHeader>
 

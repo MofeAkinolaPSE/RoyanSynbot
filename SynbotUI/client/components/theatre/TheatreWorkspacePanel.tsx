@@ -1,3 +1,5 @@
+import { handlePayFirst } from "@/lib/pay-first";
+import { useAuth } from "@/components/AuthProvider";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -104,6 +106,7 @@ const emptyPostOp = {
 export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }: TheatreWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { roles } = useAuth();
   const qc = useQueryClient();
   const [tab, setTab] = useState(initialTab ?? "detail");
 
@@ -156,7 +159,10 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
       toast({ title: `Status advanced to ${status.replace(/_/g, " ")}` });
       invalidateAll();
     },
-    onError: (e: any) => toast({ title: e?.message || "Transition failed", variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await handlePayFirst(e, "theatre_case", caseId, roles, toast, invalidateAll)) return;
+      toast({ title: e?.message || "Transition failed", variant: "destructive" });
+    },
   });
 
   const preOpMut = useMutation({

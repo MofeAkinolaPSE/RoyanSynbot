@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { handlePayFirst } from "@/lib/pay-first";
+import { handlePayFirst, payFirstPopup } from "@/lib/pay-first";
 import { useAuth } from "@/components/AuthProvider";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -16,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
-  User, FlaskConical, TestTube, Droplets, SendHorizonal, ShieldCheck,
+  Lock, User, FlaskConical, TestTube, Droplets, SendHorizonal, ShieldCheck,
   History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle, ChevronDown, ChevronRight,
 } from "lucide-react";
 import { ViewReportButton } from "@/components/reports/ResultReport";
@@ -92,7 +92,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [tab, setTab] = useState(initialTab ?? "detail");
+  const [tab, setTabNow] = useState(initialTab ?? "detail");
 
   const [collectForm, setCollectForm] = useState({ ...emptyCollect });
   const [sendOutForm, setSendOutForm] = useState({ ...emptySendOut });
@@ -117,6 +117,20 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
   const order: typeof initialOrder & Record<string, any> = { ...initialOrder, ...(data?.order ?? {}) };
   const result: any = data?.result ?? null;
   const specimens: any[] = data?.specimens ?? [];
+
+  // Nothing is done on a test that is not paid for (12 Dec 2026): opening Specimen or Result shows the payment pop-up
+  // and stays where it is, whichever button or row was clicked. The server refuses the same steps.
+  const payment = data?.order?.payment as { ok: boolean; reason?: string; bill_number?: string } | undefined;
+  const held = !result && payment?.ok === false;
+  const showHold = () => payFirstPopup(payment?.reason ?? "The patient pays at the cashier first.", "lab_order", orderId, payFirstRoles, toast, invalidateAll);
+  const setTab = (t: string) => {
+    if (held && (t === "result" || t === "specimen")) { void showHold(); return; }
+    setTabNow(t);
+  };
+  useEffect(() => {
+    if (held && (tab === "result" || tab === "specimen")) { setTabNow("detail"); void showHold(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [held, orderId]);
 
   const { data: versionsData } = useQuery({
     queryKey: ["lab-panel-result-versions", orderId],
@@ -239,7 +253,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
       invalidateAll();
     },
     onError: async (e: any) => {
-      if (await handlePayFirst(e, "lab_order", orderId, payFirstRoles, toast)) return;
+      if (await handlePayFirst(e, "lab_order", orderId, payFirstRoles, toast, invalidateAll)) return;
       toast({ title: "Failed to collect specimen", description: e.message, variant: "destructive" });
     },
   });
@@ -253,7 +267,10 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
   const sendOutMut = useMutation({
     mutationFn: () => api.hospital.lab.sendOut(orderId, sendOutForm),
     onSuccess: () => { toast({ title: "Order sent out" }); setSendOutForm({ ...emptySendOut }); invalidateAll(); },
-    onError: (e: any) => toast({ title: "Failed to send out", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await handlePayFirst(e, "lab_order", orderId, payFirstRoles, toast, invalidateAll)) return;
+      toast({ title: "Failed to send out", description: e.message, variant: "destructive" });
+    },
   });
 
   function buildResultPayload() {
@@ -294,7 +311,10 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
       const next = siblings.find((o) => ["sample_collected", "processing", "sent_out"].includes(String(o.status)));
       if (next && onSwitchOrder) onSwitchOrder(next.id, "result");
     },
-    onError: (e: any) => toast({ title: "Failed to save result", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await handlePayFirst(e, "lab_order", orderId, payFirstRoles, toast, invalidateAll)) return;
+      toast({ title: "Failed to save result", description: e.message, variant: "destructive" });
+    },
   });
 
   const amendMut = useMutation({
@@ -415,6 +435,16 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  {held && (
+                    <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+                      <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+                      <div className="flex-1">
+                        <p className="font-semibold">Awaiting payment: no specimen and no result until it is paid</p>
+                        <p className="mt-0.5">{payment?.reason}</p>
+                      </div>
+                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void showHold()}>Options</Button>
+                    </div>
+                  )}
                   {/* HMO patient: what the plan covers on this visit, per item (walkthrough, 8 Dec 2026). Nothing for private. */}
                   {order.encounter_id && <HmoServicesCheck encounterId={order.encounter_id} />}
                   <section>

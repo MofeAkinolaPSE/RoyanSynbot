@@ -6,9 +6,10 @@
     3. Cashier records payment (full or part) and the departments serve the patient.
     Admitted patients keep their running bill; HMO patients are billed the same way and claimed.
 
-Pay first (royan_billing_settings.pay_first = 'private_outpatient'): lab sample collection, scans and dispensing
-check `clearance()` for a private outpatient - the order must be on a bill that is paid, or part-paid and released
-by the cashier, or released by a supervisor with a reason. HMO, staff-scheme and admitted patients are not held.
+Pay first (royan_billing_settings.pay_first = 'private_outpatient'): every lab step (specimen, send-out, result), scans
+and their reports, dispensing, theatre and vaccines check `clearance()` for a private outpatient - the order must be on a
+bill that is paid, or part-paid and released by the cashier, or released by a supervisor with a reason. HMO, staff-scheme,
+admitted and emergency patients are not held.
 
 Every bill is created through billing_hospital.create_coverage_bill, so HMO cover, the Roy Books invoice and the
 patient's own ledger follow automatically.
@@ -338,6 +339,27 @@ def bill_orders(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
     return {"bills": out, "unpriced": [i["description"] for g in groups.values() for i in g if not i["priced"]]}
 
 
+def bill_one(source: str, source_id: Any, user: Dict[str, Any]) -> Dict[str, Any]:
+    """Bill one order by itself, so the patient can pay for it at the cashier: a test the lab raised, or an order the
+    doctor did not send to the cashier. {} when it is already on a bill; `unpriced` when it has no price to charge."""
+    from src.routers.billing_hospital import create_coverage_bill
+    table = {"lab_order": "royan_lab_orders", "radiology_order": "royan_radiology_orders",
+             "prescription": "royan_prescriptions", "theatre_case": "royan_theatre_cases"}[source]
+    with tx() as conn:
+        o = q1(conn, f"SELECT encounter_id, patient_id FROM {table} WHERE id=%s", (source_id,))
+        if not o or not o["encounter_id"]:
+            return {}
+        groups = unbilled_order_items(conn, int(o["encounter_id"]))
+    for entity, items in groups.items():
+        for i in items:
+            if i["source"] == source and i["source_id"] == str(source_id):
+                if not i.get("priced") or not float(i["unit_price"] or 0):
+                    return {"unpriced": i["description"]}
+                return create_coverage_bill(int(o["encounter_id"]), int(o["patient_id"]), [{k: v for k, v in i.items() if k != "priced"}],
+                                            user, entity=entity, stage="services", notes=f"{i['description']} - billed for the cashier")
+    return {}
+
+
 def clearance(source: str, source_id: Any) -> Dict[str, Any]:
     """May this order be served yet? ok=True, or ok=False with why and what is owed."""
     with tx() as conn:
@@ -358,20 +380,36 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
         if rel:
             return {"ok": True, "reason": f"released by {rel['released_by']}: {rel['reason']}"}
         item = q1(conn, """SELECT i.billing_id, b.bill_number, b.status, b.released_at, b.patient_balance, b.encounter_id, b.entity,
-                                  e.payer_type, e.encounter_type, e.bed_id, i.payer_type AS line_payer,
+                                  e.payer_type, e.encounter_type, e.bed_id, e.arrival_priority, e.triage_level, i.payer_type AS line_payer,
                                   i.hmo_decision, i.hmo_approval_status
                            FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
                            LEFT JOIN royan_encounters e ON e.id=b.encounter_id
                            WHERE i.source=%s AND i.source_id=%s ORDER BY i.id DESC LIMIT 1""", (source, str(source_id)))
         order_enc = None
+        if source == "theatre_case":
+            # an emergency goes to theatre first and pays after; a procedure booked at the front desk is on the desk's bill
+            case = q1(conn, "SELECT encounter_id, service_id, urgency FROM royan_theatre_cases WHERE id=%s", (source_id,))
+            if case and case["urgency"] == "emergency":
+                return {"ok": True, "reason": "emergency - care first, payment after"}
+            if not item and case and case["service_id"]:
+                item = q1(conn, """SELECT i.billing_id, b.bill_number, b.status, b.released_at, b.patient_balance, b.encounter_id, b.entity,
+                                          e.payer_type, e.encounter_type, e.bed_id, e.arrival_priority, e.triage_level, i.payer_type AS line_payer,
+                                          i.hmo_decision, i.hmo_approval_status
+                                   FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+                                   LEFT JOIN royan_encounters e ON e.id=b.encounter_id
+                                   WHERE i.source='front_desk_service' AND i.source_id=%s ORDER BY i.id DESC LIMIT 1""",
+                          (f"{case['encounter_id']}:{case['service_id']}",))
         if not item:
             table = {"lab_order": "royan_lab_orders", "radiology_order": "royan_radiology_orders",
-                     "prescription": "royan_prescriptions"}.get(source)
+                     "prescription": "royan_prescriptions", "theatre_case": "royan_theatre_cases"}.get(source)
             if table:
                 when = {"royan_lab_orders": "o.ordered_at", "royan_radiology_orders": "COALESCE(o.ordered_at, o.created_at)",
-                        "royan_prescriptions": "o.prescribed_at"}[table]
+                        "royan_prescriptions": "o.prescribed_at", "royan_theatre_cases": "o.created_at"}[table]
+                # history is an order that came over from Hope. A new order is never history, even if it was placed on one
+                # of the old visits Hope left open: that is how a lab-raised test went through unpaid (12 Dec 2026).
+                imported = "NULL" if source == "theatre_case" else "o.external_source"
                 since = _setting(conn, "pay_first_since")
-                order_enc = q1(conn, f"""SELECT e.payer_type, e.encounter_type, e.bed_id, e.external_source,
+                order_enc = q1(conn, f"""SELECT e.payer_type, e.encounter_type, e.bed_id, e.arrival_priority, e.triage_level, {imported} AS external_source,
                                                 ({when} < %s::timestamptz) AS before_pay_first
                                          FROM {table} o LEFT JOIN royan_encounters e ON e.id=o.encounter_id WHERE o.id=%s""",
                                (since or "1900-01-01", source_id))
@@ -392,6 +430,8 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
             return {"ok": True, "reason": "HMO / staff scheme - claimed, not paid at the till"}
         if (ctx.get("encounter_type") or "outpatient") != "outpatient" or ctx.get("bed_id"):
             return {"ok": True, "reason": "admitted - on the running bill"}
+        if ctx.get("arrival_priority") == "emergency" or ctx.get("triage_level") == "immediate":
+            return {"ok": True, "reason": "emergency - care first, payment after"}
         if not item:
             return {"ok": False, "reason": "Not billed yet - send the patient to the cashier (the doctor's 'Send to cashier')."}
         if item["status"] in ("paid", "waived") and source == "prescription":
@@ -414,11 +454,24 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
                           f"{'Scancare' if item.get('entity') == 'SCANCARE' else 'the cashier'} first."}
 
 
-def visit_clearance(encounter_id: Any) -> Dict[str, Any]:
+def pays_before_service(encounter_id: Any) -> bool:
+    """Is this a patient who pays at the till before being served: a private outpatient, not an emergency?"""
+    with tx() as conn:
+        if (_setting(conn, "pay_first") or "off") == "off":
+            return False
+        e = q1(conn, """SELECT payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source
+                        FROM royan_encounters WHERE id=%s""", (encounter_id,))
+    return bool(e) and not e["external_source"] and (e["payer_type"] or "") not in ("hmo", "staff") and not e["bed_id"] \
+        and (e["encounter_type"] or "outpatient") == "outpatient" \
+        and e["arrival_priority"] != "emergency" and e["triage_level"] != "immediate"
+
+
+def visit_clearance(encounter_id: Any, desk_only: bool = False) -> Dict[str, Any]:
     """May the patient go on to the next step of the visit (vitals, the doctor, the results review)? Royan's rule
     (finance meeting): after every stop the patient pays at the cashier before the next service. Private outpatients
     only; HMO / staff schemes are claimed, admitted patients run a bill, and an emergency is never held at the till.
-    A part-paid bill the cashier released counts as cleared."""
+    A part-paid bill the cashier released counts as cleared. desk_only: only what the front desk billed for the visit
+    itself (registration, consultation, the ANC booking / follow-up fee), not the tests ordered during it."""
     with tx() as conn:
         mode = _setting(conn, "pay_first") or "off"
         if mode == "off":
@@ -447,7 +500,10 @@ def visit_clearance(encounter_id: Any) -> Dict[str, Any]:
                             LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments
                                                WHERE billing_id=b.id AND COALESCE(status,'posted') <> 'void') p ON true
                             WHERE b.encounter_id=%s AND b.status IN ('pending','partial','disputed') AND b.released_at IS NULL
-                              AND b.patient_balance - COALESCE(p.paid, 0) > 0.009 ORDER BY b.id""", (encounter_id,))
+                              AND b.patient_balance - COALESCE(p.paid, 0) > 0.009
+                              AND (NOT %s OR EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.billing_id=b.id AND i.source IN
+                                   ('registration','consultation','visit_package','front_desk_service','front_desk_extra')))
+                            ORDER BY b.id""", (encounter_id, desk_only))
     if not unpaid:
         return {"ok": True, "reason": "nothing owed"}
     owed = sum(float(r["owed"]) for r in unpaid)
@@ -456,9 +512,9 @@ def visit_clearance(encounter_id: Any) -> Dict[str, Any]:
             "reason": f"₦{owed:,.2f} to pay first ({bills}) - the patient pays at the cashier before the next service."}
 
 
-def require_visit_clearance(encounter_id: Any) -> None:
+def require_visit_clearance(encounter_id: Any, desk_only: bool = False) -> None:
     from fastapi import HTTPException
-    c = visit_clearance(encounter_id)
+    c = visit_clearance(encounter_id, desk_only)
     if not c["ok"]:
         raise HTTPException(status_code=402, detail=c["reason"] + " The cashier can release a part-paid bill if needed.")
 

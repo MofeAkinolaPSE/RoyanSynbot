@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -481,6 +481,9 @@ def log_visit(anc_id: int, payload: ANCVisitCreate, user=Depends(verify_jwt)):
                                       AND status NOT IN ('discharged','cancelled') ORDER BY id DESC LIMIT 1""", (anc["patient_id"],))
         if open_visit:
             data["encounter_id"] = open_visit["id"]
+    if data.get("encounter_id"):   # the ANC booking / follow-up fee is paid before she is seen (private patients)
+        from src.services.stage_billing import require_visit_clearance
+        require_visit_clearance(data["encounter_id"], desk_only=True)
 
     try:
         result = db.table(TABLE_ANC_VISITS).insert(data).execute()
@@ -689,6 +692,9 @@ def log_immunisation(
                 mapped[id(rec)] = (m or {}).get("service_id")
             else:
                 mapped[id(rec)] = rec.service_id or None   # 0 = record only
+    if visit:
+        _vaccines_paid_first(patient_id, int(visit["id"]),
+                             [(r.vaccine_name, r.dose_number, mapped[id(r)]) for r in records if mapped[id(r)]], user)
 
     rows = []
     for rec in records:
@@ -730,6 +736,51 @@ def log_immunisation(
     return {"ok": True, "records": saved, "count": len(saved), **({"bill": bill} if bill else {})}
 
 
+def _vaccine_bill_key(encounter_id: int, service_id: Any, vaccine: Optional[str]) -> str:
+    return f"{encounter_id}:{service_id}:{(vaccine or '').strip().lower()}"
+
+
+def _vaccines_paid_first(patient_id: int, encounter_id: int, vaccines: list[tuple], user: dict) -> None:
+    """A private outpatient pays for a vaccine before it is given, like every other service (12 Dec 2026). The first
+    "record" raises the bill and answers 402 with what to pay; once it is paid (or the cashier released it) the same
+    click records the dose. HMO, staff, admitted and emergency patients are not held: their doses are billed as given."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    from src.routers.billing_hospital import create_coverage_bill
+    from src.services.stage_billing import pays_before_service
+    if not vaccines or not pays_before_service(encounter_id):
+        return
+    find = """SELECT b.bill_number, b.status, b.released_at, i.payer_type,
+                     b.patient_balance - COALESCE((SELECT SUM(amount) FROM royan_payments p WHERE p.billing_id=b.id
+                                                   AND COALESCE(p.status,'posted') <> 'void'), 0) AS patient_balance
+              FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+              WHERE b.status <> 'void' AND ((i.source='vaccine_due' AND i.source_id=%s) OR (i.source='front_desk_service' AND i.source_id=%s))
+              ORDER BY i.id DESC LIMIT 1"""
+    items, bills = [], {}
+    with _tx() as conn:
+        for name, dose, sid in vaccines:
+            s = _q1(conn, "SELECT id, service_code, name, base_price FROM royan_service_catalog WHERE id=%s", (sid,))
+            if not s or not float(s["base_price"] or 0):
+                continue   # no price: nothing to pay, reported as unpriced when the dose is saved
+            key = _vaccine_bill_key(encounter_id, sid, name)
+            b = _q1(conn, find, (key, f"{encounter_id}:{sid}"))
+            if b:
+                bills[b["bill_number"]] = b
+            else:
+                items.append({"service_id": s["id"], "service_code": s["service_code"],
+                              "description": f"{s['name']} ({name}{' dose ' + str(dose) if dose else ''})", "category": "pharmacy",
+                              "quantity": 1, "unit_price": float(s["base_price"]), "source": "vaccine_due", "source_id": key})
+    if items:
+        out = create_coverage_bill(encounter_id, patient_id, items, user, stage="services", notes="Vaccines - paid before they are given")
+        b = out["bill"]
+        bills[b["bill_number"]] = {**b, "payer_type": out["items"][0]["payer_type"]}
+    owed = [b for b in bills.values() if b["status"] not in ("paid", "waived") and not b.get("released_at")
+            and (b.get("payer_type") or "private") == "private" and float(b.get("patient_balance") or 0) > 0.009]
+    if owed:
+        total = sum(float(b["patient_balance"]) for b in owed)
+        raise HTTPException(status_code=402, detail=f"₦{total:,.2f} to pay first ({', '.join(b['bill_number'] for b in owed)}) - the patient "
+                            "pays at the cashier, then record the dose here.")
+
+
 def _bill_doses(patient_id: int, encounter_id: Optional[int], saved: list[dict], user: dict) -> Optional[dict]:
     """Item 3.1: one bill for the doses just given on this visit, priced from the price list (HMO / RHS cover applies
     through the visit's payer). Best-effort: a billing failure never loses the clinical record."""
@@ -744,6 +795,16 @@ def _bill_doses(patient_id: int, encounter_id: Optional[int], saved: list[dict],
                 if not r.get("service_id"):
                     unpriced.append(r.get("vaccine_name"))
                     continue
+                # already paid for before it was given: that bill line becomes this dose's
+                if _q1(conn, """UPDATE royan_bill_items SET source='immunisation', source_id=%s WHERE id=(
+                                  SELECT i.id FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+                                  WHERE i.source='vaccine_due' AND i.source_id=%s AND b.status <> 'void' ORDER BY i.id DESC LIMIT 1)
+                                RETURNING id""",
+                       (str(r["id"]), _vaccine_bill_key(encounter_id, r["service_id"], r.get("vaccine_name")))):
+                    continue
+                if _q1(conn, """SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id WHERE b.status <> 'void'
+                                AND i.source='front_desk_service' AND i.source_id=%s""", (f"{encounter_id}:{r['service_id']}",)):
+                    continue   # the front desk billed this vaccine at check-in
                 if _q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='immunisation' AND source_id=%s", (str(r["id"]),)):
                     continue
                 s = _q1(conn, "SELECT id, service_code, name, base_price FROM royan_service_catalog WHERE id=%s", (r["service_id"],))

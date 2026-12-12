@@ -7,6 +7,8 @@
  * A step that needs a record first (pre-op checklist, operative notes, post-op record) opens that record instead.
  * A day case goes home from "Done today" once the post-op record says discharge criteria are met and nothing is owed.
  */
+import { handlePayFirst } from "@/lib/pay-first";
+import { useAuth } from "@/components/AuthProvider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock, Home, Loader2, Scissors } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +47,7 @@ const minsSince = (ts?: string | null) => {
 export function TheatreQueue({ onOpen }: { onOpen: (c: any, tab?: string) => void }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { roles } = useAuth();
   const q = useQuery({ queryKey: ["theatre-queue"], queryFn: () => api.hospital.theatre.queue(), refetchInterval: 30_000 });
   const stages: Record<string, any[]> = q.data?.stages ?? {};
   const counts = q.data?.counts ?? {};
@@ -55,7 +58,10 @@ export function TheatreQueue({ onOpen }: { onOpen: (c: any, tab?: string) => voi
   const advance = useMutation({
     mutationFn: ({ id, status }: { id: number; status: string }) => api.hospital.theatre.advanceStatus(id, { status }),
     onSuccess: refresh,
-    onError: (e: any) => toast({ title: "Cannot move the case", description: e?.message, variant: "destructive" }),
+    onError: async (e: any, v) => {
+      if (await handlePayFirst(e, "theatre_case", v.id, roles, toast, refresh)) return;
+      toast({ title: "Cannot move the case", description: e?.message, variant: "destructive" });
+    },
   });
   const home = useMutation({
     mutationFn: (id: number) => api.hospital.theatre.sendHome(id),
