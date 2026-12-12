@@ -311,8 +311,10 @@ def test_opening_pharmacy_stock_values_every_costed_live_batch(conn, ctx_for):
     ex(conn, "SELECT fin_seed_hospital_template(%s, 2026)", (ent["id"],))
     expect = q1(conn, """SELECT COUNT(*) n, COALESCE(SUM(round(quantity_on_hand*unit_cost, 2)),0) v FROM royan_inventory_batches
                          WHERE quantity_on_hand > 0 AND unit_cost > 0""")
-    out = hospital.load_pharmacy_opening_stock(conn, ctx, dt.date(2026, 6, 30))
+    # as of today: for an earlier day, what was dispensed and received since is worked back in
+    as_of = dt.date.today()
+    out = hospital.load_pharmacy_opening_stock(conn, ctx, as_of)
     assert out["batches"] == expect["n"]
     assert Decimal(out["value"]) == Decimal(str(expect["v"]))
-    val = reports.inventory_valuation(conn, ctx.entity_id, dt.date(2026, 6, 30))
+    val = reports.inventory_valuation(conn, ctx.entity_id, as_of)
     assert Decimal(str(val["total_value"])) == Decimal(str(expect["v"]))

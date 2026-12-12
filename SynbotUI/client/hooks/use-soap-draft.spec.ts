@@ -123,9 +123,11 @@ describe("reducer + gate integration", () => {
 
     s = soapReducer(s, { type: "setChiefComplaint", value: "Headache x3/7" });
     s = soapReducer(s, { type: "setGeneral", value: "Afebrile, no pallor" });
-    // Free text alone is not a diagnosis.
+    // Complaint, examination and plan are enough to sign; words or a coded diagnosis complete the assessment.
+    expect(evaluateSoapGate(s).canSign).toBe(true);
+    expect(evaluateSoapGate(s).a.status).toBe("active");
     s = soapReducer(s, { type: "setAssessmentText", value: "probably malaria" });
-    expect(evaluateSoapGate(s).canSign).toBe(false);
+    expect(evaluateSoapGate(s).a.status).toBe("complete");
 
     s = soapReducer(s, { type: "addDiagnosis", diagnosis: dx("B54", "Malaria") });
     expect(evaluateSoapGate(s).canSign).toBe(true);

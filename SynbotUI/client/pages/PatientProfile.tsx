@@ -39,6 +39,8 @@ import { VisitsTab } from "@/components/patient/VisitsTab";
 import { api } from "@/lib/api-client";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { useToast } from "@/hooks/use-toast";
+import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
+import { EmergencyButton } from "@/components/shared/EmergencyButton";
 import { CoverageQuote } from "@/components/CoverageQuote";
 import { AlertBanner } from "@/components/AlertBanner";
 import { AllergyBanner } from "@/components/AllergyBanner";
@@ -491,13 +493,6 @@ export default function PatientProfile() {
   });
 
   const [followUpOpen, setFollowUpOpen] = useState(false);
-  const [followUpForm, setFollowUpForm] = useState({
-    slot_date: new Date().toISOString().split("T")[0],
-    slot_id: "",
-    appointment_type: "follow_up",
-    notes: "",
-  });
-
   const [docUploadOpen, setDocUploadOpen]   = useState(false);
   const [referralOpen, setReferralOpen]     = useState(false);
   const [uploadedFile, setUploadedFile]     = useState<File | null>(null);
@@ -602,39 +597,6 @@ export default function PatientProfile() {
       setDischargeOpen(false);
       setDischargeForm({ disposition: "home", discharge_summary: "" });
       void qc.invalidateQueries({ queryKey: ["patient-profile", mrn] });
-    },
-    onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
-  });
-
-  // Available slots for the in-CPRS Schedule Follow-up picker
-  const { data: followUpSlotsData, isLoading: followUpSlotsLoading } = useQuery({
-    queryKey: ["appointment-slots", "follow-up", followUpForm.slot_date],
-    queryFn: () => api.hospital.appointments.listSlots({ date: followUpForm.slot_date }),
-    enabled: followUpOpen,
-    staleTime: 15_000,
-  });
-  const followUpSlots: any[] = Array.isArray(followUpSlotsData?.slots) ? followUpSlotsData.slots : Array.isArray(followUpSlotsData) ? followUpSlotsData : [];
-
-  const followUpMut = useMutation({
-    mutationFn: () => api.hospital.appointments.book({
-      patient_id: patient?.mrn ?? patient?.id,
-      slot_id: followUpForm.slot_id,
-      appointment_type: followUpForm.appointment_type,
-      notes: followUpForm.notes,
-    }),
-    onSuccess: () => {
-      toast({ title: "Follow-up scheduled" });
-      setFollowUpOpen(false);
-      setFollowUpForm({ slot_date: new Date().toISOString().split("T")[0], slot_id: "", appointment_type: "follow_up", notes: "" });
-      // Every surface that lists appointments keeps its own React Query
-      // cache under a different key (see CalendarTaskManager.tsx /
-      // HospitalAppointments.tsx) — invalidate all of them so a follow-up
-      // booked here shows up everywhere without a manual refresh.
-      void qc.invalidateQueries({ queryKey: ["appointments"] });
-      void qc.invalidateQueries({ queryKey: ["appointments-day"] });
-      void qc.invalidateQueries({ queryKey: ["appointments-calendar"] });
-      void qc.invalidateQueries({ queryKey: ["appointment-slots"] });
-      void qc.invalidateQueries({ queryKey: ["sched-appointments"] });
     },
     onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
   });
@@ -1110,7 +1072,7 @@ export default function PatientProfile() {
       <AlertBanner className="mb-2" />
       <AllergyBanner allergies={patient.allergies} className="mb-2" />
       {/* Page header */}
-      <div className="mb-4 flex items-center gap-3">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
         <BackButton fallback="/hospital/patients" />
         <ChevronRight className="h-4 w-4 text-muted-foreground" />
         <span className="font-semibold">{fullName}</span>
@@ -1154,10 +1116,10 @@ export default function PatientProfile() {
       />
 
       {/* 3-panel layout */}
-      <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:overflow-hidden">
 
         {/* ── LEFT: Sticky Patient Summary ──────────────────────────────── */}
-        <aside className="flex w-64 shrink-0 flex-col gap-3 overflow-y-auto">
+        <aside className="flex shrink-0 flex-col gap-3 lg:w-64 lg:overflow-y-auto">
 
           {/* Avatar + name */}
           <Card>
@@ -2529,8 +2491,10 @@ export default function PatientProfile() {
         </main>
 
         {/* ── RIGHT: Action Panel ────────────────────────────────────────── */}
-        <aside className="flex w-48 shrink-0 flex-col gap-2">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Actions</p>
+        <aside className="order-first grid shrink-0 grid-cols-2 gap-2 lg:order-none lg:flex lg:w-48 lg:flex-col">
+          <p className="col-span-2 mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Actions</p>
+
+          <EmergencyButton patient={patient} className="w-full justify-start" />
 
           <Button
             variant="outline"
@@ -2583,7 +2547,7 @@ export default function PatientProfile() {
             onClick={() => setFollowUpOpen(true)}
           >
             <CalendarPlus className="h-3.5 w-3.5" />
-            Schedule Follow-up
+            Book appointment
           </Button>
 
           <Button
@@ -3294,83 +3258,7 @@ export default function PatientProfile() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Schedule Follow-up Dialog ──────────────────────────────────── */}
-      <Dialog open={followUpOpen} onOpenChange={setFollowUpOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Schedule Follow-up</DialogTitle>
-            <DialogDescription>Book an appointment for {fullName}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-1">
-              <Label>Date</Label>
-              <Input
-                type="date"
-                value={followUpForm.slot_date}
-                onChange={e => setFollowUpForm(f => ({ ...f, slot_date: e.target.value, slot_id: "" }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Available Slot *</Label>
-              <Select
-                value={followUpForm.slot_id}
-                onValueChange={v => setFollowUpForm(f => ({ ...f, slot_id: v }))}
-                disabled={followUpSlotsLoading || followUpSlots.length === 0}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={
-                    followUpSlotsLoading ? "Loading slots..." : followUpSlots.length === 0 ? "No slots available this date" : "Select a slot"
-                  } />
-                </SelectTrigger>
-                <SelectContent>
-                  {followUpSlots.map((s: any) => (
-                    <SelectItem key={s.id} value={String(s.id)}>
-                      {s.start_time?.slice(0, 5)}
-                      {s.provider_name ? ` — ${s.provider_name}` : ""}
-                      {s.department ? ` (${s.department})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Appointment Type</Label>
-              <Select value={followUpForm.appointment_type} onValueChange={v => setFollowUpForm(f => ({ ...f, appointment_type: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {["follow_up", "consultation", "procedure", "review", "antenatal", "vaccination"].map(t => (
-                    <SelectItem key={t} value={t} className="capitalize">{t.replace(/_/g, " ")}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Notes</Label>
-              <Textarea value={followUpForm.notes} onChange={e => setFollowUpForm(f => ({ ...f, notes: e.target.value }))} rows={2} placeholder="Reason for follow-up..." />
-            </div>
-          </div>
-          <DialogFooter className="sm:justify-between">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 text-xs text-muted-foreground"
-              onClick={() => { setFollowUpOpen(false); navigate("/calendar/tasks"); }}
-            >
-              View Full Doctor Calendar
-            </Button>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => setFollowUpOpen(false)}>Cancel</Button>
-              <Button
-                disabled={!followUpForm.slot_id || followUpMut.isPending}
-                onClick={() => followUpMut.mutate()}
-              >
-                {followUpMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Book Follow-up
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <BookAppointmentDialog open={followUpOpen} onOpenChange={setFollowUpOpen} patient={patient} type="follow_up" />
 
       {/* ── Add Lab Order Dialog ───────────────────────────────────────── */}
       <Dialog open={labOpen} onOpenChange={setLabOpen}>

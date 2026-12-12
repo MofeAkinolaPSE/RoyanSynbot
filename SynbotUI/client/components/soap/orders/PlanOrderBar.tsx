@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   FlaskConical, Pill, Scan, ShieldAlert, Syringe, Stethoscope, X, AlertTriangle,
 } from "lucide-react";
@@ -16,6 +15,9 @@ const ORDER_BUTTONS: { kind: OrderKind; label: string; icon: typeof Pill }[] = [
   { kind: "radiology", label: "Radiology Orders", icon: Scan },
   { kind: "procedure", label: "Procedure", icon: Stethoscope },
 ];
+
+/** Alt + this letter opens the form from anywhere in the note. */
+export const ORDER_KEYS: Partial<Record<OrderKind, string>> = { medication: "M", lab: "L", radiology: "R" };
 
 const KIND_COLORS: Record<OrderKind, string> = {
   medication: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
@@ -45,6 +47,8 @@ export function PlanOrderBar({
   patientSex,
   allergies,
   disabled,
+  openKind,
+  onOpenKind: setOpenKind,
 }: {
   orders: DraftOrder[];
   onAdd: (order: DraftOrder) => void;
@@ -52,9 +56,10 @@ export function PlanOrderBar({
   patientSex?: string | null;
   allergies?: string[] | null;
   disabled?: boolean;
+  /** Which order form is open: held by the note, so its shortcuts can open one. */
+  openKind: OrderKind | null;
+  onOpenKind: (kind: OrderKind | null) => void;
 }) {
-  const [openKind, setOpenKind] = useState<OrderKind | null>(null);
-
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-3 gap-1.5">
@@ -67,6 +72,7 @@ export function PlanOrderBar({
             disabled={disabled}
             onClick={() => setOpenKind(kind)}
             className="h-7 justify-start gap-1.5 px-2 text-xs"
+            title={ORDER_KEYS[kind] ? `Alt+${ORDER_KEYS[kind]}` : undefined}
           >
             <Icon className="h-3 w-3 shrink-0" />
             <span className="truncate">{label}</span>

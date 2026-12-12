@@ -1641,6 +1641,13 @@ export const api = {
       create: (p: Record<string, any>) => sendJson<any>('/wards', 'POST', p),
       beds: (wardId: string) => fetchRaw<any>('/wards/' + wardId + '/beds'),
       availableBeds: () => fetchRaw<any>('/wards/beds/available'),
+      /** Going live: patients on the ward in Hope, to be confirmed into their beds here. */
+      carryOver: () => fetchRaw<any>('/wards/carry-over'),
+      carryOverConfirm: (stayId: number, p: { bed_id?: number | null; chief_complaint?: string; diagnosis?: string; note?: string | null }) =>
+        sendJson<any>('/wards/carry-over/' + stayId + '/confirm', 'POST', p),
+      carryOverGoneHome: (stayId: number, reason: string) =>
+        sendJson<any>('/wards/carry-over/' + stayId + '/gone-home', 'POST', { reason }),
+      carryOverUndo: (stayId: number) => sendJson<any>('/wards/carry-over/' + stayId + '/undo', 'POST', {}),
       addBed: (wardId: string, p: Record<string, any>) => sendJson<any>('/wards/' + wardId + '/beds', 'POST', p),
       admitBed: (wardId: string, bedId: string, p: Record<string, any>) =>
         sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/admit', 'POST', p),
@@ -1650,6 +1657,8 @@ export const api = {
       /** Discharge the occupant and free the bed in one action — closes the inpatient encounter too. */
       freeBed: (wardId: string, bedId: string, p?: { discharge_summary?: string }) =>
         sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/discharge', 'POST', p ?? {}),
+      moveBed: (wardId: string, bedId: string, toBedId: number) =>
+        sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/move', 'POST', { to_bed_id: toBedId }),
       updateBedStatus: (wardId: string, bedId: string, p: { status: string; notes?: string }) =>
         sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/status', 'PATCH', p),
     },
@@ -1664,6 +1673,8 @@ export const api = {
       },
       encounterCharges: (encounterId: number | string) =>
         fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/charges'),
+      billStay: (encounterId: number | string) =>
+        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/bill-stay', 'POST', {}),
       addEncounterCharge: (encounterId: number | string, p: Record<string, any>) =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/charges', 'POST', p),
       removeEncounterCharge: (encounterId: number | string, chargeId: number | string) =>
@@ -1824,7 +1835,31 @@ export const api = {
       },
       post: (path: string, body: Record<string, any>) => sendJson<any>('/stock/stores' + path, 'POST', body),
     },
+    /** The Emergency button and the board everyone works from (routers/emergency.py). */
+    emergency: {
+      open: (p: Record<string, any>) => sendJson<{ emergency_id: number; encounter: any; already_active: boolean; again: boolean; told: number;
+        nobody_from: string[]; patient: { id: number; mrn: string; name: string }; bill?: any }>('/emergency', 'POST', p),
+      live: () => fetchRaw<{ emergencies: any[]; ring: number[]; asks: any[] }>('/emergency/live'),
+      recent: () => fetchRaw<any>('/emergency/recent'),
+      types: () => fetchRaw<{ types: { code: string; label: string; active: boolean; suggest: Record<string, string[]> }[]; asks: { code: string; label: string }[] }>('/emergency/types'),
+      saveType: (code: string, p: { label: string; active: boolean; suggest: Record<string, string[]> }) => sendJson<any>('/emergency/types/' + encodeURIComponent(code), 'PUT', p),
+      board: (id: number | string) => fetchRaw<any>('/emergency/' + id),
+      answer: (id: number | string, answer: 'coming' | 'cannot') => sendJson<any>(`/emergency/${id}/answer`, 'POST', { answer }),
+      ask: (id: number | string, code: string, text?: string) => sendJson<{ told: number; teams: string[] }>(`/emergency/${id}/ask`, 'POST', { code, text: text || undefined }),
+      askState: (id: number | string, askId: number, state: 'waiting' | 'on_it' | 'done' | 'cannot') => sendJson<any>(`/emergency/${id}/ask/${askId}`, 'POST', { state }),
+      note: (id: number | string, text: string) => sendJson<any>(`/emergency/${id}/note`, 'POST', { text }),
+      check: (id: number | string, text: string, done: boolean) => sendJson<any>(`/emergency/${id}/check`, 'POST', { text, done }),
+      setType: (id: number | string, code: string) => sendJson<any>(`/emergency/${id}/type`, 'POST', { code }),
+      identify: (id: number | string, p: Record<string, any>) => sendJson<{ patient: { mrn: string; name: string } }>(`/emergency/${id}/identify`, 'POST', p),
+      close: (id: number | string, outcome: string, text?: string) => sendJson<any>(`/emergency/${id}/close`, 'POST', { outcome, text: text || undefined }),
+    },
     appointments: {
+      // The doctors' rota: who works which day or night
+      rota: (month: string) => fetchRaw<any>('/appointments/rota?month=' + month),
+      myDuties: () => fetchRaw<{ duties: { date: string; label: string; starts: string; ends: string }[] }>('/appointments/rota/mine'),
+      setRotaDay: (p: { doctor_id: string; date: string; code: string | null }) => sendJson<any>('/appointments/rota/day', 'POST', p),
+      fillRota: (p: Record<string, any>) => sendJson<any>('/appointments/rota/fill', 'POST', p),
+      saveDuties: (list: Record<string, any>[]) => sendJson<any>('/appointments/rota/duties', 'PUT', list),
       createSlot: (p: Record<string, any>) => sendJson<any>('/appointments/slots', 'POST', {
         ...p,
         doctor_id: p.doctor_id || undefined,
@@ -1844,6 +1879,17 @@ export const api = {
       },
       deleteSlot: (id: string) => sendDelete<any>('/appointments/slots/' + id),
       book: (p: Record<string, any>) => sendJson<any>('/appointments/book', 'POST', p),
+      // Doctors' clinic hours, and booking into the free times they leave
+      bookableDoctors: () => fetchRaw<{ me: string | null; doctors: { id: string; full_name: string; specialty?: string | null; has_hours: boolean; days: number[]; next_free: { date: string; time: string } | null }[] }>('/appointments/bookable-doctors'),
+      freeTimes: (doctorId: string, from: string, days = 7) =>
+        fetchRaw<{ days: { date: string; free: { time: string; mins: number }[]; booked: number; closed: string | null }[] }>(`/appointments/free-times?doctor_id=${doctorId}&date_from=${from}&days=${days}`),
+      bookTime: (p: Record<string, any>) =>
+        sendJson<{ ok: boolean; appointments: any[]; missed: { date: string; why: string }[]; doctor: { id: string; full_name: string } }>('/appointments/book-time', 'POST', p),
+      hours: (doctorId: string) => fetchRaw<any>('/appointments/hours/' + doctorId),
+      setHours: (doctorId: string, lines: Record<string, any>[]) => sendJson<any>('/appointments/hours/' + doctorId, 'PUT', { lines }),
+      addClinicDay: (doctorId: string, p: Record<string, any>) => sendJson<any>('/appointments/hours/' + doctorId + '/day', 'POST', p),
+      addDaysOff: (doctorId: string, p: Record<string, any>) => sendJson<any>('/appointments/hours/' + doctorId + '/off', 'POST', p),
+      removeClinicDay: (doctorId: string, kind: 'day' | 'off', id: number) => sendDelete<any>(`/appointments/hours/${doctorId}/${kind}/${id}`),
       list: (params?: { date?: string; date_to?: string; status?: string; mine?: boolean; patient_id?: number; limit?: number }) => {
         const qs = new URLSearchParams();
         if (params?.patient_id) qs.set('patient_id', String(params.patient_id));

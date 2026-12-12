@@ -40,6 +40,8 @@ export function SmartPhraseTextarea({
   const [token, setToken] = useState("");
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
+  // Enter takes a suggestion only once the doctor has moved to it: an ordinary word ("days") can be a trigger too.
+  const [chosen, setChosen] = useState(false);
 
   const { data, isFetching } = useQuery({
     queryKey: ["smart-phrase-inline", token, !!isNursing],
@@ -49,7 +51,7 @@ export function SmartPhraseTextarea({
   });
   const matches: any[] = (data?.phrases ?? []).slice(0, 6);
 
-  useEffect(() => setHighlight(0), [token]);
+  useEffect(() => { setHighlight(0); setChosen(false); }, [token]);
 
   /** The word immediately before the caret, if it looks like a trigger. */
   const currentToken = (el: HTMLTextAreaElement): { word: string; start: number } | null => {
@@ -100,14 +102,13 @@ export function SmartPhraseTextarea({
     if (!open || matches.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setHighlight((h) => (h + 1) % matches.length);
+      if (chosen) setHighlight((h) => (h + 1) % matches.length);
+      setChosen(true);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setHighlight((h) => (h - 1 + matches.length) % matches.length);
-    } else if (e.key === "Enter" || e.key === "Tab") {
-      // Only intercept Enter when a suggestion is actually highlighted —
-      // otherwise a clinician pressing Enter for a new line would get an
-      // expansion they never asked for.
+      setChosen(true);
+    } else if ((e.key === "Enter" && chosen) || e.key === "Tab") {
       e.preventDefault();
       insert(matches[highlight]);
     } else if (e.key === "Escape") {
@@ -129,7 +130,7 @@ export function SmartPhraseTextarea({
       {open && token.length >= 3 && (isFetching || matches.length > 0) && (
         <div className="absolute left-2 right-2 top-full z-50 mt-1 rounded-md border bg-popover shadow-md">
           <div className="flex items-center gap-1 border-b px-2 py-1 text-xs uppercase tracking-wide text-muted-foreground">
-            <Zap className="h-3 w-3" /> Smart phrase
+            <Zap className="h-3 w-3" /> Smart phrase - Tab takes the first, or pick with the arrows
           </div>
           {isFetching ? (
             <div className="flex items-center justify-center py-3">
@@ -146,7 +147,7 @@ export function SmartPhraseTextarea({
                   onMouseEnter={() => setHighlight(i)}
                   className={cn(
                     "flex w-full flex-col items-start gap-0.5 px-2 py-1.5 text-left text-xs",
-                    i === highlight ? "bg-accent" : "hover:bg-muted",
+                    i === highlight && chosen ? "bg-accent" : "hover:bg-muted",
                   )}
                 >
                   <span className="flex items-center gap-1.5">

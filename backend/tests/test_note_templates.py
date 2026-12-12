@@ -122,8 +122,8 @@ COLLEAGUE_DOCTOR = {"sub": "u-c", "email": "colleague@royan.ng", "roles": ["doct
 NURSE = {"sub": "u-n", "email": "nurse@royan.ng", "roles": ["nurse"]}
 
 
-def run(coro):
-    return asyncio.run(coro)
+def run(result):
+    return asyncio.run(result) if asyncio.iscoroutine(result) else result
 
 
 def body(name="Antenatal review", shared=False, **phrases):

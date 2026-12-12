@@ -621,6 +621,26 @@ def open_encounter_for_patient(
     return encounter, False
 
 
+def _arrive_todays_appointment(patient_id: int, encounter: dict, actor: Optional[str]) -> None:
+    """A patient with a booking today is checked in like anyone else: their appointment is marked arrived and tied to the
+    visit, so it does not stay open on the diary as a no-show. With two bookings, the one with the doctor they went to."""
+    try:
+        from src.fin.db import q1, tx
+        with tx() as conn:
+            a = q1(conn, """UPDATE royan_appointments SET status = 'arrived', encounter_id = %s WHERE id = (
+                              SELECT a.id FROM royan_appointments a JOIN royan_appointment_slots s ON s.id = a.slot_id
+                              WHERE a.patient_id = %s AND a.status IN ('booked', 'confirmed') AND a.external_source IS NULL
+                                AND s.slot_date = (now() AT TIME ZONE 'Africa/Lagos')::date
+                              ORDER BY (s.doctor_id::text = %s) DESC NULLS LAST, s.slot_time LIMIT 1) RETURNING id""",
+                   (encounter["id"], patient_id, str(encounter.get("doctor_id") or "")))
+        if a:
+            audit_event("appointment_arrived", {"encounter_id": encounter["id"], "at": "front desk"}, actor_id=actor,
+                        subject_type="appointment", subject_id=str(a["id"]))
+            realtime_hub.publish("appointment_updates", {"event": "appointment_arrived", "appointment_id": a["id"], "encounter_id": encounter["id"]})
+    except Exception as exc:
+        logger.warning("Could not tie today's appointment to encounter %s: %s", encounter.get("id"), exc)
+
+
 @router.post("/encounters", status_code=201)
 def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
     if payload.encounter_type not in ENCOUNTER_TYPES:
@@ -667,6 +687,8 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
         clinic_specialty=(payload.consultation_specialty
                           if payload.consultation_specialty and payload.consultation_specialty != "General Practice" else None),
     )
+    if not already_active and encounter.get("id"):
+        _arrive_todays_appointment(patient_id, encounter, user.get("sub"))
     bill = None
     if payload.bill_now and not already_active and encounter.get("id"):
         try:
@@ -1593,6 +1615,11 @@ async def discharge_encounter(encounter_id: int, payload: DischargeRequest, user
     has_note = db.table(TABLE_ENCOUNTER_NOTES).select("id").eq("encounter_id", encounter_id).limit(1).execute().data
     if not has_note:
         raise HTTPException(status_code=422, detail="At least one clinical note is required before discharge.")
+    from src.services.emergency import settle
+    settle(encounter_id, user)
+    if encounter.get("bed_id"):   # admitted: the nights and what the ward used are billed before the visit closes
+        from src.services.stay_billing import bill_stay
+        bill_stay(encounter_id, user)
     owed = _outstanding_by_encounter([encounter_id]).get(encounter_id, 0.0)
     if owed > 0.009:
         raise HTTPException(status_code=409, detail=f"₦{owed:,.2f} is still unpaid on this visit - the patient pays at the cashier before discharge.")

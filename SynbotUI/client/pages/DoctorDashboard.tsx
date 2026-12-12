@@ -25,6 +25,7 @@ import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
 import { authClient } from "@/lib/auth-client";
 import { AlertBanner } from "@/components/AlertBanner";
+import { dayLabel } from "@/components/appointments/days";
 import { InlineWarning } from "@/components/InlineWarning";
 import { cn } from "@/lib/utils";
 import { ENCOUNTER_STATUS_COLORS, encounterStatusLabel } from "@/lib/encounter-status";
@@ -94,6 +95,13 @@ function DoctorPatients() {
     enabled: !!doctorStaffId,
   });
 
+  const dutiesQ = useQuery({ queryKey: ["my-duties"], queryFn: () => api.hospital.appointments.myDuties() });
+  // Until the doctor says when they can be seen, nobody is offered a time with them.
+  const { data: hoursData } = useQuery({
+    queryKey: ["clinic-hours", "me"], queryFn: () => api.hospital.appointments.hours("me"),
+    enabled: !!doctorStaffId && meData?.data?.role === "doctor", staleTime: 300_000, retry: false,
+  });
+
   const { data: encData, isLoading: encLoading } = useQuery({
     queryKey: ["doctor-encounters", doctorStaffId],
     queryFn: () => api.hospital.queue.list({ doctor: doctorStaffId } as any),
@@ -108,7 +116,16 @@ function DoctorPatients() {
     refetchInterval: 30_000,
     staleTime: 10_000,
   });
-  const readyForDoctor: any[] = Array.isArray(readyData?.encounters) ? readyData.encounters : [];
+  // An emergency does not wait for the nurse: it is on this list the moment it is opened, above everyone else.
+  const { data: emergencyData } = useQuery({
+    queryKey: ["doctor-ready-queue", "emergency"],
+    queryFn: () => api.hospital.queue.list({ status: "triaged" } as any),
+    refetchInterval: 30_000,
+    staleTime: 10_000,
+  });
+  const isEmergency = (e: any) => e.arrival_priority === "emergency" || e.triage_level === "immediate";
+  const readyForDoctor: any[] = [...(emergencyData?.encounters ?? []).filter(isEmergency), ...(readyData?.encounters ?? [])]
+    .sort((a: any, b: any) => Number(isEmergency(b)) - Number(isEmergency(a)));
 
   // Real-time: re-fetch queue on any encounter event
   useRealtimeChannel("encounter_updates", () => {
@@ -289,6 +306,7 @@ function DoctorPatients() {
                               {enc.patient_name ?? <span className="text-muted-foreground italic text-xs">Unknown</span>}
                             </span>
                             {enc.mrn && <span className="font-mono text-xs text-muted-foreground">{enc.mrn}</span>}
+                            {isEmergency(enc) && <span className="w-fit rounded bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground">Emergency</span>}
                           </div>
                         </TableCell>
                         <TableCell className="hidden md:table-cell text-xs text-muted-foreground max-w-[160px] truncate">
@@ -299,12 +317,12 @@ function DoctorPatients() {
                         </TableCell>
                         <TableCell>
                           <div className="flex gap-1.5">
-                            <Button size="sm" variant="outline"
+                            {enc.status !== "triaged" && <Button size="sm" variant="outline"
                               className="h-7 px-2 text-xs gap-1 border-cyan-500/40 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10"
                               onClick={() => callMut.mutate(enc)}
                               disabled={callMut.isPending}>
                               <PhoneCall className="h-3 w-3" /> Call
-                            </Button>
+                            </Button>}
                             <Button size="sm"
                               className="h-7 px-2 text-xs gap-1 bg-blue-600 hover:bg-blue-700"
                               onClick={() => consultMut.mutate(enc)}
@@ -334,6 +352,11 @@ function DoctorPatients() {
               <CalendarCheck className="h-4 w-4 text-blue-500" />
               Today's Appointments
             </CardTitle>
+            {hoursData && !hoursData.weekly.length && !hoursData.extra_days.length && (
+              <Button variant="outline" size="sm" asChild className="ml-auto mr-1 h-7 text-xs">
+                <Link to="/hospital/appointments?tab=hours">Set your clinic hours</Link>
+              </Button>
+            )}
             <Button variant="ghost" size="sm" asChild className="h-7 text-xs gap-1">
               <Link to="/hospital/appointments">
                 View all <ArrowRight className="h-3 w-3" />
@@ -341,6 +364,10 @@ function DoctorPatients() {
             </Button>
           </CardHeader>
           <CardContent className="p-0">
+            {(dutiesQ.data?.duties.length ?? 0) > 0 && (
+              <p className="border-b px-4 py-2 text-sm"><Link to="/hospital/appointments?tab=rota" className="font-medium underline">Your next duties</Link>:{" "}
+                {dutiesQ.data!.duties.map((d) => `${dayLabel(d.date)} (${d.label.toLowerCase()} from ${d.starts})`).join(", ")}</p>
+            )}
             {calLoading ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />

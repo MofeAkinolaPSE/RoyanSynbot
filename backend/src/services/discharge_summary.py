@@ -155,6 +155,9 @@ def draft(encounter_id: int) -> Dict[str, Any]:
             bed = q1(conn, """SELECT w.name AS ward, b.bed_number, b.admitted_at, r.name AS room
                               FROM royan_beds b JOIN royan_wards w ON w.id = b.ward_id LEFT JOIN royan_rooms r ON r.id = b.room_id
                               WHERE b.current_encounter_id = %s LIMIT 1""", (encounter_id,))
+        # carried over from Hope at go-live: admitted when they came in, not when they were confirmed here
+        came_in = q1(conn, "SELECT first_admitted_at FROM royan_ward_stay_history WHERE encounter_id = %s AND first_admitted_at IS NOT NULL LIMIT 1",
+                     (encounter_id,))
         surgeons = {str(t["surgeon_id"]): _staff_name(conn, t["surgeon_id"]) for t in theatre if t.get("surgeon_id")}
 
     # ---- what the notes say: the first history, the latest assessment and plan -------------------------------
@@ -187,7 +190,7 @@ def draft(encounter_id: int) -> Dict[str, Any]:
     age = _age(p.get("date_of_birth"))
     who = ", ".join(x for x in (f"{age} years" if age is not None else "", (p.get("gender") or "").title()) if x)
     arrived = e.get("created_at")
-    admitted = bed.get("admitted_at") if bed else None
+    admitted = (came_in or {}).get("first_admitted_at") or (bed.get("admitted_at") if bed else None)
     kind = "Inpatient" if bed else ("Specialist clinic - " + e["clinic_specialty"] if e.get("clinic_specialty") else "Outpatient")
 
     out: List[str] = [f"Patient: {name}" + (f" ({p['mrn']})" if p.get("mrn") else "") + (f", {who}" if who else "")]

@@ -142,13 +142,15 @@ id: front-desk
 menu: Patients & Ward > Front Desk
 route: /hospital/front-desk, /hospital/display
 roles: admin, ops, receptionist, management, nurse
-keywords: front desk, reception, check in, check-in, checkin, register visit, register encounter, issue ticket, ticket, queue number, walk-in, walk in, arrival, arrived, new visit, display board, queue display, tv screen, doctor on seat, which doctor, assign room, consulting room, room board, pharmacy approval, approve drug, priority, assign a doctor, doctor to a room, doctors today, on seat, visit type, purpose of visit, specialist clinic, antenatal, immunisation visit, procedure, circumcision, lab test only, scan only, rhs, staff patient, royan staff, staff scheme, consultation fee, how much, registration fee, complaint, log a complaint, patient complaint, unhappy patient
+keywords: front desk, reception, check in, check-in, checkin, register visit, register encounter, issue ticket, ticket, queue number, walk-in, walk in, arrival, arrived, new visit, display board, queue display, tv screen, doctor on seat, which doctor, assign room, consulting room, room board, pharmacy approval, approve drug, priority, assign a doctor, doctor to a room, doctors today, on seat, visit type, purpose of visit, specialist clinic, antenatal, immunisation visit, procedure, circumcision, lab test only, scan only, rhs, staff patient, royan staff, staff scheme, consultation fee, how much, registration fee, complaint, log a complaint, patient complaint, unhappy patient, emergency, emergency button, accident patient, booked today, appointment patient arrived
 
 1. Search for the patient by name, phone or MRN. Try more than one spelling before deciding they are new; **New patient** at the top opens registration.
 2. Pick the patient, then the **visit type**: General consultation, **Specialist clinic** (choose the clinic, so its own fee applies), **Antenatal**, **Immunisation**, **Procedure** (e.g. circumcision - booked on today's theatre list, already billed), **Lab test only** or **Scan only**. The fee for that visit is shown before you issue the ticket; new patients also pay registration where the visit type says so (set by Finance on the Fee Schedule).
 3. Choose the **Payer**: **Private**, **HMO / Insurance** (the membership number is filled from their record), or **RHS (Staff)** for Royan Hospital staff - billed to the staff scheme, never paid at the till.
 4. **Doctor** (optional): doctors on seat today with their room and how many are waiting. Choosing a doctor fills in their consulting room. Leave it empty to send the patient to triage first.
 5. Set the **Priority** (**Normal**, **Urgent** or **Emergency**) and the chief complaint, then **Register Encounter & Issue Ticket**.
+- **Emergency**: the red **Emergency** button, then **Call the team now**. The patient does not have to be known or registered. See the emergency section.
+- **Booked today** lists patients with an appointment who are not in yet: **Check in** opens the visit with their doctor and bills the consultation.
 - **Who pays when**: a private outpatient pays the consultation at the cashier after vitals and before the doctor (the queue shows **Pay first at cashier**), then pays for what the doctor ordered afterwards.
 - **Lab test only / Scan only**: the patient goes straight to the lab or Scancare, who add the tests and send them to the cashier.
 - **Antenatal / Immunisation**: the patient appears on that clinic's queue for today (MCH / OB-GYN, Immunisation).
@@ -229,6 +231,22 @@ Open it from **Queue & Flow** (**Start** or **Workspace** on the patient) or **M
 - **Open Full Chart** opens the patient's chart.
 - Finish: **End Consultation**, or **Discharge**.
 
+## Emergency
+id: emergency
+menu: Patients & Ward > Emergencies
+route: /hospital/emergency
+keywords: emergency, emergency button, accident, unknown patient, unidentified patient, unconscious, call the team, call doctors, urgent blood, oxygen, iv, resuscitation, collapse, ambulance, emergency board, on my way
+
+1. Click the red **Emergency** button (Front Desk, Nursing Station, Emergencies page, or the patient's record), then **Call the team now**. Nothing else has to be filled in. With no name, a record is opened as UNKNOWN with the time.
+2. Every team signed in or clocked in gets a card with a sound, on whatever page they are: **On my way** or **I can't**. The message after opening says if nobody is in from a team, so they can be phoned.
+3. On the board, **What is needed** calls one team: a doctor, more nurses, IV line and fluids, medicine, oxygen, blood, vaccine, lab, urgent scan, theatre, a bed, ambulance, the family. They answer **On it**, then **Done**.
+4. **Kind of emergency** can be chosen or changed at any time. It shows first steps to tick and the usual tests and scans, ordered as urgent with one press. They are suggestions only; the doctor decides.
+5. Give medicines first and write them after: **Prescribe**, **Drug given**, or **Items from the pharmacy**.
+6. **Say who this is**: find the patient if they have been here before (everything done moves to their record), or type a new patient's details. The visit is billed then.
+7. **End the emergency**: choose how it ended. The visit carries on in the queue. **To fill in when it settles** lists what is still missing; it never stops anybody.
+- An emergency is never held for payment.
+- Admin and management change the kinds and suggestions at the bottom of the Emergencies page, with the medical director's approval.
+
 ## Writing a SOAP note
 id: soap-note
 menu: Consultation workspace > note
@@ -242,6 +260,7 @@ Write the sections in order: Subjective, Objective, Assessment, Plan. A section 
 3. **Assessment**: click **Add diagnosis** and search in words (for example "malaria"). The ICD-10 code fills itself. You never type a code. This unlocks Plan.
 4. **Plan**: write the plan and use the order bar: **Medication**, **Allergy**, **Immunisation**, **Lab**, **Radiology**, **Procedure**. Orders are held until you sign.
 5. Click **Sign note**. The note saves first, then the orders go out. Signing locks the note permanently.
+- From the keyboard: **Enter** goes to the next box, then the next section, then Sign note. **Shift+Enter** starts a new line. **Alt+1** to **Alt+4** jump to a section; **Alt+M** medicine, **Alt+L** lab, **Alt+R** scan, **Alt+G** diagnosis, **Alt+T** templates. A button at the top changes Enter back to starting a new line.
 - Every section has a **Template** button. Your own templates are listed first. To make one, click **New template** in that window.
 - If Objective or Plan is locked, the section says why: no chief complaint, or no diagnosis yet.
 - Guided walkthrough: the **Help** button on the note.
@@ -287,12 +306,14 @@ id: appointments
 menu: My Workspace > Appointments
 route: /hospital/appointments
 roles: admin, ops, nurse, doctor, receptionist, management
-keywords: appointment, appointments, book appointment, booking, make an appointment, reschedule, cancel appointment, no show, mark arrived, arrived, slots, slot management, clinic diary, doctor availability, available slot, next slot
+keywords: appointment, appointments, book appointment, booking, make an appointment, reschedule, cancel appointment, no show, mark arrived, arrived, slots, slot management, clinic diary, doctor availability, available slot, next slot, clinic hours, my clinic hours, set my schedule, doctor schedule, when is the doctor available, day off, repeat appointment, recurring visits, follow-up, check in appointment, rota, roster, doctors' rota, duty, shift, night duty, two days on two days off, pick my days, who is on duty
 
 - A doctor sees **My appointments**: only the patients booked into their own slots. The front desk, nurses, operations and management see every doctor's appointments.
-- Book: **Book Appointment**, choose the patient and a free slot. Mark **Arrived** when they come in - that puts them straight onto the clinical queue.
-- Slots belong to a doctor: when creating a slot, choose the doctor from the list (not typed), so the appointments booked into it appear on that doctor's My Appointments and My Schedule.
-- **Next available slot** finds the soonest free slot. Cancel, no-show and complete are on each appointment.
+- **Doctors' rota**: the month as a map, with every doctor's duties and the number of patients booked each day. Front desk, HR, operations and management make it: **Fill the rota** (days on, days off, taking turns) or press one day. **Duty times** sets the hours and how many doctors each duty needs. A doctor presses a day on their own row to take it; a day that already has its doctors is closed. In a month where the hospital has put a doctor on the rota, patients are booked only on their days there. A doctor's next duties show on their dashboard.
+- When a doctor can be booked: **My clinic hours** (a doctor, their own) or **Doctors' clinic hours** (front desk, nurses, management, anyone's). Add the days and times once, choose one patient every how many minutes, **Save hours**. **Start from these** uses the days the doctor usually worked in Hope. **Days off** closes days and lists patients already booked, to be called. Approved leave closes days by itself.
+- Book: **Book**, choose the patient, the doctor and a free time. **How often** repeats the visit every week, 2 weeks or 4 weeks. **Another time, agreed with the doctor** books outside their hours; a doctor with no hours yet is booked by typing the time. The same window is **Book appointment** on the patient's record and **Book follow-up** in the consultation. The doctor is notified.
+- When the patient comes in: **Check in**, on the appointment or on **Booked today** at Front Desk. It opens the visit with their doctor and room and bills the consultation.
+- Cancel, no-show and complete are on each appointment.
 - The whole hospital's diary (every doctor, theatre, audits, leave) is the **Hospital Calendar**.
 
 ## My Schedule
@@ -472,11 +493,13 @@ id: wards-beds
 menu: Patients & Ward > Wards & Beds
 route: /hospital/wards
 roles: admin, ops, nurse, doctor, management, physiotherapist
-keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, choose ward, choose bed, transfer, inpatient, bed maintenance, reserve bed, add ward, add bed, discharge summary
+keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, choose ward, choose bed, transfer, move patient, change bed, bill the stay, ward bill, room charge, nights, inpatient, bed maintenance, reserve bed, add ward, add bed, discharge summary
 
 Tabs: **Ward Overview** and **Bed Detail**.
 - Admitting: the doctor clicks **Request Admission** in the consultation. The nurse chooses the ward and bed (**Choose ward & bed** on the Nursing Station, or a free bed here) and confirms the admission.
-- Bed status: **Mark Available**, **Mark Maintenance**, **Mark Reserved**. Emptying a bed after discharge: **Free Bed**.
+- Bed status: **Mark Available**, **Mark Maintenance**, **Mark Reserved**. Sending the patient home and emptying the bed is one step: **Discharge patient** on the bed.
+- Billing the stay: on the occupied bed, **Running charges** lists the nights and the ward's charges, and **Not billed yet** shows what is on no bill so far (nights at the bed's rate, charges added, drugs issued, tests). **Bill the stay so far** puts it on a bill for the cashier, or for the HMO; do it daily or whenever the family wants to pay. **Discharge patient** bills whatever is left by itself, and waits until the patient's part is paid.
+- Moving a patient: **Move to another bed** on the occupied bed, then choose a free bed in any ward. The visit, notes and drugs go on. The nights so far are charged at the old bed's rate, the next ones at the new bed's.
 - From an occupied bed: **Vitals**, **Notes**, **Nursing record**, **Full record**, and the **Discharge summary** (written by the doctor, printed for the patient).
 - New wards and beds: **Add Ward** and **Add Bed**.
 

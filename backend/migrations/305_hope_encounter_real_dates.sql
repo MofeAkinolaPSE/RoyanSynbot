@@ -20,10 +20,16 @@ ALTER TABLE royan_encounters ADD COLUMN IF NOT EXISTS date_source text;
 
 SET LOCAL statement_timeout = 0;
 
--- 1. From the records inside the encounter.
+-- Temp tables are plain session tables (not ON COMMIT DROP): a fresh server's
+-- initdb runs this file statement by statement, where ON COMMIT DROP tables
+-- vanish before the next statement reads them.
+
+-- 1. From the records inside the encounter. A record counts when it is dated
+-- before the encounter was imported (any import date, not only 1 Dec): rows the
+-- import itself stamped come after that moment.
 DROP TABLE IF EXISTS _real;
-CREATE TEMP TABLE _real ON COMMIT DROP AS
-SELECT encounter_id, min(ts) AS real_at FROM (
+CREATE TEMP TABLE _real AS
+SELECT x.encounter_id, min(x.ts) AS real_at FROM (
     SELECT encounter_id, billed_at AS ts FROM royan_billing WHERE encounter_id IS NOT NULL
     UNION ALL SELECT encounter_id, prescribed_at FROM royan_prescriptions WHERE encounter_id IS NOT NULL
     UNION ALL SELECT encounter_id, ordered_at FROM royan_lab_orders WHERE encounter_id IS NOT NULL
@@ -31,8 +37,10 @@ SELECT encounter_id, min(ts) AS real_at FROM (
     UNION ALL SELECT encounter_id, recorded_at FROM royan_vitals WHERE encounter_id IS NOT NULL
     UNION ALL SELECT encounter_id, coalesce(ordered_at, order_date::timestamptz) FROM royan_radiology_orders WHERE encounter_id IS NOT NULL
 ) x
-WHERE ts IS NOT NULL AND ts < '2026-11-30'
-GROUP BY encounter_id;
+JOIN royan_encounters e ON e.id = x.encounter_id
+WHERE x.ts IS NOT NULL AND x.ts < e.created_at
+  AND e.external_source = 'hope' AND e.imported_at IS NULL
+GROUP BY x.encounter_id;
 
 UPDATE royan_encounters e
    SET imported_at = e.created_at, created_at = r.real_at, date_source = 'records'
@@ -43,13 +51,13 @@ CREATE INDEX IF NOT EXISTS ix_encounters_patient_created ON royan_encounters (pa
 
 -- 2. Hope visits with nothing inside: place by Hope number, then snap to a real day for the patient.
 DROP TABLE IF EXISTS _dated;
-CREATE TEMP TABLE _dated ON COMMIT DROP AS
+CREATE TEMP TABLE _dated AS
 SELECT external_id::bigint AS hid, created_at FROM royan_encounters
  WHERE external_source = 'hope' AND external_id ~ '^[0-9]+$' AND date_source = 'records';
 CREATE INDEX ON _dated (hid);
 
 DROP TABLE IF EXISTS _guess;
-CREATE TEMP TABLE _guess ON COMMIT DROP AS
+CREATE TEMP TABLE _guess AS
 SELECT u.id, u.patient_id,
        CASE WHEN lo.created_at IS NULL THEN hi.created_at
             WHEN hi.created_at IS NULL THEN lo.created_at
@@ -60,7 +68,7 @@ SELECT u.id, u.patient_id,
  WHERE u.external_source = 'hope' AND u.external_id ~ '^[0-9]+$' AND u.imported_at IS NULL;
 
 DROP TABLE IF EXISTS _placed;
-CREATE TEMP TABLE _placed ON COMMIT DROP AS
+CREATE TEMP TABLE _placed AS
 SELECT g.id, coalesce(m.at, g.guess) AS at, CASE WHEN m.at IS NOT NULL THEN 'matched' ELSE 'estimated' END AS src
   FROM _guess g
   LEFT JOIN LATERAL (

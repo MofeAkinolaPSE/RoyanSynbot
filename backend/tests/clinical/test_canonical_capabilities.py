@@ -191,7 +191,7 @@ class TestRecordVitals:
             mock_db.table.return_value = tq
 
             r = client.post(
-                "/api/v1/capabilities/record-vitals/9999",
+                "/api/v1/capabilities/record-vitals/999999999",
                 json={"temperature": 37.2, "pulse_rate": 72},
                 headers=_auth(),
             )
@@ -247,7 +247,7 @@ class TestWorkspaceEndpoints:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
 
-            r = client.get("/api/v1/workspaces/doctor/9999", headers=_auth())
+            r = client.get("/api/v1/workspaces/doctor/999999999", headers=_auth())
         assert r.status_code == 404
 
     def test_nurse_workspace_unknown_encounter_returns_404(self):
@@ -256,7 +256,7 @@ class TestWorkspaceEndpoints:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
 
-            r = client.get("/api/v1/workspaces/nurse/9999", headers=_auth())
+            r = client.get("/api/v1/workspaces/nurse/999999999", headers=_auth())
         assert r.status_code == 404
 
     def test_billing_workspace_unknown_encounter_returns_404(self):
@@ -265,7 +265,7 @@ class TestWorkspaceEndpoints:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
 
-            r = client.get("/api/v1/workspaces/billing/9999", headers=_auth())
+            r = client.get("/api/v1/workspaces/billing/999999999", headers=_auth())
         assert r.status_code == 404
 
     def test_patient_portal_unknown_patient_returns_404(self):
@@ -274,7 +274,7 @@ class TestWorkspaceEndpoints:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
 
-            r = client.get("/api/v1/workspaces/patient/9999", headers=_auth())
+            r = client.get("/api/v1/workspaces/patient/999999999", headers=_auth())
         assert r.status_code == 404
 
 

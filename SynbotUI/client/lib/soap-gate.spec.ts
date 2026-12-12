@@ -65,12 +65,14 @@ describe("section completion rules", () => {
     expect(isObjectiveComplete(d)).toBe(false);
   });
 
-  // The single most important rule in this file.
-  it("A requires a STRUCTURED diagnosis — free text must not satisfy it", () => {
+  // Client walkthrough, 8 Dec 2026: the assessment can be a coded diagnosis or the doctor's own words.
+  it("A completes on a diagnosis or on words", () => {
     const d = draftUpTo("o");
     d.assessment.text = "Probably malaria, will treat empirically";
-    expect(isAssessmentComplete(d)).toBe(false);
+    expect(isAssessmentComplete(d)).toBe(true);
 
+    d.assessment.text = "";
+    expect(isAssessmentComplete(d)).toBe(false);
     d.assessment.diagnoses = [{ icd_code: "B54", description: "Unspecified malaria" }];
     expect(isAssessmentComplete(d)).toBe(true);
   });
@@ -104,15 +106,17 @@ describe("open sections, ordered signing", () => {
     expect(g.p.status).toBe("active");
   });
 
-  // "If you don't put A, you can't move to the next stage" - kept at signing.
-  it("will not sign without a diagnosis", () => {
+  // 8 Dec 2026: a diagnosis is recommended, no longer needed to sign. Complaint, examination and plan still are.
+  it("signs without a diagnosis, not without a plan", () => {
     const d = draftUpTo("p");
     d.assessment.diagnoses = [];
+    expect(evaluateSoapGate(d).canSign).toBe(true);
+    d.plan.text = "";
     expect(evaluateSoapGate(d).canSign).toBe(false);
-    expect(signBlockedReason(d)).toMatch(/diagnosis/i);
+    expect(signBlockedReason(d)).toMatch(/plan/i);
   });
 
-  it("allows signing only when all four are complete", () => {
+  it("allows signing once complaint, examination and plan are there", () => {
     expect(evaluateSoapGate(draftUpTo("a")).canSign).toBe(false);
     expect(evaluateSoapGate(draftUpTo("p")).canSign).toBe(true);
   });
@@ -131,7 +135,8 @@ describe("blocked reasons are specific and actionable", () => {
     const g = evaluateSoapGate(emptySoapDraft());
     expect(g.s.blockedReason).toMatch(/chief complaint/i);
     expect(g.o.blockedReason).toMatch(/examination/i);
-    expect(g.a.blockedReason).toMatch(/diagnosis/i);
+    expect(g.a.blockedReason).toBeUndefined();
+    expect(g.p.blockedReason).toMatch(/plan/i);
   });
 
   it("signBlockedReason points at the earliest missing section, null when signable", () => {

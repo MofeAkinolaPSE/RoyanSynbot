@@ -40,10 +40,8 @@ const CATEGORIES = [
 
 export function InpatientCharges({
   encounterId,
-  onGenerateBill,
 }: {
   encounterId: number | string;
-  onGenerateBill?: () => void;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -58,6 +56,7 @@ export function InpatientCharges({
 
   const charges: any[] = data?.charges ?? [];
   const total = Number(data?.total ?? 0);
+  const unbilled: any[] = data?.unbilled ?? [];
   const unpricedRoom = charges.some((c: any) => c.needs_rate);
 
   const reset = () => setForm({ description: "", category: "misc", quantity: "1", unit_price: "" });
@@ -87,6 +86,23 @@ export function InpatientCharges({
       void qc.invalidateQueries({ queryKey: ["encounter-charges", encounterId] });
       toast({ title: "Charge removed" });
     },
+    onError: (e: any) => toast({ title: "Could not remove", description: e?.message, variant: "destructive" }),
+  });
+
+  const bill = useMutation({
+    mutationFn: () => api.hospital.billing.billStay(encounterId),
+    onSuccess: (r: any) => {
+      void qc.invalidateQueries({ queryKey: ["encounter-charges", encounterId] });
+      const due = (r?.bills ?? []).reduce((n: number, b: any) => n + Number(b.outstanding ?? b.patient_due ?? 0), 0);
+      toast({
+        title: `Billed ${naira(r?.total)} (${(r?.bills ?? []).map((b: any) => b.bill_number).join(", ")})`,
+        description: [
+          due > 0 ? `${naira(due)} for the patient to pay at the cashier.` : "Nothing for the patient to pay.",
+          r?.unpriced?.length ? `No price yet: ${r.unpriced.join(", ")}.` : "",
+        ].filter(Boolean).join(" "),
+      });
+    },
+    onError: (e: any) => toast({ title: "Could not bill the stay", description: e?.message, variant: "destructive" }),
   });
 
   return (
@@ -148,16 +164,30 @@ export function InpatientCharges({
         </ul>
       )}
 
+      {!isLoading && (unbilled.length === 0 ? (
+        <p className="text-xs text-muted-foreground">Everything so far is billed. New nights and orders show here as they come.</p>
+      ) : (
+        <div className="rounded-md border border-primary/30 bg-primary/5 p-2.5">
+          <p className="flex justify-between text-xs font-semibold"><span>Not billed yet</span><span className="tabular-nums">{naira(data?.unbilled_total)}</span></p>
+          <ul className="mt-1 space-y-0.5">
+            {unbilled.map((i: any) => (
+              <li key={`${i.source}:${i.source_id}`} className="flex justify-between gap-2 text-xs text-muted-foreground">
+                <span className="min-w-0">{i.description}</span>
+                <span className="shrink-0 tabular-nums">{i.priced ? naira(Number(i.quantity) * Number(i.unit_price)) : "no price"}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+
       {!adding ? (
         <div className="flex gap-2">
           <Button size="sm" variant="outline" className="flex-1 gap-1.5" onClick={() => setAdding(true)}>
             <Plus className="h-3.5 w-3.5" /> Add charge
           </Button>
-          {onGenerateBill && (
-            <Button size="sm" className="flex-1 gap-1.5" onClick={onGenerateBill}>
-              <FileText className="h-3.5 w-3.5" /> Generate bill
-            </Button>
-          )}
+          <Button size="sm" className="flex-1 gap-1.5" disabled={!unbilled.length || bill.isPending} onClick={() => bill.mutate()}>
+            {bill.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />} Bill the stay so far
+          </Button>
         </div>
       ) : (
         <div className="space-y-2 rounded-md border bg-muted/30 p-2.5">

@@ -60,15 +60,31 @@ WHERE dump_id IS NOT NULL AND client_id <> (
   SELECT m2.client_id FROM keep_accounts.staff_map m2 JOIN keep_accounts.staff k2 ON k2.id = m2.client_id
   WHERE m2.dump_id = m.dump_id ORDER BY k2.created_at NULLS LAST, k2.id LIMIT 1);
 
--- matched: attach the login, keep the dump's HR data; take the account-side
--- fields (role, active, onboarding state) from this server
+-- matched: attach the login and keep what the person or the admin filled in on this server - above all the email, which
+-- is how the app finds a signed-in person's profile and which Hope does not have. Pay and contract stay as the dump has them.
+CREATE TABLE keep_accounts.login_email AS
+  SELECT m.dump_id, k.id AS client_id, lower(COALESCE(u.email, k.email)) AS email
+  FROM keep_accounts.staff k JOIN keep_accounts.staff_map m ON m.client_id = k.id LEFT JOIN public.royan_users u ON u.id = k.user_id;
+UPDATE public.royan_staff p SET email = NULL
+FROM keep_accounts.login_email e WHERE lower(p.email) = e.email AND p.id IS DISTINCT FROM e.dump_id;
 UPDATE public.royan_staff p
 SET user_id    = k.user_id,
+    email      = e.email,
     role       = COALESCE(k.role, p.role),
     is_active  = COALESCE(k.is_active, p.is_active),
     tour_state = COALESCE(k.tour_state, p.tour_state),
+    full_name  = COALESCE(NULLIF(trim(k.full_name), ''), p.full_name),
+    designation = COALESCE(NULLIF(trim(k.designation), ''), p.designation),
+    department = COALESCE(NULLIF(trim(k.department), ''), p.department),
+    department_id = COALESCE((SELECT d.id FROM public.royan_departments d WHERE lower(d.name) = lower(trim(k.department)) LIMIT 1), p.department_id),
+    phone      = COALESCE(k.phone, p.phone),
+    personal_email = COALESCE(k.personal_email, p.personal_email),
+    specialty  = COALESCE(k.specialty, p.specialty),
+    license_number = COALESCE(k.license_number, p.license_number),
+    show_name_on_documents = COALESCE(k.show_name_on_documents, p.show_name_on_documents),
+    metadata   = COALESCE(p.metadata, '{}'::jsonb) || COALESCE(k.metadata, '{}'::jsonb),
     updated_at = now()
-FROM keep_accounts.staff_map m JOIN keep_accounts.staff k ON k.id = m.client_id
+FROM keep_accounts.staff_map m JOIN keep_accounts.staff k ON k.id = m.client_id JOIN keep_accounts.login_email e ON e.client_id = k.id
 WHERE p.id = m.dump_id;
 INSERT INTO keep_accounts.report SELECT 'staff profiles matched to imported staff', count(*) FROM keep_accounts.staff_map WHERE dump_id IS NOT NULL;
 
@@ -120,6 +136,74 @@ DO $$ BEGIN
 END $$;
 INSERT INTO keep_accounts.report SELECT 'module grants kept', keep_accounts.copy_into('grants', 'clinical_module_grants');
 INSERT INTO keep_accounts.report SELECT 'clinical memberships kept', keep_accounts.copy_into('memberships', 'clinical_user_memberships');
+
+-- 5b. signatures, and the note templates and phrases people wrote for themselves here, put on the same person
+DO $$
+DECLARE t record; n bigint; cols text;
+BEGIN
+  FOR t IN SELECT * FROM (VALUES ('signatures', 'royan_staff_signatures', 'staff_id'), ('note_templates', 'royan_note_templates', 'owner_staff_id'),
+                                 ('phrases', 'royan_smart_phrases', 'owner_staff_id')) v(src, dst, who) LOOP
+    CONTINUE WHEN to_regclass('keep_accounts.' || t.src) IS NULL;
+    SELECT string_agg(quote_ident(d.column_name), ',') INTO cols FROM information_schema.columns d
+    WHERE d.table_schema = 'public' AND d.table_name = t.dst AND d.column_name NOT IN ('id', t.who)
+      AND EXISTS (SELECT 1 FROM information_schema.columns s WHERE s.table_schema = 'keep_accounts' AND s.table_name = t.src AND s.column_name = d.column_name);
+    EXECUTE format($f$
+      INSERT INTO public.%1$I (%3$I, %4$s)
+      SELECT p.id, %5$s FROM keep_accounts.%2$I k
+      LEFT JOIN keep_accounts.staff_map m ON m.client_id = k.%3$I
+      JOIN public.royan_staff p ON p.id = COALESCE(m.dump_id, k.%3$I)
+      ON CONFLICT DO NOTHING$f$, t.dst, t.src, t.who, cols, 'k.' || replace(cols, ',', ',k.'));
+    GET DIAGNOSTICS n = ROW_COUNT;
+    INSERT INTO keep_accounts.report VALUES (replace(t.src, '_', ' ') || ' kept', n);
+  END LOOP;
+END $$;
+
+-- 5c. the backup times and the billing switches management set here (pay first, Scancare's share...)
+DO $$
+DECLARE n bigint;
+BEGIN
+  IF to_regclass('keep_accounts.backup_settings') IS NOT NULL AND EXISTS (SELECT 1 FROM keep_accounts.backup_settings) THEN
+    DELETE FROM public.royan_backup_settings;
+    PERFORM keep_accounts.copy_into('backup_settings', 'royan_backup_settings');
+  END IF;
+  IF to_regclass('keep_accounts.billing_settings') IS NOT NULL THEN
+    INSERT INTO public.royan_billing_settings (key, value) SELECT key, value FROM keep_accounts.billing_settings
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    INSERT INTO keep_accounts.report VALUES ('billing settings kept', n);
+  END IF;
+END $$;
+
+-- 6. clinic hours and days off, put on the same doctor as the dump knows them
+DO $$
+DECLARE t record; n bigint;
+BEGIN
+  FOR t IN SELECT * FROM (VALUES ('doctor_hours', 'royan_doctor_hours', 'weekday, on_date, starts, ends, visit_mins, set_by, created_at'),
+                                 ('doctor_days_off', 'royan_doctor_days_off', 'day_from, day_to, reason, set_by, created_at'),
+                                 ('staff_shifts', 'royan_staff_shifts', 'department, shift_type, shift_date, start_time, end_time, status, notes, set_by, picked_by_self')) v(src, dst, cols) LOOP
+    CONTINUE WHEN to_regclass('keep_accounts.' || t.src) IS NULL OR to_regclass('public.' || t.dst) IS NULL;
+    EXECUTE format($f$
+      INSERT INTO public.%1$I (%5$I, %3$s)
+      SELECT who.id, %4$s FROM keep_accounts.%2$I k CROSS JOIN LATERAL (
+        SELECT COALESCE(
+          (SELECT p.id FROM public.royan_staff p WHERE p.id = k.doctor_id),
+          (SELECT m.dump_id FROM keep_accounts.staff_map m WHERE m.client_id = k.doctor_id),
+          (SELECT p.id FROM public.royan_staff p WHERE p.external_source = k.d_source AND p.external_id = k.d_ext LIMIT 1),
+          (SELECT p.id FROM public.royan_staff p WHERE lower(p.email) = lower(k.d_email) LIMIT 1),
+          (SELECT p.id FROM public.royan_staff p WHERE p.staff_number = k.d_number LIMIT 1)) AS id) who
+      WHERE who.id IS NOT NULL$f$, t.dst, t.src, t.cols, 'k.' || replace(t.cols, ', ', ', k.'),
+                  CASE WHEN t.src = 'staff_shifts' THEN 'staff_id' ELSE 'doctor_id' END);
+    GET DIAGNOSTICS n = ROW_COUNT;
+    INSERT INTO keep_accounts.report VALUES (replace(t.src, '_', ' ') || ' kept', n);
+  END LOOP;
+  IF to_regclass('keep_accounts.rota_duties') IS NOT NULL AND to_regclass('public.royan_rota_duties') IS NOT NULL THEN
+    DELETE FROM public.royan_rota_duties;
+    INSERT INTO public.royan_rota_duties SELECT * FROM keep_accounts.rota_duties;
+    -- the kinds of emergency as the medical director left them
+    INSERT INTO public.royan_emergency_types (code, label, sort, active, suggest) SELECT code, label, sort, active, suggest FROM keep_accounts.emergency_types
+    ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, sort = EXCLUDED.sort, active = EXCLUDED.active, suggest = EXCLUDED.suggest;
+  END IF;
+END $$;
 
 -- ids were kept, so move each numeric id sequence past them (else the next
 -- new grant/registration collides on its primary key)

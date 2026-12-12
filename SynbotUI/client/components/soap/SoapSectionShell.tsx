@@ -55,6 +55,7 @@ export function SoapSectionShell({
       )}
       // Auto-advance only when focus genuinely leaves the section (a deliberate move-on), never while typing — the
       // earlier keystroke-based version collapsed the section after the first character.
+      data-soap-section={letter.toLowerCase()}
       onBlur={onLeave ? (e) => { const next = e.relatedTarget as Node | null; if (!e.currentTarget.contains(next)) onLeave(next); } : undefined}
     >
       <div

@@ -27,7 +27,7 @@ import {
 import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-status";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
 import { EncounterResults } from "@/components/opd/EncounterResults";
-import { Printer } from "lucide-react";
+import { CalendarPlus, Printer } from "lucide-react";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { PastVisits, usePastVisits } from "@/components/opd/PastVisits";
@@ -35,6 +35,7 @@ import { visitDate } from "@/lib/visit-date";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
+import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 
@@ -76,7 +77,7 @@ const emptyRad = { test_name: "", modality: "xray", body_part: "", clinical_indi
 // "CT SCAN ABDOMEN" as an ultrasound — a wrong modality on a real order.
 // Nothing generic enough to swallow another modality's name belongs here;
 // where no pattern matches, the clinician's current selection is left alone.
-const MODALITY_HINTS: [string, RegExp][] = [
+export const MODALITY_HINTS: [string, RegExp][] = [
   // An explicit modality token wins over everything else: "CT SCAN GUIDED
   // BIOPSY" is a CT procedure, not a pathology specimen, so these are tested
   // before the histopathology rule below.
@@ -111,6 +112,7 @@ const emptyReferral = { referring_to: "", reason: "", urgency: "routine", additi
 
 export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initialTab }: OpdEncounterPanelProps) {
   const navigate = useNavigate();
+  const [followUp, setFollowUp] = useState(false);
   const { toast } = useToast();
   const qc = useQueryClient();
   // The doctor starts on the note; summary, orders and prescribing are a click away.
@@ -1112,6 +1114,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   </Button>
                 </>
               )}
+              <Button size="sm" variant="outline" className="gap-1.5" data-tour-id="consult-follow-up" onClick={() => setFollowUp(true)}>
+                <CalendarPlus className="h-3.5 w-3.5" /> Book follow-up
+              </Button>
               <Button size="sm" variant="outline" className="gap-1.5" disabled={admitMut.isPending} onClick={() => admitMut.mutate()}>
                 <BedDouble className="h-3.5 w-3.5" /> Request Admission
               </Button>

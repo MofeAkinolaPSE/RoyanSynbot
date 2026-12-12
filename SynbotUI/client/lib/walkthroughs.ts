@@ -160,6 +160,19 @@ export const WALKTHROUGHS: Walkthrough[] = [
         body: "Try a different spelling or the phone number first - a duplicate record splits the patient's history in two. Only then click New patient at the top, register them, and come back to check them in. A new patient pays the registration fee on their first visit.",
       },
       {
+        title: "An emergency? One button",
+        body: "Click the red Emergency button and Call the team now. No name is needed: every team is called, the visit opens in A&E and nothing waits for payment. Who the patient is and what happened can be filled in later on the emergency board.",
+        anchor: "desk-emergency",
+        action: "observe",
+      },
+      {
+        title: "Booked patients",
+        body: "Booked today lists the patients with an appointment who are not in yet. Check in opens their visit with their doctor and room and bills the consultation.",
+        anchor: "frontdesk-booked",
+        action: "observe",
+        cue: "Check in is all a booked patient needs.",
+      },
+      {
         title: "Pick the visit type",
         body: "Doctor consultation, Specialist clinic (then choose the clinic - its own fee applies), Antenatal, Immunisation, Procedure (then pick from the short list, e.g. circumcision or wound dressing), Lab test only or Scan only. You never pick tests, scans or vaccines here: the lab, Scancare or the nurse add them.",
         anchor: "frontdesk-visit-type",
@@ -262,6 +275,10 @@ export const WALKTHROUGHS: Walkthrough[] = [
         title: "The nursing record",
         body: "Open a patient for Notes, Vitals, Flowsheet, Fluid Balance, Care Plans and MAR. Show me how inside the record walks you through it.",
       },
+      {
+        title: "Move, bill and send home",
+        body: "At the bottom of the bed's panel: Move to another bed (any free bed, any ward) and Discharge patient. Running charges shows what is not billed yet - nights, ward charges, drugs given out; Bill the stay so far puts it on a bill. Discharge bills the rest by itself and waits until the patient's part is paid.",
+      },
     ],
   },
 
@@ -329,6 +346,107 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
     ],
   },
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "emergency",
+    title: "An emergency, from the first minute",
+    summary: "Call everyone with one button, see who is coming, ask for what is needed, and fill in the details once it settles.",
+    homeRoute: "/hospital/emergency",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Press Emergency, then Call the team now",
+        body: "The red button is on the Front Desk, the Nursing Station, this page and every patient's record. It opens a small window where nothing has to be filled in. With no name, a record is opened as UNKNOWN with the time, to be named later.",
+        navigateTo: "/hospital/emergency",
+        anchor: "desk-emergency",
+        action: "click",
+        cue: "Click Emergency to see the window. Call the team now calls everybody for real, so press Cancel while you are learning.",
+      },
+      {
+        title: "Say if you are coming",
+        body: "Everyone called gets a card with a sound, whatever page they are on. On my way shows your name on the board, so the team knows who to expect.",
+        anchor: "emergency-answer",
+      },
+      {
+        title: "Ask for what is needed",
+        body: "Press a button (Medicine, Blood, IV line, Oxygen, Urgent scan...) and that team is told at once. They answer On it, then Done. Type a detail first if there is one, such as the drug or the number of units.",
+        anchor: "emergency-ask",
+      },
+      {
+        title: "Choose the kind of emergency when you know it",
+        body: "It brings up first steps to tick and the usual tests and scans, each ordered as urgent with one press. They are suggestions: the doctor decides. The kind can be changed at any time.",
+        anchor: "emergency-suggest",
+      },
+      {
+        title: "Give first, write after",
+        body: "The pharmacy can hand medicines out on the call. Record them after with Prescribe, Drug given or Items from the pharmacy, so the stock and the bill are right.",
+        anchor: "emergency-write",
+      },
+      {
+        title: "Say who the patient is",
+        body: "When somebody knows, click Say who this is. Find the patient if they have been here before, and everything done so far moves to their record. Otherwise type their details.",
+        anchor: "emergency-identify",
+      },
+      {
+        title: "End the emergency",
+        body: "Choose how it ended. The team is stood down and the visit carries on as usual. Anything still listed under To fill in can be done after.",
+        anchor: "emergency-end",
+        action: "observe",
+      },
+    ],
+  },
+  // ───────────────────────────────────────────────────────────────────────────
+  {
+    id: "clinic-hours",
+    title: "Clinic hours and appointments",
+    summary: "Set when a doctor can be seen, book a patient into a free time (once or repeating), and check them in on the day.",
+    roles: ["doctor", "receptionist", "nurse", "ops", "admin", "management"],
+    homeRoute: "/hospital/appointments",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "The doctors' rota",
+        body: "Everybody's days for the month, with the patients booked on each. The front desk, HR and management use Fill the rota (two days on, two off, taking turns) or press a single day. A doctor presses a day on their own row to take it; a day that already has its doctors is closed.",
+        navigateTo: "/hospital/appointments",
+        anchor: "appointments-rota",
+        action: "click",
+        cue: "Click the Doctors' rota tab",
+      },
+      {
+        title: "Open the clinic hours",
+        body: "A doctor sees My clinic hours. The front desk and nurses see Doctors' clinic hours and choose the doctor. Hours are set once and stay the same every week.",
+        navigateTo: "/hospital/appointments",
+        anchor: "appointments-hours",
+        action: "click",
+        cue: "Click the clinic hours tab",
+      },
+      {
+        title: "Set the week",
+        body: "Click Add next to each day the doctor sees patients and set the times. Start from these uses the days they usually worked in Hope. One patient every sets how far apart the times are. Then Save hours.",
+        anchor: "clinic-hours-week",
+        action: "observe",
+        cue: "Nothing changes until Save hours is pressed.",
+      },
+      {
+        title: "Days off",
+        body: "Days off stop bookings on those days. If patients are already booked, their names and phone numbers are shown so they can be called. Approved leave closes its days by itself.",
+        anchor: "clinic-hours-off",
+        action: "observe",
+      },
+      {
+        title: "Book a patient",
+        body: "Choose the patient, the doctor and one of the free times. How often repeats the visit every week, 2 weeks or 4 weeks. Another time, agreed with the doctor, books outside their hours. The doctor is told.",
+        anchor: "appointments-book",
+        action: "observe",
+        cue: "The same window opens from the patient's record and from Book follow-up in the consultation.",
+      },
+      {
+        title: "When the patient comes in",
+        body: "Click Check in, here or on Booked today at the front desk. It opens the visit with their doctor and room, gives the ticket number and bills the consultation. Registering them at the desk the usual way also marks the appointment.",
+      },
+    ],
+  },
+
   // ───────────────────────────────────────────────────────────────────────────
   {
     id: "cashier-payment",
@@ -406,6 +524,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
         anchor: "soap-stepper",
         action: "observe",
         cue: "Click any section in this bar to jump to it.",
+      },
+      {
+        title: "Write the whole note from the keyboard",
+        body:
+          "Enter goes to the next box, and from the last box of a section to the next section. Shift+Enter starts a new line. Alt+1 to 4 jump to a section; Alt+M medicine, Alt+L lab, Alt+R scan, Alt+G diagnosis, Alt+T templates. If you want Enter to start a new line instead, press the button here.",
+        anchor: "soap-keyboard",
+        action: "observe",
+        cue: "Enter on the finished plan goes to Sign note; Enter again signs.",
       },
       {
         title: "Fill in the Chief Complaint",

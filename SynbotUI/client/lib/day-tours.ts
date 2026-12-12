@@ -85,8 +85,8 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Book and receive appointments",
       href: "/hospital/appointments",
-      body: "Appointments belong to a doctor's slots.",
-      points: ["Book Appointment: choose the patient and a free slot. Next available slot finds the soonest.", "When they come in, mark Arrived - that puts them straight on the queue."],
+      body: "Book: choose the patient, the doctor, then one of the doctor's free times.",
+      points: ["How often books the same time every week, 2 weeks or 4 weeks, for a patient who keeps coming back.", "Doctors' clinic hours: set when each doctor sees patients, and their days off. A doctor with no hours yet can still be booked - type the time you agreed with them.", "When they come in: Booked today on Front Desk, then Check in. It opens the visit with their doctor and room, and bills the consultation."],
     },
     {
       title: "Approve drugs for the pharmacy",
@@ -153,7 +153,8 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Your appointments",
       href: "/hospital/appointments",
-      body: "My appointments shows only the patients booked into your slots.",
+      body: "My appointments shows only the patients booked to see you. Set when you can be seen on My clinic hours, once - the desk books patients into those times.",
+      points: ["My clinic hours: your days and times every week, and one patient every how many minutes. Your usual days from Hope can be used to start.", "Days off closes a day; if patients are already booked you get the list to call.", "Book follow-up in the consultation: pick the next visit before the patient leaves. You are told when somebody books or cancels with you."],
     },
     {
       title: "Your diary",

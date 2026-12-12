@@ -47,6 +47,7 @@ import PatientProfile        from "./pages/PatientProfile";
 import PatientRecordPrint     from "./pages/PatientRecordPrint";
 import ClinicalQueue         from "./pages/ClinicalQueue";
 import WardsAndBeds          from "./pages/WardsAndBeds";
+import Emergency             from "./pages/Emergency";
 import Laboratory            from "./pages/Laboratory";
 import PharmacyDispensing    from "./pages/PharmacyDispensing";
 import Inventory             from "./pages/Inventory";
@@ -193,6 +194,8 @@ const App = () => (
                 <Route path="/hospital/patients"          element={<HospitalPatients />} />
                 <Route path="/hospital/patients/:mrn"    element={<PatientProfile />} />
                 <Route path="/hospital/queue"            element={<ClinicalQueue />} />
+                <Route path="/hospital/emergency"        element={<Emergency />} />
+                <Route path="/hospital/emergency/:id"    element={<Emergency />} />
                 <Route path="/hospital/wards"            element={<WardsAndBeds />} />
                 <Route path="/hospital/lab"              element={<Laboratory />} />
                 <Route path="/hospital/pharmacy"         element={<PharmacyDispensing />} />

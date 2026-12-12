@@ -43,7 +43,13 @@ def day(v):
 
 def main():
     src = sqlite3.connect(STAGING)
-    rows = lambda t: [json.loads(r[0]) for r in src.execute(f"SELECT data FROM {t}")]
+    def rows(t):
+        """Newest staged version of each row, once (a table staged twice holds both)."""
+        latest = {}
+        for (d,) in src.execute(f"SELECT data FROM {t} ORDER BY id"):
+            r = json.loads(d)
+            latest[str(r.get("id")) if r.get("id") is not None else f"_row{len(latest)}"] = r
+        return list(latest.values())
     stores = {s["id"]: s["name"].strip() for s in rows("raw_hope_store_locations")}
     products = {p["id"]: p for p in rows("raw_hope_products") if p.get("is_deleted") != "1"}
     out = []

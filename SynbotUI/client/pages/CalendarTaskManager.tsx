@@ -18,7 +18,7 @@
  */
 
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
-import { useState, useMemo, useCallback, useRef } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   format,
@@ -59,7 +59,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -80,6 +79,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Calendar } from "@/components/ui/calendar";
+import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
@@ -208,13 +208,6 @@ const SchedulingCenter = () => {
   const [filterDoctor, setFilterDoctor] = useState("all");
   const [filterDept, setFilterDept] = useState("all");
   const [showApptDialog, setShowApptDialog] = useState(false);
-  const [newApptDate, setNewApptDate] = useState("");
-  const [newApptSlotId, setNewApptSlotId] = useState("");
-  const [newApptReason, setNewApptReason] = useState("");
-  const [apptPatientQuery, setApptPatientQuery] = useState("");
-  const [apptDebouncedQuery, setApptDebouncedQuery] = useState("");
-  const apptSearchDebounceRef = useRef<ReturnType<typeof setTimeout>>();
-  const [selectedApptPatient, setSelectedApptPatient] = useState<any | null>(null);
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [newTask, setNewTask] = useState({ title: "", description: "", priority: "medium", due_date: "" });
 
@@ -255,35 +248,6 @@ const SchedulingCenter = () => {
     queryFn: () => (api.hospital.appointments as any).doctors(),
     staleTime: 300_000,
   });
-
-  const { data: apptPatientSearchData, isFetching: apptPatientSearching } = useQuery({
-    queryKey: ["sched-patient-search", apptDebouncedQuery],
-    queryFn: () => api.hospital.patients.search(apptDebouncedQuery),
-    enabled: showApptDialog && !selectedApptPatient && apptDebouncedQuery.length >= 2,
-  });
-  const apptPatientResults: any[] = Array.isArray(apptPatientSearchData) ? apptPatientSearchData : (apptPatientSearchData?.patients ?? []);
-
-  const { data: newApptSlotsData, isFetching: newApptSlotsLoading } = useQuery({
-    queryKey: ["sched-new-appt-slots", newApptDate],
-    queryFn: () => api.hospital.appointments.listSlots({ date: newApptDate }),
-    enabled: showApptDialog && !!newApptDate,
-  });
-  const newApptSlots: any[] = Array.isArray(newApptSlotsData?.slots) ? newApptSlotsData.slots : [];
-
-  function handleApptPatientQueryChange(val: string) {
-    setApptPatientQuery(val);
-    if (apptSearchDebounceRef.current) clearTimeout(apptSearchDebounceRef.current);
-    apptSearchDebounceRef.current = setTimeout(() => setApptDebouncedQuery(val), 400);
-  }
-
-  function resetNewApptForm() {
-    setNewApptDate(format(new Date(), "yyyy-MM-dd"));
-    setNewApptSlotId("");
-    setNewApptReason("");
-    setApptPatientQuery("");
-    setApptDebouncedQuery("");
-    setSelectedApptPatient(null);
-  }
 
   useRealtimeChannel("calendar_tasks", (msg: any) => {
     if (msg?.event?.startsWith("calendar_event_")) queryClient.invalidateQueries({ queryKey: ["sched-events"] });
@@ -707,7 +671,7 @@ const SchedulingCenter = () => {
         </div>
         <div className="p-3 space-y-2 mt-auto">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">Quick Actions</div>
-          <Button size="sm" className="w-full text-white" style={{ backgroundColor: "#17449E" }} onClick={() => { resetNewApptForm(); setShowApptDialog(true); }}>
+          <Button size="sm" className="w-full text-white" style={{ backgroundColor: "#17449E" }} onClick={() => setShowApptDialog(true)}>
             <Plus className="mr-2 h-4 w-4" />New Appointment
           </Button>
           <Button size="sm" variant="outline" className="w-full" onClick={() => setShowTaskDialog(true)}>
@@ -775,83 +739,7 @@ const SchedulingCenter = () => {
       </Dialog>
 
       {/* APPOINTMENT DIALOG */}
-      <Dialog open={showApptDialog} onOpenChange={(o) => { setShowApptDialog(o); if (!o) resetNewApptForm(); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>New Appointment</DialogTitle><DialogDescription>Book a patient into an available slot</DialogDescription></DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs">Patient *</Label>
-              {!selectedApptPatient ? (
-                <>
-                  <Input placeholder="Search patient by name, phone, or HMO ID…" value={apptPatientQuery}
-                    onChange={e => handleApptPatientQueryChange(e.target.value)} />
-                  {apptPatientSearching && <p className="text-xs text-muted-foreground">Searching…</p>}
-                  {apptPatientResults.length > 0 && (
-                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                      {apptPatientResults.map((p: any) => (
-                        <button key={p.id}
-                          className="w-full text-left rounded-md border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
-                          onClick={() => setSelectedApptPatient(p)}>
-                          <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
-                          <p className="text-muted-foreground">MRN: {p.mrn} · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {apptDebouncedQuery.length >= 2 && !apptPatientSearching && apptPatientResults.length === 0 && (
-                    <p className="text-xs text-muted-foreground">No patients found.</p>
-                  )}
-                </>
-              ) : (
-                <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium">{selectedApptPatient.first_name} {selectedApptPatient.middle_name} {selectedApptPatient.last_name}</p>
-                    <p className="text-xs text-muted-foreground font-mono">{selectedApptPatient.mrn}</p>
-                  </div>
-                  <Button variant="ghost" size="sm" onClick={() => setSelectedApptPatient(null)}>Change</Button>
-                </div>
-              )}
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Date</Label>
-              <Input type="date" value={newApptDate} onChange={e => { setNewApptDate(e.target.value); setNewApptSlotId(""); }} />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Available Slot *</Label>
-              <Select value={newApptSlotId} onValueChange={setNewApptSlotId} disabled={newApptSlotsLoading || newApptSlots.length === 0}>
-                <SelectTrigger>
-                  <SelectValue placeholder={newApptSlotsLoading ? "Loading slots…" : newApptSlots.length === 0 ? "No slots available this date" : "Select a slot"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {newApptSlots.map((s: any) => (
-                    <SelectItem key={s.id} value={String(s.id)}>
-                      {s.start_time?.slice(0, 5)}{s.provider_name ? ` — ${s.provider_name}` : ""}{s.department ? ` (${s.department})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Reason for visit</Label>
-              <Input placeholder="Reason for visit" value={newApptReason} onChange={e => setNewApptReason(e.target.value)} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowApptDialog(false)}>Cancel</Button>
-            <Button disabled={!selectedApptPatient || !newApptSlotId} style={{ backgroundColor: "#17449E" }} className="text-white" onClick={async () => {
-              try {
-                await api.hospital.appointments.book({ patient_id: selectedApptPatient.id, slot_id: parseInt(newApptSlotId), reason: newApptReason || undefined });
-                invalidateAppts();
-                toast({ title: "Appointment booked successfully" });
-                setShowApptDialog(false);
-                resetNewApptForm();
-              } catch (err: any) {
-                toast({ title: "Booking failed", description: err?.message ?? "Unknown error", variant: "destructive" });
-              }
-            }}>Book Appointment</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <BookAppointmentDialog open={showApptDialog} onOpenChange={setShowApptDialog} />
 
     </motion.div>
   );
