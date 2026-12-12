@@ -113,7 +113,7 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
     active-encounter lookup endpoint so the two can never drift apart."""
     existing = (
         db.table(TABLE_ENCOUNTERS)
-        .select("id,queue_number,status,department,encounter_type,created_at")
+        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at")
         .eq("patient_id", patient_id)
         .neq("status", "discharged")
         .is_("external_source", None)

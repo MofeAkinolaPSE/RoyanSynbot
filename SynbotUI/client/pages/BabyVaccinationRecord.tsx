@@ -1,3 +1,4 @@
+import { showPaymentNeeded } from "@/lib/pay-first";
 import { useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -146,7 +147,11 @@ export default function BabyVaccinationRecord() {
       qc.invalidateQueries({ queryKey: ["baby-immunisation-history", patientId] });
       qc.invalidateQueries({ queryKey: ["immunisation-babies"] });
     },
-    onError: () => toast({ title: "Failed to log immunisation", variant: "destructive" }),
+    onError: async (e: any) => {
+      qc.invalidateQueries({ queryKey: ["immunisation-queue"] });
+      if (await showPaymentNeeded(e)) return;   // the form stays open: record it once the patient has paid
+      toast({ title: "Failed to log immunisation", description: e?.message, variant: "destructive" });
+    },
   });
 
   /** One vaccine from the chart (walkthrough, 9 Dec 2026): "Give now" bills it on today's visit; "Given earlier"

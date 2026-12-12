@@ -32,6 +32,7 @@ export default function BooksSales() {
   const [tab, setTab] = useState(params.get("tab") === "invoices" ? "register" : params.get("tab") ?? "register");
   const receiveFrom = (customerId: string) => { const p = new URLSearchParams(params); p.set("new", "receipt"); p.set("customer", customerId); setParams(p, { replace: true }); };
   const open = (k: string, v: string | null) => { const p = new URLSearchParams(params); v ? p.set(k, v) : p.delete(k); setParams(p, { replace: true }); };
+  const scancare = (params.get("company") ?? currentCompany()) === "SCN";
   return (
     <BooksShell title="Receivables — Patients, HMOs & Corporates"
                 actions={<>
@@ -49,6 +50,7 @@ export default function BooksSales() {
           <TabsTrigger value="refunds" data-tour-id="books-sales-refunds">Refunds</TabsTrigger>
           <TabsTrigger value="aging" data-tour-id="books-sales-aging">Aged receivables</TabsTrigger>
           <TabsTrigger value="statement" data-tour-id="books-sales-statement">Statement of account</TabsTrigger>
+          {scancare && <TabsTrigger value="lab">Lab tests sold</TabsTrigger>}
         </TabsList>
         <TabsContent value="register"><InvoiceRegister onOpen={(id) => open("invoice", id)} /></TabsContent>
         <TabsContent value="ledgers"><CustomerLedgers onReceive={receiveFrom} /></TabsContent>
@@ -57,6 +59,7 @@ export default function BooksSales() {
         <TabsContent value="refunds"><RefundList onOpen={(id) => open("refund", id)} /></TabsContent>
         <TabsContent value="aging"><AgedReceivables /></TabsContent>
         <TabsContent value="statement"><CustomerStatement /></TabsContent>
+        {scancare && <TabsContent value="lab"><ScancareLabTests /></TabsContent>}
       </Tabs>
       <InvoiceForm open={params.get("new") === "invoice"} onClose={(id) => { open("new", null); if (id) open("invoice", id); }} />
       <ReceiptForm open={params.get("new") === "receipt"} onClose={() => { const p = new URLSearchParams(params); p.delete("new"); p.delete("customer"); setParams(p, { replace: true }); }} />
@@ -75,6 +78,82 @@ export default function BooksSales() {
 // ---------------------------------------------------------------------------
 // Lists
 // ---------------------------------------------------------------------------
+
+const LAB_STEP: Record<string, string> = { ordered: "Waiting for specimen", sample_collected: "Specimen taken", processing: "In the lab",
+  sent_out: "Sent out", resulted: "Result ready", cancelled: "Cancelled" };
+
+/** Scancare's books: the laboratory tests sold at Scancare's desk. Scancare takes the money for the scan and the lab test
+ *  together; this is the laboratory's part of it, test by test (12 Dec 2026). */
+function ScancareLabTests() {
+  const [search, setSearch] = useState("");
+  const [range, setRange] = useState({ from: monthStart(), to: today() });
+  const { data, isLoading, error } = useBooks<any>(["scancare-lab-tests", search, range], "/sales/lab-tests", { search, from: range.from, to: range.to });
+  const t = data?.totals ?? {};
+  const rows: Dict[] = data?.items ?? [];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-[240px] flex-1"><FilterBar search={{ value: search, onChange: setSearch, placeholder: "Test, client, hospital number or invoice" }} /></div>
+        <DateRange from={range.from} to={range.to} onChange={(f, to) => setRange({ from: f ?? range.from, to })} />
+      </div>
+      {isLoading && <Loading />}<ErrorNote error={error} />
+      {data && <>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <Stat label="Lab tests sold" value={t.tests ?? 0} sub={`${t.clients ?? 0} client${t.clients === 1 ? "" : "s"}`} />
+          <Stat label="Lab money" value={<Amount value={t.amount} />} sub="the tests' full price" />
+          <Stat label="Paid at Scancare" value={<Amount value={t.paid} />} tone="good" sub={Number(t.claim) > 0 ? <>+ <Amount value={t.claim} /> on HMO / staff cover</> : undefined} />
+          <Stat label="Still owed by clients" value={<Amount value={t.owed} />} tone={Number(t.owed) > 0 ? "warn" : undefined} />
+        </div>
+        {rows.length === 0 ? <Section><Empty>No lab tests were sold at Scancare in this period.</Empty></Section> : <>
+          <Section title={`Lab tests sold at Scancare (${rows.length})`} actions={<CsvButton filename="scancare-lab-tests.csv" rows={rows}
+            columns={[{ key: "date", label: "Date" }, { key: "bill_number", label: "Invoice" }, { key: "client", label: "Client" }, { key: "mrn", label: "Hospital no." },
+              { key: "test", label: "Test" }, { key: "amount", label: "Amount" }, { key: "paid", label: "Paid" }, { key: "claim", label: "On cover" },
+              { key: "owed", label: "Owed" }, { key: "lab_status", label: "At the lab" }]} />}>
+            <Table>
+              <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Invoice</TableHead><TableHead>Client</TableHead><TableHead>Test</TableHead><TableHead>Payer</TableHead>
+                <TableHead className="text-right">Amount</TableHead><TableHead className="text-right">Paid</TableHead><TableHead className="text-right">On cover</TableHead>
+                <TableHead className="text-right">Owed</TableHead><TableHead>At the lab</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {rows.map((r) => (
+                  <TableRow key={r.id} className="cursor-pointer hover:bg-muted/50" onClick={() => window.open(`#/hospital/billing/${r.bill_id}/invoice`, "_blank")}>
+                    <TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
+                    <TableCell className="font-mono text-xs">{r.bill_number}</TableCell>
+                    <TableCell>{r.client}<span className="block font-mono text-xs text-muted-foreground">{r.mrn}</span></TableCell>
+                    <TableCell className="font-medium">{r.test}</TableCell>
+                    <TableCell className="text-xs">{r.payer_type === "private" ? "Client" : r.payer_name ?? (r.payer_type === "staff" ? "Staff" : "HMO")}</TableCell>
+                    <TableCell className="text-right"><Amount value={r.amount} /></TableCell>
+                    <TableCell className="text-right"><Amount value={r.paid} blankZero /></TableCell>
+                    <TableCell className="text-right"><Amount value={r.claim} blankZero /></TableCell>
+                    <TableCell className="text-right"><Amount value={r.owed} blankZero /></TableCell>
+                    <TableCell className="text-xs">{LAB_STEP[r.lab_status] ?? r.lab_status ?? ""}</TableCell>
+                  </TableRow>
+                ))}
+                <TableRow className="border-t-2 font-semibold">
+                  <TableCell colSpan={5}>Total</TableCell>
+                  <TableCell className="text-right"><Amount value={t.amount} bold /></TableCell><TableCell className="text-right"><Amount value={t.paid} bold /></TableCell>
+                  <TableCell className="text-right"><Amount value={t.claim} bold /></TableCell><TableCell className="text-right"><Amount value={t.owed} bold /></TableCell><TableCell />
+                </TableRow>
+              </TableBody>
+            </Table>
+          </Section>
+          <Section title="By test">
+            <Table>
+              <TableHeader><TableRow><TableHead>Test</TableHead><TableHead className="text-right">Sold</TableHead><TableHead className="text-right">Amount</TableHead>
+                <TableHead className="text-right">Paid</TableHead><TableHead className="text-right">On cover</TableHead><TableHead className="text-right">Owed</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {(data.by_test as Dict[]).map((r) => (
+                  <TableRow key={r.test}><TableCell>{r.test}</TableCell><TableCell className="text-right">{r.count}</TableCell>
+                    <TableCell className="text-right"><Amount value={r.amount} /></TableCell><TableCell className="text-right"><Amount value={r.paid} blankZero /></TableCell>
+                    <TableCell className="text-right"><Amount value={r.claim} blankZero /></TableCell><TableCell className="text-right"><Amount value={r.owed} blankZero /></TableCell></TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Section>
+        </>}
+      </>}
+    </div>
+  );
+}
 
 function InvoiceList({ onOpen }: { onOpen: (id: string) => void }) {
   const [search, setSearch] = useState("");

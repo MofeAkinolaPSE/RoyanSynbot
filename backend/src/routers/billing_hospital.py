@@ -2445,9 +2445,14 @@ def release_bill(bill_id: int, payload: ReleaseRequest, user=Depends(verify_jwt)
 
 
 class OrderRelease(BaseModel):
-    source: str = Field(..., pattern="^(lab_order|radiology_order|prescription)$")
+    source: str = Field(..., pattern="^(lab_order|radiology_order|prescription|theatre_case)$")
     source_id: str
     reason: str = Field(..., min_length=3)
+
+
+class OrderToBill(BaseModel):
+    source: str = Field(..., pattern="^(lab_order|radiology_order|prescription|theatre_case)$")
+    source_id: str
 
 
 @router.post("/releases")
@@ -2460,6 +2465,18 @@ def release_order(payload: OrderRelease, user=Depends(require_role("admin", "fin
                      released_at=now()""", (payload.source, payload.source_id, payload.reason, user.get("email") or user.get("sub")))
     _audit("order_released_unpaid", payload.model_dump(), user, payload.source, payload.source_id)
     return {"ok": True}
+
+
+@router.post("/orders/bill", status_code=201)
+def bill_order(payload: OrderToBill, user=Depends(verify_jwt)):
+    """The department found an order with no bill yet: raise it, so the patient can go and pay at the cashier."""
+    from src.services.stage_billing import bill_one
+    out = bill_one(payload.source, int(payload.source_id), user)
+    if out.get("unpriced"):
+        raise HTTPException(status_code=422, detail=f"{out['unpriced']} has no price on file. The cashier sets it when billing the visit.")
+    if not out:
+        raise HTTPException(status_code=409, detail="This order is already on a bill, or it is not on a visit.")
+    return out
 
 
 @router.get("/clearance")

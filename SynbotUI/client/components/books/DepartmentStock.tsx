@@ -12,6 +12,7 @@ import { act, Amount, CsvButton, Empty, ErrorNote, Loading, Section, Stat, useBo
 import { books, Dict, fmtDate, naira, num, today } from "@/lib/books-api";
 import { askConfirm } from "@/lib/ask";
 import { StockKindChoice } from "@/components/stores/SupplierInvoiceFields";
+import { ItemUses, UsedForPicker, type UsePick } from "@/components/stores/StoreUses";
 
 
 /** Where the store screens read and write: Roy Books (finance's view, can put a store in the books) or the departments'
@@ -314,6 +315,9 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
   const { data: full } = useStore<Dict>(["dept-item", batchId], `/inventory/department-stock/${batchId}`, undefined, !!given && batchId != null);
   const item: Dict | null = given ? { ...given, ...(full ?? {}) } : null;
   const [f, setF] = useState({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "" });
+  const [picked, setPicked] = useState<UsePick[]>([]);       // the patients a use was for
+  const [allBatches, setAllBatches] = useState(false);
+  useEffect(() => { setPicked([]); setAllBatches(false); }, [given?.id]);
   const [busy, setBusy] = useState(false);
   const { data: history } = useStore<Dict[]>(["dept-moves", item?.id], `/inventory/department-stock/${item?.id}/moves`, undefined, !!item);
   const move = MOVES.find((m) => m.value === f.move_type)!;
@@ -327,6 +331,17 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
   const batches: Dict[] = (full?.batches ?? (item ? [item] : [])) as Dict[];
   const totalQty = batches.reduce((n, b) => n + Number(b.quantity ?? 0), 0);
   const totalValue = batches.reduce((n, b) => n + Number(b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)), 0);
+
+  // The server sends them newest delivery first: in date with stock, then expired, then used up (the lab, 12 Dec 2026:
+  // "they have to scroll through expired older batches").
+  const isOld = (b: Dict) => !!b.expired || (!!b.expiry_date && b.expiry_date < today());
+  const good = batches.filter((b) => Number(b.quantity) > 0 && !isOld(b));
+  const oldStock = batches.filter((b) => Number(b.quantity) > 0 && isOld(b));
+  const usedUp = batches.filter((b) => Number(b.quantity) <= 0);
+  const firstToExpire = good.length > 1 ? [...good].filter((b) => b.expiry_date).sort((a, b) => (a.expiry_date < b.expiry_date ? -1 : 1))[0]?.id : undefined;
+  const shownBatches = allBatches ? batches : batches.filter((b) => Number(b.quantity) > 0);
+  const pick = (p: UsePick[]) => { setPicked(p); setF((x) => ({ ...x, quantity: p.length ? String(p.length) : "" })); };
+  const forPatients = f.move_type === "ISSUE" && picked.length > 0;
 
   // In / out by month from the movement history — the department's trend without a chart library.
   const trend = useMemo(() => {
@@ -346,10 +361,12 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
   const submit = async () => {
     setBusy(true);
     const r = await act(() => api.post(`/inventory/department-stock/${item!.id}/adjust`, {
-      move_type: f.move_type, quantity: f.quantity, reason: f.reason, unit_cost: f.unit_cost || undefined,
+      move_type: f.move_type, quantity: f.quantity, reason: f.reason,
+      uses: forPatients ? picked.map((p) => ({ patient_id: p.patient_id, lab_order_id: p.lab_order_id ?? undefined, service: p.service ?? undefined })) : undefined,
+      unit_cost: f.unit_cost || undefined,
       batch_number: f.batch_number || undefined, expiry_date: f.expiry_date || undefined }), "Stock updated");
     setBusy(false);
-    if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); setF({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "" }); onClose(); }
+    if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); qc.invalidateQueries({ queryKey: ["stores"] }); setPicked([]); setF({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "" }); onClose(); }
   };
   // Receive a new delivery = a new batch on this item's shelf (same as Add item, item already chosen).
   const receiveSubmit = async () => {
@@ -368,7 +385,7 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
   const footer = tab !== "adjust" ? undefined
     : mode === "receive"
       ? <Button disabled={busy || !rf.quantity} onClick={receiveSubmit}>{busy ? "Saving…" : rfFree ? "Add free stock" : "Add stock"}</Button>
-      : <Button disabled={busy || !f.quantity || !f.reason.trim() || after < 0 || after === cur} onClick={submit}>{busy ? "Saving…" : "Save movement"}</Button>;
+      : <Button disabled={busy || !f.quantity || (!f.reason.trim() && !forPatients) || after < 0 || after === cur} onClick={submit}>{busy ? "Saving…" : "Save movement"}</Button>;
 
   const cell = "px-2 py-1.5";
   return (
@@ -379,8 +396,9 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
         <Tabs value={tab} onValueChange={setTab} className="space-y-3">
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="detail">Detail</TabsTrigger>
-            <TabsTrigger value="stock">Stock ({batches.length})</TabsTrigger>
+            <TabsTrigger value="stock">Stock ({good.length + oldStock.length})</TabsTrigger>
             <TabsTrigger value="pricing">Pricing</TabsTrigger>
+            <TabsTrigger value="uses">Used for</TabsTrigger>
             <TabsTrigger value="trend">Trend</TabsTrigger>
             <TabsTrigger value="bincard">Bin card</TabsTrigger>
             <TabsTrigger value="adjust" data-tour-id="stock-adjust-tab">Adjust / Receive</TabsTrigger>
@@ -408,7 +426,7 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
           <TabsContent value="stock" className="mt-0">
             <Table>
               <TableHeader><TableRow><TableHead>Batch</TableHead><TableHead>Made</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
-              <TableBody>{batches.map((b) => (
+              <TableBody>{shownBatches.map((b) => (
                 <TableRow key={b.id} className={b.expired || (b.expiry_date && b.expiry_date < today()) ? "text-red-600" : ""}>
                   <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}{b.is_free && <span className="ml-1 rounded bg-emerald-100 px-1 font-sans text-[10px] font-medium text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200">FREE</span>}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{b.manufacture_date ? fmtDate(b.manufacture_date) : "—"}</TableCell>
@@ -419,6 +437,16 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
                 </TableRow>
               ))}</TableBody>
             </Table>
+            {usedUp.length > 0 && (
+              <button type="button" onClick={() => setAllBatches((v) => !v)} className="mt-2 text-xs text-primary hover:underline">
+                {allBatches ? "Hide" : "Show"} {usedUp.length} used up batch{usedUp.length === 1 ? "" : "es"}
+              </button>
+            )}
+          </TabsContent>
+
+          {/* ── Used for (patients) ── */}
+          <TabsContent value="uses" className="mt-0">
+            {tab === "uses" && <ItemUses dept={item.department} item={item.item_name} />}
           </TabsContent>
 
           {/* ── Pricing ── */}
@@ -462,7 +490,7 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
                         <td className={`${cell} text-right text-green-600 dark:text-green-400`}>{isIn ? num(qv) : ""}</td>
                         <td className={`${cell} text-right`}>{isIn ? "" : num(qv)}</td>
                         <td className={`${cell} text-right font-medium`}>{num(m.quantity_after)}</td>
-                        <td className={`${cell} max-w-[160px] truncate`}>{m.reason}</td>
+                        <td className={`${cell} max-w-[200px]`}>{m.used_for || m.reason}{m.used_for && m.reason && <span className="block text-muted-foreground">{m.reason}</span>}</td>
                       </tr>
                     );
                   })}</tbody>
@@ -507,7 +535,11 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
                 {batches.length > 1 && (
                   <div className="space-y-1"><Label className="text-xs">Batch</Label>
                     <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={String(batchId ?? "")} onChange={(e) => setBatchId(Number(e.target.value))}>
-                      {batches.map((b: Dict) => <option key={b.id} value={b.id}>{b.batch_number ?? "no batch no."} · expires {b.expiry_date ? fmtDate(b.expiry_date) : "—"} · {num(b.quantity)} on the shelf</option>)}
+                      {([["On the shelf, newest first", good], ["Expired", oldStock], ["Used up", usedUp]] as [string, Dict[]][]).filter(([, l]) => l.length).map(([g, l]) => (
+                        <optgroup key={g} label={g}>
+                          {l.map((b) => <option key={b.id} value={b.id}>{b.batch_number ?? "no batch no."}, {num(b.quantity)} on the shelf{b.expiry_date ? `, expires ${fmtDate(b.expiry_date)}` : ""}{b.id === firstToExpire ? " (expires first)" : ""}</option>)}
+                        </optgroup>
+                      ))}
                     </select></div>
                 )}
                 <div className="grid grid-cols-3 gap-2 rounded-md border px-3 py-2 text-xs">
@@ -521,13 +553,17 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
                   </select>
                   <p className="text-xs text-muted-foreground">{move.hint}</p>
                 </div>
+                {f.move_type === "ISSUE" && (
+                  <div className="space-y-1"><Label className="text-xs">Used for which patients</Label>
+                    <UsedForPicker dept={item.department} item={item.item_name} picked={picked} onChange={pick} /></div>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1"><Label className="text-xs">{f.move_type === "COUNT" ? "Quantity counted" : "Quantity"}</Label>
                     <Input type="number" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
                   <div className="space-y-1"><Label className="text-xs">Unit cost (blank = current)</Label>
                     <Input type="number" placeholder={item.unit_cost ? String(item.unit_cost) : "0"} value={f.unit_cost} onChange={(e) => setF({ ...f, unit_cost: e.target.value })} /></div>
                 </div>
-                <div className="space-y-1"><Label className="text-xs">Reason</Label><Input placeholder="e.g. Used for FBC runs this week, monthly count" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
+                <div className="space-y-1"><Label className="text-xs">{forPatients ? "Note (optional)" : "Reason"}</Label><Input placeholder={forPatients ? "The patients and their tests are recorded for you" : "e.g. Quality control, monthly count"} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
                 {f.quantity && (
                   <div className={`rounded-md border px-3 py-2 text-sm ${after < 0 ? "border-red-400 text-red-600" : ""}`}>
                     {num(cur)} → <span className="font-semibold">{num(after)}</span> on the shelf · {naira(Math.abs(after - cur) * cost)} at cost

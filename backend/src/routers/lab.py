@@ -23,6 +23,7 @@ import os
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -160,6 +161,8 @@ class AnalyteDef(BaseModel):
     # analytes whose range isn't a simple numeric low/high. report_parameters
     # prefers this over the computed low-high when present.
     reference_range: Optional[str] = None
+    options: Optional[List[str]] = None       # answers to choose from; an empty list = typed, whatever the standard template says
+    section: Optional[str] = None             # the sub-heading it prints under
 
     model_config = {"extra": "ignore"}
 
@@ -452,20 +455,17 @@ def place_lab_order(payload: LabOrderCreate, user=Depends(verify_jwt)):
 
     data = payload.model_dump(exclude_none=True)
 
-    # Lab-initiated order (no encounter supplied): attach to the patient's open
-    # visit so the test still flows to billing. No open visit -> refuse, rather
-    # than create an unbilled orphan order (finance integrity, the top theme).
-    if not data.get("encounter_id"):
-        from src.fin.db import tx as _tx
-        from src.services.encounter_service import get_active_encounter
-        with _tx() as conn:
-            enc = get_active_encounter(conn, payload.patient_id)
-        if not enc:
-            raise HTTPException(
-                status_code=422,
-                detail="This patient has no open visit. Register or queue them in OPD first so the test can be billed.",
-            )
+    # The lab raised it (no encounter supplied): it goes on the patient's open visit here - never on an old visit
+    # imported from Hope - or opens a lab-only visit, and it is billed at once so the patient pays at the cashier
+    # before the specimen is taken (12 Dec 2026).
+    by_lab = not data.get("encounter_id")
+    if by_lab:
+        from src.routers.queue_clinical import SERVICE_ONLY_PURPOSES, open_encounter_for_patient
+        enc, already = open_encounter_for_patient(payload.patient_id, department="Laboratory & Diagnostics",
+                                                  actor_sub=user.get("sub"), visit_purpose="lab")
         data["encounter_id"] = enc["id"]
+        if already and enc.get("visit_purpose") in SERVICE_ONLY_PURPOSES and enc.get("status") != "lab_ordered":
+            db.table("royan_encounters").update({"status": "lab_ordered"}).eq("id", enc["id"]).execute()
 
     data["ordered_by"] = payload.ordered_by or user.get("sub") or "system"
     data["status"] = "ordered"
@@ -484,7 +484,34 @@ def place_lab_order(payload: LabOrderCreate, user=Depends(verify_jwt)):
         subject_type="lab_order",
         subject_id=str(order.get("id") or ""),
     )
-    return {"ok": True, "order": order}
+    out = {"ok": True, "order": order}
+    if by_lab and order.get("id"):
+        from src.fin.db import q1 as _q1, tx as _tx
+        from src.services.stage_billing import bill_one
+        with _tx() as conn:
+            visit = _q1(conn, "SELECT encounter_type, bed_id, queue_number FROM royan_encounters WHERE id=%s", (data["encounter_id"],)) or {}
+        out["queue_number"] = visit.get("queue_number")
+        if (visit.get("encounter_type") or "outpatient") == "outpatient" and not visit.get("bed_id"):   # admitted: the running bill
+            try:
+                billed = bill_one("lab_order", order["id"], user)
+                out.update({"bill": billed.get("bill"), "unpriced": billed.get("unpriced")})
+            except Exception as exc:   # the order stands; it shows on the cashier's "to bill" list
+                logger.error("Billing lab order %s failed: %s", order["id"], exc)
+        out["payment"] = _payment(order["id"])
+    return out
+
+
+def _payment(order_id: int) -> dict:
+    """The pay-first answer for a test: {ok, reason, bill_number} - private outpatients pay before any of the work."""
+    from src.services.stage_billing import clearance
+    c = clearance("lab_order", order_id)
+    return {"ok": bool(c.get("ok")), "reason": c.get("reason"), "bill_id": c.get("bill_id"), "bill_number": c.get("bill_number")}
+
+
+def _require_paid(order_id: int) -> None:
+    """Nothing is done on a test that is not paid for: not the specimen, the send-out, the result or the report."""
+    from src.services.stage_billing import require_clearance
+    require_clearance("lab_order", order_id)
 
 
 @router.get("/stats")
@@ -579,6 +606,12 @@ def list_lab_orders(
 
     # "Req. By" on the worklist is a name, not a raw JWT sub.
     attach_staff_names(orders, {"ordered_by": "ordered_by_name"})
+    for o in orders:
+        if o.get("status") in ("ordered", "sample_collected", "processing", "sent_out"):
+            try:
+                o["payment"] = _payment(o["id"])
+            except Exception as exc:
+                logger.info("payment check skipped for lab order %s: %s", o.get("id"), exc)
     return {"orders": orders, "count": len(orders)}
 
 
@@ -602,6 +635,8 @@ def get_lab_order(order_id: int, user=Depends(verify_jwt)):
         })
     attach_staff_names(specimens.data or [], {"collected_by": "collected_by_name", "received_by": "received_by_name"})
     attach_staff_names([order], {"ordered_by": "ordered_by_name"})   # a name on the panel, never the login id
+    if not result and order.get("status") != "cancelled" and not order.get("external_source"):
+        order["payment"] = _payment(order_id)
     return {"order": order, "result": result, "specimens": specimens.data or []}
 
 
@@ -611,8 +646,7 @@ def collect_sample(order_id: int, payload: SampleCollectedRequest, user=Depends(
     order = _get_order(order_id)
     if order["status"] != "ordered":
         raise HTTPException(status_code=409, detail=f"Order is '{order['status']}'; sample collection requires 'ordered' status")
-    from src.services.stage_billing import require_clearance   # pay before the sample is taken (private outpatients)
-    require_clearance("lab_order", order_id)
+    _require_paid(order_id)   # pay before the sample is taken (private outpatients)
 
     now_iso = datetime.now(timezone.utc).isoformat()
     specimen_type = payload.specimen_type or order.get("sample_type") or "blood"
@@ -678,6 +712,7 @@ def receive_specimen(order_id: int, payload: ReceiveRequest, user=Depends(verify
     order = _get_order(order_id)
     if order["status"] != "sample_collected":
         raise HTTPException(status_code=409, detail=f"Order is '{order['status']}'; receiving requires 'sample_collected' status")
+    _require_paid(order_id)
 
     now_iso = datetime.now(timezone.utc).isoformat()
     specimen = _get_specimen_for_order(order_id, payload.specimen_id, ("collected",))
@@ -740,6 +775,8 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
             status_code=409,
             detail="Result already verified — use POST /lab/orders/{order_id}/result/amend to correct it",
         )
+    if not existing:
+        await run_in_threadpool(_require_paid, order_id)
     if not existing and order["status"] == "sample_collected":   # collected before the one-click change: receive now
         db.table(TABLE_LAB_ORDERS).update({"status": "processing"}).eq("id", order_id).execute()
         order["status"] = "processing"
@@ -766,6 +803,12 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
     # Update order status
     db.table(TABLE_LAB_ORDERS).update({"status": "resulted", "updated_at": datetime.now(timezone.utc).isoformat()}).eq("id", order_id).execute()
     _advance_encounter_after_result(order.get("encounter_id"))
+
+    # the first result: the test was done, so what it uses comes off the lab's shelf (services/store_use)
+    stock_used = []
+    if not existing:
+        from src.services.store_use import take_for_order_safely
+        stock_used = await run_in_threadpool(take_for_order_safely, order_id, str(user.get("email") or user.get("sub") or "lab"))
 
     res_row = result.data[0] if result.data else {**data, "id": existing["id"] if existing else None}
     alert = None
@@ -813,7 +856,7 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
             "test_name": order.get("test_name"),
             "is_critical": is_critical,
         })
-    return {"ok": True, "result": res_row, "alert": alert, "critical_lines": [l["text"] for l in crit_lines]}
+    return {"ok": True, "result": res_row, "alert": alert, "critical_lines": [l["text"] for l in crit_lines], "stock_used": stock_used}
 
 
 @router.post("/orders/{order_id}/verify")
@@ -917,23 +960,50 @@ def list_result_versions(order_id: int, user=Depends(verify_jwt)):
 # transcribe Mindray readings into named fields per test, e.g. "Serum
 # Bilirubin" → "Total Bilirubin" / "Direct Bilirubin").
 
-@router.post("/templates", status_code=201)
+@router.get("/templates/overview")
+def lab_templates_overview(user=Depends(verify_jwt)):
+    """Every test with the lines its result form opens with, whether the lab set them, and what the lab is asked to check."""
+    from src.fin.db import plain, tx as _tx
+    from src.services.lab_templates import overview
+    with _tx() as conn:
+        return plain(overview(conn))
+
+
+@router.get("/templates/editor")
+def lab_template_editor(test_name: str = Query(..., min_length=1), catalog_id: Optional[int] = Query(None), user=Depends(verify_jwt)):
+    """One test's lines to edit: what is in use, the lines without the lab's changes, and who changed them."""
+    from src.fin.db import plain, tx as _tx
+    from src.services.lab_templates import editor
+    with _tx() as conn:
+        return plain(editor(conn, test_name, catalog_id))
+
+
+@router.post("/templates/reset", dependencies=[Depends(require_role("lab", "lab_tech", "laboratory", "admin", "management"))])
+def reset_lab_template(test_name: str = Query(..., min_length=1), user=Depends(verify_jwt)):
+    """Back to the lines the test had before the lab changed them. Past results and past versions are kept."""
+    db.table(TABLE_LAB_TEST_TEMPLATES).update({"is_active": False}).eq("test_name", test_name).eq("is_active", True).execute()
+    audit_event("lab_template_reset", {"test_name": test_name}, actor_id=user.get("sub"), subject_type="lab_test_template", subject_id=test_name)
+    return {"ok": True}
+
+
+@router.post("/templates", status_code=201, dependencies=[Depends(require_role("lab", "lab_tech", "laboratory", "admin", "management"))])
 def create_lab_template(payload: LabTemplateCreate, user=Depends(verify_jwt)):
     """Create a lab test template, or a new version if one is already active
     for this test_name (the prior version is deactivated, not deleted, so
     existing results keep resolving to the template they were entered against)."""
+    names = [a.name.strip().lower() for a in payload.analytes]
+    if len(set(names)) != len(names):
+        raise HTTPException(status_code=422, detail="Two lines have the same name")
     existing = (
         db.table(TABLE_LAB_TEST_TEMPLATES)
-        .select("id,version")
+        .select("id,version,is_active")
         .eq("test_name", payload.test_name)
-        .eq("is_active", True)
         .execute()
     )
-    next_version = 1
-    if existing.data:
-        for row in existing.data:
+    next_version = max([r["version"] for r in existing.data or []], default=0) + 1
+    for row in existing.data or []:
+        if row["is_active"]:
             db.table(TABLE_LAB_TEST_TEMPLATES).update({"is_active": False}).eq("id", row["id"]).execute()
-        next_version = max(r["version"] for r in existing.data) + 1
 
     data = {
         "test_name": payload.test_name,
@@ -1478,6 +1548,7 @@ def mark_sent_out(order_id: int, payload: SendOutRequest, user=Depends(verify_jw
     order = _get_order(order_id)
     if order["status"] in ("resulted", "cancelled"):
         raise HTTPException(status_code=409, detail=f"Cannot send out order with status '{order['status']}'")
+    _require_paid(order_id)
     db.table(TABLE_LAB_ORDERS).update({
         "status": "sent_out",
         "external_lab": payload.external_lab,
@@ -1560,6 +1631,8 @@ async def upload_lab_report(
     Stores the file locally and saves the URL in the lab result record.
     """
     order = _get_order(order_id)
+    if not _get_latest_result(order_id):
+        await run_in_threadpool(_require_paid, order_id)
 
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(

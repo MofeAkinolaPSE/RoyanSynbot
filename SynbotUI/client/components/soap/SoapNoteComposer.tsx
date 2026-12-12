@@ -185,8 +185,9 @@ export function SoapNoteComposer({
             });
             break;
         }
-      } catch {
-        failed.push(o.label);
+      } catch (e: any) {
+        // a vaccine waits for payment (its bill is raised): say so, the nurse records it once it is paid
+        failed.push(e?.status === 402 ? `${o.label} (${e.message})` : o.label);
       }
     }
     return failed;

@@ -1,3 +1,4 @@
+import { showPaymentNeeded } from "@/lib/pay-first";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -137,7 +138,10 @@ export function ANCWorkspacePanel({ anc: initialAnc, onClose, encounterId }: ANC
       setVisitForm({ ...emptyVisit });
       void qc.invalidateQueries({ queryKey: ["anc-visits", ancId] });
     },
-    onError: () => toast({ title: "Failed to record visit", variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await showPaymentNeeded(e)) return;
+      toast({ title: "Failed to record visit", description: e?.message, variant: "destructive" });
+    },
   });
 
   const deliveryMut = useMutation({

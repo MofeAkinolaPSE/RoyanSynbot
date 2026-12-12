@@ -244,7 +244,10 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
       toast({ title: finalize ? "Report saved - the result is ready" : "Report saved", description: finalize ? undefined : "Verify it to release the result." });
       setReportMode("view"); invalidateAll();
     },
-    onError: (e: any) => toast({ title: "Failed to save report", description: e.message, variant: "destructive" }),
+    onError: async (e: any) => {
+      if (await handlePayFirst(e, "radiology_order", orderId, payFirstRoles, toast, invalidateAll)) return;
+      toast({ title: "Failed to save report", description: e.message, variant: "destructive" });
+    },
   });
 
   const verifyMut = useMutation({

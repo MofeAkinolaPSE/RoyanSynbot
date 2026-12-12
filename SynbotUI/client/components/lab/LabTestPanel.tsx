@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  FlaskConical, Loader2, Save, Tags, Activity, Clock, AlertTriangle, ListChecks, Plus, X,
+  FlaskConical, Loader2, Save, Tags, Activity, Clock, AlertTriangle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   WorkspaceSheet, PanelHeaderIdentity, SectionLabel, DetailRow,
 } from "@/components/shared/panel-shared";
+import { TemplateEditor } from "@/components/lab/TemplateEditor";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -198,7 +199,7 @@ export function LabTestPanel({
               </TabsContent>
 
               <TabsContent value="template" className="mt-0">
-                {test.name && <ResultTemplateTab testName={test.name} catalogId={test.id} />}
+                {test.name && <TemplateEditor testName={test.name} catalogId={test.id} />}
               </TabsContent>
 
               <TabsContent value="pricing" className="mt-0 space-y-3">
@@ -303,121 +304,3 @@ export function LabTestPanel({
   );
 }
 
-/* ─── Result template editor ──────────────────────────────────────────────────
- * The analyte lines that pre-fill when the lab (or a clinical follow-up) enters
- * this test's result: one row per parameter, each with its unit and normal range.
- *
- * "for tests that don't have units, let's give them the opportunity to add those
- *  units, save them, so when they want to start imputing this patient test, they
- *  already have that unit and range exposed." Saves to royan_lab_test_templates;
- *  the backend versions it, so older results keep the template they were entered
- *  against. The result-entry pop-up reads these via /lab/parameters.
- */
-type TplRow = { name: string; unit: string; normal_low: string; normal_high: string; reference_range: string };
-const BLANK_ROW: TplRow = { name: "", unit: "", normal_low: "", normal_high: "", reference_range: "" };
-
-function ResultTemplateTab({ testName, catalogId }: { testName: string; catalogId?: number | string }) {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const [rows, setRows] = useState<TplRow[]>([]);
-  const [seeded, setSeeded] = useState(false);
-
-  // The active template, if one exists.
-  const tplQ = useQuery({
-    queryKey: ["lab-template-for-test", testName],
-    queryFn: () => api.hospital.lab.getTemplateForTest(testName),
-  });
-  // What the result pop-up currently shows (template, else last result here, else Hope's names) — used to seed a
-  // first draft so the team starts from whatever is already known rather than a blank slate.
-  const paramsQ = useQuery({
-    queryKey: ["lab-parameters-seed", testName],
-    queryFn: () => api.hospital.lab.parameters(testName),
-  });
-
-  const existing = tplQ.data?.template;
-  useEffect(() => {
-    if (seeded || tplQ.isLoading || paramsQ.isLoading) return;
-    const src: any[] = existing?.analytes?.length
-      ? existing.analytes
-      : (paramsQ.data?.parameters ?? []);
-    setRows(src.length
-      ? src.map((a: any) => ({
-          name: a.name ?? "", unit: a.unit ?? "",
-          normal_low: a.normal_low != null ? String(a.normal_low) : "",
-          normal_high: a.normal_high != null ? String(a.normal_high) : "",
-          reference_range: a.reference_range ?? "",
-        }))
-      : [{ ...BLANK_ROW, name: testName }]);
-    setSeeded(true);
-  }, [seeded, existing, tplQ.isLoading, paramsQ.isLoading, paramsQ.data, testName]);
-
-  const set = (i: number, k: keyof TplRow, v: string) =>
-    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
-
-  const save = useMutation({
-    mutationFn: () => {
-      const analytes = rows
-        .filter((r) => r.name.trim())
-        .map((r) => ({
-          name: r.name.trim(),
-          unit: r.unit.trim() || undefined,
-          normal_low: r.normal_low.trim() !== "" && !isNaN(Number(r.normal_low)) ? Number(r.normal_low) : undefined,
-          normal_high: r.normal_high.trim() !== "" && !isNaN(Number(r.normal_high)) ? Number(r.normal_high) : undefined,
-          reference_range: r.reference_range.trim() || undefined,
-        }));
-      if (!analytes.length) throw new Error("Add at least one analyte line with a name.");
-      return api.hospital.lab.createTemplate({ test_name: testName, catalog_id: catalogId ? Number(catalogId) : undefined, analytes });
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["lab-template-for-test", testName] });
-      void qc.invalidateQueries({ queryKey: ["lab-parameters-seed", testName] });
-      toast({ title: "Result template saved", description: "Values will pre-fill the next time this test is resulted." });
-    },
-    onError: (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" }),
-  });
-
-  if (tplQ.isLoading || paramsQ.isLoading) {
-    return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
-  }
-
-  return (
-    <section className="space-y-3">
-      <SectionLabel icon={<ListChecks className="h-3.5 w-3.5" />} label="Result parameters" />
-      <p className="text-xs text-muted-foreground">
-        Each line becomes a field the lab fills in when resulting this test — the unit and normal range show beside it,
-        so nothing has to be typed from memory and every report comes out the same.
-        {existing ? ` Editing creates version ${(existing.version ?? 1) + 1}; past results keep their version.` : " No template yet — the lines below are a starting point."}
-      </p>
-
-      <div className="grid grid-cols-[1fr_84px_72px_72px_110px_24px] gap-1.5 px-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-        <span>Analyte</span><span>Unit</span><span>Low</span><span>High</span><span>Range (text)</span><span />
-      </div>
-      {rows.map((r, i) => (
-        <div key={i} className="grid grid-cols-[1fr_84px_72px_72px_110px_24px] items-center gap-1.5">
-          <Input className="h-8 text-xs" value={r.name} onChange={(e) => set(i, "name", e.target.value)} placeholder="e.g. Total Bilirubin" />
-          <Input className="h-8 text-xs" value={r.unit} onChange={(e) => set(i, "unit", e.target.value)} placeholder="mg/dl" />
-          <Input className="h-8 text-xs" value={r.normal_low} onChange={(e) => set(i, "normal_low", e.target.value)} placeholder="0" />
-          <Input className="h-8 text-xs" value={r.normal_high} onChange={(e) => set(i, "normal_high", e.target.value)} placeholder="13.3" />
-          <Input className="h-8 text-xs" value={r.reference_range} onChange={(e) => set(i, "reference_range", e.target.value)} placeholder="or 'Negative'" />
-          <button type="button" aria-label="Remove line" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} className="text-muted-foreground hover:text-destructive">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ))}
-
-      <div className="flex items-center justify-between pt-1">
-        <Button type="button" size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => setRows((rs) => [...rs, { ...BLANK_ROW }])}>
-          <Plus className="h-3 w-3" /> Add line
-        </Button>
-        <Button type="button" size="sm" className="gap-1.5" disabled={save.isPending || !rows.some((r) => r.name.trim())} onClick={() => save.mutate()}>
-          {save.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-          Save template
-        </Button>
-      </div>
-      <p className="text-[11px] text-muted-foreground">
-        Leave Low/High blank and use the Range column for qualitative results (e.g. “Negative”, “No growth”) or ranges
-        that aren’t a simple number pair (e.g. “Male: 40-52”).
-      </p>
-    </section>
-  );
-}

@@ -1750,6 +1750,9 @@ export const api = {
         sendJson<any>('/billing_hospital/bills/' + billId + '/release', 'POST', { reason }),
       releaseOrder: (source: string, source_id: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/releases', 'POST', { source, source_id: String(source_id), reason }),
+      /** Raise the bill for one order nobody billed, so the patient can pay for it at the cashier. */
+      billOrder: (source: string, source_id: number | string) =>
+        sendJson<any>('/billing_hospital/orders/bill', 'POST', { source, source_id: String(source_id) }),
       clearance: (source: string, source_id: number | string) =>
         fetchRaw<any>('/billing_hospital/clearance?source=' + encodeURIComponent(source) + '&source_id=' + encodeURIComponent(String(source_id))),
       claimsForm: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/claims-form'),
@@ -2441,6 +2444,12 @@ export const api = {
         return fetchRaw<any>('/lab/templates' + (q ? '?' + q : ''));
       },
       createTemplate: (p: Record<string, any>) => sendJson<any>('/lab/templates', 'POST', p),
+      /** Every test with the lines its result form opens with, who changed it, and what the lab should check. */
+      templatesOverview: () => fetchRaw<any>('/lab/templates/overview'),
+      templateEditor: (testName: string, catalogId?: number | string) =>
+        fetchRaw<any>('/lab/templates/editor?test_name=' + encodeURIComponent(testName) + (catalogId ? '&catalog_id=' + catalogId : '')),
+      /** Back to the original lines: the lab's own version is switched off. */
+      resetTemplate: (testName: string) => sendJson<any>('/lab/templates/reset?test_name=' + encodeURIComponent(testName), 'POST', {}),
       getTemplateForTest: (testName: string) =>
         fetchRaw<any>('/lab/templates/for-test?test_name=' + encodeURIComponent(testName)),
     },
@@ -2459,10 +2468,9 @@ export const api = {
         return fetchRaw<any>('/radiology/scancare/overview' + (qs.toString() ? '?' + qs : ''));
       },
       billStudy: (orderId: number | string) => sendJson<any>('/radiology/orders/' + orderId + '/bill', 'POST', {}),
-      /** A payer's own prices for lab tests and scans by catalogue id; no payer -> Scancare's own list (its till clients). */
-      scancarePrices: (payerHmoId?: number | string) =>
-        fetchRaw<{ scancare: { id: number; name: string } | null; payer_hmo_id: number | null; lab: Record<string, number>; scan: Record<string, number> }>(
-          '/radiology/scancare/price-list' + (payerHmoId ? '?payer_hmo_id=' + payerHmoId : '')),
+      /** Scancare's own price list by catalogue id, for clients who pay at its till; every other payer is on the standard price. */
+      scancarePrices: () =>
+        fetchRaw<{ scancare: { id: number; name: string } | null; lab: Record<string, number>; scan: Record<string, number> }>('/radiology/scancare/price-list'),
       scancareWalkIn: (p: { patient_id: number; studies: number[]; lab_tests?: number[]; payer_type?: string; payer_hmo_id?: number; membership_id?: string; urgency?: string; clinical_indication?: string; referred_by?: string;
                             referral_source?: "self" | "royan" | "doctor"; referrer_id?: number }) =>
         sendJson<any>('/radiology/scancare/walk-in', 'POST', p),

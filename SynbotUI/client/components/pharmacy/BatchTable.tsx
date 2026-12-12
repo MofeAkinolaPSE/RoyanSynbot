@@ -32,6 +32,12 @@ function isExpiringSoon(iso?: string | null): boolean {
   return days >= 0 && days <= 30;
 }
 
+/** In date with stock first, the latest received on top; then the expired, then the used up. */
+function newestFirst(batches: Batch[]): Batch[] {
+  const rank = (b: Batch) => (b.quantity_on_hand <= 0 ? 2 : isExpired(b.expiry_date) ? 1 : 0);
+  return [...batches].sort((a, b) => rank(a) - rank(b) || String(b.received_at ?? "").localeCompare(String(a.received_at ?? "")) || b.id - a.id);
+}
+
 export function BatchTable({ batches, onAdjust, adjustingId }: {
   batches: Batch[];
   onAdjust: (batch: Batch, adjustment: number, reason: string) => void;
@@ -57,7 +63,7 @@ export function BatchTable({ batches, onAdjust, adjustingId }: {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {batches.map((b) => {
+          {newestFirst(batches).map((b) => {
             const expired = isExpired(b.expiry_date);
             const soon = !expired && isExpiringSoon(b.expiry_date);
             const draft = drafts[b.id] ?? "";
