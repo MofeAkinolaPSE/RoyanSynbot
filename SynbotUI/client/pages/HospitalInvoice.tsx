@@ -135,7 +135,7 @@ export default function HospitalInvoice() {
   const { bill, items, patient, encounter, inpatient_lines: inpatientLines, amount_in_words: amountInWords } = data;
   const docCompany = data.company ?? bill?.entity ?? "ROYAN";
   const company = brandOverride ?? normaliseBrand(docCompany);
-  const patientName = `${patient?.first_name ?? ""} ${patient?.last_name ?? ""}`.trim() || "—";
+  const patientName = [patient?.first_name, patient?.middle_name, patient?.last_name].filter(Boolean).join(" ") || "—";
   const admitted = !!encounter?.admitted;
   const receipts: any[] = data.receipts ?? data.payments ?? [];
 
@@ -399,7 +399,7 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
 }
 
 /** Royan's HMO claims form, filled from the visit; the patient's signature is the one taken on the pharmacy tablet. */
-function ClaimsForm({ f }: { f: any }) {
+export function ClaimsForm({ f, embedded = false }: { f: any; embedded?: boolean }) {
   const [brand, setBrand] = useState<Brand>(normaliseBrand(f.company));
   const company = (COMPANIES[brand] ?? COMPANIES.ROYAN).name;
   const sum = (rows: any[]) => rows.reduce((n, r) => n + num(r.cost), 0);
@@ -418,8 +418,8 @@ function ClaimsForm({ f }: { f: any }) {
   );
   const cell = "border border-gray-600 px-2 py-1";
   return (
-    <div className="min-h-screen bg-slate-100 print:bg-white">
-      <Toolbar label="Print claims form" brand={brand} onBrand={setBrand} />
+    <div className={embedded ? "" : "min-h-screen bg-slate-100 print:bg-white"}>
+      {!embedded && <Toolbar label="Print claims form" brand={brand} onBrand={setBrand} />}
       <Sheet narrow>
         <h1 className="text-center text-xl font-semibold tracking-wide">{company} CLAIMS FORM</h1>
         <p className="mb-4 text-center text-xs uppercase text-gray-600">{companyOf(brand).address}</p>
@@ -485,6 +485,7 @@ function ClaimsForm({ f }: { f: any }) {
             <p className="italic">Patient's Signature</p>
           </div>
         </div>
+        {f.dispensed_by && <p className="mt-3 text-xs">Drugs dispensed by: <span className="font-semibold">{f.dispensed_by}</span> (Pharmacy)</p>}
         <p className="mt-6 text-xs text-gray-500">Bill {f.bill_number} · Hospital No. {f.mrn ?? "—"}</p>
       </Sheet>
     </div>

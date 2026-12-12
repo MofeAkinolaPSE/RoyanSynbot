@@ -559,13 +559,13 @@ def list_lab_orders(
             pid_set = list({o["patient_id"] for o in orders if o.get("patient_id") is not None})
             if pid_set:
                 pt_rows = db.table(TABLE_PATIENTS).select(
-                    "id,mrn,first_name,last_name,gender,date_of_birth,blood_group,hmo_provider,phone"
+                    "id,mrn,first_name,middle_name,last_name,gender,date_of_birth,blood_group,hmo_provider,phone"
                 ).in_("id", pid_set).execute()
                 pt_map = {p["id"]: p for p in (pt_rows.data or [])}
                 for order in orders:
                     p = pt_map.get(order.get("patient_id"))
                     if p:
-                        fn = (p.get("first_name") or "").strip()
+                        fn = " ".join(x for x in ((p.get("first_name") or "").strip(), (p.get("middle_name") or "").strip()) if x)
                         ln = (p.get("last_name") or "").strip()
                         order["patient_name"]        = f"{fn} {ln}".strip() or None
                         order["patient_mrn"]         = p.get("mrn")
@@ -1491,12 +1491,13 @@ def mark_sent_out(order_id: int, payload: SendOutRequest, user=Depends(verify_jw
 # ─── The printed report (Scancare template) ───────────────────────────────────
 
 @router.get("/report")
-def lab_report(orders: str = Query(..., description="lab order ids, comma separated (one patient)"), user=Depends(verify_jwt)):
+def lab_report(orders: str = Query(..., description="lab order ids, comma separated (one patient)"),
+               names: bool = Query(False, description="print the laboratory staff's names on it"), user=Depends(verify_jwt)):
     """The lab result as the report the patient receives - built from what the lab entered (services/result_reports)."""
     from src.services.result_reports import lab_report as build
     ids = [int(x) for x in orders.split(",") if x.strip().isdigit()][:30]
     try:
-        out = build(ids)
+        out = build(ids, names)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:

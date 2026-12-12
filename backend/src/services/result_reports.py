@@ -93,7 +93,7 @@ def _patient_block(conn, patient_id: int, encounter_id: Optional[int], ref_by: O
     gender = (p.get("gender") or "").strip().title()
     age = _age(p.get("date_of_birth"))
     return {
-        "patient_name": " ".join(x for x in (p.get("first_name"), p.get("last_name")) if x).upper() or "-",
+        "patient_name": " ".join(x for x in (p.get("first_name"), p.get("middle_name"), p.get("last_name")) if x).upper() or "-",
         "patient_id": p.get("mrn"),
         "age_gender": "/".join(x for x in ((f"{age} Years" if age is not None else None), gender or None) if x) or "-",
         "mobile": p.get("phone"),
@@ -224,7 +224,9 @@ def _rows(results: List[Dict[str, Any]], test_name: str) -> tuple:
     return rows, notes
 
 
-def lab_report(order_ids: List[int]) -> Dict[str, Any]:
+def lab_report(order_ids: List[int], show_names: bool = False) -> Dict[str, Any]:
+    """`show_names`: the laboratory staff's names print on the report. Off unless asked for on that report (the lab's
+    request, 12 Dec 2026); the signature and the role always print. Who resulted and verified is still on the record."""
     if not order_ids:
         raise LookupError("No lab order given")
     with tx() as conn:
@@ -291,14 +293,22 @@ def lab_report(order_ids: List[int]) -> Dict[str, Any]:
     for sec in sections.values():
         for t in sec["tests"]:
             by, ver = people.get(str(t.pop("_resulted_by") or "")), people.get(str(t.pop("_verified_by") or ""))
-            t["reported_by"] = by["name"].title() if by else None
-            t["verified_by"] = ver["name"].title() if ver else None
+            t["reported_by"] = by["name"].title() if by and show_names else None
+            t["verified_by"] = ver["name"].title() if ver and show_names else None
     signatories, seen = [], set()
     for sid in signer_ids:
         p = people.get(str(sid)) if sid else None
         if p and p["name"] not in seen:
             seen.add(p["name"])
             signatories.append(p)
+    # the choice made on this report decides, for everyone who worked on it
+    signers = _with_signatures([{**p, "show_name": show_names} for p in signatories[:3]])
+    if not show_names:      # two unnamed lines with the same role and no signature say nothing: keep one
+        kept: List[Dict[str, Any]] = []
+        for s in signers:
+            if s["signature"] or not any(k["title"] == s["title"] for k in kept):
+                kept.append(s)
+        signers = kept
     got = [x for x in received if x]
     return {
         "kind": "lab", "company": "ROYAN",
@@ -307,7 +317,7 @@ def lab_report(order_ids: List[int]) -> Dict[str, Any]:
         "request_no": ", ".join(str(o["id"]) for o in orders),
         "sections": list(sections.values()),
         "note": NOTE,
-        "signatories": _with_signatures(signatories[:3]),
+        "signatories": signers, "shows_names": show_names,
         "complete": all(t["resulted"] for s in sections.values() for t in s["tests"]),
     }
 

@@ -327,7 +327,7 @@ export function ANCWorkspacePanel({ anc: initialAnc, onClose, encounterId }: ANC
                 <div className="space-y-2">
                   {babies.map((b: any) => (
                     <div key={b.id} className="flex items-center justify-between text-sm border-b border-border/50 pb-1.5 last:border-0">
-                      <span>{b.first_name} {b.last_name} · {b.gender ?? "—"} · MRN {b.mrn}</span>
+                      <span>{b.first_name} {b.middle_name} {b.last_name} · {b.gender ?? "—"} · MRN {b.mrn}</span>
                       <div className="flex gap-1">
                         <Button size="sm" variant="ghost" className="h-6 text-xs px-2"
                           onClick={() => navigate(`/hospital/immunisation/${b.id}`)}>

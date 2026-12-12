@@ -275,7 +275,7 @@ APPOINTMENT_STATUS_ALLOWED = {"booked", "confirmed", "arrived", "completed", "no
 LAB_ORDER_STATUS_ALLOWED = {"ordered", "sample_collected", "processing", "resulted", "sent_out", "cancelled"}
 LAB_URGENCY_ALLOWED = {"routine", "urgent", "stat"}
 LAB_INTERPRETATION_ALLOWED = {"normal", "abnormal", "critical", "inconclusive"}
-PRESCRIPTION_STATUS_ALLOWED = {"pending", "dispensed", "partially_dispensed", "cancelled", "returned"}
+PRESCRIPTION_STATUS_ALLOWED = {"pending", "dispensed", "partially_dispensed", "cancelled", "returned", "discontinued"}
 PRESCRIPTION_ROUTES_ALLOWED = {"oral", "iv", "im", "topical", "inhaled", "sublingual", "rectal", "other"}
 BILL_STATUS_ALLOWED = {"pending", "partial", "paid", "waived", "disputed", "written_off", "void"}
 CLAIM_STATUS_ALLOWED = {"submitted", "pre_authorised", "approved", "rejected", "paid", "disputed"}
@@ -512,6 +512,9 @@ STAFF_ROLES: list[str] = [
     "doctor",
     "nurse",
     "pharmacist",
+    # Pharmacy meeting (Dec 2026): a pharmacy technician dispenses like a pharmacist but does not set prices, edit
+    # drugs or the HMO brand lists (middleware: "pharm_tech" passes a "pharmacist" check unless it is "pharmacist!")
+    "pharm_tech",
     "lab",
     "radiology",
     "receptionist",

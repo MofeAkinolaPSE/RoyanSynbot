@@ -23,8 +23,8 @@ const SENDERS = ["doctor", "nurse", "lab", "radiology", "physiotherapist", "rece
 
 const when = (s: string) => new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export function EmailResultsButton({ kind, orderIds, company, disabledReason, others = [] }: {
-  kind: "lab" | "scan"; orderIds: Array<number | string>; company?: string; disabledReason?: string | null;
+export function EmailResultsButton({ kind, orderIds, company, showNames, disabledReason, others = [] }: {
+  kind: "lab" | "scan"; orderIds: Array<number | string>; company?: string; showNames?: boolean; disabledReason?: string | null;
   /** the visit's other verified tests: tick to send them in the same email, each as its own report */
   others?: Array<{ id: number | string; test_name?: string | null }>;
 }) {
@@ -44,7 +44,7 @@ export function EmailResultsButton({ kind, orderIds, company, disabledReason, ot
 
   const send = useMutation({
     mutationFn: () => api.notifications.emailResults({ kind, order_ids: allIds, to_email: to.trim() || undefined, save_email: save,
-                                                       note: note.trim() || undefined, company }),
+                                                       note: note.trim() || undefined, company, show_names: showNames || undefined }),
     onSuccess: (r: any) => {
       toast({ title: "Results sent", description: `Emailed to ${r.to} as ${r.filename}` });
       setOpen(false); setNote("");

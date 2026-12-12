@@ -21,6 +21,9 @@ ROLE_CATALOG: List[Dict[str, Any]] = [
      "about": "Nursing Station, triage, vitals and medication rounds, wards & beds, front desk, appointments, immunisation."},
     {"key": "pharmacist", "label": "Pharmacist", "team": "Pharmacy",
      "about": "Dispensing, pharmacy inventory and quality control, and stock valuation in Roy Books."},
+    {"key": "pharm_tech", "label": "Pharmacy technician", "team": "Pharmacy",
+     "about": "Dispensing and the pharmacy's pages like a pharmacist; selling prices, drug details and the HMO brand lists are "
+              "the pharmacist's. A lower price for a patient is a discount request an admin approves."},
     {"key": "lab", "label": "Laboratory", "team": "Laboratory",
      "about": "Lab worklist: samples, results and verification."},
     {"key": "radiology", "label": "Radiology", "team": "Radiology",

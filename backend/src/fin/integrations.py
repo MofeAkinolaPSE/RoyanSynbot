@@ -62,7 +62,7 @@ SOURCE_LABELS = {
     "DISPENSING": "Drug dispensed", "DISPENSE_RETURN": "Drug returned", "PHARMACY_RECEIPT": "Pharmacy stock received",
     "PHARMACY_ADJUST": "Pharmacy stock adjustment", "PAYROLL": "Payroll (salary cost)",
     "PAYROLL_PAYMENT": "Payroll paid", "PAYMENT_VOID": "Receipt voided", "CLAIM_PAYMENT": "HMO claim paid", "BILL_VOID": "Bill voided",
-    "BILL_COVER": "HMO cover decision",
+    "BILL_COVER": "HMO cover decision", "CONSUMABLE_ISSUE": "Consumable opened for use",
 }
 
 # Cashier payment method -> receipt method and the fin_settings.receipt_accounts key.
@@ -758,6 +758,38 @@ def _post_dispensing(conn, ctx, s, payload, dispensing_id):
     return ("POSTED", ref, d, "INVENTORY_TXN", str(t["id"]), f"Cost ₦{t['cost']:,.2f}" + (f" ({j['journal_number']})" if j else ""))
 
 
+def _post_consumable_issue(conn, ctx, s, payload, in_use_id):
+    """A container opened for a department's own use (pharmacy meeting, Dec 2026): it leaves the pharmacy's stock at
+    its FIFO cost into consumables used (Dr consumables expense / Cr pharmacy inventory) - nobody is charged for it."""
+    from src.fin import hospital
+    r = q1(conn, "SELECT * FROM royan_consumables_in_use WHERE id=%s", (int(in_use_id),))
+    if not r:
+        raise not_found("Consumable in use", in_use_id)
+    d = _local_date(r["opened_at"])
+    ref = f"CINU-{r['id']}"
+    if _before_cutover(s, d):
+        return _skip(ref, d)
+    if not r.get("formulary_id"):
+        raise FinError("RESOURCE_NOT_FOUND", f"'{r['item_name']}' is not linked to a formulary item, so its cost is unknown")
+    sku = hospital.ensure_product(conn, ctx.entity_id, r["formulary_id"])
+    batch_id = hospital.fin_batch_for_ops(conn, ctx.entity_id, sku, r.get("batch_id"), r.get("batch_number"), r.get("expiry_date"))
+    t = inventory.issue(conn, ctx, sku=sku, quantity=r["quantity"], txn_type="CONSUMPTION", txn_date=d, batch_id=batch_id,
+                        source_type="CONSUMABLE_ISSUE", source_id=str(r["id"]), reference=ref,
+                        reason=f"Opened for use: {r['department'].title()}", mirror=False)
+    j = None
+    if t["cost"] > 0:
+        acc = rules.product_accounts(conn, ctx.entity_id, sku)
+        expense = rules.optional(conn, ctx.entity_id, "CONSUMABLES_EXPENSE") or rules.account(conn, ctx.entity_id, "COGS_DEFAULT")
+        j = posting.post_system(conn, ctx, event_type="CONSUMABLE_OPENED", journal_date=d, lines=[
+            {"account_id": str(expense["id"]), "debit": t["cost"], "product_sku": sku,
+             "description": f"{r['item_name']} x{qty(r['quantity']):g} opened ({r['department'].title()})"},
+            {"account_id": acc["inventory_account_id"], "credit": t["cost"], "product_sku": sku}],
+            description=f"{r['item_name']} opened for use in {r['department'].title()} ({ref})", source_type="CONSUMABLE_ISSUE",
+            source_id=r["id"], source_ref=ref)
+        inventory.link_journal(conn, [str(t["id"])], j["id"])
+    return ("POSTED", ref, d, "INVENTORY_TXN", str(t["id"]), f"Cost ₦{t['cost']:,.2f}" + (f" ({j['journal_number']})" if j else ""))
+
+
 def _post_dispense_return(conn, ctx, s, payload, return_id):
     r = q1(conn, "SELECT * FROM royan_sales_returns WHERE id=%s", (int(return_id),))
     if not r:
@@ -958,6 +990,7 @@ _HANDLERS: Dict[str, Callable] = {
     "BILL_COVER": _post_cover_decision,
     "DISPENSING": _post_dispensing,
     "DISPENSE_RETURN": _post_dispense_return,
+    "CONSUMABLE_ISSUE": _post_consumable_issue,
     "PHARMACY_RECEIPT": _post_pharmacy_receipt,
     "PHARMACY_ADJUST": _post_pharmacy_adjust,
     "PAYROLL": _post_payroll,
@@ -1013,7 +1046,9 @@ _UNPOSTED_SQL = {
                          p.amount FROM royan_payments p WHERE p.external_source IS NULL""",
     "DISPENSING": """SELECT d.id::text, 'DISP-' || d.id, (d.dispensed_at AT TIME ZONE 'Africa/Lagos')::date,
                             d.total_cost FROM royan_dispensing d WHERE d.external_source IS NULL""",
-    "PAYROLL": """SELECT p.id::text, 'PAY-' || p.period_year || lpad(p.period_month::text, 2, '0') || '-' || s.staff_number,
+    "CONSUMABLE_ISSUE": """SELECT c.id::text, 'CINU-' || c.id, (c.opened_at AT TIME ZONE 'Africa/Lagos')::date, c.value
+                           FROM royan_consumables_in_use c""",
+    "PAYROLL":"""SELECT p.id::text, 'PAY-' || p.period_year || lpad(p.period_month::text, 2, '0') || '-' || s.staff_number,
                          (make_date(p.period_year, p.period_month, 1) + interval '1 month - 1 day')::date,
                          p.gross_salary + p.allowances + p.overtime_hours * p.overtime_rate
                   FROM royan_payroll_records p JOIN royan_staff s ON s.id=p.staff_id WHERE p.status IN ('approved','paid')""",

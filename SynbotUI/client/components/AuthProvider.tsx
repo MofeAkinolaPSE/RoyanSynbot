@@ -7,6 +7,9 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   isLoading: boolean;
   roles: string[];
+  /** A pharmacy technician (pharmacy meeting, Dec 2026): works the pharmacy as a pharmacist - "pharmacist" is in roles
+   *  for the pages - but does not set prices, edit drugs or the brand lists. */
+  isPharmTech: boolean;
   /** Signed in with a temporary password (item 5.2): show only "choose your password". */
   mustChangePassword: boolean;
   /** Pages unticked for this person on User Access (their roles' template minus these is what they open). */
@@ -119,7 +122,9 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         }
         return ok;
       },
-      roles,
+      // a pharmacy technician opens the pharmacist's pages (the server checks the same way: middleware IMPLIED_ROLES)
+      roles: roles.includes("pharm_tech") && !roles.includes("pharmacist") ? [...roles, "pharmacist"] : roles,
+      isPharmTech: roles.includes("pharm_tech") && !roles.includes("pharmacist") && !roles.includes("admin"),
       mustChangePassword,
       // read with the roles: both come from the same sign-in / refresh response
       hiddenPages: isAuthenticated ? authClient.getHiddenPages() : [],

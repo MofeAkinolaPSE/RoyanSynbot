@@ -64,6 +64,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const navigate = useNavigate();
   const { toast } = useToast();
   const { roles } = useAuth();
+  // the cashier receives payment and does not give discounts (pharmacy meeting, Dec 2026)
+  const cashierOnly = roles.length > 0 && roles.every((r) => r === "cashier" || r === "receptionist");
   const isAdmin = roles.includes("admin");
   const qc = useQueryClient();
   const [tab, setTab] = useState(initialTab ?? (receive ? "payments" : "detail"));
@@ -145,9 +147,11 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       if (part && letGo && !bill.released_at) {
         try { await api.hospital.billing.releaseBill(billId, "Part payment accepted"); } catch { /* the cashier can release from the bill */ }
       }
-      // then the patient signs the receipt (tablet or screen); the receipt opens after
+      // then an HMO patient signs the receipt (tablet or screen) and the receipt opens after. Private patients and
+      // Scancare do not sign (client, 11 Dec 2026): their receipt opens straight away.
       const pid = res.payment_id ?? res.payment?.id;
-      if (pid) setSignFor({ id: pid, number: res.payment?.receipt_number });
+      if (pid && bill.payer_type === "hmo" && bill.entity !== "SCANCARE") setSignFor({ id: pid, number: res.payment?.receipt_number });
+      else if (pid) window.open(`#/hospital/billing/${billId}/invoice?receipt=${pid}`, "_blank");
       setPaymentForm({ ...emptyPayment });
       setPaymentFormOpen(false);
       invalidateAll();
@@ -359,10 +363,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     </>
                   )}
 
-                  {/* Cashier applies a discount; an admin decides. The amount is
+                  {/* A discount is asked for (not by the cashier - pharmacy meeting, Dec 2026); an admin decides. The amount is
                       not deducted until approved, so what the patient owes never
                       silently changes on one person's say-so. */}
-                  {bill.status !== "paid" && bill.discount_status !== "pending" && (
+                  {bill.status !== "paid" && bill.discount_status !== "pending" && !cashierOnly && (
                     <>
                       <Separator />
                       <section>
@@ -504,6 +508,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       {outstanding > 0 ? `${naira(outstanding)} owing` : "Paid in full"}
                     </span>
                   </div>
+                  {isOpen && (data?.pharmacy_unchecked ?? []).length > 0 && (
+                    <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
+                      <p className="font-semibold">The pharmacy has not checked these medicines yet: {(data.pharmacy_unchecked as string[]).join(", ")}</p>
+                      <p>The pharmacist may still change one (out of stock, another strength or brand). If the price goes up after payment, the patient comes back to pay the difference. Tell the patient - or, if they prefer, let the pharmacy check first and take the payment after.</p>
+                    </div>
+                  )}
                   {isOpen && (!paymentFormOpen ? (
                     <Button size="sm" className="w-full gap-1.5" onClick={openReceive}>
                       <Plus className="h-3.5 w-3.5" /> Receive payment

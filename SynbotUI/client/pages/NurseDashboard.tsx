@@ -33,6 +33,7 @@ import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
 import { NursingWorkspacePanel } from "@/components/nursing/NursingWorkspacePanel";
 import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
+import { MyRequisitionsCard } from "@/components/pharmacy/Requisitions";
 import { RecentNursingNotes } from "@/components/nursing/RecentNursingNotes";
 import { NursingWorklist } from "@/components/nursing/NursingWorklist";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
@@ -356,6 +357,9 @@ function NursingStation() {
       {/* Doctors asking for a bed. Above the KPIs because it is the one
           thing on this page another clinician is actively waiting on. */}
       <AdmissionRequestsCard onOpenPatient={(r) => openNursingPanel(r, "detail")} />
+
+      {/* Ward requisitions to the pharmacy, in the app instead of on paper (pharmacy meeting, Dec 2026) */}
+      <MyRequisitionsCard />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">

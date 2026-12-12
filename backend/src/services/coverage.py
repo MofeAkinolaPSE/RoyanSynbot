@@ -73,6 +73,16 @@ def _plan_by_id(plan_id: int | None) -> dict[str, Any] | None:
     return _first(db.table(TABLE_HMO_PLANS).select("*").eq("id", plan_id).limit(1).execute())
 
 
+def is_self_pay_payer(hmo_id: Any) -> bool:
+    """Hope kept two price lists as if they were insurers: Private, and SCANCARE RADIOLOGY AND LAB (Scancare clients
+    paying at the till). Finance classes them PRIVATE: the patient pays, nobody is claimed from."""
+    from src.fin.db import q1, tx
+    if not hmo_id:
+        return False
+    with tx() as conn:
+        return bool(q1(conn, "SELECT 1 AS x FROM fin_hope_payers WHERE hmo_id = %s AND payer_type = 'PRIVATE'", (hmo_id,)))
+
+
 def get_active_patient_insurance(patient_id: int) -> dict[str, Any] | None:
     """Return the primary active patient policy, falling back to legacy patient HMO fields."""
     policy = _first(
@@ -84,6 +94,8 @@ def get_active_patient_insurance(patient_id: int) -> dict[str, Any] | None:
         .limit(1)
         .execute()
     )
+    if policy and is_self_pay_payer(policy.get("hmo_id")):
+        return None
     if policy:
         hmo = _first(db.table(TABLE_HMOS).select("*").eq("id", policy.get("hmo_id")).limit(1).execute())
         plan = _plan_by_id(policy.get("plan_id"))
@@ -116,6 +128,45 @@ def staff_schemes() -> list[dict[str, Any]]:
     with tx() as conn:
         return q(conn, """SELECT h.id, h.name FROM fin_hope_payers f JOIN royan_hmos h ON h.id = f.hmo_id
                           WHERE f.payer_type = 'STAFF' ORDER BY (h.name ILIKE 'ROYAN%%') DESC, h.name""")
+
+
+def scancare_price_list() -> dict[str, Any] | None:
+    """Scancare's own price list for clients who pay at its till: the payer Hope called SCANCARE RADIOLOGY AND LAB,
+    which finance classes as PRIVATE (money in hand, never claimed)."""
+    from src.fin.db import q1, tx
+    with tx() as conn:
+        return q1(conn, """SELECT h.id, h.name FROM fin_hope_payers f JOIN royan_hmos h ON h.id = f.hmo_id
+                           WHERE f.payer_type = 'PRIVATE' AND h.name ILIKE 'SCANCARE%%' ORDER BY h.id LIMIT 1""")
+
+
+def counter_insurance(patient_id: int, payer_type: str, scheme_id: int | None, membership_id: str | None) -> dict[str, Any] | None:
+    """The payer picked at the counter for one sale, as the coverage engine reads it. Self-pay -> None."""
+    if payer_type not in ("hmo", "staff"):
+        return None
+    policy = get_active_patient_insurance(patient_id) or {}
+    scheme_id = scheme_id or policy.get("hmo_id")
+    hmo = _first(db.table(TABLE_HMOS).select("id,name").eq("id", scheme_id).limit(1).execute()) if scheme_id else None
+    if not hmo:
+        return None
+    own = policy if str(policy.get("hmo_id")) == str(hmo["id"]) else {}
+    return {"patient_id": patient_id, "hmo_id": int(hmo["id"]), "hmo_name": hmo["name"], "plan_id": own.get("plan_id"),
+            "plan_name": own.get("plan_name"), "membership_id": (membership_id or "").strip() or own.get("membership_id"),
+            "status": "active", "legacy_only": False, **({"payer_kind": "staff"} if payer_type == "staff" else {})}
+
+
+def catalogue_prices(hmo_id: int | None, *, labs: list[int] | None = None, scans: list[int] | None = None) -> dict[str, dict[int, float]]:
+    """This payer's own prices for lab tests and scans ({"lab": {catalogue id: price}, "scan": {...}}); anything not
+    in its list is simply absent (the list price applies). No ids given -> its whole list."""
+    from src.fin.db import q, tx
+    if not hmo_id:
+        return {"lab": {}, "scan": {}}
+    with tx() as conn:
+        rows = q(conn, """SELECT lab_catalog_id, radiology_catalog_id, price FROM royan_payer_service_prices
+                          WHERE hmo_id = %s AND price > 0 AND ((lab_catalog_id IS NOT NULL AND (%s::bigint[] IS NULL OR lab_catalog_id = ANY(%s::bigint[])))
+                             OR (radiology_catalog_id IS NOT NULL AND (%s::bigint[] IS NULL OR radiology_catalog_id = ANY(%s::bigint[]))))""",
+                 (hmo_id, labs, labs, scans, scans))
+    return {"lab": {int(r["lab_catalog_id"]): float(r["price"]) for r in rows if r["lab_catalog_id"]},
+            "scan": {int(r["radiology_catalog_id"]): float(r["price"]) for r in rows if r["radiology_catalog_id"]}}
 
 
 def insurance_for_visit(patient_id: int, encounter_id: int | None) -> dict[str, Any] | None:
@@ -204,6 +255,9 @@ class CoverageInput:
     unit_price: float | None = None
     amount: float | None = None
     encounter_id: int | None = None
+    # who pays, decided at the counter for this sale (Scancare's walk-in): {"insurance": <policy dict, or None = the
+    # client pays>}. Not given -> the visit's payer, else the patient's policy.
+    payer: dict[str, Any] | None = None
 
 
 def _payer_price(hmo_id: Any, service_id: Any) -> float | None:
@@ -239,7 +293,7 @@ def calculate_coverage(payload: CoverageInput) -> dict[str, Any]:
     service = _service_lookup(service_id=payload.service_id, service_code=payload.service_code)
     # Insurance is resolved BEFORE the price, because which payer this is
     # determines what the service costs. The visit's payer (private / HMO / staff) decides, not just the policy.
-    insurance = insurance_for_visit(payload.patient_id, payload.encounter_id)
+    insurance = payload.payer["insurance"] if payload.payer is not None else insurance_for_visit(payload.patient_id, payload.encounter_id)
 
     negotiated = _payer_price((insurance or {}).get("hmo_id"), (service or {}).get("id"))
     price_basis = "explicit" if payload.unit_price is not None else (

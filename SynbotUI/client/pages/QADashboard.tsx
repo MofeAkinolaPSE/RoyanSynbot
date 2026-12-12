@@ -102,7 +102,7 @@ export function LogComplaintDialog({ open, onClose, preset }: { open: boolean; o
               <label className="text-xs text-muted-foreground">Patient (if the complaint is about a patient's care)</label>
               {patient ? (
                 <div className="flex items-center justify-between rounded-md border p-2 text-sm">
-                  <span>{patient.first_name} {patient.last_name} <span className="font-mono text-xs text-muted-foreground">{patient.mrn}</span></span>
+                  <span>{patient.first_name} {patient.middle_name} {patient.last_name} <span className="font-mono text-xs text-muted-foreground">{patient.mrn}</span></span>
                   <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setPatient(null)}>Change</Button>
                 </div>
               ) : (
@@ -110,7 +110,7 @@ export function LogComplaintDialog({ open, onClose, preset }: { open: boolean; o
                   <Input placeholder="Patient name, MRN or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
                   {results.map((p) => (
                     <button key={p.id} onClick={() => setPatient(p)} className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted">
-                      {p.first_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
+                      {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
                     </button>
                   ))}
                 </>

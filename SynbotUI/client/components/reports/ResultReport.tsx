@@ -13,6 +13,7 @@ import { FileText, ImageIcon, Loader2, Printer } from "lucide-react";
 import { openImages } from "@/components/radiology/PatientImages";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -152,12 +153,12 @@ function Signatories({ people }: { people: Dict[] }) {
   if (!people?.length) return <div className="h-10" />;
   return (
     <div className="mt-8 grid grid-cols-2 gap-6 text-[0.909em] font-bold">
-      {people.map((p) => (
-        <div key={p.name} className="flex flex-col">
+      {people.map((p, i) => (
+        <div key={i} className="flex flex-col">
           {p.signature
-            ? <img src={p.signature} alt={`Signature of ${p.name}`} className="mb-1 h-12 w-auto max-w-[180px] border-b border-gray-400 object-contain object-left" />
+            ? <img src={p.signature} alt={`Signature${p.name ? ` of ${p.name}` : ""}`} className="mb-1 h-12 w-auto max-w-[180px] border-b border-gray-400 object-contain object-left" />
             : <span className="mb-1 h-6 w-40 border-b border-gray-400" />}
-          <span>{p.name}{p.title ? ` - ${p.title}` : ""}</span>
+          <span>{[p.name, p.title].filter(Boolean).join(" - ")}</span>
         </div>
       ))}
     </div>
@@ -333,9 +334,14 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
   others?: Array<{ id: number | string; test_name?: string | null }>;
 }) {
   const sheet = useRef<HTMLDivElement>(null);
+  // Lab reports go out without the laboratory staff's names; switch them on for a report that needs them (the lab's
+  // request, 12 Dec 2026). It applies to what is shown, printed and emailed, and goes back to off for the next report.
+  const [names, setNames] = useState(false);
+  useEffect(() => { setNames(false); }, [open, kind, orderIds.join(",")]);   // eslint-disable-line react-hooks/exhaustive-deps
   const q = useQuery({
-    queryKey: ["result-report", kind, orderIds.join(",")],
-    queryFn: () => (kind === "scan" ? api.hospital.radiology.report(orderIds[0]) : api.hospital.lab.report(orderIds)),
+    queryKey: ["result-report", kind, orderIds.join(","), names],
+    queryFn: () => (kind === "scan" ? api.hospital.radiology.report(orderIds[0]) : api.hospital.lab.report(orderIds, names)),
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === orderIds.join(",") ? prev : undefined),   // no flicker when the names are switched
     enabled: open && orderIds.length > 0,
   });
   const r: Dict | undefined = q.data;
@@ -366,7 +372,17 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
           {/* One toolbar, every control the same height (walkthrough, 10 Dec 2026): which paper on the left, what to do
               with the report on the right, Print last as the main action. */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background p-2">
-            {r ? <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} /> : <span />}
+            {r ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} />
+                {kind === "lab" && (
+                  <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-medium"
+                    title="Print the names of the laboratory staff who reported and verified this result">
+                    <Switch checked={names} onCheckedChange={setNames} /> Lab staff names
+                  </label>
+                )}
+              </div>
+            ) : <span />}
             <div className="flex flex-wrap items-center gap-2">
               {kind === "scan" && r?.patient_id && (
                 // the report's images, from the image server (walkthrough, 8 Dec 2026)
@@ -375,11 +391,11 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
                 </Button>
               )}
               {r && (
-                <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)}
+                <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)} showNames={names}
                   others={(others ?? []).filter((o) => !orderIds.map(String).includes(String(o.id)))}
                   disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
               )}
-              <Button size="sm" className="min-w-[96px] gap-1.5" disabled={!r} onClick={() => printReport(sheet.current, title)}>
+              <Button size="sm" className="min-w-[96px] gap-1.5" disabled={!r || q.isPlaceholderData} onClick={() => printReport(sheet.current, title)}>
                 <Printer className="h-3.5 w-3.5" /> Print
               </Button>
             </div>

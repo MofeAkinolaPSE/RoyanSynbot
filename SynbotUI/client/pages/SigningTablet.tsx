@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, PenLine, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api-client";
+import { ClaimsForm } from "@/pages/HospitalInvoice";
 
 /**
  * The signing tablet (walkthrough, 9 Dec 2026). A pen tablet at the pharmacy stays open on this page, signed in.
@@ -60,6 +61,12 @@ function Pad({ req, onSigned }: { req: any; onSigned: () => void }) {
   const [empty, setEmpty] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isClaim = req.purpose !== "receipt" && !!req.encounter_id;
+  const form = useQuery({
+    queryKey: ["signing-claims-form", req.encounter_id],
+    queryFn: () => api.hospital.billing.claimsFormByEncounter(req.encounter_id),
+    enabled: isClaim,
+  });
 
   useEffect(() => {
     const c = canvas.current;
@@ -104,10 +111,21 @@ function Pad({ req, onSigned }: { req: any; onSigned: () => void }) {
       <div className="rounded-lg bg-white p-4 shadow">
         <p className="text-2xl font-semibold">{req.patient_name}</p>
         <p className="text-slate-600">{req.summary}</p>
-        <p className="mt-1 text-sm text-slate-500">By signing you confirm you received these services / drugs today.</p>
+        <p className="mt-1 text-sm text-slate-500">
+          {isClaim ? "Please read your claims form below, then sign at the bottom." : "By signing you confirm you received these services / drugs today."}
+        </p>
       </div>
+      {/* The client (11 Dec 2026): the HMO patient sees the whole claims form - what was actually given - before signing */}
+      {isClaim && (
+        <div className="rounded-lg border bg-slate-200/60 p-2">
+          {form.isLoading && <p className="flex items-center gap-2 p-6 text-slate-500"><Loader2 className="h-5 w-5 animate-spin" /> Loading the claims form…</p>}
+          {form.error && <p className="p-6 text-red-600">The claims form could not be loaded. The pharmacist can show it on their screen.</p>}
+          {form.data && <ClaimsForm f={form.data} embedded />}
+        </div>
+      )}
+      {isClaim && <p className="text-center text-lg font-semibold">Sign here to confirm you received the drugs and services above</p>}
       <canvas ref={canvas}
-        className="min-h-[300px] w-full flex-1 touch-none rounded-lg border-2 border-dashed border-slate-400 bg-white"
+        className={`${isClaim ? "h-[340px] shrink-0" : "min-h-[300px] flex-1"} w-full touch-none rounded-lg border-2 border-dashed border-slate-400 bg-white`}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drawing.current = true; const ctx = e.currentTarget.getContext("2d")!; const p = pt(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }}
         onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const p = pt(e); ctx.lineTo(p.x, p.y); ctx.stroke(); if (empty) setEmpty(false); }}
         onPointerUp={() => { drawing.current = false; }} onPointerLeave={() => { drawing.current = false; }} />

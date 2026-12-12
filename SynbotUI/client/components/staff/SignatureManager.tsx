@@ -71,9 +71,10 @@ export function SignatureManager() {
             <input type="checkbox" className="mt-1" checked={showName} disabled={prefs.isPending}
                    onChange={(e) => prefs.mutate(e.target.checked)} />
             <span>
-              <span className="font-medium">Show my name on receipts and reports</span>
+              <span className="font-medium">Show my name on receipts and scan reports</span>
               <span className="block text-xs text-muted-foreground">
-                Your signature and your role always print. Untick to leave your name off (receipts, lab and scan reports).
+                Your signature and your role always print. Untick to leave your name off. Lab reports
+                print without names; "Lab staff names" on the report puts them on.
               </span>
             </span>
           </label>

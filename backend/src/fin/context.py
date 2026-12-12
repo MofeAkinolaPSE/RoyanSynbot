@@ -34,6 +34,8 @@ ROLE_PERMISSIONS = {
     },
     # Pharmacy owns the drug stock: it counts, adjusts (a second person
     # approves), quarantines batches and raises recalls through Roy Books.
+    # A pharmacy technician counts stock and sees it; prices, adjustments and recalls are the pharmacist's (Dec 2026).
+    "pharm_tech": {"inventory.view", "inventory.count.create", "reports.view"},
     "pharmacist": {"inventory.view", "inventory.adjustment.create", "inventory.count.create",
                    "inventory.recall.create", "inventory.batch.edit", "reports.view", "payables.view"},
     # Quality assurance acts on stock through Roy Books: recalls (batch frozen, patients traced),

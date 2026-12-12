@@ -1051,7 +1051,7 @@ export default function ClinicalQueue() {
               {openEncPatient ? (
                 <div className="flex items-center justify-between rounded-md border border-primary/40 bg-primary/5 px-3 py-2">
                   <div>
-                    <p className="text-sm font-medium">{openEncPatient.first_name} {openEncPatient.last_name}</p>
+                    <p className="text-sm font-medium">{openEncPatient.first_name} {openEncPatient.middle_name} {openEncPatient.last_name}</p>
                     <p className="font-mono text-xs text-muted-foreground">{openEncPatient.mrn}</p>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => { setOpenEncPatient(null); setOpenEncForm(f => ({ ...f, patient_id: "" })); }}>Change</Button>
@@ -1066,7 +1066,7 @@ export default function ClinicalQueue() {
                         <button key={p.id}
                           className="w-full rounded-md border px-3 py-2 text-left text-xs transition-colors hover:bg-muted/40"
                           onClick={() => selectOpenEncPatient(p)}>
-                          <p className="text-sm font-medium">{p.first_name} {p.last_name}</p>
+                          <p className="text-sm font-medium">{p.first_name} {p.middle_name} {p.last_name}</p>
                           <p className="text-muted-foreground">MRN: {p.mrn} · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
                         </button>
                       ))}

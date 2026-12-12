@@ -217,7 +217,7 @@ def create_bill(payload: BillCreate, user=Depends(verify_jwt)):
     return {"ok": True, "bill": _bill_with_amounts(bill)}
 
 
-def _quote_items(encounter_id: int, patient_id: int, items: list[dict]) -> list[dict]:
+def _quote_items(encounter_id: int, patient_id: int, items: list[dict], payer: Optional[dict] = None) -> list[dict]:
     """Price each item through the patient's HMO cover."""
     return [
         calculate_coverage(
@@ -232,6 +232,7 @@ def _quote_items(encounter_id: int, patient_id: int, items: list[dict]) -> list[
                 # no price given and a price-list service: the coverage engine prices it (payer rate or list price)
                 unit_price=(None if item.get("unit_price") is None and (item.get("service_id") or item.get("service_code"))
                             else float(item.get("unit_price") or 0)),
+                payer=payer,
             )
         )
         for item in items
@@ -271,12 +272,14 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
 
 
 def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], user: dict, *, discount: float = 0.0,
-                         notes: Optional[str] = None, entity: str = "ROYAN", stage: Optional[str] = None) -> dict:
+                         notes: Optional[str] = None, entity: str = "ROYAN", stage: Optional[str] = None,
+                         payer: Optional[dict] = None) -> dict:
     """Create one hospital bill from priced items, each run through the patient's HMO cover, and post it to the
     books of its company (Royan or Scancare). Every bill in the system is created here: at the front desk
     (registration + consultation), when the doctor sends the patient to the cashier (what was ordered), and by the
-    cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice."""
-    quotes = _quote_items(encounter_id, patient_id, items)
+    cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice.
+    `payer` ({"insurance": policy or None}) is who pays when that was decided at the counter for this sale (Scancare)."""
+    quotes = _quote_items(encounter_id, patient_id, items, payer)
     breakdown = billing_breakdown_from_quotes(quotes)
     bill_number = _generate_bill_number(entity)
     bill_data = {
@@ -291,6 +294,8 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
         "entity": entity,
         "stage": stage,
     }
+    if payer is not None and payer["insurance"]:
+        bill_data["hmo_id"] = payer["insurance"]["hmo_id"]   # the books and the claim go to this payer
     try:
         result = db.table(TABLE_BILLING).insert(bill_data).execute()
     except Exception as exc:
@@ -409,10 +414,22 @@ def _attach_payer(bills: list[dict]) -> None:
             LEFT JOIN royan_patient_insurance i ON i.patient_id = p.id AND i.status = 'active'
             LEFT JOIN royan_hmos h ON h.id = i.hmo_id
             WHERE p.id = ANY(%s) ORDER BY p.id, i.is_primary DESC NULLS LAST, i.id""", (pat_ids,))} if pat_ids else {}
+        # A Scancare sale is paid by whoever was picked at its counter, whatever the patient's record says: read the lines.
+        sc_ids = [b["id"] for b in bills if b.get("id") and (b.get("entity") == "SCANCARE" or not b.get("encounter_id"))]
+        sold_to = {r["billing_id"]: r for r in _q(conn, """
+            SELECT DISTINCT ON (i.billing_id) i.billing_id, i.payer_type, h.name FROM royan_bill_items i
+            JOIN royan_billing b ON b.id = i.billing_id LEFT JOIN royan_hmos h ON h.id = b.hmo_id
+            WHERE i.billing_id = ANY(%s) AND i.payer_type IS NOT NULL ORDER BY i.billing_id, (i.payer_type = 'private'), i.id""",
+                                                   (sc_ids,))} if sc_ids else {}
     for b in bills:
         e = encs.get(b.get("encounter_id")) or {}
         i = ins.get(b.get("patient_id")) or {}
         payer = e.get("payer_type") or ("hmo" if (_num(b.get("hmo_covered"), 0.0) > 0 or i.get("has_policy")) else "private")
+        line = sold_to.get(b.get("id")) or {}
+        if line.get("payer_type") in ("private", "hmo", "staff"):
+            payer = line["payer_type"]
+            if line.get("name"):
+                i, e = {**i, "hmo_name": line["name"]}, {**e, "scheme_name": line["name"]}
         b["payer_type"] = payer
         # RHS (staff) bills show their staff scheme (ROYAN STAFF...); the scheme is on the visit, else ROYAN STAFF
         b["hmo_name"] = i.get("hmo_name") if payer == "hmo" else (e.get("scheme_name") or "ROYAN STAFF") if payer == "staff" else None
@@ -567,7 +584,20 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
     bill["billed_by_name"] = "Hope (imported)" if bill.get("billed_by") == "hope_sync" else who(bill.get("billed_by"))
     for p in pays:
         p["received_by_name"] = who(p.get("received_by"))
-    return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or []}
+    # Medicines the pharmacy has not looked at yet: it may still change one (out of stock, another strength), and a
+    # change after payment sends the patient back to pay the difference - the cashier is told (client, 11 Dec 2026)
+    rx_ids = [int(i["source_id"]) for i in (items.data or []) if i.get("source") == "prescription" and str(i.get("source_id") or "").isdigit()]
+    unchecked: list = []
+    if rx_ids and bill.get("status") not in ("paid", "void", "waived"):
+        try:
+            from src.fin.db import q as _q, tx as _tx
+            with _tx() as _c:
+                unchecked = [r["drug_name"] for r in _q(_c, """SELECT drug_name FROM royan_prescriptions WHERE id = ANY(%s)
+                                                               AND status = 'pending' AND modified_at IS NULL""", (rx_ids,))]
+        except Exception:
+            unchecked = []
+    return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
+            "pharmacy_unchecked": unchecked}
 
 
 @router.post("/bills/{bill_id}/payment")
@@ -1578,7 +1608,8 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
         note = _q1(conn, """SELECT subjective, assessment, plan FROM royan_encounter_notes WHERE encounter_id=%s
                             ORDER BY (signed_at IS NULL), created_at DESC LIMIT 1""", (enc["id"],)) if enc else None
         meds = _q(conn, """SELECT p.id, p.drug_name, p.dosage, p.frequency, p.duration, p.quantity,
-                                  d.drug_name AS dispensed_name, d.quantity_dispensed, d.total_cost, d.signature_url, d.dispensed_at
+                                  d.drug_name AS dispensed_name, d.quantity_dispensed, d.total_cost, d.signature_url, d.dispensed_at,
+                                  d.dispensed_by, p.status
                            FROM royan_prescriptions p LEFT JOIN LATERAL (
                                SELECT * FROM royan_dispensing x WHERE x.prescription_id=p.id ORDER BY x.dispensed_at DESC LIMIT 1) d ON true
                            WHERE p.encounter_id=%s ORDER BY p.prescribed_at""", (enc["id"],)) if enc else []
@@ -1596,7 +1627,18 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
     medications = [{"name": _drug_name(m), "dosage": _dosage(m),
                     "duration": m.get("duration"), "quantity": m.get("quantity_dispensed") or m.get("quantity"),
                     "cost": priced.get(str(m["id"]), float(m.get("total_cost") or 0)), "dispensed": bool(m.get("dispensed_at"))}
-                   for m in meds if str(m["id"]) not in excluded_rx]
+                   for m in meds if str(m["id"]) not in excluded_rx
+                   # a drug the pharmacy did not give (out of stock...) is not claimed (pharmacy meeting, Dec 2026)
+                   and not (m.get("status") == "cancelled" and not m.get("dispensed_at"))]
+    # who gave the drugs: the pharmacist's name prints on the form beside the patient's signature
+    dispensers: list = []
+    try:
+        from src.services.clinical_shared import attach_staff_names
+        given = [m for m in meds if m.get("dispensed_by") and m.get("dispensed_at")]
+        attach_staff_names(given, {"dispensed_by": "dispensed_by_name"})
+        dispensers = list(dict.fromkeys(m.get("dispensed_by_name") for m in given if m.get("dispensed_by_name")))
+    except Exception:
+        dispensers = []
     # the patient signs once for the visit (HMO desk or pharmacy pad); an older visit falls back to the drug-collection
     # signature. Embedded inline: the image route needs a token an <img> tag cannot send.
     from src.signatures import signature_data_url
@@ -1653,7 +1695,7 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
         "company": company,
         "bill_number": bill_number,
         "hmo_name": (hmo or {}).get("name") or (claim or {}).get("hmo_provider") or ins.get("name") or patient.get("hmo_provider"),
-        "patient_name": " ".join(x for x in (patient.get("first_name"), patient.get("last_name")) if x),
+        "patient_name": " ".join(x for x in (patient.get("first_name"), patient.get("middle_name"), patient.get("last_name")) if x),
         "health_card_no": ins.get("membership_id") or (enc or {}).get("membership_id") or patient.get("hmo_id"),
         "mrn": patient.get("mrn"),
         "age": age,
@@ -1669,6 +1711,7 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
             "consultation", "registration", "lab", "radiology", "imaging", "procedure", "surgery", "theatre", "ward",
             "admission", "nursing", "pharmacy", "drug"})],
         "medications": medications,
+        "dispensed_by": ", ".join(dispensers) or None,
         "total": total,
         "not_covered": [{"description": i["description"], "cost": float(i["gross_amount"] or 0)} for i in not_covered],
         "approval_codes": sorted({i["hmo_approval_code"] for i in items if i.get("hmo_approval_code")}),
@@ -1853,7 +1896,12 @@ def _generate_receipt_number(entity: str = "ROYAN") -> Optional[str]:
 
 @router.post("/bills/{bill_id}/request-discount")
 def request_discount(bill_id: int, payload: DiscountRequest, user=Depends(verify_jwt)):
-    """Cashier applies a discount, which goes to an admin for a decision."""
+    """A discount is asked for and goes to an admin for a decision (approved from anywhere - the admin is notified).
+    Pharmacy meeting (Dec 2026): the cashier does not give discounts - their job is to receive payment; the
+    department (the pharmacy, the doctor, finance, the HMO desk) asks for it."""
+    roles = {str(r) for r in (user.get("roles") or [])}
+    if roles and roles <= {"cashier", "receptionist"}:
+        raise HTTPException(status_code=403, detail="The cashier does not give discounts - the department asks for one and an admin approves it.")
     bill = _get_bill(bill_id)
     if bill.get("status") == "paid":
         raise HTTPException(status_code=409, detail="This bill is already settled.")
@@ -1879,6 +1927,18 @@ def request_discount(bill_id: int, payload: DiscountRequest, user=Depends(verify
         {"bill_id": bill_id, "amount": payload.amount, "reason": payload.reason},
         actor_id=user.get("sub"), subject_type="bill", subject_id=str(bill_id),
     )
+    # the approvers hear of it wherever they are (laptop or phone) - the bill waits for their decision
+    try:
+        from src.fin.db import q as _q, tx as _tx
+        from src.services.staff_workspace import notify
+        with _tx() as _c:
+            approvers = [r["id"] for r in _q(_c, """SELECT id::text AS id FROM royan_users WHERE is_active
+                                                    AND roles && ARRAY['admin','management']::text[]""")]
+            notify(_c, approvers, "discount_request", "action",
+                   f"Discount to approve: ₦{float(payload.amount):,.2f} on bill {bill.get('bill_number') or bill_id}",
+                   payload.reason, link_type="bill", link_id=str(bill_id), actor=user.get("sub"))
+    except Exception as exc:
+        logger.warning("Discount notification failed: %s", exc)
     invalidate_cache_tags("billing", "hospital", "executive")
     return {"ok": True, "discount_status": "pending", "discount": payload.amount}
 

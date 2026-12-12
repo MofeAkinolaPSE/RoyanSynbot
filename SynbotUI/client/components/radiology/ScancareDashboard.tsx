@@ -67,7 +67,7 @@ export function ScancareDashboard() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Studies" value={Number(w.studies ?? 0).toLocaleString()} icon={<ScanLine className="h-4 w-4" />}
-          sub={`${Number(w.walk_ins ?? 0).toLocaleString()} walk-in · ${Number(w.referrals ?? 0).toLocaleString()} referred by Royan`} />
+          sub={`${Number(w.walk_ins ?? 0).toLocaleString()} walk-in · ${Number(w.referrals ?? 0).toLocaleString()} referred by Royan${Number(w.lab_tests ?? 0) ? ` · plus ${Number(w.lab_tests).toLocaleString()} lab test${Number(w.lab_tests) === 1 ? "" : "s"} (${naira(w.lab_billed)})` : ""}`} />
         <Kpi label="Waiting / in progress now" value={`${qu.waiting ?? 0} / ${qu.in_progress ?? 0}`} icon={<Users className="h-4 w-4" />}
           sub={`${qu.stat_open ?? 0} STAT open · ${qu.over_24h ?? 0} waiting over 24h`} tone={(qu.over_24h ?? 0) > 0 ? "text-amber-600" : undefined} />
         <Kpi label="Average report time" value={w.avg_tat != null ? `${Math.round(Number(w.avg_tat))} min` : "—"} icon={<Timer className="h-4 w-4" />}
@@ -119,7 +119,7 @@ export function ScancareDashboard() {
           </CardContent>
         </Card>
         <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm">Top studies by revenue</CardTitle></CardHeader>
+          <CardHeader className="pb-2"><CardTitle className="text-sm">Top tests by revenue</CardTitle></CardHeader>
           <CardContent className="space-y-1.5">
             {(d.top_studies ?? []).length === 0 && <p className="text-xs text-muted-foreground">No Scancare bills in this period.</p>}
             {(d.top_studies ?? []).map((t: any) => (

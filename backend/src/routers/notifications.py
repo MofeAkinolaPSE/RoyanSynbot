@@ -513,6 +513,7 @@ class ResultEmailRequest(BaseModel):
     save_email: bool = True         # a typed email is saved to the record for next time
     note: Optional[str] = None
     company: Optional[str] = None   # the letterhead chosen on screen (ROYAN | SCANCARE); default: the report's own
+    show_names: bool = False        # lab reports: print the laboratory staff's names (off unless chosen on screen)
 
 
 def _ids(order_ids: str) -> List[int]:
@@ -541,7 +542,7 @@ def email_results(payload: ResultEmailRequest, user=Depends(require_role(*RESULT
     """Email the verified report to the patient as a PDF."""
     from src.services.result_email import ResultEmailError, send
     try:
-        out = send(payload.kind, payload.order_ids, payload.to_email, payload.save_email, payload.note, user, payload.company)
+        out = send(payload.kind, payload.order_ids, payload.to_email, payload.save_email, payload.note, user, payload.company, payload.show_names)
     except ResultEmailError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail)
     audit_event("results_emailed", {"kind": payload.kind, "order_ids": payload.order_ids, "to": out["to"]},
@@ -550,13 +551,13 @@ def email_results(payload: ResultEmailRequest, user=Depends(require_role(*RESULT
 
 
 @router.get("/results/pdf")
-def result_pdf(kind: str = Query(...), order_ids: str = Query(...), user=Depends(verify_jwt)):
+def result_pdf(kind: str = Query(...), order_ids: str = Query(...), names: bool = Query(False), user=Depends(verify_jwt)):
     """The report as the PDF the patient receives (to check it, or to send it another way)."""
     from fastapi.responses import Response
     from src.services.result_email import ResultEmailError, _report
     from src.services.result_pdf import render
     try:
-        rep = _report(kind, _ids(order_ids))
+        rep = _report(kind, _ids(order_ids), names)
     except ResultEmailError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail)
     return Response(render(rep), media_type="application/pdf",

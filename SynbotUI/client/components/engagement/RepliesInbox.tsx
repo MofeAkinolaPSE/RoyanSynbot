@@ -159,7 +159,7 @@ export function RepliesInbox() {
                   <span>{m.name ? `${m.name} <${m.address}>` : m.address}</span>
                   {th.data.patient ? (
                     <Link to={`/hospital/patients/${th.data.patient.mrn}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-                      <User className="h-3 w-3" />{th.data.patient.first_name} {th.data.patient.last_name} · {th.data.patient.mrn}
+                      <User className="h-3 w-3" />{th.data.patient.first_name} {th.data.patient.middle_name} {th.data.patient.last_name} · {th.data.patient.mrn}
                     </Link>
                   ) : <span className="italic">No patient has this email on file</span>}
                 </div>

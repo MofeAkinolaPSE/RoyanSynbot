@@ -27,11 +27,11 @@ class ResultEmailError(Exception):
         self.status, self.detail = status, detail
 
 
-def _report(kind: str, order_ids: List[int]) -> Dict[str, Any]:
+def _report(kind: str, order_ids: List[int], show_names: bool = False) -> Dict[str, Any]:
     from src.services import result_reports as rr
     try:
         if kind == "lab":
-            return rr.lab_report(order_ids)
+            return rr.lab_report(order_ids, show_names)
         if kind == "scan":
             if len(order_ids) != 1:
                 raise ResultEmailError(422, "Send one scan at a time")
@@ -45,7 +45,7 @@ def _report(kind: str, order_ids: List[int]) -> Dict[str, Any]:
 
 def _patient_of(conn, kind: str, order_ids: List[int]) -> Dict[str, Any]:
     table = "royan_lab_orders" if kind == "lab" else "royan_radiology_orders"
-    r = q1(conn, f"""SELECT p.id, p.first_name, p.last_name, p.mrn, NULLIF(trim(p.email), '') AS email
+    r = q1(conn, f"""SELECT p.id, p.first_name, p.middle_name, p.last_name, p.mrn, NULLIF(trim(p.email), '') AS email
                      FROM {table} o JOIN royan_patients p ON p.id = o.patient_id WHERE o.id = ANY(%s) LIMIT 1""", (order_ids,))
     if not r:
         raise ResultEmailError(404, "Order not found")
@@ -58,16 +58,16 @@ def status(kind: str, order_ids: List[int]) -> Dict[str, Any]:
         p = _patient_of(conn, kind, order_ids)
         sent = q(conn, """SELECT to_email, status, error, sent_by_name, sent_at FROM royan_result_emails
                           WHERE kind = %s AND order_ids && %s::bigint[] ORDER BY sent_at DESC LIMIT 10""", (kind, order_ids))
-    return {"patient_email": p["email"], "patient_name": " ".join(x for x in (p["first_name"], p["last_name"]) if x),
+    return {"patient_email": p["email"], "patient_name": " ".join(x for x in (p["first_name"], p["middle_name"], p["last_name"]) if x),
             "sent": sent}
 
 
 def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: bool, note: Optional[str],
-         user: Dict[str, Any], company: Optional[str] = None) -> Dict[str, Any]:
+         user: Dict[str, Any], company: Optional[str] = None, show_names: bool = False) -> Dict[str, Any]:
     order_ids = sorted({int(i) for i in order_ids or []})
     if not order_ids:
         raise ResultEmailError(422, "No result chosen")
-    report = _report(kind, order_ids)
+    report = _report(kind, order_ids, show_names)
     if company in ("ROYAN", "SCANCARE"):
         report["company"] = company
     if kind == "lab":
@@ -102,7 +102,7 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
     if kind == "lab" and len(order_ids) > 1:
         parts = []
         for oid in order_ids:
-            one = _report(kind, [oid])
+            one = _report(kind, [oid], show_names)
             if company in ("ROYAN", "SCANCARE"):
                 one["company"] = company
             tname = next((t["test_name"] for s in one["sections"] for t in s["tests"]), f"test-{oid}")

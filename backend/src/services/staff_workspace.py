@@ -50,7 +50,7 @@ TZ = ZoneInfo("Africa/Lagos")
 DEPARTMENTS = ["Doctors", "Nursing", "Pharmacy", "Laboratory", "Radiology", "Physiotherapy", "Front Desk",
                "Billing", "HMO", "Stores", "Finance", "Audit", "HR", "Operations", "Quality", "Management", "Admin"]
 DEPT_ROLES: Dict[str, set] = {
-    "Doctors": {"doctor"}, "Nursing": {"nurse"}, "Pharmacy": {"pharmacist"}, "Laboratory": {"lab"},
+    "Doctors": {"doctor"}, "Nursing": {"nurse"}, "Pharmacy": {"pharmacist", "pharm_tech"}, "Laboratory": {"lab"},
     "Radiology": {"radiology"}, "Physiotherapy": {"physiotherapist"}, "Front Desk": {"receptionist"},
     "Billing": {"cashier"}, "HMO": {"hmo"}, "Stores": {"store"}, "Audit": {"auditor"},
     "Finance": {"finance"}, "HR": {"hr"}, "Operations": {"ops"}, "Quality": {"quality_assurance"},
@@ -763,7 +763,7 @@ CLINICIAN_ROLES = {"doctor"}
 NURSE_ROLES = {"nurse"}
 LAB_ROLES = {"lab"}
 RADIOLOGY_ROLES = {"radiology"}
-PHARMACY_ROLES = {"pharmacist"}
+PHARMACY_ROLES = {"pharmacist", "pharm_tech"}
 FRONTDESK_ROLES = {"receptionist", "admin"}
 WARD_ROLES = {"nurse", "receptionist", "management", "admin"}
 STOCK_ROLES = {"pharmacist", "ops", "management", "admin"}

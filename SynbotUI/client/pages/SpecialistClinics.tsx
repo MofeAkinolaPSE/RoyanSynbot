@@ -265,7 +265,7 @@ function NoteWriter({
                   <button key={p.id} type="button"
                     className="w-full text-left rounded-md border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                     onClick={() => { setSelectedPatient(p); setEncounterId("none"); }}>
-                    <p className="font-medium text-sm">{p.first_name} {p.last_name}</p>
+                    <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
                     <p className="text-muted-foreground">MRN: {p.mrn} · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
                   </button>
                 ))}
@@ -278,7 +278,7 @@ function NoteWriter({
         ) : (
           <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium">{selectedPatient.first_name} {selectedPatient.last_name}</p>
+              <p className="text-sm font-medium">{selectedPatient.first_name} {selectedPatient.middle_name} {selectedPatient.last_name}</p>
               <p className="text-xs text-muted-foreground font-mono">{selectedPatient.mrn}</p>
             </div>
             <Button variant="ghost" size="sm" onClick={() => { setSelectedPatient(null); setEncounterId("none"); }}>Change</Button>

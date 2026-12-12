@@ -40,6 +40,7 @@ router = APIRouter(prefix="/patients", tags=["Patients"])
 
 class PatientCreate(BaseModel):
     first_name: str = Field(..., min_length=1, max_length=100)
+    middle_name: Optional[str] = Field(None, max_length=100)
     last_name: str = Field(..., min_length=1, max_length=100)
     date_of_birth: Optional[str] = None          # ISO date string: YYYY-MM-DD
     gender: Optional[str] = None
@@ -93,6 +94,7 @@ class PatientCreate(BaseModel):
 
 
 class PatientUpdate(BaseModel):
+    middle_name: Optional[str] = Field(None, max_length=100)
     phone: Optional[str] = Field(None, max_length=20)
     email: Optional[str] = Field(None, max_length=254)
     address: Optional[str] = Field(None, max_length=500)
@@ -288,12 +290,13 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
     words = safe.lower().split()[:6]
     digits = "" if any(ch.isalpha() for ch in safe) else "".join(ch for ch in safe if ch.isdigit())
 
-    name = "lower(regexp_replace(trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')), '\\s+', ' ', 'g'))"
+    name = "lower(regexp_replace(trim(concat_ws(' ', first_name, middle_name, last_name)), '\\s+', ' ', 'g'))"
+    short = "lower(regexp_replace(trim(concat_ws(' ', first_name, last_name)), '\\s+', ' ', 'g'))"   # without the middle name
     rname = "lower(regexp_replace(trim(coalesce(last_name, '') || ' ' || coalesce(first_name, '')), '\\s+', ' ', 'g'))"
-    word_conds = " AND ".join(["(first_name ILIKE %s OR last_name ILIKE %s)"] * len(words))
+    word_conds = " AND ".join(["(first_name ILIKE %s OR last_name ILIKE %s OR middle_name ILIKE %s)"] * len(words))
     word_args: list = []
     for w in words:
-        word_args += [_like(w), _like(w)]
+        word_args += [_like(w)] * 3
     id_conds = "mrn ILIKE %s OR phone ILIKE %s OR hmo_id ILIKE %s"
     id_args = [_like(safe)] * 3
     intl = ""
@@ -304,14 +307,14 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
         id_args += [_like(local)]
     prefix_re = "".join(f"(?=.*\\m{re.escape(w)})" for w in words)   # each word starts a word in the name
     sql = f"""
-        SELECT id, mrn, first_name, last_name, date_of_birth, gender, phone, email, address, next_of_kin_name,
+        SELECT id, mrn, first_name, middle_name, last_name, date_of_birth, gender, phone, email, address, next_of_kin_name,
                next_of_kin_phone, father_name, place_of_birth, hmo_provider, hmo_id, is_active, blood_group, genotype,
-               allergies, registered_at
+               allergies, registered_at, registered_entity, patient_type, staff_scheme_id
         FROM (
             SELECT *,
                    CASE WHEN lower(mrn) = %s OR lower(coalesce(hmo_id, '')) = %s
                              OR (%s <> '' AND phone_intl = %s) THEN 0
-                        WHEN {name} = %s OR {rname} = %s THEN 1
+                        WHEN {name} = %s OR {short} = %s OR {rname} = %s THEN 1
                         WHEN {name} ~ %s THEN 2
                         WHEN {name} LIKE %s THEN 3
                         WHEN {word_conds} THEN 4
@@ -322,7 +325,7 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
         ORDER BY _rank, upper(first_name), upper(last_name), id
         LIMIT %s"""
     low = safe.lower()
-    args = [low, low, intl, intl, low, low, prefix_re, _like(low)[1:]] + word_args + word_args + id_args + [limit]
+    args = [low, low, intl, intl, low, low, low, prefix_re, _like(low)[1:]] + word_args + word_args + id_args + [limit]
     with _tx() as conn:
         return _q(conn, sql, args)
 
@@ -386,6 +389,11 @@ def register_patient(
             }
     mrn = _generate_mrn()
     data = payload.model_dump(exclude_none=True)
+    for k in ("first_name", "middle_name", "last_name"):
+        if k in data:
+            data[k] = " ".join(data[k].split())
+    if not data.get("middle_name"):
+        data.pop("middle_name", None)
     if "blood_type" in data and "blood_group" not in data:
         data["blood_group"] = data.pop("blood_type")
     data.pop("blood_type", None)
@@ -455,7 +463,7 @@ def get_patient_by_id(patient_id: int, user=Depends(verify_jwt)):
     """
     try:
         rows = db.table(TABLE_PATIENTS).select(
-            "id,mrn,first_name,last_name,gender,date_of_birth,phone,patient_type"
+            "id,mrn,first_name,middle_name,last_name,gender,date_of_birth,phone,patient_type"
         ).eq("id", patient_id).limit(1).execute().data
     except Exception as exc:
         logger.warning("Patient id lookup failed for %s: %s", patient_id, exc)
@@ -465,7 +473,7 @@ def get_patient_by_id(patient_id: int, user=Depends(verify_jwt)):
 
     p = rows[0]
     p["full_name"] = " ".join(
-        x for x in [(p.get("first_name") or "").strip(), (p.get("last_name") or "").strip()] if x
+        x for x in [(p.get(k) or "").strip() for k in ("first_name", "middle_name", "last_name")] if x
     ) or None
     return {"patient": p}
 

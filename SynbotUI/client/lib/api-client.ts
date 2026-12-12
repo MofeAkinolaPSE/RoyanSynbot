@@ -1761,11 +1761,12 @@ export const api = {
       sendToCashier: (encounterId: number | string) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/send-to-cashier', 'POST', {}),
       /** Lab / scan only: open the visit on the lab queue (no vitals, no doctor), order the tests and bill them. */
-      serviceVisit: (p: { patient_id: number; lab_tests: number[]; scans?: number[]; drugs?: { formulary_id: number; quantity: number }[]; clinical_indication?: string;
+      serviceVisit: (p: { patient_id: number; lab_tests: number[]; scans?: number[]; clinical_indication?: string; paper_prescriber?: string;
+                          drugs?: { formulary_id: number; quantity: number; dosage?: string; frequency?: string; duration?: string }[];
                           payer_type?: string; membership_id?: string; payer_hmo_id?: number }) =>
         sendJson<any>('/queue/service-visit', 'POST', p),
       /** Medicines the cashier can sell over the counter, with the price the bill will charge. */
-      counterDrugs: (q?: string) => fetchRaw<{ drugs: any[] }>('/queue/counter-drugs' + (q ? '?q=' + encodeURIComponent(q) : '')),
+      counterDrugs: (q?: string, includeControlled = false, encounterId?: number | string) => fetchRaw<{ drugs: any[] }>('/queue/counter-drugs?q=' + encodeURIComponent(q ?? '') + (includeControlled ? '&include_controlled=true' : '') + (encounterId ? '&encounter_id=' + encounterId : '')),
       /** Admin: take a test / filler entry off a patient's record (kept, can be put back). */
       removeVisit: (encounterId: number | string, reason: string) =>
         sendJson<{ ok: boolean; archive_id: number; label: string; removed: Record<string, number>; voided_bills: number }>(
@@ -2163,6 +2164,29 @@ export const api = {
       getRx: (id: string | number) => fetchRaw<any>('/pharmacy/prescriptions/' + id),
       dispense: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/dispense', 'POST',  p),
       cancel:   (id: string | number, p: Record<string, any> = {}) => sendJson<any>('/pharmacy/prescriptions/' + id + '/cancel',   'POST', p),
+      // pharmacy meeting (Dec 2026): the pharmacist changes what is given (the doctor's order is kept), or records it not given
+      modifyRx: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/modify', 'POST', p),
+      notGiven: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/not-given', 'POST', { reason }),
+      // open (inpatient) prescriptions: only the doctor stops one; open / one-off before anything is given
+      discontinue: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/discontinue', 'POST', { reason }),
+      setOpen: (id: string | number, is_open: boolean) => sendJson<any>('/pharmacy/prescriptions/' + id + '/open', 'POST', { is_open }),
+      // ward requisitions, consumables in use, stock vs what is owed (pharmacy meeting, Dec 2026)
+      requisitions: {
+        departments: () => fetchRaw<{ departments: { code: string; name: string }[] }>('/pharmacy/requisition-departments'),
+        list: (status: 'open' | 'issued' | 'cancelled' | 'all' = 'open', mine = false) =>
+          fetchRaw<any>('/pharmacy/requisitions?status=' + status + (mine ? '&mine=true' : '')),
+        get: (id: number | string) => fetchRaw<any>('/pharmacy/requisitions/' + id),
+        create: (p: Record<string, any>) => sendJson<any>('/pharmacy/requisitions', 'POST', p),
+        issue: (id: number | string, p: { collected_by: string; lines?: { line_id: number; quantity: number }[] }) =>
+          sendJson<any>('/pharmacy/requisitions/' + id + '/issue', 'POST', p),
+        cancel: (id: number | string, reason: string) => sendJson<any>('/pharmacy/requisitions/' + id + '/cancel', 'POST', { reason }),
+        inUse: (state: 'open' | 'finished' | 'all' = 'open', department?: string) =>
+          fetchRaw<any>('/pharmacy/consumables-in-use?state=' + state + (department ? '&department=' + encodeURIComponent(department) : '')),
+        openContainer: (p: Record<string, any>) => sendJson<any>('/pharmacy/consumables-in-use', 'POST', p),
+        finished: (id: number | string) => sendJson<any>('/pharmacy/consumables-in-use/' + id + '/finished', 'POST', {}),
+        spend: (months = 6) => fetchRaw<any>('/pharmacy/consumables-spend?months=' + months),
+        stockVsOwed: () => fetchRaw<any>('/pharmacy/stock-vs-owed'),
+      },
       administer: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/administer', 'POST', p),
       // Allergies
       listAllergies: (patientId: number | string) =>
@@ -2231,6 +2255,8 @@ export const api = {
         drugRates: (formularyId: number | string) =>
           fetchRaw<any>('/pharmacy/inventory/drugs/' + formularyId + '/rates'),
         addDrug: (p: Record<string, any>) => sendJson<any>('/pharmacy/inventory/drugs', 'POST', p),
+        updateDrug: (formularyId: number | string, p: Record<string, any>) => sendJson<any>('/pharmacy/inventory/drugs/' + formularyId, 'PATCH', p),
+        brandLists: (hmoId?: number | string) => fetchRaw<any>('/pharmacy/inventory/brand-lists' + (hmoId ? '?hmo_id=' + hmoId : '')),
         receiveBatch: (formularyId: number | string, p: Record<string, any>) =>
           sendJson<any>('/pharmacy/inventory/drugs/' + formularyId + '/receive', 'POST', p),
         freeStock: () => fetchRaw<any>('/pharmacy/inventory/free-stock'),
@@ -2402,7 +2428,8 @@ export const api = {
       },
       reportUrl: (filename: string) => apiUrl('/lab/reports/' + encodeURIComponent(filename)),
       /** The printed lab report (Scancare template) for one or more orders of one patient. */
-      report: (orderIds: Array<number | string>) => fetchRaw<any>('/lab/report?orders=' + orderIds.join(',')),
+      report: (orderIds: Array<number | string>, showNames = false) =>
+        fetchRaw<any>('/lab/report?orders=' + orderIds.join(',') + (showNames ? '&names=true' : '')),
       /** Report lines to fill for a test with no template (last used here, else Hope's). */
       parameters: (testName: string, orderId?: number | string) =>
         fetchRaw<any>('/lab/parameters?test_name=' + encodeURIComponent(testName) + (orderId ? '&order_id=' + orderId : '')),
@@ -2432,7 +2459,11 @@ export const api = {
         return fetchRaw<any>('/radiology/scancare/overview' + (qs.toString() ? '?' + qs : ''));
       },
       billStudy: (orderId: number | string) => sendJson<any>('/radiology/orders/' + orderId + '/bill', 'POST', {}),
-      scancareWalkIn: (p: { patient_id: number; studies: number[]; urgency?: string; clinical_indication?: string; referred_by?: string;
+      /** A payer's own prices for lab tests and scans by catalogue id; no payer -> Scancare's own list (its till clients). */
+      scancarePrices: (payerHmoId?: number | string) =>
+        fetchRaw<{ scancare: { id: number; name: string } | null; payer_hmo_id: number | null; lab: Record<string, number>; scan: Record<string, number> }>(
+          '/radiology/scancare/price-list' + (payerHmoId ? '?payer_hmo_id=' + payerHmoId : '')),
+      scancareWalkIn: (p: { patient_id: number; studies: number[]; lab_tests?: number[]; payer_type?: string; payer_hmo_id?: number; membership_id?: string; urgency?: string; clinical_indication?: string; referred_by?: string;
                             referral_source?: "self" | "royan" | "doctor"; referrer_id?: number }) =>
         sendJson<any>('/radiology/scancare/walk-in', 'POST', p),
       // Scancare referrals: referring doctors, the referral report, doctors' rebate dues (backend scancare_referrals.py)
@@ -2658,7 +2689,7 @@ export const api = {
     // Item 4.3: email a verified result to the patient as a PDF
     resultEmailStatus: (kind: string, orderIds: Array<number | string>) =>
       fetchRaw<any>('/notifications/results/email?kind=' + kind + '&order_ids=' + orderIds.join(',')),
-    emailResults: (p: { kind: string; order_ids: Array<number | string>; to_email?: string; save_email?: boolean; note?: string; company?: string }) =>
+    emailResults: (p: { kind: string; order_ids: Array<number | string>; to_email?: string; save_email?: boolean; note?: string; company?: string; show_names?: boolean }) =>
       sendJson<any>('/notifications/results/email', 'POST', p),
     send: (p: Record<string, any>) => sendJson<any>('/notifications/send', 'POST', p),
     bulkSend: (p: Record<string, any>) => sendJson<any>('/notifications/bulk', 'POST', p),

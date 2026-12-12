@@ -303,7 +303,7 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
         try:
             patients = (
                 db.table(TABLE_PATIENTS)
-                .select("id,mrn,first_name,last_name,phone,hmo_provider,hmo_id,patient_type,date_of_birth,gender")
+                .select("id,mrn,first_name,middle_name,last_name,phone,hmo_provider,hmo_id,patient_type,date_of_birth,gender")
                 .in_("id", patient_ids)
                 .execute()
             )
@@ -409,7 +409,7 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
     enriched: list[dict] = []
     for row in rows:
         patient = patient_map.get(row.get("patient_id")) or {}
-        name = f"{patient.get('first_name', '')} {patient.get('last_name', '')}".strip()
+        name = " ".join(x for x in (patient.get("first_name"), patient.get("middle_name"), patient.get("last_name")) if x)
         eid = row.get("id")
         lab = lab_counts.get(eid, {"total": 0, "done": 0})
         rad = rad_counts.get(eid, {"total": 0, "done": 0})
@@ -717,6 +717,10 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
 class CounterDrug(BaseModel):
     formulary_id: int
     quantity: float = Field(1, gt=0, le=10000)
+    # a paper prescription entered at the pharmacy carries the doctor's directions
+    dosage: Optional[str] = Field(None, max_length=120)
+    frequency: Optional[str] = Field(None, max_length=120)
+    duration: Optional[str] = Field(None, max_length=120)
 
 
 class ServiceVisitCreate(BaseModel):
@@ -729,28 +733,44 @@ class ServiceVisitCreate(BaseModel):
     payer_type: Optional[str] = None
     membership_id: Optional[str] = None
     payer_hmo_id: Optional[int] = None
+    # Pharmacy meeting (Dec 2026): a physician clinic (a visiting specialist) writes on paper; the pharmacy enters it
+    # here so the stock, the bill and the HMO claim follow. Who wrote it, e.g. "Dr Ade, endocrinology clinic".
+    paper_prescriber: Optional[str] = Field(None, max_length=160)
 
 
 @router.get("/counter-drugs")
-def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1, le=100), user=Depends(verify_jwt)):
+def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1, le=100), include_controlled: bool = False,
+                 encounter_id: Optional[int] = None, user=Depends(verify_jwt)):
     """Medicines the cashier can sell over the counter, with the price the bill will charge (the pharmacy's rate)."""
     from src.fin.db import q as _q, tx as _tx
     term = f"%{q.strip()}%"
     with _tx() as conn:
         rows = _q(conn, """
             SELECT f.id, f.generic_name, f.brand_name, f.strength, f.form, f.unit, f.requires_prescription, f.is_controlled,
-                   COALESCE(r.p, NULLIF(f.unit_cost, 0)) AS price
+                   f.charge_to_patient, f.category,
+                   r.p AS price,         -- the selling price only, never the cost
+                   (SELECT COALESCE(SUM(b.quantity_on_hand), 0) FROM royan_inventory_batches b WHERE b.formulary_id = f.id
+                       AND b.quantity_on_hand > 0 AND COALESCE(b.status, 'AVAILABLE') = 'AVAILABLE'
+                       AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)) AS on_hand
               FROM royan_drug_formulary f
               LEFT JOIN LATERAL (SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates
                                   WHERE formulary_id = f.id AND is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
                                   ORDER BY created_at DESC LIMIT 1) r ON TRUE
-             WHERE f.is_active AND NOT COALESCE(f.is_controlled, false)
+             WHERE f.is_active AND (%(ctl)s OR NOT COALESCE(f.is_controlled, false))
                AND (%(t)s = '%%' OR f.generic_name ILIKE %(t)s OR f.brand_name ILIKE %(t)s OR f.code ILIKE %(t)s)
              ORDER BY (r.p IS NULL), f.generic_name
-             LIMIT %(n)s""", {"t": term, "n": limit})
+             LIMIT %(n)s""", {"t": term, "n": limit, "ctl": include_controlled})
     for r in rows:
         r["name"] = " ".join(x for x in (r.get("generic_name") or r.get("brand_name"), r.get("strength")) if x)
         r["price"] = float(r["price"]) if r.get("price") is not None else None
+        r["on_hand"] = float(r.get("on_hand") or 0)
+    if encounter_id and rows:
+        # the pharmacy changing a prescription: mark the products this patient's payer gets (brands by payer)
+        from src.services import payer_brands
+        payer = payer_brands.payer_of(encounter_id)
+        for r in rows:
+            v = payer_brands.check(r["id"], payer)
+            r["payer_ok"], r["payer_why"] = v["ok"], v["why"]
     return {"drugs": rows}
 
 
@@ -778,6 +798,7 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
     # The medicines as prescriptions for the pharmacy to dispense - made ready before the visit opens, so a bad row
     # is a message here and not a visit left with nothing on it.
     rx_rows = []
+    paper = (payload.paper_prescriber or "").strip() or None
     for d in payload.drugs:
         f = drugs[d.formulary_id]
         route = f.get("route")
@@ -786,10 +807,12 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
         rx_rows.append({
             "patient_id": payload.patient_id,
             "drug_name": " ".join(x for x in (f.get("generic_name") or f.get("brand_name"), f.get("strength")) if x) or "Medicine",
-            "formulary_id": d.formulary_id, "dosage": f.get("strength") or "as directed", "frequency": "as directed",
+            "formulary_id": d.formulary_id, "dosage": d.dosage or f.get("strength") or "as directed",
+            "frequency": d.frequency or "as directed", "duration": d.duration,
             "route": route if route in ("oral", "iv", "im", "topical", "inhaled", "sublingual", "rectal") else "other",
             "quantity": d.quantity, "unit": f.get("unit") or f.get("form") or "unit", "status": "pending",
-            "notes": "Over the counter, sold at the cashier",
+            "notes": (f"Paper prescription from {paper}, entered at the pharmacy" if paper else "Over the counter, sold at the cashier"),
+            **({"paper_prescriber": paper} if paper else {}),
         })
     tests = bool(payload.lab_tests or payload.scans)
     purpose = ("pharmacy" if not tests else "lab" if not payload.scans else "scan" if not payload.lab_tests else "investigation")

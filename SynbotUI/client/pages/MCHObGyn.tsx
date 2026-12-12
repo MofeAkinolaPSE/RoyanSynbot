@@ -208,7 +208,7 @@ export default function MCHObGyn() {
                       <button key={p.id}
                         className="w-full text-left px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                         onClick={() => { setFilterPatient(p); setFilterQuery(""); setFilterDebounced(""); }}>
-                        <p className="font-medium text-sm">{p.first_name} {p.last_name}</p>
+                        <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
                         <p className="text-muted-foreground">MRN: {p.mrn}</p>
                       </button>
                     ))}
@@ -217,7 +217,7 @@ export default function MCHObGyn() {
               </div>
             ) : (
               <div className="flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs">
-                <span className="font-medium">{filterPatient.first_name} {filterPatient.last_name}</span>
+                <span className="font-medium">{filterPatient.first_name} {filterPatient.middle_name} {filterPatient.last_name}</span>
                 <span className="text-muted-foreground font-mono">{filterPatient.mrn}</span>
                 <Button size="sm" variant="ghost" className="h-5 px-1.5 text-xs" onClick={() => setFilterPatient(null)}>Clear</Button>
               </div>
@@ -334,7 +334,7 @@ export default function MCHObGyn() {
                         <button key={p.id}
                           className="w-full text-left rounded-md border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                           onClick={() => setRegPatient(p)}>
-                          <p className="font-medium text-sm">{p.first_name} {p.last_name}</p>
+                          <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
                           <p className="text-muted-foreground">MRN: {p.mrn} · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
                         </button>
                       ))}
@@ -347,7 +347,7 @@ export default function MCHObGyn() {
               ) : (
                 <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium">{regPatient.first_name} {regPatient.last_name}</p>
+                    <p className="text-sm font-medium">{regPatient.first_name} {regPatient.middle_name} {regPatient.last_name}</p>
                     <p className="text-xs text-muted-foreground font-mono">{regPatient.mrn}</p>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => setRegPatient(null)}>Change</Button>

@@ -207,11 +207,18 @@ def _drug_price(conn, formulary_id: Any, drug_name: str) -> float:
         except Exception:
             formulary_id = None
     if formulary_id:
-        r = q1(conn, """SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates
-                        WHERE formulary_id=%s AND is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
-                        ORDER BY created_at DESC LIMIT 1""", (formulary_id,))
+        # The batch the pharmacy will give first (FEFO, as dispensing does) may carry its own price - a promo /
+        # near-expiry batch sold cheaper (pharmacy meeting, Dec 2026) - so the bill charges what is handed over.
+        r = q1(conn, """SELECT selling_price p FROM royan_inventory_batches
+                        WHERE formulary_id=%s AND quantity_on_hand > 0 AND COALESCE(status, 'AVAILABLE') = 'AVAILABLE'
+                          AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)
+                        ORDER BY expiry_date ASC NULLS LAST, received_at ASC, id ASC LIMIT 1""", (formulary_id,))
         if not r or not r["p"]:
-            r = q1(conn, "SELECT unit_cost p FROM royan_drug_formulary WHERE id=%s", (formulary_id,))
+            r = q1(conn, """SELECT COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) p FROM royan_pharmacy_item_rates
+                            WHERE formulary_id=%s AND is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
+                            ORDER BY created_at DESC, id DESC LIMIT 1""", (formulary_id,))
+        # No fallback to the formulary's unit_cost: that is what the drug COST, not its price (the dispense panel was
+        # showing it as the price). No price -> 0, and the bill lists the drug as having no price to set.
     if (not r or not r.get("p")) and drug_name:
         r = q1(conn, """SELECT base_price p FROM royan_service_catalog WHERE category='pharmacy' AND upper(name)=upper(%s)
                         AND base_price > 0 LIMIT 1""", (drug_name,))
@@ -265,14 +272,34 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         royan.append({"service_id": o["service_id"], "description": o["procedure_name"] or "Procedure", "category": "procedure", "quantity": 1,
                       "unit_price": float(o["base_price"] or 0), "source": "theatre_case", "source_id": str(o["id"]),
                       "priced": o["base_price"] is not None})
-    for p in q(conn, """SELECT id, drug_name, formulary_id, quantity FROM royan_prescriptions
+    for p in q(conn, """SELECT id, drug_name, formulary_id, quantity, is_open FROM royan_prescriptions
                         WHERE encounter_id=%s AND external_source IS NULL AND COALESCE(status,'') NOT IN ('cancelled','returned')""",
                (encounter_id,)):
         if ("prescription", str(p["id"])) in billed:
             continue
+        if p["is_open"]:
+            # an open (inpatient) prescription is billed issue by issue, at the price it went out at
+            for d in q(conn, """SELECT id, quantity_dispensed, unit_cost, collected_by,
+                                       to_char(dispensed_at AT TIME ZONE 'Africa/Lagos', 'DD Mon HH24:MI') AS at_local FROM royan_dispensing
+                                WHERE prescription_id=%s ORDER BY dispensed_at""", (p["id"],)):
+                if ("rx_issue", str(d["id"])) in billed:
+                    continue
+                price = float(d["unit_cost"] or 0) or _drug_price(conn, p["formulary_id"], p["drug_name"])
+                royan.append({"description": f"{p['drug_name'] or 'Medication'} ({d['at_local']})",
+                              "category": "pharmacy", "quantity": float(d["quantity_dispensed"] or 1), "unit_price": price,
+                              "source": "rx_issue", "source_id": str(d["id"]), "priced": price > 0})
+            continue
         price = _drug_price(conn, p["formulary_id"], p["drug_name"])
         royan.append({"description": p["drug_name"] or "Medication", "category": "pharmacy", "quantity": float(p["quantity"] or 1),
                       "unit_price": price, "source": "prescription", "source_id": str(p["id"]), "priced": price > 0})
+    # items the ward asked the pharmacy for this patient (a requisition), once issued (pharmacy meeting, Dec 2026)
+    for l in q(conn, """SELECT id, item_name, qty_issued, unit_price FROM royan_requisition_lines
+                        WHERE encounter_id=%s AND charge_patient AND qty_issued > 0""", (encounter_id,)):
+        if ("requisition_line", str(l["id"])) in billed:
+            continue
+        price = float(l["unit_price"] or 0)
+        royan.append({"description": f"{l['item_name']} (ward requisition)", "category": "pharmacy", "quantity": float(l["qty_issued"]),
+                      "unit_price": price, "source": "requisition_line", "source_id": str(l["id"]), "priced": price > 0})
     return {"ROYAN": royan, "SCANCARE": scancare}
 
 
@@ -367,12 +394,24 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
             return {"ok": True, "reason": "admitted - on the running bill"}
         if not item:
             return {"ok": False, "reason": "Not billed yet - send the patient to the cashier (the doctor's 'Send to cashier')."}
+        if item["status"] in ("paid", "waived") and source == "prescription":
+            # the pharmacy changed the drug after it was paid and it costs more: the difference is paid first
+            # (pharmacy meeting, Dec 2026) - see services/prescription_changes
+            extra = q1(conn, """SELECT b.id, b.bill_number, b.status, b.released_at, b.patient_balance
+                                FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+                                WHERE i.source='prescription_change' AND i.source_id LIKE %s AND b.status NOT IN ('void','paid','waived')
+                                ORDER BY i.id DESC LIMIT 1""", (f"{source_id}:%",))
+            if extra and not (extra["status"] == "partial" and extra["released_at"]):
+                return {"ok": False, "bill_id": extra["id"], "bill_number": extra["bill_number"],
+                        "reason": f"The pharmacy changed this drug after it was paid: the difference "
+                                  f"(N{float(extra['patient_balance'] or 0):,.2f}, bill {extra['bill_number']}) is paid at the cashier first."}
         if item["status"] in ("paid", "waived"):
             return {"ok": True, "reason": f"bill {item['bill_number']} {item['status']}"}
         if item["status"] == "partial" and item["released_at"]:
             return {"ok": True, "reason": f"bill {item['bill_number']} part-paid, released by the cashier"}
         return {"ok": False, "bill_id": item["billing_id"], "bill_number": item["bill_number"],
-                "reason": f"Bill {item['bill_number']} is {item['status']} - the patient pays at the cashier first."}
+                "reason": f"Bill {item['bill_number']} is {item['status']} - the patient pays at "
+                          f"{'Scancare' if item.get('entity') == 'SCANCARE' else 'the cashier'} first."}
 
 
 def visit_clearance(encounter_id: Any) -> Dict[str, Any]:

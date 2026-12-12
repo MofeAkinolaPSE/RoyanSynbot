@@ -20,8 +20,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
   User, Pill, ClipboardList, ShieldAlert, Undo2, PenLine, Eye,
-  ExternalLink, Loader2, XCircle, Percent
+  ExternalLink, Loader2, XCircle, Percent, Ban
 } from "lucide-react";
+import { RxChangeDialog, orderLine, changedFields } from "@/components/pharmacy/RxChangeDialog";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -56,7 +57,8 @@ interface PharmacyWorkspacePanelProps {
   onSwitch?: (rx: any) => void;
 }
 
-const emptyDispenseForm = { quantity_dispensed: "", batch_id: "", batch_number: "", expiry_date: "", unit_cost: "", counselling_given: false, counselling_notes: "" };
+const emptyDispenseForm = { quantity_dispensed: "", batch_id: "", batch_number: "", expiry_date: "", unit_cost: "", counselling_given: false, counselling_notes: "",
+  collected_by: "", posted_after: false, given_at: "" };
 const emptyAdministerForm = { dose_given: "", route: "", site: "", status: "given", omission_reason: "", witnessed_by: "", notes: "" };
 const emptyReturnForm = { quantity_returned: "", reason: "", restock: false };
 
@@ -79,9 +81,14 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   const [signatureRowId, setSignatureRowId] = useState<string | number | null>(null);
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [signNow, setSignNow] = useState(false);
+  const [changeOpen, setChangeOpen] = useState(false);
+  // brands by payer (pharmacy meeting, Dec 2026): the dispense refused a product this patient's payer does not get
+  const [brandAlert, setBrandAlert] = useState<{ message: string; alternatives: any[] } | null>(null);
+  const [changeTo, setChangeTo] = useState<any | null>(null);
+  const accepted = useRef<Record<string, boolean>>({});
 
   const rxId = String(initialRx.id);
-  const { roles: payFirstRoles } = useAuth();
+  const { roles: payFirstRoles, isPharmTech } = useAuth();
 
   const { data, isLoading } = useQuery({
     queryKey: ["pharmacy-panel-rx", rxId],
@@ -137,7 +144,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   };
 
   const dispenseMut = useMutation({
-    mutationFn: (overrideFlags: Record<string, boolean> = {}) => api.hospital.pharmacy.dispense(rxId, {
+    mutationFn: (overrideFlags: Record<string, boolean> = {}) => { accepted.current = { ...accepted.current, ...overrideFlags }; return api.hospital.pharmacy.dispense(rxId, {
       quantity_dispensed: Number(dispenseForm.quantity_dispensed),
       batch_id: dispenseForm.batch_id ? Number(dispenseForm.batch_id) : undefined,
       batch_number: dispenseForm.batch_id ? undefined : (dispenseForm.batch_number || undefined),
@@ -145,17 +152,25 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
       unit_cost: dispenseForm.unit_cost ? Number(dispenseForm.unit_cost) : undefined,
       counselling_given: dispenseForm.counselling_given,
       counselling_notes: dispenseForm.counselling_notes || undefined,
-      ...overrideFlags,
-    }),
+      collected_by: isOpen ? dispenseForm.collected_by.trim() || undefined : undefined,
+      given_at: isOpen && dispenseForm.posted_after && dispenseForm.given_at ? new Date(dispenseForm.given_at).toISOString() : undefined,
+      ...accepted.current,
+    }); },
     onSuccess: (res: any) => {
       if (res?.ok === false) {
+        if (res.brand_alert) { setBrandAlert({ message: res.message, alternatives: res.alternatives ?? [] }); return; }
         if (res.allergy_alert) setSafetyAlert({ kind: "allergy", items: res.allergies ?? [], message: res.message });
         else if (res.ddi_alert) setSafetyAlert({ kind: "ddi", items: res.interactions ?? [], message: res.message });
         return;
       }
-      toast({ title: "Dispensed", description: `${dispenseForm.quantity_dispensed} ${rx.unit ?? ""} — status: ${res.prescription_status}` });
+      toast({ title: isOpen ? "Issued for this shift" : "Dispensed",
+        description: isOpen ? `${dispenseForm.quantity_dispensed} ${rx.unit ?? ""} to ${dispenseForm.collected_by.trim()} - billed to the patient's visit`
+          : `${dispenseForm.quantity_dispensed} ${rx.unit ?? ""} — status: ${res.prescription_status}` });
       setDispenseForm({ ...emptyDispenseForm });
+      if (isOpen) { setSafetyAlert(null); setBrandAlert(null); accepted.current = {}; invalidateAll(); return; }
       setSafetyAlert(null);
+      setBrandAlert(null);
+      accepted.current = {};
       invalidateAll();
       // walkthrough (9 Dec 2026): go on to the next drug on the visit; when the last one is given, an HMO patient signs
       const next = visitDrugs.find((d) => String(d.id) !== rxId && ["pending", "partially_dispensed"].includes(d.status));
@@ -188,6 +203,17 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
     },
     onError: (e: any) => toast({ title: "Failed to record administration", description: e.message, variant: "destructive" }),
   });
+
+  // Out of stock / not given (pharmacy meeting, Dec 2026): recorded with the reason and taken off the bill
+  const notGivenMut = useMutation({
+    mutationFn: (reason: string) => api.hospital.pharmacy.notGiven(rxId, reason),
+    onSuccess: (res: any) => { toast({ title: "Recorded as not given", description: res?.bill_note }); invalidateAll(); },
+    onError: (e: any) => toast({ title: "Could not record it", description: e.message, variant: "destructive" }),
+  });
+  const askNotGiven = () => {
+    const reason = window.prompt(`${rx.drug_name ?? "This drug"} is not given. Why?`, "Out of stock");
+    if (reason && reason.trim()) notGivenMut.mutate(reason.trim());
+  };
 
   const cancelMut = useMutation({
     mutationFn: () => api.hospital.pharmacy.cancel(rxId, {}),
@@ -246,17 +272,26 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   });
 
   const status = rx.status;
-  const canDispense  = remainingQuantity > 0 && !["cancelled", "returned"].includes(status ?? "");
+  // open (inpatient) prescription (pharmacy meeting, Dec 2026): the nurse collects it shift by shift until the doctor stops it
+  const isOpen = !!rx.is_open;
+  const canDispense  = (isOpen || remainingQuantity > 0) && !["cancelled", "returned", "discontinued"].includes(status ?? "");
+  const setOpenMut = useMutation({
+    mutationFn: (v: boolean) => api.hospital.pharmacy.setOpen(rxId, v),
+    onSuccess: (_r: any, v: boolean) => { toast({ title: v ? "Now an open prescription" : "Now a one-off prescription" }); invalidateAll(); },
+    onError: (e: any) => toast({ title: "Could not change it", description: e.message, variant: "destructive" }),
+  });
 
   // The dispense form starts with what the doctor prescribed (the quantity still to give) and the drug's price, so
   // the pharmacist checks and confirms instead of typing. Filled once per prescription; their edits are kept.
   const prefilledFor = useRef<string | null>(null);
+  // another drug of the visit opened in this panel: its alerts and overrides start afresh
+  useEffect(() => { setBrandAlert(null); setSafetyAlert(null); accepted.current = {}; }, [rxId]);
   useEffect(() => {
     if (!data || prefilledFor.current === rxId || !canDispense) return;
     prefilledFor.current = rxId;
     setDispenseForm((f) => ({
       ...f,
-      quantity_dispensed: f.quantity_dispensed || String(remainingQuantity),
+      quantity_dispensed: f.quantity_dispensed || (rx.is_open ? "" : String(remainingQuantity)),
       unit_cost: f.unit_cost || (data.unit_price ? String(data.unit_price) : ""),
     }));
     if (!initialTab) setTab("dispense");
@@ -264,6 +299,18 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   }, [data, rxId, canDispense]);
   const canAdminister = ["dispensed", "partially_dispensed"].includes(status ?? "");
   const canCancel    = !["dispensed", "cancelled"].includes(status ?? "");
+  // the pharmacist may change the order until it is fully given (a product change only before any is given)
+  const canChange    = !["dispensed", "cancelled", "returned"].includes(status ?? "");
+  const changes: any[] = data?.changes ?? [];
+  const afterChange = () => {
+    prefilledFor.current = null;          // the price / quantity are filled again from the changed order
+    setBrandAlert(null);
+    accepted.current = {};
+    setDispenseForm({ ...emptyDispenseForm });
+    invalidateAll();
+    void qc.invalidateQueries({ queryKey: ["pharmacy-panel-visit-rx", encounterId] });
+  };
+  const selectedBatch = availableBatches.find((b: any) => String(b.id) === dispenseForm.batch_id) ?? availableBatches[0];
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -375,7 +422,9 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                       </p>
                     )}
                     <DetailRow label="Special Instructions" value={rx.special_instructions} />
-                    <DetailRow label="Prescribed by" value={rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined)} />
+                    {rx.not_given_reason && <DetailRow label="Not given" value={rx.not_given_reason} />}
+                    <PharmacyChanges rx={rx} changes={changes} />
+                    <DetailRow label="Prescribed by" value={rx.paper_prescriber ? `${rx.paper_prescriber} (paper prescription)` : (rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined))} />
                     <DetailRow label="Prescribed at" value={rx.prescribed_at
                       ? new Date(rx.prescribed_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
                       : undefined}
@@ -395,6 +444,27 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
 
                 {/* ── Dispense ── */}
                 <TabsContent value="dispense" className="mt-0 space-y-4">
+                  {status === "discontinued" && (
+                    <p className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 dark:bg-red-950/30 dark:text-red-200">
+                      Stopped{rx.discontinued_at ? ` ${new Date(rx.discontinued_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}: {rx.discontinue_reason ?? "by the doctor"}. Nothing more goes out.
+                    </p>
+                  )}
+                  {isOpen ? (
+                  <section className="rounded-md border border-sky-300 bg-sky-50/60 p-3 text-sm space-y-1 dark:bg-sky-950/20">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium text-sky-900 dark:text-sky-200">Open prescription (ward)</p>
+                      <p className="text-xs text-muted-foreground">Issued so far: <span className="font-semibold text-foreground">{totalDispensed} {rx.unit}</span></p>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      The nurse collects it shift by shift until the doctor stops it. Each issue is billed to the patient's visit as it goes out
+                      {rx.dosage || rx.frequency ? ` (order: ${[rx.dosage, rx.frequency].filter(Boolean).join(", ")})` : ""}.
+                    </p>
+                    {totalDispensed === 0 && status === "pending" && (
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={setOpenMut.isPending}
+                        onClick={() => setOpenMut.mutate(false)}>Make it a one-off ({rx.quantity} {rx.unit}, billed whole)</Button>
+                    )}
+                  </section>
+                  ) : (
                   <section className="rounded-md border p-3 text-sm flex items-center justify-between">
                     <div>
                       <p className="text-xs text-muted-foreground">Total Dispensed</p>
@@ -403,8 +473,73 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                     <div className="text-right">
                       <p className="text-xs text-muted-foreground">Remaining</p>
                       <p className={cn("font-semibold", remainingQuantity > 0 ? "text-yellow-500" : "text-green-500")}>{remainingQuantity} {rx.unit}</p>
+                      {totalDispensed === 0 && status === "pending" && rx.encounter_id && (
+                        <button type="button" className="text-xs text-sky-700 underline dark:text-sky-400" disabled={setOpenMut.isPending}
+                          onClick={() => setOpenMut.mutate(true)}>Make it open (ward, per shift)</button>
+                      )}
                     </div>
                   </section>
+                  )}
+
+                  {/* Brands by payer (pharmacy meeting, Dec 2026): the product this patient's payer gets */}
+                  {data?.payer && (
+                    <BrandBox payer={data.payer} check={brandAlert ? { ok: false, why: brandAlert.message } : data.brand_check}
+                      alternatives={brandAlert?.alternatives?.length ? brandAlert.alternatives : (data.alternatives ?? [])}
+                      canChange={canChange && totalDispensed === 0}
+                      onPick={(alt) => { setChangeTo(alt); setChangeOpen(true); }}
+                      onOverride={brandAlert ? () => { if (window.confirm("Give this product even though it is not on this patient's brand list?")) dispenseMut.mutate({ brand_override: true }); } : undefined} />
+                  )}
+                  {/* Discount before payment (pharmacy meeting, Dec 2026): asked here, approved by an admin from anywhere;
+                      the bill cannot be paid until it is decided. The cashier does not give discounts. */}
+                  {data?.bill?.billing_id && !data.bill.paid && (
+                    data.bill.discount_status === "pending" ? (
+                      <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                        Discount of ₦{Number(data.bill.discount).toLocaleString()} on bill {data.bill.bill_number} is waiting for an admin's approval - the bill cannot be paid until it is decided.
+                      </p>
+                    ) : (
+                      <Button size="sm" variant="outline" className="gap-1.5" onClick={async () => {
+                        const amt = window.prompt(`Discount on ${rx.drug_name ?? "this drug"} (bill ${data.bill.bill_number}, ₦${Number(data.bill.amount ?? 0).toLocaleString()}). Amount in naira:`);
+                        if (!amt || !(Number(amt) > 0)) return;
+                        const why = window.prompt("Why? (the admin sees this)");
+                        if (!why || !why.trim()) return;
+                        try {
+                          await api.hospital.billing.requestDiscount(data.bill.billing_id, Number(amt), `Pharmacy - ${rx.drug_name ?? ""}: ${why.trim()}`);
+                          toast({ title: "Discount sent for approval", description: "The admin is notified. The bill waits for the decision." });
+                          invalidateAll();
+                        } catch (e: any) { toast({ title: "Could not request it", description: e?.message, variant: "destructive" }); }
+                      }}>
+                        <Percent className="h-3.5 w-3.5" /> Request a discount (admin approves)
+                      </Button>
+                    )
+                  )}
+                  {Number(data?.bill?.extra_due) > 0 && (
+                    <div className="rounded-md border-2 border-amber-400 bg-amber-50 p-3 text-sm dark:bg-amber-950/30">
+                      <p className="font-semibold text-amber-900 dark:text-amber-200">₦{Number(data.bill.extra_due).toLocaleString()} still to pay for the change</p>
+                      <p className="text-xs text-amber-900/80 dark:text-amber-200/80">The drug was changed after it was paid (bill {data.bill.extra_bills}). Send the patient to the cashier for the difference before handing it over.</p>
+                    </div>
+                  )}
+                  {(rx.original_order || canChange) && (
+                    <section className="rounded-md border p-3 text-sm space-y-2">
+                      <div>
+                        <p className="text-xs text-muted-foreground">{rx.original_order ? "Giving (changed by the pharmacy)" : "Prescribed"}</p>
+                        <p className="font-medium">{orderLine(rx)}</p>
+                        {rx.original_order && <p className="text-xs text-muted-foreground mt-0.5">Doctor wrote: {orderLine(rx.original_order)}</p>}
+                      </div>
+                      {canChange && (
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setChangeOpen(true)}>
+                            <PenLine className="h-3.5 w-3.5" /> Change what is given
+                          </Button>
+                          {totalDispensed === 0 && (
+                            <Button size="sm" variant="outline" className="gap-1.5 text-red-600 border-red-500/30 hover:bg-red-500/10"
+                              disabled={notGivenMut.isPending} onClick={askNotGiven}>
+                              <Ban className="h-3.5 w-3.5" /> Not given (out of stock)
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                  )}
 
                   {dispensingRecords.length === 0 ? (
                     <p className="text-xs text-muted-foreground">No dispensing events recorded yet.</p>
@@ -416,12 +551,13 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                         return (
                           <div key={d.id} className="rounded-md border p-2 text-xs space-y-1">
                             <div className="flex items-center justify-between">
-                              <span className="font-medium">{d.quantity_dispensed} {d.unit} dispensed</span>
+                              <span className="font-medium">{d.quantity_dispensed} {d.unit} {isOpen ? "issued" : "dispensed"}{d.collected_by ? ` - collected by ${d.collected_by}` : ""}</span>
                               <span className="text-muted-foreground">{elapsed(d.dispensed_at)} ago</span>
                             </div>
                             <div className="text-muted-foreground">
                               {[d.batch_number && `Batch ${d.batch_number}`, d.expiry_date && `Exp ${d.expiry_date}`, `by ${d.dispensed_by}`].filter(Boolean).join(" · ")}
                             </div>
+                            {d.posted_after && <p className="text-amber-600">Emergency - given {new Date(d.dispensed_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, posted after</p>}
                             {d.counselling_given && <p className="text-green-500">Counselling given</p>}
                             {returned > 0 && <p className="text-orange-500">{returned} {d.unit} returned</p>}
                             {d.discount_status && d.discount_status !== "none" && (
@@ -572,17 +708,48 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
 
                   {canDispense && !safetyAlert && (
                     <section className="space-y-2 border-t pt-3" data-tour-id="pharmacy-dispense-form">
-                      <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Dispense</Label>
+                      <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isOpen ? "Issue for this shift" : "Dispense"}</Label>
+                      {isOpen && (
+                        <div className="space-y-2 rounded-md border p-2">
+                          <div className="space-y-1">
+                            <Label className="text-xs">Collected by <span className="text-muted-foreground">(the nurse taking it to the ward)</span></Label>
+                            <Input placeholder="Nurse's name" value={dispenseForm.collected_by}
+                              onChange={e => setDispenseForm(f => ({ ...f, collected_by: e.target.value }))} />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Checkbox id="posted-after" checked={dispenseForm.posted_after}
+                              onCheckedChange={v => setDispenseForm(f => ({ ...f, posted_after: !!v }))} />
+                            <Label htmlFor="posted-after" className="text-xs cursor-pointer">Emergency - it was given first, posting it now</Label>
+                          </div>
+                          {dispenseForm.posted_after && (
+                            <div className="space-y-1">
+                              <Label className="text-xs">When it was given</Label>
+                              <Input type="datetime-local" value={dispenseForm.given_at}
+                                onChange={e => setDispenseForm(f => ({ ...f, given_at: e.target.value }))} />
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
-                          <Label className="text-xs">Quantity <span className="text-muted-foreground">(prescribed {remainingQuantity} {rx.unit ?? ""} to give)</span></Label>
-                          <Input placeholder={`Quantity (max ${remainingQuantity})`} type="number" value={dispenseForm.quantity_dispensed}
+                          <Label className="text-xs">Quantity <span className="text-muted-foreground">{isOpen ? "(for this shift)" : `(prescribed ${remainingQuantity} ${rx.unit ?? ""} to give)`}</span></Label>
+                          <Input placeholder={isOpen ? "Quantity for this shift" : `Quantity (max ${remainingQuantity})`} type="number" value={dispenseForm.quantity_dispensed}
                             onChange={e => setDispenseForm(f => ({ ...f, quantity_dispensed: e.target.value }))} />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-xs">Unit price (₦) <span className="text-muted-foreground">{data?.unit_price ? "from the price list" : "not on the price list - enter it"}</span></Label>
-                          <Input placeholder="Unit price" type="number" value={dispenseForm.unit_cost}
+                          {/* The SELLING price of one (what the patient pays), never what the stock cost (pharmacy meeting, Dec 2026) */}
+                          <Label className="text-xs">Selling price, per {(rx.unit ?? "unit").toString().toLowerCase()} (₦) <span className="text-muted-foreground">{data?.unit_price ? "as billed / price list" : "not on the price list - enter it"}</span></Label>
+                          <Input placeholder="Selling price" type="number" value={dispenseForm.unit_cost} readOnly={isPharmTech && !!data?.unit_price}
+                            title={isPharmTech ? "Only a pharmacist changes the price - for less, request a discount after dispensing" : undefined}
                             onChange={e => setDispenseForm(f => ({ ...f, unit_cost: e.target.value }))} />
+                          {Number(dispenseForm.unit_cost) > 0 && Number(dispenseForm.quantity_dispensed) > 0 && (
+                            <p className="text-xs text-muted-foreground">
+                              {dispenseForm.quantity_dispensed} × ₦{Number(dispenseForm.unit_cost).toLocaleString()} = <span className="font-medium text-foreground">₦{(Number(dispenseForm.quantity_dispensed) * Number(dispenseForm.unit_cost)).toLocaleString()}</span>
+                            </p>
+                          )}
+                          {selectedBatch?.selling_price != null && Number(selectedBatch.selling_price) > 0 && (
+                            <p className="text-xs text-violet-700 dark:text-violet-400">Batch {selectedBatch.batch_number} sells at its own price: ₦{Number(selectedBatch.selling_price).toLocaleString()}</p>
+                          )}
                         </div>
                         {availableBatches.length > 0 ? (
                           <div className="col-span-2 space-y-1">
@@ -625,10 +792,11 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                           onChange={e => setDispenseForm(f => ({ ...f, counselling_notes: e.target.value }))} />
                       )}
                       <Button size="sm" className="w-full gap-1.5" data-tour-id="pharmacy-dispense-button"
-                        disabled={!dispenseForm.quantity_dispensed.trim() || Number(dispenseForm.quantity_dispensed) > remainingQuantity || dispenseMut.isPending}
+                        disabled={!dispenseForm.quantity_dispensed.trim() || (!isOpen && Number(dispenseForm.quantity_dispensed) > remainingQuantity)
+                          || (isOpen && (!dispenseForm.collected_by.trim() || (dispenseForm.posted_after && !dispenseForm.given_at))) || dispenseMut.isPending}
                         onClick={() => dispenseMut.mutate({})}>
                         {dispenseMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pill className="h-3.5 w-3.5" />}
-                        Dispense
+                        {isOpen ? "Issue" : "Dispense"}
                       </Button>
                     </section>
                   )}
@@ -732,6 +900,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
           </>
         )}
       </SheetContent>
+      <RxChangeDialog rx={rx} open={changeOpen} onOpenChange={(o) => { setChangeOpen(o); if (!o) setChangeTo(null); }} onDone={afterChange} partlyGiven={totalDispensed > 0}
+        bill={data?.bill ?? null} currentPrice={data?.unit_price ? Number(data.unit_price) : undefined} initialDrug={changeTo} />
       {/* The visit's drugs are all given: the HMO patient signs the claims form now (walkthrough, 9 Dec 2026) */}
       <Dialog open={signNow} onOpenChange={setSignNow}>
         <DialogContent className="max-w-md">
@@ -741,6 +911,69 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
         </DialogContent>
       </Dialog>
     </Sheet>
+  );
+}
+
+/** Who pays, whether the prescribed product is one their payer gets, and the products that stand in for it. */
+function BrandBox({ payer, check, alternatives, canChange, onPick, onOverride }: {
+  payer: any; check?: { ok: boolean; why?: string } | null; alternatives: any[]; canChange: boolean;
+  onPick: (alt: any) => void; onOverride?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const bad = check && check.ok === false;
+  const others = alternatives.filter((a) => !a.current);
+  if (!bad && others.length === 0) {
+    return <p className="text-xs text-muted-foreground">Paying: <span className="font-medium text-foreground">{payer.kind === "hmo" ? `HMO${payer.hmo_name ? ` · ${payer.hmo_name}` : ""}` : payer.kind === "staff" ? "Staff scheme" : "Private"}</span></p>;
+  }
+  const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString()}`;
+  return (
+    <section className={cn("rounded-md border p-3 text-sm space-y-2", bad ? "border-2 border-red-400 bg-red-50 dark:bg-red-950/20" : "")}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs">Paying: <span className="font-semibold">{payer.kind === "hmo" ? `HMO${payer.hmo_name ? ` · ${payer.hmo_name}` : ""}` : payer.kind === "staff" ? "Staff scheme" : "Private"}</span></p>
+        {!bad && <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setOpen((o) => !o)}>{open ? "Hide" : `Other products of this drug (${others.length})`}</Button>}
+      </div>
+      {bad && <p className="font-medium text-red-700 dark:text-red-300">{check?.why}</p>}
+      {(bad || open) && (
+        <ul className="divide-y rounded border bg-background">
+          {alternatives.map((a) => (
+            <li key={a.id} className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+              <span className="min-w-0">
+                <span className={cn("font-medium", a.current && "underline")}>{a.name}</span>
+                <span className="text-muted-foreground"> · {a.price != null ? naira(a.price) : "no price"} · {a.on_hand > 0 ? `${Number(a.on_hand).toLocaleString()} in stock` : "out of stock"}</span>
+                {!a.payer_ok && <span className="ml-1 text-red-600">not for this patient</span>}
+                {a.current && <span className="ml-1 text-muted-foreground">(prescribed)</span>}
+              </span>
+              {!a.current && a.payer_ok && canChange && (
+                <Button size="sm" variant="outline" className="h-6 shrink-0 px-2 text-xs" onClick={() => onPick(a)}>Give this instead</Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {bad && !canChange && <p className="text-xs text-muted-foreground">Part of it was given already: change the quantity, or mark the rest not given.</p>}
+      {onOverride && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onOverride}>Give it anyway</Button>}
+    </section>
+  );
+}
+
+/** The doctor's order and what the pharmacy changed (who, when, why, and what the bill did). */
+function PharmacyChanges({ rx, changes }: { rx: Record<string, any>; changes: any[] }) {
+  if (!rx.original_order && changes.length === 0) return null;
+  return (
+    <div className="mt-2 rounded-md border border-amber-300/70 bg-amber-50/60 p-2 text-xs dark:border-amber-700 dark:bg-amber-950/20">
+      {rx.original_order && <p><span className="text-muted-foreground">Doctor wrote:</span> <span className="font-medium">{orderLine(rx.original_order)}</span></p>}
+      {changes.map((c) => (
+        <div key={c.id} className="mt-1.5 border-t border-amber-300/50 pt-1.5">
+          <p className="font-medium">
+            {c.kind === "not_given" ? "Not given" : "Changed by the pharmacy"}
+            <span className="font-normal text-muted-foreground"> · {c.changed_by_name ?? "staff"} · {c.changed_at ? new Date(c.changed_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span>
+          </p>
+          {changedFields(c.before, c.after).map((t) => <p key={t}>{t}</p>)}
+          {c.reason && <p className="text-muted-foreground">Why: {c.reason}</p>}
+          {c.bill_note && <p className="text-muted-foreground">Bill: {c.bill_note}</p>}
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -69,10 +69,20 @@ def decode_jwt_token(token: str, required_role: str | None = None) -> dict:
     if required_role:
         allowed = (required_role,) if isinstance(required_role, str) else required_role
         user_roles = payload.get("roles") or payload.get("permissions") or []
+        # A role ending "!" must be held exactly; any other also accepts the roles that stand in for it
+        # (a pharmacy technician works the pharmacy as a pharmacist, but "pharmacist!" - prices, drugs - is theirs alone).
+        effective = set(user_roles)
+        for r in user_roles:
+            effective |= set(IMPLIED_ROLES.get(r, ()))
+        ok = any((r[:-1] in user_roles) if r.endswith("!") else (r in effective) for r in allowed)
         # admin is a superrole — bypasses all role checks
-        if "admin" not in user_roles and not any(r in user_roles for r in allowed):
+        if "admin" not in user_roles and not ok:
             raise HTTPException(status_code=403, detail="Insufficient role")
     return payload
+
+
+# The roles a role also counts as (pharmacy meeting, Dec 2026).
+IMPLIED_ROLES: dict = {"pharm_tech": ("pharmacist",)}
 
 
 # An auditor sees everything and changes nothing: an account whose only role is "auditor" may not write, apart from

@@ -29,6 +29,7 @@ from src.middleware import verify_jwt, require_role
 from src.services.event_service import emit_clinical_event
 from src.services.realtime import realtime_hub
 from src.services.clinical_shared import get_patient_allergies, attach_staff_names
+from src.services import prescription_changes
 from src.services import pharmacy_inventory_service as inv
 from src.constants import (
     PRESCRIPTION_ROUTES_ALLOWED, PRESCRIPTION_STATUS_ALLOWED,
@@ -86,6 +87,10 @@ class DispenseRequest(BaseModel):
     notes: Optional[str] = None
     override_allergy: bool = False      # pharmacist must explicitly acknowledge allergy
     acknowledge_ddi: bool = False       # pharmacist acknowledges DDI warnings
+    brand_override: bool = False        # give a product not on the payer's brand list anyway (pharmacy meeting, Dec 2026)
+    # open (inpatient) prescriptions: the nurse who collected this shift's issue, and an emergency posted after
+    collected_by: Optional[str] = None
+    given_at: Optional[str] = None      # when it was actually given, for an emergency posted after
 
     model_config = {"extra": "ignore"}
 
@@ -145,6 +150,12 @@ def create_prescription(payload: PrescriptionCreate, user=Depends(verify_jwt)):
         raise HTTPException(status_code=422, detail="dosage is required")
     data["prescribed_by"] = user.get("sub") or "system"
     data["status"] = "pending"
+    # The unit follows the drug (pharmacy meeting, Dec 2026): a syrup is given in bottles, an injection in vials -
+    # not the form's default "tablet".
+    if data.get("formulary_id") and (data.get("unit") or "tablet") == "tablet":
+        f = db.table("royan_drug_formulary").select("unit").eq("id", data["formulary_id"]).limit(1).execute().data
+        if f and f[0].get("unit") and f[0]["unit"] not in ("Pack", "unit"):
+            data["unit"] = f[0]["unit"]
 
     try:
         result = db.table(TABLE_PRESCRIPTIONS).insert(data).execute()
@@ -221,8 +232,56 @@ def list_prescriptions(
                         r["patient_mrn"] = p.get("mrn")
         except Exception as exc:
             logger.warning("prescription patient enrichment failed: %s", exc)
+        _attach_hmo_state(rxs)
 
     return {"prescriptions": rxs, "count": len(rxs)}
+
+
+def _attach_hmo_state(rxs: list) -> None:
+    """Pharmacy meeting (Dec 2026): the pharmacy still phones the HMO to ask whether a drug may be given - the queue
+    now shows it: who pays, and for an HMO patient whether the drug is covered, waiting for the HMO's approval,
+    approved (with the code) or not covered (the patient pays), plus the visit's authorisation code. Also whether the
+    patient is admitted (an open prescription, billed as it is issued)."""
+    ids = [int(r["id"]) for r in rxs if r.get("id")]
+    if not ids:
+        return
+    try:
+        from src.fin.db import q as _q, tx as _tx
+        with _tx() as conn:
+            rows = _q(conn, """
+                SELECT p.id, e.payer_type, e.encounter_type, e.bed_id IS NOT NULL AS in_bed,
+                       i.hmo_decision, i.hmo_approval_status, i.hmo_approval_code, b.bill_number,
+                       (SELECT c.authorisation_code FROM royan_insurance_claims c WHERE c.billing_id = b.id
+                         ORDER BY c.id DESC LIMIT 1) AS authorisation_code
+                  FROM royan_prescriptions p
+                  LEFT JOIN royan_encounters e ON e.id = p.encounter_id
+                  LEFT JOIN LATERAL (SELECT x.* FROM royan_bill_items x JOIN royan_billing y ON y.id = x.billing_id
+                                      WHERE x.source = 'prescription' AND x.source_id = p.id::text AND y.status <> 'void'
+                                      ORDER BY x.id DESC LIMIT 1) i ON TRUE
+                  LEFT JOIN royan_billing b ON b.id = i.billing_id
+                 WHERE p.id = ANY(%s)""", (ids,))
+        by = {int(r["id"]): r for r in rows}
+        for rx in rxs:
+            s = by.get(int(rx["id"])) or {}
+            payer = (s.get("payer_type") or "").lower()
+            rx["payer"] = "hmo" if payer == "hmo" else "staff" if payer == "staff" else "private"
+            rx["inpatient"] = (s.get("encounter_type") or "outpatient") != "outpatient" or bool(s.get("in_bed"))
+            if rx["payer"] != "hmo":
+                continue
+            if s.get("hmo_decision") == "not_covered" and s.get("hmo_approval_status") != "approved":
+                state = "approval_requested" if s.get("hmo_approval_status") == "requested" else "not_covered"
+            elif s.get("hmo_approval_status") == "approved":
+                state = "approved"
+            elif s.get("hmo_approval_status") == "requested":
+                state = "approval_requested"
+            elif s.get("bill_number"):
+                state = "covered"
+            else:
+                state = "not_billed"
+            rx["hmo_state"] = state
+            rx["hmo_code"] = s.get("hmo_approval_code") or s.get("authorisation_code")
+    except Exception as exc:
+        logger.warning("prescription HMO state failed: %s", exc)
 
 
 @router.get("/stats")
@@ -304,7 +363,148 @@ def get_prescription(prescription_id: int, user=Depends(verify_jwt)):
         "remaining_quantity": max(0.0, ordered_qty - total_dispensed),
         "resolved_formulary_id": resolved_formulary_id,
         "available_batches": available_batches,
+        # what the pharmacist changed from the doctor's order (pharmacy meeting, Dec 2026)
+        "changes": prescription_changes.history(prescription_id),
+        # billed / paid / any difference still to pay - shown before the pharmacist changes anything
+        "bill": prescription_changes.bill_state(prescription_id),
+        **_brand_view(rx, resolved_formulary_id),
     }
+
+
+def _brand_view(rx: dict, formulary_id) -> dict:
+    """Who pays for this patient, whether the prescribed product is one their payer gets, and the products that stand
+    in for it (pharmacy meeting, Dec 2026: the pharmacy gives the HMO's brand or the private brand)."""
+    try:
+        from src.services import payer_brands
+        payer = payer_brands.payer_of(rx.get("encounter_id"), rx.get("patient_id"))
+        fid = rx.get("formulary_id") or formulary_id
+        return {"payer": payer, "brand_check": payer_brands.check(fid, payer),
+                "alternatives": payer_brands.alternatives(fid, payer)}
+    except Exception:
+        logger.exception("brand view failed")
+        return {}
+
+
+class PrescriptionModify(BaseModel):
+    formulary_id: Optional[int] = None
+    drug_name: Optional[str] = Field(None, max_length=200)
+    dosage: Optional[str] = Field(None, max_length=120)
+    frequency: Optional[str] = Field(None, max_length=120)
+    duration: Optional[str] = Field(None, max_length=120)
+    route: Optional[str] = None
+    quantity: Optional[float] = Field(None, gt=0)
+    unit: Optional[str] = Field(None, max_length=40)
+    special_instructions: Optional[str] = Field(None, max_length=500)
+    reason: str = Field(..., min_length=3, max_length=500)
+
+    model_config = {"extra": "ignore"}
+
+
+class NotGivenRequest(BaseModel):
+    reason: str = Field("Out of stock", min_length=3, max_length=500)
+
+
+@router.post("/prescriptions/{prescription_id}/modify",
+             dependencies=[Depends(require_role("pharmacist", "admin"))])
+def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=Depends(verify_jwt)):
+    """The pharmacist changes what is given (product, strength, quantity, dose...) before dispensing; the doctor's
+    original order is kept and the bill follows. See services/prescription_changes."""
+    rx = _get_prescription(prescription_id)
+    out = prescription_changes.modify(rx, payload.model_dump(exclude={"reason"}), payload.reason.strip(), user)
+    invalidate_cache_tags("pharmacy", "billing", "hospital")
+    return out
+
+
+@router.post("/prescriptions/{prescription_id}/not-given",
+             dependencies=[Depends(require_role("pharmacist", "admin"))])
+def prescription_not_given(prescription_id: int, payload: NotGivenRequest, user=Depends(verify_jwt)):
+    """A prescribed drug the pharmacy cannot give (out of stock...): recorded as not given and taken off the bill."""
+    rx = _get_prescription(prescription_id)
+    out = prescription_changes.not_given(rx, payload.reason.strip(), user)
+    if rx.get("encounter_id"):
+        _advance_after_pharmacy(rx["encounter_id"])
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+    return out
+
+
+# ── Open (inpatient) prescriptions (pharmacy meeting, Dec 2026) ─────────────────
+# A ward patient's drug is collected by the nurse shift by shift; each issue is billed to the visit as it goes out
+# (stage_billing.unbilled_order_items) and the drug runs until the doctor stops it - the pharmacy cannot.
+
+class DiscontinueRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class OpenRequest(BaseModel):
+    is_open: bool
+
+
+def _notify_pharmacy(title: str, body: str, prescription_id: int, actor: Optional[str]) -> None:
+    try:
+        from src.fin.db import q as _q, tx as _tx
+        from src.services.staff_workspace import notify
+        with _tx() as _c:
+            ids = [r["id"] for r in _q(_c, """SELECT id::text AS id FROM royan_users WHERE is_active
+                                              AND roles && ARRAY['pharmacist','pharm_tech']::text[]""")]
+            notify(_c, ids, "prescription_discontinued", "action", title, body,
+                   link_type="prescription", link_id=str(prescription_id), actor=actor)
+    except Exception as exc:
+        logger.warning("Pharmacy notification failed: %s", exc)
+
+
+@router.post("/prescriptions/{prescription_id}/discontinue",
+             dependencies=[Depends(require_role("doctor", "admin"))])
+def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, user=Depends(verify_jwt)):
+    """The doctor stops a running drug. What was already issued stays issued and billed; nothing more goes out."""
+    rx = _get_prescription(prescription_id)
+    if rx["status"] in ("cancelled", "returned", "discontinued"):
+        raise HTTPException(status_code=409, detail=f"Prescription is already '{rx['status']}'")
+    now = dt.datetime.now(dt.timezone.utc).isoformat()
+    db.table(TABLE_PRESCRIPTIONS).update({
+        "status": "discontinued", "discontinued_at": now, "discontinued_by": user.get("sub"),
+        "discontinue_reason": payload.reason.strip(),
+    }).eq("id", prescription_id).execute()
+    audit_event("prescription_discontinued", {"drug": rx.get("drug_name"), "reason": payload.reason.strip()},
+                actor_id=user.get("sub"), subject_type="prescription", subject_id=str(prescription_id))
+    who = ""
+    try:
+        pt = db.table(TABLE_PATIENTS).select("first_name,last_name").eq("id", rx["patient_id"]).limit(1).execute().data
+        who = f" for {(pt[0].get('first_name') or '')} {(pt[0].get('last_name') or '')}".rstrip() if pt else ""
+    except Exception:
+        pass
+    _notify_pharmacy(f"Stopped by the doctor: {rx.get('drug_name')}{who}", payload.reason.strip(), prescription_id, user.get("sub"))
+    if rx.get("encounter_id"):
+        realtime_hub.publish("encounter_updates", {"event": "prescription_discontinued", "encounter_id": rx["encounter_id"],
+                                                   "prescription_id": prescription_id, "drug_name": rx.get("drug_name")})
+        _advance_after_pharmacy(rx["encounter_id"])
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+    return {"ok": True, "status": "discontinued"}
+
+
+@router.post("/prescriptions/{prescription_id}/open",
+             dependencies=[Depends(require_role("doctor", "pharmacist", "admin"))])
+def set_prescription_open(prescription_id: int, payload: OpenRequest, user=Depends(verify_jwt)):
+    """Make a drug open (collected shift by shift, billed as issued) or a one-off (the prescribed quantity, billed whole).
+    Only before anything has gone out and before it is on a bill, so nothing is billed twice."""
+    rx = _get_prescription(prescription_id)
+    if bool(rx.get("is_open")) == payload.is_open:
+        return {"ok": True, "is_open": payload.is_open}
+    if rx["status"] != "pending":
+        raise HTTPException(status_code=409, detail="Some of it has already been given - it stays as it is.")
+    if db.table(TABLE_DISPENSING).select("id").eq("prescription_id", prescription_id).limit(1).execute().data:
+        raise HTTPException(status_code=409, detail="Some of it has already been given - it stays as it is.")
+    from src.fin.db import q1 as _q1f, tx as _tx
+    with _tx() as conn:
+        billed = _q1f(conn, """SELECT b.bill_number FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                               WHERE i.source = 'prescription' AND i.source_id = %s AND b.status <> 'void' LIMIT 1""",
+                      (str(prescription_id),))
+    if billed:
+        raise HTTPException(status_code=409, detail=f"It is already on bill {billed['bill_number']} as a whole - revise the bill first.")
+    db.table(TABLE_PRESCRIPTIONS).update({"is_open": payload.is_open}).eq("id", prescription_id).execute()
+    audit_event("prescription_open_set", {"is_open": payload.is_open}, actor_id=user.get("sub"),
+                subject_type="prescription", subject_id=str(prescription_id))
+    invalidate_cache_tags("pharmacy", "billing", "hospital")
+    return {"ok": True, "is_open": payload.is_open}
 
 
 @router.post("/prescriptions/{prescription_id}/dispense")
@@ -312,8 +512,27 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
     """Record dispensing of a prescription by a pharmacist."""
     rx = _get_prescription(prescription_id)
 
-    if rx["status"] in ("cancelled", "returned"):
+    if rx["status"] in ("cancelled", "returned", "discontinued"):
         raise HTTPException(status_code=409, detail=f"Prescription is '{rx['status']}'; cannot dispense")
+    is_open = bool(rx.get("is_open"))
+    issue_extra: dict = {}
+    if is_open:
+        # an open (inpatient) prescription is collected shift by shift: who took it is part of the record
+        if not (payload.collected_by or "").strip():
+            raise HTTPException(status_code=422, detail="Who collected it? Enter the nurse's name for this shift's issue.")
+        issue_extra["collected_by"] = payload.collected_by.strip()[:120]
+        if payload.given_at:
+            try:
+                when = dt.datetime.fromisoformat(payload.given_at.replace("Z", "+00:00"))
+            except ValueError:
+                raise HTTPException(status_code=422, detail="given_at must be a date and time")
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=dt.timezone.utc)
+            now = dt.datetime.now(dt.timezone.utc)
+            if when > now + dt.timedelta(minutes=5) or when < now - dt.timedelta(days=3):
+                raise HTTPException(status_code=422, detail="An emergency is posted within 3 days of giving it.")
+            issue_extra["dispensed_at"] = when.isoformat()
+            issue_extra["posted_after"] = True
 
     # Front-desk authorisation gate. "once they approve that drug, pharmacy can
     # dispense" — so the reverse must hold, and it is enforced here rather than
@@ -347,6 +566,8 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
     already_dispensed = sum(float(r.get("quantity_dispensed") or 0) for r in (prior_disp.data or []))
     ordered_qty = float(rx.get("quantity") or 1)
     remaining = ordered_qty - already_dispensed
+    if is_open:
+        remaining = float("inf")   # no fixed amount to finish: issued for as long as the doctor keeps it going
     if remaining <= 0:
         raise HTTPException(
             status_code=409,
@@ -399,11 +620,27 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
             "message": "Contraindicated drug interaction detected. Set acknowledge_ddi=true to proceed.",
         }
 
+    # Brands by payer (pharmacy meeting, Dec 2026): the product must be one this patient's payer gets - an HMO brand
+    # for an HMO patient, a private brand for a private one. The pharmacist changes the product, or says why not.
+    if not payload.brand_override:
+        try:
+            from src.services import payer_brands
+            payer = payer_brands.payer_of(rx.get("encounter_id"), rx.get("patient_id"))
+            verdict = payer_brands.check(rx.get("formulary_id"), payer)
+        except Exception:
+            logger.exception("brand check failed")
+            verdict = {"ok": True}
+        if not verdict.get("ok"):
+            return {"ok": False, "brand_alert": True, "message": verdict.get("why"),
+                    "alternatives": payer_brands.alternatives(rx.get("formulary_id"), payer)}
+
     # Determine new prescription status from the cumulative dispensed amount
     # (including this call), not just this call in isolation.
     dispensed_qty = payload.quantity_dispensed
     cumulative_dispensed = already_dispensed + dispensed_qty
     new_status = "dispensed" if cumulative_dispensed >= ordered_qty else "partially_dispensed"
+    if is_open:
+        new_status = "partially_dispensed"   # stays live until the doctor discontinues it
 
     # FEFO batch deduction against the new catalog/batch model. Falls back to
     # today's exact free-text/no-op behavior when the drug isn't catalogued
@@ -412,8 +649,16 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
     # (audit-correct — a single row can't honestly represent two lots).
     resolved_formulary_id = inv.resolve_formulary_id(rx["drug_name"], rx.get("formulary_id"))
     disp_rows_written: list = []
+    listed = _rx_unit_price(prescription_id, rx, resolved_formulary_id)
     if not payload.unit_cost:
-        payload.unit_cost = _rx_unit_price(prescription_id, rx, resolved_formulary_id)
+        payload.unit_cost = listed
+    elif listed and abs(float(payload.unit_cost) - float(listed)) > 0.009:
+        # a different price at the counter is a price change: the pharmacist's (or admin's), not a technician's
+        # (pharmacy meeting, Dec 2026); a lower price for a patient goes through Request discount
+        roles = set(user.get("roles") or [])
+        if not roles & {"pharmacist", "admin"}:
+            raise HTTPException(status_code=403, detail=f"Only a pharmacist can change the selling price (it is ₦{float(listed):,.2f}). "
+                                                        "For a lower price, dispense at the listed price and request a discount.")
 
     if resolved_formulary_id:
         taken = inv.apply_fefo_deduction(resolved_formulary_id, dispensed_qty, batch_id=payload.batch_id)
@@ -433,6 +678,7 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
                     "counselling_given": payload.counselling_given or bool(payload.counselled),
                     "dispensed_by": user.get("sub") or "system",
                     "notes": payload.notes or payload.counselling_notes,
+                    **issue_extra,
                 }
                 result = db.table(TABLE_DISPENSING).insert(row_data).execute()
                 disp_rows_written.append(result.data[0] if result.data else row_data)
@@ -454,6 +700,7 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
             "counselling_given": payload.counselling_given or bool(payload.counselled),
             "dispensed_by": user.get("sub") or "system",
             "notes": payload.notes or payload.counselling_notes,
+            **issue_extra,
         }
         result = db.table(TABLE_DISPENSING).insert(row_data).execute()
         disp_rows_written.append(result.data[0] if result.data else row_data)
@@ -499,7 +746,9 @@ async def dispense_prescription(prescription_id: int, payload: DispenseRequest, 
             "drug_name": rx["drug_name"],
             "status": new_status,
         })
-        _advance_after_pharmacy(rx["encounter_id"])
+        if not is_open:
+            _advance_after_pharmacy(rx["encounter_id"])
+    invalidate_cache_tags("pharmacy", "billing", "hospital")
 
     return {
         "ok": True,
@@ -518,7 +767,7 @@ def _advance_after_pharmacy(encounter_id) -> None:
         enc = db.table("royan_encounters").select("status").eq("id", encounter_id).limit(1).execute().data
         if not enc or enc[0].get("status") != "pharmacy_dispensing":
             return
-        waiting = (db.table(TABLE_PRESCRIPTIONS).select("id").eq("encounter_id", encounter_id)
+        waiting = (db.table(TABLE_PRESCRIPTIONS).select("id").eq("encounter_id", encounter_id).eq("is_open", False)
                    .in_("status", ["pending", "partially_dispensed"]).limit(1).execute().data)
         if waiting:
             return

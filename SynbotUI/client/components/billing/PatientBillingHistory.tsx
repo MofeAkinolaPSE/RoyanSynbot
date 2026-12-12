@@ -146,7 +146,7 @@ export function PatientBillingHistory({
                     className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/50"
                   >
                     <span className="text-sm font-medium">
-                      {p.first_name} {p.last_name}
+                      {p.first_name} {p.middle_name} {p.last_name}
                     </span>
                     <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
                   </button>
@@ -177,7 +177,7 @@ export function PatientBillingHistory({
       <div className="flex flex-wrap items-center gap-3">
         <div>
           <p className="text-sm font-semibold">
-            {patient.first_name ? `${patient.first_name} ${patient.last_name}` : `Patient ${patient.id}`}
+            {patient.first_name ? [patient.first_name, patient.middle_name, patient.last_name].filter(Boolean).join(" ") : `Patient ${patient.id}`}
           </p>
           {patient.mrn && <p className="font-mono text-xs text-muted-foreground">{patient.mrn}</p>}
         </div>

@@ -575,10 +575,12 @@ def find_products(request: Request, search: str = "", limit: int = 30, customer_
                                    WHERE i.legal_entity_id=%s AND i.customer_id=%s AND l.sku=%s AND i.status NOT IN ('DRAFT','VOID')
                                    ORDER BY i.invoice_date DESC LIMIT 1""", (ctx.entity_id, customer_id, r["sku"]))
             # List price: what the pharmacy charges today (royan_pharmacy_item_rates), else the last price billed.
-            recent = q1(conn, """SELECT r.sale_price AS price, NULL::date AS date FROM royan_pharmacy_item_rates r
+            recent = q1(conn, """SELECT COALESCE(NULLIF(r.mrp,0), NULLIF(r.sale_price,0)) AS price, NULL::date AS date
+                                 FROM royan_pharmacy_item_rates r
                                  JOIN fin_products p ON p.formulary_id=r.formulary_id
-                                 WHERE p.legal_entity_id=%s AND p.sku=%s AND r.sale_price > 0
-                                 ORDER BY r.id DESC LIMIT 1""", (ctx.entity_id, r["sku"])) if _has_rates(conn) else None
+                                 WHERE p.legal_entity_id=%s AND p.sku=%s AND r.is_active
+                                   AND COALESCE(NULLIF(r.mrp,0), NULLIF(r.sale_price,0)) > 0
+                                 ORDER BY r.created_at DESC, r.id DESC LIMIT 1""", (ctx.entity_id, r["sku"])) if _has_rates(conn) else None
             r["customer_last_price"] = last["price"] if last else None
             r["customer_last_date"] = last["date"] if last else None
             r["recent_price"] = recent["price"] if recent else None
@@ -1046,7 +1048,20 @@ def set_batch_unit_cost(ops_batch_id: int, request: Request, payload: Dict[str, 
 @router.post("/inventory/items/{formulary_id}/selling-price")
 def set_selling_price(formulary_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
     """The price a drug sells at (revenue); its unit cost stays on the batches (cost of sales)."""
-    return _run(request, lambda c, x: hospital.set_selling_price(c, x, formulary_id, payload.get("price"), payload.get("reason")))
+    return _run(request, lambda c, x: hospital.set_selling_price(c, x, formulary_id, payload.get("price"), payload.get("reason"),
+                                                                 allow_below_cost=bool(payload.get("allow_below_cost"))))
+
+
+@router.post("/inventory/batches/{ops_batch_id}/selling-price")
+def set_batch_selling_price(ops_batch_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
+    """A promo / near-expiry batch sold at its own price (empty: the drug's normal price)."""
+    return _run(request, lambda c, x: hospital.set_batch_selling_price(c, x, ops_batch_id, payload.get("price"), payload.get("reason")))
+
+
+@router.get("/inventory/price-review")
+def price_review(request: Request):
+    """Drugs whose selling price needs confirming: more than one price from Hope, or below what the stock cost."""
+    return _run(request, lambda c, x: hospital.price_review(c), "inventory.view")
 
 
 @router.get("/inventory/counts/{count_id}")
