@@ -2568,6 +2568,14 @@ export const api = {
       imageServerRecent: (limit = 100) => fetchRaw<{ studies: Array<PacsStudy & { received?: string; patient_id?: string; patient_name?: string;
         app_patient?: { id: number; mrn: string; name: string } | null }> }>(`/radiology/image-server/recent?limit=${limit}`),
       imageServerFixId: (study_id: string, mrn: string) => sendJson<any>('/radiology/image-server/unmatched/' + study_id, 'POST', { mrn }),
+      imageServerWho: (study_id: string) => fetchRaw<{
+        already: { id: number; mrn: string; name: string } | null;
+        suggested: { first_name: string; middle_name: string; last_name: string; date_of_birth: string | null; gender: string | null };
+        number: string | null; number_problem: string | null;
+        possible: Array<{ id: number; mrn: string; name: string; gender: string | null; phone: string | null; date_of_birth: string | null; why: string[]; likely: boolean }>;
+      }>('/radiology/image-server/unmatched/' + study_id + '/who'),
+      imageServerRegister: (study_id: string, p: Record<string, unknown>, force = false) =>
+        sendJson<any>('/radiology/image-server/unmatched/' + study_id + '/register' + (force ? '?force=true' : ''), 'POST', p),
       imageSources: () => fetchRaw<{ sources: Array<{ name: string; ae_title: string; host: string; port: number }>; our_ae_title: string }>('/radiology/image-server/sources'),
       saveImageSource: (p: { name: string; ae_title: string; host: string; port: number }) => sendJson<any>('/radiology/image-server/sources', 'PUT', p),
       deleteImageSource: (name: string) => sendJson<any>('/radiology/image-server/sources/' + encodeURIComponent(name), 'DELETE', {}),

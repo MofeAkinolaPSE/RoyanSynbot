@@ -10,7 +10,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FileText, History, ImageIcon, Loader2, MoreHorizontal, PenLine, ScanLine, Search, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
+import { ExternalLink, FileText, History, ImageIcon, Loader2, MoreHorizontal, PenLine, ScanLine, Search, ShieldCheck, TriangleAlert, UserPlus, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { openImages } from "@/components/radiology/PatientImages";
 import { ViewReportButton } from "@/components/reports/ResultReport";
+import { FixPatientDialog } from "@/components/radiology/FixPatientDialog";
 import { ModalityBadge, StageBadge } from "@/components/radiology/radiology-shared";
 
 export type RecentStudy = {
@@ -155,6 +156,7 @@ function StudyRow({ s, onOpenOrder }: { s: RecentStudy; onOpenOrder: OpenOrder }
   const qc = useQueryClient();
   const { toast } = useToast();
   const [booking, setBooking] = useState(false);
+  const [fixing, setFixing] = useState(false);
   const at = receivedAt(s);
   const o = s.order;
   const p = s.app_patient;
@@ -182,8 +184,8 @@ function StudyRow({ s, onOpenOrder }: { s: RecentStudy; onOpenOrder: OpenOrder }
   if (!p) {
     primary = (
       <Button size="sm" variant="outline" className="h-8 gap-1 border-amber-500/50 text-amber-800 dark:text-amber-300"
-        title="The Patient ID on these images is not a hospital number" onClick={() => navigate("/hospital/radiology?tab=images")}>
-        <ExternalLink className="h-3.5 w-3.5" />Fix ID
+        title="This patient is not on file: find them or register them" onClick={() => setFixing(true)}>
+        <UserPlus className="h-3.5 w-3.5" />Fix
       </Button>
     );
   } else if (!o) {
@@ -222,7 +224,7 @@ function StudyRow({ s, onOpenOrder }: { s: RecentStudy; onOpenOrder: OpenOrder }
       <TableCell className="text-right tabular-nums">{s.images ?? "—"}</TableCell>
       <TableCell>
         {!p ? (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"><TriangleAlert className="h-3.5 w-3.5" />Patient ID not recognised</span>
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"><TriangleAlert className="h-3.5 w-3.5" />Patient not on file</span>
         ) : o ? (
           <StageBadge order={stageOf(o)} />
         ) : (
@@ -252,10 +254,11 @@ function StudyRow({ s, onOpenOrder }: { s: RecentStudy; onOpenOrder: OpenOrder }
                   <DropdownMenuItem onClick={() => navigate(`/hospital/patients/${p.mrn}`)}><UserRound className="mr-2 h-4 w-4" />Patient record</DropdownMenuItem>
                 </>
               ) : (
-                <DropdownMenuItem onClick={() => navigate("/hospital/radiology?tab=images")}><TriangleAlert className="mr-2 h-4 w-4" />Fix the Patient ID</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setFixing(true)}><UserPlus className="mr-2 h-4 w-4" />Find or register the patient</DropdownMenuItem>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+          <FixPatientDialog study={fixing ? s : null} onClose={() => setFixing(false)} />
         </div>
       </TableCell>
     </TableRow>
