@@ -559,13 +559,13 @@ def list_lab_orders(
             pid_set = list({o["patient_id"] for o in orders if o.get("patient_id") is not None})
             if pid_set:
                 pt_rows = db.table(TABLE_PATIENTS).select(
-                    "id,mrn,first_name,last_name,gender,date_of_birth,blood_group,hmo_provider,phone"
+                    "id,mrn,first_name,middle_name,last_name,gender,date_of_birth,blood_group,hmo_provider,phone"
                 ).in_("id", pid_set).execute()
                 pt_map = {p["id"]: p for p in (pt_rows.data or [])}
                 for order in orders:
                     p = pt_map.get(order.get("patient_id"))
                     if p:
-                        fn = (p.get("first_name") or "").strip()
+                        fn = " ".join(x for x in ((p.get("first_name") or "").strip(), (p.get("middle_name") or "").strip()) if x)
                         ln = (p.get("last_name") or "").strip()
                         order["patient_name"]        = f"{fn} {ln}".strip() or None
                         order["patient_mrn"]         = p.get("mrn")

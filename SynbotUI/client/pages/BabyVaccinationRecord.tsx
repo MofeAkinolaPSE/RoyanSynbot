@@ -212,7 +212,7 @@ export default function BabyVaccinationRecord() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-foreground">Vaccination Record</h1>
-            <p className="text-sm text-muted-foreground">{baby.first_name} {baby.last_name} · MRN {baby.mrn}</p>
+            <p className="text-sm text-muted-foreground">{baby.first_name} {baby.middle_name} {baby.last_name} · MRN {baby.mrn}</p>
           </div>
         </div>
         <Button size="sm" className="bg-blue-700 hover:bg-blue-800" onClick={openDoseDialog} disabled={scheduleLoading}>
@@ -255,7 +255,7 @@ export default function BabyVaccinationRecord() {
               {baby.mother ? (
                 <button className="text-blue-600 hover:underline"
                   onClick={() => navigate(`/hospital/patients/${baby.mother.mrn}`)}>
-                  {baby.mother.first_name} {baby.mother.last_name}
+                  {baby.mother.first_name} {baby.mother.middle_name} {baby.mother.last_name}
                 </button>
               ) : <p className="text-foreground">—</p>}
             </div>
@@ -384,7 +384,7 @@ export default function BabyVaccinationRecord() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Syringe className="w-5 h-5 text-blue-400" />
-              Record Dose(s) — {baby.first_name} {baby.last_name}
+              Record Dose(s) — {baby.first_name} {baby.middle_name} {baby.last_name}
             </DialogTitle>
             <DialogDescription className="text-muted-foreground text-xs">
               Vaccines currently due or overdue are pre-checked — uncheck anything not actually given today, or add another vaccine below.

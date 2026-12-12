@@ -562,7 +562,7 @@ export default function DigitalEngagement() {
                             const ch = p.phone ? "sms" : p.email ? "email" : sendForm.channel;
                             setSendForm(f => ({ ...f, channel: ch, recipient: (ch === "email" ? p.email : p.phone) ?? "" }));
                           }}>
-                          <p className="font-medium text-sm">{p.first_name} {p.last_name} <span className="font-mono text-muted-foreground">{p.mrn}</span></p>
+                          <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-muted-foreground">{p.mrn}</span></p>
                           <p className="text-muted-foreground">{p.phone ?? "no phone"} · {p.email ?? "no email"}</p>
                         </button>
                       ))}
@@ -573,7 +573,7 @@ export default function DigitalEngagement() {
               ) : (
                 <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium">{selectedSendPatient.first_name} {selectedSendPatient.last_name}</p>
+                    <p className="text-sm font-medium">{selectedSendPatient.first_name} {selectedSendPatient.middle_name} {selectedSendPatient.last_name}</p>
                     <p className="text-xs text-muted-foreground font-mono">{selectedSendPatient.mrn} · {selectedSendPatient.phone ?? "no phone"} · {selectedSendPatient.email ?? "no email"}</p>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => { setSelectedSendPatient(null); setSendForm(f => ({ ...f, recipient: "" })); }}>Change</Button>
@@ -766,7 +766,7 @@ export default function DigitalEngagement() {
                         <button key={p.id} type="button"
                           className="w-full text-left rounded-md border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                           onClick={() => setSelectedTelePatient(p)}>
-                          <p className="font-medium text-sm">{p.first_name} {p.last_name}</p>
+                          <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
                           <p className="text-muted-foreground">MRN: {p.mrn}</p>
                         </button>
                       ))}
@@ -776,7 +776,7 @@ export default function DigitalEngagement() {
               ) : (
                 <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium">{selectedTelePatient.first_name} {selectedTelePatient.last_name}</p>
+                    <p className="text-sm font-medium">{selectedTelePatient.first_name} {selectedTelePatient.middle_name} {selectedTelePatient.last_name}</p>
                     <p className="text-xs text-muted-foreground font-mono">{selectedTelePatient.mrn}</p>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => setSelectedTelePatient(null)}>Change</Button>

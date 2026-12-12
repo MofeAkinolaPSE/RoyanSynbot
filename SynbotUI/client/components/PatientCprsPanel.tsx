@@ -76,7 +76,7 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
                 </div>
                 <div className="flex-1 min-w-0">
                   <SheetTitle className="text-base leading-tight">
-                    {patient.first_name} {patient.last_name}
+                    {patient.first_name} {patient.middle_name} {patient.last_name}
                   </SheetTitle>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <Badge variant="outline" className="text-xs font-mono">{patient.mrn}</Badge>

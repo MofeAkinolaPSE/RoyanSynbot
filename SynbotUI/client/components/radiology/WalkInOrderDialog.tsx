@@ -119,7 +119,7 @@ export function WalkInOrderDialog({
                 <UserCheck className="h-4 w-4 shrink-0 text-primary" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">
-                    {patient.first_name} {patient.last_name}
+                    {patient.first_name} {patient.middle_name} {patient.last_name}
                   </p>
                   <p className="font-mono text-xs text-muted-foreground">{patient.mrn}</p>
                 </div>
@@ -150,7 +150,7 @@ export function WalkInOrderDialog({
                         onClick={() => setPatient(p)}
                         className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs hover:bg-muted/60"
                       >
-                        <span className="min-w-0 truncate">{p.first_name} {p.last_name}</span>
+                        <span className="min-w-0 truncate">{p.first_name} {p.middle_name} {p.last_name}</span>
                         <span className="shrink-0 font-mono text-muted-foreground">{p.mrn}</span>
                       </button>
                     ))}

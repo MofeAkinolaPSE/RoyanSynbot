@@ -6,9 +6,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
+import { PayerChooser, SCANCARE_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { ReferrerPicker } from "@/components/radiology/ScancareReferrals";
-import { Loader2, Plus, ReceiptText, UserPlus, X } from "lucide-react";
+import { FlaskConical, Loader2, Plus, ReceiptText, ScanLine, UserPlus, X } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -65,7 +65,7 @@ export function ScancareBilling() {
                 <TableRow key={b.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setPanel({ bill: b, receive: false })}>
                   <TableCell className="font-mono text-xs">{b.bill_number}</TableCell>
                   <TableCell className="text-sm">{b.patient_name ?? `#${b.patient_id}`}{b.patient_mrn && <span className="block font-mono text-xs text-muted-foreground">{b.patient_mrn}</span>}</TableCell>
-                  <TableCell className="text-xs">{b.encounter_id ? "Referred by Royan" : "Walk-in"}</TableCell>
+                  <TableCell className="text-xs">{/walk-in/i.test(b.notes ?? "") || !b.encounter_id ? "Walk-in" : "Referred by Royan"}{Number(b.lab_charges) > 0 && <span className="block text-muted-foreground">{Number(b.procedure_charges) > 0 ? "Scans and lab" : "Lab tests"}</span>}</TableCell>
                   <TableCell className="text-right">{naira(b.subtotal)}</TableCell>
                   <TableCell className={cn("text-right font-semibold", Number(b.outstanding) > 0 ? "text-red-600" : "text-green-600")}>{naira(b.outstanding)}</TableCell>
                   <TableCell><BillBadge status={b.status} /></TableCell>
@@ -89,110 +89,169 @@ export function ScancareBilling() {
   );
 }
 
-/** A client walks in: find them (or register them in a few fields), pick the studies, raise one Scancare invoice. */
+type NewClient = { first_name: string; middle_name: string; last_name: string; phone: string; gender: string; date_of_birth: string };
+const NEW_CLIENT: NewClient = { first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "" };
+type Picked = { kind: "scan" | "lab"; id: number; name: string; list: number };
+
+/** A client walks in: find them (or register them in a few fields), say who pays, pick scans, lab tests or both, and
+ *  raise one Scancare invoice. The lab tests go on the hospital laboratory's queue by themselves; the sample is taken
+ *  once the invoice is paid here. */
 export function WalkInBill({ open, onClose, initialClient }: { open: boolean; onClose: (bill?: any) => void; initialClient?: any | null }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [q, setQ] = useState("");
   const [client, setClient] = useState<any | null>(null);
   useEffect(() => { if (open && initialClient) setClient(initialClient); }, [open, initialClient]);
-  const [newClient, setNewClient] = useState<{ first_name: string; last_name: string; phone: string; gender: string; date_of_birth: string } | null>(null);
-  const [studyQ, setStudyQ] = useState("");
-  const [studies, setStudies] = useState<any[]>([]);
-  const [payer, setPayer] = useState<Payer>(EMPTY_PAYER);
+  const [newClient, setNewClient] = useState<NewClient | null>(null);
+  const [kind, setKind] = useState<"scan" | "lab">("scan");
+  const [testQ, setTestQ] = useState("");
+  const [picked, setPicked] = useState<Picked[]>([]);
+  const [payer, setPayer] = useState<Payer>(SCANCARE_PAYER);
   const [source, setSource] = useState<"self" | "royan" | "doctor">("self");
   const [referrer, setReferrer] = useState<any | null>(null);
   const [indication, setIndication] = useState("");
-  const reset = () => { setQ(""); setClient(null); setNewClient(null); setStudyQ(""); setStudies([]); setPayer(EMPTY_PAYER); setSource("self"); setReferrer(null); setIndication(""); };
+  const reset = () => { setQ(""); setClient(null); setNewClient(null); setKind("scan"); setTestQ(""); setPicked([]); setPayer(SCANCARE_PAYER); setSource("self"); setReferrer(null); setIndication(""); };
   const found = useQuery({ queryKey: ["scancare-client", q], queryFn: () => api.hospital.patients.search(q), enabled: open && q.trim().length >= 2 && !client });
-  const cat = useQuery({ queryKey: ["radiology-catalog-search", studyQ], queryFn: () => api.hospital.clinical.searchRadiologyCatalog(studyQ || undefined), enabled: open });
   const matches: any[] = found.data?.patients ?? (Array.isArray(found.data) ? found.data : []);
-  const catalogue: any[] = (cat.data?.tests ?? []).filter((t: any) => !studies.some((s) => s.id === t.id));
-  const total = studies.reduce((n, s) => n + Number(s.base_price ?? s.price ?? 0), 0);
+
+  // A client already on file starts on the payer of their record (their HMO or staff scheme); everyone else pays here.
+  const hmos = useQuery({ queryKey: ["coverage-hmos"], queryFn: () => api.hospital.coverage.hmos(), staleTime: 300_000, enabled: open });
+  const staff = useQuery({ queryKey: ["staff-schemes"], queryFn: () => api.hospital.queue.staffSchemes(), staleTime: 300_000, enabled: open });
+  const listsReady = !!hmos.data && !!staff.data;
+  useEffect(() => {
+    if (!client || !listsReady) return;
+    if (client.chosen_payer) { setPayer(client.chosen_payer); return; }
+    const name = String(client.insurance?.hmo_name ?? client.hmo_provider ?? "").trim().toLowerCase();
+    const member = String(client.insurance?.membership_id ?? client.hmo_id ?? "");
+    const same = (o: any) => String(o.name ?? "").trim().toLowerCase() === name;
+    const scheme = (staff.data?.schemes ?? []).find((s: any) => (client.staff_scheme_id && String(s.id) === String(client.staff_scheme_id)) || (name && same(s)));
+    const hmo = name ? ((hmos.data?.hmos ?? []) as any[]).find((h) => same(h) && !h.self_pay) : undefined;
+    setPayer(scheme ? { type: "staff", scheme_id: String(scheme.id), member } : hmo ? { type: "hmo", scheme_id: String(hmo.id), member } : SCANCARE_PAYER);
+  }, [client?.id, listsReady]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // What this payer is charged: its own price where it has one, else the list price (the server prices it the same way).
+  const scheme = payer.scheme_id || undefined;
+  const prices = useQuery({ queryKey: ["scancare-prices", scheme ?? "own"], queryFn: () => api.hospital.radiology.scancarePrices(scheme),
+                            enabled: open && (payer.type === "scancare" || !!scheme), staleTime: 300_000 });
+  const own = payer.type === "private" ? undefined : prices.data;
+  const priceOf = (t: Picked) => Number(own?.[t.kind]?.[String(t.id)] || t.list || 0);
+
+  const scans = useQuery({ queryKey: ["radiology-catalog-search", testQ], queryFn: () => api.hospital.clinical.searchRadiologyCatalog(testQ || undefined), enabled: open && kind === "scan" });
+  const labs = useQuery({ queryKey: ["lab-catalog", testQ], queryFn: () => api.hospital.lab.listCatalog({ q: testQ.trim() || undefined }), enabled: open && kind === "lab", staleTime: 60_000 });
+  const catalogue: Picked[] = ((kind === "scan" ? scans : labs).data?.tests ?? [])
+    .map((t: any) => ({ kind, id: Number(t.id), name: t.name, list: Number(t.base_price ?? t.price ?? 0) }))
+    .filter((t: Picked) => !picked.some((p) => p.kind === t.kind && p.id === t.id));
+  const total = picked.reduce((n, t) => n + priceOf(t), 0);
+  const unpriced = picked.filter((t) => !priceOf(t));
+  const hasLab = picked.some((t) => t.kind === "lab");
+
   const save = useMutation({
     mutationFn: async () => {
       let patient = client;
       if (!patient && newClient) {
         // Registered at Scancare: a Royan MRN (one record across both), marked as a Scancare registration
-        const r = await api.hospital.patients.register({ ...newClient, date_of_birth: newClient.date_of_birth || undefined, address: undefined,
-          ...payerFields(payer), registered_entity: "SCANCARE" } as any);
+        const r = await api.hospital.patients.register({ ...newClient, middle_name: newClient.middle_name.trim() || undefined,
+          date_of_birth: newClient.date_of_birth || undefined, address: undefined, ...payerFields(payer), registered_entity: "SCANCARE" } as any);
         if (r?.duplicate) throw new Error(`Already registered: ${(r.matches ?? []).map((m: any) => `${m.name} (${m.mrn})`).join(", ")}. Search for them instead.`);
-        patient = r.patient;
+        patient = { ...r.patient, chosen_payer: payer };
+        setClient(patient); setNewClient(null);   // registered: a retry after an error must not register them again
       }
       if (!patient?.id) throw new Error("Choose or register the client");
-      return api.hospital.radiology.scancareWalkIn({ patient_id: patient.id, studies: studies.map((s) => s.id),
+      return api.hospital.radiology.scancareWalkIn({ patient_id: patient.id,
+        studies: picked.filter((t) => t.kind === "scan").map((t) => t.id), lab_tests: picked.filter((t) => t.kind === "lab").map((t) => t.id),
+        payer_type: payer.type, payer_hmo_id: payer.scheme_id ? Number(payer.scheme_id) : undefined, membership_id: payer.member.trim() || undefined,
         referral_source: source, referrer_id: source === "doctor" ? referrer?.id : undefined,
         clinical_indication: indication.trim() || undefined });
     },
     onSuccess: (r: any) => {
-      toast({ title: `Scancare invoice ${r.bill?.bill_number ?? ""} raised`, description: `${naira(r.bill?.patient_balance)} to pay` });
-      void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
-      void qc.invalidateQueries({ queryKey: ["radiology-orders"] });
+      const owed = Number(r.bill?.patient_balance ?? 0);
+      const queue = r.encounter?.queue_number ? ` (${r.encounter.queue_number})` : "";
+      toast({ title: `Scancare invoice ${r.bill?.bill_number ?? ""} raised`,
+              description: `${owed > 0 ? `${naira(owed)} to pay` : "Nothing to pay here: billed to their cover"}.`
+                + (r.lab_orders?.length ? ` The lab has ${r.lab_orders.length === 1 ? "the test" : "the tests"} on its queue${queue}${owed > 0 ? "; send the client there once they have paid" : "; send the client there"}.` : "") });
+      for (const k of ["hospital-bills", "radiology-orders", "lab-orders", "clinical-queue", "scancare-overview"]) void qc.invalidateQueries({ queryKey: [k] });
       reset();
       onClose(r.bill);
     },
     onError: (e: any) => toast({ title: "Could not raise the invoice", description: e?.message, variant: "destructive" }),
   });
-  const ready = (client || (newClient && newClient.first_name.trim() && newClient.last_name.trim() && newClient.phone.trim() && payerReady(payer)))
-    && studies.length > 0 && (source !== "doctor" || !!referrer);
+  const ready = (client || (newClient && newClient.first_name.trim() && newClient.last_name.trim() && newClient.phone.trim())) && payerReady(payer)
+    && picked.length > 0 && unpriced.length === 0 && (source !== "doctor" || !!referrer);
+  const setNew = (k: keyof NewClient) => (e: { target: { value: string } }) => newClient && setNewClient({ ...newClient, [k]: e.target.value });
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { reset(); onClose(); } }}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Scancare walk-in registration</DialogTitle>
-          <DialogDescription>Find the client or register them here (they get a hospital number and are marked as registered at Scancare), choose the studies and who sent them.</DialogDescription>
+          <DialogDescription>Find the client or register them here (they get a hospital number and are marked as registered at Scancare), then choose scans, lab tests or both. They pay here; lab tests go straight to the laboratory's queue.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
             <Label className="text-xs">Client</Label>
             {client ? (
               <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-                <span>{client.first_name} {client.last_name} <span className="font-mono text-xs text-muted-foreground">{client.mrn}</span>{client.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</span>
-                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setClient(null)}><X className="h-3.5 w-3.5" /></Button>
+                <span>{client.first_name} {client.middle_name} {client.last_name} <span className="font-mono text-xs text-muted-foreground">{client.mrn}</span>{client.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</span>
+                <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { setClient(null); setPayer(SCANCARE_PAYER); }}><X className="h-3.5 w-3.5" /></Button>
               </div>
             ) : newClient ? (
               <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
-                <Input placeholder="First name" value={newClient.first_name} onChange={(e) => setNewClient({ ...newClient, first_name: e.target.value })} />
-                <Input placeholder="Last name" value={newClient.last_name} onChange={(e) => setNewClient({ ...newClient, last_name: e.target.value })} />
-                <Input placeholder="Phone" value={newClient.phone} onChange={(e) => setNewClient({ ...newClient, phone: e.target.value })} />
-                <select className="h-9 rounded-md border bg-background px-2 text-sm" value={newClient.gender} onChange={(e) => setNewClient({ ...newClient, gender: e.target.value })}>
+                <Input placeholder="First name" value={newClient.first_name} onChange={setNew("first_name")} />
+                <Input placeholder="Middle name" value={newClient.middle_name} onChange={setNew("middle_name")} />
+                <Input placeholder="Last name" value={newClient.last_name} onChange={setNew("last_name")} />
+                <Input placeholder="Phone" value={newClient.phone} onChange={setNew("phone")} />
+                <select className="h-9 rounded-md border bg-background px-2 text-sm" value={newClient.gender} onChange={setNew("gender")}>
                   <option value="female">Female</option><option value="male">Male</option></select>
-                <div className="col-span-2 flex items-center gap-2"><Label className="text-xs">Date of birth</Label>
-                  <Input type="date" className="w-44" value={newClient.date_of_birth} onChange={(e) => setNewClient({ ...newClient, date_of_birth: e.target.value })} />
-                  <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setNewClient(null)}>Search instead</Button></div>
-                <div className="col-span-2 space-y-1 border-t pt-2">
-                  <Label className="text-xs">Who pays</Label>
-                  <PayerChooser value={payer} onChange={setPayer} />
-                </div>
+                <div className="flex items-center gap-2"><Label className="shrink-0 text-xs">Date of birth</Label>
+                  <Input type="date" value={newClient.date_of_birth} onChange={setNew("date_of_birth")} /></div>
+                <Button size="sm" variant="ghost" className="col-span-2 justify-self-end" onClick={() => setNewClient(null)}>Search instead</Button>
               </div>
             ) : (
               <>
                 <Input placeholder="Search name, phone or hospital number" value={q} onChange={(e) => setQ(e.target.value)} />
                 {matches.slice(0, 6).map((p) => (
                   <button key={p.id} className="block w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setClient(p)}>
-                    {p.first_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn} · {p.phone ?? ""}</span>{p.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</button>
+                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn} · {p.phone ?? ""}</span>{p.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</button>
                 ))}
-                <Button size="sm" variant="outline" onClick={() => setNewClient({ first_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "" })}>
+                <Button size="sm" variant="outline" onClick={() => setNewClient(NEW_CLIENT)}>
                   <Plus className="mr-1 h-3.5 w-3.5" /> New client
                 </Button>
               </>
             )}
           </div>
+          {(client || newClient) && (
+            <div className="space-y-1">
+              <Label className="text-xs">Who pays</Label>
+              <PayerChooser value={payer} onChange={setPayer} scancare />
+            </div>
+          )}
           <div className="space-y-2">
-            <Label className="text-xs">Studies</Label>
-            {studies.map((s) => (
-              <div key={s.id} className="flex items-center justify-between rounded-md border px-3 py-1.5 text-sm">
-                <span>{s.name}</span><span className="flex items-center gap-2">{naira(s.base_price ?? s.price)}
-                  <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setStudies(studies.filter((x) => x.id !== s.id))}><X className="h-3.5 w-3.5" /></Button></span>
+            <div className="flex items-center justify-between">
+              <Label className="text-xs">Tests</Label>
+              <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
+                {([["scan", "Radiology / scans", ScanLine], ["lab", "Laboratory tests", FlaskConical]] as const).map(([k, label, Icon]) => (
+                  <button key={k} type="button" onClick={() => { setKind(k); setTestQ(""); }}
+                    className={cn("flex items-center gap-1 rounded px-3 py-1 font-medium", kind === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>
+                    <Icon className="h-3.5 w-3.5" />{label}{picked.some((t) => t.kind === k) && ` (${picked.filter((t) => t.kind === k).length})`}</button>
+                ))}
+              </div>
+            </div>
+            {picked.map((t) => (
+              <div key={`${t.kind}:${t.id}`} className="flex items-center justify-between rounded-md border px-3 py-1.5 text-sm">
+                <span className="flex items-center gap-1.5">{t.kind === "lab" ? <FlaskConical className="h-3.5 w-3.5 text-muted-foreground" /> : <ScanLine className="h-3.5 w-3.5 text-muted-foreground" />}{t.name}</span>
+                <span className="flex items-center gap-2">{priceOf(t) ? naira(priceOf(t)) : <span className="text-xs text-amber-600">no price</span>}
+                  <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setPicked(picked.filter((x) => x !== t))}><X className="h-3.5 w-3.5" /></Button></span>
               </div>
             ))}
-            <Input placeholder="Search the radiology tariff (e.g. ultrasound pelvis)" value={studyQ} onChange={(e) => setStudyQ(e.target.value)} />
+            <Input placeholder={kind === "scan" ? "Search the radiology tariff (e.g. ultrasound pelvis)" : "Search lab tests (e.g. FBC, malaria, urinalysis)"} value={testQ} onChange={(e) => setTestQ(e.target.value)} />
             <div className="max-h-40 overflow-y-auto rounded-md border">
-              {catalogue.slice(0, 30).map((t) => (
-                <button key={t.id} className="flex w-full justify-between px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setStudies([...studies, t])}>
-                  <span>{t.name}</span><span className="text-muted-foreground">{naira(t.base_price ?? t.price)}</span></button>
+              {(kind === "scan" ? scans : labs).isLoading && <div className="flex justify-center py-3"><Loader2 className="h-4 w-4 animate-spin" /></div>}
+              {catalogue.slice(0, 40).map((t) => (
+                <button key={t.id} type="button" className="flex w-full justify-between px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setPicked([...picked, t])}>
+                  <span>{t.name}</span><span className="text-muted-foreground">{priceOf(t) ? naira(priceOf(t)) : "no price"}</span></button>
               ))}
             </div>
+            {hasLab && <p className="text-xs text-muted-foreground">The lab tests go to the Royan laboratory's queue. The lab takes the sample once this invoice is paid.</p>}
+            {unpriced.length > 0 && <p className="text-xs text-amber-600">No price on file for {unpriced.map((t) => t.name).join(", ")}. Set it in the price list, or remove it.</p>}
           </div>
           <div className="space-y-2">
             <Label className="text-xs">Referral</Label>
@@ -208,7 +267,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
         </div>
         <DialogFooter className="items-center">
           <span className="mr-auto text-sm font-semibold">Total {naira(total)}</span>
-          <Button disabled={!ready || save.isPending} onClick={() => save.mutate()}>
+          <Button disabled={!ready || save.isPending || (payer.type !== "private" && prices.isLoading)} onClick={() => save.mutate()}>
             {save.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}<ReceiptText className="mr-1 h-4 w-4" /> Raise Scancare invoice
           </Button>
         </DialogFooter>
@@ -219,24 +278,24 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
 
 /** Register a client at Scancare (11 Dec 2026): Scancare's own front desk. One record with the hospital (a Royan
  *  number), marked as registered at Scancare so it carries the Scancare badge everywhere. After registering, the
- *  walk-in opens on them to pick the studies and the referral. */
+ *  walk-in opens on them, with the payer chosen here, to pick the tests and the referral. */
 export function ScancareRegisterDialog({ open, onClose }: { open: boolean; onClose: (patient?: any) => void }) {
   const { toast } = useToast();
-  const empty = { first_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "", email: "", address: "" };
+  const empty = { first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "", email: "", address: "" };
   const [f, setF] = useState(empty);
-  const [payer, setPayer] = useState<Payer>(EMPTY_PAYER);
-  const close = (p?: any) => { setF(empty); setPayer(EMPTY_PAYER); onClose(p); };
+  const [payer, setPayer] = useState<Payer>(SCANCARE_PAYER);
+  const close = (p?: any) => { setF(empty); setPayer(SCANCARE_PAYER); onClose(p); };
   const save = useMutation({
     mutationFn: async () => {
       const r = await api.hospital.patients.register({
-        ...f, date_of_birth: f.date_of_birth || undefined, email: f.email.trim() || undefined, address: f.address.trim() || undefined,
+        ...f, middle_name: f.middle_name.trim() || undefined, date_of_birth: f.date_of_birth || undefined, email: f.email.trim() || undefined, address: f.address.trim() || undefined,
         ...payerFields(payer), registered_entity: "SCANCARE" } as any);
       if (r?.duplicate) throw new Error(`Already registered: ${(r.matches ?? []).map((m: any) => `${m.name} (${m.mrn})`).join(", ")}. Find them under Walk-in registration.`);
       return r;
     },
     onSuccess: (r: any) => {
-      toast({ title: `Registered at Scancare: ${r.patient?.mrn ?? r.mrn ?? ""}`, description: "Now choose their studies and who sent them." });
-      close(r.patient);
+      toast({ title: `Registered at Scancare: ${r.patient?.mrn ?? r.mrn ?? ""}`, description: "Now choose their scans or lab tests, and who sent them." });
+      close(r.patient ? { ...r.patient, chosen_payer: payer } : undefined);
     },
     onError: (e: any) => toast({ title: "Could not register", description: e?.message, variant: "destructive" }),
   });
@@ -251,6 +310,7 @@ export function ScancareRegisterDialog({ open, onClose }: { open: boolean; onClo
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1"><Label className="text-xs">First name *</Label><Input value={f.first_name} onChange={set("first_name")} /></div>
+          <div className="space-y-1"><Label className="text-xs">Middle name</Label><Input value={f.middle_name} onChange={set("middle_name")} /></div>
           <div className="space-y-1"><Label className="text-xs">Last name *</Label><Input value={f.last_name} onChange={set("last_name")} /></div>
           <div className="space-y-1"><Label className="text-xs">Phone *</Label><Input value={f.phone} onChange={set("phone")} /></div>
           <div className="space-y-1"><Label className="text-xs">Gender</Label>
@@ -259,12 +319,12 @@ export function ScancareRegisterDialog({ open, onClose }: { open: boolean; onClo
           <div className="space-y-1"><Label className="text-xs">Date of birth</Label><Input type="date" value={f.date_of_birth} onChange={set("date_of_birth")} /></div>
           <div className="space-y-1"><Label className="text-xs">Email</Label><Input type="email" value={f.email} onChange={set("email")} placeholder="for results" /></div>
           <div className="col-span-2 space-y-1"><Label className="text-xs">Address</Label><Input value={f.address} onChange={set("address")} /></div>
-          <div className="col-span-2 space-y-1 border-t pt-3"><Label className="text-xs">Who pays</Label><PayerChooser value={payer} onChange={setPayer} /></div>
+          <div className="col-span-2 space-y-1 border-t pt-3"><Label className="text-xs">Who pays</Label><PayerChooser value={payer} onChange={setPayer} scancare /></div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => close()}>Cancel</Button>
           <Button disabled={!ready || save.isPending} onClick={() => save.mutate()}>
-            {save.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Register and choose studies
+            {save.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Register and choose tests
           </Button>
         </DialogFooter>
       </DialogContent>

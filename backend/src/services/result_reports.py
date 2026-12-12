@@ -93,7 +93,7 @@ def _patient_block(conn, patient_id: int, encounter_id: Optional[int], ref_by: O
     gender = (p.get("gender") or "").strip().title()
     age = _age(p.get("date_of_birth"))
     return {
-        "patient_name": " ".join(x for x in (p.get("first_name"), p.get("last_name")) if x).upper() or "-",
+        "patient_name": " ".join(x for x in (p.get("first_name"), p.get("middle_name"), p.get("last_name")) if x).upper() or "-",
         "patient_id": p.get("mrn"),
         "age_gender": "/".join(x for x in ((f"{age} Years" if age is not None else None), gender or None) if x) or "-",
         "mobile": p.get("phone"),

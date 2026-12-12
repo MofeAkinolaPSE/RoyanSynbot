@@ -348,7 +348,7 @@ export default function FrontDesk() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <p className="font-medium text-sm">{p.first_name} {p.last_name}</p>
+                          <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
                           <p className="text-xs text-muted-foreground">
                             MRN: {p.mrn} · {ageFromDob(p.date_of_birth)} · {p.gender ?? "—"} · {p.phone ?? "—"}
                           </p>
@@ -375,7 +375,7 @@ export default function FrontDesk() {
                   <div>
                     <CardTitle className="text-base flex items-center gap-2">
                       <UserCheck className="h-4 w-4 text-primary" />
-                      {selectedPatient.first_name} {selectedPatient.last_name}
+                      {selectedPatient.first_name} {selectedPatient.middle_name} {selectedPatient.last_name}
                     </CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       MRN: {selectedPatient.mrn} · {ageFromDob(selectedPatient.date_of_birth)} · {selectedPatient.gender ?? "—"}
@@ -724,7 +724,7 @@ export default function FrontDesk() {
                   {issuedTicket.queue_number ?? String(issuedTicket.encounter?.id ?? "—")}
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  {selectedPatient?.first_name} {selectedPatient?.last_name} · {issuedTicket.encounter?.department}{issuedTicket.encounter?.consulting_doctor ? ` · ${issuedTicket.encounter.consulting_doctor}` : ""}{issuedTicket.encounter?.consulting_room ? ` · ${issuedTicket.encounter.consulting_room}` : ""}
+                  {selectedPatient?.first_name} {selectedPatient?.middle_name} {selectedPatient?.last_name} · {issuedTicket.encounter?.department}{issuedTicket.encounter?.consulting_doctor ? ` · ${issuedTicket.encounter.consulting_doctor}` : ""}{issuedTicket.encounter?.consulting_room ? ` · ${issuedTicket.encounter.consulting_room}` : ""}
                 </p>
                 {issuedTicket.bill?.bill && (
                   <div className="rounded-md border bg-background px-3 py-2 text-left text-sm">

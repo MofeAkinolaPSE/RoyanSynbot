@@ -102,7 +102,7 @@ export default function PatientRecordPrint() {
     return <div style={{ padding: 40 }}>Patient not found.</div>;
   }
 
-  const fullName = `${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim();
+  const fullName = [patient.first_name, patient.middle_name, patient.last_name].filter(Boolean).join(" ");
 
   return (
     <div className="record-print">

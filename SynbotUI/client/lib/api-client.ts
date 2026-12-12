@@ -2458,7 +2458,11 @@ export const api = {
         return fetchRaw<any>('/radiology/scancare/overview' + (qs.toString() ? '?' + qs : ''));
       },
       billStudy: (orderId: number | string) => sendJson<any>('/radiology/orders/' + orderId + '/bill', 'POST', {}),
-      scancareWalkIn: (p: { patient_id: number; studies: number[]; urgency?: string; clinical_indication?: string; referred_by?: string;
+      /** A payer's own prices for lab tests and scans by catalogue id; no payer -> Scancare's own list (its till clients). */
+      scancarePrices: (payerHmoId?: number | string) =>
+        fetchRaw<{ scancare: { id: number; name: string } | null; payer_hmo_id: number | null; lab: Record<string, number>; scan: Record<string, number> }>(
+          '/radiology/scancare/price-list' + (payerHmoId ? '?payer_hmo_id=' + payerHmoId : '')),
+      scancareWalkIn: (p: { patient_id: number; studies: number[]; lab_tests?: number[]; payer_type?: string; payer_hmo_id?: number; membership_id?: string; urgency?: string; clinical_indication?: string; referred_by?: string;
                             referral_source?: "self" | "royan" | "doctor"; referrer_id?: number }) =>
         sendJson<any>('/radiology/scancare/walk-in', 'POST', p),
       // Scancare referrals: referring doctors, the referral report, doctors' rebate dues (backend scancare_referrals.py)

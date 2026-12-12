@@ -62,6 +62,7 @@ interface Patient {
   id: string | number;
   mrn: string;
   first_name: string;
+  middle_name?: string | null;
   last_name: string;
   date_of_birth?: string;
   gender?: string;
@@ -467,7 +468,7 @@ export default function PatientProfile() {
   const [allergyForm, setAllergyForm] = useState({ allergen: "", severity: "moderate", reaction: "" });
   const [editPatientOpen, setEditPatientOpen] = useState(false);
   const [editPatientForm, setEditPatientForm] = useState({
-    phone: "", email: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
+    middle_name: "", phone: "", email: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
     blood_group: "", genotype: "", allergies: "",
     father_name: "", place_of_birth: "",
   });
@@ -992,6 +993,7 @@ export default function PatientProfile() {
   // ── Edit Patient Information (backfill missing demographics) ─────────────────
   const openEditPatient = () => {
     setEditPatientForm({
+      middle_name: patient.middle_name ?? "",
       phone: patient.phone ?? "",
       email: patient.email ?? "",
       address: patient.address ?? "",
@@ -1014,6 +1016,7 @@ export default function PatientProfile() {
       // explicit null (not "" — royan_patients.blood_group/genotype have DB
       // CHECK constraints that reject an empty string but allow NULL; see
       // update_patient()'s exclude_unset handling on the backend).
+      middle_name: editPatientForm.middle_name.trim() || null,
       phone: editPatientForm.phone || null,
       email: editPatientForm.email.trim() || null,
       address: editPatientForm.address || null,
@@ -1097,7 +1100,7 @@ export default function PatientProfile() {
     );
   }
 
-  const fullName = `${patient.first_name} ${patient.last_name}`;
+  const fullName = [patient.first_name, patient.middle_name, patient.last_name].filter(Boolean).join(" ");
   const hasActiveEnc = !!data?.active_encounter;
   const insuranceActive = insurance?.active ?? false;
 
@@ -1423,7 +1426,7 @@ export default function PatientProfile() {
                   <div className="space-y-1.5">
                     {babies.map((b: any) => (
                       <div key={b.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="min-w-0 truncate">{b.first_name} {b.last_name} · {b.gender ?? "—"} · {b.date_of_birth}</span>
+                        <span className="min-w-0 truncate">{b.first_name} {b.middle_name} {b.last_name} · {b.gender ?? "—"} · {b.date_of_birth}</span>
                         <button
                           className="shrink-0 text-primary hover:underline"
                           onClick={() => navigate(`/hospital/patients/${b.mrn}`)}
@@ -2936,6 +2939,13 @@ export default function PatientProfile() {
           <div className="space-y-4 py-2">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
+                <Label>Middle name</Label>
+                <Input
+                  value={editPatientForm.middle_name}
+                  onChange={e => setEditPatientForm(f => ({ ...f, middle_name: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1">
                 <Label>Phone</Label>
                 <Input
                   value={editPatientForm.phone}
@@ -3083,7 +3093,7 @@ export default function PatientProfile() {
       <RecordDetailPanel
         detail={recordDetail}
         onClose={() => { setRecordDetail(null); returnToStory(); }}
-        patientName={patient ? `${patient.first_name} ${patient.last_name}` : undefined}
+        patientName={patient ? [patient.first_name, patient.middle_name, patient.last_name].filter(Boolean).join(" ") : undefined}
       />
 
       {labPanelOrder && (
@@ -3092,7 +3102,7 @@ export default function PatientProfile() {
             ...labPanelOrder,
             patient_id: labPanelOrder.patient_id ?? patient?.id,
             patient_mrn: labPanelOrder.patient_mrn ?? patient?.mrn,
-            patient_name: labPanelOrder.patient_name ?? (patient ? `${patient.first_name} ${patient.last_name}` : undefined),
+            patient_name: labPanelOrder.patient_name ?? (patient ? [patient.first_name, patient.middle_name, patient.last_name].filter(Boolean).join(" ") : undefined),
           }}
           initialTab={labPanelOrder.result_summary || labPanelOrder.result_value ? "result" : "detail"}
           onClose={() => { setLabPanelOrder(null); returnToStory(); }}
@@ -3105,7 +3115,7 @@ export default function PatientProfile() {
             ...radPanelOrder,
             patient_id: radPanelOrder.patient_id ?? patient?.id,
             patient_mrn: radPanelOrder.patient_mrn ?? patient?.mrn,
-            patient_name: radPanelOrder.patient_name ?? (patient ? `${patient.first_name} ${patient.last_name}` : undefined),
+            patient_name: radPanelOrder.patient_name ?? (patient ? [patient.first_name, patient.middle_name, patient.last_name].filter(Boolean).join(" ") : undefined),
           }}
           initialTab={radPanelTab}
           onClose={() => { setRadPanelOrder(null); setRadPanelTab(undefined); returnToStory(); }}
@@ -3117,7 +3127,7 @@ export default function PatientProfile() {
           case={{
             ...theatrePanelCase,
             patient_id: theatrePanelCase.patient_id ?? patient?.id,
-            patient_name: theatrePanelCase.patient_name ?? (patient ? `${patient.first_name} ${patient.last_name}` : undefined),
+            patient_name: theatrePanelCase.patient_name ?? (patient ? [patient.first_name, patient.middle_name, patient.last_name].filter(Boolean).join(" ") : undefined),
           }}
           onClose={() => { setTheatrePanelCase(null); returnToStory(); }}
         />

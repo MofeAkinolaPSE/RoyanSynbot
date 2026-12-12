@@ -33,6 +33,7 @@ interface Patient {
   id: string;
   mrn: string;
   first_name: string;
+  middle_name?: string | null;
   last_name: string;
   date_of_birth?: string;
   gender?: string;
@@ -71,14 +72,14 @@ function calcAge(dob?: string) {
   return `${age} yrs`;
 }
 
-function displayName(p: { first_name: string; last_name: string; mrn: string }): string {
+function displayName(p: { first_name: string; middle_name?: string | null; last_name: string; mrn: string }): string {
   if (p.first_name === "Unknown" || !p.first_name) return p.mrn;
-  return `${p.first_name} ${p.last_name}`.trim();
+  return [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(" ");
 }
 
 // ─── Empty form ────────────────────────────────────────────────────────────────
 const emptyForm = {
-  first_name: "", last_name: "", date_of_birth: "", gender: "",
+  first_name: "", middle_name: "", last_name: "", date_of_birth: "", gender: "",
   phone: "", email: "", blood_group: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
   hmo_provider: "", hmo_id: "",
 };
@@ -372,6 +373,10 @@ export default function HospitalPatients() {
             <div className="space-y-1">
               <Label>First Name *</Label>
               <Input value={form.first_name} onChange={e => field("first_name", e.target.value)} placeholder="e.g. Emeka" />
+            </div>
+            <div className="space-y-1">
+              <Label>Middle Name</Label>
+              <Input value={form.middle_name} onChange={e => field("middle_name", e.target.value)} placeholder="e.g. Chukwuma" />
             </div>
             <div className="space-y-1">
               <Label>Last Name *</Label>

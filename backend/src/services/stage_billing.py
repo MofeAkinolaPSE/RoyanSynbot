@@ -410,7 +410,8 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
         if item["status"] == "partial" and item["released_at"]:
             return {"ok": True, "reason": f"bill {item['bill_number']} part-paid, released by the cashier"}
         return {"ok": False, "bill_id": item["billing_id"], "bill_number": item["bill_number"],
-                "reason": f"Bill {item['bill_number']} is {item['status']} - the patient pays at the cashier first."}
+                "reason": f"Bill {item['bill_number']} is {item['status']} - the patient pays at "
+                          f"{'Scancare' if item.get('entity') == 'SCANCARE' else 'the cashier'} first."}
 
 
 def visit_clearance(encounter_id: Any) -> Dict[str, Any]:

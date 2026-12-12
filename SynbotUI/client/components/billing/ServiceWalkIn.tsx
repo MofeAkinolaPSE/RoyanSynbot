@@ -25,7 +25,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
   const [q, setQ] = useState("");
   const [client, setClient] = useState<any | null>(null);
   useEffect(() => { if (open && initialClient) setClient(initialClient); }, [open, initialClient]);
-  const [newClient, setNewClient] = useState<{ first_name: string; last_name: string; phone: string; gender: string; date_of_birth: string } | null>(null);
+  const [newClient, setNewClient] = useState<{ first_name: string; middle_name: string; last_name: string; phone: string; gender: string; date_of_birth: string } | null>(null);
   const [payer, setPayer] = useState<Payer>(EMPTY_PAYER);
   const [kind, setKind] = useState<"lab" | "drug">("lab");
   const [testQ, setTestQ] = useState("");
@@ -94,6 +94,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
             ) : newClient ? (
               <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
                 <Input placeholder="First name" value={newClient.first_name} onChange={(e) => setNewClient({ ...newClient, first_name: e.target.value })} />
+                <Input placeholder="Middle name" value={newClient.middle_name} onChange={(e) => setNewClient({ ...newClient, middle_name: e.target.value })} />
                 <Input placeholder="Last name" value={newClient.last_name} onChange={(e) => setNewClient({ ...newClient, last_name: e.target.value })} />
                 <Input placeholder="Phone" value={newClient.phone} onChange={(e) => setNewClient({ ...newClient, phone: e.target.value })} />
                 <select className="h-9 rounded-md border bg-background px-2 text-sm" value={newClient.gender} onChange={(e) => setNewClient({ ...newClient, gender: e.target.value })}>
@@ -108,9 +109,9 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
                 <Input autoFocus placeholder="Search name, phone or hospital number" value={q} onChange={(e) => setQ(e.target.value)} />
                 {matches.slice(0, 6).map((p) => (
                   <button key={p.id} className="block w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setClient(p)}>
-                    {p.first_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn} · {p.phone ?? ""}</span></button>
+                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn} · {p.phone ?? ""}</span></button>
                 ))}
-                <Button size="sm" variant="outline" onClick={() => setNewClient({ first_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "" })}>
+                <Button size="sm" variant="outline" onClick={() => setNewClient({ first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "" })}>
                   <Plus className="mr-1 h-3.5 w-3.5" /> New patient
                 </Button>
               </>

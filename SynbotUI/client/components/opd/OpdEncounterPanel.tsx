@@ -560,7 +560,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   <User className="h-5 w-5 text-primary" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <SheetTitle className="text-base leading-tight">{patient.first_name} {patient.last_name}</SheetTitle>
+                  <SheetTitle className="text-base leading-tight">{patient.first_name} {patient.middle_name} {patient.last_name}</SheetTitle>
                   {/* Named explicitly. The nursing panel says "Nursing record"
                       in teal; this says "Consultation record" in blue, so the
                       two are never mistaken for each other mid-shift. */}

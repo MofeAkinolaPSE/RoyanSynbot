@@ -303,7 +303,7 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
         try:
             patients = (
                 db.table(TABLE_PATIENTS)
-                .select("id,mrn,first_name,last_name,phone,hmo_provider,hmo_id,patient_type,date_of_birth,gender")
+                .select("id,mrn,first_name,middle_name,last_name,phone,hmo_provider,hmo_id,patient_type,date_of_birth,gender")
                 .in_("id", patient_ids)
                 .execute()
             )
@@ -409,7 +409,7 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
     enriched: list[dict] = []
     for row in rows:
         patient = patient_map.get(row.get("patient_id")) or {}
-        name = f"{patient.get('first_name', '')} {patient.get('last_name', '')}".strip()
+        name = " ".join(x for x in (patient.get("first_name"), patient.get("middle_name"), patient.get("last_name")) if x)
         eid = row.get("id")
         lab = lab_counts.get(eid, {"total": 0, "done": 0})
         rad = rad_counts.get(eid, {"total": 0, "done": 0})

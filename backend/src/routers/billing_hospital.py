@@ -217,7 +217,7 @@ def create_bill(payload: BillCreate, user=Depends(verify_jwt)):
     return {"ok": True, "bill": _bill_with_amounts(bill)}
 
 
-def _quote_items(encounter_id: int, patient_id: int, items: list[dict]) -> list[dict]:
+def _quote_items(encounter_id: int, patient_id: int, items: list[dict], payer: Optional[dict] = None) -> list[dict]:
     """Price each item through the patient's HMO cover."""
     return [
         calculate_coverage(
@@ -232,6 +232,7 @@ def _quote_items(encounter_id: int, patient_id: int, items: list[dict]) -> list[
                 # no price given and a price-list service: the coverage engine prices it (payer rate or list price)
                 unit_price=(None if item.get("unit_price") is None and (item.get("service_id") or item.get("service_code"))
                             else float(item.get("unit_price") or 0)),
+                payer=payer,
             )
         )
         for item in items
@@ -271,12 +272,14 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
 
 
 def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], user: dict, *, discount: float = 0.0,
-                         notes: Optional[str] = None, entity: str = "ROYAN", stage: Optional[str] = None) -> dict:
+                         notes: Optional[str] = None, entity: str = "ROYAN", stage: Optional[str] = None,
+                         payer: Optional[dict] = None) -> dict:
     """Create one hospital bill from priced items, each run through the patient's HMO cover, and post it to the
     books of its company (Royan or Scancare). Every bill in the system is created here: at the front desk
     (registration + consultation), when the doctor sends the patient to the cashier (what was ordered), and by the
-    cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice."""
-    quotes = _quote_items(encounter_id, patient_id, items)
+    cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice.
+    `payer` ({"insurance": policy or None}) is who pays when that was decided at the counter for this sale (Scancare)."""
+    quotes = _quote_items(encounter_id, patient_id, items, payer)
     breakdown = billing_breakdown_from_quotes(quotes)
     bill_number = _generate_bill_number(entity)
     bill_data = {
@@ -291,6 +294,8 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
         "entity": entity,
         "stage": stage,
     }
+    if payer is not None and payer["insurance"]:
+        bill_data["hmo_id"] = payer["insurance"]["hmo_id"]   # the books and the claim go to this payer
     try:
         result = db.table(TABLE_BILLING).insert(bill_data).execute()
     except Exception as exc:
@@ -409,10 +414,22 @@ def _attach_payer(bills: list[dict]) -> None:
             LEFT JOIN royan_patient_insurance i ON i.patient_id = p.id AND i.status = 'active'
             LEFT JOIN royan_hmos h ON h.id = i.hmo_id
             WHERE p.id = ANY(%s) ORDER BY p.id, i.is_primary DESC NULLS LAST, i.id""", (pat_ids,))} if pat_ids else {}
+        # A Scancare sale is paid by whoever was picked at its counter, whatever the patient's record says: read the lines.
+        sc_ids = [b["id"] for b in bills if b.get("id") and (b.get("entity") == "SCANCARE" or not b.get("encounter_id"))]
+        sold_to = {r["billing_id"]: r for r in _q(conn, """
+            SELECT DISTINCT ON (i.billing_id) i.billing_id, i.payer_type, h.name FROM royan_bill_items i
+            JOIN royan_billing b ON b.id = i.billing_id LEFT JOIN royan_hmos h ON h.id = b.hmo_id
+            WHERE i.billing_id = ANY(%s) AND i.payer_type IS NOT NULL ORDER BY i.billing_id, (i.payer_type = 'private'), i.id""",
+                                                   (sc_ids,))} if sc_ids else {}
     for b in bills:
         e = encs.get(b.get("encounter_id")) or {}
         i = ins.get(b.get("patient_id")) or {}
         payer = e.get("payer_type") or ("hmo" if (_num(b.get("hmo_covered"), 0.0) > 0 or i.get("has_policy")) else "private")
+        line = sold_to.get(b.get("id")) or {}
+        if line.get("payer_type") in ("private", "hmo", "staff"):
+            payer = line["payer_type"]
+            if line.get("name"):
+                i, e = {**i, "hmo_name": line["name"]}, {**e, "scheme_name": line["name"]}
         b["payer_type"] = payer
         # RHS (staff) bills show their staff scheme (ROYAN STAFF...); the scheme is on the visit, else ROYAN STAFF
         b["hmo_name"] = i.get("hmo_name") if payer == "hmo" else (e.get("scheme_name") or "ROYAN STAFF") if payer == "staff" else None
@@ -1678,7 +1695,7 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
         "company": company,
         "bill_number": bill_number,
         "hmo_name": (hmo or {}).get("name") or (claim or {}).get("hmo_provider") or ins.get("name") or patient.get("hmo_provider"),
-        "patient_name": " ".join(x for x in (patient.get("first_name"), patient.get("last_name")) if x),
+        "patient_name": " ".join(x for x in (patient.get("first_name"), patient.get("middle_name"), patient.get("last_name")) if x),
         "health_card_no": ins.get("membership_id") or (enc or {}).get("membership_id") or patient.get("hmo_id"),
         "mrn": patient.get("mrn"),
         "age": age,

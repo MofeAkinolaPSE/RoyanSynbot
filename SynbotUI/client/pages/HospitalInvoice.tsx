@@ -135,7 +135,7 @@ export default function HospitalInvoice() {
   const { bill, items, patient, encounter, inpatient_lines: inpatientLines, amount_in_words: amountInWords } = data;
   const docCompany = data.company ?? bill?.entity ?? "ROYAN";
   const company = brandOverride ?? normaliseBrand(docCompany);
-  const patientName = `${patient?.first_name ?? ""} ${patient?.last_name ?? ""}`.trim() || "—";
+  const patientName = [patient?.first_name, patient?.middle_name, patient?.last_name].filter(Boolean).join(" ") || "—";
   const admitted = !!encounter?.admitted;
   const receipts: any[] = data.receipts ?? data.payments ?? [];
 

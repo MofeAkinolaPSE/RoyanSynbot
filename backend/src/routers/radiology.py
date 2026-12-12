@@ -23,6 +23,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
+from src.cache import invalidate_cache_tags
 from src.db import db, audit_event
 from src.services.clinical_shared import attach_staff_names
 from src.middleware import verify_jwt, require_role
@@ -31,6 +32,7 @@ from src.constants import (
     TABLE_PATIENT_INSURANCE,
     TABLE_PAYER_SERVICE_PRICES,
     TABLE_HMOS,
+    TABLE_LAB_ORDERS,
     TABLE_RADIOLOGY_ORDERS,
     TABLE_RADIOLOGY_REPORT_TEMPLATE_TEXTS,
     TABLE_RADIOLOGY_REPORT_TEMPLATES,
@@ -872,6 +874,9 @@ def scancare_overview(date_from: Optional[str] = None, date_to: Optional[str] = 
                                     COALESCE(SUM(patient_balance),0) AS patient_due,
                                     COUNT(*) FILTER (WHERE status IN ('pending','partial','disputed')) AS awaiting_payment
                              FROM royan_billing WHERE entity='SCANCARE' AND status <> 'void' AND billed_at::date BETWEEN %s AND %s""", rng)
+        lab = _q1(conn, """SELECT COUNT(*) AS lab_tests, COALESCE(SUM(i.gross_amount),0) AS lab_billed
+                           FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+                           WHERE b.entity='SCANCARE' AND b.status <> 'void' AND i.source='lab_order' AND b.billed_at::date BETWEEN %s AND %s""", rng)
         paid = _q1(conn, """SELECT COALESCE(SUM(p.amount),0) AS collected FROM royan_payments p JOIN royan_billing b ON b.id=p.billing_id
                             WHERE b.entity='SCANCARE' AND COALESCE(p.status,'posted') <> 'void'
                               AND p.payment_method NOT IN ('waiver','hmo') AND p.received_at::date BETWEEN %s AND %s""", rng)
@@ -901,7 +906,7 @@ def scancare_overview(date_from: Optional[str] = None, date_to: Optional[str] = 
                                          COALESCE(SUM(debit-credit) FILTER (WHERE account_type IN ('EXPENSE','COGS')),0) AS expenses
                                   FROM fin_v_ledger WHERE legal_entity_id=%s AND journal_date BETWEEN %s AND %s""",
                           (books["id"], d_from, d_to))
-    return {"date_from": d_from, "date_to": d_to, "work": work, "queue": queue, "modalities": modalities,
+    return {"date_from": d_from, "date_to": d_to, "work": {**work, **lab}, "queue": queue, "modalities": modalities,
             "money": {**money, **paid, "outstanding": owing["outstanding"], "outstanding_bills": owing["bills"]},
             "top_studies": top, "payers": payers, "unbilled": unbilled,
             "books": {"live": bool(books), **(ledger or {})}}
@@ -931,23 +936,50 @@ def bill_study(order_id: int, user=Depends(verify_jwt)):
 
 class ScancareWalkIn(BaseModel):
     patient_id: int
-    studies: list[int] = Field(..., min_length=1)        # radiology catalogue ids
+    studies: list[int] = Field(default_factory=list)          # radiology catalogue ids
+    lab_tests: list[int] = Field(default_factory=list)        # laboratory catalogue ids (12 Dec 2026): scans, lab tests or both
     urgency: str = "routine"
     clinical_indication: Optional[str] = None
     referred_by: Optional[str] = None
     referral_source: str = Field("self", pattern="^(self|royan|doctor)$")
     referrer_id: Optional[int] = None
+    # Who pays, picked at the counter. private: the list price; scancare: the client pays, at Scancare's own price list
+    # ("Scancare Radiology and Lab"); hmo / staff: that payer, at its own prices. Not given -> the payer on the record.
+    payer_type: Optional[str] = Field(None, pattern="^(private|scancare|hmo|staff)$")
+    payer_hmo_id: Optional[int] = None
+    membership_id: Optional[str] = None
+
+
+@router.get("/scancare/price-list")
+def scancare_prices(payer_hmo_id: Optional[int] = None, user=Depends(verify_jwt)):
+    """A payer's own prices for lab tests and scans, for the walk-in to show what will be charged. No payer given ->
+    Scancare's own list for clients who pay at its till."""
+    from src.services.coverage import catalogue_prices, scancare_price_list
+    own = scancare_price_list()
+    hmo_id = payer_hmo_id or (own or {}).get("id")
+    return {"scancare": own, "payer_hmo_id": hmo_id, **catalogue_prices(hmo_id)}
 
 
 @router.post("/scancare/walk-in", status_code=201)
 def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
-    """Scancare's own front desk: a client walks in (or is referred from outside), the studies are booked and one
-    Scancare invoice is raised for them - in Scancare's books, numbered in Scancare's own series."""
+    """Scancare's own front desk: a client walks in (or is referred from outside) for scans, lab tests or both. The
+    scans go on Scancare's list; the lab tests open a lab-only visit, so they are on the hospital laboratory's queue
+    (the sample is taken once the bill is paid); and one Scancare invoice is raised for everything - paid at Scancare,
+    in Scancare's books, numbered in Scancare's own series."""
     from src.fin.db import q as _q, tx as _tx
     from src.routers.billing_hospital import create_coverage_bill
+    from src.services.coverage import (catalogue_prices, counter_insurance, get_active_patient_insurance,
+                                       scancare_price_list, staff_schemes)
+    studies, lab_tests = list(dict.fromkeys(payload.studies)), list(dict.fromkeys(payload.lab_tests))
+    if not studies and not lab_tests:
+        raise HTTPException(status_code=422, detail="Choose at least one scan or lab test")
     with _tx() as conn:
+        if not _q(conn, "SELECT 1 FROM royan_patients WHERE id = %s", (payload.patient_id,)):
+            raise HTTPException(status_code=404, detail="Client not found")
         cat = {r["id"]: r for r in _q(conn, "SELECT id, name, modality, base_price FROM royan_radiology_catalog WHERE id = ANY(%s)",
-                                      (payload.studies,))}
+                                      (studies or [0],))}
+        labs = {r["id"]: r for r in _q(conn, """SELECT id, code, name, specimen_type, base_price FROM royan_lab_catalog
+                                               WHERE id = ANY(%s) AND is_active""", (lab_tests or [0],))}
     referrer = None
     if payload.referral_source == "doctor":
         if not payload.referrer_id:
@@ -958,14 +990,58 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
             raise HTTPException(status_code=404, detail="Referring doctor not found")
     referred_by = (f"Dr {referrer['name']}" + (f" ({referrer['facility']})" if referrer.get("facility") else "")) if referrer \
         else "Royan Hospital" if payload.referral_source == "royan" else (payload.referred_by or None)
-    missing = [s for s in payload.studies if s not in cat]
+    missing = [s for s in studies if s not in cat]
     if missing:
         raise HTTPException(status_code=404, detail=f"Studies not in the radiology tariff: {missing}")
-    unpriced = [cat[s]["name"] for s in payload.studies if not float(cat[s]["base_price"] or 0)]
+    missing = [t for t in lab_tests if t not in labs]
+    if missing:
+        raise HTTPException(status_code=404, detail=f"Tests not in the laboratory list: {missing}")
+
+    # Who pays, and that payer's prices - settled before anything is booked, so a problem leaves nothing half done.
+    payer, price_hmo = None, None
+    if payload.payer_type:
+        if payload.payer_type == "staff":
+            schemes = {int(s["id"]) for s in staff_schemes()}
+            own = (get_active_patient_insurance(payload.patient_id) or {}).get("hmo_id")
+            if int(payload.payer_hmo_id or own or 0) not in schemes:
+                raise HTTPException(status_code=422, detail="Choose the staff scheme (Royan, Placeware or Scancare staff)")
+        insurance = counter_insurance(payload.patient_id, payload.payer_type, payload.payer_hmo_id, payload.membership_id)
+        if payload.payer_type == "hmo" and not insurance:
+            raise HTTPException(status_code=422, detail="Choose the HMO")
+        payer = {"insurance": insurance}
+        price_hmo = (insurance or {}).get("hmo_id")
+        if payload.payer_type == "scancare":
+            price_hmo = (scancare_price_list() or {}).get("id")
+    own_prices = catalogue_prices(price_hmo, labs=lab_tests, scans=studies)
+    price = {("scan", s): own_prices["scan"].get(s) or float(cat[s]["base_price"] or 0) for s in studies}
+    price |= {("lab", t): own_prices["lab"].get(t) or float(labs[t]["base_price"] or 0) for t in lab_tests}
+    unpriced = [cat[i]["name"] if k == "scan" else labs[i]["name"] for (k, i), v in price.items() if not v]
     if unpriced:
-        raise HTTPException(status_code=422, detail=f"No price in the radiology tariff for: {', '.join(unpriced)}")
-    orders, items = [], []
-    for sid in payload.studies:
+        raise HTTPException(status_code=422, detail=f"No price on file for: {', '.join(unpriced)}")
+
+    orders, lab_orders, items, encounter = [], [], [], None
+    if lab_tests:
+        from src.routers.queue_clinical import open_encounter_for_patient
+        encounter, _ = open_encounter_for_patient(
+            payload.patient_id, department="Laboratory & Diagnostics", chief_complaint=payload.clinical_indication,
+            payer_type="private" if payload.payer_type == "scancare" else payload.payer_type,
+            membership_id=payload.membership_id,
+            payer_hmo_id=payload.payer_hmo_id if payload.payer_type == "staff" else None,
+            actor_sub=user.get("sub"), visit_purpose="lab")
+        note = "Booked and billed at Scancare" + (f" - referred by {referred_by}" if referred_by else "") \
+            + (f". {payload.clinical_indication.strip()}" if (payload.clinical_indication or "").strip() else "")
+        for tid in lab_tests:
+            t = labs[tid]
+            row = db.table(TABLE_LAB_ORDERS).insert({
+                "encounter_id": encounter["id"], "patient_id": payload.patient_id, "test_name": t["name"], "test_code": t.get("code"),
+                "catalog_id": tid, "sample_type": t.get("specimen_type"),
+                "urgency": payload.urgency if payload.urgency in ("routine", "urgent", "stat") else "routine",
+                "status": "ordered", "ordered_by": user.get("sub") or "Scancare", "notes": note,
+            }).execute().data[0]
+            lab_orders.append(row["id"])
+            items.append({"description": t["name"], "category": "lab", "quantity": 1, "unit_price": price[("lab", tid)],
+                          "source": "lab_order", "source_id": str(row["id"])})
+    for sid in studies:
         c = cat[sid]
         o = create_order(RadiologyOrderCreate(patient_id=payload.patient_id, modality=(c["modality"] or "other").lower(),
                                               radiology_catalog_id=sid, test_name=c["name"], urgency=payload.urgency,
@@ -976,8 +1052,12 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
                                               referrer_id=payload.referrer_id if referrer else None), user)
         oid = (o.get("order") or o)["id"]
         orders.append(oid)
-        items.append({"description": c["name"], "category": "imaging", "quantity": 1, "unit_price": float(c["base_price"]),
+        items.append({"description": c["name"], "category": "imaging", "quantity": 1, "unit_price": price[("scan", sid)],
                       "source": "radiology_order", "source_id": str(oid)})
-    bill = create_coverage_bill(None, payload.patient_id, items, user, entity="SCANCARE", stage="services",
-                                notes="Scancare walk-in" + (f" - referred by {referred_by}" if referred_by else ""))
-    return {"ok": True, "orders": orders, **bill}
+    # With lab tests the invoice is on the lab visit, so the hospital's cashier never bills those tests again.
+    bill = create_coverage_bill((encounter or {}).get("id"), payload.patient_id, items, user, entity="SCANCARE", stage="services",
+                                notes="Scancare walk-in" + (f" - referred by {referred_by}" if referred_by else ""), payer=payer)
+    if encounter:
+        invalidate_cache_tags("hospital", "queue", "encounters", "patient_flow")
+        realtime_hub.publish("encounter_updates", {"event": "service_visit", "encounter_id": encounter["id"]})
+    return {"ok": True, "orders": orders, "lab_orders": lab_orders, "encounter": encounter, **bill}

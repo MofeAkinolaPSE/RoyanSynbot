@@ -177,7 +177,7 @@ function SearchTab({ onSelectMrn }: { onSelectMrn: (mrn: string) => void }) {
               ) : patients.map((p) => (
                 <TableRow key={p.id} className="cursor-pointer hover:bg-muted/40" onClick={() => setDrillMrn(p.mrn)}>
                   <TableCell className="text-xs font-mono">{p.mrn}</TableCell>
-                  <TableCell className="text-sm font-medium">{p.first_name} {p.last_name}</TableCell>
+                  <TableCell className="text-sm font-medium">{p.first_name} {p.middle_name} {p.last_name}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{p.date_of_birth ?? "—"}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{p.phone ?? "—"}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{p.hmo_provider ?? "—"}</TableCell>

@@ -27,7 +27,7 @@ import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 const EMPTY_BABY_FORM = {
-  first_name: "", last_name: "", date_of_birth: "", gender: "",
+  first_name: "", middle_name: "", last_name: "", date_of_birth: "", gender: "",
   place_of_birth: "", father_name: "",
 };
 
@@ -122,6 +122,7 @@ export default function Immunisation() {
     mutationFn: () => api.hospital.mch.registerBaby({
       mother_patient_id: selectedMother?.id,
       first_name: babyForm.first_name.trim(),
+      middle_name: babyForm.middle_name.trim() || undefined,
       last_name: babyForm.last_name.trim() || undefined,
       date_of_birth: babyForm.date_of_birth,
       gender: babyForm.gender || undefined,
@@ -228,7 +229,7 @@ export default function Immunisation() {
                     onClick={() => navigate(`/hospital/immunisation/${b.id}`)}
                   >
                     <TableCell>
-                      <div className="font-medium text-foreground">{b.first_name} {b.last_name}</div>
+                      <div className="font-medium text-foreground">{b.first_name} {b.middle_name} {b.last_name}</div>
                       <div className="text-xs text-muted-foreground">MRN {b.mrn}</div>
                     </TableCell>
                     <TableCell className="text-sm">
@@ -301,7 +302,7 @@ export default function Immunisation() {
                 <div className="flex items-center justify-between rounded-md border border-green-500/30 bg-green-500/5 px-3 py-2">
                   <div className="flex items-center gap-2 text-sm">
                     <UserCheck className="h-4 w-4 text-green-500" />
-                    <span className="font-medium">{selectedMother.first_name} {selectedMother.last_name}</span>
+                    <span className="font-medium">{selectedMother.first_name} {selectedMother.middle_name} {selectedMother.last_name}</span>
                     <span className="text-xs text-muted-foreground font-mono">{selectedMother.mrn}</span>
                   </div>
                   <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setSelectedMother(null)}>
@@ -328,7 +329,7 @@ export default function Immunisation() {
                           className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-muted"
                           onClick={() => { setSelectedMother(m); setMotherResults([]); setMotherQuery(""); }}
                         >
-                          <span>{m.first_name} {m.last_name}</span>
+                          <span>{m.first_name} {m.middle_name} {m.last_name}</span>
                           <span className="text-xs text-muted-foreground font-mono">{m.mrn}</span>
                         </button>
                       ))}
@@ -342,6 +343,10 @@ export default function Immunisation() {
               <div className="space-y-1">
                 <Label className="text-xs">Baby's First Name *</Label>
                 <Input value={babyForm.first_name} onChange={e => setBabyForm(f => ({ ...f, first_name: e.target.value }))} placeholder="e.g. Baby" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Middle Name</Label>
+                <Input value={babyForm.middle_name} onChange={e => setBabyForm(f => ({ ...f, middle_name: e.target.value }))} />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Last Name</Label>

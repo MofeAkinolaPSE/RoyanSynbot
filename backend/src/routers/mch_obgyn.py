@@ -1109,6 +1109,7 @@ def set_vaccine_price(vaccine_name: str, payload: VaccinePriceSet, user=Depends(
 class BabyRegister(BaseModel):
     mother_patient_id: int
     first_name: str = Field(..., min_length=1, max_length=100)
+    middle_name: Optional[str] = Field(None, max_length=100)
     last_name: Optional[str] = Field(None, max_length=100)   # defaults to mother's last name
     date_of_birth: str = Field(..., description="ISO date")
     gender: Optional[str] = None
@@ -1135,6 +1136,7 @@ def register_baby(payload: BabyRegister, user=Depends(verify_jwt)):
     baby_patient = {
         "mrn": _generate_mrn(),
         "first_name": payload.first_name.strip(),
+        "middle_name": (payload.middle_name or "").strip() or None,
         "last_name": (payload.last_name or mother_row.get("last_name") or "Unknown").strip(),
         "date_of_birth": payload.date_of_birth,
         "gender": payload.gender,

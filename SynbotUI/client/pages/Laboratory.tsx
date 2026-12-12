@@ -114,7 +114,7 @@ export default function Laboratory() {
   const testDebounce    = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function patientLabel(p: any): string {
-    return p?.full_name || [p?.first_name, p?.last_name].filter(Boolean).join(" ") || `Patient ${p?.id}`;
+    return p?.full_name || [p?.first_name, p?.middle_name, p?.last_name].filter(Boolean).join(" ") || `Patient ${p?.id}`;
   }
   const searchOrderPatients = (v: string) => {
     setPatientQuery(v); setOrderPatient(null);

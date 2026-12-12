@@ -45,7 +45,7 @@ def _report(kind: str, order_ids: List[int]) -> Dict[str, Any]:
 
 def _patient_of(conn, kind: str, order_ids: List[int]) -> Dict[str, Any]:
     table = "royan_lab_orders" if kind == "lab" else "royan_radiology_orders"
-    r = q1(conn, f"""SELECT p.id, p.first_name, p.last_name, p.mrn, NULLIF(trim(p.email), '') AS email
+    r = q1(conn, f"""SELECT p.id, p.first_name, p.middle_name, p.last_name, p.mrn, NULLIF(trim(p.email), '') AS email
                      FROM {table} o JOIN royan_patients p ON p.id = o.patient_id WHERE o.id = ANY(%s) LIMIT 1""", (order_ids,))
     if not r:
         raise ResultEmailError(404, "Order not found")
@@ -58,7 +58,7 @@ def status(kind: str, order_ids: List[int]) -> Dict[str, Any]:
         p = _patient_of(conn, kind, order_ids)
         sent = q(conn, """SELECT to_email, status, error, sent_by_name, sent_at FROM royan_result_emails
                           WHERE kind = %s AND order_ids && %s::bigint[] ORDER BY sent_at DESC LIMIT 10""", (kind, order_ids))
-    return {"patient_email": p["email"], "patient_name": " ".join(x for x in (p["first_name"], p["last_name"]) if x),
+    return {"patient_email": p["email"], "patient_name": " ".join(x for x in (p["first_name"], p["middle_name"], p["last_name"]) if x),
             "sent": sent}
 
 

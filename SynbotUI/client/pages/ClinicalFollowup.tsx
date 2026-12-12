@@ -1220,7 +1220,7 @@ function NewFollowup({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const [picked, setPicked] = useState<any | null>(null);
   const [title, setTitle] = useState("");
   const [registering, setRegistering] = useState(false);
-  const [reg, setReg] = useState({ first_name: "", last_name: "", date_of_birth: "", gender: "", phone: "" });
+  const [reg, setReg] = useState({ first_name: "", middle_name: "", last_name: "", date_of_birth: "", gender: "", phone: "" });
   const searchQ = useQuery({ queryKey: ["cf-patient-search", q], queryFn: () => api.clinicalFollowup.patients.search(q), enabled: q.trim().length >= 2 && !registering });
   const create = useMutation({
     mutationFn: () => api.clinicalFollowup.episodes.create({ patient_id: picked.patient_id, title: title.trim() || undefined }),
@@ -1230,13 +1230,13 @@ function NewFollowup({ onClose, onCreated }: { onClose: () => void; onCreated: (
   // New patients go through Royan's central registration service — never a second patient master.
   const register = useMutation({
     mutationFn: () => api.hospital.patients.register({
-      first_name: reg.first_name.trim(), last_name: reg.last_name.trim(),
+      first_name: reg.first_name.trim(), middle_name: reg.middle_name.trim() || undefined, last_name: reg.last_name.trim(),
       date_of_birth: reg.date_of_birth || undefined, gender: reg.gender || undefined, phone: reg.phone || undefined,
     }),
     onSuccess: (d: any) => {
       const p = d?.patient ?? d;
       toast({ title: `Registered ${p?.mrn ?? ""}` });
-      setPicked({ patient_id: p.id, name: `${reg.first_name} ${reg.last_name}`.trim(), mrn: p.mrn ?? d?.mrn });
+      setPicked({ patient_id: p.id, name: [reg.first_name, reg.middle_name, reg.last_name].map((x) => x.trim()).filter(Boolean).join(" "), mrn: p.mrn ?? d?.mrn });
       setRegistering(false);
     },
     onError: (e: any) => toast({ title: "Could not register", description: e.message, variant: "destructive" }),
@@ -1251,6 +1251,7 @@ function NewFollowup({ onClose, onCreated }: { onClose: () => void; onCreated: (
             <p className="text-xs text-muted-foreground">Registers in Royan's central patient record (not a separate list), then starts the follow-up.</p>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1"><Label className="text-xs">First name</Label><Input value={reg.first_name} onChange={(e) => setReg({ ...reg, first_name: e.target.value })} /></div>
+              <div className="space-y-1"><Label className="text-xs">Middle name</Label><Input value={reg.middle_name} onChange={(e) => setReg({ ...reg, middle_name: e.target.value })} /></div>
               <div className="space-y-1"><Label className="text-xs">Last name</Label><Input value={reg.last_name} onChange={(e) => setReg({ ...reg, last_name: e.target.value })} /></div>
               <div className="space-y-1"><Label className="text-xs">Date of birth</Label><Input type="date" value={reg.date_of_birth} onChange={(e) => setReg({ ...reg, date_of_birth: e.target.value })} /></div>
               <div className="space-y-1"><Label className="text-xs">Gender</Label>

@@ -183,7 +183,7 @@ def draft(encounter_id: int) -> Dict[str, Any]:
             plan = free[-1]
 
     # ---- the summary ----------------------------------------------------------------------------------------
-    name = " ".join(x for x in (p.get("first_name"), p.get("last_name")) if x).title() or "Patient"
+    name = " ".join(x for x in (p.get("first_name"), p.get("middle_name"), p.get("last_name")) if x).title() or "Patient"
     age = _age(p.get("date_of_birth"))
     who = ", ".join(x for x in (f"{age} years" if age is not None else "", (p.get("gender") or "").title()) if x)
     arrived = e.get("created_at")
