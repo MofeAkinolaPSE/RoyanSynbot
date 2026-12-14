@@ -153,7 +153,14 @@ function JournalEditor({ open, editId, onClose }: { open: boolean; editId: strin
   const cr = L.lines.reduce((s, l) => s + Number(l.credit || 0), 0);
   const diff = Math.round((dr - cr) * 100) / 100;
   const body = () => ({ journal_date: date, description, lines: L.lines.filter((l) => l.account).map((l) => ({ account_id: l.account?.id, debit: l.debit || 0, credit: l.credit || 0, description: l.description || undefined })) });
+  // What still stops it, in words: greyed-out buttons read as "not responding" (accounts, 14 Dec 2026).
+  const missing = !description.trim() ? "Write the narration: why this entry is being made."
+    : L.lines.some((l) => !l.account && (Number(l.debit) || Number(l.credit))) ? "Choose the account on every line that has an amount."
+    : dr === 0 && cr === 0 ? "Enter the amount: once under Debit and once under Credit."
+    : diff !== 0 ? `Debit and credit must be equal: they are out by ${naira(Math.abs(diff))}.` : null;
+  const ready = () => { if (missing) toast.error(missing); return !missing; };
   const save = async () => {
+    if (!ready()) return;
     setBusy(true);
     const j = await act(() => (editId ? books.put(`/journals/${editId}`, body()) : books.post("/journals", body(), idem)), "Journal saved as draft");
     setBusy(false);
@@ -162,6 +169,7 @@ function JournalEditor({ open, editId, onClose }: { open: boolean; editId: strin
   // One step (finance meeting, 9 Dec 2026): saved and posted, so the accounts, bank, statements and ledgers move at
   // once. Where Setup › Controls requires approval it goes to the approver instead, and says so.
   const postNow = async () => {
+    if (!ready()) return;
     setBusy(true);
     const j = await act<Dict>(() => (editId ? books.put(`/journals/${editId}`, body()) : books.post("/journals", body(), idem)));
     if (j) {
@@ -185,10 +193,11 @@ function JournalEditor({ open, editId, onClose }: { open: boolean; editId: strin
                    ? "Debit the account that receives, credit the account that gives; both sides must be equal. Journals need approval here (Setup › Controls): Post sends it to the approver."
                    : "Debit the account that receives, credit the account that gives; both sides must be equal. Post journal moves the accounts at once: ledger, bank, statements."}
                  footer={<div className="flex w-full items-center justify-between text-sm">
-                   <span>Dr {naira(dr)} · Cr {naira(cr)} {diff !== 0 ? <span className="text-red-600">· out by {naira(diff)}</span> : dr > 0 && <span className="text-emerald-600">· balanced</span>}</span>
+                   <span>Dr {naira(dr)} · Cr {naira(cr)} {diff !== 0 ? <span className="text-red-600">· out by {naira(diff)}</span> : dr > 0 && <span className="text-emerald-600">· balanced</span>}
+                     {missing && (dr > 0 || cr > 0) && <span className="block font-medium text-amber-700">{missing}</span>}</span>
                    <div className="flex gap-2">
-                     <Button variant="outline" disabled={busy || dr === 0 || diff !== 0 || !description.trim()} onClick={save}>Save draft</Button>
-                     <Button data-tour-id="books-journal-post" disabled={busy || dr === 0 || diff !== 0 || !description.trim()} onClick={postNow}>{busy ? "Posting…" : approval ? "Post (send for approval)" : "Post journal"}</Button>
+                     <Button variant="outline" disabled={busy} onClick={save}>Save draft</Button>
+                     <Button data-tour-id="books-journal-post" disabled={busy} onClick={postNow}>{busy ? "Posting…" : approval ? "Post (send for approval)" : "Post journal"}</Button>
                    </div></div>}>
       <div className="space-y-3">
         {!editId && (

@@ -302,13 +302,8 @@ def lab_report(order_ids: List[int], show_names: bool = False) -> Dict[str, Any]
             seen.add(p["name"])
             signatories.append(p)
     # the choice made on this report decides, for everyone who worked on it
-    signers = _with_signatures([{**p, "show_name": show_names} for p in signatories[:3]])
-    if not show_names:      # two unnamed lines with the same role and no signature say nothing: keep one
-        kept: List[Dict[str, Any]] = []
-        for s in signers:
-            if s["signature"] or not any(k["title"] == s["title"] for k in kept):
-                kept.append(s)
-        signers = kept
+    # off: no names, roles, lines or signatures at all (the lab's request, 14 Dec 2026)
+    signers = _with_signatures([{**p, "show_name": True} for p in signatories[:3]]) if show_names else []
     got = [x for x in received if x]
     return {
         "kind": "lab", "company": "ROYAN",
