@@ -44,6 +44,12 @@ export function ExpiredStockTab() {
     queryFn: () => api.hospital.pharmacy.inventory.expired({ include_empty: includeEmpty }),
   });
 
+  const { data: ahead } = useQuery({
+    queryKey: ["expired-batches", "soon"],
+    queryFn: () => api.hospital.pharmacy.inventory.expiring(),
+  });
+  const soon: any[] = ahead?.soon ?? [];
+
   const batches: any[] = data?.batches ?? [];
 
   const dispose = useMutation({
@@ -67,6 +73,40 @@ export function ExpiredStockTab() {
 
   return (
     <div className="space-y-3">
+      <h3 className="text-base font-semibold">Expiring in the next {ahead?.soon_days ?? 30} days ({soon.length})</h3>
+      {soon.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{ahead ? "Nothing on the shelf expires in this time." : "Loading…"}</p>
+      ) : (
+        <div className="overflow-x-auto rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Drug</TableHead><TableHead>Batch</TableHead><TableHead>Expires</TableHead>
+                <TableHead className="text-right">On hand</TableHead><TableHead className="text-right">Value</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {soon.map((b) => (
+                <TableRow key={b.id}>
+                  <TableCell className="text-sm font-medium">{b.drug_name ?? `Drug ${b.formulary_id}`}</TableCell>
+                  <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
+                  <TableCell className="text-sm">{b.expiry_date} <span className="font-semibold text-amber-700">
+                    ({Number(b.days_left) === 0 ? "today" : `${b.days_left} day${Number(b.days_left) === 1 ? "" : "s"} left`})</span></TableCell>
+                  <TableCell className="text-right text-sm tabular-nums">{Number(b.quantity_on_hand).toLocaleString()}</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums">{naira(b.value_at_risk)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {Number(ahead?.no_date) > 0 && (
+        <p className="rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          {Number(ahead.no_date).toLocaleString()} batches on the shelf have no expiry date recorded, so they cannot show here. Check them by hand.
+        </p>
+      )}
+
+      <h3 className="pt-3 text-base font-semibold">Already expired</h3>
       <div className="flex flex-wrap items-center gap-3">
         <Badge variant="outline" className="gap-1.5">
           <AlertTriangle className="h-3 w-3" />

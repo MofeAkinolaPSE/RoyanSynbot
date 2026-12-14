@@ -2323,6 +2323,7 @@ export const api = {
           fetchRaw<any>('/pharmacy/inventory/restock-suggestion/' + formularyId),
         expired: (p?: { include_empty?: boolean }) =>
           fetchRaw<any>('/pharmacy/inventory/expired' + (p?.include_empty ? '?include_empty=true' : '')),
+        expiring: () => fetchRaw<any>('/pharmacy/inventory/expiring-soon'),
         disposeBatch: (batchId: number | string, body: Record<string, any>) =>
           sendJson<any>('/pharmacy/inventory/batches/' + batchId + '/dispose', 'POST', body),
         summary: () => fetchRaw<any>('/pharmacy/inventory/summary'),

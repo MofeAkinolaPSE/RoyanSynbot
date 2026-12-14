@@ -667,6 +667,12 @@ class DisposeBatchRequest(BaseModel):
     model_config = {"extra": "ignore"}
 
 
+@router.get("/inventory/expiring-soon")
+def list_expiring_batches(user=Depends(verify_jwt)):
+    """What the Expiring Soon card counts, batch by batch."""
+    return inv.expiring_soon()
+
+
 @router.get("/inventory/expired")
 def list_expired_batches(
     include_empty: bool = Query(False),

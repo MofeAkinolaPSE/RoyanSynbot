@@ -717,6 +717,23 @@ def get_drug_detail(formulary_id: int) -> Optional[Dict[str, Any]]:
     }
 
 
+def expiring_soon() -> Dict[str, Any]:
+    """The batches behind the Expiring Soon card, soonest first, and how many batches on the shelf have no expiry date
+    (those can be in neither figure)."""
+    today = dt.date.today()
+    rows = _q(
+        f"""SELECT b.id, b.formulary_id, COALESCE(f.generic_name, f.brand_name) AS drug_name, b.batch_number, b.expiry_date,
+                   b.expiry_date - %s::date AS days_left, b.quantity_on_hand, b.supplier,
+                   ROUND(b.quantity_on_hand * COALESCE(b.unit_cost, 0), 2) AS value_at_risk
+              FROM public.{TABLE_INVENTORY_BATCHES} b LEFT JOIN public.royan_drug_formulary f ON f.id = b.formulary_id
+             WHERE b.quantity_on_hand > 0 AND b.expiry_date >= %s AND b.expiry_date <= %s
+             ORDER BY b.expiry_date, drug_name""",
+        (today.isoformat(), today.isoformat(), (today + dt.timedelta(days=PHARMACY_EXPIRING_SOON_DAYS)).isoformat()),
+    )
+    none = _q1(f"SELECT COUNT(*) AS n FROM public.{TABLE_INVENTORY_BATCHES} WHERE quantity_on_hand > 0 AND expiry_date IS NULL", ()) or {}
+    return {"soon": rows, "soon_days": PHARMACY_EXPIRING_SOON_DAYS, "no_date": int(none.get("n") or 0)}
+
+
 @ttl_cache(ttl_seconds=30, tags=_CACHE_TAGS)
 def get_workspace_summary() -> Dict[str, Any]:
     cards = list_drug_cards()

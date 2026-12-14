@@ -311,7 +311,7 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Check the stock",
       href: "/hospital/pharmacy/inventory",
-      body: "Stock, Consumables, Stock orders, Expired Stock, Trending and Report. Each item shows its batches and expiry dates. Refill receives a delivery - fill in the supplier's invoice with a photo so Finance can pay it.",
+      body: "Stock, Consumables, Stock orders, Expired & expiring, Trending and Report. Each item shows its batches and expiry dates. Refill receives a delivery - fill in the supplier's invoice with a photo so Finance can pay it.",
     },
     {
       title: "Reorder",

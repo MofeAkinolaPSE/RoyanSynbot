@@ -1663,7 +1663,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Reorder, expiry and recalls",
         body:
-          "A drug below its reorder level shows Reorder on its card. Expired stock is on its own Expired tab - write it off there. Recalls and medication incidents live on Pharmacy Quality Control. Vaccines are counted in the Immunisation department store, not here.",
+          "A drug below its reorder level shows Reorder on its card. Expired stock is on the Expired & expiring tab - write it off there. Recalls and medication incidents live on Pharmacy Quality Control. Vaccines are counted in the Immunisation department store, not here.",
         anchor: "inventory-stock-grid",
         action: "observe",
       },
