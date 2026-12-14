@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CheckCircle2, ChevronDown, FileText, Plus, RefreshCw } from "lucide-react";
-import { Bar, CartesianGrid, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Line, LineChart, ResponsiveContainer } from "recharts";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { BooksShell, currentCompany } from "@/components/books/BooksShell";
 import { DataIssuesBanner } from "@/components/books/data-issues";
 import { ActivityInBooks } from "@/components/books/ActivityInBooks";
 import { MoneyMovement } from "@/components/books/MoneyMovement";
+import { ProfitStory } from "@/components/books/ProfitStory";
 import { GoLiveButton } from "@/components/books/GoLiveButton";
 import { Amount, DateRange, DrillLink, ErrorNote, Loading, Section, useBooks } from "@/components/books/kit";
 
@@ -80,35 +81,8 @@ export default function BooksOverview() {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-3">
-            <Section className="lg:col-span-2" title={`Income, costs and profit by month${stale && last ? ` - the books' latest 12 months, to ${last.label}` : ""}`}
-                     actions={<Button asChild size="sm" variant="outline"><Link to="/finance/books/statements?tab=pl">Income statement</Link></Button>}>
-              {trend.length === 0 ? <p className="text-sm text-muted-foreground">Monthly figures appear as bills, dispensing and expenses post to the books.</p> : (
-                <>
-                  <p className="mb-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                    <span className="inline-flex items-center gap-1"><Dot c="var(--ct-rev)" />Income</span>
-                    <span className="inline-flex items-center gap-1"><Dot c="var(--ct-cost)" />Costs (cost of sales + expenses)</span>
-                    <span className="inline-flex items-center gap-1"><span className="inline-block h-0.5 w-3 bg-foreground" />Net profit</span>
-                    <span>Click a month for its income statement.</span>
-                  </p>
-                  <div className="h-64">
-                    <ResponsiveContainer>
-                      <ComposedChart data={trend} barGap={2} barCategoryGap="22%" margin={{ top: 6, right: 8, left: 0, bottom: 0 }}
-                                     onClick={(e: any) => { const m = e?.activePayload?.[0]?.payload?.month; if (m) navigate(`/finance/books/statements?tab=pl&from=${m}-01&to=${monthEnd(m)}`); }}>
-                        <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-                        <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} stroke="hsl(var(--muted-foreground))" />
-                        <YAxis fontSize={11} tickLine={false} axisLine={false} width={56} tickFormatter={short} stroke="hsl(var(--muted-foreground))" />
-                        <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" />
-                        <Tooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.5 }} content={<TrendTip />} />
-                        <Bar dataKey="revenue" fill="var(--ct-rev)" radius={[4, 4, 0, 0]} style={{ cursor: "pointer" }} />
-                        <Bar dataKey="costs" fill="var(--ct-cost)" radius={[4, 4, 0, 0]} style={{ cursor: "pointer" }} />
-                        <Line dataKey="net_profit" stroke="hsl(var(--foreground))" strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: "hsl(var(--foreground))" }}
-                              activeDot={{ r: 5, stroke: "hsl(var(--background))", strokeWidth: 2 }} />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
-                </>
-              )}
-            </Section>
+            <ProfitStory className="lg:col-span-2" />
+            <div className="space-y-4">
             <Section title="Needs attention">
               <div className="space-y-1">
                 {[
@@ -139,16 +113,6 @@ export default function BooksOverview() {
                 </ul>
               </div>
             </Section>
-          </div>
-
-          <div data-tour-id="books-money-movement"><MoneyMovement /></div>
-
-          <div className="grid gap-4 lg:grid-cols-3">
-            <Section className="lg:col-span-2" title="Latest in the books"
-                     actions={<Button asChild size="sm" variant="outline"><Link to="/finance/books/ledger?tab=journals">All journal entries</Link></Button>}>
-              <RecentTransactions rows={d.recent ?? []} />
-            </Section>
-            <div className="space-y-4">
               <Section title="Owed to us, by age" actions={<Button asChild size="sm" variant="ghost"><Link to="/finance/books/sales?tab=aging">Details</Link></Button>}>
                 <AgeBars buckets={d.ar_aging.buckets} totals={d.ar_aging.totals} />
               </Section>
@@ -156,6 +120,15 @@ export default function BooksOverview() {
                 <AgeBars buckets={d.ap_aging.buckets} totals={d.ap_aging.totals} />
               </Section>
             </div>
+          </div>
+
+          <div data-tour-id="books-money-movement"><MoneyMovement /></div>
+
+          <div>
+            <Section title="Latest in the books"
+                     actions={<Button asChild size="sm" variant="outline"><Link to="/finance/books/ledger?tab=journals">All journal entries</Link></Button>}>
+              <RecentTransactions rows={d.recent ?? []} />
+            </Section>
           </div>
         </>
       )}
@@ -166,18 +139,11 @@ export default function BooksOverview() {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
-const monthEnd = (m: string) => { const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0); return `${m}-${String(d.getDate()).padStart(2, "0")}`; };
-const short = (v: number) => {
-  const a = Math.abs(v), s = v < 0 ? "-" : "";
-  return a >= 1e9 ? `${s}₦${(a / 1e9).toFixed(1)}bn` : a >= 1e6 ? `${s}₦${(a / 1e6).toFixed(0)}m` : a >= 1e3 ? `${s}₦${(a / 1e3).toFixed(0)}k` : `${s}₦${a.toFixed(0)}`;
-};
 const delta = (now: number, before: number, words: string) => {
   const d = now - before;
   if (!before) return `${d >= 0 ? "+" : "-"}${naira(Math.abs(d))} ${words}`;
   return `${d >= 0 ? "▲" : "▼"} ${Math.abs((d / Math.abs(before)) * 100).toFixed(0)}% ${words}`;
 };
-const Dot = ({ c }: { c: string }) => <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: c }} />;
-
 /** Live or not, and how fresh the books are - the first thing finance needs to know before reading any figure. */
 function BooksStatus({ d }: { d: Dict }) {
   return (
@@ -209,23 +175,6 @@ function Kpi({ to, label, value, sub, tone, spark }: { to: string; label: string
         </div>
       )}
       {sub && <div className="mt-1 truncate text-xs text-muted-foreground" title={sub}>{sub}</div>}
-    </div>
-  );
-}
-
-function TrendTip({ active, payload }: any) {
-  if (!active || !payload?.length) return null;
-  const r = payload[0].payload;
-  return (
-    <div className="rounded-md border bg-popover px-3 py-2 text-xs shadow-md">
-      <div className="mb-1 font-semibold">{r.label}</div>
-      {([["Income", r.revenue, "var(--ct-rev)"], ["Cost of sales", Number(r.cost_of_sales), "var(--ct-cost)"], ["Expenses", Number(r.expenses), "var(--ct-cost)"], ["Net profit", r.net_profit, null]] as [string, number, string | null][]).map(([k, v, c]) => (
-        <div key={k} className="flex items-center justify-between gap-4">
-          <span className="inline-flex items-center gap-1.5 text-muted-foreground">{c ? <Dot c={c} /> : <span className="inline-block h-0.5 w-2.5 bg-foreground" />}{k}</span>
-          <span className={`tabular-nums ${k === "Net profit" ? "font-semibold" : ""}`}>{naira(v)}</span>
-        </div>
-      ))}
-      <div className="mt-1 text-[11px] text-muted-foreground">Click for this month's income statement</div>
     </div>
   );
 }
@@ -268,8 +217,11 @@ function RecentTransactions({ rows }: { rows: Dict[] }) {
 
 function AgeBars({ buckets, totals }: { buckets: string[]; totals: string[] }) {
   const max = Math.max(...totals.map((t) => Math.abs(Number(t))), 1);
+  const all = totals.reduce((n, t) => n + Number(t), 0), old = Number(totals[totals.length - 1] ?? 0);
+  if (!totals.some((t) => Number(t))) return <p className="text-sm text-muted-foreground">Nothing is owed.</p>;
   return (
     <div className="space-y-2">
+      <p className="text-sm"><strong>{naira(all)}</strong> in all{all > 0 && old > 0 ? <>; {((old / all) * 100).toFixed(0)}% of it has waited {buckets[buckets.length - 1].toLowerCase()} days</> : null}.</p>
       {buckets.map((b, i) => (
         <div key={b} className="grid grid-cols-[90px_1fr_140px] items-center gap-2 text-sm">
           <span className="text-muted-foreground">{b} days</span>

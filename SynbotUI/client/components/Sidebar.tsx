@@ -1,3 +1,4 @@
+import { currentCompany } from "@/components/books/BooksShell";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "next-themes";
@@ -78,7 +79,13 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
   };
 
   // A link may carry a query (Finance › Scancare Books is /finance/books?company=SCN): match on the path.
-  const isActive = (path: string) => location.pathname === path.split("?")[0];
+  // Two menu entries on the same page (Roy Books and Scancare Books) differ by company: only the open one is lit.
+  const isActive = (path: string) => {
+    const [page, query] = path.split("?");
+    if (location.pathname !== page) return false;
+    const company = new URLSearchParams(query).get("company");
+    return !company || company === (new URLSearchParams(location.search).get("company") ?? currentCompany());
+  };
   const isActiveGroup = (paths: string[]) =>
     paths.some((p) => location.pathname.startsWith(p.split("?")[0]));
 

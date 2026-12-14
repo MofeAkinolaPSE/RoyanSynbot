@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Amount, DateRange, DrillLink, ErrorNote, Loading, Section, Stat, useBooks } from "@/components/books/kit";
-import { Dict, fmtDate, naira, today } from "@/lib/books-api";
+import { Amount, DrillLink, ErrorNote, Loading, Section, Stat, useBooks } from "@/components/books/kit";
+import { byPeriod, everyPeriod, monthPeriod, niceAxis, Period, periodLabel, PeriodPicker, short, thisMonth, yearPeriod } from "@/components/books/period";
+import { Dict, fmtDate, naira } from "@/lib/books-api";
 
 /**
  * Money movement (Control Tower, 9 Dec 2026: "a visual representation of your bank, your books movement").
@@ -23,55 +24,47 @@ const COLORS = `
 .dark .mm-root { --mm-in: #338ced; --mm-out: #eb6263; --mm-mid: #4a4a4a; --mm-line: #519ced; }
 `;
 
-const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const short = (v: number) => {
-  const a = Math.abs(v), s = v < 0 ? "-" : "";
-  if (a >= 1e9) return `${s}₦${(a / 1e9).toFixed(1)}bn`;
-  if (a >= 1e6) return `${s}₦${(a / 1e6).toFixed(1)}m`;
-  if (a >= 1e3) return `${s}₦${(a / 1e3).toFixed(0)}k`;
-  return `${s}₦${a.toFixed(0)}`;
-};
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const label = (p: string, grain: string) => {
-  const d = new Date(p.slice(0, 10) + "T00:00:00");
-  return grain === "month" ? `${MONTHS[d.getMonth()]} ${String(d.getFullYear()).slice(2)}` : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
-};
-
-function presets(): { key: string; label: string; from: string; to: string }[] {
-  const t = new Date();
-  return [
-    { key: "month", label: "This month", from: ymd(new Date(t.getFullYear(), t.getMonth(), 1)), to: today() },
-    { key: "3m", label: "Last 3 months", from: ymd(new Date(t.getFullYear(), t.getMonth() - 2, 1)), to: today() },
-    { key: "year", label: "This year", from: `${t.getFullYear()}-01-01`, to: today() },
-    { key: "12m", label: "Last 12 months", from: ymd(new Date(t.getFullYear(), t.getMonth() - 11, 1)), to: today() },
-  ];
-}
-
 export function MoneyMovement() {
-  const p = presets();
-  const [range, setRange] = useState({ from: p[0].from, to: p[0].to, key: "month" });
+  const [range, setRange] = useState<Period>(thisMonth());
   const [asTable, setAsTable] = useState(false);
+  const [account, setAccount] = useState("");
   const { data: m, isLoading, error } = useBooks<Dict>(["money-movement", range.from, range.to], "/dashboard/money-movement", { from: range.from, to: range.to });
-  const periods = useMemo(() => (m?.periods ?? []).map((r: Dict) => ({
-    ...r, label: label(String(r.period), m!.grain), money_in: Number(r.money_in), money_out: -Number(r.money_out),
-    out_abs: Number(r.money_out), balance: Number(r.balance),
-  })), [m]);
+  // every day (or month) of the period, quiet ones included, so the spacing of the charts is real time
+  const periods = useMemo(() => {
+    if (!m) return [];
+    const have = byPeriod(m.periods ?? []);
+    let balance = Number(m.opening);
+    return everyPeriod(range.from, range.to, m.grain).map((p) => {
+      const r: Dict = have.get(p) ?? {};
+      if (have.has(p)) balance = Number(r.balance);
+      return { period: p, label: periodLabel(p, m.grain), money_in: Number(r.money_in ?? 0), money_out: -Number(r.money_out ?? 0),
+               out_abs: Number(r.money_out ?? 0), transfers: Number(r.transfers ?? 0), balance };
+    });
+  }, [m, range.from, range.to]);
+  const accounts: Dict[] = m?.accounts ?? [];
+  const one = accounts.find((a) => a.account_id === account);
   // the balance line starts from the opening balance, so a quiet period still shows where the money stood
-  const balanceLine = useMemo(() => (m ? [{ label: "Start", balance: Number(m.opening), money_in: 0, out_abs: 0 }, ...periods] : []), [m, periods]);
-  const empty = m && periods.length === 0;
-  const lastYear = m?.last_activity ? String(m.last_activity).slice(0, 4) : null;
+  const balanceLine = useMemo(() => {
+    if (!m) return [];
+    const start = { label: "Start", balance: Number(one ? one.opening : m.opening), change: 0 };
+    if (!one) return [start, ...periods.map((p) => ({ label: p.label, balance: p.balance, change: p.money_in + p.money_out }))];
+    const steps = byPeriod(one.steps ?? []);
+    let b = start.balance;
+    return [start, ...periods.map((p) => { const change = Number(steps.get(p.period)?.net ?? 0); b += change; return { label: p.label, balance: b, change }; })];
+  }, [m, one, periods]);
+  const axis = niceAxis(balanceLine.length ? balanceLine.map((r) => r.balance) : [0], true);
+  const flow = niceAxis(periods.flatMap((r) => [r.money_in, r.money_out]).concat(0));
+  const first = balanceLine[0]?.balance ?? 0, end = balanceLine[balanceLine.length - 1]?.balance ?? 0;
+  const empty = m && (m.periods ?? []).length === 0;
+  const lastYear = m?.last_activity ? Number(String(m.last_activity).slice(0, 4)) : null;
+  const overdrawn = accounts.filter((a) => Number(a.closing) < -0.5);
 
   return (
     <Section title="Money movement - bank & cash" className="mm-root">
       <style>{COLORS}</style>
-      <div className="mb-3 flex flex-wrap items-end gap-2">
-        {p.map((x) => (
-          <Button key={x.key} size="sm" variant={range.key === x.key ? "default" : "outline"} className="h-8"
-                  onClick={() => setRange({ from: x.from, to: x.to, key: x.key })}>{x.label}</Button>
-        ))}
-        <DateRange from={range.from} to={range.to} onChange={(f, t) => setRange({ from: f ?? range.from, to: t, key: "custom" })} />
+      <PeriodPicker value={range} onChange={setRange} years={m?.years}>
         <Button size="sm" variant="ghost" className="h-8" onClick={() => setAsTable((v) => !v)}>{asTable ? "Show charts" : "Show as table"}</Button>
-      </div>
+      </PeriodPicker>
       {isLoading && <Loading />}<ErrorNote error={error} />
       {m && (
         <div className="space-y-4">
@@ -85,12 +78,20 @@ export function MoneyMovement() {
             <Stat label="Moved between own accounts" value={naira(m.transfers)} sub="bank to bank: neither in nor out" />
           </div>
 
+          {overdrawn.length > 0 && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:border-amber-500/40 dark:bg-amber-500/10">
+              <strong>Check {overdrawn.length === 1 ? "this account" : "these accounts"}:</strong> the books show less than nothing in{" "}
+              {overdrawn.map((a, i) => <span key={a.account_id}>{i ? ", " : ""}<DrillLink to={{ type: "account", id: a.account_id, label: a.code }}>{a.name}</DrillLink> {naira(a.closing)}</span>)}.
+              {" "}Unless the bank allows an overdraft, an entry went the wrong way round or money received was not recorded. Click the name to see its entries.
+            </div>
+          )}
+
           {empty ? (
             <div className="rounded-md border border-dashed p-5 text-center text-sm text-muted-foreground">
               No money moved through the bank or cash accounts in this period.
               {m.last_activity && <> The last movement in the books is on <strong>{fmtDate(String(m.last_activity))}</strong>
                 {lastYear && <> - <button type="button" className="text-primary hover:underline"
-                  onClick={() => setRange({ from: `${lastYear}-01-01`, to: String(m.last_activity).slice(0, 10), key: "custom" })}>show {lastYear}</button></>}.
+                  onClick={() => setRange(yearPeriod(lastYear))}>show {lastYear}</button></>}.
                 {" "}This year's movements appear once the books are live (Setup › Settings › Go live now).</>}
             </div>
           ) : asTable ? (
@@ -99,24 +100,29 @@ export function MoneyMovement() {
             <>
               <div className="grid gap-4 lg:grid-cols-2">
                 <div>
-                  <h4 className="mb-1 text-sm font-semibold">Cash & bank balance</h4>
-                  <p className="mb-2 text-xs text-muted-foreground">All bank and cash accounts together, at the end of each {m.grain}.</p>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold">Cash & bank balance</h4>
+                    <select aria-label="Balance of which account" value={one ? account : ""} onChange={(e) => setAccount(e.target.value)} className="h-8 max-w-[16rem] rounded-md border bg-background px-2 text-sm">
+                      <option value="">All bank & cash together</option>
+                      {accounts.map((a) => <option key={a.account_id} value={a.account_id}>{a.name}</option>)}
+                    </select>
+                  </div>
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    {Math.abs(end - first) < 0.005 ? <>Unchanged at {naira(end)}.</> : <>{end > first ? "Up" : "Down"} <strong className="text-foreground">{naira(Math.abs(end - first))}</strong>, from {naira(first)} to <strong className="text-foreground">{naira(end)}</strong>.</>}
+                    {!axis.fromZero && <> The scale starts at {short(axis.ticks[0], axis.step)}, not zero, so the movement can be seen.</>}
+                  </p>
                   <div className="h-56">
                     <ResponsiveContainer>
-                      <AreaChart data={balanceLine} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                        <defs>
-                          <linearGradient id="mm-bal" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="var(--mm-line)" stopOpacity={0.18} />
-                            <stop offset="100%" stopColor="var(--mm-line)" stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
+                      <LineChart data={balanceLine} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                         <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
                         <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} minTickGap={16} stroke="hsl(var(--muted-foreground))" />
-                        <YAxis fontSize={11} tickLine={false} axisLine={false} width={56} tickFormatter={short} stroke="hsl(var(--muted-foreground))" />
-                        <Tooltip cursor={{ stroke: "hsl(var(--muted-foreground))", strokeDasharray: "3 3" }} content={<BalanceTip />} />
-                        <Area type="monotone" dataKey="balance" stroke="var(--mm-line)" strokeWidth={2} fill="url(#mm-bal)"
-                              activeDot={{ r: 5, stroke: "hsl(var(--background))", strokeWidth: 2 }} dot={false} />
-                      </AreaChart>
+                        <YAxis fontSize={11} tickLine={false} axisLine={false} width={64} ticks={axis.ticks} domain={[axis.ticks[0], axis.ticks[axis.ticks.length - 1]]}
+                               tickFormatter={(v) => short(v, axis.step)} stroke="hsl(var(--muted-foreground))" />
+                        {axis.ticks[0] < 0 && <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" />}
+                        <Tooltip cursor={{ stroke: "hsl(var(--muted-foreground))", strokeDasharray: "3 3" }} content={<BalanceTip name={one?.name} />} />
+                        <Line type={m.grain === "day" ? "stepAfter" : "linear"} dataKey="balance" stroke="var(--mm-line)" strokeWidth={2} dot={false} isAnimationActive={false}
+                              activeDot={{ r: 5, stroke: "hsl(var(--background))", strokeWidth: 2 }} />
+                      </LineChart>
                     </ResponsiveContainer>
                   </div>
                 </div>
@@ -133,17 +139,15 @@ export function MoneyMovement() {
                                 onClick={(e: any) => {
                                   const r = e?.activePayload?.[0]?.payload;
                                   if (!r || m.grain !== "month") return;
-                                  const d = new Date(String(r.period).slice(0, 10) + "T00:00:00");
-                                  const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
-                                  setRange({ from: ymd(d), to: ymd(end > new Date() ? new Date() : end), key: "custom" });
+                                  setRange(monthPeriod(r.period, range));
                                 }}>
                         <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
                         <XAxis dataKey="label" fontSize={11} tickLine={false} axisLine={false} minTickGap={12} stroke="hsl(var(--muted-foreground))" />
-                        <YAxis fontSize={11} tickLine={false} axisLine={false} width={56} tickFormatter={short} stroke="hsl(var(--muted-foreground))" />
+                        <YAxis fontSize={11} tickLine={false} axisLine={false} width={64} ticks={flow.ticks} domain={[flow.ticks[0], flow.ticks[flow.ticks.length - 1]]} tickFormatter={(v) => short(v, flow.step)} stroke="hsl(var(--muted-foreground))" />
                         <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" />
                         <Tooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.5 }} content={<InOutTip />} />
-                        <Bar dataKey="money_in" stackId="a" fill="var(--mm-in)" radius={[4, 4, 0, 0]} style={{ cursor: m.grain === "month" ? "pointer" : undefined }} />
-                        <Bar dataKey="money_out" stackId="a" fill="var(--mm-out)" radius={[0, 0, 4, 4]} style={{ cursor: m.grain === "month" ? "pointer" : undefined }} />
+                        <Bar dataKey="money_in" stackId="a" fill="var(--mm-in)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} style={{ cursor: m.grain === "month" ? "pointer" : undefined }} />
+                        <Bar dataKey="money_out" stackId="a" fill="var(--mm-out)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} style={{ cursor: m.grain === "month" ? "pointer" : undefined }} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -159,7 +163,7 @@ export function MoneyMovement() {
             <Table>
               <TableHeader><TableRow>
                 <TableHead>Account</TableHead><TableHead className="text-right">Opening</TableHead><TableHead className="text-right">Money in</TableHead>
-                <TableHead className="text-right">Money out</TableHead><TableHead className="text-right">Closing</TableHead><TableHead className="w-40">Share of cash & bank</TableHead>
+                <TableHead className="text-right">Money out</TableHead><TableHead className="text-right">Own accounts, moved in / out</TableHead><TableHead className="text-right">Closing</TableHead><TableHead className="w-40">Share of cash & bank</TableHead>
               </TableRow></TableHeader>
               <TableBody>{(m.accounts ?? []).map((a: Dict) => {
                 const total = Math.max(1, (m.accounts as Dict[]).reduce((n, x) => n + Math.max(0, Number(x.closing)), 0));
@@ -168,8 +172,9 @@ export function MoneyMovement() {
                   <TableRow key={a.account_id}>
                     <TableCell><DrillLink to={{ type: "account", id: a.account_id, label: a.code }}>{a.name}</DrillLink><span className="ml-1 font-mono text-xs text-muted-foreground">{a.code}</span></TableCell>
                     <TableCell className="text-right"><Amount value={a.opening} /></TableCell>
-                    <TableCell className="text-right"><Amount value={a.money_in} blankZero /></TableCell>
-                    <TableCell className="text-right"><Amount value={a.money_out} blankZero /></TableCell>
+                    <TableCell className="text-right"><Amount value={a.outside_in} blankZero /></TableCell>
+                    <TableCell className="text-right"><Amount value={a.outside_out} blankZero /></TableCell>
+                    <TableCell className="text-right"><Amount value={Number(a.moved_in) - Number(a.moved_out)} blankZero /></TableCell>
                     <TableCell className="text-right font-medium"><Amount value={a.closing} /></TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
@@ -201,12 +206,11 @@ function TipBox({ title, rows }: { title: string; rows: [React.ReactNode, string
   );
 }
 
-function BalanceTip({ active, payload }: any) {
+function BalanceTip({ active, payload, name }: any) {
   if (!active || !payload?.length) return null;
   const r = payload[0].payload;
   return <TipBox title={r.label === "Start" ? "Opening balance" : r.label} rows={[
-    ["Cash & bank", naira(r.balance)],
-    ...(r.label !== "Start" ? [[<><Swatch v="in" />In</>, naira(r.money_in)], [<><Swatch v="out" />Out</>, naira(r.out_abs)]] as [React.ReactNode, string][] : []),
+    [name ?? "Cash & bank", naira(r.balance)], ...(r.label !== "Start" ? [["Change", naira(r.change, { sign: true })]] as [React.ReactNode, string][] : []),
   ]} />;
 }
 
@@ -225,7 +229,7 @@ function PeriodTable({ m, periods }: { m: Dict; periods: Dict[] }) {
     <div className="grid gap-4 lg:grid-cols-3">
       <Table className="lg:col-span-1">
         <TableHeader><TableRow><TableHead>{m.grain === "month" ? "Month" : "Day"}</TableHead><TableHead className="text-right">In</TableHead><TableHead className="text-right">Out</TableHead><TableHead className="text-right">Balance</TableHead></TableRow></TableHeader>
-        <TableBody>{periods.map((r) => (
+        <TableBody>{periods.filter((r) => r.money_in || r.out_abs || r.transfers).map((r) => (
           <TableRow key={String(r.period)}><TableCell>{r.label}</TableCell><TableCell className="text-right">{naira(r.money_in)}</TableCell>
             <TableCell className="text-right">{naira(r.out_abs)}</TableCell><TableCell className="text-right">{naira(r.balance)}</TableCell></TableRow>
         ))}</TableBody>
@@ -267,7 +271,8 @@ function MoneyStory({ m }: { m: Dict }) {
   const nIn = sources.reduce((n, r) => n + Number(r.transactions ?? 0), 0);
   const nOut = uses.reduce((n, r) => n + Number(r.transactions ?? 0), 0);
   const net = moneyIn - moneyOut;
-  const top = sources[0], topUse = uses[0], topBank = [...moved].sort((x, y) => Number(y.money_in) - Number(x.money_in))[0];
+  const top = sources[0], topUse = uses[0], topBank = [...moved].sort((x, y) => Number(y.outside_in) - Number(x.outside_in))[0];
+  const gave = moved.filter((a) => Number(a.moved_out) > 0), got = moved.filter((a) => Number(a.moved_in) > 0);
   const period = `${fmtDate(String(m.from))} to ${fmtDate(String(m.to))}`;
   return (
     <div className="space-y-3">
@@ -277,9 +282,10 @@ function MoneyStory({ m }: { m: Dict }) {
           From {period}, <strong>{naira(moneyIn)}</strong> came into the hospital's bank and cash accounts{nIn ? ` (${nIn} ${nIn === 1 ? "transaction" : "transactions"})` : ""}
           {moneyOut ? <> and <strong>{naira(moneyOut)}</strong> was paid out{nOut ? ` (${nOut})` : ""}</> : <> and <strong>nothing was paid out</strong></>}.
           {" "}Cash and bank {net >= 0 ? "rose" : "fell"} by <strong>{naira(Math.abs(net))}</strong>, from {naira(m.opening)} to {naira(m.closing)}.
-          {top && <> {Number(top.amount) >= moneyIn - 0.5 ? "All of it" : `The most (${pct(top.amount, moneyIn)})`} came from <strong>{top.name.toLowerCase()}</strong>.</>}
-          {topBank && Number(topBank.money_in) > 0 && <> {naira(topBank.money_in)} of it landed in <strong>{topBank.name}</strong>.</>}
-          {topUse && <> The biggest payment out was <strong>{topUse.name.toLowerCase()}</strong> ({naira(topUse.amount)}).</>}
+          {top && <> {Number(top.amount) >= moneyIn - 0.5 ? "All of it" : `The most (${pct(top.amount, moneyIn)})`} came from <strong>{lower(top.name)}</strong>.</>}
+          {topBank && Number(topBank.outside_in) > 0 && <> {Number(topBank.outside_in) >= moneyIn - 0.5 ? "It all" : `The largest part, ${naira(topBank.outside_in)},`} landed in <strong>{topBank.name}</strong>.</>}
+          {topUse && <> The biggest payment out was <strong>{lower(topUse.name)}</strong> ({naira(topUse.amount)}).</>}
+          {Number(m.transfers) > 0 && <> Apart from that, <strong>{naira(m.transfers)}</strong> was moved between the hospital's own accounts{gave.length === 1 && got.length === 1 ? <>, from <strong>{gave[0].name}</strong> to <strong>{got[0].name}</strong></> : null}: the same money in another place, neither earned nor spent.</>}
         </div>
       </div>
 
@@ -289,16 +295,18 @@ function MoneyStory({ m }: { m: Dict }) {
             : sources.map((r) => <FlowRow key={r.name} r={r} total={moneyIn} scale={scale} tone="in" />)}
         </Step>
         <Arrow />
-        <Step n={2} title="Landed in (bank & cash)" tone="mid"
+        <Step n={2} title="Landed in / paid from (bank & cash)" tone="mid"
               sub={<>{naira(m.opening)} at the start <span className="text-[color:var(--mm-in)]">+ {short(moneyIn)} in</span> <span className="text-[color:var(--mm-out)]">− {short(moneyOut)} out</span> = <strong className="text-foreground">{naira(m.closing)}</strong> now</>}>
           {moved.length === 0 ? <Quiet>No bank or cash account moved.</Quiet> : moved.slice(0, 8).map((a) => (
             <div key={a.account_id} className="space-y-1 rounded-md px-1 py-1.5">
               <div className="flex items-baseline justify-between gap-2 text-sm">
                 <DrillLink to={{ type: "account", id: a.account_id, label: a.code }} className="truncate font-medium">{a.name}</DrillLink>
-                <span className="shrink-0 text-xs text-muted-foreground">now {naira(a.closing)}</span>
+                <span className={`shrink-0 text-xs ${Number(a.closing) < -0.5 ? "font-medium text-red-700 dark:text-red-300" : "text-muted-foreground"}`}>{Number(a.closing) < -0.5 ? "below zero " : "holds "}{naira(a.closing)}</span>
               </div>
-              {Number(a.money_in) > 0 && <Bar2 value={Number(a.money_in)} scale={scale} tone="in" label={`+ ${naira(a.money_in)} in`} />}
-              {Number(a.money_out) > 0 && <Bar2 value={Number(a.money_out)} scale={scale} tone="out" label={`− ${naira(a.money_out)} out`} />}
+              {Number(a.outside_in) > 0 && <Bar2 value={Number(a.outside_in)} scale={scale} tone="in" label={`+ ${naira(a.outside_in)} in`} />}
+              {Number(a.outside_out) > 0 && <Bar2 value={Number(a.outside_out)} scale={scale} tone="out" label={`− ${naira(a.outside_out)} out`} />}
+              {Number(a.moved_in) > 0 && <p className="text-xs text-muted-foreground">⇄ {naira(a.moved_in)} moved in from own accounts</p>}
+              {Number(a.moved_out) > 0 && <p className="text-xs text-muted-foreground">⇄ {naira(a.moved_out)} moved out to own accounts</p>}
             </div>
           ))}
           {moved.length > 8 && <p className="px-1 text-xs text-muted-foreground">and {moved.length - 8} more accounts (see the table below)</p>}
@@ -312,7 +320,7 @@ function MoneyStory({ m }: { m: Dict }) {
       </div>
       <p className="text-xs text-muted-foreground">
         Bars share one scale, so a long bar is a lot of money on either side. Click a line to see the ledger accounts behind it.
-        Money moved between the hospital's own accounts ({naira(m.transfers)}) is neither in nor out and is left out.
+        Money moved between the hospital's own accounts ({naira(m.transfers)}) is neither in nor out: it is marked ⇄ and has no bar.
       </p>
     </div>
   );
@@ -342,7 +350,7 @@ function FlowRow({ r, total, scale, tone }: { r: Dict; total: number; scale: num
     <div className="rounded-md hover:bg-muted/50">
       <button type="button" className="w-full space-y-1 px-1 py-1.5 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
         <div className="flex items-baseline justify-between gap-2 text-sm">
-          <span className="min-w-0 truncate font-medium">{open ? "▾" : "▸"} {r.name}</span>
+          <span className="min-w-0 font-medium">{open ? "▾" : "▸"} {r.name}</span>
           <span className="shrink-0 tabular-nums"><strong>{naira(r.amount)}</strong> <span className="text-xs text-muted-foreground">{pct(r.amount, total)}</span></span>
         </div>
         <Bar2 value={Number(r.amount)} scale={scale} tone={tone} />
@@ -359,16 +367,17 @@ function FlowRow({ r, total, scale, tone }: { r: Dict; total: number; scale: num
 }
 
 function Bar2({ value, scale, tone, label }: { value: number; scale: number; tone: "in" | "out"; label?: string }) {
-  const w = Math.max(1.5, (value / scale) * 100);
+  const w = Math.min(100, Math.max(1.5, (value / scale) * 100));
   return (
-    <div className="flex items-center gap-2">
-      <div className="h-2.5 flex-1 rounded-full bg-muted"><div className="h-2.5 rounded-full" style={{ width: `${w}%`, background: tone === "in" ? "var(--mm-in)" : "var(--mm-out)" }} /></div>
-      {label && <span className="w-32 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{label}</span>}
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="h-2.5 min-w-8 flex-1 overflow-hidden rounded-full bg-muted"><div className="h-2.5 rounded-full" style={{ width: `${w}%`, background: tone === "in" ? "var(--mm-in)" : "var(--mm-out)" }} /></div>
+      {label && <span className="shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">{label}</span>}
     </div>
   );
 }
 
 const Arrow = () => <div className="hidden items-center justify-center text-2xl text-muted-foreground lg:flex" aria-hidden>→</div>;
+const lower = (s: string) => s.toLowerCase().replace(/\bhmos?\b/g, (x) => (x === "hmo" ? "HMO" : "HMOs"));
 const Quiet = ({ children }: { children: React.ReactNode }) => <p className="px-2 py-4 text-sm text-muted-foreground">{children}</p>;
 
 const pct = (v: unknown, total: number) => `${total ? ((Number(v) / total) * 100).toFixed(0) : 0}%`;

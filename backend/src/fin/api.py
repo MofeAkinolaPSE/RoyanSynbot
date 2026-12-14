@@ -131,6 +131,14 @@ def dashboard_money_movement(request: Request, date_from: Optional[str] = Query(
     return _run(request, lambda c, x: dashboard.money_movement(c, x.entity_id, f, t), "reports.view")
 
 
+@router.get("/dashboard/profit-trend")
+def dashboard_profit_trend(request: Request, date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to")):
+    """Control Tower: income, costs and profit by day or month, and the accounts behind them."""
+    t = _date(date_to) or _today()
+    f = _date(date_from) or t.replace(month=1, day=1)
+    return _run(request, lambda c, x: dashboard.profit_trend(c, x.entity_id, f, t), "reports.view")
+
+
 @router.get("/dashboard/activity")
 def dashboard_activity(request: Request, date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to")):
     t = _date(date_to) or _today()
