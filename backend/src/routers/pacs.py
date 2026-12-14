@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 from typing import Optional
 
 import jwt
@@ -216,6 +217,26 @@ async def viewer_proxy(path: str, request: Request):
             await upstream.aclose()
             await client.aclose()
     return StreamingResponse(body(), status_code=upstream.status_code, headers=keep)
+
+
+@router.post("/viewer/tools/lookup")
+async def viewer_lookup(request: Request):
+    """The viewer's "Download the study" first asks the image server for the study's own number. Only this one question
+    is let through, for one study UID, and only studies are answered; every other tool stays blocked."""
+    if not _viewer_user(request):
+        raise HTTPException(status_code=401, detail="Open the images from the app")
+    uid = (await request.body())[:200].decode("ascii", "ignore").strip()
+    if not re.fullmatch(r"[0-9.]{1,64}", uid):
+        raise HTTPException(status_code=400, detail="Not a study number")
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0), auth=pacs._AUTH) as client:
+            r = await client.post(f"{pacs.ORTHANC_URL}/tools/lookup", content=uid)
+            r.raise_for_status()
+            found = r.json()
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="The image server is not reachable")
+    return [x for x in found if x.get("Type") == "Study"]
 
 
 # ── Image server admin ────────────────────────────────────────────────────────
