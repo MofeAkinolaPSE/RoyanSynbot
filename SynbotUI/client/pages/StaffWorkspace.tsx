@@ -11,7 +11,7 @@
 import { ReactNode, useMemo, useState } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AlarmClock, BarChart3, CalendarOff, HandHelping, Home, Inbox, ListChecks, Loader2, MessageSquare, Settings2, StickyNote, UserCog, Users } from "lucide-react";
+import { AlarmClock, BarChart3, CalendarDays, CalendarOff, HandHelping, Home, Inbox, ListChecks, Loader2, MessageSquare, Settings2, StickyNote, UserCog, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -20,6 +20,7 @@ import {
   ChatSheet, EscalationSheet, LeaveSheet, NewRequestSheet, NewTaskDefaults, NewTaskSheet, RequestDefaults, RequestSheet, TaskSheet, useWorkspaceLive,
 } from "@/components/staff/ws-kit";
 import { useAuth } from "@/components/AuthProvider";
+import { RosterCalendar } from "@/components/hr/RosterCalendar";
 import { DayPanel, InboxPanel, MessagesPanel, ProgressPanel, TeamPanel, WorkPanel, WsActions, WsCtx } from "@/components/staff/ws-panels";
 import { SignatureManager } from "@/components/staff/SignatureManager";
 import { MyDetailsCard, useMyDetails } from "@/components/staff/MyDetailsCard";
@@ -30,6 +31,7 @@ const TABS = [
   { key: "inbox", label: "Inbox", icon: Inbox },
   { key: "messages", label: "Messages", icon: MessageSquare },
   { key: "team", label: "Team", icon: Users },
+  { key: "roster", label: "Staff roster", icon: CalendarDays },
   { key: "progress", label: "Progress", icon: BarChart3 },
   { key: "account", label: "My Account", icon: UserCog },
 ];
@@ -137,10 +139,10 @@ export function WorkspaceView({ lead = [], title }: { lead?: LeadTab[]; title?: 
           </div>
         </div>
 
-        <div className="flex gap-1 overflow-x-auto border-b">
+        <div className="flex flex-wrap gap-1.5 rounded-lg border bg-card p-1.5">
           {allTabs.map((t) => (
             <button key={t.key} onClick={() => goto(t.key)}
-              className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm ${tab === t.key ? "border-primary font-medium text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+              className={`flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold ${tab === t.key ? "border-primary bg-primary text-primary-foreground shadow" : "bg-card hover:border-primary hover:bg-primary/10"}`}>
               <t.icon className="h-4 w-4" />{t.label}
               {badge[t.key] > 0 && <Badge variant={t.key === "work" ? "destructive" : "default"} className="h-5 px-1.5 text-xs">{badge[t.key]}</Badge>}
             </button>
@@ -161,6 +163,7 @@ export function WorkspaceView({ lead = [], title }: { lead?: LeadTab[]; title?: 
         {tab === "inbox" && <InboxPanel />}
         {tab === "messages" && <MessagesPanel initial={params.get("with")} />}
         {tab === "team" && <TeamPanel />}
+        {tab === "roster" && <RosterCalendar />}
         {tab === "progress" && <ProgressPanel />}
         {tab === "account" && (
           <div className="max-w-xl">
