@@ -2318,6 +2318,8 @@ export const api = {
           sendJson<any>('/pharmacy/inventory/batches/' + batchId + '/archive', 'POST', { reason }),
         adjustBatch: (batchId: number | string, p: { adjustment: number; reason?: string; notes?: string }) =>
           sendJson<any>('/pharmacy/inventory/batches/' + batchId + '/adjust', 'POST', p),
+        editBatch: (batchId: number | string, p: { batch_number?: string; expiry_date?: string | null; manufacture_date?: string | null; location?: string | null }) =>
+          sendJson<any>('/pharmacy/inventory/batches/' + batchId, 'PATCH', p),
         report: () => fetchRaw<any>('/pharmacy/inventory/report'),
         restockSuggestion: (formularyId: number | string) =>
           fetchRaw<any>('/pharmacy/inventory/restock-suggestion/' + formularyId),

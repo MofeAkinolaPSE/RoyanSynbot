@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Boxes, AlertTriangle, TrendingDown, Info } from "lucide-react";
+import { Loader2, Boxes, AlertTriangle, Download, TrendingDown, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { downloadCsv, today } from "@/lib/books-api";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -42,8 +44,20 @@ export function InventoryReportTab() {
   const noExpiry = Number(data?.batches_without_expiry ?? 0);
   const allMissingExpiry = noExpiry > 0 && noExpiry === Number(t.batches);
 
+  const lines: any[] = data?.lines ?? [];
+
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-muted-foreground">The download has every batch on the shelf, with its expiry, value and whether it was ever dispensed.</p>
+        <Button className="gap-1.5" disabled={lines.length === 0}
+          onClick={() => downloadCsv(`pharmacy-inventory-${data?.as_at ?? today()}.csv`, lines, [
+            { key: "drug_name", label: "Drug" }, { key: "category", label: "Category" }, { key: "batch_number", label: "Batch" },
+            { key: "expiry_date", label: "Expiry" }, { key: "quantity", label: "Quantity" }, { key: "unit_cost", label: "Unit cost" },
+            { key: "value", label: "Value" }, { key: "ever_dispensed", label: "Ever dispensed" }])}>
+          <Download className="h-4 w-4" /> Download CSV
+        </Button>
+      </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-lg border bg-card p-3">
           <p className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
@@ -90,7 +104,7 @@ export function InventoryReportTab() {
       {dead.known && (dead.drugs ?? []).length > 0 && (
         <section>
           <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Held but never dispensed
+            Held but never dispensed{Number(dead.count) > dead.drugs.length ? ` (first ${dead.drugs.length} of ${dead.count})` : ""}
           </p>
           <div className="overflow-x-auto rounded-md border">
             <Table>

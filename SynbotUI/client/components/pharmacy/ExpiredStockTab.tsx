@@ -14,6 +14,10 @@ import {
 } from "@/components/ui/table";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/components/AuthProvider";
+import { InventoryDrugPanel } from "@/components/pharmacy/InventoryDrugPanel";
+import { UndatedBatches } from "@/components/pharmacy/UndatedBatches";
 
 /**
  * Expired stock, and the means to write it off.
@@ -31,7 +35,12 @@ import { useToast } from "@/hooks/use-toast";
  */
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString()}`;
 
-export function ExpiredStockTab() {
+export function ExpiredStockTab({ onReorder }: { onReorder?: (formularyId: number, drugName: string, suggestedQty?: number | null) => void }) {
+  const navigate = useNavigate();
+  const { roles } = useAuth();
+  const canEdit = roles.some((r) => r === "pharmacist" || r === "admin");
+  const [openDrug, setOpenDrug] = useState<number | null>(null);   // any row opens the drug's own panel, on its batches
+  const [showUndated, setShowUndated] = useState(false);
   const qc = useQueryClient();
   const { toast } = useToast();
   const [includeEmpty, setIncludeEmpty] = useState(false);
@@ -74,6 +83,7 @@ export function ExpiredStockTab() {
   return (
     <div className="space-y-3">
       <h3 className="text-base font-semibold">Expiring in the next {ahead?.soon_days ?? 30} days ({soon.length})</h3>
+      <p className="text-sm text-muted-foreground">Click an item to receive more, adjust it, take it out or correct its dates.</p>
       {soon.length === 0 ? (
         <p className="text-sm text-muted-foreground">{ahead ? "Nothing on the shelf expires in this time." : "Loading…"}</p>
       ) : (
@@ -87,7 +97,7 @@ export function ExpiredStockTab() {
             </TableHeader>
             <TableBody>
               {soon.map((b) => (
-                <TableRow key={b.id}>
+                <TableRow key={b.id} className="cursor-pointer" onClick={() => setOpenDrug(b.formulary_id)}>
                   <TableCell className="text-sm font-medium">{b.drug_name ?? `Drug ${b.formulary_id}`}</TableCell>
                   <TableCell className="font-mono text-xs">{b.batch_number ?? "—"}</TableCell>
                   <TableCell className="text-sm">{b.expiry_date} <span className="font-semibold text-amber-700">
@@ -101,9 +111,34 @@ export function ExpiredStockTab() {
         </div>
       )}
       {Number(ahead?.no_date) > 0 && (
-        <p className="rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          {Number(ahead.no_date).toLocaleString()} batches on the shelf have no expiry date recorded, so they cannot show here. Check them by hand.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          <span>{Number(ahead.no_date).toLocaleString()} batches on the shelf have no expiry date, so they cannot be counted here. Check each pack and add its date.</span>
+          <Button size="sm" onClick={() => setShowUndated((v) => !v)}>{showUndated ? "Hide them" : canEdit ? "Add the dates" : "See them"}</Button>
+        </div>
+      )}
+      {showUndated && Number(ahead?.no_date) > 0 && <UndatedBatches rows={ahead?.undated ?? []} canEdit={canEdit} onOpen={setOpenDrug} />}
+      {openDrug != null && (
+        <InventoryDrugPanel formularyId={openDrug} initialTab="batches" onClose={() => setOpenDrug(null)}
+          onReorder={onReorder ?? (() => navigate("/procurement"))} />
+      )}
+
+      {(ahead?.low ?? []).length > 0 && (
+        <>
+          <h3 className="pt-3 text-base font-semibold">Running low ({ahead.low.length})</h3>
+          <div className="overflow-x-auto rounded-md border">
+            <Table>
+              <TableHeader><TableRow><TableHead>Drug</TableHead><TableHead className="text-right">On hand</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {ahead.low.map((d: any) => (
+                  <TableRow key={d.formulary_id} className="cursor-pointer" onClick={() => setOpenDrug(d.formulary_id)}>
+                    <TableCell className="text-sm font-medium">{d.drug_name}</TableCell>
+                    <TableCell className="text-right text-sm tabular-nums">{Number(d.total_qty_on_hand ?? 0).toLocaleString()}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </>
       )}
 
       <h3 className="pt-3 text-base font-semibold">Already expired</h3>
@@ -155,7 +190,7 @@ export function ExpiredStockTab() {
               {batches.map((b) => {
                 const onHand = Number(b.quantity_on_hand ?? 0);
                 return (
-                  <TableRow key={b.id} className={onHand > 0 ? "bg-red-500/5" : undefined}>
+                  <TableRow key={b.id} className={onHand > 0 ? "cursor-pointer bg-red-500/5" : "cursor-pointer"} onClick={() => setOpenDrug(b.formulary_id)}>
                     <TableCell className="text-sm font-medium">{b.drug_name ?? `Drug ${b.formulary_id}`}</TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">{b.batch_number ?? "—"}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">{b.expiry_date ?? "—"}</TableCell>
@@ -168,7 +203,7 @@ export function ExpiredStockTab() {
                         <Button
                           size="sm" variant="outline"
                           className="h-7 gap-1 px-2 text-xs border-red-500/40 text-red-700 hover:bg-red-500/10 dark:text-red-400"
-                          onClick={() => { setDisposing(b); setQty(String(onHand)); setReason(""); }}
+                          onClick={(e) => { e.stopPropagation(); setDisposing(b); setQty(String(onHand)); setReason(""); }}
                         >
                           <Trash2 className="h-3 w-3" /> Dispose
                         </Button>

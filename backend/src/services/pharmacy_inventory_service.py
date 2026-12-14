@@ -730,8 +730,49 @@ def expiring_soon() -> Dict[str, Any]:
              ORDER BY b.expiry_date, drug_name""",
         (today.isoformat(), today.isoformat(), (today + dt.timedelta(days=PHARMACY_EXPIRING_SOON_DAYS)).isoformat()),
     )
-    none = _q1(f"SELECT COUNT(*) AS n FROM public.{TABLE_INVENTORY_BATCHES} WHERE quantity_on_hand > 0 AND expiry_date IS NULL", ()) or {}
-    return {"soon": rows, "soon_days": PHARMACY_EXPIRING_SOON_DAYS, "no_date": int(none.get("n") or 0)}
+    undated = _q(
+        f"""SELECT b.id, b.formulary_id, COALESCE(f.generic_name, f.brand_name) AS drug_name, b.batch_number, b.quantity_on_hand, b.received_at
+              FROM public.{TABLE_INVENTORY_BATCHES} b LEFT JOIN public.royan_drug_formulary f ON f.id = b.formulary_id
+             WHERE b.quantity_on_hand > 0 AND b.expiry_date IS NULL ORDER BY drug_name, b.id""")
+    ids = {r["formulary_id"] for r in rows}
+    low = [{k: c.get(k) for k in ("formulary_id", "drug_name", "total_qty_on_hand")}
+           for c in list_drug_cards() if c["risk_tier"] == "WARNING" and c["formulary_id"] not in ids]
+    return {"soon": rows, "low": low, "soon_days": PHARMACY_EXPIRING_SOON_DAYS, "no_date": len(undated), "undated": undated}
+
+
+def edit_batch(batch_id: int, changes: Dict[str, Any]) -> Dict[str, Any]:
+    """Correct what is written about a batch: its number, expiry, date made or shelf. Never its quantity or cost (Adjust and
+    Unit costs do those, and the books follow them). The same batch in Roy Books is corrected with it, in one transaction."""
+    from src.fin.db import ex, q1, tx
+    changes = {k: v for k, v in changes.items() if k in ("batch_number", "expiry_date", "manufacture_date", "location")}
+    with tx() as conn:
+        was = q1(conn, f"""SELECT id, formulary_id, batch_number, expiry_date, manufacture_date, location
+                             FROM {TABLE_INVENTORY_BATCHES} WHERE id=%s FOR UPDATE""", (batch_id,))
+        if not was:
+            raise LookupError("That batch is not on file.")
+        changes = {k: v for k, v in changes.items() if v != was[k]}
+        if not changes:
+            return {"before": {}, "after": {}}
+        now = {**was, **changes}
+        if not (now["batch_number"] or "").strip():
+            raise ValueError("A batch needs a number.")
+        if now["expiry_date"] and now["manufacture_date"] and now["expiry_date"] <= now["manufacture_date"]:
+            raise ValueError("The expiry date must be after the date it was made.")
+        if "batch_number" in changes and q1(conn, f"""SELECT 1 AS x FROM {TABLE_INVENTORY_BATCHES}
+                                                       WHERE formulary_id=%s AND lower(batch_number)=lower(%s) AND id<>%s""",
+                                            (was["formulary_id"], changes["batch_number"], batch_id)):
+            raise ValueError("This drug already has another batch with that number.")
+        sets = ", ".join(f"{k}=%s" for k in changes)
+        ex(conn, f"UPDATE {TABLE_INVENTORY_BATCHES} SET {sets}, updated_at=now() WHERE id=%s", (*changes.values(), batch_id))
+        books = {k: v for k, v in changes.items() if k != "location"}
+        if books:
+            if "batch_number" in books and q1(conn, """SELECT 1 AS x FROM fin_batches o JOIN fin_batches b ON b.legal_entity_id=o.legal_entity_id
+                                                        AND b.sku=o.sku AND b.id<>o.id WHERE o.ops_batch_id=%s AND b.batch_number=%s""",
+                                              (batch_id, books["batch_number"])):
+                raise ValueError("Roy Books already has another batch of this drug with that number.")
+            ex(conn, f"UPDATE fin_batches SET {', '.join(f'{k}=%s' for k in books)} WHERE ops_batch_id=%s", (*books.values(), batch_id))
+    invalidate_cache_tags(*_CACHE_TAGS)
+    return {"before": {k: was[k] for k in changes}, "after": changes}
 
 
 @ttl_cache(ttl_seconds=30, tags=_CACHE_TAGS)
@@ -749,6 +790,9 @@ def get_workspace_summary() -> Dict[str, Any]:
               AND expiry_date >= %s AND expiry_date <= %s""",
         (today.isoformat(), cutoff),
     ) or {}
+    soon_ids = {r["formulary_id"] for r in _q(
+        f"""SELECT DISTINCT formulary_id FROM public.{TABLE_INVENTORY_BATCHES}
+            WHERE quantity_on_hand > 0 AND expiry_date >= %s AND expiry_date <= %s""", (today.isoformat(), cutoff))}
     expired = _q1(
         f"""SELECT COUNT(DISTINCT formulary_id) AS cnt FROM public.{TABLE_INVENTORY_BATCHES}
             WHERE quantity_on_hand > 0 AND expiry_date IS NOT NULL AND expiry_date < %s""",
@@ -764,6 +808,8 @@ def get_workspace_summary() -> Dict[str, Any]:
         "stock_value": round(sum(c["stock_value"] for c in cards), 2),
         "tier_counts": tier_counts,
         "expiring_soon_count": int(expiring.get("cnt") or 0),
+        # one card for both: each drug once, whether it is a warning, expiring, or both (user, 14 Dec 2026)
+        "warning_or_expiring_count": len({c["formulary_id"] for c in cards if c["risk_tier"] == "WARNING"} | soon_ids),
         "expired_in_stock_count": int(expired.get("cnt") or 0),
         "pending_replenishment_count": int(pending.get("cnt") or 0),
     }

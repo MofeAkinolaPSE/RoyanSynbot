@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/table";
 import {
   Boxes, RefreshCw, Loader2, Package, Plus, Truck, AlertOctagon, AlertTriangle,
-  Eye, TrendingUp, Search, Syringe, ExternalLink,
+  TrendingUp, Search, Syringe, ExternalLink,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/components/AuthProvider";
@@ -303,7 +303,7 @@ export default function Inventory() {
       </div>
 
       {/* KPI cards — each one is a shortcut into the data behind it (P13e) */}
-      <div data-tour-id="inventory-kpis" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div data-tour-id="inventory-kpis" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
           { label: "Total SKUs",     value: summary.total_skus ?? 0,                icon: <Boxes className="h-4 w-4" />,        color: "text-blue-400",
             hint: "Show all stock",      onClick: () => { setTab("stock"); setCategory(""); setRiskTier(""); } },
@@ -311,10 +311,8 @@ export default function Inventory() {
             hint: "Open the stock list",  onClick: () => { setTab("stock"); setCategory(""); setRiskTier(""); } },
           { label: "Critical",       value: tierCounts.CRITICAL ?? 0,               icon: <AlertOctagon className="h-4 w-4" />, color: (tierCounts.CRITICAL ?? 0) > 0 ? "text-red-500" : "text-slate-400",
             hint: "Show critical items",  onClick: () => { setTab("stock"); setRiskTier("CRITICAL"); } },
-          { label: "Warning",        value: tierCounts.WARNING ?? 0,                icon: <AlertTriangle className="h-4 w-4" />, color: (tierCounts.WARNING ?? 0) > 0 ? "text-amber-500" : "text-slate-400",
-            hint: "Show warning items",   onClick: () => { setTab("stock"); setRiskTier("WARNING"); } },
-          { label: "Expiring Soon",  value: summary.expiring_soon_count ?? 0,       icon: <Eye className="h-4 w-4" />,          color: (summary.expiring_soon_count ?? 0) > 0 ? "text-amber-500" : "text-slate-400",
-            hint: "Open what is expiring",   onClick: () => setTab("expired") },
+          { label: "Warning / expiring soon", value: summary.warning_or_expiring_count ?? 0, icon: <AlertTriangle className="h-4 w-4" />, color: (summary.warning_or_expiring_count ?? 0) > 0 ? "text-amber-500" : "text-slate-400",
+            hint: "Open what is expiring or running low",   onClick: () => setTab("expired") },
           { label: "Pending Reorders", value: summary.pending_replenishment_count ?? 0, icon: <Truck className="h-4 w-4" />,   color: "text-blue-400",
             hint: "Open the stock orders",   onClick: () => setTab("replenishment") },
         ].map(k => (
@@ -503,7 +501,7 @@ export default function Inventory() {
         <TabsContent value="replenishment" className="mt-4"><StockOrders /></TabsContent>
 
         <TabsContent value="expired" className="mt-4">
-          <ExpiredStockTab />
+          <ExpiredStockTab onReorder={openReorderFromPanel} />
         </TabsContent>
 
         {/* the same unit costs Finance sees in Roy Books > Stock: pharmacy and finance work from one list */}

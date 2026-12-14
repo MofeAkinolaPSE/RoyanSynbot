@@ -473,6 +473,33 @@ def adjust_inventory_batch(batch_id: int, payload: BatchAdjustRequest, user=Depe
     return {"ok": True, **result}
 
 
+class BatchEdit(BaseModel):
+    """Only what is sent is changed; an empty date clears it."""
+    batch_number: Optional[str] = Field(None, max_length=80)
+    expiry_date: Optional[dt.date] = None
+    manufacture_date: Optional[dt.date] = None
+    location: Optional[str] = Field(None, max_length=120)
+
+
+@router.patch("/inventory/batches/{batch_id}", dependencies=[Depends(require_role("pharmacist", "admin"))])
+def edit_inventory_batch(batch_id: int, payload: BatchEdit, user=Depends(verify_jwt)):
+    changes = payload.model_dump(exclude_unset=True)
+    for k in ("batch_number", "location"):
+        if k in changes:
+            changes[k] = (changes[k] or "").strip() or None
+    try:
+        out = inv.edit_batch(batch_id, changes)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if out["after"]:
+        said = {w: {k: str(v) if v is not None else None for k, v in out[w].items()} for w in ("before", "after")}
+        audit_event("inventory_batch_edited", {"batch_id": batch_id, **said},
+                    actor_id=user.get("sub"), subject_type="inventory_batch", subject_id=str(batch_id))
+    return {"ok": True, "changed": list(out["after"])}
+
+
 class ArchiveFreeRequest(BaseModel):
     reason: str = Field(..., min_length=3)
 
@@ -780,7 +807,9 @@ def dispose_batch(batch_id: int, payload: DisposeBatchRequest, user=Depends(veri
     )
     invalidate_cache_tags("inventory", "pharmacy", "hospital")
     reason = (payload.reason or "").strip() or "expired"
-    _books_adjustment(batch_id, -qty, "EXPIRY" if "expir" in reason.lower() else "DAMAGE", reason, user)
+    _books_adjustment(batch_id, -qty, 
+                      "EXPIRY" if "expir" in reason.lower() else "OTHER" if reason.startswith(("Given away", "Returned to supplier")) else "DAMAGE",
+                      reason, user)
 
     return {
         "ok": True,
@@ -917,6 +946,14 @@ def inventory_report(user=Depends(verify_jwt)):
             "drugs": dead[:50] if dead_stock_known else [],
         },
         "top_by_value": drugs[:50],
+        # every batch on the shelf, for the download (the tables above show the first 50)
+        "lines": sorted(({
+            "drug_name": by_drug[b.get("formulary_id")]["drug_name"], "category": by_drug[b.get("formulary_id")]["category"],
+            "batch_number": b.get("batch_number"), "expiry_date": b.get("expiry_date"),
+            "quantity": float(b.get("quantity_on_hand") or 0), "unit_cost": float(b.get("unit_cost") or 0),
+            "value": round(float(b.get("quantity_on_hand") or 0) * float(b.get("unit_cost") or 0), 2),
+            "ever_dispensed": ("Yes" if by_drug[b.get("formulary_id")]["ever_dispensed"] else "No") if dead_stock_known else "",
+        } for b in batches), key=lambda r: str(r["drug_name"])),
     }
 
 
