@@ -185,6 +185,25 @@ _NOT_SIGNED_IN = """<!doctype html><meta charset="utf-8"><title>Images</title>
 (the <b>View images</b> button). Your viewing session may have ended: go back to the app and open the images again.</p>"""
 
 
+_INSTANCE = re.compile(r"dicom-web/studies/[0-9.]+/series/[0-9.]+/instances/([0-9.]+)")
+_PLAIN = ("1.2.840.10008.1.2", "1.2.840.10008.1.2.1", "1.2.840.10008.1.2.2")  # stored with no compression
+_JPEG_LS = 'multipart/related; type="application/dicom"; transfer-syntax=1.2.840.10008.1.2.4.80'
+
+
+async def _is_plain(client, uid: str) -> bool:
+    """Is this image stored uncompressed? (One already compressed is sent as it is: recoding could make it bigger.)"""
+    import httpx
+    try:
+        found = (await client.post(f"{pacs.ORTHANC_URL}/tools/lookup", content=uid)).json()
+        ids = [x["ID"] for x in found if x.get("Type") == "Instance"]
+        if len(ids) != 1:
+            return False
+        r = await client.get(f"{pacs.ORTHANC_URL}/instances/{ids[0]}/metadata/TransferSyntax")
+        return r.status_code == 200 and r.text.strip() in _PLAIN
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return False
+
+
 @router.get("/viewer/{path:path}")
 async def viewer_proxy(path: str, request: Request):
     who = _viewer_user(request)
@@ -200,14 +219,27 @@ async def viewer_proxy(path: str, request: Request):
     fwd = {k: v for k, v in request.headers.items() if k.lower() in ("accept", "range", "if-none-match", "if-modified-since")}
     client = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0), auth=pacs._AUTH)
     try:
-        req = client.build_request("GET", url, params=request.query_params, headers=fwd)
-        upstream = await client.send(req, stream=True)
+        # An X-ray is 8 to 20 MB as stored. Sent as JPEG-LS (lossless: every pixel the same) it is about a third of
+        # that, so it opens sooner away from the hospital. The stored image is not changed.
+        image = _INSTANCE.fullmatch(clean)
+        upstream = None
+        if image and "transfer-syntax=*" in fwd.get("accept", "") and await _is_plain(client, image.group(1)):
+            req = client.build_request("GET", url, params=request.query_params, headers={**fwd, "accept": _JPEG_LS})
+            upstream = await client.send(req, stream=True)
+            if upstream.status_code != 200:  # cannot be compressed: send it as it is stored
+                await upstream.aclose()
+                upstream = None
+        if upstream is None:
+            req = client.build_request("GET", url, params=request.query_params, headers=fwd)
+            upstream = await client.send(req, stream=True)
     except httpx.HTTPError:
         await client.aclose()
         raise HTTPException(status_code=503, detail="The image server is not reachable")
     keep = {k: v for k, v in upstream.headers.items()
             if k.lower() in ("content-type", "content-length", "etag", "last-modified", "cache-control", "content-range", "accept-ranges")}
-    keep.setdefault("Cache-Control", "private, max-age=600")
+    # the viewer program itself (over 6 MB) is the same for every patient: fetched once a day, not every ten minutes
+    program = clean.startswith("stone-webviewer/") and clean.endswith((".js", ".wasm", ".css", ".png", ".woff", ".woff2", ".ttf"))
+    keep.setdefault("Cache-Control", "private, max-age=86400" if program and upstream.status_code == 200 else "private, max-age=600")
 
     async def body():
         try:
