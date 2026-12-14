@@ -73,7 +73,7 @@ export function DispensingTrendChart({ events, demand }: { events: DispensingEve
           {RANGES.map(r => (
             <button key={r.value} onClick={() => setRange(r.value)}
               className={cn("rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                range === r.value ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
+                range === r.value ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
               {r.label}
             </button>
           ))}

@@ -158,10 +158,10 @@ export function RevenuePayersPanel() {
         <div className="flex flex-wrap items-center gap-1 text-sm">
           {PRESETS.map((p) => (
             <button key={p.key} onClick={() => setPreset(p.key)}
-              className={cn("rounded-md px-2.5 py-1", preset === p.key ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>{p.label}</button>
+              className={cn("rounded-md px-2.5 py-1", preset === p.key ? "bg-primary font-semibold text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>{p.label}</button>
           ))}
           <button onClick={() => { setCustom([from, to]); setPreset("custom"); }}
-            className={cn("rounded-md px-2.5 py-1", preset === "custom" ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>Dates…</button>
+            className={cn("rounded-md px-2.5 py-1", preset === "custom" ? "bg-primary font-semibold text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>Dates…</button>
           {preset === "custom" && (
             <span className="flex items-center gap-1">
               <Input type="date" value={custom[0]} onChange={(e) => setCustom([e.target.value, custom[1]])} className="h-8 w-36" />
@@ -172,7 +172,7 @@ export function RevenuePayersPanel() {
         </div>
         <div className="flex rounded-md border p-0.5 text-sm">
           {(["naira", "share"] as const).map((m) => (
-            <button key={m} onClick={() => setMode(m)} className={cn("rounded px-3 py-1", mode === m ? "bg-muted font-medium" : "text-muted-foreground")}>
+            <button key={m} onClick={() => setMode(m)} className={cn("rounded px-3 py-1", mode === m ? "bg-primary font-semibold text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>
               {m === "naira" ? "₦ billed" : "Payer share"}</button>
           ))}
         </div>

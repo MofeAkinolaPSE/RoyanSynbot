@@ -170,7 +170,7 @@ export default function FeeSchedule() {
             onClick={() => setCategoryFilter(cat)}
             className={cn(
               "rounded-full border px-3 py-1 text-xs capitalize transition-colors",
-              categoryFilter === cat ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted",
+              categoryFilter === cat ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
             )}
           >{cat === "all" ? "All" : cat}</button>
         ))}
@@ -178,7 +178,7 @@ export default function FeeSchedule() {
           onClick={() => setShowInactive(!showInactive)}
           className={cn(
             "ml-auto flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors",
-            showInactive ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted",
+            showInactive ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
           )}
         >
           {showInactive ? <ToggleRight className="h-3.5 w-3.5" /> : <ToggleLeft className="h-3.5 w-3.5" />}

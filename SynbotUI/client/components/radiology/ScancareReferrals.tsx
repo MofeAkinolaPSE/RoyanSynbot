@@ -170,7 +170,7 @@ export function ReferredPatients() {
         <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
           {[["", "All"], ["doctor", "Referring doctors"], ["royan", "Royan Hospital"], ["self", "Walk-in"]].map(([k, label]) => (
             <button key={k} type="button" onClick={() => setSource(k)}
-              className={cn("rounded px-2.5 py-1 font-medium", source === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>{label}{k === source ? ` (${rows.length})` : ""}</button>
+              className={cn("rounded px-2.5 py-1 font-medium", source === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>{label}{k === source ? ` (${rows.length})` : ""}</button>
           ))}
         </div>
         {doctor ? (

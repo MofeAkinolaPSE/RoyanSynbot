@@ -50,7 +50,7 @@ export function FilterBar({
           value={s.value || ALL_SENTINEL}
           onValueChange={(v) => s.onChange(v === ALL_SENTINEL ? "" : v)}
         >
-          <SelectTrigger className={s.className ?? "w-[170px]"}>
+          <SelectTrigger className={s.className ?? "w-[210px]"}>
             <SelectValue placeholder={s.placeholder ?? s.label} />
           </SelectTrigger>
           <SelectContent>

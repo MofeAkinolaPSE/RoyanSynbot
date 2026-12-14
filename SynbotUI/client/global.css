@@ -1,5 +1,5 @@
 /** @import must precede all other statements */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
 
 @tailwind base;
 @tailwind components;
@@ -20,7 +20,9 @@
        it appears only on the sign-in/landing experience, never in the
        everyday app chrome (sidebar, buttons, nav), per explicit brief. */
 
-    --background: 30 20% 97%;            /* #F8F6F3 — warm-white, echoes the reception's cream ceiling */
+    /* Dec 2026: the page is a clear blue-grey and the cards on it are white. On the old cream, white boxes, buttons
+       and pale text all ran together and staff had to squint. */
+    --background: 214 24% 90%;
     --foreground: 0 0% 9%;               /* #171717 — brand text primary */
 
     --card: 0 0% 100%;                   /* #FFFFFF */
@@ -35,8 +37,8 @@
     --secondary: 213 68% 44%;            /* #2569BE — brighter support blue, closest match to the painted exterior */
     --secondary-foreground: 0 0% 100%;
 
-    --muted: 30 16% 95%;                 /* #F2F0EC — warm-neutral section BG */
-    --muted-foreground: 0 0% 22%;        /* #383838 — secondary text near-black so it reads at a glance (was #5C5C5C, too faint for clinicians) */
+    --muted: 213 20% 86%;
+    --muted-foreground: 215 20% 20%;     /* near-black — secondary text near-black so it reads at a glance (was #5C5C5C, too faint for clinicians) */
 
     --accent: 197 84% 48%;               /* #13A7E0 — cyan, matches the reception's accent panel almost exactly */
     --accent-foreground: 0 0% 100%;
@@ -47,8 +49,8 @@
     --destructive: 15 100% 35%;          /* #B22D00 — muted danger */
     --destructive-foreground: 0 0% 100%;
 
-    --border: 30 12% 88%;                /* #DFDCD6 — warm-tinted brand border */
-    --input: 0 0% 100%;
+    --border: 214 17% 74%;
+    --input: 214 18% 56%;                /* edge of boxes to type in and plain buttons (was white: no edge at all) */
     --ring: 213 73% 37%;
 
     --warning: 36 71% 53%;               /* #DD9933 — gold alert */
@@ -63,9 +65,9 @@
     --radius: 0.5rem;                    /* 8px — brand spec: 6–8px card radius */
 
     --background-0: 0 0% 100%;           /* #FFFFFF */
-    --background-1: 30 20% 97%;          /* #F8F6F3 */
-    --background-2: 30 16% 95%;          /* #F2F0EC */
-    --background-3: 30 12% 88%;          /* #DFDCD6 */
+    --background-1: 214 24% 93%;
+    --background-2: 213 20% 88%;
+    --background-3: 214 17% 80%;
 
     --gradient-primary: linear-gradient(135deg, hsl(213 73% 37%) 0%, hsl(197 84% 48%) 100%);
     --gradient-soft: linear-gradient(135deg, hsl(213 73% 37% / 0.10) 0%, hsl(197 84% 48% / 0.10) 100%);
@@ -77,13 +79,13 @@
     --shadow-glow: 0 0 28px hsl(213 73% 37% / 0.28);
 
     /* Sidebar: Royal Azure primary nav */
-    --sidebar-background: 213 73% 37%;   /* #1957A3 — brand primary nav */
+    --sidebar-background: 213 76% 27%;   /* deeper than the buttons, so white menu text stands out */
     --sidebar-foreground: 0 0% 98%;
     --sidebar-primary: 197 84% 48%;      /* #13A7E0 — cyan for active nav items */
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 213 73% 29%;       /* #123F79 — deep blue for hover */
+    --sidebar-accent: 213 70% 38%;       /* brighter blue for hover and open folders */
     --sidebar-accent-foreground: 0 0% 98%;
-    --sidebar-border: 213 60% 32%;
+    --sidebar-border: 213 55% 40%;
     --sidebar-ring: 197 84% 48%;
   }
 
@@ -119,7 +121,7 @@
     --destructive-foreground: 0 0% 100%;
 
     --border: 216 25% 24%;
-    --input: 216 35% 15%;
+    --input: 216 25% 36%;
     --ring: 213 73% 58%;
 
     --warning: 36 71% 55%;
@@ -194,17 +196,17 @@
   }
 
   .pw-surface-base {
-    @apply border border-border/50 bg-muted/40;
+    @apply border border-border bg-muted/40;
     box-shadow: var(--shadow-elevation-1);
   }
 
   .pw-surface-interactive {
-    @apply rounded-2xl border border-border/50 bg-background/70 backdrop-blur-md;
+    @apply rounded-2xl border border-border bg-card;
     box-shadow: var(--shadow-elevation-2);
   }
 
   .pw-surface-floating {
-    @apply rounded-xl border border-border/40 bg-background/80 backdrop-blur-lg;
+    @apply rounded-xl border border-border bg-card;
     box-shadow: var(--shadow-elevation-3);
   }
 }
@@ -238,6 +240,17 @@
 .text-foreground\/75, .text-foreground\/80 { color: hsl(var(--foreground) / 0.9); }
 .text-muted-foreground\/50, .text-muted-foreground\/60,
 .text-muted-foreground\/70 { color: hsl(var(--muted-foreground)); }
+
+/* Box edges asked for at half strength disappeared on screen: always full strength. */
+.border-border\/30, .border-border\/40, .border-border\/50, .border-border\/60, .border-border\/70 { border-color: hsl(var(--border)); }
+
+/* The smallest labels, written at 10-11px in places, are never smaller than this. */
+.text-\[9px\], .text-\[10px\] { font-size: 0.78rem; line-height: 1.1rem; }
+.text-\[11px\], .text-\[12px\] { font-size: 0.84rem; line-height: 1.2rem; }
+
+/* The chosen tab is solid blue: grey words inside it turn white, and a count in it becomes a white pill. */
+[role="tab"][data-state="active"] .text-muted-foreground { color: inherit; }
+[role="tab"][data-state="active"] .rounded-full.text-xs { background: hsl(var(--primary-foreground)); color: hsl(213 73% 30%); }
 
 /* Tables fit the screen (Dec 2026). Cells marked "never wrap" pushed tables
    wider than the page, so the last columns (often the actions) sat off-screen.

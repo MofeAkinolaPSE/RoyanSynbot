@@ -596,7 +596,7 @@ export default function HMOAdmin() {
               {["requested", "approved", "rejected", "all"].map(s => (
                 <button key={s} onClick={() => setApprovalFilter(s)}
                   className={cn("rounded-full border px-3 py-1 text-xs capitalize transition-colors",
-                    approvalFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
+                    approvalFilter === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                   {s === "all" ? "All" : s}
                 </button>
               ))}

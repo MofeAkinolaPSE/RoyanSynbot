@@ -426,8 +426,8 @@ export default function FrontDesk() {
                         className={cn(
                           "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
                           purposeCode === p.code
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border text-muted-foreground hover:bg-muted/40",
+                            ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                            : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
                         )}
                       >
                         {p.label}
@@ -445,7 +445,7 @@ export default function FrontDesk() {
                             <button key={s.id} type="button"
                               onClick={() => setDeskServiceIds((ids) => on ? ids.filter((x) => x !== Number(s.id)) : [...ids, Number(s.id)])}
                               className={cn("rounded-md border px-2.5 py-1 text-xs transition-colors",
-                                on ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted/40")}>
+                                on ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                               {s.name} · {Number(s.base_price) ? `₦${Number(s.base_price).toLocaleString()}` : "no price"}
                             </button>
                           );
@@ -491,8 +491,8 @@ export default function FrontDesk() {
                         className={cn(
                           "flex-1 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
                           payerType === t
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border text-muted-foreground hover:bg-muted/40",
+                            ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                            : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
                         )}
                       >
                         {t === "hmo" ? "HMO / Insurance" : t === "staff" ? "RHS (Staff)" : "Private"}

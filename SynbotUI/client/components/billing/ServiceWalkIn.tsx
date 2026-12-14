@@ -124,7 +124,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
               <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
                 {([["lab", "Lab tests", FlaskConical], ["drug", "Medicines (over the counter)", Pill]] as const).map(([k, label, Icon]) => (
                   <button key={k} type="button" onClick={() => setKind(k)}
-                    className={cn("flex items-center gap-1 rounded px-3 py-1 font-medium", kind === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>
+                    className={cn("flex items-center gap-1 rounded px-3 py-1 font-medium", kind === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>
                     <Icon className="h-3.5 w-3.5" />{label}</button>
                 ))}
               </div>

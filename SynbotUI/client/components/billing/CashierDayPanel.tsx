@@ -328,7 +328,7 @@ export function CashierDayPanel() {
           {accounts && (
             <div className="flex rounded-md border p-0.5 text-sm">
               {(["all", "mine"] as const).map((v) => (
-                <button key={v} className={cn("rounded px-3 py-1", view === v ? "bg-muted font-medium" : "text-muted-foreground")} onClick={() => setView(v)}>
+                <button key={v} className={cn("rounded px-3 py-1", view === v ? "bg-primary font-semibold text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")} onClick={() => setView(v)}>
                   {v === "all" ? "All cashiers" : "My day"}</button>
               ))}
             </div>

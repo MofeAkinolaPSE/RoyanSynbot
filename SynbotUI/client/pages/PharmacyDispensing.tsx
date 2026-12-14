@@ -178,7 +178,7 @@ export default function PharmacyDispensing() {
                 onClick={() => setStatusFilter(s)}
                 className={cn(
                   "rounded-full border px-3 py-1 text-xs capitalize transition-colors",
-                  statusFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted",
+                  statusFilter === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
                 )}
               >{s === "active" ? "To dispense" : s === "all" ? "All" : s.replace(/_/g, " ")}</button>
             ))}

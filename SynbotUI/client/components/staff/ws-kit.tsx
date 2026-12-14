@@ -380,7 +380,7 @@ export function NewTaskSheet({ open, onOpenChange, defaults }: { open: boolean; 
       <div className="flex gap-1 rounded-lg bg-muted p-1">
         {(["task", "reminder", "note"] as const).map((k) => (
           <button key={k} onClick={() => set("kind", k)}
-            className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium capitalize ${f.kind === k ? "bg-background shadow-sm" : "text-muted-foreground"}`}>{k}</button>
+            className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium capitalize ${f.kind === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10"}`}>{k}</button>
         ))}
       </div>
       <div className="space-y-2">
@@ -815,7 +815,7 @@ export function NewRequestSheet({ open, onOpenChange, defaults }: { open: boolea
       footer={<Button className="w-full" onClick={submit} disabled={busy || !f.subject.trim() || (f.target === "person" && !f.to_user)}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send request</Button>}>
       <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
         {[["info", "Information"], ["work", "Work"]].map(([k, l]) => (
-          <button key={k} onClick={() => set("kind", k)} className={`rounded-md px-2 py-1.5 text-xs font-medium ${f.kind === k ? "bg-background shadow-sm" : "text-muted-foreground"}`}>{l} request</button>
+          <button key={k} onClick={() => set("kind", k)} className={`rounded-md px-2 py-1.5 text-xs font-medium ${f.kind === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10"}`}>{l} request</button>
         ))}
       </div>
       <div className="space-y-2">

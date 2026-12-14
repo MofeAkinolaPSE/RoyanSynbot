@@ -237,7 +237,7 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
           <div className="grid gap-2 sm:grid-cols-3">
             {([["personal", "Yes, to personal email"], ["work", "Yes, to sign-in email"], ["none", "No, I'll tell them"]] as const).map(([k, l]) => (
               <button key={k} type="button" onClick={() => setHow(k)}
-                      className={cn("rounded-lg border p-2 text-left text-xs", how === k ? "border-primary bg-primary/5 font-medium" : "text-muted-foreground hover:bg-muted")}>{l}</button>
+                      className={cn("rounded-lg border p-2 text-left text-xs", how === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{l}</button>
             ))}
           </div>
           <p className="text-xs text-muted-foreground">

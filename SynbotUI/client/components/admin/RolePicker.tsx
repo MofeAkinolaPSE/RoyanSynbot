@@ -113,7 +113,7 @@ export function RolePicker({ catalog, value, onChange, onJobTitle }: {
             <button key={r.key} type="button" title={r.about} aria-pressed={on}
                     onClick={() => onChange(toggleRole(value, r.key))}
                     className={cn("rounded-full border px-3 py-1 text-sm transition-colors",
-                      on ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:border-primary/50 hover:bg-muted")}>
+                      on ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
               {r.label}
             </button>
           );

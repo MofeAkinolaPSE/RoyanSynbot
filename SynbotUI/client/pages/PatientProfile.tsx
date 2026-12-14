@@ -2279,7 +2279,7 @@ export default function PatientProfile() {
                   ] as const).map(([k, label, count]) => (
                     <button key={k} type="button" role="tab" aria-selected={noteKind === k} onClick={() => setNoteKind(k)}
                       className={cn("rounded px-3 py-1 text-xs font-medium transition-colors",
-                        noteKind === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                        noteKind === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>
                       {label} <span className="tabular-nums opacity-80">{count}</span>
                     </button>
                   ))}

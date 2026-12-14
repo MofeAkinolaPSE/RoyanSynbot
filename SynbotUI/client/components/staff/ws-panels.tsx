@@ -259,7 +259,7 @@ export function WorkPanel({ prefs }: { prefs: Dict }) {
       <QuickAdd onMore={(d) => ws.newTask(d)} />
       <div className="flex flex-wrap items-center gap-2">
         {WORK_FILTERS.map(([k, l]) => (
-          <button key={k} onClick={() => setFlt(k)} className={`rounded-full border px-3 py-1 text-xs ${flt === k ? "border-primary bg-primary/10 font-medium text-primary" : "hover:bg-muted"}`}>
+          <button key={k} onClick={() => setFlt(k)} className={`rounded-full border px-3 py-1 text-xs ${flt === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10"}`}>
             {l}{count(k) !== undefined ? ` · ${count(k)}` : ""}
           </button>
         ))}
@@ -309,7 +309,7 @@ export function InboxPanel() {
       <div className="space-y-3 lg:col-span-3">
         <div className="flex flex-wrap items-center gap-2">
           {INBOX_FILTERS.map(([k, l]) => (
-            <button key={k} onClick={() => setFlt(k)} className={`rounded-full border px-3 py-1 text-xs ${flt === k ? "border-primary bg-primary/10 font-medium text-primary" : "hover:bg-muted"}`}>
+            <button key={k} onClick={() => setFlt(k)} className={`rounded-full border px-3 py-1 text-xs ${flt === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10"}`}>
               {l}{(k === "all" ? counts.unread : counts[k]) ? ` · ${k === "all" ? counts.unread : counts[k]}` : ""}
             </button>
           ))}
@@ -454,7 +454,7 @@ export function ProgressPanel() {
         <p className="text-sm text-muted-foreground">Your work, over time - from what you completed, answered and clocked.</p>
         <div className="flex gap-1 rounded-lg bg-muted p-1">
           {[["week", "This week"], ["month", "This month"]].map(([k, l]) => (
-            <button key={k} onClick={() => setRange(k)} className={`rounded-md px-3 py-1 text-xs ${range === k ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}>{l}</button>
+            <button key={k} onClick={() => setRange(k)} className={`rounded-md px-3 py-1 text-xs ${range === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10"}`}>{l}</button>
           ))}
         </div>
       </div>

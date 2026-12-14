@@ -188,7 +188,7 @@ export function BookAppointmentDialog({ open, onOpenChange, patient: given, doct
                     <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto" role="group" aria-label={`Free times on ${dayLabel(day)}`}>
                       {chosen.free.map((t) => (
                         <button key={t.time} type="button" onClick={() => setTime(t.time)} aria-pressed={time === t.time}
-                          className={cn("rounded-md border px-2.5 py-1 text-sm", time === t.time ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted/40")}>{t.time}</button>
+                          className={cn("rounded-md border px-2.5 py-1 text-sm", time === t.time ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{t.time}</button>
                       ))}
                     </div>
                   ) : <p className="text-sm text-muted-foreground">{chosen ? `${dayLabel(day)}: ${chosen.closed ?? "every time is taken"}.` : "Pick a day."}</p>

@@ -125,7 +125,7 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
       {/* Sidebar panel */}
       <div
         className={cn(
-          "fixed left-0 top-0 z-30 flex h-screen w-64 flex-col border-r border-sidebar-border/70 bg-sidebar/95 text-sidebar-foreground backdrop-blur-lg transition-transform duration-300",
+          "fixed left-0 top-0 z-30 flex h-screen w-64 flex-col border-r border-sidebar-border/70 bg-sidebar text-sidebar-foreground backdrop-blur-lg transition-transform duration-300",
           mobileOpen ? "translate-x-0" : "-translate-x-full",
           "lg:translate-x-0",
         )}
@@ -184,17 +184,17 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
                     <CollapsibleTrigger asChild>
                       <button
                         className={cn(
-                          "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200 ease-out",
+                          "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ease-out",
                           childActive
                             ? "bg-sidebar-accent/70 text-sidebar-accent-foreground"
-                            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/40 hover:text-sidebar-foreground",
+                            : "text-sidebar-foreground hover:bg-sidebar-accent/60",
                         )}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
                         <span className="flex-1 text-left">{item.label}</span>
                         <ChevronDown
                           className={cn(
-                            "h-3.5 w-3.5 shrink-0 opacity-50 transition-transform duration-200",
+                            "h-4 w-4 shrink-0 opacity-90 transition-transform duration-200",
                             groupOpen && "rotate-180",
                           )}
                         />
@@ -209,13 +209,13 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
                             to={child.href}
                             onClick={onMobileClose}
                             className={cn(
-                              "flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-all duration-150",
+                              "flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-150",
                               isActive(child.href)
-                                ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium shadow-elevation-1"
-                                : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground",
+                                ? "bg-white font-semibold text-[hsl(213_76%_27%)] shadow-md"
+                                : "text-sidebar-foreground hover:bg-sidebar-accent/60",
                             )}
                           >
-                            <span className="h-1 w-1 rounded-full bg-current opacity-50" />
+                            <span className="h-1 w-1 rounded-full bg-current opacity-80" />
                             <span className="flex-1">{child.label}</span>
                             {countFor(child.badgeKey) > 0 && (
                               <span className="rounded-full bg-orange-500 px-1.5 text-xs font-semibold text-white">{countFor(child.badgeKey)}</span>
@@ -234,10 +234,10 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
                   to={item.href ?? "/"}
                   onClick={onMobileClose}
                   className={cn(
-                    "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200 ease-out",
+                    "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-all duration-200 ease-out",
                     itemActive
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-elevation-1"
-                      : "text-sidebar-foreground/80 hover:bg-sidebar-accent/40 hover:text-sidebar-foreground",
+                      ? "bg-white text-[hsl(213_76%_27%)] shadow-md"
+                      : "text-sidebar-foreground hover:bg-sidebar-accent/60",
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
