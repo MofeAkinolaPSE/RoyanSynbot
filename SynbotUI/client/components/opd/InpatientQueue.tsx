@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BedDouble, Loader2, AlertTriangle, Receipt, LogOut, BellRing } from "lucide-react";
+import { useEmergencyPanel } from "@/components/emergency/EmergencyPanel";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +45,7 @@ export function InpatientQueue({
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
+  const emergency = useEmergencyPanel();
   const { data, isLoading } = useQuery({
     queryKey: ["inpatient-queue"],
     queryFn: () => api.hospital.queue.listInpatients(),
@@ -150,6 +152,7 @@ export function InpatientQueue({
 
                     <TableCell className="whitespace-nowrap">
                       <div className="text-sm leading-tight">{r.patient_name ?? "—"}</div>
+                      {r.emergency_id && <Button size="sm" variant="destructive" className="my-0.5 h-6 px-2 text-xs" onClick={(e) => { e.stopPropagation(); emergency.show(r.emergency_id); }}>Emergency, open now</Button>}
                       <div className="text-xs text-muted-foreground">
                         {[r.mrn, r.age_display, r.gender].filter(Boolean).join(" · ")}
                       </div>

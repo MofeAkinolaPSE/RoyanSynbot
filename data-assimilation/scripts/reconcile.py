@@ -72,7 +72,7 @@ def main() -> None:
     if not INVENTORY.exists():
         sys.exit(f"{INVENTORY} missing - run: python scripts/inventory_dump.py --json {INVENTORY}")
     inv = json.loads(INVENTORY.read_text(encoding="utf-8"))
-    main_name = next(n for n in inv if n.startswith("db_drmnigeria"))
+    main_name = next(n for n in inv if n.startswith(("db_drmnigeria", "delta_")))  # run_delta.ps1 loads delta_<old>_to_<new>
     master_name = next((n for n in inv if n.startswith("hope_master")), None)
 
     store = StagingStore()

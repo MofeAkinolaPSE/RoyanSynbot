@@ -5,6 +5,7 @@ import { NotificationBell } from "./NotificationBell";
 import { CriticalResultAlert } from "./lab/CriticalResultAlert";
 import { DoctorPromptAlert } from "./opd/DoctorPromptAlert";
 import { EmergencyAlert } from "./emergency/EmergencyAlert";
+import { EmergencyPanel } from "./emergency/EmergencyPanel";
 import { BackupAlert } from "./admin/BackupPanel";
 import { ClockPill } from "./staff/ws-kit";
 import { Link, Outlet, useLocation } from "react-router-dom";
@@ -105,6 +106,7 @@ const Layout = () => {
           <Outlet />
         </div>
       </main>
+      <EmergencyPanel enabled={isAuthenticated} />
       <CriticalResultAlert enabled={isAuthenticated} />
       <DoctorPromptAlert enabled={isAuthenticated} />
       <FloatingChat />

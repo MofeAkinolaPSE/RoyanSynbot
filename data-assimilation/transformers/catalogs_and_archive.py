@@ -79,6 +79,10 @@ def transform_surgery_catalog(
     return out
 
 
+# Hope's staff and logins are kept, their passwords are not
+CREDENTIALS = {"password", "previous_password", "secret_security_question", "secret_security_answer"}
+
+
 def transform_reference_archive(
     source_table: str, raw_rows: List[Dict[str, Any]],
     seen: Optional[Dict[str, int]] = None, start: int = 0,
@@ -106,7 +110,7 @@ def transform_reference_archive(
         out.append({
             "source_table":    source_table,
             "source_row_id":   row_id,
-            "payload":         row,
+            "payload":         {k: v for k, v in row.items() if k not in CREDENTIALS},
             "external_source": EXTERNAL_SOURCE,
             "external_id":     f"{source_table}:{key}",
         })

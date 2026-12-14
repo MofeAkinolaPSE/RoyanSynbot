@@ -1839,8 +1839,8 @@ export const api = {
     /** The Emergency button and the board everyone works from (routers/emergency.py). */
     emergency: {
       open: (p: Record<string, any>) => sendJson<{ emergency_id: number; encounter: any; already_active: boolean; again: boolean; told: number;
-        nobody_from: string[]; patient: { id: number; mrn: string; name: string }; bill?: any }>('/emergency', 'POST', p),
-      live: () => fetchRaw<{ emergencies: any[]; ring: number[]; asks: any[] }>('/emergency/live'),
+        nobody_from: string[]; phone: { name: string; phone?: string | null }[]; patient: { id: number; mrn: string; name: string }; bill?: any }>('/emergency', 'POST', p),
+      live: () => fetchRaw<{ emergencies: any[]; ring: number[]; asks: any[]; can_direct?: boolean }>('/emergency/live'),
       recent: () => fetchRaw<any>('/emergency/recent'),
       types: () => fetchRaw<{ types: { code: string; label: string; active: boolean; suggest: Record<string, string[]> }[]; asks: { code: string; label: string }[] }>('/emergency/types'),
       saveType: (code: string, p: { label: string; active: boolean; suggest: Record<string, string[]> }) => sendJson<any>('/emergency/types/' + encodeURIComponent(code), 'PUT', p),
@@ -1849,6 +1849,9 @@ export const api = {
       ask: (id: number | string, code: string, text?: string) => sendJson<{ told: number; teams: string[] }>(`/emergency/${id}/ask`, 'POST', { code, text: text || undefined }),
       askState: (id: number | string, askId: number, state: 'waiting' | 'on_it' | 'done' | 'cannot') => sendJson<any>(`/emergency/${id}/ask/${askId}`, 'POST', { state }),
       note: (id: number | string, text: string) => sendJson<any>(`/emergency/${id}/note`, 'POST', { text }),
+      advise: (id: number | string, text: string) => sendJson<{ told: number }>(`/emergency/${id}/advice`, 'POST', { text }),
+      adviceDone: (id: number | string, adviceId: number) => sendJson<any>(`/emergency/${id}/advice/${adviceId}`, 'POST', {}),
+      details: (id: number | string, p: Record<string, any>) => sendJson<any>(`/emergency/${id}/details`, 'POST', p),
       check: (id: number | string, text: string, done: boolean) => sendJson<any>(`/emergency/${id}/check`, 'POST', { text, done }),
       setType: (id: number | string, code: string) => sendJson<any>(`/emergency/${id}/type`, 'POST', { code }),
       identify: (id: number | string, p: Record<string, any>) => sendJson<{ patient: { mrn: string; name: string } }>(`/emergency/${id}/identify`, 'POST', p),

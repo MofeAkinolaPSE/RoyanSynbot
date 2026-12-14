@@ -8,6 +8,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { api } from "@/lib/api-client";
+import { useEmergencyPanel } from "@/components/emergency/EmergencyPanel";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +44,7 @@ export function AdmissionRequestsCard({
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const emergency = useEmergencyPanel();
   const [choosingBedFor, setChoosingBedFor] = useState<number | null>(null);
   // Ward first, then a bed in it (5 Dec, user: "attach that patient to a particular ward").
   const [wardFor, setWardFor] = useState<Record<number, string>>({});
@@ -131,12 +133,12 @@ export function AdmissionRequestsCard({
           </p>
         ) : (
           requests.map((r) => (
-            <div key={r.id} className="rounded-md border bg-muted/30 p-3">
+            <div key={r.id} className={cn("rounded-md border bg-muted/30 p-3", r.emergency_id && "border-2 border-red-600")}>
               <div className="flex items-start justify-between gap-2">
                 <button
                   className="min-w-0 flex-1 text-left"
-                  onClick={() => onOpenPatient?.(r)}
-                  disabled={!onOpenPatient}
+                  onClick={() => (r.emergency_id ? emergency.show(r.emergency_id) : onOpenPatient?.(r))}
+                  disabled={!onOpenPatient && !r.emergency_id}
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-medium">{r.patient_name ?? "Patient"}</span>
@@ -145,7 +147,7 @@ export function AdmissionRequestsCard({
                     )}
                     <Badge variant="outline" className={cn("text-xs capitalize", URGENCY_STYLE[r.urgency] ?? "")}>
                       {r.urgency === "immediate" && <AlertTriangle className="mr-1 h-3 w-3" />}
-                      {r.urgency}
+                      {r.emergency_id ? "Emergency, open now" : r.urgency}
                     </Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">

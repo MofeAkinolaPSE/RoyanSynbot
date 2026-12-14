@@ -51,21 +51,33 @@ ALTER TABLE public.royan_patients
 COMMENT ON COLUMN public.royan_patients.mother_link_basis IS
   'How mother_patient_id was established: NULL = entered by staff; inferred_same_day / inferred_same_week = derived in migration 218 from surname plus registration proximity, never confirmed by a human.';
 
+-- 12 Dec 2026: registered_at is the date of the patient's LATEST Hope registration (Hope makes one per visit), so "the
+-- same week" also paired people who merely came back in the same week: 300 of 377 links joined hospital numbers issued
+-- months or years apart. The hospital number itself is given once, in order (about 20 a day, 140 a week): it is the
+-- evidence now, and links it does not support are taken off.
+UPDATE public.royan_patients b SET mother_patient_id = NULL, mother_link_basis = NULL
+FROM public.royan_patients m
+WHERE m.id = b.mother_patient_id AND b.mother_link_basis LIKE 'inferred%'
+  AND (b.mrn !~ '^RH[0-9]{2}-[0-9]{1,9}$' OR m.mrn !~ '^RH[0-9]{2}-[0-9]{1,9}$'
+       OR abs(split_part(m.mrn, '-', 2)::bigint - split_part(b.mrn, '-', 2)::bigint) > 140);
+
 WITH baby AS (
-    SELECT id, registered_at,
+    SELECT id, split_part(mrn, '-', 2)::bigint AS num,
            upper(split_part(btrim(last_name), ' ',
                  array_length(string_to_array(btrim(last_name), ' '), 1))) AS surname
     FROM public.royan_patients
     WHERE date_of_birth > current_date - interval '5 years'
       AND mother_patient_id IS NULL
+      AND mrn ~ '^RH[0-9]{2}-[0-9]{1,9}$'
       AND btrim(coalesce(last_name, '')) <> ''
 ),
 mum AS (
-    SELECT id, registered_at,
+    SELECT id, split_part(mrn, '-', 2)::bigint AS num,
            upper(split_part(btrim(last_name), ' ',
                  array_length(string_to_array(btrim(last_name), ' '), 1))) AS surname
     FROM public.royan_patients
     WHERE gender ILIKE 'f%'
+      AND mrn ~ '^RH[0-9]{2}-[0-9]{1,9}$'
       -- 13 is a deliberately low floor: it admits every plausible mother rather
       -- than imposing an assumption about maternal age on real records.
       AND date_of_birth <= current_date - interval '13 years'
@@ -75,17 +87,17 @@ paired AS (
     SELECT b.id AS baby_id,
            min(m.id) AS mother_id,
            count(*) AS candidates,
-           min(abs(extract(epoch FROM (m.registered_at - b.registered_at)) / 86400)) AS day_gap
+           min(abs(m.num - b.num)) AS gap
     FROM baby b
     JOIN mum m
       ON m.surname = b.surname
      AND m.id <> b.id
-     AND abs(extract(epoch FROM (m.registered_at - b.registered_at)) / 86400) <= 7
+     AND abs(m.num - b.num) <= 140
     GROUP BY b.id
 )
 UPDATE public.royan_patients p
 SET mother_patient_id = paired.mother_id,
-    mother_link_basis = CASE WHEN paired.day_gap <= 1
+    mother_link_basis = CASE WHEN paired.gap <= 20
                              THEN 'inferred_same_day'
                              ELSE 'inferred_same_week' END,
     updated_at = now()

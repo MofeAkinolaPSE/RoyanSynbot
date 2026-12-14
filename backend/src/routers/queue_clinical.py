@@ -2089,6 +2089,19 @@ async def request_admission(
     return {"ok": True, "request": (created.data or [row])[0]}
 
 
+def _open_emergencies(encounter_ids: list) -> dict:
+    """{encounter id: its emergency, while it is open}"""
+    if not encounter_ids:
+        return {}
+    try:
+        from src.fin.db import q, tx
+        with tx() as conn:
+            return {r["encounter_id"]: r["id"] for r in q(conn, "SELECT id, encounter_id FROM royan_emergencies WHERE closed_at IS NULL AND encounter_id = ANY(%s)", (list(encounter_ids),))}
+    except Exception as exc:
+        logger.warning("Open emergencies lookup failed: %s", exc)
+        return {}
+
+
 @router.get("/admission-requests")
 def list_admission_requests(status: str = Query("pending"), user=Depends(verify_jwt)):
     """The nursing admission board."""
@@ -2130,9 +2143,11 @@ def list_admission_requests(status: str = Query("pending"), user=Depends(verify_
         except Exception:
             emap = {}
 
+    emergencies = _open_emergencies(eids)
     for r in rows:
         pt = pmap.get(r.get("patient_id")) or {}
         enc = emap.get(r.get("encounter_id")) or {}
+        r["emergency_id"] = emergencies.get(r.get("encounter_id"))
         r["patient_name"] = ("%s %s" % (pt.get("first_name", ""), pt.get("last_name", ""))).strip() or None
         r["patient_mrn"] = pt.get("mrn")
         r["age_display"] = format_patient_age(pt.get("date_of_birth"))
@@ -2141,6 +2156,9 @@ def list_admission_requests(status: str = Query("pending"), user=Depends(verify_
         r["department"] = enc.get("department")
         r["chief_complaint"] = enc.get("chief_complaint")
         r["encounter_status"] = enc.get("status")
+    if status == "pending":      # a visit that is over is not waiting for a bed; an open emergency is at the top
+        rows = [r for r in rows if r["encounter_status"] not in ("discharged", "closed", "cancelled")]
+        rows.sort(key=lambda r: r["emergency_id"] is None)
 
     return {"requests": rows, "count": len(rows)}
 
@@ -2202,6 +2220,10 @@ def decide_admission_request(
             except Exception as exc:
                 logger.warning("Could not link encounter %s to bed %s: %s", enc_id, payload.bed_id, exc)
         update["bed_id"] = payload.bed_id
+
+    if not payload.accept and req.get("encounter_id"):
+        # Declined: back on the OPD queue. Left as 'inpatient' with no bed, the patient was on neither queue.
+        db.table(TABLE_ENCOUNTERS).update({"encounter_type": "outpatient"}).eq("id", req["encounter_id"]).execute()
 
     db.table(TABLE_ADMISSION_REQUESTS).update(update).eq("id", request_id).execute()
 
@@ -2308,6 +2330,7 @@ def list_inpatients(user=Depends(verify_jwt)):
             charge_totals = {}
 
     now = datetime.now(timezone.utc)
+    emergencies = _open_emergencies(eids)
     out = []
     for b in beds:
         pt = patient_map.get(b.get("current_patient_id")) or {}
@@ -2337,6 +2360,7 @@ def list_inpatients(user=Depends(verify_jwt)):
             "bed_id": b["id"],
             "ward_id": b.get("ward_id"),
             "encounter_id": b.get("current_encounter_id"),
+            "emergency_id": emergencies.get(b.get("current_encounter_id")),
             "patient_id": b.get("current_patient_id"),
             "patient_name": ("%s %s" % (pt.get("first_name", ""), pt.get("last_name", ""))).strip() or None,
             "mrn": pt.get("mrn"),

@@ -18,6 +18,9 @@ const FIELDS: { key: string; label: string }[] = [
   { key: "unit", label: "Unit" }, { key: "special_instructions", label: "Instructions" },
 ];
 
+const ROUTES: [string, string][] = [["oral", "By mouth"], ["iv", "IV"], ["im", "IM"], ["sc", "SC"], ["topical", "On the skin"], ["inhaled", "Inhaled"],
+  ["sublingual", "Under the tongue"], ["rectal", "Rectal"], ["other", "Other"]];
+
 /** "PARACETAMOL 500MG x 20 tablet · 1 tab · tds · 5 days": an order, one line. */
 export function orderLine(o: Record<string, any> | null | undefined): string {
   if (!o) return "";
@@ -50,14 +53,14 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bi
   const { toast } = useToast();
   const [q, setQ] = useState("");
   const [drug, setDrug] = useState<any | null>(null);
-  const [f, setF] = useState({ dosage: "", frequency: "", duration: "", quantity: "", unit: "", special_instructions: "", reason: "" });
+  const [f, setF] = useState({ dosage: "", frequency: "", duration: "", route: "", quantity: "", unit: "", special_instructions: "", reason: "" });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setQ(""); setDrug(initialDrug ?? null); setTold(false);
     setF({
-      dosage: rx.dosage ?? "", frequency: rx.frequency ?? "", duration: rx.duration ?? "",
+      dosage: rx.dosage ?? "", frequency: rx.frequency ?? "", duration: rx.duration ?? "", route: rx.route ?? "",
       quantity: rx.quantity != null ? String(Number(rx.quantity)) : "", unit: rx.unit ?? "",
       special_instructions: rx.special_instructions ?? "", reason: "",
     });
@@ -75,7 +78,7 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bi
     if (f.reason.trim().length < 3) { toast({ title: "Say why it is changed", description: "It is kept with the doctor's order.", variant: "destructive" }); return; }
     const body: Record<string, any> = { reason: f.reason.trim() };
     if (drug) { body.formulary_id = drug.id; }
-    for (const k of ["dosage", "frequency", "duration", "unit", "special_instructions"] as const) {
+    for (const k of ["dosage", "frequency", "duration", "route", "unit", "special_instructions"] as const) {
       if ((f[k] ?? "") !== (rx[k] ?? "")) body[k] = f[k];
     }
     if (f.quantity && Number(f.quantity) !== Number(rx.quantity)) {
@@ -155,7 +158,12 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bi
           <div className="space-y-1"><Label className="text-xs">Dose</Label><Input value={f.dosage} onChange={set("dosage")} /></div>
           <div className="space-y-1"><Label className="text-xs">Frequency</Label><Input value={f.frequency} onChange={set("frequency")} /></div>
           <div className="space-y-1"><Label className="text-xs">Duration</Label><Input value={f.duration} onChange={set("duration")} /></div>
-          <div className="space-y-1"><Label className="text-xs">Instructions</Label><Input value={f.special_instructions} onChange={set("special_instructions")} /></div>
+          <div className="space-y-1"><Label className="text-xs" htmlFor="rx-route">How it is given</Label>
+            <select id="rx-route" className="h-10 w-full rounded-md border bg-background px-2 text-sm" value={f.route} onChange={set("route")}>
+              {!ROUTES.some(([v]) => v === f.route) && <option value={f.route}>{f.route || "Not said"}</option>}
+              {ROUTES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select></div>
+          <div className="col-span-2 space-y-1"><Label className="text-xs">Instructions</Label><Input value={f.special_instructions} onChange={set("special_instructions")} /></div>
         </div>
         <div className="space-y-1">
           <Label className="text-xs">Why it is changed <span className="text-red-600">*</span></Label>

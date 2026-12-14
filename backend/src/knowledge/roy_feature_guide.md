@@ -238,13 +238,15 @@ menu: Patients & Ward > Emergencies
 route: /hospital/emergency
 keywords: emergency, emergency button, accident, unknown patient, unidentified patient, unconscious, call the team, call doctors, urgent blood, oxygen, iv, resuscitation, collapse, ambulance, emergency board, on my way
 
-1. Click the red **Emergency** button (Front Desk, Nursing Station, Emergencies page, or the patient's record), then **Call the team now**. Nothing else has to be filled in. With no name, a record is opened as UNKNOWN with the time.
-2. Every team signed in or clocked in gets a card with a sound, on whatever page they are: **On my way** or **I can't**. The message after opening says if nobody is in from a team, so they can be phoned.
+1. Click the red **Emergency** button (Front Desk, Nursing Station, Emergencies page, or the patient's record), then **Call the team now**. Nothing else has to be filled in. With no name, a record is opened as UNKNOWN with the time. The patient goes on the **inpatient queue** at once (Queue & Flow > IPD, waiting for a bed) and their side panel opens. Open it again from the red bar or the queue. What happened, where they are and about how old can be typed in as they become known.
+2. Every doctor on seat (in a consulting room, on the clock, signed in or on the roster today, and not on leave) and every team signed in or clocked in gets a card with a sound, on whatever page they are: **On my way** or **I can't**. The message after opening says if nobody is in from a team, so they can be phoned. A doctor on seat who is not signed in is listed with a phone number.
 3. On the board, **What is needed** calls one team: a doctor, more nurses, IV line and fluids, medicine, oxygen, blood, vaccine, lab, urgent scan, theatre, a bed, ambulance, the family. They answer **On it**, then **Done**.
 4. **Kind of emergency** can be chosen or changed at any time. It shows first steps to tick and the usual tests and scans, ordered as urgent with one press. They are suggestions only; the doctor decides.
 5. Give medicines first and write them after: **Prescribe**, **Drug given**, or **Items from the pharmacy**.
 6. **Say who this is**: find the patient if they have been here before (everything done moves to their record), or type a new patient's details. The visit is billed then.
 7. **End the emergency**: choose how it ended. The visit carries on in the queue. **To fill in when it settles** lists what is still missing; it never stops anybody.
+- The **medical director** and the doctors see every medicine prescribed, with the dose and who wrote it. **Change** and **Stop** ask for a reason; the first order is kept and the pharmacy and the team are told. **Advise** puts advice on top of the panel and rings the people treating. The same Change and Stop are on a ward patient's drugs.
+- The medical director needs the doctor role, or the management role with the job title Medical Director (or Chief Medical Director). Other managers see the emergency but cannot change medicines.
 - An emergency is never held for payment.
 - Admin and management change the kinds and suggestions at the bottom of the Emergencies page, with the medical director's approval.
 

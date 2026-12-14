@@ -38,10 +38,10 @@ ALREADY_LOADED = {
     "patients", "persons", "doctors", "departments", "locations",
     "notes", "nurse_notes", "shift_notes", "progresstbls", "patient_profiles",
     "note_diagnosis", "diagnoses", "diagnosis_masters", "allergy_masters",
-    "discharge_details", "imunizations", "observation_charts", "lmp_records",
+    "discharge_details", "imunizations",
     # labs
     "lab", "lab_results", "lab_hl7_results", "lab_parameters",
-    "laboratories", "laboratory_categories",
+    "laboratories",
     # radiology
     "radiology_results", "radiology_reports", "radiology_templates",
     "radiology_template_texts", "radiology_test_orders", "radiologies",
@@ -49,11 +49,10 @@ ALREADY_LOADED = {
     "pharmacy", "pharmacy_sales_bills", "pharmacy_catalog", "dispensing_lines",
     "purchase_orders", "purchase_order_items", "direct_consumptions",
     "inv_purchase_details", "inv_purchase_item_details",
-    "stock_adjustments", "stock_issue_details", "store_requisition_details",
     # templates
     "note_templates", "note_template_texts", "doctor_templates",
     "doctor_template_texts", "templates", "template_categories",
-    "template_sub_categories", "template_type_contents",
+    "template_sub_categories",
     "orderset_masters", "orderset_category_mappings", "order_subcategories",
     "order_categories", "smart_phrases", "smart_phrase_multiple",
     # vitals / flowsheet
@@ -68,7 +67,7 @@ ALREADY_LOADED = {
     # insurance / HMO
     "insurance_companies", "insurance_types", "new_insurances", "claims",
     "corporate_patient_details", "corporate_super_bills", "corporate_super_bill_lists",
-    "corporate_lab_rates", "corporate_locations", "corporate_sublocations", "corporates",
+    "corporate_locations", "corporate_sublocations", "corporates",
     # ops
     "patient_documents", "doctor_chambers", "medication_administering_records",
     "surgeries", "surgery_categories", "surgery_subcategories",

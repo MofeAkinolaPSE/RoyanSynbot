@@ -81,6 +81,10 @@ def build_payload():
         pid, mrn = p.get("person_id"), p.get("patient_id")
         if pid and mrn and pid not in mrn_by_person:
             mrn_by_person[pid] = mrn
+    # a partial (delta) dump holds every person but few registrations
+    for p in _rows(conn, "raw_hope_persons"):
+        if p.get("id") and p.get("patient_uid"):
+            mrn_by_person.setdefault(p["id"], p["patient_uid"])
     log.info("person_id -> MRN entries: %d", len(mrn_by_person))
 
     # Latest Hope row per (patient, payer) that carries a real number.

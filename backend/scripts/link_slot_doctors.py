@@ -71,6 +71,14 @@ def main() -> None:
             named += c["n"]
         report.append((c["code"], c["n"], name, best[0]["full_name"] if staff else ("ambiguous" if len(best) > 1 else "not in HR")))
         if not a.dry_run:
+            # The doctor already has a slot at that time under their name: use it, the name can hold a time only once.
+            cur.execute("""SELECT n.id AS twin, o.id AS keep FROM royan_appointment_slots n
+                           JOIN royan_appointment_slots o ON o.doctor_name=%s AND o.slot_date=n.slot_date
+                                                         AND o.slot_time=n.slot_time AND o.id<>n.id
+                           WHERE trim(n.doctor_name)=%s AND n.hope_doctor_code IS NULL""", (name, c["code"]))
+            for t in cur.fetchall():
+                cur.execute("UPDATE royan_appointments SET slot_id=%s WHERE slot_id=%s", (t["keep"], t["twin"]))
+                cur.execute("DELETE FROM royan_appointment_slots WHERE id=%s", (t["twin"],))
             cur.execute("""UPDATE royan_appointment_slots SET hope_doctor_code=%s, doctor_name=%s, doctor_id=%s
                            WHERE trim(doctor_name)=%s AND hope_doctor_code IS NULL""", (c["code"], name, staff, c["code"]))
     for r in sorted(report, key=lambda r: -r[1])[:40]:

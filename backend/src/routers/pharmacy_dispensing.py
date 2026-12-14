@@ -404,13 +404,37 @@ class NotGivenRequest(BaseModel):
     reason: str = Field("Out of stock", min_length=3, max_length=500)
 
 
+def _only_prescribers(user: dict, *also: str) -> None:
+    """A doctor, the medical director (who may sign in as management), or one of *also*."""
+    if {str(r).lower() for r in user.get("roles") or []} & set(also):
+        return
+    from src.fin.db import tx as _tx
+    from src.services.emergency import can_direct
+    with _tx() as conn:
+        if not can_direct(conn, user):
+            raise HTTPException(status_code=403, detail="Only a doctor or the medical director can change what is prescribed")
+
+
 @router.post("/prescriptions/{prescription_id}/modify",
-             dependencies=[Depends(require_role("pharmacist", "admin"))])
+             dependencies=[Depends(require_role("pharmacist", "doctor", "management", "admin"))])
 def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=Depends(verify_jwt)):
-    """The pharmacist changes what is given (product, strength, quantity, dose...) before dispensing; the doctor's
-    original order is kept and the bill follows. See services/prescription_changes."""
+    """The pharmacist changes what is given (product, strength, quantity, dose...) before dispensing, or a doctor or the
+    medical director corrects the order; the original is kept and the bill follows. See services/prescription_changes."""
+    _only_prescribers(user, "pharmacist")
     rx = _get_prescription(prescription_id)
     out = prescription_changes.modify(rx, payload.model_dump(exclude={"reason"}), payload.reason.strip(), user)
+    if "pharmacist" not in (user.get("roles") or []):
+        names = {"drug_name": "now", "dosage": "dose", "frequency": "frequency", "duration": "duration", "route": "route", "quantity": "quantity",
+                 "special_instructions": "instructions"}
+        show = lambda v: f"{v:g}" if isinstance(v, float) else str(v or "none")
+        was, a = out["before"], out["after"]
+        line = f"{rx.get('drug_name')} changed: " + ", ".join(
+            f"{label} {show(a.get(k))}" if k == "drug_name" else f"{label} {show(was.get(k))} to {show(a.get(k))}"
+            for k, label in names.items() if was.get(k) != a.get(k))
+        _notify_pharmacy(f"Changed by the doctor: {line}", payload.reason.strip(), prescription_id, user.get("sub"))
+        if rx.get("encounter_id"):
+            from src.services.emergency import drug_changed
+            drug_changed(rx["encounter_id"], user, f"{line}. {payload.reason.strip()}")
     invalidate_cache_tags("pharmacy", "billing", "hospital")
     return out
 
@@ -453,9 +477,10 @@ def _notify_pharmacy(title: str, body: str, prescription_id: int, actor: Optiona
 
 
 @router.post("/prescriptions/{prescription_id}/discontinue",
-             dependencies=[Depends(require_role("doctor", "admin"))])
+             dependencies=[Depends(require_role("doctor", "management", "admin"))])
 def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, user=Depends(verify_jwt)):
     """The doctor stops a running drug. What was already issued stays issued and billed; nothing more goes out."""
+    _only_prescribers(user)
     rx = _get_prescription(prescription_id)
     if rx["status"] in ("cancelled", "returned", "discontinued"):
         raise HTTPException(status_code=409, detail=f"Prescription is already '{rx['status']}'")
@@ -476,9 +501,19 @@ def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, 
     if rx.get("encounter_id"):
         realtime_hub.publish("encounter_updates", {"event": "prescription_discontinued", "encounter_id": rx["encounter_id"],
                                                    "prescription_id": prescription_id, "drug_name": rx.get("drug_name")})
+        from src.services.emergency import drug_changed
+        drug_changed(rx["encounter_id"], user, f"{rx.get('drug_name')} stopped. {payload.reason.strip()}")
         _advance_after_pharmacy(rx["encounter_id"])
+    bill_note = None
+    if rx["status"] == "pending" and not rx.get("is_open"):
+        # a one-off is billed whole before it goes out: stopped before any was given, it comes off the bill
+        try:
+            bill_note = prescription_changes._follow_bill(prescription_id, None, user, payload.reason.strip())
+        except Exception as exc:
+            logger.exception("bill after stopping prescription %s: %s", prescription_id, exc)
+            bill_note = "The bill could not be changed - the cashier takes it off."
     invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
-    return {"ok": True, "status": "discontinued"}
+    return {"ok": True, "status": "discontinued", "bill_note": bill_note}
 
 
 @router.post("/prescriptions/{prescription_id}/open",

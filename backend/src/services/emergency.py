@@ -1,7 +1,7 @@
 """The emergency board (12 Dec 2026).
 
-The Emergency button opens the visit in A&E at once, with or without a name, and calls every team that is in. From then
-the board is where they meet: who is coming, what is needed and who is on it, what has been ordered and done, and what
+The Emergency button opens the visit in A&E at once, with or without a name, puts the patient on the inpatient queue
+(waiting for a bed) and calls every team that is in and every doctor on seat. From then the board is where they meet: who is coming, what is needed and who is on it, what has been ordered and done, and what
 still has to be written down. Nothing on it is a gate: nobody has to fill anything in before treating, and an emergency
 is never held for payment (stage_billing.visit_clearance / clearance).
 """
@@ -86,6 +86,36 @@ def _on_duty(conn, teams: List[str]) -> Dict[str, List[str]]:
     return out
 
 
+# A doctor, or the medical director signed in as management: the ones who may change what is prescribed
+_MEDICAL_HEAD = r"medical director|chief medical|director of (clinical|medical)|clinical director|\mCMD\M"
+
+
+def can_direct(conn, user: Dict[str, Any]) -> bool:
+    roles = {str(r).lower() for r in (user.get("roles") or [])}
+    if roles & {"doctor", "admin"}:
+        return True
+    return "management" in roles and bool(q1(conn, """SELECT 1 FROM royan_staff WHERE user_id::text = %s AND quarantined_at IS NULL
+                                                      AND designation ~* %s LIMIT 1""", (str(user.get("sub")), _MEDICAL_HEAD)))
+
+
+def _seat_doctors(conn) -> List[Dict[str, Any]]:
+    """Doctors on seat, the same rule as the check-in list (queue_clinical.doctors_today): in a consulting room today, on the
+    clock, signed in, or on today's roster - and not on leave. Those without a login can only be phoned."""
+    return q(conn, """
+        SELECT d.* FROM (
+          SELECT s.full_name AS name, s.phone, s.user_id::text AS u,
+                 EXISTS (SELECT 1 FROM royan_presence_sessions p WHERE p.user_id::text = s.user_id::text AND p.last_seen_at > now() - make_interval(secs => %s)) AS signed_in,
+                 EXISTS (SELECT 1 FROM staff_time_sessions t WHERE t.user_id = s.user_id AND t.ended_at IS NULL) AS on_clock,
+                 (SELECT min(r.room) FROM royan_room_assignments r WHERE r.doctor_id = s.id AND r.assigned_on = (now() AT TIME ZONE 'Africa/Lagos')::date) AS room,
+                 EXISTS (SELECT 1 FROM royan_staff_shifts h WHERE h.staff_id = s.id AND h.shift_date = (now() AT TIME ZONE 'Africa/Lagos')::date
+                           AND COALESCE(h.status, 'scheduled') <> 'cancelled') AS rostered
+          FROM royan_staff s
+          WHERE s.role = 'doctor' AND s.quarantined_at IS NULL AND COALESCE(s.is_active, true)
+            AND NOT EXISTS (SELECT 1 FROM royan_leave_requests l WHERE l.staff_id = s.id AND l.status = 'approved'
+                              AND (now() AT TIME ZONE 'Africa/Lagos')::date BETWEEN l.start_date AND l.end_date)) d
+        WHERE d.signed_in OR d.on_clock OR d.room IS NOT NULL OR d.rostered ORDER BY d.signed_in DESC, d.name""", (PRESENCE_STALE_SECONDS,))
+
+
 def _push(event: str, emergency_id: Any, users: Optional[List[str]] = None) -> None:
     try:
         realtime_hub.publish("workspace_updates", {"event": event, "emergency_id": emergency_id, "users": users or []})
@@ -117,6 +147,17 @@ def _get(conn, eid: int, *, open_only: bool = False) -> Dict[str, Any]:
     return e
 
 
+def _to_ipd(conn, enc_id: int, patient_id: Any, user: Dict[str, Any], complaint: Optional[str]) -> None:
+    """On the inpatient queue at once, at the top of the patients waiting for a bed. No room is charged until a bed is given."""
+    if q1(conn, "SELECT 1 FROM royan_beds WHERE current_encounter_id = %s LIMIT 1", (enc_id,)):
+        return
+    ex(conn, "UPDATE royan_encounters SET encounter_type = 'inpatient' WHERE id = %s", (enc_id,))
+    reason = "Emergency" + (f": {complaint}" if complaint else "")
+    if not ex(conn, "UPDATE royan_admission_requests SET urgency = 'immediate', updated_at = now() WHERE encounter_id = %s AND status = 'pending'", (enc_id,)):
+        ex(conn, """INSERT INTO royan_admission_requests (encounter_id, patient_id, requested_by, urgency, reason)
+                    VALUES (%s, %s, %s, 'immediate', %s)""", (enc_id, patient_id, str(user.get("sub") or ""), reason))
+
+
 # ------------------------------------------------------------------ opening
 
 def open_emergency(user: Dict[str, Any], *, patient_id: Any = None, first_name: Optional[str] = None, last_name: Optional[str] = None,
@@ -139,7 +180,7 @@ def open_emergency(user: Dict[str, Any], *, patient_id: Any = None, first_name: 
     else:
         patient_id = _resolve_patient_id(patient_id)
     named = not new or "UNKNOWN" not in (first or "UNKNOWN", last or "UNKNOWN")
-    enc, already = open_encounter_for_patient(patient_id, encounter_type="emergency", department="A&E", priority="emergency",
+    enc, already = open_encounter_for_patient(patient_id, encounter_type="inpatient", department="A&E", priority="emergency",
                                               chief_complaint=complaint, actor_sub=sub, visit_purpose="consultation")
     if already:
         with tx() as conn:
@@ -163,20 +204,22 @@ def open_emergency(user: Dict[str, Any], *, patient_id: Any = None, first_name: 
                    (enc["id"], patient_id, type_code or None, complaint, (place or "").strip() or None, (age_about or "").strip() or None, new,
                     named, not new, sub, _name(conn, user)))
             _event(conn, e["id"], user, "opened", code=type_code or None, text=complaint)
+        _to_ipd(conn, int(enc["id"]), patient_id, user, complaint)
         full = _get(conn, e["id"])
-        duty = _on_duty(conn, list(TEAMS))
-        people = [u for u in dict.fromkeys(u for us in duty.values() for u in us) if u != str(sub)]
+        duty, seat = _on_duty(conn, list(TEAMS)), _seat_doctors(conn)
+        people = [u for u in dict.fromkeys([*(d["u"] for d in seat if d["u"]), *(u for us in duty.values() for u in us)]) if u != str(sub)]
         ex(conn, "UPDATE royan_emergencies SET told = %s::uuid[] WHERE id = %s", (people, e["id"]))
         what = " · ".join(x for x in (full["type_label"] if type_code and type_code != "unknown" else None, complaint, place) if x)
         told = _bell(conn, people, e["id"], f"EMERGENCY: {full['patient_name']} ({enc.get('queue_number') or full['mrn']})", what or None, sub)
         mine = my_teams(user)
         nobody = [TEAMS[t]["label"] for t in ("doctor", "nurse", "pharmacy", "lab") if t not in mine and not duty[t]]
     _push("emergency", e["id"], people)
+    realtime_hub.publish("encounter_updates", {"event": "admission_requested", "encounter_id": enc["id"], "urgency": "immediate"})
     invalidate_cache_tags("hospital", "patient_flow", "queue", "encounters", "executive")
     audit_event("emergency_opened", {"patient_id": patient_id, "already_here": already, "new_record": new}, actor_id=sub,
                 subject_type="encounter", subject_id=str(enc.get("id") or ""))
     return {"ok": True, "emergency_id": e["id"], "encounter": enc, "already_active": already, "again": again, "told": told,
-            "nobody_from": nobody, "patient": {"id": patient_id, "mrn": full["mrn"], "name": full["patient_name"]}, **({"bill": bill} if bill else {})}
+            "nobody_from": nobody, "phone": [{"name": d["name"], "phone": d["phone"]} for d in seat if not d["signed_in"]], "patient": {"id": patient_id, "mrn": full["mrn"], "name": full["patient_name"]}, **({"bill": bill} if bill else {})}
 
 
 def _bill_visit(encounter_id: int, user: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -207,8 +250,9 @@ def live(user: Dict[str, Any]) -> Dict[str, Any]:
     """The open emergencies for the bar on every page, and what is waiting for an answer from me."""
     mine, sub = my_teams(user), str(user.get("sub"))
     if not mine:
-        return {"emergencies": [], "ring": [], "asks": []}
+        return {"emergencies": [], "ring": [], "asks": [], "can_direct": False}
     with tx() as conn:
+        direct = can_direct(conn, user)
         rows = q(conn, """SELECT e.id, e.opened_at, e.complaint, e.place, e.opened_by_name, e.identified, t.label AS type_label, e.type_code,
                                  concat_ws(' ', p.first_name, p.last_name) AS patient_name, n.queue_number, %s::uuid = ANY(e.told) AS told_me,
                                  EXISTS (SELECT 1 FROM royan_emergency_events v WHERE v.emergency_id = e.id AND v.kind = 'answer' AND v.by_user = %s::uuid) AS answered
@@ -216,17 +260,17 @@ def live(user: Dict[str, Any]) -> Dict[str, Any]:
                           LEFT JOIN royan_emergency_types t ON t.code = e.type_code
                           WHERE e.closed_at IS NULL AND n.status NOT IN ('discharged', 'closed', 'cancelled') ORDER BY e.opened_at DESC LIMIT 20""", (sub, sub))
         codes = [c for c, a in ASKS.items() if set(a["teams"]) & set(mine)]
-        asks = q(conn, """SELECT v.id, v.emergency_id, v.code, v.text, v.at, v.by_name, concat_ws(' ', p.first_name, p.last_name) AS patient_name, e.place
+        asks = q(conn, """SELECT v.id, v.emergency_id, v.kind, v.code, v.text, v.at, v.by_name, concat_ws(' ', p.first_name, p.last_name) AS patient_name, e.place
                           FROM royan_emergency_events v JOIN royan_emergencies e ON e.id = v.emergency_id JOIN royan_patients p ON p.id = e.patient_id
                           JOIN royan_encounters n ON n.id = e.encounter_id AND n.status NOT IN ('discharged', 'closed', 'cancelled')
-                          WHERE e.closed_at IS NULL AND v.kind = 'ask' AND v.state = 'waiting' AND v.code = ANY(%s) AND v.by_user IS DISTINCT FROM %s::uuid
-                          ORDER BY v.id""", (codes, sub)) if mine != ["admin"] else []
+                          WHERE e.closed_at IS NULL AND v.state = 'waiting' AND ((v.kind = 'ask' AND v.code = ANY(%s)) OR (v.kind = 'advice' AND %s)) AND v.by_user IS DISTINCT FROM %s::uuid
+                          ORDER BY v.id""", (codes, bool({"doctor", "nurse"} & set(mine)), sub))
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=30)
     for a in asks:
-        a["label"] = ASKS[a["code"]]["label"]
-    # management sees the bar and the board; the pop-up is for the people who can go
-    return {"emergencies": rows, "asks": asks,
-            "ring": [r["id"] for r in rows if r["told_me"] and not r["answered"] and r["opened_at"] > since and mine != ["admin"]]}
+        a["label"] = "Advice" if a["kind"] == "advice" else ASKS[a["code"]]["label"]
+    # management is called too: the medical director follows it and advises from wherever they are (user, 14 Dec)
+    return {"emergencies": rows, "asks": asks, "can_direct": direct,
+            "ring": [r["id"] for r in rows if r["told_me"] and not r["answered"] and r["opened_at"] > since]}
 
 
 def recent(conn) -> List[Dict[str, Any]]:
@@ -244,7 +288,10 @@ def board(eid: int, user: Dict[str, Any]) -> Dict[str, Any]:
         events = q(conn, "SELECT * FROM royan_emergency_events WHERE emergency_id = %s ORDER BY id", (eid,))
         labs = q(conn, "SELECT id, test_name AS name, status FROM royan_lab_orders WHERE encounter_id = %s AND status <> 'cancelled' ORDER BY id", enc)
         scans = q(conn, "SELECT id, test_name AS name, status FROM royan_radiology_orders WHERE encounter_id = %s AND status <> 'cancelled' ORDER BY id", enc)
-        drugs = q(conn, "SELECT id, concat_ws(' ', drug_name, dosage) AS name, status FROM royan_prescriptions WHERE encounter_id = %s AND status <> 'cancelled' ORDER BY id", enc)
+        drugs = q(conn, """SELECT id, concat_ws(' ', drug_name, dosage) AS name, status, drug_name, formulary_id, dosage, frequency, duration, route, quantity, unit,
+                                  special_instructions, encounter_id, patient_id, is_open, prescribed_at, prescribed_by, prescribed_by_id, original_order,
+                                  modified_by, modified_at, modification_reason, discontinued_by, discontinue_reason
+                           FROM royan_prescriptions WHERE encounter_id = %s AND status <> 'cancelled' ORDER BY id""", enc)
         items = q(conn, """SELECT l.id, l.item_name AS name, r.status FROM royan_requisition_lines l JOIN royan_requisitions r ON r.id = l.requisition_id
                            WHERE l.encounter_id = %s AND r.status <> 'cancelled' ORDER BY l.id""", enc)
         theatre = q(conn, "SELECT id, procedure_name AS name, status FROM royan_theatre_cases WHERE encounter_id = %s AND status <> 'cancelled' ORDER BY id", enc)
@@ -253,7 +300,12 @@ def board(eid: int, user: Dict[str, Any]) -> Dict[str, Any]:
         notes = q1(conn, "SELECT count(*) AS n FROM royan_encounter_notes WHERE encounter_id = %s", enc)["n"]
         bed = q1(conn, "SELECT b.bed_number, w.name AS ward FROM royan_beds b LEFT JOIN royan_wards w ON w.id = b.ward_id WHERE b.current_encounter_id = %s LIMIT 1", enc)
         kinds = types(conn)
-        duty = _on_duty(conn, list(TEAMS))
+        duty, seat, direct = _on_duty(conn, list(TEAMS)), _seat_doctors(conn), can_direct(conn, user)
+    try:
+        from src.services.clinical_shared import attach_staff_names
+        attach_staff_names(drugs, {"prescribed_by": "prescribed_by_name", "modified_by": "modified_by_name", "discontinued_by": "discontinued_by_name"})
+    except Exception as exc:
+        logger.warning("names on the emergency's drugs failed: %s", exc)
     kind = next((t for t in kinds if t["code"] == (e["type_code"] or "unknown")), None)
     s = (kind or {}).get("suggest") or {}
     asks = [{**v, "label": ASKS.get(v["code"], {}).get("label", v["code"]), "mine": bool(set(ASKS.get(v["code"], {}).get("teams", [])) & set(my_teams(user)))}
@@ -284,6 +336,9 @@ def board(eid: int, user: Dict[str, Any]) -> Dict[str, Any]:
                         "labs": [{"name": n, "done": n.lower() in ordered} for n in s.get("labs", [])],
                         "scans": [{"name": n, "done": n.lower() in ordered} for n in s.get("scans", [])]},
             "team": list(answers.values()), "in_now": {TEAMS[t]["label"]: len(us) for t, us in duty.items() if t != "admin"},
+            "seat": [{"name": d["name"], "phone": d["phone"], "room": d["room"], "signed_in": d["signed_in"],
+                      "answer": answers.get(str(d["u"]), {}).get("answer")} for d in seat],
+            "can_direct": direct, "advice": [v for v in events if v["kind"] == "advice"][::-1],
             "my_answer": answers.get(str(user.get("sub")), {}).get("answer"),
             "asks": asks, "events": [v for v in events if v["kind"] != "check"], "vitals": vitals, "notes": notes, "bed": bed,
             "orders": {"labs": labs, "scans": scans, "drugs": drugs, "items": items, "theatre": theatre}, "missing": missing, "outcomes": OUTCOMES}
@@ -326,6 +381,77 @@ def say(eid: int, user: Dict[str, Any], text: str) -> None:
         _get(conn, eid)
         _event(conn, eid, user, "note", text=text)
     _push("emergency_update", eid)
+
+
+def advise(eid: int, user: Dict[str, Any], text: str) -> Dict[str, Any]:
+    """The medical director or a doctor tells the team what to do: on top of the board, and rung to everyone treating."""
+    with tx() as conn:
+        e = _get(conn, eid, open_only=True)
+        if not can_direct(conn, user):
+            raise EmergencyError(403, "Advice comes from a doctor or the medical director. Use Tell the team instead.")
+        _event(conn, eid, user, "advice", text=text, state="waiting")
+        people = _treating(conn, e, user)
+        _bell(conn, people, eid, f"EMERGENCY {e['patient_name']}: advice from {_name(conn, user)}", text, user.get("sub"))
+    _push("emergency_advice", eid, people)
+    return {"ok": True, "told": len(people)}
+
+
+def advice_seen(eid: int, advice_id: int, user: Dict[str, Any]) -> None:
+    with tx() as conn:
+        _get(conn, eid)
+        if not ex(conn, "UPDATE royan_emergency_events SET state = 'done', state_by = %s, state_at = now() WHERE id = %s AND emergency_id = %s AND kind = 'advice'",
+                  (_name(conn, user), advice_id, eid)):
+            raise EmergencyError(404, "That advice was not found")
+    _push("emergency_update", eid)
+
+
+def _treating(conn, e: Dict[str, Any], user: Dict[str, Any]) -> List[str]:
+    """Who is on it: everyone who answered or did something on the board, who prescribed, and the doctors and nurses who are in."""
+    rows = q(conn, """SELECT DISTINCT u FROM (
+                        SELECT by_user::text AS u FROM royan_emergency_events WHERE emergency_id = %s AND NOT (kind = 'answer' AND code = 'cannot')
+                        UNION SELECT u.id::text FROM royan_prescriptions p JOIN royan_users u ON u.id::text = p.prescribed_by OR lower(u.email) = lower(p.prescribed_by)
+                              WHERE p.encounter_id = %s) x WHERE u IS NOT NULL""", (e["id"], e["encounter_id"]))
+    duty = _on_duty(conn, ["doctor", "nurse"])
+    return [u for u in dict.fromkeys([*(r["u"] for r in rows), *(u for us in duty.values() for u in us)]) if u != str(user.get("sub"))]
+
+
+def drug_changed(encounter_id: Any, user: Dict[str, Any], text: str) -> None:
+    """A drug on an open emergency was changed or stopped: it shows in what has happened and the team is told at once."""
+    try:
+        with tx() as conn:
+            r = q1(conn, "SELECT id FROM royan_emergencies WHERE encounter_id = %s AND closed_at IS NULL", (encounter_id,))
+            if not r:
+                return
+            e = _get(conn, r["id"])
+            _event(conn, r["id"], user, "drug", text=text)
+            _bell(conn, _treating(conn, e, user), r["id"], f"EMERGENCY {e['patient_name']}: {text}", f"By {_name(conn, user)}", user.get("sub"))
+        _push("emergency_update", r["id"])
+    except Exception as exc:
+        logger.warning("emergency drug note failed: %s", exc)
+
+
+def details(eid: int, user: Dict[str, Any], given: Dict[str, Any]) -> None:
+    """What becomes known as it goes along: what happened, where they are, how old, male or female."""
+    labels = {"complaint": "What happened", "place": "Where", "age_about": "About", "gender": "Sex"}
+    given = {k: (str(v).strip() or None) for k, v in given.items() if k in labels and v is not None}
+    with tx() as conn:
+        e = _get(conn, eid)
+        new = {k: v for k, v in given.items() if v != e.get(k)}
+        if not new:
+            return
+        if new.get("gender"):
+            ex(conn, "UPDATE royan_patients SET gender = %s, updated_at = now() WHERE id = %s", (new["gender"], e["patient_id"]))
+        for k in ("complaint", "place", "age_about"):
+            if k in new:
+                ex(conn, f"UPDATE royan_emergencies SET {k} = %s WHERE id = %s", (new[k], eid))
+        if new.get("complaint"):      # the queue and the bed request say it too
+            ex(conn, "UPDATE royan_encounters SET chief_complaint = %s WHERE id = %s", (new["complaint"], e["encounter_id"]))
+            ex(conn, "UPDATE royan_admission_requests SET reason = %s, updated_at = now() WHERE encounter_id = %s AND status = 'pending'",
+               (f"Emergency: {new['complaint']}", e["encounter_id"]))
+        _event(conn, eid, user, "details", text="; ".join(f"{labels[k]}: {v or 'cleared'}" for k, v in new.items()))
+    _push("emergency_update", eid)
+    realtime_hub.publish("encounter_updates", {"event": "encounter_updated", "encounter_id": e["encounter_id"]})
+    invalidate_cache_tags("hospital", "patient_flow", "queue", "encounters")
 
 
 def check(eid: int, user: Dict[str, Any], text: str, done: bool) -> None:
@@ -412,9 +538,16 @@ def close(eid: int, user: Dict[str, Any], outcome: str, text: Optional[str]) -> 
         e = _get(conn, eid, open_only=True)
         ex(conn, "UPDATE royan_emergencies SET closed_at = now(), closed_by_name = %s, outcome = %s WHERE id = %s", (_name(conn, user), outcome, eid))
         _event(conn, eid, user, "closed", code=outcome, text=text)
+        if outcome not in ("admitted", "theatre") and not q1(conn, "SELECT 1 FROM royan_beds WHERE current_encounter_id = %s LIMIT 1", (e["encounter_id"],)):
+            # not staying: no longer waiting for a bed, so the visit is finished from the OPD queue
+            ex(conn, "UPDATE royan_admission_requests SET status = 'cancelled', decided_at = now(), decision_note = %s, updated_at = now() WHERE encounter_id = %s AND status = 'pending'",
+               (OUTCOMES[outcome], e["encounter_id"]))
+            ex(conn, "UPDATE royan_encounters SET encounter_type = 'outpatient' WHERE id = %s", (e["encounter_id"],))
     if outcome != "false_alarm":
         settle(int(e["encounter_id"]), user)
     _push("emergency_update", eid)
+    realtime_hub.publish("encounter_updates", {"event": "encounter_updated", "encounter_id": e["encounter_id"]})
+    invalidate_cache_tags("hospital", "patient_flow", "queue", "encounters")
     audit_event("emergency_closed", {"emergency_id": eid, "outcome": outcome}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(e["encounter_id"]))
 
 
