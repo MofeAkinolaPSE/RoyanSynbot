@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { UnitCostsPanel } from "@/components/books/UnitCostsPanel";
 import { BrandListsTab } from "@/components/pharmacy/BrandListsTab";
-import { ConsumablesInUseTab } from "@/components/pharmacy/ConsumablesInUseTab";
+import { ConsumablesTab } from "@/components/pharmacy/ConsumablesTab";
+import { StockOrders } from "@/components/procurement/StockOrders";
 import { StockVsOwedTab } from "@/components/pharmacy/StockVsOwedTab";
 import { FreeStockTab, FreeStockReminder } from "@/components/pharmacy/FreeStockTab";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -57,14 +59,6 @@ const TIER_PILLS = [
   { value: "ADEQUATE", label: "Adequate" },
 ];
 
-const REPLENISH_STATUS_COLORS: Record<string, string> = {
-  recommended: "bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 border-yellow-500/30",
-  approved:    "bg-blue-500/20 text-blue-700 dark:text-blue-400 border-blue-500/30",
-  ordered:     "bg-purple-500/20 text-purple-700 dark:text-purple-400 border-purple-500/30",
-  received:    "bg-green-500/20 text-green-700 dark:text-green-400 border-green-500/30",
-  cancelled:   "bg-slate-500/20 text-slate-700 dark:text-slate-300 border-slate-500/30",
-};
-
 const EMPTY_DRUG_FORM = {
   generic_name: "", brand_name: "", category: "drug", form: "tablet", strength: "", unit: "tablet",
   lead_time_days: "", safety_stock_days: "", reorder_level: "",
@@ -88,6 +82,14 @@ export default function Inventory() {
 
   const [openDrugId, setOpenDrugId] = useState<number | null>(null);
   const [panelInitialTab, setPanelInitialTab] = useState<string | undefined>(undefined);
+  // "Record arrival" on a stock order opens the drug straight on Receive stock (?receive=<drug>); ?tab= opens a tab
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const receive = Number(params.get("receive")), t = params.get("tab");
+    if (receive) { setPanelInitialTab("receive"); setOpenDrugId(receive); }
+    if (t) setTab(t);
+    if (receive || t) setParams({}, { replace: true });
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   const [addDrugOpen, setAddDrugOpen] = useState(false);
   const [drugForm, setDrugForm] = useState({ ...EMPTY_DRUG_FORM });
   const [invoice, setInvoice] = useState<InvoiceState>(emptyInvoice); // item 6.1: the supplier's invoice with the delivery
@@ -188,13 +190,6 @@ export default function Inventory() {
   const vaccines: any[] = (vaccineUsageData?.rows ?? []).filter((v: any) =>
     !debouncedSearch || String(v.item ?? "").toLowerCase().includes(debouncedSearch.toLowerCase()));
 
-  const { data: replenData } = useQuery({
-    queryKey: ["inventory-replenishment"],
-    queryFn: () => api.hospital.pharmacy.listReplenishmentRequests(),
-    enabled: tab === "replenishment",
-  });
-  const replenishmentRequests: any[] = replenData?.requests ?? [];
-
   // ── Mutations ──────────────────────────────────────────────────────────────
   const invalidateInventory = () => {
     void qc.invalidateQueries({ queryKey: ["inventory-summary"] });
@@ -265,20 +260,11 @@ export default function Inventory() {
       unit: reorderForm.unit || undefined,
     }),
     onSuccess: () => {
-      toast({ title: "Replenishment requested" });
+      toast({ title: "Requested", description: "It is in Stock orders, waiting for approval." });
+      setTab("replenishment");
       setReorderOpen(false);
       setReorderForm({ ...EMPTY_REORDER_FORM });
-      void qc.invalidateQueries({ queryKey: ["inventory-replenishment"] });
-      invalidateInventory();
-    },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
-  });
-
-  const updateReplenishStatusMut = useMutation({
-    mutationFn: ({ id, status }: { id: number | string; status: string }) => api.hospital.pharmacy.updateReplenishmentStatus(id, status),
-    onSuccess: () => {
-      toast({ title: "Request updated" });
-      void qc.invalidateQueries({ queryKey: ["inventory-replenishment"] });
+      void qc.invalidateQueries({ queryKey: ["procurement"] });
       invalidateInventory();
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -321,7 +307,7 @@ export default function Inventory() {
         {[
           { label: "Total SKUs",     value: summary.total_skus ?? 0,                icon: <Boxes className="h-4 w-4" />,        color: "text-blue-400",
             hint: "Show all stock",      onClick: () => { setTab("stock"); setCategory(""); setRiskTier(""); } },
-          { label: "Stock Value",    value: `₦${Number(summary.stock_value ?? 0).toLocaleString()}`, icon: <Package className="h-4 w-4" />, color: "text-slate-400",
+          { label: "Stock Value",    value: `₦${Math.round(Number(summary.stock_value ?? 0)).toLocaleString()}`, icon: <Package className="h-4 w-4" />, color: "text-slate-400",
             hint: "Open the stock list",  onClick: () => { setTab("stock"); setCategory(""); setRiskTier(""); } },
           { label: "Critical",       value: tierCounts.CRITICAL ?? 0,               icon: <AlertOctagon className="h-4 w-4" />, color: (tierCounts.CRITICAL ?? 0) > 0 ? "text-red-500" : "text-slate-400",
             hint: "Show critical items",  onClick: () => { setTab("stock"); setRiskTier("CRITICAL"); } },
@@ -330,7 +316,7 @@ export default function Inventory() {
           { label: "Expiring Soon",  value: summary.expiring_soon_count ?? 0,       icon: <Eye className="h-4 w-4" />,          color: (summary.expiring_soon_count ?? 0) > 0 ? "text-amber-500" : "text-slate-400",
             hint: "Open expired stock",   onClick: () => setTab("expired") },
           { label: "Pending Reorders", value: summary.pending_replenishment_count ?? 0, icon: <Truck className="h-4 w-4" />,   color: "text-blue-400",
-            hint: "Open replenishment",   onClick: () => setTab("replenishment") },
+            hint: "Open the stock orders",   onClick: () => setTab("replenishment") },
         ].map(k => (
           <button key={k.label} type="button" onClick={k.onClick} title={k.hint} className="text-left">
             <Card className="h-full transition-colors hover:border-primary/40 hover:bg-muted/30">
@@ -352,13 +338,13 @@ export default function Inventory() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList data-tour-id="inventory-tabs">
           <TabsTrigger value="stock">Stock</TabsTrigger>
+          <TabsTrigger value="consumables">Consumables</TabsTrigger>
           <TabsTrigger value="trending">Trending</TabsTrigger>
-          <TabsTrigger value="replenishment">Replenishment</TabsTrigger>
+          <TabsTrigger value="replenishment">Stock orders{summary.pending_replenishment_count ? ` (${summary.pending_replenishment_count})` : ""}</TabsTrigger>
           <TabsTrigger value="expired">Expired Stock</TabsTrigger>
           <TabsTrigger value="costs">Unit costs</TabsTrigger>
           <TabsTrigger value="free" data-tour-id="inventory-free-stock">Free stock</TabsTrigger>
           <TabsTrigger value="brands">Brands by payer</TabsTrigger>
-          <TabsTrigger value="in-use">Consumables in use</TabsTrigger>
           <TabsTrigger value="owed">Stock vs owed</TabsTrigger>
           <TabsTrigger value="report">Report</TabsTrigger>
         </TabsList>
@@ -368,9 +354,9 @@ export default function Inventory() {
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2">
               {CATEGORY_TABS.map(c => (
-                <button key={c.value} onClick={() => setCategory(c.value)}
+                <button key={c.value} onClick={() => (c.value === "consumable" ? setTab("consumables") : setCategory(c.value))}
                   className={cn("rounded-full border px-3 py-1 text-xs transition-colors",
-                    category === c.value ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
+                    category === c.value ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                   {c.label}
                 </button>
               ))}
@@ -386,7 +372,7 @@ export default function Inventory() {
               {TIER_PILLS.map(t => (
                 <button key={t.value} onClick={() => setRiskTier(t.value)}
                   className={cn("rounded-full border px-3 py-1 text-xs transition-colors",
-                    riskTier === t.value ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
+                    riskTier === t.value ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                   {t.label}
                 </button>
               ))}
@@ -513,60 +499,8 @@ export default function Inventory() {
           </div>
         </TabsContent>
 
-        {/* ── Replenishment Tab ─────────────────────────────────────────── */}
-        <TabsContent value="replenishment" className="space-y-4">
-          <Card className="mt-4">
-            <CardContent className="p-0">
-              {replenishmentRequests.length === 0 ? (
-                <p className="px-4 py-6 text-sm text-center text-muted-foreground">No replenishment requests</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Drug</TableHead><TableHead>Qty</TableHead><TableHead>Ward</TableHead>
-                      <TableHead>Urgency</TableHead><TableHead>Status</TableHead><TableHead>Requested</TableHead><TableHead>Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {replenishmentRequests.map((r: any) => (
-                      <TableRow key={r.id}>
-                        <TableCell className="text-sm font-medium">{r.sku}</TableCell>
-                        <TableCell className="text-sm tabular-nums">{r.requested_qty}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{r.ward ?? "—"}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground capitalize">{r.urgency ?? "—"}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className={cn("text-xs capitalize", REPLENISH_STATUS_COLORS[r.status] ?? "")}>{r.status}</Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{elapsed(r.created_at)}</TableCell>
-                        <TableCell>
-                          <div className="flex gap-1">
-                            {r.status === "recommended" && (
-                              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs"
-                                onClick={() => updateReplenishStatusMut.mutate({ id: r.id, status: "approved" })}>Approve</Button>
-                            )}
-                            {r.status === "approved" && (
-                              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs"
-                                onClick={() => updateReplenishStatusMut.mutate({ id: r.id, status: "ordered" })}>Mark Ordered</Button>
-                            )}
-                            {r.status === "ordered" && (
-                              <span className="px-2 text-xs text-muted-foreground" title="Closes by itself when the stock is received here or delivered through Roy Books">
-                                closes on receipt
-                              </span>
-                            )}
-                            {!["received", "cancelled"].includes(r.status) && (
-                              <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-red-500"
-                                onClick={() => updateReplenishStatusMut.mutate({ id: r.id, status: "cancelled" })}>Cancel</Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+        {/* the same list as Pharmacy procurement › Stock orders */}
+        <TabsContent value="replenishment" className="mt-4"><StockOrders /></TabsContent>
 
         <TabsContent value="expired" className="mt-4">
           <ExpiredStockTab />
@@ -576,7 +510,7 @@ export default function Inventory() {
         <TabsContent value="costs" className="mt-4"><UnitCostsPanel /></TabsContent>
         <TabsContent value="free" className="mt-4"><FreeStockTab /></TabsContent>
         <TabsContent value="brands" className="mt-4"><BrandListsTab /></TabsContent>
-        <TabsContent value="in-use" className="mt-4"><ConsumablesInUseTab /></TabsContent>
+        <TabsContent value="consumables" className="mt-4"><ConsumablesTab onOpen={(id, t) => { setPanelInitialTab(t); setOpenDrugId(id); }} /></TabsContent>
         <TabsContent value="owed" className="mt-4"><StockVsOwedTab /></TabsContent>
 
         <TabsContent value="report" className="mt-4">
@@ -720,7 +654,7 @@ export default function Inventory() {
       {/* ── Reorder / Replenishment Dialog ─────────────────────────────────── */}
       <Dialog open={reorderOpen} onOpenChange={setReorderOpen}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Request Replenishment — {reorderForm.drug_name}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Request stock: {reorderForm.drug_name}</DialogTitle></DialogHeader>
           <div className="space-y-3 py-2">
             <div className="space-y-1">
               <Label className="text-xs">Quantity</Label>

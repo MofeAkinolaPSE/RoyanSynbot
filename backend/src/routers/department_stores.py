@@ -78,6 +78,13 @@ def store_add(department: str, payload: Dict[str, Any] = Body(...), user=Depends
     return _run(lambda c, x: dept_stock.add_item(c, x, {**_dates(payload), "department": department}), user)
 
 
+@router.post("/inventory/departments/{department}/items/edit")
+def store_edit(department: str, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    """Correct an item's name, code or reorder level, or take it off the store's list."""
+    _can_move(user)
+    return _run(lambda c, x: dept_stock.edit_item(c, x, department, payload), user)
+
+
 @router.get("/inventory/department-stock/{stock_id}")
 def store_item(stock_id: int, user=Depends(verify_jwt)):
     def fn(conn, ctx):

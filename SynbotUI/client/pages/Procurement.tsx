@@ -1,5 +1,5 @@
 /**
- * Procurement & Stores (reportGUide.md s6): what to order, the stock orders, and who we buy from.
+ * Pharmacy procurement (reportGUide.md s6): what to order, the stock orders, and who we buy from.
  *
  * Reorder plan: live shelf stock against what the pharmacy actually dispensed (180 days to the last
  * day dispensing data reaches). Stock orders: requested -> approved -> with the supplier -> received.
@@ -8,7 +8,7 @@
  */
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Boxes, Building2, Package, ShoppingCart, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -24,8 +24,9 @@ import { KpiStrip } from "@/components/workspace/KpiStrip";
 import { FilterBar } from "@/components/workspace/FilterBar";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
-import { fmtDay, ReportButton } from "./ReportComposer";
+import { fmtDay } from "./ReportComposer";
 import { ByStore } from "@/components/procurement/StoreStory";
+import { StockOrders, useOrdersChanged } from "@/components/procurement/StockOrders";
 
 type Dict = Record<string, any>;
 const N = (v: any) => (v === null || v === undefined ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 1 }));
@@ -40,14 +41,9 @@ const PLAN: Record<string, { label: string; cls: string }> = {
   healthy: { label: "Enough", cls: "border-emerald-500 text-emerald-600" },
   no_recent_use: { label: "No recent use", cls: "text-muted-foreground" },
 };
-const ORDER: Record<string, string> = { recommended: "Requested", approved: "Approved", ordered: "With supplier", received: "Received", cancelled: "Cancelled" };
-const PLACERS = ["pharmacist", "ops", "management", "admin"];
-const APPROVERS = ["pharmacist", "ops", "finance", "management", "admin"];
-
 const PROCURE_READ = ["pharmacist", "ops", "finance", "quality_assurance", "management", "admin"];
 
 export default function Procurement() {
-  const qc = useQueryClient();
   const { roles } = useAuth();
   // Store keepers see only their stores' orders and deliveries; the pharmacy plan, orders and suppliers need procurement access.
   const full = roles.some((r) => PROCURE_READ.includes(r));
@@ -56,18 +52,18 @@ export default function Procurement() {
   const setTab = (t: string) => { const p = new URLSearchParams(params); p.set("tab", t); setParams(p, { replace: true }); };
   const ov = useQuery({ queryKey: ["procurement", "overview"], queryFn: () => api.stores.overview(), enabled: full });
   const o: Dict = ov.data ?? {};
-  const refresh = () => { void qc.invalidateQueries({ queryKey: ["procurement"] }); };
+  const refresh = useOrdersChanged();
 
   if (!full) return (
     <div className="flex flex-col gap-5">
-      <PageHeader icon={ShoppingCart} title="Procurement & Stores" subtitle="Each store's latest orders and deliveries" />
+      <PageHeader icon={ShoppingCart} title="Stores: orders & deliveries" subtitle="Each store's latest orders and deliveries" />
       <ByStore />
     </div>
   );
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader icon={ShoppingCart} title="Procurement & Stores"
+      <PageHeader icon={ShoppingCart} title="Pharmacy procurement"
         subtitle={`What to order, stock orders and suppliers · use measured to ${fmtDay(o.demand_to) || "…"} · purchases to ${fmtDay(o.purchases_to) || "…"}`} />
       <KpiStrip items={[
         { label: "To order now", value: N((o.out_of_stock ?? 0) + (o.reorder_now ?? 0)), icon: AlertTriangle,
@@ -87,8 +83,8 @@ export default function Procurement() {
           <TabsTrigger value="stores">By store</TabsTrigger>
           <TabsTrigger value="suppliers">Suppliers</TabsTrigger>
         </TabsList>
-        <TabsContent value="plan" className="mt-4"><Plan onRaised={refresh} /></TabsContent>
-        <TabsContent value="orders" className="mt-4"><Orders roles={roles} onChange={refresh} /></TabsContent>
+        <TabsContent value="plan" className="mt-4"><Plan onRaised={() => { refresh(); setTab("orders"); }} onOrders={() => setTab("orders")} /></TabsContent>
+        <TabsContent value="orders" className="mt-4"><StockOrders /></TabsContent>
         <TabsContent value="stores" className="mt-4"><ByStore /></TabsContent>
         <TabsContent value="suppliers" className="mt-4"><Suppliers /></TabsContent>
       </Tabs>
@@ -96,7 +92,7 @@ export default function Procurement() {
   );
 }
 
-function Plan({ onRaised }: { onRaised: () => void }) {
+function Plan({ onRaised, onOrders }: { onRaised: () => void; onOrders: () => void }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("needs");
   const [raise, setRaise] = useState<Dict | null>(null);
@@ -139,7 +135,7 @@ function Plan({ onRaised }: { onRaised: () => void }) {
                     <TableCell className="text-right tabular-nums font-medium">{i.suggested_qty ? N(i.suggested_qty) : "—"}{i.suggested_value ? <div className="text-xs text-muted-foreground">{M(i.suggested_value)}</div> : null}</TableCell>
                     <TableCell className="text-xs">{i.last_supplier ?? <span className="text-muted-foreground">no purchase recorded</span>}{i.last_cost ? <div className="text-muted-foreground">₦{N(i.last_cost)} · {fmtDay(i.last_bought)}</div> : null}</TableCell>
                     <TableCell className="text-right">
-                      {i.open_orders ? <span className="text-xs text-muted-foreground">order open</span>
+                      {i.open_orders ? <Button size="sm" variant="ghost" className="text-primary" onClick={onOrders}>See the order</Button>
                         : <Button size="sm" variant="outline" onClick={() => setRaise(i)}>Request</Button>}
                     </TableCell>
                   </TableRow>
@@ -163,7 +159,7 @@ function RaiseDialog({ item, onClose, onDone }: { item: Dict | null; onClose: ()
   const m = useMutation({
     mutationFn: () => api.stores.raise({ formulary_id: item!.formulary_id, quantity: Number(qty), notes: notes || undefined,
                                                urgency: item!.status === "out_of_stock" ? "urgent" : "routine", supplier_id: item!.last_supplier_id || undefined }),
-    onSuccess: () => { toast.success("Stock order requested - it now waits for approval"); onDone(); onClose(); },
+    onSuccess: () => { toast.success("Requested. It is in Stock orders, waiting for approval"); onDone(); onClose(); },
     onError: (e: any) => toast.error(e?.message || "Could not request the order"),
   });
   return (
@@ -175,109 +171,6 @@ function RaiseDialog({ item, onClose, onDone }: { item: Dict | null; onClose: ()
         <div className="space-y-1.5"><Label>Notes</Label><Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
         <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button disabled={!(Number(qty) > 0) || m.isPending} onClick={() => m.mutate()}>Request</Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function Orders({ roles, onChange }: { roles: string[]; onChange: () => void }) {
-  const [status, setStatus] = useState("open");
-  const [placing, setPlacing] = useState<Dict | null>(null);
-  const [cancelling, setCancelling] = useState<Dict | null>(null);
-  const q = useQuery({ queryKey: ["procurement", "orders", status], queryFn: () => api.stores.orders(status || undefined) });
-  const can = (list: string[]) => roles.some((r) => list.includes(r));
-  const approve = useMutation({
-    mutationFn: (id: number) => api.stores.approve(id),
-    onSuccess: () => { toast.success("Approved"); onChange(); }, onError: (e: any) => toast.error(e?.message || "Could not approve"),
-  });
-  return (
-    <div className="space-y-3">
-      <FilterBar selects={[{ label: "Status", value: status, onChange: setStatus, placeholder: "All orders",
-        options: [{ value: "open", label: "Open" }, ...Object.entries(ORDER).map(([k, v]) => ({ value: k, label: v }))] }]} />
-      <div className="rounded-xl border bg-card">
-        <Table>
-          <TableHeader><TableRow><TableHead>Order</TableHead><TableHead>Drug</TableHead><TableHead className="text-right">Qty</TableHead>
-            <TableHead>Status</TableHead><TableHead>Supplier · expected</TableHead><TableHead>Raised</TableHead><TableHead /></TableRow></TableHeader>
-          <TableBody>
-            {(q.data?.orders ?? []).length === 0 && <TableRow><TableCell colSpan={7} className="py-6 text-center text-sm text-muted-foreground">No orders.</TableCell></TableRow>}
-            {(q.data?.orders ?? []).map((r: Dict) => (
-              <TableRow key={r.id}>
-                <TableCell className="text-xs text-muted-foreground">#{r.id}{r.urgency && r.urgency !== "routine" ? <Badge variant="outline" className="ml-1 border-red-400 text-xs text-red-600">{r.urgency}</Badge> : null}</TableCell>
-                <TableCell className="font-medium">{r.drug}</TableCell>
-                <TableCell className="text-right tabular-nums">{N(r.requested_qty)}{r.received_qty ? <div className="text-xs text-muted-foreground">got {N(r.received_qty)}</div> : null}</TableCell>
-                <TableCell><Badge variant="outline">{ORDER[r.status] ?? r.status}</Badge>{r.overdue && <div className="text-xs text-red-600">overdue</div>}</TableCell>
-                <TableCell className="text-xs">{r.supplier ?? "—"}{r.expected_date ? <div className="text-muted-foreground">expected {fmtDay(r.expected_date)}</div> : null}
-                  {r.status === "received" && <div className="text-muted-foreground">received {fmtDay(r.fulfilled_at)} ({(r.received_source ?? "").replace(/_/g, " ")})</div>}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{fmtDay(r.created_at)}<div>{r.created_by_name}</div></TableCell>
-                <TableCell className="text-right">
-                  <div className="flex flex-wrap justify-end gap-1">
-                    {r.status === "recommended" && can(APPROVERS) && <Button size="sm" variant="outline" disabled={approve.isPending} onClick={() => approve.mutate(r.id)}>Approve</Button>}
-                    {r.status === "approved" && can(PLACERS) && <Button size="sm" variant="outline" onClick={() => setPlacing(r)}>Place with supplier</Button>}
-                    {r.status === "ordered" && <span className="px-1 text-xs text-muted-foreground" title="Closes by itself when the stock is received">closes on receipt</span>}
-                    {["recommended", "approved", "ordered"].includes(r.status) && can(PLACERS) && <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setCancelling(r)}>Cancel</Button>}
-                    <ReportButton type="stock_order" kind="stock_order" id={r.id} label="Report" />
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-      <PlaceDialog order={placing} onClose={() => setPlacing(null)} onDone={onChange} />
-      <CancelDialog order={cancelling} onClose={() => setCancelling(null)} onDone={onChange} />
-    </div>
-  );
-}
-
-function PlaceDialog({ order, onClose, onDone }: { order: Dict | null; onClose: () => void; onDone: () => void }) {
-  const sup = useQuery({ queryKey: ["procurement", "suppliers"], queryFn: () => api.stores.suppliers(), enabled: !!order });
-  const [supplier, setSupplier] = useState("");
-  const [date, setDate] = useState("");
-  const [forId, setForId] = useState<number | null>(null);
-  if (order && forId !== order.id) {
-    setForId(order.id); setSupplier(order.supplier_id ?? "");
-    setDate(new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10));
-  }
-  const list: Dict[] = sup.data?.suppliers ?? [];
-  const m = useMutation({
-    mutationFn: () => api.stores.place(order!.id, { supplier_id: supplier, expected_date: date }),
-    onSuccess: () => { toast.success("Placed - it will close when the stock is received"); onDone(); onClose(); },
-    onError: (e: any) => toast.error(e?.message || "Could not place the order"),
-  });
-  return (
-    <Dialog open={!!order} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Place with supplier: {order?.drug}</DialogTitle>
-          <DialogDescription>{order ? `${N(order.requested_qty)} units` : ""}</DialogDescription></DialogHeader>
-        <div className="space-y-1.5">
-          <Label>Supplier</Label>
-          <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={supplier} onChange={(e) => setSupplier(e.target.value)}>
-            <option value="">Choose a supplier</option>
-            {list.map((s) => <option key={s.id} value={s.id}>{s.name}{s.spend_12m ? ` - ${M(s.spend_12m)} in 12 months` : ""}</option>)}
-          </select>
-        </div>
-        <div className="space-y-1.5"><Label>Expected delivery</Label><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
-        <DialogFooter><Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={!supplier || !date || m.isPending} onClick={() => m.mutate()}>Place order</Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function CancelDialog({ order, onClose, onDone }: { order: Dict | null; onClose: () => void; onDone: () => void }) {
-  const [reason, setReason] = useState("");
-  const m = useMutation({
-    mutationFn: () => api.stores.cancel(order!.id, reason),
-    onSuccess: () => { toast.success("Order cancelled"); setReason(""); onDone(); onClose(); },
-    onError: (e: any) => toast.error(e?.message || "Could not cancel"),
-  });
-  return (
-    <Dialog open={!!order} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Cancel order #{order?.id}</DialogTitle><DialogDescription>{order?.drug}</DialogDescription></DialogHeader>
-        <div className="space-y-1.5"><Label>Reason</Label><Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
-        <DialogFooter><Button variant="ghost" onClick={onClose}>Keep it</Button>
-          <Button variant="destructive" disabled={!reason.trim() || m.isPending} onClick={() => m.mutate()}>Cancel order</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

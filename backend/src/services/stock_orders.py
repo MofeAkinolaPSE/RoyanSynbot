@@ -195,6 +195,13 @@ def _names(conn, ids) -> Dict[str, str]:
     return {r["id"]: r["name"] for r in rows}
 
 
+def _changed() -> None:
+    """An order was raised, closed or cancelled: the plan and the pharmacy's "Pending reorders" figure are read afresh."""
+    _CACHE.pop("plan", None)
+    from src.cache import invalidate_cache_tags
+    invalidate_cache_tags("pharmacy", "inventory")
+
+
 def orders(status: Optional[str] = None, limit: int = 300) -> Dict[str, Any]:
     with tx() as conn:
         where, args = "", []
@@ -238,7 +245,7 @@ def raise_order(user: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
                (f["name"], fid, qty, str(user.get("sub") or "system"), (data.get("notes") or "").strip() or None,
                 data.get("urgency") if data.get("urgency") in ("routine", "urgent", "stat") else "routine",
                 data.get("unit"), data.get("supplier_id") or None))
-    _CACHE.pop("plan", None)
+    _changed()
     return {"id": r["id"]}
 
 
@@ -277,7 +284,7 @@ def cancel(user: Dict[str, Any], oid: int, reason: str) -> Dict[str, Any]:
         if o["status"] not in OPEN:
             raise OrderError("This order is already closed")
         ex(conn, "UPDATE royan_replenishment_requests SET status='cancelled', cancelled_reason=%s WHERE id=%s", (reason.strip(), oid))
-    _CACHE.pop("plan", None)
+    _changed()
     return {"id": oid, "status": "cancelled"}
 
 
@@ -292,7 +299,7 @@ def receive_for(conn, formulary_id: Optional[int], quantity: float, source: str,
         return None
     ex(conn, """UPDATE royan_replenishment_requests SET status='received', fulfilled_at=now(), received_qty=%s,
                 received_source=%s, received_ref=%s WHERE id=%s""", (quantity, source, ref, o["id"]))
-    _CACHE.pop("plan", None)
+    _changed()
     return o["id"]
 
 

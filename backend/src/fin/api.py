@@ -1063,6 +1063,12 @@ def price_review(request: Request):
     return _run(request, lambda c, x: hospital.price_review(c), "inventory.view")
 
 
+@router.post("/inventory/price-review/confirm-all")
+def confirm_all_prices(request: Request):
+    """Confirm every price on the list that is not below cost."""
+    return _run(request, lambda c, x: hospital.confirm_all_prices(c, x))
+
+
 @router.get("/inventory/counts/{count_id}")
 def get_count(count_id: str, request: Request):
     return _run(request, lambda c, x: inventory.get_count(c, x.entity_id, count_id), "inventory.view")

@@ -129,6 +129,34 @@ def upsert_formulary_drug(payload: Dict[str, Any]) -> Dict[str, Any]:
 # Batches (FEFO)
 # ─────────────────────────────────────────────────────────────────────────────
 
+def list_consumables() -> Dict[str, Any]:
+    """Every consumable the pharmacy keeps, whether or not any is on the shelf (the stock cards only show what is in
+    stock, so gloves that had run out could not be found at all), with its batches. Removed items come last, marked."""
+    rows = _q(f"""
+        SELECT f.id, f.code, f.generic_name AS name, f.brand_name, f.strength, f.unit, f.is_active, f.charge_to_patient, f.reorder_level,
+               COALESCE(s.on_hand, 0) AS on_hand, COALESCE(s.expired, 0) AS expired, s.nearest_expiry, COALESCE(s.value, 0) AS value,
+               COALESCE(s.batches, '[]'::json) AS batches, c.unit_cost AS cost, r.price,
+               (SELECT MAX(d.dispensed_at) FROM public.{TABLE_DISPENSING} d WHERE d.formulary_id = f.id) AS last_given
+          FROM public.{TABLE_DRUG_FORMULARY} f
+          LEFT JOIN LATERAL (
+               SELECT SUM(b.quantity_on_hand) FILTER (WHERE b.ok) AS on_hand, SUM(b.quantity_on_hand) FILTER (WHERE b.gone) AS expired,
+                      MIN(b.expiry_date) FILTER (WHERE b.ok) AS nearest_expiry, SUM(b.quantity_on_hand * COALESCE(b.unit_cost, 0)) AS value,
+                      json_agg(json_build_object('id', b.id, 'batch_number', b.batch_number, 'quantity', b.quantity_on_hand, 'unit_cost', b.unit_cost,
+                                                 'expiry_date', b.expiry_date, 'expired', b.gone) ORDER BY b.ok DESC, b.received_at DESC NULLS LAST) AS batches
+                 FROM (SELECT x.*, (x.expiry_date < CURRENT_DATE) IS TRUE AS gone,
+                              COALESCE(x.status, 'AVAILABLE') = 'AVAILABLE' AND (x.expiry_date IS NULL OR x.expiry_date >= CURRENT_DATE) AS ok
+                         FROM public.{TABLE_INVENTORY_BATCHES} x WHERE x.formulary_id = f.id AND x.quantity_on_hand > 0) b) s ON true
+          LEFT JOIN LATERAL (SELECT unit_cost FROM public.{TABLE_INVENTORY_BATCHES} x WHERE x.formulary_id = f.id AND x.unit_cost > 0
+                             ORDER BY x.received_at DESC NULLS LAST, x.id DESC LIMIT 1) c ON true
+          LEFT JOIN LATERAL (SELECT COALESCE(NULLIF(mrp, 0), NULLIF(sale_price, 0)) AS price FROM royan_pharmacy_item_rates
+                             WHERE formulary_id = f.id AND is_active ORDER BY created_at DESC, id DESC LIMIT 1) r ON true
+         WHERE f.category = 'consumable'
+         ORDER BY f.is_active DESC, lower(f.generic_name)""")
+    live = [r for r in rows if r["is_active"]]
+    return {"items": rows, "count": len(live), "in_stock": sum(1 for r in live if float(r["on_hand"]) > 0),
+            "out_of_stock": sum(1 for r in live if float(r["on_hand"]) <= 0), "value": round(sum(float(r["value"]) for r in live), 2)}
+
+
 def list_live_batches(formulary_id: int) -> List[Dict[str, Any]]:
     """Batches that can actually be dispensed today.
 
