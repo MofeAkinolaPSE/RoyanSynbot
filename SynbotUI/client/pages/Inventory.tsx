@@ -314,7 +314,7 @@ export default function Inventory() {
           { label: "Warning",        value: tierCounts.WARNING ?? 0,                icon: <AlertTriangle className="h-4 w-4" />, color: (tierCounts.WARNING ?? 0) > 0 ? "text-amber-500" : "text-slate-400",
             hint: "Show warning items",   onClick: () => { setTab("stock"); setRiskTier("WARNING"); } },
           { label: "Expiring Soon",  value: summary.expiring_soon_count ?? 0,       icon: <Eye className="h-4 w-4" />,          color: (summary.expiring_soon_count ?? 0) > 0 ? "text-amber-500" : "text-slate-400",
-            hint: "Open expired stock",   onClick: () => setTab("expired") },
+            hint: "Open what is expiring",   onClick: () => setTab("expired") },
           { label: "Pending Reorders", value: summary.pending_replenishment_count ?? 0, icon: <Truck className="h-4 w-4" />,   color: "text-blue-400",
             hint: "Open the stock orders",   onClick: () => setTab("replenishment") },
         ].map(k => (
@@ -341,7 +341,7 @@ export default function Inventory() {
           <TabsTrigger value="consumables">Consumables</TabsTrigger>
           <TabsTrigger value="trending">Trending</TabsTrigger>
           <TabsTrigger value="replenishment">Stock orders{summary.pending_replenishment_count ? ` (${summary.pending_replenishment_count})` : ""}</TabsTrigger>
-          <TabsTrigger value="expired">Expired Stock</TabsTrigger>
+          <TabsTrigger value="expired">Expired & expiring</TabsTrigger>
           <TabsTrigger value="costs">Unit costs</TabsTrigger>
           <TabsTrigger value="free" data-tour-id="inventory-free-stock">Free stock</TabsTrigger>
           <TabsTrigger value="brands">Brands by payer</TabsTrigger>
