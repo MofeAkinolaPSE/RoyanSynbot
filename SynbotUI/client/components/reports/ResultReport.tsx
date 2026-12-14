@@ -377,7 +377,7 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
                 <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} />
                 {kind === "lab" && (
                   <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-medium"
-                    title="Print the names of the laboratory staff who reported and verified this result">
+                    title="On: the names and signatures of the laboratory staff print. Off: no names and no signature lines.">
                     <Switch checked={names} onCheckedChange={setNames} /> Lab staff names
                   </label>
                 )}

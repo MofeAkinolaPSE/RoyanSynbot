@@ -340,11 +340,12 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
       </div>
       {loaded && (rows.length === 0 ? <Empty>{all.length === 0 ? `Nothing on ${where}'s shelves.` : "No batches match."}</Empty> : (
         <div className="overflow-x-auto rounded-md border">
-          <Table className="min-w-[1180px] table-fixed">
+          <Table className="min-w-[1340px] table-fixed">
             <colgroup>
-              <col /><col className="w-[120px]" /><col className="w-[104px]" /><col className="w-[84px]" />
-              <col className="w-[190px]" /><col className="w-[190px]" /><col className="w-[118px]" />
-              <col className="w-[122px]" /><col className="w-[122px]" /><col className="w-[150px]" />
+              {/* the widths add up to less than the table: what is left over is the drug name's */}
+              <col /><col className="w-[120px]" /><col className="w-[104px]" /><col className="w-[78px]" />
+              <col className="w-[170px]" /><col className="w-[180px]" /><col className="w-[112px]" />
+              <col className="w-[122px]" /><col className="w-[122px]" /><col className="w-[120px]" />
             </colgroup>
             <TableHeader><TableRow className="align-bottom">
               <TableHead>{pharmacy ? "Drug" : "Item"}</TableHead><TableHead>Batch</TableHead><TableHead>Expiry</TableHead>

@@ -73,8 +73,8 @@ export function SignatureManager() {
             <span>
               <span className="font-medium">Show my name on receipts and scan reports</span>
               <span className="block text-xs text-muted-foreground">
-                Your signature and your role always print. Untick to leave your name off. Lab reports
-                print without names; "Lab staff names" on the report puts them on.
+                Your signature and your role print on these. Untick to leave your name off. Lab reports
+                print with no names or signatures; "Lab staff names" on the report puts them on.
               </span>
             </span>
           </label>
