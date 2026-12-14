@@ -14,6 +14,7 @@ import {
   DollarSign, RefreshCw, Loader2, ReceiptText, Building, AlertCircle,
   User, FilePlus2, AlertTriangle,
 } from "lucide-react";
+import { OpenStays } from "@/components/billing/OpenStays";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { motion } from "framer-motion";
@@ -159,6 +160,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
   });
   const unbilled: UnbilledEncounter[] = Array.isArray(unbilledData?.encounters) ? unbilledData.encounters : [];
   // Came only for a test and nothing chosen yet (registered at the front desk as lab / scan only)
+  const { data: staysData } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000 });
+  const stayCount: number = (staysData?.stays ?? []).filter((s: any) => s.items > 0).length;
   const isServiceOnly = (e: UnbilledEncounter) => ["lab", "scan", "investigation", "pharmacy"].includes(e.visit_purpose ?? "");
   const waitingTests = unbilled.filter((e) => isServiceOnly(e) && !e.unbilled_orders);
   const chooseTests = (e: UnbilledEncounter) =>
@@ -302,8 +305,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
           </TabsTrigger>
           <TabsTrigger value="unbilled" className="gap-1.5">
             Awaiting Generation
-            {unbilled.length > 0 && (
-              <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{unbilled.length}</span>
+            {unbilled.length + stayCount > 0 && (
+              <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{unbilled.length + stayCount}</span>
             )}
           </TabsTrigger>
           {!patientIdFilter && <TabsTrigger value="day" data-tour-id="billing-day-tab">End of day</TabsTrigger>}
@@ -331,7 +334,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               {["open", "all", ...BILL_STATUSES].map(s => (
                 <button key={s} onClick={() => setBillFilter(s)}
                   className={cn("h-7 rounded-full border px-3 text-xs capitalize transition-colors",
-                    billFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted")}>
+                    billFilter === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                   {s === "all" ? "All" : s === "open" ? "To collect" : s.replace(/_/g, " ")}
                 </button>
               ))}
@@ -459,7 +462,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
             {["all", ...CLAIM_STATUSES].map(s => (
               <button key={s} onClick={() => setClaimFilter(s)}
                 className={cn("h-7 rounded-full border px-3 text-xs capitalize transition-colors",
-                  claimFilter === s ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted")}>
+                  claimFilter === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                 {s === "all" ? "All" : s.replace(/_/g, " ")}
               </button>
             ))}
@@ -513,7 +516,9 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
 
         {/* Awaiting Generation tab */}
         <TabsContent value="unbilled" className="space-y-4">
-          <p className="mt-4 text-xs text-muted-foreground">
+          <OpenStays />
+          <h3 className="pt-2 text-sm font-semibold">Outpatients</h3>
+          <p className="text-xs text-muted-foreground">
             Visits with something not billed yet: drugs, tests, scans or procedures ordered but not on a bill, or a visit routed to billing with no bill.
             <b> Bill the orders</b> puts them on a bill with their prices; or click the row to write the bill by hand.
           </p>

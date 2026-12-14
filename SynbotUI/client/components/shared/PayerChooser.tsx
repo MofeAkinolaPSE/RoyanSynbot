@@ -14,6 +14,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Segmented } from "@/components/shared/Segmented";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
@@ -49,24 +50,18 @@ export function PayerChooser({ value, onChange, allowStaff = true, scancare = fa
     ["private", "Private"], ["hmo", "HMO"], ...(allowStaff ? [["staff", "Staff (RHS)"] as [PayerType, string]] : [])];
   return (
     <div className={cn("space-y-2", className)}>
-      <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
-        {types.map(([k, label]) => (
-          <button key={k} type="button" onClick={() => onChange({ type: k, scheme_id: "", member: value.type === k ? value.member : "" })}
-            className={cn("rounded px-3 py-1 font-medium", value.type === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>{label}</button>
-        ))}
-      </div>
+      <Segmented label="Who pays" value={value.type} options={types.map(([v, label]) => ({ value: v, label }))}
+        onChange={(k) => onChange({ type: k, scheme_id: "", member: value.type === k ? value.member : "" })} />
       {value.type === "scancare" && <p className="text-xs text-muted-foreground">The client pays at Scancare, at Scancare's own price list.</p>}
       {covered && (
         <div className={cn("grid gap-2", value.type === "staff" ? "grid-cols-1" : "grid-cols-2")}>
           <div className="space-y-1">
             <Label className="text-xs">{value.type === "staff" ? "Which staff? *" : "HMO *"}</Label>
             {value.type === "staff" ? (
-              <div className="flex flex-wrap gap-1.5">
+              <div>
                 {staff.isLoading && <span className="text-xs text-muted-foreground">Loading…</span>}
-                {options.map((o) => (
-                  <button key={o.id} type="button" onClick={() => onChange({ ...value, scheme_id: String(o.id) })}
-                    className={cn("rounded-md border px-3 py-1.5 text-xs font-medium", value.scheme_id === String(o.id) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}>{staffLabel(o.name)}</button>
-                ))}
+                <Segmented label="Which staff" value={value.scheme_id} onChange={(v) => onChange({ ...value, scheme_id: v })}
+                  options={options.map((o) => ({ value: String(o.id), label: staffLabel(o.name) }))} />
               </div>
             ) : (
             <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={value.scheme_id}

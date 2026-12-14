@@ -8,7 +8,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PayerChooser, SCANCARE_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { ReferrerPicker } from "@/components/radiology/ScancareReferrals";
-import { FlaskConical, Loader2, Plus, ReceiptText, ScanLine, UserPlus, X } from "lucide-react";
+import { Segmented } from "@/components/shared/Segmented";
+import { FlaskConical, Loader2, Plus, ReceiptText, ScanLine, Sparkles, UserPlus, X } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -47,7 +48,7 @@ export function ScancareBilling() {
       <div className="flex flex-wrap items-center gap-2">
         {STATUSES.map((s) => (
           <button key={s} onClick={() => setStatus(s)}
-                  className={cn("rounded-full border px-3 py-1 text-xs capitalize", status === s ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{s}</button>
+                  className={cn("rounded-full border px-3 py-1 text-xs capitalize", status === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{s}</button>
         ))}
         <Button size="sm" variant="outline" className="ml-auto gap-1.5" onClick={() => setRegister(true)}><UserPlus className="h-3.5 w-3.5" /> Register client</Button>
         <Button size="sm" className="gap-1.5" onClick={() => setWalkIn(true)}><Plus className="h-3.5 w-3.5" /> Walk-in registration</Button>
@@ -91,7 +92,9 @@ export function ScancareBilling() {
 
 type NewClient = { first_name: string; middle_name: string; last_name: string; phone: string; gender: string; date_of_birth: string };
 const NEW_CLIENT: NewClient = { first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "" };
-type Picked = { kind: "scan" | "lab"; id: number; name: string; list: number };
+/** `price` is what this client is charged when it was changed here; `special` is a test that is on no list. */
+type Picked = { kind: "scan" | "lab"; id: number; name: string; list: number; price?: string; special?: boolean };
+const NO_SPECIAL = { name: "", price: "", kind: "scan" as "scan" | "lab" };
 
 /** A client walks in: find them (or register them in a few fields), say who pays, pick scans, lab tests or both, and
  *  raise one Scancare invoice. The lab tests go on the hospital laboratory's queue by themselves; the sample is taken
@@ -103,14 +106,15 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
   const [client, setClient] = useState<any | null>(null);
   useEffect(() => { if (open && initialClient) setClient(initialClient); }, [open, initialClient]);
   const [newClient, setNewClient] = useState<NewClient | null>(null);
-  const [kind, setKind] = useState<"scan" | "lab">("scan");
+  const [kind, setKind] = useState<"scan" | "lab" | "special">("scan");
+  const [special, setSpecial] = useState(NO_SPECIAL);
   const [testQ, setTestQ] = useState("");
   const [picked, setPicked] = useState<Picked[]>([]);
   const [payer, setPayer] = useState<Payer>(SCANCARE_PAYER);
   const [source, setSource] = useState<"self" | "royan" | "doctor">("self");
   const [referrer, setReferrer] = useState<any | null>(null);
   const [indication, setIndication] = useState("");
-  const reset = () => { setQ(""); setClient(null); setNewClient(null); setKind("scan"); setTestQ(""); setPicked([]); setPayer(SCANCARE_PAYER); setSource("self"); setReferrer(null); setIndication(""); };
+  const reset = () => { setQ(""); setClient(null); setNewClient(null); setKind("scan"); setSpecial(NO_SPECIAL); setTestQ(""); setPicked([]); setPayer(SCANCARE_PAYER); setSource("self"); setReferrer(null); setIndication(""); };
   const found = useQuery({ queryKey: ["scancare-client", q], queryFn: () => api.hospital.patients.search(q), enabled: open && q.trim().length >= 2 && !client });
   const matches: any[] = found.data?.patients ?? (Array.isArray(found.data) ? found.data : []);
 
@@ -134,11 +138,17 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
   const prices = useQuery({ queryKey: ["scancare-prices"], queryFn: () => api.hospital.radiology.scancarePrices(),
                             enabled: open, staleTime: 300_000 });
   const own = prices.data;
-  const priceOf = (t: Picked) => Number(own?.[t.kind]?.[String(t.id)] || t.list || 0);
+  const listed = (t: Picked) => (t.special ? 0 : Number(own?.[t.kind]?.[String(t.id)] || t.list || 0));
+  const priceOf = (t: Picked) => (t.price !== undefined ? Number(t.price) || 0 : listed(t));
+  const charge = (t: Picked, price: string) => setPicked((ps) => ps.map((x) => (x === t ? { ...x, price } : x)));
+  const addSpecial = () => {
+    setPicked((ps) => [...ps, { kind: special.kind, id: -Date.now(), name: special.name.trim(), list: 0, price: special.price, special: true }]);
+    setSpecial({ ...NO_SPECIAL, kind: special.kind });
+  };
 
   const scans = useQuery({ queryKey: ["radiology-catalog-search", testQ], queryFn: () => api.hospital.clinical.searchRadiologyCatalog(testQ || undefined), enabled: open && kind === "scan" });
   const labs = useQuery({ queryKey: ["lab-catalog", testQ], queryFn: () => api.hospital.lab.listCatalog({ q: testQ.trim() || undefined }), enabled: open && kind === "lab", staleTime: 60_000 });
-  const catalogue: Picked[] = ((kind === "scan" ? scans : labs).data?.tests ?? [])
+  const catalogue: Picked[] = (kind === "special" ? [] : (kind === "scan" ? scans : labs).data?.tests ?? [])
     .map((t: any) => ({ kind, id: Number(t.id), name: t.name, list: Number(t.base_price ?? t.price ?? 0) }))
     .filter((t: Picked) => !picked.some((p) => p.kind === t.kind && p.id === t.id));
   const total = picked.reduce((n, t) => n + priceOf(t), 0);
@@ -158,7 +168,9 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
       }
       if (!patient?.id) throw new Error("Choose or register the client");
       return api.hospital.radiology.scancareWalkIn({ patient_id: patient.id,
-        studies: picked.filter((t) => t.kind === "scan").map((t) => t.id), lab_tests: picked.filter((t) => t.kind === "lab").map((t) => t.id),
+        studies: picked.filter((t) => !t.special && t.kind === "scan").map((t) => t.id), lab_tests: picked.filter((t) => !t.special && t.kind === "lab").map((t) => t.id),
+        special: picked.filter((t) => t.special).map((t) => ({ name: t.name, price: priceOf(t), kind: t.kind })),
+        prices: Object.fromEntries(picked.filter((t) => !t.special && t.price !== undefined && priceOf(t) !== listed(t)).map((t) => [`${t.kind}:${t.id}`, priceOf(t)])),
         payer_type: payer.type, payer_hmo_id: payer.scheme_id ? Number(payer.scheme_id) : undefined, membership_id: payer.member.trim() || undefined,
         referral_source: source, referrer_id: source === "doctor" ? referrer?.id : undefined,
         clinical_indication: indication.trim() || undefined });
@@ -225,23 +237,37 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
             </div>
           )}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs">Tests</Label>
-              <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
-                {([["scan", "Radiology / scans", ScanLine], ["lab", "Laboratory tests", FlaskConical]] as const).map(([k, label, Icon]) => (
-                  <button key={k} type="button" onClick={() => { setKind(k); setTestQ(""); }}
-                    className={cn("flex items-center gap-1 rounded px-3 py-1 font-medium", kind === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>
-                    <Icon className="h-3.5 w-3.5" />{label}{picked.some((t) => t.kind === k) && ` (${picked.filter((t) => t.kind === k).length})`}</button>
-                ))}
-              </div>
-            </div>
+            <Label>Tests</Label>
+            <Segmented label="Kind of test" value={kind} onChange={(k) => { setKind(k); setTestQ(""); }} options={[
+              { value: "scan", label: "Radiology / scans", icon: ScanLine, count: picked.filter((t) => !t.special && t.kind === "scan").length },
+              { value: "lab", label: "Laboratory tests", icon: FlaskConical, count: picked.filter((t) => !t.special && t.kind === "lab").length },
+              { value: "special", label: "Special test", icon: Sparkles, count: picked.filter((t) => t.special).length }]} />
             {picked.map((t) => (
-              <div key={`${t.kind}:${t.id}`} className="flex items-center justify-between rounded-md border px-3 py-1.5 text-sm">
-                <span className="flex items-center gap-1.5">{t.kind === "lab" ? <FlaskConical className="h-3.5 w-3.5 text-muted-foreground" /> : <ScanLine className="h-3.5 w-3.5 text-muted-foreground" />}{t.name}</span>
-                <span className="flex items-center gap-2">{priceOf(t) ? naira(priceOf(t)) : <span className="text-xs text-amber-600">no price</span>}
+              <div key={`${t.kind}:${t.id}`} className="flex items-center justify-between gap-2 rounded-md border bg-card px-3 py-1.5 text-sm">
+                <span className="flex min-w-0 items-center gap-1.5">{t.kind === "lab" ? <FlaskConical className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ScanLine className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+                  <span className="min-w-0"><span className="block font-medium">{t.name}</span>
+                    {t.special ? <span className="text-xs text-muted-foreground">Special test, done by {t.kind === "lab" ? "the laboratory" : "Scancare"}</span>
+                      : t.price !== undefined && priceOf(t) !== listed(t) && <span className="text-xs text-amber-700 dark:text-amber-400">List price {listed(t) ? naira(listed(t)) : "not set"}</span>}</span></span>
+                <span className="flex shrink-0 items-center gap-1"><span className="text-muted-foreground">₦</span>
+                  <Input type="number" min="0" inputMode="decimal" aria-label={`Price of ${t.name}`} title="Change the price for this client" placeholder="Price"
+                    className="h-8 w-28 text-right font-semibold tabular-nums" value={t.price ?? (listed(t) ? String(listed(t)) : "")} onChange={(e) => charge(t, e.target.value)} />
                   <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setPicked(picked.filter((x) => x !== t))}><X className="h-3.5 w-3.5" /></Button></span>
               </div>
             ))}
+            {kind === "special" ? (
+              <div className="space-y-2 rounded-md border bg-card p-3">
+                <p className="text-xs text-muted-foreground">A test that is not on either list: write what it is and what it costs.</p>
+                <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
+                  <Input aria-label="Special test" placeholder="What is the test?" value={special.name} onChange={(e) => setSpecial({ ...special, name: e.target.value })} />
+                  <Input aria-label="Price of the special test" type="number" min="0" inputMode="decimal" placeholder="Price (₦)" value={special.price} onChange={(e) => setSpecial({ ...special, price: e.target.value })} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-muted-foreground">Done by</span>
+                  <Segmented size="sm" label="Done by" value={special.kind} onChange={(k) => setSpecial({ ...special, kind: k })} options={[{ value: "scan", label: "Scancare" }, { value: "lab", label: "The laboratory" }]} />
+                  <Button size="sm" className="ml-auto gap-1" disabled={special.name.trim().length < 2 || !(Number(special.price) > 0)} onClick={addSpecial}><Plus className="h-3.5 w-3.5" /> Add this test</Button>
+                </div>
+              </div>
+            ) : <>
             <Input placeholder={kind === "scan" ? "Search the radiology tariff (e.g. ultrasound pelvis)" : "Search lab tests (e.g. FBC, malaria, urinalysis)"} value={testQ} onChange={(e) => setTestQ(e.target.value)} />
             <div className="max-h-40 overflow-y-auto rounded-md border">
               {(kind === "scan" ? scans : labs).isLoading && <div className="flex justify-center py-3"><Loader2 className="h-4 w-4 animate-spin" /></div>}
@@ -249,18 +275,14 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
                 <button key={t.id} type="button" className="flex w-full justify-between px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setPicked([...picked, t])}>
                   <span>{t.name}</span><span className="text-muted-foreground">{priceOf(t) ? naira(priceOf(t)) : "no price"}</span></button>
               ))}
-            </div>
+            </div></>}
             {hasLab && <p className="text-xs text-muted-foreground">The lab tests go to the Royan laboratory's queue. The lab takes the sample once this invoice is paid.</p>}
-            {unpriced.length > 0 && <p className="text-xs text-amber-600">No price on file for {unpriced.map((t) => t.name).join(", ")}. Set it in the price list, or remove it.</p>}
+            {unpriced.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">Type a price for {unpriced.map((t) => t.name).join(", ")}, or remove it.</p>}
           </div>
           <div className="space-y-2">
             <Label className="text-xs">Referral</Label>
-            <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
-              {([["self", "Walk-in (self)"], ["royan", "Referred by Royan Hospital"], ["doctor", "Referred by a doctor"]] as const).map(([k, label]) => (
-                <button key={k} type="button" onClick={() => setSource(k)}
-                  className={cn("rounded px-3 py-1 font-medium", source === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>{label}</button>
-              ))}
-            </div>
+            <Segmented label="Referral" value={source} onChange={(v) => setSource(v as typeof source)} options={[
+              { value: "self", label: "Walk-in (self)" }, { value: "royan", label: "Referred by Royan Hospital" }, { value: "doctor", label: "Referred by a doctor" }]} />
             {source === "doctor" && <ReferrerPicker value={referrer} onChange={setReferrer} />}
           </div>
           <Input placeholder="Clinical indication (optional)" value={indication} onChange={(e) => setIndication(e.target.value)} />

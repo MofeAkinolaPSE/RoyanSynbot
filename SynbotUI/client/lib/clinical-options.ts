@@ -53,6 +53,9 @@ export const UNIT_OPTIONS = [
   { value: "sachet", label: "Sachet(s)" },
   { value: "tube", label: "Tube(s)" },
   { value: "suppository", label: "Suppository(ies)" },
+  { value: "bag", label: "Bag(s)" },
+  { value: "inhaler", label: "Inhaler(s)" },
+  { value: "unit", label: "Unit(s)" },
   { value: "drop", label: "Drop(s)" },
   { value: "puff", label: "Puff(s)" },
 ];

@@ -944,8 +944,18 @@ def bill_study(order_id: int, user=Depends(verify_jwt)):
                                 stage="services", notes="Scancare study" + ("" if order.get("encounter_id") else " (walk-in)"))
 
 
+class SpecialTest(BaseModel):
+    """A test that is not on either list: Scancare names it and prices it (client, 14 Dec 2026)."""
+    name: str = Field(..., min_length=2, max_length=200)
+    price: float = Field(..., gt=0, le=100_000_000)
+    kind: str = Field("scan", pattern="^(scan|lab)$")     # who does it: Scancare, or the laboratory
+
+
 class ScancareWalkIn(BaseModel):
     patient_id: int
+    special: list[SpecialTest] = Field(default_factory=list, max_length=20)
+    # The price charged to this client when it is not the list's: {"scan:12": 15000, "lab:7": 4000}
+    prices: dict[str, float] = Field(default_factory=dict)
     studies: list[int] = Field(default_factory=list)          # radiology catalogue ids
     lab_tests: list[int] = Field(default_factory=list)        # laboratory catalogue ids (12 Dec 2026): scans, lab tests or both
     urgency: str = "routine"
@@ -968,6 +978,103 @@ def scancare_prices(user=Depends(verify_jwt)):
     return {"scancare": own, **catalogue_prices((own or {}).get("id"))}
 
 
+PRICE_EDITORS = ("radiology", "ops", "management", "finance", "admin")
+
+
+@router.get("/scancare/prices")
+def scancare_price_page(user=Depends(verify_jwt)):
+    """Every scan and lab test with Scancare's own price and the hospital's list price: Scancare > Prices."""
+    from src.fin.db import q as _q, tx as _tx
+    from src.services.coverage import scancare_price_list
+    own = scancare_price_list()
+    with _tx() as conn:
+        rows = _q(conn, """
+            SELECT 'scan' AS kind, c.id, c.name, COALESCE(NULLIF(c.modality, ''), 'other') AS grp, c.base_price AS list_price,
+                   p.price, p.previous_price, p.updated_by, p.updated_at
+              FROM royan_radiology_catalog c LEFT JOIN royan_payer_service_prices p ON p.radiology_catalog_id = c.id AND p.hmo_id = %(h)s
+             WHERE c.is_active
+            UNION ALL
+            SELECT 'lab', c.id, c.name, c.category, c.base_price, p.price, p.previous_price, p.updated_by, p.updated_at
+              FROM royan_lab_catalog c LEFT JOIN royan_payer_service_prices p ON p.lab_catalog_id = c.id AND p.hmo_id = %(h)s
+             WHERE c.is_active
+             ORDER BY 1 DESC, 3""", {"h": (own or {}).get("id") or 0})
+    for r in rows:
+        for k in ("list_price", "price", "previous_price"):
+            r[k] = float(r[k]) if r[k] is not None else None
+        if not r["updated_by"]:
+            r["updated_at"] = None      # only a price somebody changed here has a date worth showing
+    can_edit = bool(set(user.get("roles") or []) & set(PRICE_EDITORS))
+    return {"scancare": own, "rows": rows, "can_edit": can_edit}
+
+
+class PriceChange(BaseModel):
+    kind: str = Field(..., pattern="^(scan|lab)$")
+    id: int
+    price: Optional[float] = Field(None, ge=0, le=100_000_000)     # empty: back to the hospital's list price
+
+
+class PriceChanges(BaseModel):
+    items: list[PriceChange] = Field(..., min_length=1, max_length=500)
+
+
+def _who(user: dict) -> str:
+    from src.routers.requisitions import _name
+    return _name(user)
+
+
+@router.put("/scancare/prices", dependencies=[Depends(require_role(*PRICE_EDITORS))])
+def set_scancare_prices(payload: PriceChanges, user=Depends(verify_jwt)):
+    """Scancare changes its own prices. The next invoice charges the new one; invoices already raised keep theirs."""
+    from src.fin.db import ex as _ex, q1 as _q1, tx as _tx
+    from src.services.coverage import scancare_price_list
+    own = scancare_price_list()
+    if not own:
+        raise HTTPException(status_code=409, detail="Scancare's price list is not set up (the payer 'SCANCARE RADIOLOGY AND LAB' is missing)")
+    who, changed = _who(user), []
+    with _tx() as conn:
+        for i in payload.items:
+            col, table = ("radiology_catalog_id", "royan_radiology_catalog") if i.kind == "scan" else ("lab_catalog_id", "royan_lab_catalog")
+            t = _q1(conn, f"SELECT name FROM {table} WHERE id = %s", (i.id,))
+            if not t:
+                raise HTTPException(status_code=404, detail=f"Test {i.id} is not on the list")
+            old = _q1(conn, f"SELECT id, price FROM royan_payer_service_prices WHERE hmo_id = %s AND {col} = %s FOR UPDATE", (own["id"], i.id))
+            before = float(old["price"]) if old else None
+            if not i.price:
+                if old:
+                    _ex(conn, "DELETE FROM royan_payer_service_prices WHERE id = %s", (old["id"],))
+            elif old:
+                _ex(conn, """UPDATE royan_payer_service_prices SET price = %s, previous_price = %s, updated_by = %s, updated_at = now(), source = 'scancare'
+                             WHERE id = %s""", (i.price, before, who, old["id"]))
+            else:
+                _ex(conn, f"""INSERT INTO royan_payer_service_prices (hmo_id, {col}, price, source, updated_by) VALUES (%s, %s, %s, 'scancare', %s)""",
+                    (own["id"], i.id, i.price, who))
+            changed.append({"kind": i.kind, "id": i.id, "name": t["name"], "from": before, "to": i.price or None})
+    audit_event("scancare_prices_changed", {"changes": changed}, actor_id=user.get("sub"), subject_type="price_list", subject_id=str(own["id"]))
+    invalidate_cache_tags("billing", "hospital")
+    return {"ok": True, "changed": len(changed)}
+
+
+class NewScan(BaseModel):
+    name: str = Field(..., min_length=2, max_length=200)
+    modality: str = Field("other", max_length=40)
+    price: float = Field(..., gt=0, le=100_000_000)
+
+
+@router.post("/scancare/scans", status_code=201, dependencies=[Depends(require_role(*PRICE_EDITORS))])
+def add_scan(payload: NewScan, user=Depends(verify_jwt)):
+    """A scan Scancare starts to offer: on the list for the doctors and the counter, at this price."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    name = " ".join(payload.name.split())
+    with _tx() as conn:
+        if _q1(conn, "SELECT 1 AS x FROM royan_radiology_catalog WHERE upper(name) = upper(%s) AND is_active", (name,)):
+            raise HTTPException(status_code=409, detail=f"{name} is already on the list")
+        r = _q1(conn, "INSERT INTO royan_radiology_catalog (name, modality, base_price, is_active) VALUES (%s, %s, %s, true) RETURNING id",
+                (name, payload.modality.lower(), payload.price))
+    audit_event("scancare_scan_added", {"name": name, "price": payload.price}, actor_id=user.get("sub"), subject_type="radiology_catalog", subject_id=str(r["id"]))
+    invalidate_cache_tags("billing", "hospital")
+    return set_scancare_prices(PriceChanges(items=[PriceChange(kind="scan", id=r["id"], price=payload.price)]), user) | {"id": r["id"]}
+
+
 @router.post("/scancare/walk-in", status_code=201)
 def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
     """Scancare's own front desk: a client walks in (or is referred from outside) for scans, lab tests or both. The
@@ -979,7 +1086,8 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
     from src.services.coverage import (catalogue_prices, counter_insurance, get_active_patient_insurance,
                                        scancare_price_list, staff_schemes)
     studies, lab_tests = list(dict.fromkeys(payload.studies)), list(dict.fromkeys(payload.lab_tests))
-    if not studies and not lab_tests:
+    special_labs = [s for s in payload.special if s.kind == "lab"]
+    if not studies and not lab_tests and not payload.special:
         raise HTTPException(status_code=422, detail="Choose at least one scan or lab test")
     with _tx() as conn:
         if not _q(conn, "SELECT 1 FROM royan_patients WHERE id = %s", (payload.patient_id,)):
@@ -1020,12 +1128,18 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
     own_prices = catalogue_prices((scancare_price_list() or {}).get("id"), labs=lab_tests, scans=studies)
     price = {("scan", s): own_prices["scan"].get(s) or float(cat[s]["base_price"] or 0) for s in studies}
     price |= {("lab", t): own_prices["lab"].get(t) or float(labs[t]["base_price"] or 0) for t in lab_tests}
+    changed = {}
+    for (k, i), listed in list(price.items()):
+        asked = payload.prices.get(f"{k}:{i}")
+        if asked is not None and asked > 0 and round(asked, 2) != round(listed, 2):
+            price[(k, i)] = round(asked, 2)
+            changed[cat[i]["name"] if k == "scan" else labs[i]["name"]] = {"list": listed, "charged": round(asked, 2)}
     unpriced = [cat[i]["name"] if k == "scan" else labs[i]["name"] for (k, i), v in price.items() if not v]
     if unpriced:
         raise HTTPException(status_code=422, detail=f"No price on file for: {', '.join(unpriced)}")
 
     orders, lab_orders, items, encounter = [], [], [], None
-    if lab_tests:
+    if lab_tests or special_labs:
         from src.routers.queue_clinical import open_encounter_for_patient
         encounter, _ = open_encounter_for_patient(
             payload.patient_id, department="Laboratory & Diagnostics", chief_complaint=payload.clinical_indication,
@@ -1035,21 +1149,21 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
             actor_sub=user.get("sub"), visit_purpose="lab")
         note = "Booked and billed at Scancare" + (f" - referred by {referred_by}" if referred_by else "") \
             + (f". {payload.clinical_indication.strip()}" if (payload.clinical_indication or "").strip() else "")
-        for tid in lab_tests:
-            t = labs[tid]
+        for t, charge in [(labs[tid], price[("lab", tid)]) for tid in lab_tests] + [({"name": s.name.strip()}, s.price) for s in special_labs]:
             row = db.table(TABLE_LAB_ORDERS).insert({
                 "encounter_id": encounter["id"], "patient_id": payload.patient_id, "test_name": t["name"], "test_code": t.get("code"),
-                "catalog_id": tid, "sample_type": t.get("specimen_type"),
+                "catalog_id": t.get("id"), "sample_type": t.get("specimen_type"),
                 "urgency": payload.urgency if payload.urgency in ("routine", "urgent", "stat") else "routine",
-                "status": "ordered", "ordered_by": user.get("sub") or "Scancare", "notes": note,
+                "status": "ordered", "ordered_by": user.get("sub") or "Scancare",
+                "notes": note if t.get("id") else f"Special test, priced at Scancare. {note}",
             }).execute().data[0]
             lab_orders.append(row["id"])
-            items.append({"description": t["name"], "category": "lab", "quantity": 1, "unit_price": price[("lab", tid)],
+            items.append({"description": t["name"], "category": "lab", "quantity": 1, "unit_price": charge,
                           "source": "lab_order", "source_id": str(row["id"])})
-    for sid in studies:
-        c = cat[sid]
+    for c, charge in [(cat[sid], price[("scan", sid)]) for sid in studies] \
+            + [({"name": s.name.strip(), "modality": "other"}, s.price) for s in payload.special if s.kind == "scan"]:
         o = create_order(RadiologyOrderCreate(patient_id=payload.patient_id, modality=(c["modality"] or "other").lower(),
-                                              radiology_catalog_id=sid, test_name=c["name"], urgency=payload.urgency,
+                                              radiology_catalog_id=c.get("id"), test_name=c["name"], urgency=payload.urgency,
                                               clinical_indication=payload.clinical_indication,
                                               ordered_by=referred_by or "Walk-in (Scancare)",
                                               ordering_doctor=referred_by or None,
@@ -1057,11 +1171,14 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
                                               referrer_id=payload.referrer_id if referrer else None), user)
         oid = (o.get("order") or o)["id"]
         orders.append(oid)
-        items.append({"description": c["name"], "category": "imaging", "quantity": 1, "unit_price": price[("scan", sid)],
+        items.append({"description": c["name"], "category": "imaging", "quantity": 1, "unit_price": charge,
                       "source": "radiology_order", "source_id": str(oid)})
     # With lab tests the invoice is on the lab visit, so the hospital's cashier never bills those tests again.
     bill = create_coverage_bill((encounter or {}).get("id"), payload.patient_id, items, user, entity="SCANCARE", stage="services",
                                 notes="Scancare walk-in" + (f" - referred by {referred_by}" if referred_by else ""), payer=payer)
+    if changed or payload.special:
+        audit_event("scancare_counter_prices", {"changed": changed, "special": [s.model_dump() for s in payload.special]}, actor_id=user.get("sub"),
+                    subject_type="bill", subject_id=str((bill.get("bill") or {}).get("id") or ""))
     if encounter:
         invalidate_cache_tags("hospital", "queue", "encounters", "patient_flow")
         realtime_hub.publish("encounter_updates", {"event": "service_visit", "encounter_id": encounter["id"]})

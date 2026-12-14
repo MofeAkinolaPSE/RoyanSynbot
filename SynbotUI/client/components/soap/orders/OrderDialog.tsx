@@ -14,8 +14,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName, PER_DOSE_OPTIONS,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, PER_DOSE_OPTIONS,
 } from "@/lib/clinical-options";
+import { doseGuide, doseText, isCounted, quantityToSend } from "@/lib/dose-guide";
+import { DoseChips } from "@/components/pharmacy/DoseChips";
 import type { DraftOrder } from "@/lib/soap-gate";
 import { FieldLabel } from "../soap-shared";
 import { HelpHint } from "@/components/help/HelpHint";
@@ -66,9 +68,9 @@ export function OrderDialog({
 
   const set = (k: string, v: string) => setForm((f) => {
     const next = { ...f, [k]: v };
-    // Quantity follows frequency × duration for countable units (the prescriber can still edit it).
-    if (k === "frequency" || k === "duration" || k === "unit" || k === "per_dose") {
-      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit, next.per_dose);
+    // The quantity follows the dose (the prescriber can still edit it).
+    if (kind === "medication" && ["frequency", "duration", "unit", "per_dose", "dosage"].includes(k)) {
+      const q = quantityToSend({ ...next, name: picked ? nameOf(picked) : "" });
       if (q != null) next.quantity = String(q);
     }
     return next;
@@ -83,21 +85,10 @@ export function OrderDialog({
     setPicked(r);
     if (kind !== "medication") return;
     setForm((f) => {
-      const next: Record<string, string> = {
-        ...f,
-        // The formulary's strength column is empty for every row, so fall back to
-        // the strength written in the drug name ("…10MG" -> "10mg").
-        dosage: f.dosage ?? (r.strength || strengthFromName(nameOf(r)) || ""),
-        dose_form: f.dose_form ?? (r.form ?? ""),
-        // royan_drug_formulary.route is a text[] of the routes this drug allows.
-        // A single permitted route can be filled in; more than one is a choice
-        // only the prescriber can make.
-        route: f.route ?? (Array.isArray(r.route) && r.route.length === 1 ? r.route[0] : ""),
-        // the dose is taken in tablets/capsules/mL, not packs: a "pack" unit only counts what is sold
-        // (walkthrough, 9 Dec 2026)
-        unit: f.unit ?? doseUnit(r),
-      };
-      const q = computeDispenseQuantity(next.frequency, next.duration, next.unit, next.per_dose);
+      // the dose, route and unit follow what the drug is (a syrup is mL from one bottle, an injection is vials)
+      const g = doseGuide(r);
+      const next: Record<string, string> = { ...f, dosage: g.dosage, dose_form: r.form ?? "", route: g.route, unit: g.unit, per_dose: "1" };
+      const q = quantityToSend({ ...next, name: nameOf(r) });
       if (q != null) next.quantity = String(q);
       return next;
     });
@@ -143,8 +134,7 @@ export function OrderDialog({
     const n = nameOf(picked);
     switch (kind) {
       case "medication":
-        return [n, form.dosage, Number(form.per_dose) > 0 && Number(form.per_dose) !== 1 && `(${form.per_dose} ${form.unit || "tablet"}s per dose)`,
-                form.route, form.frequency, form.duration && `x${form.duration}`]
+        return [n, doseText(form), form.route, form.frequency, form.duration && `x${form.duration}`]
           .filter(Boolean).join(" ");
       case "allergy":
         return [n, form.severity && `(${form.severity})`].filter(Boolean).join(" ");
@@ -158,16 +148,7 @@ export function OrderDialog({
     }
   }, [picked, form, kind]);
 
-  // Routes this drug permits, per the formulary; the full list when it says
-  // nothing, so an unlisted drug is never un-prescribable.
-  const allowedRoutes = useMemo(() => {
-    const allowed: string[] = Array.isArray(picked?.route) ? picked.route : [];
-    if (allowed.length === 0) return ROUTE_OPTIONS;
-    const narrowed = ROUTE_OPTIONS.filter((o) => allowed.includes(o.value));
-    return narrowed.length > 0 ? narrowed : ROUTE_OPTIONS;
-  }, [picked]);
-
-  const canStage = !!picked && (kind !== "medication" || !!form.dosage);
+  const canStage = !!picked && (kind !== "medication" || (!!form.dosage && !!form.route));
 
   const stage = () => {
     if (!picked) return;
@@ -178,8 +159,7 @@ export function OrderDialog({
       payload: {
         ...form,
         // the dose the patient takes, e.g. "2 tablets (500mg)", so the pharmacy label reads right
-        ...(kind === "medication" && Number(form.per_dose) > 0 && Number(form.per_dose) !== 1
-          ? { dosage: `${form.per_dose} ${form.unit || "tablet"}s (${form.dosage})` } : {}),
+        ...(kind === "medication" ? { dosage: doseText(form) } : {}),
         catalog_id: picked.id, name: nameOf(picked), ...(picked.service_id ? { service_id: picked.service_id } : {}),
       },
     });
@@ -274,18 +254,18 @@ export function OrderDialog({
             {kind === "medication" && (
               <div className="grid grid-cols-2 gap-2">
                 <div className="col-span-2">
-                  <FieldLabel required>Dosage</FieldLabel>
+                  <FieldLabel required>Dose each time</FieldLabel>
                   <Input value={form.dosage ?? ""} onChange={(e) => set("dosage", e.target.value)} placeholder="e.g. 500mg" className="h-8 text-xs" />
+                  <DoseChips doses={doseGuide(picked).doses} value={form.dosage ?? ""} onPick={(v) => set("dosage", v)} />
                 </div>
                 <div>
-                  <FieldLabel>Route</FieldLabel>
+                  <FieldLabel required>Route</FieldLabel>
                   <PickOne
                     value={form.route}
                     onChange={(v) => set("route", v)}
-                    /* Narrowed to the routes this drug is licensed for when the
-                       formulary lists them — offering IV for an oral-only tablet
-                       is an error the catalog can prevent. */
-                    options={allowedRoutes}
+                    /* Every route: the product list marks all 872 products "oral", injections included, so narrowing to
+                       it left Oral as the only choice for an injection (14 Dec 2026). The usual one is filled in. */
+                    options={ROUTE_OPTIONS}
                   />
                 </div>
                 <div>
@@ -296,12 +276,14 @@ export function OrderDialog({
                   <FieldLabel>Duration</FieldLabel>
                   <PickOne value={form.duration} onChange={(v) => set("duration", v)} options={DURATION_OPTIONS} />
                 </div>
+                {isCounted(form.unit) && (
+                  <div>
+                    <FieldLabel>{form.unit}s per dose</FieldLabel>
+                    <PickOne value={form.per_dose ?? "1"} onChange={(v) => set("per_dose", v)} options={PER_DOSE_OPTIONS} />
+                  </div>
+                )}
                 <div>
-                  <FieldLabel>Per dose ({form.unit || "tablet"}s)</FieldLabel>
-                  <PickOne value={form.per_dose ?? "1"} onChange={(v) => set("per_dose", v)} options={PER_DOSE_OPTIONS} />
-                </div>
-                <div>
-                  <FieldLabel>Quantity</FieldLabel>
+                  <FieldLabel>Quantity to give</FieldLabel>
                   <Input type="number" value={form.quantity ?? ""} onChange={(e) => set("quantity", e.target.value)} className="h-8 text-xs" />
                 </div>
                 <div>
@@ -421,23 +403,6 @@ function PickOne({
       </SelectContent>
     </Select>
   );
-}
-
-const PACK_UNITS = ["pack", "packs", "box", "boxes", "strip", "strips", "carton", "card", "blister"];
-
-/** The unit a dose is counted in: tablets/capsules/mL. The formulary's "pack" is what is sold, not what is taken. */
-function doseUnit(r: any): string {
-  const u = String(r?.unit ?? "").toLowerCase();
-  if (u && !PACK_UNITS.includes(u)) return r.unit;
-  const byForm = unitForDoseForm(r?.form);
-  if (byForm) return byForm;
-  const n = String(r?.name ?? r?.drug_name ?? r?.generic_name ?? "").toUpperCase();
-  if (/\b(CAP|CAPS|CAPSULES?)\b/.test(n)) return "capsule";
-  if (/\b(SYR|SYRUP|SUSP|SUSPENSION|ELIXIR)\b/.test(n)) return "ml";
-  if (/\b(INJ|INJECTION|AMP)\b/.test(n)) return "ampoule";
-  if (/\b(CREAM|OINT|OINTMENT|GEL)\b/.test(n)) return "tube";
-  if (/\bDROPS?\b/.test(n)) return "drop";
-  return "tablet";
 }
 
 /** A one-line summary of the picked drug from the formulary. */

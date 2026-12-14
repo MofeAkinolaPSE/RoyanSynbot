@@ -831,7 +831,7 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
             "drug_name": " ".join(x for x in (f.get("generic_name") or f.get("brand_name"), f.get("strength")) if x) or "Medicine",
             "formulary_id": d.formulary_id, "dosage": d.dosage or f.get("strength") or "as directed",
             "frequency": d.frequency or "as directed", "duration": d.duration,
-            "route": route if route in ("oral", "iv", "im", "topical", "inhaled", "sublingual", "rectal") else "other",
+            "route": route if route in ("oral", "iv", "im", "sc", "topical", "inhaled", "sublingual", "rectal") else "other",
             "quantity": d.quantity, "unit": f.get("unit") or f.get("form") or "unit", "status": "pending",
             "notes": (f"Paper prescription from {paper}, entered at the pharmacy" if paper else "Over the counter, sold at the cashier"),
             **({"paper_prescriber": paper} if paper else {}),
@@ -2046,6 +2046,9 @@ async def request_admission(
     encounter = _get_encounter(encounter_id)
     if encounter["status"] == "discharged":
         raise HTTPException(status_code=409, detail="This patient has already been discharged.")
+    in_bed = db.table("royan_beds").select("id,bed_number").eq("current_encounter_id", encounter_id).limit(1).execute().data
+    if in_bed:
+        raise HTTPException(status_code=409, detail=f"This patient is already admitted (bed {in_bed[0].get('bed_number') or in_bed[0]['id']}).")
     if payload.urgency not in ("routine", "urgent", "immediate"):
         raise HTTPException(status_code=422, detail="urgency must be routine, urgent or immediate")
 
@@ -2449,13 +2452,25 @@ def encounter_activity(encounter_id: int, limit: int = Query(300, ge=1, le=1000)
         rx = _q(conn, "SELECT * FROM royan_prescriptions WHERE encounter_id = %s", E)
         for p in rx:
             how = " ".join(str(x) for x in (p.get("dosage"), p.get("route"), p.get("frequency"), p.get("duration") and f"for {p['duration']}") if x)
-            add("prescription", p.get("prescribed_at"), f"Prescribed {p.get('drug_name') or 'a drug'}",
-                how + (f"\n{p['special_instructions']}" if p.get("special_instructions") else ""),
-                p.get("prescribed_by_id") or p.get("prescribed_by"), p.get("status"), id=p["id"])
+            add("prescription", p.get("prescribed_at"), f"{'Ward asked for' if p.get('asked_by_name') else 'Prescribed'} {p.get('drug_name') or 'a drug'}",
+                how + f" · {_qty(p.get('quantity') or 1)} {p.get('unit') or ''}".rstrip()
+                + (f"\n{p['special_instructions']}" if p.get("special_instructions") else ""),
+                p.get("asked_by_name") or p.get("prescribed_by_id") or p.get("prescribed_by"), p.get("status"), id=p["id"])
         if rx:
             for d in _q(conn, "SELECT * FROM royan_dispensing WHERE prescription_id = ANY(%s)", ([p["id"] for p in rx],)):
                 add("dispensed", d.get("dispensed_at"), f"Dispensed {d.get('drug_name') or ''}".strip(),
                     f"{_qty(d.get('quantity_dispensed'))} {d.get('unit') or ''}".strip(), d.get("dispensed_by"), id=d["id"])
+        for l in _q(conn, """SELECT l.*, r.requested_at, r.requested_by_name, r.requested_by, r.issued_at, r.collected_by, r.cancelled_reason,
+                                    r.status AS req_status, r.notes FROM royan_requisition_lines l
+                             JOIN royan_requisitions r ON r.id = l.requisition_id WHERE l.encounter_id = %s""", E):
+            what = f"{l['item_name']} × {_qty(l['quantity'])} {l.get('unit') or ''}".strip()
+            st = {"requested": "waiting", "cancelled": "declined"}.get(l["req_status"], "part given" if float(l["qty_issued"] or 0) < float(l["quantity"]) else "given")
+            add("requisition", l["requested_at"], f"Asked the pharmacy: {what}",
+                "\n".join(x for x in (l.get("note"), l.get("notes"), l.get("cancelled_reason") and f"Declined: {l['cancelled_reason']}") if x),
+                l.get("requested_by_name") or l.get("requested_by"), st, id=l["requisition_id"], result_id=f"a{l['id']}")
+            if float(l["qty_issued"] or 0) > 0 and l.get("issued_at"):
+                add("dispensed", l["issued_at"], f"Given by the pharmacy: {l['item_name']} × {_qty(l['qty_issued'])}",
+                    f"Collected by {l['collected_by']}" if l.get("collected_by") else None, None, id=l["requisition_id"], result_id=f"g{l['id']}")
         for m in _q(conn, "SELECT * FROM royan_medication_admin WHERE encounter_id = %s", E):
             st = m.get("status") or "given"
             add("dose", m.get("admin_time") or m.get("created_at"), f"{'Dose given' if st in ('given', 'administered') else 'Dose ' + st.replace('_', ' ')}: {m.get('drug_name') or ''}",

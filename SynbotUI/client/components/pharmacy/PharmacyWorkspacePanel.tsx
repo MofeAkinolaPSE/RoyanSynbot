@@ -424,7 +424,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                     <DetailRow label="Special Instructions" value={rx.special_instructions} />
                     {rx.not_given_reason && <DetailRow label="Not given" value={rx.not_given_reason} />}
                     <PharmacyChanges rx={rx} changes={changes} />
-                    <DetailRow label="Prescribed by" value={rx.paper_prescriber ? `${rx.paper_prescriber} (paper prescription)` : (rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined))} />
+                    {rx.asked_by_name && <DetailRow label="Asked for by" value={`${rx.asked_by_name} (ward)`} />}
+                    <DetailRow label={rx.asked_by_name ? "Entered by" : "Prescribed by"} value={rx.paper_prescriber ? `${rx.paper_prescriber} (paper prescription)` : (rx.prescribed_by_name ?? (rx.prescribed_by ? "Unknown staff" : undefined))} />
                     <DetailRow label="Prescribed at" value={rx.prescribed_at
                       ? new Date(rx.prescribed_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
                       : undefined}

@@ -4,6 +4,8 @@ Requisitions: a nurse asks the pharmacy for what the ward needs in the app inste
 notified, issues it from its shelf (oldest batch first) and records who collected it; the nurse is told it is ready.
   - an item for a named patient, of a product charged to patients, is given to that patient (a dispensing record:
     stock, cost of drugs, their medication history) and billed on their visit (stage_billing.unbilled_order_items);
+  - a drug for a named patient is not a requisition: it goes on that patient's prescriptions, so the pharmacy gives it
+    from its prescriptions queue, the doctor sees it, and the stay's bill follows (client, 14 Dec 2026);
   - anything else is for the ward's own use: the whole container is "opened / in use" in that department at what it
     cost (royan_consumables_in_use) - nobody is charged, the books take it to consumables used (CONSUMABLE_ISSUE).
 The pharmacy can also open a container for a department directly (Dettol for theatre...) without a requisition.
@@ -38,6 +40,7 @@ class RequisitionLine(BaseModel):
     item_name: Optional[str] = Field(None, max_length=200)
     quantity: float = Field(..., gt=0)
     patient_id: Optional[int] = None     # for a named patient: charged on their visit when the product is charged to patients
+    dose: Optional[str] = Field(None, max_length=120)        # a drug for a patient: how it is to be given, if known
     note: Optional[str] = Field(None, max_length=300)
 
 
@@ -46,6 +49,7 @@ class RequisitionCreate(BaseModel):
     ward_name: Optional[str] = Field(None, max_length=120)
     urgency: str = Field("routine", pattern="^(routine|urgent|stat)$")
     notes: Optional[str] = Field(None, max_length=1000)
+    ordered_by: Optional[str] = Field(None, max_length=120)  # a drug for a patient: the doctor who asked for it
     lines: List[RequisitionLine] = Field(..., min_length=1, max_length=60)
 
 
@@ -73,15 +77,26 @@ class OpenContainer(BaseModel):
 
 
 def _name(user: dict) -> str:
+    """The person's name as the hospital knows them (their staff record), not the e-mail they sign in with."""
+    try:
+        with tx() as conn:
+            r = q1(conn, """SELECT full_name FROM royan_staff WHERE NULLIF(btrim(full_name), '') IS NOT NULL
+                              AND (user_id::text = %s OR lower(email) = lower(%s)) ORDER BY (user_id::text = %s) DESC NULLS LAST LIMIT 1""",
+                   (str(user.get("sub") or ""), str(user.get("email") or ""), str(user.get("sub") or "")))
+        if r:
+            return r["full_name"].strip()
+    except Exception as exc:
+        logger.warning("Staff name lookup failed: %s", exc)
     return user.get("name") or user.get("email") or user.get("sub") or "staff"
 
 
-def _notify(conn, user_ids, kind: str, title: str, body: Optional[str], link_id: str, actor: Optional[str]) -> None:
+def _notify(conn, user_ids, kind: str, title: str, body: Optional[str], link_id: str, actor: Optional[str],
+            link_type: str = "requisition") -> None:
     # in its own savepoint: a notification that cannot be written never undoes the requisition
     try:
         from src.services.staff_workspace import notify
         ex(conn, "SAVEPOINT req_notify")
-        notify(conn, user_ids, kind, "action", title, body, link_type="requisition", link_id=link_id, actor=actor)
+        notify(conn, user_ids, kind, "action", title, body, link_type=link_type, link_id=link_id, actor=actor)
         ex(conn, "RELEASE SAVEPOINT req_notify")
     except Exception as exc:
         ex(conn, "ROLLBACK TO SAVEPOINT req_notify")
@@ -98,6 +113,38 @@ def _open_encounter(conn, patient_id: int) -> Optional[int]:
                     AND COALESCE(status,'') NOT IN ('discharged','completed','cancelled','closed')
                     ORDER BY (bed_id IS NOT NULL) DESC, created_at DESC LIMIT 1""", (patient_id,))
     return int(e["id"]) if e else None
+
+
+def _is_drug(f: Optional[dict]) -> bool:
+    return bool(f) and bool(f["charge_to_patient"]) and (f["category"] or "drug") != "consumable"
+
+
+def _drug_for_patient(conn, f: dict, ln: RequisitionLine, enc: int, payload: RequisitionCreate, who: str, user: dict) -> dict:
+    """A drug the ward asks for a patient: on the patient's prescriptions. One already running is not written twice -
+    the pharmacy is told more is wanted on it."""
+    name = " ".join(x for x in (f["generic_name"], f["strength"]) if x)
+    qty = f"{ln.quantity:g} {f['unit'] or ''}".strip()
+    pt = q1(conn, "SELECT first_name || ' ' || last_name AS name FROM royan_patients WHERE id=%s", (ln.patient_id,))
+    urgent = "" if payload.urgency == "routine" else "URGENT "
+    running = q1(conn, """SELECT id, quantity FROM royan_prescriptions WHERE encounter_id=%s AND external_source IS NULL
+                          AND status IN ('pending','partially_dispensed') AND (formulary_id=%s OR lower(drug_name)=lower(%s))
+                          ORDER BY id DESC LIMIT 1""", (enc, f["id"], name))
+    if running:
+        rid = running["id"]
+        title = f"{urgent}{pt['name']}: {qty} of {name} wanted on the ward"
+    else:
+        said = "; ".join(x for x in (f"Asked for on the ward by {who}", payload.ordered_by and f"ordered by {payload.ordered_by.strip()}",
+                                     payload.ward_name, payload.notes and payload.notes.strip(), ln.note and ln.note.strip()) if x)
+        # the product list gives "oral" for injections too: the route of an injection is the doctor's to say
+        routes = [] if (f["form"] or "") == "injection" or f["unit"] in ("vial", "Vial", "Inj", "ampoule", "bag") else [x for x in (f["route"] or []) if x in ("oral", "iv", "im", "sc", "topical", "inhaled", "sublingual", "rectal", "other")]
+        rid = q1(conn, """INSERT INTO royan_prescriptions (encounter_id, patient_id, drug_name, formulary_id, dosage, frequency, route, quantity,
+                          unit, special_instructions, prescribed_by, status, asked_by_name)
+                          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending',%s) RETURNING id""",
+                 (enc, ln.patient_id, name, f["id"], (ln.dose or "").strip() or f["strength"] or "As charted", "as charted",
+                  routes[0] if len(routes) == 1 else "other", ln.quantity, f["unit"] or "unit", said, user.get("sub") or "system", who))["id"]
+        title = f"{urgent}{pt['name']}: {name} x{ln.quantity:g} asked for by the ward"
+    _notify(conn, _pharmacy_staff(conn), "prescription_asked", title, f"Asked by {who}", str(rid), user.get("sub"), link_type="prescription")
+    return {"prescription_id": rid, "drug_name": name, "quantity": ln.quantity, "already_running": bool(running)}
 
 
 def _get(conn, rid: int) -> dict:
@@ -119,37 +166,47 @@ def _get(conn, rid: int) -> dict:
 @router.post("/requisitions", status_code=201, dependencies=[Depends(require_role(*REQUESTERS))])
 def create_requisition(payload: RequisitionCreate, user=Depends(verify_jwt)):
     dept = payload.department.strip().upper() or "WARD"
+    who = _name(user)
+    drugs: list = []
     with tx() as conn:
         if not q1(conn, "SELECT 1 AS x FROM royan_stores WHERE code=%s AND is_active", (dept,)):
             raise HTTPException(status_code=422, detail=f"Unknown department '{dept}'")
-        r = q1(conn, """INSERT INTO royan_requisitions (department, ward_name, urgency, notes, requested_by, requested_by_name)
-                        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
-               (dept, (payload.ward_name or "").strip() or None, payload.urgency, (payload.notes or "").strip() or None,
-                user.get("sub"), _name(user)))
-        rid = r["id"]
+        items = []
         for ln in payload.lines:
-            f = q1(conn, "SELECT id, generic_name, strength, unit, charge_to_patient FROM royan_drug_formulary WHERE id=%s",
-                   (ln.formulary_id,)) if ln.formulary_id else None
+            f = q1(conn, """SELECT id, generic_name, strength, unit, charge_to_patient, category, route, form FROM royan_drug_formulary
+                            WHERE id=%s""", (ln.formulary_id,)) if ln.formulary_id else None
             name = (f and (f["generic_name"] or "")) or (ln.item_name or "").strip()
             if not name:
                 raise HTTPException(status_code=422, detail="Each line needs an item")
             enc = _open_encounter(conn, ln.patient_id) if ln.patient_id else None
             if ln.patient_id and not enc:
                 raise HTTPException(status_code=422, detail=f"{name}: the patient has no open visit to charge it to")
+            if enc and _is_drug(f):
+                drugs.append(_drug_for_patient(conn, f, ln, enc, payload, who, user))
+            else:
+                items.append((ln, f, name, enc))
+        rid = None
+        r = items and q1(conn, """INSERT INTO royan_requisitions (department, ward_name, urgency, notes, requested_by, requested_by_name)
+                        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+               (dept, (payload.ward_name or "").strip() or None, payload.urgency, (payload.notes or "").strip() or None,
+                user.get("sub"), who))
+        for ln, f, name, enc in items:
+            rid = r["id"]
             charge = bool(enc and f and f["charge_to_patient"])
             ex(conn, """INSERT INTO royan_requisition_lines (requisition_id, formulary_id, item_name, quantity, unit, patient_id,
                         encounter_id, charge_patient, note) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                (rid, f["id"] if f else None, name, ln.quantity, f["unit"] if f else None, ln.patient_id, enc, charge,
                 (ln.note or "").strip() or None))
         where = (payload.ward_name or dept.title()).strip()
-        _notify(conn, _pharmacy_staff(conn), "requisition",
-                f"{'URGENT ' if payload.urgency != 'routine' else ''}Requisition from {where}: {len(payload.lines)} item(s)",
-                f"Asked by {_name(user)}", str(rid), user.get("sub"))
-        out = _get(conn, rid)
-    audit_event("requisition_created", {"department": dept, "lines": len(payload.lines)}, actor_id=user.get("sub"),
-                subject_type="requisition", subject_id=str(rid))
-    invalidate_cache_tags("pharmacy")
-    return out
+        if rid:
+            _notify(conn, _pharmacy_staff(conn), "requisition",
+                    f"{'URGENT ' if payload.urgency != 'routine' else ''}Requisition from {where}: {len(items)} item(s)",
+                    f"Asked by {who}", str(rid), user.get("sub"))
+        out = _get(conn, rid) if rid else {"id": None, "lines": []}
+    audit_event("requisition_created", {"department": dept, "lines": len(items), "drugs": [d["prescription_id"] for d in drugs]},
+                actor_id=user.get("sub"), subject_type="requisition", subject_id=str(rid or ""))
+    invalidate_cache_tags("pharmacy", "hospital")
+    return {**out, "prescriptions": drugs}
 
 
 @router.get("/requisitions")
@@ -163,7 +220,9 @@ def list_requisitions(status: Optional[str] = Query(None, pattern="^(open|reques
     if mine:
         where.append("r.requested_by=%s"); params.append(user.get("sub"))
     with tx() as conn:
-        rows = q(conn, f"""SELECT r.*, (SELECT COUNT(*) FROM royan_requisition_lines l WHERE l.requisition_id=r.id) AS line_count,
+        rows = q(conn, f"""SELECT r.*, (SELECT string_agg(DISTINCT p.first_name || ' ' || p.last_name, ', ') FROM royan_requisition_lines l
+                                     JOIN royan_patients p ON p.id = l.patient_id WHERE l.requisition_id=r.id) AS patients,
+                                  (SELECT COUNT(*) FROM royan_requisition_lines l WHERE l.requisition_id=r.id) AS line_count,
                                   (SELECT string_agg(l.item_name || ' x' || trim(to_char(l.quantity, 'FM999990.###')), ', ' ORDER BY l.id)
                                      FROM royan_requisition_lines l WHERE l.requisition_id=r.id) AS summary,
                                   (SELECT COUNT(*) FROM royan_requisition_lines l WHERE l.requisition_id=r.id AND l.charge_patient) AS charged_lines
@@ -408,7 +467,9 @@ def stock_vs_owed(user=Depends(verify_jwt)):
 
 @router.get("/requisition-departments")
 def requisition_departments(user=Depends(verify_jwt)):
-    """The units that can ask the pharmacy (the hospital's stores list, so a new unit needs no code change)."""
+    """Where the pharmacy's consumables go: the wards and theatre. The laboratory, immunisation, urology and
+    physiotherapy keep their own stores, so they are not on this list (client, 14 Dec 2026)."""
     with tx() as conn:
-        return {"departments": q(conn, """SELECT code, name FROM royan_stores WHERE is_active AND code <> 'PHARMACY'
-                                         ORDER BY sort, name""")}
+        return {"departments": q(conn, """SELECT code, name FROM royan_stores WHERE is_active AND code IN ('WARD', 'THEATRE')
+                                         ORDER BY sort, name"""),
+                "wards": [r["name"] for r in q(conn, "SELECT name FROM royan_wards WHERE COALESCE(is_active, true) ORDER BY name")]}
