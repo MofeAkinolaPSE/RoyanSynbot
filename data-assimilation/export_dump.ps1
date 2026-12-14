@@ -12,7 +12,9 @@
 #    lab and diagnosis catalogs are loaded by the ETL, so that assumption is
 #    checked here, not trusted).
 # 4. Drop restore_test.  Report: data-dump\restore_check_<yyyymmdd>.md
-param([string]$Stamp = (Get-Date -Format yyyyMMdd), [switch]$KeepTestDb, [switch]$VerifyOnly)
+param([string]$Db = '', [string]$Stamp = (Get-Date -Format yyyyMMdd), [switch]$KeepTestDb, [switch]$VerifyOnly)
+# -Db <name>: export that database instead of the container default ($POSTGRES_DB).
+$SrcDb = if ($Db) { $Db } else { '$POSTGRES_DB' }
 
 $ErrorActionPreference = 'Continue'
 # Windows PowerShell pipes text to native programs with a BOM by default; sh would
@@ -47,7 +49,7 @@ if (-not $VerifyOnly) {
 Write-Host "[$(Get-Date -Format HH:mm:ss)] 1/4 pg_dump -> data-dump\$Dump"
 Invoke-Db @"
 set -e
-pg_dump -U "`$POSTGRES_USER" -d "`$POSTGRES_DB" -Fc -Z6 -f /tmp/$Dump
+pg_dump -U "`$POSTGRES_USER" -d "$SrcDb" -Fc -Z6 -f /tmp/$Dump
 cp /tmp/$Dump /dump-inbox/$Dump && rm /tmp/$Dump
 ls -la /dump-inbox/$Dump
 "@
@@ -70,7 +72,7 @@ echo "cleanup done"
 $restoreOut | ForEach-Object { Write-Host "   $_" }
 
 Write-Host "[$(Get-Date -Format HH:mm:ss)] 4/4 compare row counts"
-$src = Invoke-Db "psql -U `"`$POSTGRES_USER`" -d `"`$POSTGRES_DB`" -tAc `"$($counts -replace '"','\"')`""
+$src = Invoke-Db "psql -U `"`$POSTGRES_USER`" -d `"$SrcDb`" -tAc `"$($counts -replace '"','\"')`""
 $dst = Invoke-Db "psql -U `"`$POSTGRES_USER`" -d restore_test -tAc `"$($counts -replace '"','\"')`""
 $S = @{}; foreach ($l in $src) { if ($l -match '^(.+)\|(\d+)$') { $S[$matches[1]] = [int64]$matches[2] } }
 $D = @{}; foreach ($l in $dst) { if ($l -match '^(.+)\|(\d+)$') { $D[$matches[1]] = [int64]$matches[2] } }

@@ -43,6 +43,8 @@ $out = Invoke-Db @"
 for f in /docker-entrypoint-initdb.d/*.sql; do
   n=`$(basename "`$f"); num=`$(echo "`$n" | sed -E 's/^([0-9]+).*/\1/'); num=`$(expr "`$num" + 0 2>/dev/null || echo 0)
   [ "`$num" -lt $From ] && continue
+  # 209 seeds rooms from old ward stays; once 270 has loaded Hope's real rooms, replaying it adds rooms that do not exist.
+  [ "`$num" = 209 ] && [ "`$(psql -X -U "`$POSTGRES_USER" -d $Db -tAc 'select count(*) from royan_rooms')" -gt 0 ] && continue
   sed -E '/^[[:space:]]*(BEGIN|COMMIT)[[:space:]]*;[[:space:]]*(--.*)?$/Id' "`$f" > /tmp/replay.sql
   if psql -X -U "`$POSTGRES_USER" -d $Db -1 -v ON_ERROR_STOP=1 -f /tmp/replay.sql > /tmp/replay.out 2> /tmp/replay.err; then
     changes=`$(grep -E '^(INSERT 0 [1-9]|UPDATE [1-9]|DELETE [1-9])' /tmp/replay.out | awk '{t[`$1]+=`$NF} END {for (k in t) printf "%s %d ", k, t[k]}')

@@ -133,6 +133,14 @@ def main() -> None:
             log_run(conn, entity, seen, upserted)
         print(f"  {entity}: {seen} seen, {upserted} {'would upsert' if dry_run else 'upserted'}", flush=True)
 
+    if conn and not dry_run and (not only or "dispensing" in only):
+        # A prescription sent again by a later load went back to 'pending'; it may already be dispensed here.
+        with conn.cursor() as cur:
+            cur.execute("""UPDATE royan_prescriptions p SET status = 'dispensed', dispensed_at = COALESCE(p.dispensed_at, d.at)
+                           FROM (SELECT prescription_id, max(dispensed_at) AS at FROM royan_dispensing GROUP BY 1) d
+                           WHERE d.prescription_id = p.id AND p.status = 'pending' AND p.external_source = 'hope'""")
+            print(f"dispensed prescriptions put back to dispensed: {cur.rowcount}")
+        conn.commit()
     if conn:
         conn.close()
     print("\nDone.")

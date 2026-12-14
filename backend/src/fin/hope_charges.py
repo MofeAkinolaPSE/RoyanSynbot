@@ -159,7 +159,7 @@ def _num(v: Any) -> Decimal:
 def _line(source: str, r: Dict[str, Any], visits: Dict[str, Tuple[str, Optional[str]]], when: Any, service: Optional[str],
           category: Optional[str], qty: Decimal, unit: Decimal, gross: Optional[Decimal], ref: Optional[str]) -> Optional[tuple]:
     if str(r.get("is_deleted") or "0") == "1":
-        return None
+        return ("DELETED", source, int(r["id"]))
     d = _date(when) or _date(r.get("create_time"))
     if not d:
         return None
@@ -169,8 +169,8 @@ def _line(source: str, r: Dict[str, Any], visits: Dict[str, Tuple[str, Optional[
     g = gross if gross is not None else unit * qty
     cash, card = _num(r.get("paid_by_cash")), _num(r.get("paid_by_card"))
     paid = _num(r.get("paid_amount") if "paid_amount" in r else r.get("paid_amnt")) or (cash + card)
-    if g <= 0 and paid <= 0:
-        return None
+    if g <= 0 and paid <= 0:       # nothing charged, or waived in Hope after an earlier load took it
+        return ("DELETED", source, int(r["id"]))
     if max(g, paid, cash + card, unit) >= MIS_KEYED:
         return ("MIS_KEYED", source, int(r["id"]), g)
     sb = r.get("corporate_super_bill_id")
@@ -221,9 +221,12 @@ def load_charges(conn, c: sqlite3.Connection) -> Dict[str, Any]:
                     reference=EXCLUDED.reference, super_bill_id=EXCLUDED.super_bill_id""", batch, page_size=5000)
         batch.clear()
 
-    mis_keyed = []
+    mis_keyed, deleted = [], []
     for line in sources():
         if not line:
+            continue
+        if line[0] == "DELETED":   # cancelled in Hope, maybe after an earlier load took it
+            deleted.append(line[1:])
             continue
         if line[0] == "MIS_KEYED":
             mis_keyed.append({"source": line[1], "hope_id": line[2], "gross": str(line[3])})
@@ -236,6 +239,10 @@ def load_charges(conn, c: sqlite3.Connection) -> Dict[str, Any]:
             flush()
     if batch:
         flush()
+    if deleted:
+        with conn.cursor() as cur:
+            execute_values(cur, "DELETE FROM fin_hope_charges h USING (VALUES %s) d(source, hope_id) "
+                                "WHERE h.source=d.source AND h.hope_id=d.hope_id", deleted, page_size=5000)
     ex(conn, """UPDATE fin_hope_charges h SET patient_id=p.id FROM royan_patients p
                 WHERE p.mrn=h.mrn AND h.patient_id IS DISTINCT FROM p.id""")
     out = {k: {"lines": v["lines"], "gross": str(v["gross"])} for k, v in stats.items()}

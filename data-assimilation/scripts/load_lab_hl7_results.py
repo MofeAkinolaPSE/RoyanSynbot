@@ -65,6 +65,13 @@ def main() -> None:
         print(f"  {raw_total:,} raw read - {seen:,} seen, {upserted:,} upserted", flush=True)
     print(f"laboratory_hl7_results: {raw_total} raw")
     if conn and not dry_run:
+        # An order sent again by a later load went back to 'ordered'; its results may already be here.
+        with conn.cursor() as cur:
+            cur.execute("""UPDATE royan_lab_orders o SET status = 'resulted' WHERE o.external_source = 'hope'
+                           AND o.status IN ('ordered', 'sample_collected', 'processing')
+                           AND EXISTS (SELECT 1 FROM royan_lab_results r WHERE r.lab_order_id = o.id)""")
+            print(f"orders with results marked resulted: {cur.rowcount}")
+        conn.commit()
         log_run(conn, "lab_hl7_results", seen, upserted)
     print(f"lab_hl7_results: {seen} seen, {upserted} {'would upsert' if dry_run else 'upserted'} "
           f"(skipped = order not found in royan_lab_orders, or empty result content)")

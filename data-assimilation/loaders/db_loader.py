@@ -322,6 +322,17 @@ def load_patients(conn, rows: List[Dict], dry_run: bool = False) -> Tuple[int, i
                 WHERE external_source IS NOT NULL AND external_id IS NOT NULL
                 DO UPDATE SET {updates}
             """
+            # A patient already here under an earlier registration (Hope makes a new one per visit): the row is found by
+            # hospital number and takes the newer registration's details, as in a load of the whole dump. Older: leave it.
+            cur.execute("SELECT id, external_id FROM royan_patients WHERE mrn = %s AND external_source = %s",
+                        (row.get("mrn"), row.get("external_source")))
+            have = cur.fetchone()
+            if have and str(have[1]) != str(row["external_id"]):
+                if str(have[1]).isdigit() and str(row["external_id"]).isdigit() and int(have[1]) > int(row["external_id"]):
+                    upserted += 1
+                    continue
+                sql = f"UPDATE royan_patients SET {', '.join(f'{c} = %s' for c in cols)} WHERE id = %s"
+                vals = vals + [have[0]]
             if _exec_with_savepoint(cur, sql, vals, label=row.get("mrn", "")):
                 upserted += 1
     conn.commit()
@@ -355,6 +366,35 @@ def load_appointments(conn, slot_rows: List[Dict], appt_rows: List[Dict], dry_ru
             # Skip slots where date is null (MySQL zero-date sanitized to None)
             if not s_date:
                 continue
+            # A slot loaded by an earlier run carries the doctor's real name; Hope's
+            # number is in hope_doctor_code (link_slot_doctors.py). Use that slot, or
+            # a later (delta) load makes a twin of it and skips the appointment.
+            cur.execute(
+                "SELECT id FROM royan_appointment_slots WHERE hope_doctor_code = trim(%s) AND slot_date = %s AND slot_time = %s LIMIT 1",
+                (doctor, s_date, s_time),
+            )
+            known = cur.fetchone()
+            if known:
+                slot_id_map[str(ext_id)] = known[0]
+                continue
+            # Moved in Hope since the earlier run: move the slot too, unless another appointment shares it.
+            cur.execute(
+                """SELECT s.id, s.slot_date, s.slot_time, coalesce(s.hope_doctor_code, s.doctor_name),
+                          (SELECT count(*) FROM royan_appointments a WHERE a.slot_id = s.id AND a.external_id IS DISTINCT FROM split_part(s.external_id, ':', 1))
+                   FROM royan_appointment_slots s WHERE s.external_source = %s AND s.external_id = %s""",
+                (row.get("external_source"), ext_id),
+            )
+            old = cur.fetchone()
+            if old and (str(old[1]), str(old[2])[:5], str(old[3]).strip()) != (str(s_date)[:10], str(s_time)[:5], str(doctor).strip()):
+                if old[4] == 0:
+                    cur.execute("DELETE FROM royan_appointment_slots s WHERE s.id = %s AND NOT EXISTS (SELECT 1 FROM royan_appointments a WHERE a.slot_id = s.id)", (old[0],))
+                    if cur.rowcount == 0:
+                        if _exec_with_savepoint(cur, "UPDATE royan_appointment_slots SET doctor_name = %s, slot_date = %s, slot_time = %s, doctor_id = NULL, hope_doctor_code = NULL WHERE id = %s",
+                                                [doctor, s_date, s_time, old[0]], label=f"slot moved:{ext_id}"):
+                            slot_id_map[str(ext_id)] = old[0]
+                            continue
+                else:
+                    vals = [f"{ext_id}:moved" if c == "external_id" else row[c] for c in cols]
             # Use (doctor_name, slot_date, slot_time) as the dedup key so that
             # Hope's double-bookings collapse into a single slot row.
             sql = f"""
@@ -496,6 +536,28 @@ def load_patient_insurance(conn, rows: List[Dict], dry_run: bool = False) -> Tup
             if not hmo_id:
                 skipped_payer += 1
                 continue
+
+            # What an earlier load left: one row per (patient, payer) is kept, the newest, and the newest of all is primary.
+            cur.execute("SELECT id, hmo_id, external_id::bigint FROM royan_patient_insurance "
+                        "WHERE patient_id = %s AND external_source = %s", (patient_id, EXTERNAL_SOURCE))
+            have, ext = cur.fetchall(), int(row["external_id"])
+            same = [h for h in have if h[1] == hmo_id and h[2] != ext]
+            if any(h[2] > ext for h in same):
+                upserted += 1   # a newer one is already here
+                continue
+            if row.get("is_primary"):
+                if any(h[2] > ext for h in have):
+                    row["is_primary"] = False
+                else:
+                    cur.execute("UPDATE royan_patient_insurance SET is_primary = false WHERE patient_id = %s AND is_primary "
+                                "AND external_source = %s AND external_id <> %s", (patient_id, EXTERNAL_SOURCE, str(ext)))
+            cur.execute("SELECT 1 FROM royan_patient_insurance WHERE external_source = %s AND external_id = %s",
+                        (EXTERNAL_SOURCE, str(ext)))
+            if cur.fetchone():      # already here too (its payer changed in Hope): the older one goes
+                for h in same:
+                    _exec_with_savepoint(cur, "DELETE FROM royan_patient_insurance WHERE id = %s", [h[0]], label=str(h[2]))
+            elif same:              # keeps our id: claims and bills may point at it
+                cur.execute("UPDATE royan_patient_insurance SET external_id = %s WHERE id = %s", (str(ext), same[0][0]))
 
             payload = _sanitize_row({
                 "patient_id": patient_id,
@@ -669,6 +731,21 @@ def load_pharmacy_catalog(conn, rows: List[Dict], dry_run: bool = False) -> Tupl
 
                 qty_on_hand = max(stock or 0, 0)
                 qty_received = max(opening_stock or 0, qty_on_hand)
+                # An earlier load's opening batch may carry its real number by now (migration 216): put it back to the
+                # opening batch with today's stock, and 216/301 (replayed after the load) name and cost it again.
+                cur.execute(
+                    """
+                    UPDATE royan_inventory_batches SET batch_number = %s, quantity_on_hand = %s, quantity_received = %s,
+                           unit_cost = %s, expiry_date = %s, notes = NULL
+                    WHERE formulary_id = %s AND external_source = %s AND external_id = %s
+                    """,
+                    (INITIAL_BATCH_NUMBER, qty_on_hand, qty_received, row.get("unit_cost") or 0, expiry_date,
+                     formulary_id, EXTERNAL_SOURCE, row.get("external_id")),
+                )
+                if cur.rowcount:
+                    cur.execute("RELEASE SAVEPOINT _row_sp")
+                    upserted += 1
+                    continue
                 cur.execute(
                     """
                     INSERT INTO royan_inventory_batches

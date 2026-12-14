@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-LOG_DIR = ROOT / "logs" / "etl"
+LOG_DIR = Path(os.environ.get("ETL_LOG_DIR") or ROOT / "logs" / "etl")  # run_etl.ps1 -LogDir
 STATUS = LOG_DIR / "status.json"
 PY = sys.executable
 SELF_MTIME = Path(__file__).stat().st_mtime
@@ -80,7 +80,7 @@ HISTORY_LOADS = [
     "load_vitals", "load_immunisation", "load_discharge_records", "load_ward_stay_history",
     "load_billing_archive", "load_phase_a3", "load_purchase_batches", "load_purchase_order_batches",
     # LAST: archives every staged Hope table without a dedicated loader
-    "load_catalogs_and_archive",
+    "load_note_diagnoses", "load_catalogs_and_archive",
 ]
 
 
@@ -101,6 +101,8 @@ def steps() -> list[tuple[str, list[str]]]:
     # ── Phase 5: finishing passes ──
     out += [
         ("backfill_dispensing_formulary", [PY, "scripts/backfill_dispensing_formulary.py", "--execute"]),
+        # after the step above (it writes dispensed_by back to a placeholder), before run_enrichment (it matches names to HR)
+        ("load_staff_names", [PY, "scripts/load_staff_names.py", "--execute"]),
         ("run_enrichment", [PY, "scripts/run_enrichment.py"]),
         # run_gold_etl retired 2026-12-02: loaders/gold_etl.py targets a schema
         # that no longer exists (royan_encounters.admitted_at, triage_started_at,

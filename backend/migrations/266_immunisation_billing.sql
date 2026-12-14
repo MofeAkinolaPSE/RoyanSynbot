@@ -31,7 +31,8 @@ WITH m(vaccine_name, service_name) AS (VALUES
 INSERT INTO royan_vaccine_service_map (vaccine_name, service_id, updated_by)
 SELECT m.vaccine_name, (SELECT id FROM royan_service_catalog s WHERE s.name = m.service_name ORDER BY id LIMIT 1), 'migration 266'
 FROM m
-ON CONFLICT (vaccine_name) DO NOTHING;
+-- on an empty database the price list is not there yet: fill the link when this runs again after the load
+ON CONFLICT (vaccine_name) DO UPDATE SET service_id = EXCLUDED.service_id WHERE royan_vaccine_service_map.service_id IS NULL;
 
 -- Which visit the dose was given on, and what it was billed as.
 ALTER TABLE royan_immunisation ADD COLUMN IF NOT EXISTS encounter_id bigint REFERENCES royan_encounters(id);
