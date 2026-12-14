@@ -1623,7 +1623,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "The headline numbers are shortcuts",
         body:
-          "The cards across the top are live: drugs held, stock value, Critical and Warning items, expiring soon and reorders waiting. Each card is clickable and jumps to what it counts.",
+          "The cards across the top are live: drugs held, stock value, Critical items, Warning / expiring soon and reorders waiting. Each card is clickable and jumps to what it counts.",
         navigateTo: "/hospital/pharmacy/inventory",
         anchor: "inventory-kpis",
         action: "observe",

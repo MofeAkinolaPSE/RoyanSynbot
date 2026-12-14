@@ -5,7 +5,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowDownUp, Loader2 } from "lucide-react";
+import { ArrowDownUp, Loader2, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface Batch {
@@ -38,9 +38,12 @@ function newestFirst(batches: Batch[]): Batch[] {
   return [...batches].sort((a, b) => rank(a) - rank(b) || String(b.received_at ?? "").localeCompare(String(a.received_at ?? "")) || b.id - a.id);
 }
 
-export function BatchTable({ batches, onAdjust, adjustingId }: {
+export function BatchTable({ batches, onAdjust, onEdit, onTakeOut, adjustingId }: {
   batches: Batch[];
   onAdjust: (batch: Batch, adjustment: number, reason: string) => void;
+  /** Correct the expiry, date made, batch number or shelf. Left out for those who may not. */
+  onEdit?: (batch: Batch) => void;
+  onTakeOut?: (batch: Batch) => void;
   adjustingId?: number | null;
 }) {
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -60,6 +63,7 @@ export function BatchTable({ batches, onAdjust, adjustingId }: {
             <TableHead className="whitespace-nowrap">Expiry</TableHead>
             <TableHead className="whitespace-nowrap">Location</TableHead>
             <TableHead className="whitespace-nowrap">Adjust</TableHead>
+            {onEdit && <TableHead className="w-[1%]" />}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -103,6 +107,14 @@ export function BatchTable({ batches, onAdjust, adjustingId }: {
                     </Button>
                   </div>
                 </TableCell>
+                {onEdit && (
+                  <TableCell>
+                    <Button size="sm" variant="outline" className="gap-1" onClick={() => onEdit(b)}>
+                      <Pencil className="h-3.5 w-3.5" /> {b.expiry_date ? "Edit" : "Add expiry"}
+                    </Button>
+                    {onTakeOut && b.quantity_on_hand > 0 && <Button size="sm" variant="outline" className="mt-1 whitespace-nowrap" onClick={() => onTakeOut(b)}>Take out</Button>}
+                  </TableCell>
+                )}
               </TableRow>
             );
           })}

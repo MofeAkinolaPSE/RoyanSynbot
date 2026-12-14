@@ -15,6 +15,8 @@ import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/hooks/use-toast";
 import { RiskTierBadge, DetailRow } from "@/components/pharmacy/pharmacy-shared";
 import { BatchTable } from "@/components/pharmacy/BatchTable";
+import { BatchEditDialog } from "@/components/pharmacy/BatchEditDialog";
+import { BatchTakeOutDialog } from "@/components/pharmacy/BatchTakeOutDialog";
 import { BinCard } from "@/components/pharmacy/BinCard";
 import { DispensingTrendChart } from "@/components/pharmacy/DispensingTrendChart";
 import { HelpHint } from "@/components/help/HelpHint";
@@ -42,6 +44,8 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
   const [invoice, setInvoice] = useState<InvoiceState>(emptyInvoice); // item 6.1: the supplier's invoice with the delivery
   const [adjustingId, setAdjustingId] = useState<number | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const [editBatch, setEditBatch] = useState<any | null>(null);
+  const [takeOut, setTakeOut] = useState<any | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["inventory-drug", formularyId],
@@ -54,6 +58,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
     void qc.invalidateQueries({ queryKey: ["inventory-cards"] });
     void qc.invalidateQueries({ queryKey: ["inventory-summary"] });
     void qc.invalidateQueries({ queryKey: ["consumables"] });
+    void qc.invalidateQueries({ queryKey: ["expired-batches"] });
     void qc.invalidateQueries({ queryKey: ["procurement"] });   // receiving closes the open stock order
   };
 
@@ -216,6 +221,9 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
 
                 {/* ── Batches ── */}
                 <TabsContent value="batches" className="mt-0 space-y-2">
+                  <BatchEditDialog batch={editBatch} onClose={() => setEditBatch(null)} />
+                  <BatchTakeOutDialog batch={takeOut} onClose={() => setTakeOut(null)} />
+                  {canWrite && <Button size="sm" className="gap-1.5" onClick={() => setTab("receive")}><Boxes className="h-4 w-4" /> Receive more</Button>}
                   {batches.length === 0 ? (
                     <p className="py-6 text-center text-xs text-muted-foreground">
                       No dispensable stock. Any quantity this drug had has been used
@@ -225,6 +233,8 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                     <BatchTable
                       batches={batches}
                       adjustingId={adjustingId}
+                      onEdit={canWrite ? setEditBatch : undefined}
+                      onTakeOut={canWrite ? setTakeOut : undefined}
                       onAdjust={(batch, adjustment, reason) => adjustMut.mutate({ batchId: batch.id, adjustment, reason })}
                     />
                   )}
@@ -240,7 +250,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                       </button>
                       {showHistory && (
                         <div className="mt-2 opacity-70">
-                          <BatchTable batches={historical} adjustingId={null} onAdjust={() => {}} />
+                          <BatchTable batches={historical} adjustingId={null} onAdjust={() => {}} onEdit={canWrite ? setEditBatch : undefined} onTakeOut={canWrite ? setTakeOut : undefined} />
                         </div>
                       )}
                     </div>
