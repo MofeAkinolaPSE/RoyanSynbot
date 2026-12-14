@@ -175,7 +175,9 @@ def money_movement(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -
         named by what it is (patients & HMOs, suppliers, salaries, diesel...). A posting whose other side is mixed is
         split in proportion, so the sources add up exactly to money in and the uses to money out.
       - transfers: money moved between the hospital's own accounts (shown apart: it is neither in nor out)
-      - accounts: each bank / cash account's opening, in, out and closing, to open its ledger"""
+      - accounts: each bank / cash account's opening, in, out and closing, to open its ledger; its in and out are
+        split into outside money (outside_in / outside_out, which add up to money in and money out) and money moved
+        from or to the hospital's other accounts (moved_in / moved_out), with the net change of each day or month"""
     monthly = (date_to - date_from).days > 92
     grain = "month" if monthly else "day"
     bucket = "date_trunc('month', g.journal_date)::date" if monthly else "g.journal_date"
@@ -250,9 +252,14 @@ def money_movement(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -
             OR COALESCE(SUM(g.debit+g.credit) FILTER (WHERE g.journal_date BETWEEN %s AND %s), 0) <> 0
         ORDER BY 7 DESC""",
         (date_from, date_from, date_to, date_from, date_to, date_to, entity_id, date_to, date_to, date_from, date_to))
+    split, steps = _account_split(conn, entity_id, date_from, date_to, bucket, base, tkey)
     for a in accounts:
         for k in ("opening", "money_in", "money_out", "closing"):
             a[k] = money(a[k])
+        s = split.get(a["account_id"], {})
+        for k in ("outside_in", "outside_out", "moved_in", "moved_out"):
+            a[k] = money(s.get(k, ZERO))
+        a["steps"] = steps.get(a["account_id"], [])
     money_in = sum((p["money_in"] for p in periods), ZERO)
     money_out = sum((p["money_out"] for p in periods), ZERO)
 
@@ -272,6 +279,81 @@ def money_movement(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -
     uses = explain(_fold(use, 8, "Everything else out"), "out:")
     last = q1(conn, f"SELECT MAX(g.journal_date) d FROM fin_v_ledger g WHERE {base}", (entity_id,))["d"]
     return {"from": date_from, "to": date_to, "grain": grain, "last_activity": last, "opening": opening, "closing": opening + money_in - money_out,
-            "money_in": money_in, "money_out": money_out, "transfers": sum((p["transfers"] for p in periods), ZERO),
+            "money_in": money_in, "money_out": money_out, "transfers": sum((a["moved_in"] for a in accounts), ZERO),
             "periods": periods, "sources": sources, "uses": uses,
-            "accounts": accounts}
+            "accounts": accounts, "years": ledger_years(conn, entity_id)}
+
+
+def _account_split(conn, entity_id: str, date_from: dt.date, date_to: dt.date, bucket: str, base: str, tkey: str):
+    """Each bank / cash account's movement, split into outside money and money moved between own accounts. Per
+    transaction: what the accounts that rose and the accounts that fell have in common was only moved; the rest came
+    from (or went) outside, shared over the accounts on that side in proportion."""
+    rows = q(conn, f"""SELECT {tkey} AS t, g.account_id::text AS a, {bucket} AS p, SUM(g.debit-g.credit) AS net
+                       FROM fin_v_ledger g WHERE {base} AND g.journal_date BETWEEN %s AND %s
+                       GROUP BY 1, 2, 3 HAVING SUM(g.debit-g.credit) <> 0""", (entity_id, date_from, date_to))
+    by_t: Dict[str, list] = {}
+    split: Dict[str, Dict[str, Decimal]] = {}
+    steps: Dict[str, Dict[Any, Decimal]] = {}
+    for r in rows:
+        r["net"] = Decimal(str(r["net"]))
+        by_t.setdefault(r["t"], []).append(r)
+        st = steps.setdefault(r["a"], {})
+        st[r["p"]] = st.get(r["p"], ZERO) + r["net"]
+    for lines in by_t.values():
+        up = sum((l["net"] for l in lines if l["net"] > 0), ZERO)
+        down = -sum((l["net"] for l in lines if l["net"] < 0), ZERO)
+        shared = min(up, down)
+        for l in lines:
+            s = split.setdefault(l["a"], {k: ZERO for k in ("outside_in", "outside_out", "moved_in", "moved_out")})
+            side, size, total = ("in", l["net"], up) if l["net"] > 0 else ("out", -l["net"], down)
+            moved = size * shared / total
+            s["moved_" + side] += moved
+            s["outside_" + side] += size - moved
+    return split, {a: [{"period": p, "net": money(v)} for p, v in sorted(d.items())] for a, d in steps.items()}
+
+
+def ledger_years(conn, entity_id: str) -> list:
+    """The years that have entries in the books, latest first (Sage history included) - for the charts' year picker."""
+    return [r["y"] for r in q(conn, """SELECT DISTINCT EXTRACT(YEAR FROM journal_date)::int AS y FROM fin_v_ledger
+                                       WHERE legal_entity_id=%s AND NOT hidden ORDER BY 1 DESC""", (entity_id,))]
+
+
+def profit_trend(conn, entity_id: str, date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
+    """Income, costs and profit over a period (by day up to ~3 months, by month beyond), what the income was made of and
+    what the costs went on, and the same length of time just before to compare with. The same ledger lines as the
+    income statement."""
+    monthly = (date_to - date_from).days > 92
+    bucket = "date_trunc('month', journal_date)::date" if monthly else "journal_date"
+    where = """legal_entity_id=%s AND account_type IN ('REVENUE','EXPENSE') AND journal_type NOT IN ('CLOSING','OPENING')
+               AND NOT hidden AND journal_date BETWEEN %s AND %s"""
+    sums = """COALESCE(SUM(CASE WHEN account_type='REVENUE' THEN credit-debit END), 0) AS income,
+              COALESCE(SUM(CASE WHEN subtype='COST_OF_SALES' THEN debit-credit END), 0) AS cost_of_sales,
+              COALESCE(SUM(CASE WHEN account_type='EXPENSE' AND COALESCE(subtype,'')<>'COST_OF_SALES' THEN debit-credit END), 0) AS expenses"""
+
+    def finish(r):
+        for k in ("income", "cost_of_sales", "expenses"):
+            r[k] = money(r[k])
+        r["costs"] = r["cost_of_sales"] + r["expenses"]
+        r["profit"] = r["income"] - r["costs"]
+        return r
+    rows = [finish(r) for r in q(conn, f"SELECT {bucket} AS period, {sums} FROM fin_v_ledger WHERE {where} GROUP BY 1 ORDER BY 1",
+                                 (entity_id, date_from, date_to))]
+    before_to = date_from - dt.timedelta(days=1)
+    before_from = before_to - (date_to - date_from)
+    if date_from.day == 1 and date_from.month == 1:  # a year (or the year so far) compares with the same dates last year
+        before_from = date_from.replace(year=date_from.year - 1)
+        before_to = date_to.replace(year=date_to.year - 1, day=28 if (date_to.month, date_to.day) == (2, 29) else date_to.day)
+    before = finish(q1(conn, f"SELECT {sums}, COUNT(*) AS lines FROM fin_v_ledger WHERE {where}", (entity_id, before_from, before_to)))
+    accounts = q(conn, f"""SELECT account_id::text AS account_id, account_code AS code, account_name AS name, account_type, subtype,
+                                  SUM(CASE WHEN account_type='REVENUE' THEN credit-debit ELSE debit-credit END) AS amount
+                           FROM fin_v_ledger WHERE {where} GROUP BY 1,2,3,4,5 HAVING SUM(debit-credit) <> 0 ORDER BY 6 DESC""",
+                 (entity_id, date_from, date_to))
+    for a in accounts:
+        a["amount"] = money(a["amount"])
+    total = {k: sum((r[k] for r in rows), ZERO) for k in ("income", "cost_of_sales", "expenses", "costs", "profit")}
+    last = q1(conn, "SELECT MAX(journal_date) d FROM fin_v_ledger WHERE legal_entity_id=%s AND account_type='REVENUE' AND NOT hidden", (entity_id,))["d"]
+    return {"from": date_from, "to": date_to, "grain": "month" if monthly else "day", "periods": rows, "totals": total,
+            "before": {**before, "from": before_from, "to": before_to}, "last_activity": last,
+            "income_accounts": [a for a in accounts if a["account_type"] == "REVENUE"],
+            "cost_accounts": [a for a in accounts if a["account_type"] == "EXPENSE"],
+            "years": ledger_years(conn, entity_id)}

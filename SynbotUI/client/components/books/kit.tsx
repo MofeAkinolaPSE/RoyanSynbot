@@ -155,7 +155,7 @@ export function Stat({ label, value, sub, tone }: { label: string; value: ReactN
 
 /** A date box that keeps what is being typed and reports only a complete date. Browsers report "" while the year is
  *  half-typed (e.g. changing 2026 to 2023 key by key); passing that up made every page fall back to today. */
-function DateBox({ value, onDate }: { value?: string; onDate: (d: string) => void }) {
+export function DateBox({ value, onDate }: { value?: string; onDate: (d: string) => void }) {
   const [text, setText] = useState(value ?? "");
   useEffect(() => { setText(value ?? ""); }, [value]);
   const valid = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number(d.slice(0, 4)) >= 2000 && Number(d.slice(0, 4)) <= 2100 && !isNaN(Date.parse(d));
