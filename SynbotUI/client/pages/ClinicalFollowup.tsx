@@ -170,7 +170,7 @@ export default function ClinicalFollowup() {
         {QUEUES.map((qd) => (
           <button key={qd.key} onClick={() => setQueue(qd.key)}
             className={cn("flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors",
-              queue === qd.key ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>
+              queue === qd.key ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
             <qd.icon className="h-3 w-3" /> {qd.label}
           </button>
         ))}
@@ -595,7 +595,7 @@ function AddInvestigation({ episodeId, onClose, onDone }: { episodeId: number; o
             <div className="flex gap-2">
               {["laboratory", "radiology"].map((t) => (
                 <button key={t} onClick={() => setF({ ...f, type: t })}
-                  className={cn("flex-1 rounded-md border px-3 py-1.5 text-sm capitalize", f.type === t ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{t}</button>
+                  className={cn("flex-1 rounded-md border px-3 py-1.5 text-sm capitalize", f.type === t ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{t}</button>
               ))}
             </div>
           </div>
@@ -1001,7 +1001,7 @@ function StentRegistry() {
       <div className="flex flex-wrap items-center gap-2">
         {STENT_FILTERS.map((f) => (
           <button key={f.key} onClick={() => setFilter(f.key)}
-            className={cn("rounded-full border px-3 py-1 text-xs transition-colors", filter === f.key ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted")}>{f.label}</button>
+            className={cn("rounded-full border px-3 py-1 text-xs transition-colors", filter === f.key ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{f.label}</button>
         ))}
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="outline" onClick={() => remind.mutate()} disabled={remind.isPending}>Run reminders</Button>

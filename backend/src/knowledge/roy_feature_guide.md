@@ -59,7 +59,7 @@ keywords: menu, sidebar, navigate, navigation, lost, can't find, cannot find, mi
   - **Management**: Executive Overview, Admin Dashboard, Clinical Data Explorer. **Hospital Calendar** is its own entry.
   - **My Workspace**: doctors see **My Dashboard**, nurses **Nursing Station**, everyone else **Tasks, inbox & messages**; plus **Requests to finance**, **Appointments** and **My Schedule**.
   - **Patients & Ward**: Front Desk, Patients (PCE), Queue & Flow, Wards & Beds.
-  - **Pharmacy**: Dispensing, Inventory, Quality Control, Reorder plan & orders, Supplier records.
+  - **Pharmacy**: Dispensing, Inventory, Quality Control, Pharmacy procurement, Supplier records.
   - **Quality & Compliance**: QA Dashboard, Inspections, Monitoring, Corrective actions, Quality audits, Training records, Policies & SOPs, Quality & Safety, Audits & Maintenance, Compliance (NDPA / HEFAMAA), Digital Engagement.
   - **Reports**: Write a report, Report library, Hospital activity, Analytics.
   - **Users & Access** (User Access, Staff Registrations, Audit Log) and **System**.
@@ -134,6 +134,7 @@ The Nursing Station is a nurse's whole day on one page. The first tab, **Nursing
 - Record vitals quickly: click **Vitals** on the patient, fill in, then **Save & Confirm Vitals**.
 - Critical lab results for an admitted patient pop up in red for the ward's nurses as well as the doctor. Open and acknowledge them.
 - Need the doctor? **Prompt** on the queue alerts them: patient waiting, urgent result, needs attention.
+- Need something from the pharmacy? Open the patient's bed and press **Ask the pharmacy**. A medicine goes on that patient's prescriptions and onto their bill; gloves, gauze and other ward items go to the pharmacy as a requisition with your name on it.
 - Open a patient for their nursing record: **Detail**, **Notes**, **Vitals**, **Flowsheet**, **Fluid Balance**, **Care Plans**, **MAR** and **Charges**. Nursing notes are free text; you are never forced through a diagnosis.
 - Guided walkthrough: **Show me how** in the top bar.
 
@@ -384,9 +385,11 @@ id: pharmacy-inventory
 menu: Pharmacy > Inventory
 route: /hospital/pharmacy/inventory
 roles: admin, ops, nurse, doctor, pharmacist, management
-keywords: inventory, stock, stock level, drug stock, out of stock, low stock, expired, expiry, expiring, batch, batches, replenishment, reorder, trending, stock report, stock value, pricing, margin, cost price, sale price, refill, receive stock, delivery, supplier invoice, invoice photo, free stock, free drugs, donation, donated, trial stock, sample, archive stock, archive free stock, year end stock, unit cost, selling price, value cost, top up batch, same batch
+keywords: inventory, stock, stock level, drug stock, out of stock, low stock, expired, expiry, expiring, batch, batches, consumables, consumable, gloves, syringes, cannula, confirm prices, confirm all, below cost, replenishment, reorder, trending, stock report, stock value, pricing, margin, cost price, sale price, refill, receive stock, delivery, supplier invoice, invoice photo, free stock, free drugs, donation, donated, trial stock, sample, archive stock, archive free stock, year end stock, unit cost, selling price, value cost, top up batch, same batch
 
-Tabs: **Stock**, **Trending**, **Replenishment**, **Expired Stock**, **Unit costs**, **Free stock**, **Report**.
+Tabs: **Stock**, **Consumables**, **Trending**, **Stock orders**, **Expired Stock**, **Unit costs**, **Free stock**, **Report**.
+- **Consumables** lists every consumable the pharmacy keeps, including those that have run out: how many are on the shelf, the cost, the selling price and the next expiry. **Add consumable**, **Receive**, **Adjust**, **Edit** or remove one. An item with stock on the shelf cannot be removed until the stock is used or adjusted.
+- **Confirm all** (Unit costs): confirms every price waiting for review in one press. Prices below cost are left out and must be looked at one by one.
 - **Free stock** (a trial or a donation): when receiving, under **How it came in** choose **Free stock** instead of Supplier's invoice. No invoice, no cost; it is its own batch marked FREE and sells at the drug's selling price. **Inventory > Free stock** lists what is left; **Archive the rest** (with a reason) takes it off the shelf and out of the books at your cut-off (e.g. 1 January) or at expiry. Only free stock can be archived; paid stock leaves through an adjustment Finance approves. In December the page reminds you.
 - **Same batch, new delivery:** receiving the same batch number again adds to that batch; a different price makes the batch's unit cost the average of the two.
 - **Unit costs** tab: each batch's unit cost (what we paid) beside the drug's selling price (what we charge), with the margin; type a new figure and Save. See Roy Books > Stock for what each does in the books.
@@ -394,7 +397,7 @@ Tabs: **Stock**, **Trending**, **Replenishment**, **Expired Stock**, **Unit cost
 - **Add Drug** registers a new drug with its first batch. **Refill** on a drug's card opens **Receive Stock** for a delivery: batch, quantity, dates; **Fill from last delivery** copies the supplier and price.
 - **Supplier's invoice** on a delivery: pick the supplier (or type the name - Finance adds it), invoice number, date and amount, and attach a photo or scan (PDF, JPG, PNG, up to 10 MB). It goes to Finance (Purchases & Payables > From the stores) so the supplier is paid for what arrived.
 - Batches and expiry dates are on each item. Per-batch cost, sale price and margin are on the drug's **Pricing** tab; demand over 30 days, 90 days or a year on **Trend**.
-- What to reorder: the **Replenishment** tab, or **Pharmacy > Reorder plan & orders**.
+- What to reorder: **Pharmacy > Pharmacy procurement**. What was requested and where it has got to: the **Stock orders** tab. When it arrives press **Record arrival**; receiving it closes the order.
 - Vaccines are counted in the Immunisation department store, not here.
 
 ## Pharmacy: quality control
@@ -420,7 +423,9 @@ route: /hospital/radiology
 roles: admin, ops, nurse, doctor, radiology, management
 keywords: radiology, imaging, x-ray, xray, ultrasound, scan, ct, mri, echo, ecg, radiology worklist, radiology report, submit report, verify report, finalize report, amend report, start scan, schedule scan, modality, print scan, scan report, view report, scancare report, walk-in study, scan only, sent from the front desk, email scan report, email to patient
 
-Tabs: **Dashboard**, **Billing & cashier**, **Worklist**, **Not yet billed**, **TAT & Volume**.
+Tabs: **Dashboard**, **Billing & cashier**, **Prices**, **Worklist**, **Not yet billed**, **TAT & Volume**.
+- **Prices**: Scancare's own prices for scans and lab tests. Change them here and Scancare's bills use them from then on; the hospital's own prices do not change. **Add a scan** adds one that is not listed.
+- **Special test** (walk-in): a test that is on no list. Type its name and price. A special lab test goes to the lab's queue, a special scan to the worklist.
 - Doctors' requests are on **Worklist**. **Walk-in study** registers a patient who comes straight to Scancare.
 - **Sent from the front desk**: patients checked in for **Scan only**. **Add scan**, then **Send to cashier** - they go on the Scancare bill.
 - Open a request, then **Schedule**, **Start Scan**, **Submit Report**, and **Verify & Finalize**. Unpaid private studies are held until the patient pays.
@@ -499,6 +504,7 @@ Tabs: **Ward Overview** and **Bed Detail**.
 - Admitting: the doctor clicks **Request Admission** in the consultation. The nurse chooses the ward and bed (**Choose ward & bed** on the Nursing Station, or a free bed here) and confirms the admission.
 - Bed status: **Mark Available**, **Mark Maintenance**, **Mark Reserved**. Sending the patient home and emptying the bed is one step: **Discharge patient** on the bed.
 - Billing the stay: on the occupied bed, **Running charges** lists the nights and the ward's charges, and **Not billed yet** shows what is on no bill so far (nights at the bed's rate, charges added, drugs issued, tests). **Bill the stay so far** puts it on a bill for the cashier, or for the HMO; do it daily or whenever the family wants to pay. **Discharge patient** bills whatever is left by itself, and waits until the patient's part is paid.
+- On the bed, the doctor has **Ward round note** (write today's note, earlier notes are under it), **Prescribe**, **Order lab**, **Order scan**, **Results** and **Surgery** (search the operation, book it, and the theatre case opens). The activity page shows the whole stay: vitals, notes, drugs, tests and charges.
 - Moving a patient: **Move to another bed** on the occupied bed, then choose a free bed in any ward. The visit, notes and drugs go on. The nights so far are charged at the old bed's rate, the next ones at the new bed's.
 - From an occupied bed: **Vitals**, **Notes**, **Nursing record**, **Full record**, and the **Discharge summary** (written by the doctor, printed for the patient).
 - New wards and beds: **Add Ward** and **Add Bed**.
@@ -514,6 +520,7 @@ Tabs: **Bills**, **HMO Claims**, **End of day**.
 - **Two visits to the cashier**: a private outpatient pays the consultation after vitals (the doctor cannot call them in before), and pays for the tests, scans and drugs ordered after the doctor. HMO and RHS (staff) patients pay only what is not covered. Royan and Scancare bills are separate.
 - Take payment: open the bill, click **Record Payment** (the amount owed is filled in; Cash, POS, Transfer or Card), then **Receipt** or **Print Invoice**.
 - Part payment: **Release services** lets lab, scan and pharmacy go ahead; the balance stays on the account.
+- Patients on admission are listed under **On admission now** with what is not billed yet. Their charges collect there through the stay, so one bill is made instead of one for each drug or test.
 - HMO patients: **What the HMO covers** on the bill; a not-covered service is the patient's to pay, or **Request HMO approval**. **Submit HMO Claim** sends the claim.
 - Corrections: a discount is requested and approved by an administrator; a wrong bill is voided with a reason. **Waive** / **Write Off** need authority.
 - **End of day** (cashier): what you took today split into **Cash**, **POS** and **Transfer**, with every receipt. Count your drawer, enter each count and **Submit my count**; a difference needs a note. **Previous day / Next day** step through days; **Print** gives a sheet for your book.
@@ -680,6 +687,8 @@ keywords: hr, human resources, staff records, staff directory, add staff, shift,
 Tabs: **Overview**, **Staff directory**, **Shift roster**, **Leave**, **Timesheets**, **Payroll**.
 - New employee: **Add staff record**.
 - Staff fill in their own phone, personal email, address, date of birth and next of kin in **My Workspace > My details**; it updates their record here.
+- **Shift roster** is a calendar of everyone's shifts for the month. **Add to the roster**: choose the people, the shift, the first day and, to repeat it, **Repeat until**. **By person** shows one row for each person. HR, management, operations and admin can change it.
+- Everyone can see it in **My Workspace > Staff roster**, with their own days highlighted and their next shift at the top. Doctors' own clinic hours show on it too.
 - Staff request their own leave from **My Workspace > Leave**. HR approves it here on **Leave**; it shows on the roster.
 - The shift roster is also what Monitoring uses to measure punctuality against clock-ins.
 - Payroll posts to Roy Books.
@@ -687,14 +696,14 @@ Tabs: **Overview**, **Staff directory**, **Shift roster**, **Leave**, **Timeshee
 
 ## Procurement & Stores
 id: procurement
-menu: Pharmacy > Reorder plan & orders / Supplier records
+menu: Pharmacy > Pharmacy procurement / Supplier records
 route: /procurement, /operations/suppliers
 roles: auditor, store, admin, ops, pharmacist, finance, quality_assurance, management
 keywords: procurement, purchase, purchase order, stock order, order stock, reorder, reorder plan, what to order, supplier, suppliers, add supplier, supplier metrics, stores, delivery, deliveries, receive stock, by store, store story, where did the stock go, data checks, records that look wrong
 
-Tabs on Reorder plan & orders: **Reorder plan**, **Stock orders**, **By store**, **Suppliers**.
+Tabs on Pharmacy procurement: **Reorder plan**, **Stock orders**, **By store**, **Suppliers**.
 - **Reorder plan** works out what to order from actual use: **Order now**, **Order soon**, **Enough**, **May expire before use**.
-- **Stock orders** run from request to delivery and close by themselves when the stock is received.
+- Press **Request** on a drug and it appears on **Stock orders** (also on Pharmacy > Inventory). An order goes Requested, Approved, With supplier, Received. **Record arrival** opens the receiving form; the order closes by itself when the stock is received.
 - **By store**: pick a store for its shelf value, spend, open orders and latest deliveries. Click a delivery for what came in, the supplier, the invoice (with its photo) and the bill in the books, then where the stock went - which patients, under which payer, at what cost and what was charged.
 - **Data checks**: records that look wrong (e.g. a delivery dated in the future, a drug that expired before it arrived, an invoice waiting over a week, stock received with no cost). Each shows on the delivery it is about; fix the record and it clears.
 - **Supplier records** (admin and ops): **Add Supplier**, then **Create**. Performance: **View Metrics**.
@@ -857,6 +866,7 @@ route: /hospital/stores, /hospital/stores/:dept
 roles: finance, admin, management, pharmacist, nurse, lab, store, auditor, ops
 keywords: department store, department stores, store, stores, lab store, ward store, theatre store, immunisation store, central store, consumables, reagents, quick add, add item, receive delivery, supplier invoice, used, issued, count, stock count, counted, expired, write off, prompt reorder, in the books, bin card, who was it used for, used for which patient, usage report, newest batch
 
+- A store opens as a **List** of every item it keeps, with **Receive / Adjust**, **Edit** and **Reorder** on each row; **Cards** shows the same as cards.
 - **Overview** lists every store with what is on its shelves, what has expired and whether it is in the books. Click a store to open it.
 - **Quick add**: items the store used before but has none of on the shelf. Click one - name, code and last cost are filled in - and set the quantity and expiry.
 - **Add item** for something new: item, batch, dates, quantity, unit cost.
@@ -908,6 +918,7 @@ Say these plainly when asked:
 - **My name on documents:** My workspace › My signature › "Show my name on receipts and reports". The signature and role always print.
 - **Removing a training or filler entry from a real patient (admin and management only):** open the visit story, the lab test or the scan and press Remove (test entry), with a reason. It disappears from the record, queues and reports; it is kept and can be put back from "Removed from this record" in the visit story. A bill that charged it is not changed: revise the bill.
 - **ScanCare images:** on the worklist and Reported today, View report opens the report and View images opens the patient's images in a new tab, so both can be seen at once. Radiology › Image server lists every study received, with View images; studies whose Patient ID is not an MRN are marked Not matched and can be moved to the right MRN.
+- **Images of a patient who is not on file (12 Dec 2026):** Scancare › Recent studies (or Radiology › Image server) › **Fix**. It first shows everyone on file who could be them (similar name, same date of birth, nearly the same number), with a search: press **This is them** and the images move to that patient. If they are nobody on file, press **Register this patient**: name, sex and date of birth are filled in from the images; check them, add the phone and who pays, and press Register and link the images. They keep the hospital number on the images when it is a proper, unused one; otherwise they get the next number. The Scancare / radiology team, admin and management can do it.
 - **Roy Books live (accrual):** Roy Books › Setup › Settings › **Go live now** with the date real use began (e.g. 1 Dec 2026). It loads the pharmacy's opening stock and posts everything since that date (stock received, supplier invoices as supplier bills, bills, payments, dispensing, payroll); from then on each activity posts as it happens, so the income statement, cash flow, receivables, aged payables and supplier statements are current. Typing a date alone does not load the opening stock. Anything that cannot post is listed in Close & Controls with the reason and Retry. Sage uploaded later is added at its own date.
 - **Paying an expense:** Roy Books › Purchases & Payables › Pay supplier (or One-off payment). Choose the supplier (or type who was paid), the bank it was paid from, and on the Expenses tab the expense account (e.g. Printing & stationery) and amount; attach the receipt. With a supplier it becomes a supplier bill paid at once (in the supplier's ledger and statement); either way the expense is in the income statement and the bank goes down immediately. Financial Statements › Operating expenses lists every expense by account with its supplier, reference and receipt.
 - **Cost of sales:** a drug sells at its selling price (revenue); when it is dispensed, its purchase cost goes to Cost of drugs and comes off stock, so gross profit is the difference. Lab tests and consultations carry no drug cost. Lab store purchases go to Cost of lab kits & reagents.

@@ -96,6 +96,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
   const [surgeryCase, setSurgeryCase] = useState<any | null>(null);
   const [schedulingSurgery, setSchedulingSurgery] = useState(false);
   const [surgeryProcedure, setSurgeryProcedure] = useState("");
+  const [surgeryServiceId, setSurgeryServiceId] = useState<number | undefined>();   // the priced procedure, so it reaches the bill
   const [surgeryUrgency, setSurgeryUrgency] = useState("elective");
   const [patientQuery, setPatientQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -154,11 +155,12 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
 
   // The occupant's theatre cases — the Surgery shortcut opens the most recent, or books one.
   const { data: theatreData } = useQuery({
-    queryKey: ["bed-panel-theatre", initialBed.current_patient_id],
-    queryFn: () => api.hospital.theatre.listCases({ patient_id: Number(initialBed.current_patient_id) }),
-    enabled: !!initialBed.current_patient_id,
+    queryKey: ["bed-panel-theatre", b.current_patient_id],
+    queryFn: () => api.hospital.theatre.listCases({ patient_id: Number(b.current_patient_id) }),
+    enabled: !!b.current_patient_id,
   });
-  const theatreCases: any[] = theatreData?.cases ?? [];
+  // a cancelled case is not one to open
+  const theatreCases: any[] = (theatreData?.cases ?? []).filter((c: any) => c.status !== "cancelled");
 
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["beds"] });
@@ -213,6 +215,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
     void qc.invalidateQueries({ queryKey: ["stay-activity"] });
     void qc.invalidateQueries({ queryKey: ["bed-panel-notes"] });
     void qc.invalidateQueries({ queryKey: ["bed-panel-profile"] });
+    void qc.invalidateQueries({ queryKey: ["encounter-charges"] });
+    void qc.invalidateQueries({ queryKey: ["stay-drugs"] });
   };
 
   // Quick orders from the bedside — a lab test or a scan on the occupant's encounter.
@@ -243,31 +247,27 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
 
   const scheduleSurgeryMut = useMutation({
     mutationFn: () => api.hospital.theatre.scheduleCase({
-      encounter_id: Number(initialBed.current_encounter_id),
-      patient_id: Number(initialBed.current_patient_id),
+      // the bed as it is now: the visit may have been opened after this panel was
+      encounter_id: Number(b.current_encounter_id),
+      patient_id: Number(b.current_patient_id),
       procedure_name: surgeryProcedure.trim(),
+      service_id: surgeryServiceId,
       urgency: surgeryUrgency,
     }),
     onSuccess: (res: any) => {
-      toast({ title: "Surgery booked" });
+      toast({ title: "Surgery booked", description: "Theatre can see it, and it is on the patient's running bill." });
       setSchedulingSurgery(false);
       setSurgeryProcedure("");
+      setSurgeryServiceId(undefined);
       setSurgeryUrgency("elective");
-      void qc.invalidateQueries({ queryKey: ["bed-panel-theatre", initialBed.current_patient_id] });
-      // Open the new case straight away so the team can record pre-op / anaesthetic / operative notes.
-      if (res?.case) setSurgeryCase({ ...res.case, patient_name: initialBed.patient_name, patient_mrn: initialBed.patient_mrn });
+      void qc.invalidateQueries({ queryKey: ["bed-panel-theatre"] });
+      void qc.invalidateQueries({ queryKey: ["theatre-cases"] });
+      refreshStay();
+      // Open the new case straight away on its pre-op checklist, the next thing to do.
+      if (res?.case) setSurgeryCase({ ...res.case, openOn: "preop" });
     },
     onError: (e: any) => toast({ title: "Could not book surgery", description: e.message, variant: "destructive" }),
   });
-
-  const openSurgery = () => {
-    if (theatreCases.length) {
-      const c = theatreCases[0];
-      setSurgeryCase({ ...c, patient_name: initialBed.patient_name, patient_mrn: initialBed.patient_mrn });
-    } else {
-      setSchedulingSurgery(true);
-    }
-  };
 
   const admitMut = useMutation({
     mutationFn: () => api.hospital.wards.admitBed(wardId, bedId, {
@@ -340,8 +340,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
             <div className="mt-3 grid grid-cols-2 gap-1 rounded-md bg-muted p-1" role="tablist">
               {([["bed", "Bed & patient", BedDouble], ["activity", "Activity on this stay", Activity]] as const).map(([k, label, Icon]) => (
                 <button key={k} type="button" role="tab" aria-selected={page === k} onClick={() => setPage(k)}
-                  className={cn("flex items-center justify-center gap-1.5 rounded px-2 py-1.5 text-xs font-medium transition-colors",
-                    page === k ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                  className={cn("flex items-center justify-center gap-1.5 rounded px-2 py-2 text-sm font-semibold transition-colors",
+                    page === k ? "bg-primary text-primary-foreground shadow" : "text-foreground/80 hover:bg-card hover:text-foreground")}>
                   <Icon className="h-3.5 w-3.5" /> {label}
                 </button>
               ))}
@@ -418,7 +418,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                         {stayVitals.length > 1 && (
                           <div className="mt-2 overflow-x-auto rounded-md border">
                             <table className="w-full text-xs tabular-nums">
-                              <thead className="bg-muted/40 text-[10px] uppercase text-muted-foreground">
+                              <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
                                 <tr>{["When", "BP", "T °C", "Pulse", "RR", "SpO₂"].map((h) => <th key={h} className="px-2 py-1 text-left font-medium">{h}</th>)}</tr>
                               </thead>
                               <tbody>
@@ -453,7 +453,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                         <div className="space-y-2">
                           {recentNotes.map((n: any, i: number) => (
                             <div key={n.id ?? i} className="rounded-md border bg-muted/20 px-3 py-2">
-                              <p className="mb-0.5 text-[11px] text-muted-foreground">
+                              <p className="mb-0.5 text-xs text-muted-foreground">
                                 <span className="font-medium capitalize">{String(n.note_type ?? "note").replace(/_/g, " ")}</span>
                                 {(n.author_name || n.created_by_name) ? ` · ${n.author_name ?? n.created_by_name}` : ""}
                                 {n.created_at ? ` · ${new Date(n.created_at).toLocaleString()}` : ""}
@@ -481,7 +481,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                       const off = !b.current_encounter_id;
                       const doctorRow = (
                         <div key="doctor" className="rounded-md border border-blue-500/30 bg-blue-500/5 p-2">
-                          <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-400">
+                          <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-400">
                             <Stethoscope className="h-3 w-3" /> Doctor
                           </p>
                           <div className="flex flex-wrap gap-1.5">
@@ -500,16 +500,16 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                             <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => setDoctorTab("results")}>
                               <FlaskConical className="h-3.5 w-3.5" /> Results
                             </Button>
-                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={openSurgery}>
+                            <Button variant="outline" size="sm" className="h-8 gap-1.5" disabled={off} onClick={() => setSchedulingSurgery((v) => !v)}>
                               <Scissors className="h-3.5 w-3.5" /> Surgery
-                              {theatreCases.length > 0 && <Badge variant="secondary" className="ml-0.5 h-4 px-1 text-[10px]">{theatreCases.length}</Badge>}
+                              {theatreCases.length > 0 && <Badge variant="secondary" className="ml-0.5 h-4 px-1 text-xs">{theatreCases.length}</Badge>}
                             </Button>
                           </div>
                         </div>
                       );
                       const nurseRow = (
                         <div key="nurse" className="rounded-md border border-rose-500/30 bg-rose-500/5 p-2">
-                          <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
+                          <p className="mb-1.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
                             <HeartPulse className="h-3 w-3" /> Nurse
                           </p>
                           <div className="flex flex-wrap gap-1.5">
@@ -548,7 +548,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                     })()}
 
                     {b.current_encounter_id && <RunningDrugs encounterId={b.current_encounter_id} />}
-                    <RequisitionDialog open={askPharmacy} onClose={() => setAskPharmacy(false)}
+                    <RequisitionDialog open={askPharmacy} onClose={() => { setAskPharmacy(false); refreshStay(); }} wardName={b.ward_name ?? initialBed.ward_name}
                       patient={b.current_patient_id ? { id: b.current_patient_id, name: b.patient_name ?? undefined } : null} />
 
                     {orderKind && b.current_encounter_id && (
@@ -585,11 +585,31 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
 
                     {schedulingSurgery && b.current_encounter_id && (
                       <div className="mt-3 space-y-2 rounded-md border p-3">
-                        <p className="text-xs font-medium">Book a surgery for this patient</p>
-                        <Input
-                          placeholder="Procedure, e.g. Appendicectomy"
+                        {theatreCases.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-xs font-medium">Booked already</p>
+                            {theatreCases.slice(0, 5).map((c: any) => (
+                              <button key={c.id} type="button" onClick={() => { setSchedulingSurgery(false); setSurgeryCase(c); }}
+                                className="flex w-full items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm hover:bg-muted">
+                                <span className="min-w-0 truncate font-medium">{c.procedure_name}</span>
+                                <span className="shrink-0 text-xs capitalize text-muted-foreground">{String(c.status ?? "").replace(/_/g, " ")} · Open</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <p className="text-xs font-medium">Book {theatreCases.length ? "another" : "a"} surgery for this patient</p>
+                        {/* The hospital's own procedures, with their prices; a name not on the list can still be typed. */}
+                        <CatalogCombobox
                           value={surgeryProcedure}
-                          onChange={(e) => setSurgeryProcedure(e.target.value)}
+                          onChange={(v) => { setSurgeryProcedure(v); setSurgeryServiceId(undefined); }}
+                          onSelect={(o) => setSurgeryServiceId(o.raw?.service_id ?? undefined)}
+                          queryKey="bed-surgery-catalog"
+                          fetcher={(query) => api.hospital.clinical.searchSurgeryCatalog(query)}
+                          mapResults={(d) => (d?.procedures ?? []).map((p: any) => ({
+                            id: `${p.service_id ? "s" : "n"}${p.id}`, label: p.name, raw: p,
+                            sublabel: p.surgeon_fee ? `₦${Number(p.surgeon_fee).toLocaleString()}` : "no price yet",
+                          }))}
+                          placeholder="Search surgeries, e.g. appendicectomy…"
                         />
                         <Select value={surgeryUrgency} onValueChange={setSurgeryUrgency}>
                           <SelectTrigger><SelectValue /></SelectTrigger>
@@ -772,7 +792,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
       {doctorTab && b.current_encounter_id && b.patient_mrn && (
         <OpdEncounterPanel
           encounter={{ id: b.current_encounter_id, mrn: b.patient_mrn, patient_id: b.current_patient_id ?? undefined,
-                       patient_name: b.patient_name ?? undefined, status: "consulting" }}
+                       patient_name: b.patient_name ?? undefined, status: "consulting", encounter_type: "inpatient" }}
           initialTab={doctorTab}
           onClose={() => { setDoctorTab(null); refreshStay(); }}
         />
@@ -782,6 +802,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
           pattern as the nursing panel above. */}
       {surgeryCase && (
         <TheatreWorkspacePanel
+          initialTab={surgeryCase.openOn}
           case={{
             ...surgeryCase,
             patient_id: surgeryCase.patient_id ?? Number(b.current_patient_id),
@@ -791,7 +812,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
           onClose={() => {
             setSurgeryCase(null);
             refreshStay();
-            void qc.invalidateQueries({ queryKey: ["bed-panel-theatre", initialBed.current_patient_id] });
+            void qc.invalidateQueries({ queryKey: ["bed-panel-theatre"] });
           }}
         />
       )}
@@ -815,7 +836,7 @@ function notePreview(n: any): string {
 function VitalCell({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="rounded-md border border-border/60 px-2 py-1">
-      <p className="text-[10px] uppercase text-muted-foreground">{label}</p>
+      <p className="text-xs uppercase text-muted-foreground">{label}</p>
       <p className="text-sm font-medium">{value}</p>
     </div>
   );

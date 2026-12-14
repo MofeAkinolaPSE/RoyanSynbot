@@ -222,8 +222,8 @@ export function PaymentWindow({ open, onClose, oneOff = false }: { open: boolean
 
         {/* apply to invoices / expenses (as Sage) */}
         <div className="flex gap-1 border-b">
-          {mode === "supplier" && <button className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === "invoices" ? "border-primary font-medium" : "border-transparent text-muted-foreground"}`} onClick={() => setTab("invoices")}>Apply to invoices: {naira(toInvoices)}</button>}
-          <button className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === "expenses" ? "border-primary font-medium" : "border-transparent text-muted-foreground"}`} onClick={() => setTab("expenses")}>Apply to expenses / assets: {naira(toExpenses)}</button>
+          {mode === "supplier" && <button className={`mb-1 rounded-md border px-3 py-1.5 text-sm font-semibold ${tab === "invoices" ? "border-primary bg-primary text-primary-foreground shadow" : "bg-card hover:border-primary hover:bg-primary/10"}`} onClick={() => setTab("invoices")}>Apply to invoices: {naira(toInvoices)}</button>}
+          <button className={`mb-1 rounded-md border px-3 py-1.5 text-sm font-semibold ${tab === "expenses" ? "border-primary bg-primary text-primary-foreground shadow" : "bg-card hover:border-primary hover:bg-primary/10"}`} onClick={() => setTab("expenses")}>Apply to expenses / assets: {naira(toExpenses)}</button>
         </div>
 
         {tab === "invoices" && mode === "supplier" && (

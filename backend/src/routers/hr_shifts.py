@@ -8,6 +8,8 @@ Endpoints:
   GET    /hr/shifts                         – List shifts (filter: staff, date, department)
   PATCH  /hr/shifts/{id}                    – Update shift (swap, cancel)
   DELETE /hr/shifts/{id}                    – Remove shift
+  GET    /hr/roster                         – The month's roster as a calendar (everyone)
+  POST   /hr/roster                         – Put people on a shift, for a day or a pattern of days
 
   POST   /hr/leave                          – Submit leave request
   GET    /hr/leave                          – List leave requests (filter: staff, status, type)
@@ -23,7 +25,7 @@ Endpoints:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -47,6 +49,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/hr", tags=["HR — Shifts & Leave"])
 
 SHIFT_TYPES    = SHIFT_TYPE_ALLOWED
+ROSTER_EDITORS = ("admin", "hr", "management", "ops")   # everyone can see the roster; these change it
 LEAVE_TYPES    = LEAVE_TYPE_ALLOWED
 LEAVE_STATUS   = LEAVE_STATUS_ALLOWED
 PAYROLL_STATUS = PAYROLL_STATUS_ALLOWED
@@ -181,7 +184,7 @@ def _enrich_with_staff(rows: list[dict]) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 @router.post("/shifts", status_code=201)
-def create_shift(payload: ShiftCreate, user=Depends(verify_jwt)):
+def create_shift(payload: ShiftCreate, user=Depends(require_role(*ROSTER_EDITORS))):
     if payload.shift_type not in SHIFT_TYPES:
         raise HTTPException(status_code=422, detail=f"shift_type must be one of {sorted(SHIFT_TYPES)}")
 
@@ -225,7 +228,7 @@ def list_shifts(
 
 
 @router.patch("/shifts/{shift_id}")
-def update_shift(shift_id: str, payload: ShiftUpdate, user=Depends(verify_jwt)):
+def update_shift(shift_id: str, payload: ShiftUpdate, user=Depends(require_role(*ROSTER_EDITORS))):
     _get_shift(shift_id)
     updates = payload.model_dump(exclude_none=True)
     if not updates:
@@ -238,7 +241,7 @@ def update_shift(shift_id: str, payload: ShiftUpdate, user=Depends(verify_jwt)):
 
 
 @router.delete("/shifts/{shift_id}")
-def delete_shift(shift_id: str, user=Depends(verify_jwt)):
+def delete_shift(shift_id: str, user=Depends(require_role(*ROSTER_EDITORS))):
     shift = _get_shift(shift_id)
     # No "cancelled" status exists on this table (CHECK only allows scheduled/
     # completed/missed/swapped) — a real delete is what this endpoint's verb
@@ -248,6 +251,58 @@ def delete_shift(shift_id: str, user=Depends(verify_jwt)):
     audit_event("shift_deleted", {"staff_id": shift.get("staff_id"), "date": shift.get("shift_date")},
                 actor_id=user.get("sub"), subject_type="shift", subject_id=str(shift_id))
     return {"ok": True, "shift_id": shift_id}
+
+
+# ---------------------------------------------------------------------------
+# The roster as a calendar everyone can see (client, 14 Dec 2026)
+# ---------------------------------------------------------------------------
+
+class RosterPut(BaseModel):
+    staff_ids: list[str] = Field(..., min_length=1)
+    shift_type: str = "morning"
+    start_time: time
+    end_time: time
+    first: date
+    last: Optional[date] = None                  # the same day when left out
+    on_days: int = Field(1, ge=1, le=31)         # days in, then days out, repeated to the last day
+    off_days: int = Field(0, ge=0, le=31)
+    department: Optional[str] = None
+    notes: Optional[str] = None
+
+
+@router.get("/roster")
+def roster_month(month: Optional[str] = Query(None, description="YYYY-MM; this month when omitted"), user=Depends(verify_jwt)):
+    """Every member of staff's shifts for a month, for anyone signed in, with who is asking marked."""
+    from src.fin.db import plain, tx
+    from src.services import roster
+    try:
+        year, mon = (int(x) for x in month.split("-")) if month else (datetime.now().year, datetime.now().month)
+        date(year, mon, 1)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="month must be YYYY-MM")
+    with tx() as conn:
+        return plain(roster.month(conn, year, mon, user))
+
+
+@router.post("/roster")
+def roster_put(payload: RosterPut, user=Depends(require_role(*ROSTER_EDITORS))):
+    """Put people on a shift for a day, or a pattern of days."""
+    from src.fin.db import plain, tx
+    from src.services import roster
+    if payload.shift_type not in SHIFT_TYPES:
+        raise HTTPException(status_code=422, detail=f"shift_type must be one of {sorted(SHIFT_TYPES)}")
+    try:
+        with tx() as conn:
+            out = plain(roster.put(conn, staff_ids=payload.staff_ids, code=payload.shift_type, starts=payload.start_time, ends=payload.end_time,
+                                   first=payload.first, last=payload.last or payload.first, on=payload.on_days, off=payload.off_days,
+                                   department=(payload.department or "").strip() or None, notes=(payload.notes or "").strip() or None, actor=user.get("sub")))
+    except roster.Refused as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    audit_event("roster_filled", {"staff_ids": payload.staff_ids, "type": payload.shift_type, "first": str(payload.first),
+                                  "last": str(payload.last or payload.first), "days": out["made"]}, actor_id=user.get("sub"), subject_type="shift", subject_id=payload.staff_ids[0])
+    return out
 
 
 # ---------------------------------------------------------------------------

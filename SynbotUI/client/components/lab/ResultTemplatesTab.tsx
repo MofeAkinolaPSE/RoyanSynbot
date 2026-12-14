@@ -36,7 +36,7 @@ export function ResultTemplatesTab() {
         </div>
         {chips.map(([k, label, count]) => (
           <button key={k} type="button" onClick={() => setShow(k)} aria-pressed={show === k}
-            className={cn("rounded-full border px-3 py-1 text-xs", show === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>
+            className={cn("rounded-full border px-3 py-1 text-xs", show === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
             {label}{count != null ? ` (${count})` : ""}
           </button>
         ))}

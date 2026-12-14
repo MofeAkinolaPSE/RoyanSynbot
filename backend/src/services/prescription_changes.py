@@ -25,7 +25,7 @@ from src.constants import TABLE_PRESCRIPTIONS
 from src.db import audit_event, db
 
 FIELDS = ("drug_name", "formulary_id", "dosage", "frequency", "duration", "route", "quantity", "unit", "special_instructions")
-ROUTES = ("oral", "iv", "im", "topical", "inhaled", "sublingual", "rectal", "other")
+ROUTES = ("oral", "iv", "im", "sc", "topical", "inhaled", "sublingual", "rectal", "other")
 
 
 def _snapshot(rx: Dict[str, Any]) -> Dict[str, Any]:

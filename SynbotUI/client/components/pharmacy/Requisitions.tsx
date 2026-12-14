@@ -72,7 +72,7 @@ export function RequisitionsQueue() {
             {v === "open" ? "Waiting" : "All"}
           </Button>
         ))}
-        <p className="text-xs text-muted-foreground">Items for a named patient go on their bill; the rest is the unit's own use, opened at cost.</p>
+        <p className="text-xs text-muted-foreground">Consumables the wards and theatre asked for. A drug asked for a patient is under Prescriptions, not here.</p>
       </div>
       {isLoading ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         : rows.length === 0 ? <p className="text-sm text-muted-foreground">No requisitions {view === "open" ? "waiting" : "yet"}.</p>
@@ -83,7 +83,7 @@ export function RequisitionsQueue() {
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-sm font-medium">#{r.id} · {r.ward_name || r.department} {urgencyBadge(r.urgency)}</p>
                   <p className="truncate text-xs text-muted-foreground">{r.summary}</p>
-                  <p className="text-xs text-muted-foreground">Asked by {r.requested_by_name} · {when(r.requested_at)}
+                  <p className="text-xs text-muted-foreground">Asked by <b className="text-foreground">{r.requested_by_name}</b> · {when(r.requested_at)}{r.patients ? ` · for ${r.patients}` : ""}
                     {Number(r.charged_lines) > 0 ? ` · ${r.charged_lines} for a patient (billed)` : ""}</p>
                 </div>
                 <span className={cn("shrink-0 rounded px-2 py-0.5 text-xs font-medium", STATUS[r.status]?.cls)}>{STATUS[r.status]?.label ?? r.status}</span>
@@ -101,7 +101,8 @@ function IssuePanel({ id, onDone }: { id: number; onDone: () => void }) {
   const { toast } = useToast();
   const { data: req, isLoading } = useQuery({ queryKey: ["requisition", id], queryFn: () => api.hospital.pharmacy.requisitions.get(id) });
   const [give, setGive] = useState<Record<number, string>>({});
-  const [collector, setCollector] = useState("");
+  const [typed, setCollector] = useState<string | null>(null);
+  const collector = typed ?? req?.requested_by_name ?? "";   // the one who asked usually collects; another name can be typed
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["requisitions"] }); void qc.invalidateQueries({ queryKey: ["requisition", id] }); };
   const issue = useMutation({
     mutationFn: () => api.hospital.pharmacy.requisitions.issue(id, {

@@ -336,7 +336,7 @@ export default function QualitySafety() {
             {["all","reported","under_review","investigated","escalated","closed"].map(s => (
               <button key={s} onClick={() => setFilterStatus(s)}
                 className={cn("px-3 py-1 rounded-full text-xs border transition-colors",
-                  filterStatus === s ? "bg-blue-700 border-blue-600 text-foreground" : "border-border text-muted-foreground hover:border-primary/50")}>
+                  filterStatus === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                 {s === "all" ? "All Statuses" : s.replace("_", " ")}
               </button>
             ))}

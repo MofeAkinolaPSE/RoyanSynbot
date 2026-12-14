@@ -305,7 +305,7 @@ export default function AuditsMaintenance() {
             {(["all","overdue","upcoming"] as const).map(f => (
               <button key={f} onClick={() => setMaintFilter(f)}
                 className={cn("px-3 py-1 rounded-full text-xs border transition-colors capitalize",
-                  maintFilter === f ? "bg-blue-700 border-blue-600 text-foreground" : "border-border text-muted-foreground hover:border-primary/50")}>
+                  maintFilter === f ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                 {f}
               </button>
             ))}

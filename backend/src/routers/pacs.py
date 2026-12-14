@@ -33,7 +33,8 @@ from starlette.concurrency import run_in_threadpool
 from src.constants import JWT_SECRET
 from src.db import audit_event
 from src.middleware import require_role
-from src.services import pacs
+from src.routers.patient_registration import PatientCreate, register
+from src.services import pacs, pacs_register
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/radiology", tags=["Radiology images (PACS)"])
@@ -245,6 +246,45 @@ async def image_server_fix_id(study_id: str, body: FixIdBody, user=Depends(requi
     audit_event("radiology_images_patient_id_fixed", {"study": study_id, "mrn": out["mrn"]}, actor_id=user.get("sub"),
                 subject_type="pacs_study", subject_id=study_id)
     return out
+
+
+@router.get("/image-server/unmatched/{study_id}/who")
+async def image_server_who(study_id: str, user=Depends(require_role(*ADMIN_ROLES, "radiology"))):
+    """Fix ID (12 Dec 2026): what the console sent, the patients on file it could be, and the number they would get."""
+    return await _run(pacs_register.who_is_this, study_id)
+
+
+class RegisterFromImages(PatientCreate):
+    keep_number: bool = True        # register them with the hospital number on the images, when it can be used
+
+
+def _register_from_images(study_id: str, body: RegisterFromImages, force: bool, user: dict) -> dict:
+    from src.fin.db import tx
+    s = pacs_register.study(study_id)
+    with tx() as conn:
+        already = pacs_register.holder(conn, (s["patient_id"] or "").strip())
+        number = pacs_register.usable_number(conn, s["patient_id"])[0] if body.keep_number else None
+    if already:
+        raise HTTPException(status_code=409, detail=f"These images already belong to {already['name']} ({already['mrn']}).")
+    out = register(PatientCreate(**body.model_dump(exclude={"keep_number"}, exclude_none=True)), force, user, mrn=number)
+    if out.get("duplicate"):
+        return out
+    try:
+        pacs_register.link(study_id, out["mrn"], s["patient_id"])
+        out["linked"] = True
+    except pacs.PacsError as exc:      # registered all the same: the images can be moved to them afterwards
+        out.update(linked=False, link_problem=exc.detail)
+    audit_event("patient_registered_from_images", {"study": study_id, "mrn": out["mrn"], "image_patient_id": s["patient_id"],
+                                                   "linked": out["linked"]},
+                actor_id=user.get("sub"), subject_type="pacs_study", subject_id=study_id)
+    return out
+
+
+@router.post("/image-server/unmatched/{study_id}/register", status_code=201)
+async def image_server_register(study_id: str, body: RegisterFromImages, force: bool = Query(False),
+                                user=Depends(require_role(*ADMIN_ROLES, "radiology"))):
+    """Register the patient in these images and link the images to them."""
+    return await _run(_register_from_images, study_id, body, force, user)
 
 
 class SourceBody(BaseModel):

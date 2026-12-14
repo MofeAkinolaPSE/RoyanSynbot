@@ -79,7 +79,7 @@ export function TestItemsTab() {
         </div>
         {([["linked", "Tests with items"], ["all", "All tests"]] as const).map(([k, label]) => (
           <button key={k} type="button" onClick={() => setShow(k)} aria-pressed={show === k}
-            className={cn("rounded-full border px-3 py-1 text-xs", show === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{label}</button>
+            className={cn("rounded-full border px-3 py-1 text-xs", show === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{label}</button>
         ))}
       </div>
       <Card><CardContent className="p-0">

@@ -53,6 +53,8 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
     void qc.invalidateQueries({ queryKey: ["inventory-drug", formularyId] });
     void qc.invalidateQueries({ queryKey: ["inventory-cards"] });
     void qc.invalidateQueries({ queryKey: ["inventory-summary"] });
+    void qc.invalidateQueries({ queryKey: ["consumables"] });
+    void qc.invalidateQueries({ queryKey: ["procurement"] });   // receiving closes the open stock order
   };
 
   // Prefill from the last delivery: "if they say it's amoxiclav, you can just

@@ -1746,6 +1746,7 @@ export const api = {
       },
       writeOffBill: (id: string, p: Record<string, any> = {}) =>
         sendJson<any>('/billing_hospital/bills/' + id + '/write-off', 'POST', p),
+      openStays: () => fetchRaw<any>('/billing_hospital/open-stays'),
       listUnbilledEncounters: (limit?: number) =>
         fetchRaw<any>('/billing_hospital/unbilled-encounters' + (limit ? '?limit=' + limit : '')),
       // Stage billing (front desk -> doctor -> cashier -> services), corrections and printed documents.
@@ -2221,7 +2222,7 @@ export const api = {
       setOpen: (id: string | number, is_open: boolean) => sendJson<any>('/pharmacy/prescriptions/' + id + '/open', 'POST', { is_open }),
       // ward requisitions, consumables in use, stock vs what is owed (pharmacy meeting, Dec 2026)
       requisitions: {
-        departments: () => fetchRaw<{ departments: { code: string; name: string }[] }>('/pharmacy/requisition-departments'),
+        departments: () => fetchRaw<{ departments: { code: string; name: string }[]; wards: string[] }>('/pharmacy/requisition-departments'),
         list: (status: 'open' | 'issued' | 'cancelled' | 'all' = 'open', mine = false) =>
           fetchRaw<any>('/pharmacy/requisitions?status=' + status + (mine ? '&mine=true' : '')),
         get: (id: number | string) => fetchRaw<any>('/pharmacy/requisitions/' + id),
@@ -2308,6 +2309,7 @@ export const api = {
         brandLists: (hmoId?: number | string) => fetchRaw<any>('/pharmacy/inventory/brand-lists' + (hmoId ? '?hmo_id=' + hmoId : '')),
         receiveBatch: (formularyId: number | string, p: Record<string, any>) =>
           sendJson<any>('/pharmacy/inventory/drugs/' + formularyId + '/receive', 'POST', p),
+        consumables: () => fetchRaw<{ items: any[]; count: number; in_stock: number; out_of_stock: number; value: number }>('/pharmacy/inventory/consumables'),
         freeStock: () => fetchRaw<any>('/pharmacy/inventory/free-stock'),
         archiveFreeBatch: (batchId: number | string, reason: string) =>
           sendJson<any>('/pharmacy/inventory/batches/' + batchId + '/archive', 'POST', { reason }),
@@ -2517,7 +2519,10 @@ export const api = {
       /** Scancare's own price list by catalogue id, for everyone who comes through Scancare, whoever pays. */
       scancarePrices: () =>
         fetchRaw<{ scancare: { id: number; name: string } | null; lab: Record<string, number>; scan: Record<string, number> }>('/radiology/scancare/price-list'),
-      scancareWalkIn: (p: { patient_id: number; studies: number[]; lab_tests?: number[]; payer_type?: string; payer_hmo_id?: number; membership_id?: string; urgency?: string; clinical_indication?: string; referred_by?: string;
+      scancarePricePage: () => fetchRaw<any>('/radiology/scancare/prices'),
+      setScancarePrices: (items: { kind: "scan" | "lab"; id: number; price: number | null }[]) => sendJson<any>('/radiology/scancare/prices', 'PUT', { items }),
+      addScancareScan: (p: { name: string; modality: string; price: number }) => sendJson<any>('/radiology/scancare/scans', 'POST', p),
+      scancareWalkIn: (p: { patient_id: number; studies: number[]; lab_tests?: number[]; special?: { name: string; price: number; kind: "scan" | "lab" }[]; prices?: Record<string, number>; payer_type?: string; payer_hmo_id?: number; membership_id?: string; urgency?: string; clinical_indication?: string; referred_by?: string;
                             referral_source?: "self" | "royan" | "doctor"; referrer_id?: number }) =>
         sendJson<any>('/radiology/scancare/walk-in', 'POST', p),
       // Scancare referrals: referring doctors, the referral report, doctors' rebate dues (backend scancare_referrals.py)
@@ -2568,6 +2573,14 @@ export const api = {
       imageServerRecent: (limit = 100) => fetchRaw<{ studies: Array<PacsStudy & { received?: string; patient_id?: string; patient_name?: string;
         app_patient?: { id: number; mrn: string; name: string } | null }> }>(`/radiology/image-server/recent?limit=${limit}`),
       imageServerFixId: (study_id: string, mrn: string) => sendJson<any>('/radiology/image-server/unmatched/' + study_id, 'POST', { mrn }),
+      imageServerWho: (study_id: string) => fetchRaw<{
+        already: { id: number; mrn: string; name: string } | null;
+        suggested: { first_name: string; middle_name: string; last_name: string; date_of_birth: string | null; gender: string | null };
+        number: string | null; number_problem: string | null;
+        possible: Array<{ id: number; mrn: string; name: string; gender: string | null; phone: string | null; date_of_birth: string | null; why: string[]; likely: boolean }>;
+      }>('/radiology/image-server/unmatched/' + study_id + '/who'),
+      imageServerRegister: (study_id: string, p: Record<string, unknown>, force = false) =>
+        sendJson<any>('/radiology/image-server/unmatched/' + study_id + '/register' + (force ? '?force=true' : ''), 'POST', p),
       imageSources: () => fetchRaw<{ sources: Array<{ name: string; ae_title: string; host: string; port: number }>; our_ae_title: string }>('/radiology/image-server/sources'),
       saveImageSource: (p: { name: string; ae_title: string; host: string; port: number }) => sendJson<any>('/radiology/image-server/sources', 'PUT', p),
       deleteImageSource: (name: string) => sendJson<any>('/radiology/image-server/sources/' + encodeURIComponent(name), 'DELETE', {}),
@@ -3127,6 +3140,8 @@ export const api = {
       if (params?.status)     qs.set('status', params.status);
       return fetchRaw<any>('/hr/shifts?' + qs);
     },
+    roster: (month: string) => fetchRaw<any>('/hr/roster?month=' + month),
+    putOnRoster: (p: Record<string, any>) => sendJson<{ made: number; skipped: { name: string; date: string; said: string }[] }>('/hr/roster', 'POST', p),
     updateShift: (id: number | string, p: Record<string, any>) =>
       sendJson<any>('/hr/shifts/' + id, 'PATCH', p),
     deleteShift: (id: number | string) =>

@@ -140,6 +140,12 @@ def list_inventory_cards(
     return {"cards": cards, "count": len(cards)}
 
 
+@router.get("/inventory/consumables")
+def list_consumables(user=Depends(verify_jwt)):
+    """Every consumable, in stock or not, with its batches (client, 14 Dec 2026)."""
+    return inv.list_consumables()
+
+
 @router.get("/inventory/drugs")
 def search_drugs(
     search: Optional[str] = Query(None),
@@ -356,6 +362,9 @@ class DrugDetailsUpdate(BaseModel):
     sold_to: Optional[str] = None
     hmo_ids: Optional[list] = None
     generic_group: Optional[str] = Field(None, max_length=120)
+    category: Optional[str] = None               # drug | consumable | ...: which list it is kept in
+    reorder_level: Optional[float] = Field(None, ge=0)
+    is_active: Optional[bool] = None             # false: taken off the list (its history stays)
     reason: Optional[str] = Field(None, max_length=300)
 
 
@@ -374,6 +383,13 @@ def update_drug_details(formulary_id: int, payload: DrugDetailsUpdate, user=Depe
         raise HTTPException(status_code=422, detail="Who it is for must be all, private or hmo")
     if "form" in upd and upd["form"] not in DRUG_FORMS:
         raise HTTPException(status_code=422, detail=f"Form must be one of: {', '.join(DRUG_FORMS)}")
+    if "category" in upd and upd["category"] not in INVENTORY_CATEGORY_ALLOWED:
+        raise HTTPException(status_code=422, detail=f"category must be one of {sorted(INVENTORY_CATEGORY_ALLOWED)}")
+    if upd.get("is_active") is False and cur[0].get("is_active") is not False:
+        left = db.table(TABLE_INVENTORY_BATCHES).select("quantity_on_hand").eq("formulary_id", formulary_id).gt("quantity_on_hand", 0).execute().data
+        if left:
+            raise HTTPException(status_code=409, detail=f"{sum(float(b['quantity_on_hand']) for b in left):g} are still on the shelf. "
+                                "Adjust the stock to zero first, so the books are right, then remove the item.")
     if upd.get("generic_name") == "" and not (upd.get("brand_name") or cur[0].get("brand_name")):
         raise HTTPException(status_code=422, detail="The drug needs a name")
     hmo_changed = False
@@ -392,6 +408,7 @@ def update_drug_details(formulary_id: int, payload: DrugDetailsUpdate, user=Depe
     if not upd:
         return {"ok": True, "drug": cur[0], "changed": ({"hmo_ids": payload.hmo_ids} if hmo_changed else {})}
     out = db.table(TABLE_DRUG_FORMULARY).update(upd).eq("id", formulary_id).execute().data
+    invalidate_cache_tags("pharmacy", "inventory")
     audit_event("drug_details_updated", {"before": {k: cur[0].get(k) for k in upd}, "after": upd, "reason": payload.reason},
                 actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(formulary_id))
     if hmo_changed:

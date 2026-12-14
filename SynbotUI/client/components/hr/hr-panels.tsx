@@ -239,7 +239,7 @@ export function DirectoryPanel({ onPerson, canEdit = false }: { onPerson: (key: 
           const n = { active: c.active, withlogin: c.with_login, nologin: c.no_login, working: c.working, online: c.online,
             inactive: c.inactive, dupes: c.duplicates }[k as "active"];
           if (n === undefined || (k === "dupes" && !n)) return null;
-          return <button key={k} onClick={() => setFlt(k)} className={`rounded-full border px-3 py-1 text-xs ${flt === k ? "border-primary bg-primary/10 font-medium text-primary" : "hover:bg-muted"}`}>{l} · {n}</button>;
+          return <button key={k} onClick={() => setFlt(k)} className={`rounded-full border px-3 py-1 text-xs ${flt === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10"}`}>{l} · {n}</button>;
         })}
         <div className="ml-auto flex gap-2">
           <select value={dept} onChange={(e) => setDept(e.target.value)} className="h-8 rounded-md border bg-background px-2 text-xs">

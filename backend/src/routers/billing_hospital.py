@@ -2070,7 +2070,17 @@ def list_encounter_charges(encounter_id: int, user=Depends(verify_jwt)):
         "total": round(sum(_num(l.get("total")) for l in lines), 2),
         # what is on no bill yet: the nights and charges above, and the drugs, tests and procedures of the stay
         **stay_billing.summary(encounter_id),
+        # the whole stay in one list: each line, what it is and where it stands
+        "bill": stay_billing.running_bill(encounter_id),
     }
+
+
+@router.get("/open-stays")
+def list_open_stays(user=Depends(verify_jwt)):
+    """Patients in a bed now and what is waiting to go on their bill (Billing > Awaiting Generation)."""
+    from src.services import stay_billing
+    stays = stay_billing.open_stays()
+    return {"stays": stays, "count": len(stays), "total": round(sum(s["not_billed"] for s in stays), 2)}
 
 
 @router.post("/encounters/{encounter_id}/bill-stay", status_code=201)

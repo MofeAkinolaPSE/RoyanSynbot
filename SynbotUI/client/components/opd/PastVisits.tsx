@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { Segmented } from "@/components/shared/Segmented";
+import { StayActivity } from "@/components/wards/StayActivity";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
 import { DATE_SOURCE_HINT, visitDate } from "@/lib/visit-date";
 
@@ -84,14 +86,8 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
           <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
           <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find in earlier visits (e.g. malaria, BP)…" className="h-9 pl-8 text-sm" />
         </div>
-        <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
-          {([[true, `With notes (${withNotesCount})`], [false, `All visits (${visits.length})`]] as const).map(([v, label]) => (
-            <button key={String(v)} type="button" onClick={() => setWithNotes(v)}
-              className={cn("rounded px-2.5 py-1 font-medium", withNotes === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented size="sm" label="Which visits" value={withNotes ? "notes" : "all"} onChange={(v) => setWithNotes(v === "notes")}
+          options={[{ value: "notes", label: `With notes (${withNotesCount})` }, { value: "all", label: `All visits (${visits.length})` }]} />
         {mrn && (
           <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => printNotes(mrn)}>
             <Printer className="h-3.5 w-3.5" /> Print all notes
@@ -141,6 +137,8 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{noteBody(n) || "—"}</p>
                   </div>
                 ))}
+                {/* what was done that day besides the notes: vitals, drugs, tests with their results, scans, charges */}
+                <StayActivity encounterId={v.encounter_ids ?? [v.main_encounter_id]} patientMrn={mrn} live={false} withoutNotes />
                 <div className="flex flex-wrap gap-2">
                   {mrn && (
                     <Button size="sm" variant="outline" className="h-8 gap-1.5" title="Everything that happened on this visit, in order (opens in a new tab)"

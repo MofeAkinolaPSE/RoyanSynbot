@@ -462,7 +462,7 @@ const PAGES: NavItem[] = [
     roles: ["auditor", "store", "admin", "ops", "pharmacist", "finance", "quality_assurance", "management"],
     tourDescription: "What to order and when, worked out from what the pharmacy actually uses; stock orders from request to delivery (they close by themselves when the stock is received); and who we buy from.",
     children: [
-      { label: "Reorder plan & orders", href: "/procurement" },
+      { label: "Pharmacy procurement", href: "/procurement" },
       { label: "Supplier records", href: "/operations/suppliers", roles: ["admin", "ops"] },
     ],
   },

@@ -5,11 +5,13 @@
  *    console needs (this server's IP, the port, our AE title).
  *  - Old images: register the old PACS server (or a console) as a source, test it, see what it holds for a date
  *    range, and fetch it in the background.
- *  - Not matched: studies whose Patient ID is no patient's MRN (mistyped, or an old ID), with a fix.
+ *  - Not matched: studies whose Patient ID is no patient's MRN (mistyped, or not registered yet), with a fix: find
+ *    the patient or register them (FixPatientDialog).
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, DownloadCloud, ExternalLink, Loader2, PlugZap, Server, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, DownloadCloud, ExternalLink, Loader2, PlugZap, Server, Trash2, UserPlus, XCircle } from "lucide-react";
+import { FixPatientDialog, type UnknownStudy } from "@/components/radiology/FixPatientDialog";
 import { openImages } from "@/components/radiology/PatientImages";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -156,6 +158,7 @@ function Sources({ data, onChange }: { data?: { sources: Array<{ name: string; a
 }
 
 function Unmatched({ data, onChange }: { data: any[]; onChange: () => void }) {
+  const [fixing, setFixing] = useState<UnknownStudy | null>(null);
   const [mrn, setMrn] = useState<Record<string, string>>({});
   const fix = useMutation({
     mutationFn: (id: string) => api.hospital.radiology.imageServerFixId(id, mrn[id] ?? ""),
@@ -166,13 +169,15 @@ function Unmatched({ data, onChange }: { data: any[]; onChange: () => void }) {
   return (
     <div className="space-y-1 text-xs">
       <div className="font-medium">Not matched to a patient ({data.length})</div>
-      <p className="text-muted-foreground">The Patient ID on these studies is no patient's MRN (a typing mistake, or an old ID). Type the right MRN to move them.</p>
+      <p className="text-muted-foreground">The Patient ID on these studies is no patient's MRN (a typing mistake, or a patient not registered yet). Press Fix to find or register them, or type the right MRN to move them.</p>
+      <FixPatientDialog study={fixing} onClose={() => setFixing(null)} />
       {data.slice(0, 50).map((s) => (
         <div key={s.id} className="flex flex-wrap items-center gap-2 rounded border p-1.5">
           <span className="font-mono">{s.patient_id || "(no ID)"}</span>
           <span>{s.patient_name}</span>
           <span className="text-muted-foreground">{fmtDate(s.date)} · {s.description || "study"} {s.modalities?.length ? `· ${s.modalities.join(", ")}` : ""}</span>
-          <Input className="ml-auto h-7 w-36 text-xs" placeholder="Correct MRN" value={mrn[s.id] ?? ""} onChange={(e) => setMrn({ ...mrn, [s.id]: e.target.value })} />
+          <Button size="sm" className="ml-auto h-7 gap-1 px-2 text-xs" onClick={() => setFixing(s)}><UserPlus className="h-3 w-3" />Fix</Button>
+          <Input className="h-7 w-36 text-xs" placeholder="Correct MRN" value={mrn[s.id] ?? ""} onChange={(e) => setMrn({ ...mrn, [s.id]: e.target.value })} />
           <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={!mrn[s.id] || fix.isPending} onClick={() => fix.mutate(s.id)}>Move</Button>
           <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs" onClick={() => void openImages(s)}><ExternalLink className="h-3 w-3" />View</Button>
         </div>
@@ -184,12 +189,14 @@ function Unmatched({ data, onChange }: { data: any[]; onChange: () => void }) {
 /** Every study the machines have sent, newest first, with its patient and a View button (walkthrough, 9 Dec 2026). */
 function Received({ data, loading }: { data: any[]; loading: boolean }) {
   const [all, setAll] = useState(false);
+  const [fixing, setFixing] = useState<UnknownStudy | null>(null);
   if (loading) return <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading the studies received...</p>;
   if (!data.length) return <p className="text-xs text-muted-foreground">No studies received yet.</p>;
   const shown = all ? data : data.slice(0, 10);
   return (
     <div className="space-y-1 text-xs">
       <div className="font-medium">Studies received ({data.length}{data.length >= 100 ? "+" : ""}), newest first</div>
+      <FixPatientDialog study={fixing} onClose={() => setFixing(null)} />
       {shown.map((s) => (
         <div key={s.id} className={`flex flex-wrap items-center gap-2 rounded border p-1.5 ${s.app_patient ? "" : "border-amber-500/50 bg-amber-500/5"}`}>
           <span className="w-28 shrink-0 text-muted-foreground">{fmtWhen((s.received || "").replace(/-/g, ""))}</span>
@@ -199,6 +206,7 @@ function Received({ data, loading }: { data: any[]; loading: boolean }) {
           <span className="min-w-0 flex-1 truncate text-muted-foreground">
             {s.description || "study"}{s.modalities?.length ? ` · ${s.modalities.join(", ")}` : ""}{s.images ? ` · ${s.images} image${s.images === 1 ? "" : "s"}` : ""} · taken {fmtDate(s.date)}
           </span>
+          {!s.app_patient && <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => setFixing(s)}><UserPlus className="h-3 w-3" />Fix</Button>}
           <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => void openImages(s)}><ExternalLink className="h-3 w-3" />View images</Button>
         </div>
       ))}

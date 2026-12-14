@@ -311,12 +311,12 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Check the stock",
       href: "/hospital/pharmacy/inventory",
-      body: "Stock, Expired Stock, Replenishment, Trending and Report. Each item shows its batches and expiry dates. Refill receives a delivery - fill in the supplier's invoice with a photo so Finance can pay it.",
+      body: "Stock, Consumables, Stock orders, Expired Stock, Trending and Report. Each item shows its batches and expiry dates. Refill receives a delivery - fill in the supplier's invoice with a photo so Finance can pay it.",
     },
     {
       title: "Reorder",
       href: "/procurement",
-      body: "The Reorder plan works out what to order from actual use: Order now, Order soon, Enough, May expire before use. Stock orders close when the stock arrives.",
+      body: "The Reorder plan works out what to order from actual use: Order now, Order soon, Enough, May expire before use. Press Request and the order shows on Stock orders; it closes when the stock arrives.",
     },
     {
       title: "Quality control",
@@ -402,7 +402,7 @@ const DAYS: Record<string, DayStep[]> = {
       body: "Each department's stock and the central store: stock in, issues to departments, counts and adjustments.",
       points: ["Quick add: items the store has used before - click one, set the quantity and expiry.", "Receiving a delivery: fill in the supplier's invoice (number, date, amount, photo) - it goes to Finance."],
     },
-    { title: "Pharmacy stock", href: "/hospital/pharmacy/inventory", body: "Stock, expired stock and replenishment, with batches and expiry dates." },
+    { title: "Pharmacy stock", href: "/hospital/pharmacy/inventory", body: "Stock, consumables, stock orders and expired stock, with batches and expiry dates." },
     {
       title: "Reorder",
       href: "/procurement",
@@ -442,7 +442,7 @@ const DAYS: Record<string, DayStep[]> = {
     { title: "Start in HR", href: "/hr", body: "Overview, Staff directory, Shift roster, Leave, Timesheets and Payroll.", points: ["Add staff record for a new employee.", "Staff fill in their own contact details and next of kin in My workspace › My details."] },
     { title: "Training records", href: "/quality/training", body: "Who is up to date on required training; record sessions and training done elsewhere; set the topics each role must have." },
     { title: "Approve leave", href: "/hr", body: "Staff request leave from their own workspace; approve or decline it on Leave. It shows on the Hospital Calendar." },
-    { title: "Rosters and time", href: "/hr", body: "Shift roster plans who is on; Timesheets come from staff's Start work / End work." },
+    { title: "Rosters and time", href: "/hr", body: "Shift roster is a calendar of who is on, which all staff can see in their workspace; Timesheets come from staff's Start work / End work." },
     { title: "Payroll", href: "/hr", body: "Run payroll on Payroll; it posts to Roy Books." },
     { title: "The hospital's diary", href: "/calendar", body: "Everyone's leave alongside appointments, theatre, audits and deliveries." },
     WORKSPACE,

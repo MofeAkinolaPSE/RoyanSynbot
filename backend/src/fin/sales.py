@@ -379,7 +379,7 @@ def list_invoices(conn, entity_id: str, *, customer_id: Any = None, status: Opti
     w = " AND ".join(where)
     total = q1(conn, f"SELECT COUNT(*) n FROM fin_sales_invoices i LEFT JOIN fin_v_customers c ON c.id=i.customer_id WHERE {w}", params)["n"]
     rows = q(conn, f"""SELECT i.id, i.invoice_number, i.invoice_date, i.due_date, i.customer_id, c.name AS customer_name,
-                              i.total, i.amount_settled, (i.total - i.amount_settled) AS balance_due, i.status,
+                              i.total, i.amount_settled, CASE WHEN i.status='VOID' THEN 0 ELSE i.total - i.amount_settled END AS balance_due, i.status,
                               i.source_type, i.is_opening, i.reference
                        FROM fin_sales_invoices i LEFT JOIN fin_v_customers c ON c.id=i.customer_id
                        WHERE {w} ORDER BY i.invoice_date DESC, i.invoice_number DESC LIMIT %s OFFSET %s""",
@@ -923,7 +923,8 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
                      i.customer_id, c.name AS customer,
                      (SELECT pp.mrn FROM royan_billing bb JOIN royan_patients pp ON pp.id = bb.patient_id
                        WHERE i.source_type IN ('BILLING','BILLING_HMO') AND bb.id::text = i.source_id) AS mrn,
-                     i.total AS amount, i.amount_settled AS paid, i.total - i.amount_settled AS balance,
+                     i.total AS amount, i.amount_settled AS paid,
+                     CASE WHEN i.status='VOID' THEN 0 ELSE i.total - i.amount_settled END AS balance,   -- nothing is owed on a void
                      CASE WHEN i.status='VOID' THEN 'void' WHEN i.status='DRAFT' THEN 'draft'
                           WHEN i.total - i.amount_settled <= 0 THEN 'paid' ELSE 'open' END AS status,
                      CASE i.source_type WHEN 'BILLING' THEN 'Hospital bill' WHEN 'BILLING_HMO' THEN 'Hospital bill (HMO share)'
@@ -948,7 +949,8 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
     bills = f"""SELECT b.id::text, 'bill', b.bill_number, b.billed_at::date, b.billed_at::date,
                        NULL::bigint, {name}, p.mrn,
                        COALESCE(b.subtotal,0) - COALESCE(b.discount,0), COALESCE(pay.paid,0),
-                       COALESCE(b.subtotal,0) - COALESCE(b.discount,0) - COALESCE(pay.paid,0),
+                       CASE WHEN b.voided_at IS NOT NULL OR b.status IN ('void','voided','cancelled') THEN 0
+                            ELSE COALESCE(b.subtotal,0) - COALESCE(b.discount,0) - COALESCE(pay.paid,0) END,
                        CASE WHEN b.voided_at IS NOT NULL OR b.status IN ('void','voided','cancelled') THEN 'void'
                             WHEN COALESCE(b.subtotal,0) - COALESCE(b.discount,0) - COALESCE(pay.paid,0) <= 0 THEN 'paid'
                             ELSE 'open' END,

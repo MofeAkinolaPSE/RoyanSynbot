@@ -451,7 +451,7 @@ export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onCl
               {GROUPS.filter((g) => g.key === "all" || (counts[g.key] ?? 0) > 0).map((g) => (
                 <button key={g.key} type="button" onClick={() => setGroup(g.key)}
                   className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors",
-                    group === g.key ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>
+                    group === g.key ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                   {g.label} <span className="tabular-nums opacity-75">{counts[g.key] ?? 0}</span>
                 </button>
               ))}
@@ -459,7 +459,7 @@ export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onCl
                 <div className="ml-auto inline-flex rounded-md border bg-muted p-0.5 text-xs">
                   {([[false, "By section"], [true, "In time order"]] as const).map(([v, label]) => (
                     <button key={label} type="button" onClick={() => setTimeOrder(v)}
-                      className={cn("rounded px-2 py-0.5 font-medium", timeOrder === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>
+                      className={cn("rounded px-2 py-0.5 font-medium", timeOrder === v ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>
                       {label}
                     </button>
                   ))}

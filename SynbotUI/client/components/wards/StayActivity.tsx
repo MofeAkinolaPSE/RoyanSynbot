@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import {
   Activity, FileText, Pill, FlaskConical, ScanLine, Receipt, Droplets, ClipboardList, BellRing,
-  Scissors, Stethoscope, HeartPulse, Loader2, Image as ImageIcon, Syringe, PackageCheck,
+  Scissors, Stethoscope, HeartPulse, Loader2, Image as ImageIcon, Syringe, PackageCheck, ShoppingBasket,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,13 +32,15 @@ const KIND: Record<string, { icon: any; tone: string; group: string }> = {
   charge:       { icon: Receipt,       tone: "text-slate-600 bg-slate-500/10",   group: "charges" },
   fluid:        { icon: Droplets,      tone: "text-cyan-600 bg-cyan-500/10",     group: "vitals" },
   care_plan:    { icon: ClipboardList, tone: "text-rose-600 bg-rose-500/10",     group: "notes" },
+  requisition:  { icon: ShoppingBasket, tone: "text-violet-600 bg-violet-500/10", group: "drugs" },
   prompt:       { icon: BellRing,      tone: "text-orange-600 bg-orange-500/10", group: "notes" },
-  surgery:      { icon: Scissors,      tone: "text-red-600 bg-red-500/10",       group: "notes" },
+  surgery:      { icon: Scissors,      tone: "text-red-600 bg-red-500/10",       group: "surgery" },
 };
 
 const FILTERS: { key: string; label: string }[] = [
   { key: "all", label: "All" }, { key: "vitals", label: "Vitals" }, { key: "notes", label: "Notes" },
   { key: "drugs", label: "Drugs" }, { key: "labs", label: "Labs" }, { key: "scans", label: "Scans" },
+  { key: "surgery", label: "Surgery" },
   { key: "charges", label: "Charges" },
 ];
 
@@ -58,21 +60,39 @@ const itemKey = (i: Item) => `${i.kind}:${i.ref?.result_id ?? i.ref?.id ?? ""}:$
  * charges. Refreshes on its own (and when the ward saves something), and marks
  * what arrived since the page was opened.
  */
-export function StayActivity({ encounterId, patientMrn }: { encounterId: number | string; patientMrn?: string }) {
+export function StayActivity({ encounterId, patientMrn, live = true, withoutNotes = false }: {
+  /** One visit, or the several records an earlier day was stored as. */
+  encounterId: number | string | (number | string)[]; patientMrn?: string;
+  /** Off for a past visit: nothing new will arrive. */
+  live?: boolean;
+  /** Where the notes are already written out above. */
+  withoutNotes?: boolean;
+}) {
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const seen = useRef<Set<string> | null>(null);
 
-  const q = useQuery({
-    queryKey: ["stay-activity", String(encounterId)],
-    queryFn: () => api.hospital.queue.activity(encounterId),
-    refetchInterval: 15_000,
+  const ids = Array.isArray(encounterId) ? encounterId : [encounterId];
+  const qs = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ["stay-activity", String(id)],
+      queryFn: () => api.hospital.queue.activity(id),
+      refetchInterval: live ? 15_000 : (false as const),
+      staleTime: live ? 0 : 300_000,
+    })),
   });
-  useRealtimeChannel("encounter_updates", () => { void q.refetch(); });
+  const loading = qs.some((x) => x.isLoading);
+  const fetching = qs.some((x) => x.isFetching);
+  useRealtimeChannel("encounter_updates", () => { qs.forEach((x) => void x.refetch()); }, live);
 
-  const items: Item[] = q.data?.items ?? [];
+  const stamp = qs.map((x) => x.dataUpdatedAt).join();
+  const items: Item[] = useMemo(() => qs.flatMap((x) => (x.data?.items ?? []) as Item[])
+    .filter((i) => !withoutNotes || !["note", "nursing_note"].includes(i.kind))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at))),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [stamp, withoutNotes]);
   // What was there when the page opened; anything after that is marked new.
-  if (seen.current === null && q.data) seen.current = new Set(items.map(itemKey));
+  if (seen.current === null && !loading) seen.current = new Set(items.map(itemKey));
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: items.length };
@@ -91,26 +111,26 @@ export function StayActivity({ encounterId, patientMrn }: { encounterId: number 
     if (last && last.label === label) last.rows.push(i); else days.push({ label, rows: [i] });
   }
 
-  if (q.isLoading) {
+  if (loading) {
     return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   }
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-1.5">
-        {FILTERS.map((f) => (
+        {FILTERS.filter((f) => f.key === "all" || counts[f.key]).map((f) => (
           <button key={f.key} type="button" onClick={() => setFilter(f.key)}
-            className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors",
-              filter === f.key ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>
+            className={cn("rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+              filter === f.key ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
             {f.label}<span className="ml-1 tabular-nums opacity-70">{counts[f.key] ?? 0}</span>
           </button>
         ))}
-        {q.isFetching && <Loader2 className="ml-1 h-3.5 w-3.5 animate-spin self-center text-muted-foreground" />}
+        {live && fetching && <Loader2 className="ml-1 h-3.5 w-3.5 animate-spin self-center text-muted-foreground" />}
       </div>
 
       {shown.length === 0 ? (
         <p className="rounded-md border border-dashed py-8 text-center text-sm text-muted-foreground">
-          {items.length === 0 ? "Nothing has been recorded on this stay yet." : "Nothing of this kind yet."}
+          {items.length === 0 ? live ? "Nothing has been recorded yet." : "Nothing else was recorded that day." : "Nothing of this kind yet."}
         </p>
       ) : days.map((d) => (
         <div key={d.label}>

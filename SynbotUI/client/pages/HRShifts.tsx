@@ -28,12 +28,13 @@ import { AlertBanner } from "@/components/AlertBanner";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { RosterCalendar } from "@/components/hr/RosterCalendar";
 import { StaffPicker } from "@/components/shared/StaffPicker";
 import { OnlineStaffCard } from "@/components/dashboard/OnlineStaffCard";
 import {
-  SHIFT_COLORS, LEAVE_STATUS_COLORS, PAY_STATUS_COLORS,
-  SHIFT_TYPES, LEAVE_TYPES, PAYROLL_STATUSES,
-  emptyShift, emptyLeave, emptyPayroll,
+  LEAVE_STATUS_COLORS, PAY_STATUS_COLORS,
+  LEAVE_TYPES, PAYROLL_STATUSES,
+  emptyLeave, emptyPayroll,
 } from "@/components/hr/hr-shared";
 
 const MONTHS = [
@@ -54,12 +55,8 @@ export function HRShiftsPanels() {
   const qc = useQueryClient();
 
   const today = new Date().toISOString().split("T")[0];
-  const [weekStart, setWeekStart] = useState(today);
   const [filterLeaveStatus, setFilterLeaveStatus] = useState("all");
   const [filterPayStatus, setFilterPayStatus] = useState("all");
-
-  const [shiftOpen, setShiftOpen] = useState(false);
-  const [shiftForm, setShiftForm] = useState({ ...emptyShift });
 
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaveForm, setLeaveForm] = useState({ ...emptyLeave });
@@ -77,11 +74,6 @@ export function HRShiftsPanels() {
     queryFn: () => api.hr.stats(),
   });
 
-  const { data: shiftsData, isLoading: shiftsLoading, refetch: refetchShifts } = useQuery({
-    queryKey: ["hr-shifts", weekStart],
-    queryFn: () => api.hr.listShifts({ week_start: weekStart }),
-  });
-
   const { data: leaveData, isLoading: leaveLoading, refetch: refetchLeave } = useQuery({
     queryKey: ["hr-leave", filterLeaveStatus],
     queryFn: () => api.hr.listLeave({ status: filterLeaveStatus !== "all" ? filterLeaveStatus : undefined }),
@@ -95,39 +87,13 @@ export function HRShiftsPanels() {
   const hrStats   = statsData?.shifts_today || { total: 0, on_duty: 0, by_type: {} };
   const leaveKpi  = statsData?.leave         || { pending: 0, approved: 0 };
   const payKpi    = statsData?.payroll        || { pending_amount: 0 };
-  const shifts    = shiftsData?.shifts   || [];
   const leaves    = leaveData?.requests  || [];
   const payrolls  = payrollData?.records || [];
 
-  function resetShiftForm() { setShiftForm({ ...emptyShift }); }
   function resetLeaveForm() { setLeaveForm({ ...emptyLeave }); }
   function resetPayrollForm() { setPayrollForm({ ...emptyPayroll }); }
 
   // Mutations
-  const shiftMut = useMutation({
-    mutationFn: () => api.hr.createShift({
-      ...shiftForm,
-    }),
-    onSuccess: () => {
-      toast({ title: "Shift scheduled" });
-      setShiftOpen(false);
-      resetShiftForm();
-      qc.invalidateQueries({ queryKey: ["hr-shifts"] });
-      qc.invalidateQueries({ queryKey: ["hr-stats"] });
-    },
-    onError: (e: any) => toast({ title: e?.message || "Failed to schedule shift", variant: "destructive" }),
-  });
-
-  const deleteShiftMut = useMutation({
-    mutationFn: (id: string) => api.hr.deleteShift(id),
-    onSuccess: () => {
-      toast({ title: "Shift removed" });
-      refetchShifts();
-      qc.invalidateQueries({ queryKey: ["hr-stats"] });
-    },
-    onError: (e: any) => toast({ title: e?.message || "Failed to remove shift", variant: "destructive" }),
-  });
-
   const leaveMut = useMutation({
     mutationFn: () => api.hr.submitLeave(leaveForm),
     onSuccess: () => {
@@ -189,58 +155,7 @@ export function HRShiftsPanels() {
 
         {/* Shifts Tab */}
         <TabsContent value="shifts" className="mt-4 space-y-4">
-          <div className="flex items-center gap-3">
-            <Label className="text-muted-foreground text-sm">Week starting</Label>
-            <Input type="date" value={weekStart}
-              onChange={e => setWeekStart(e.target.value)}
-              className="w-44 bg-background border-border text-foreground text-sm h-8" />
-          </div>
-          <Card className="border-border bg-muted/30">
-            <Table>
-              <TableHeader>
-                <TableRow className="border-border">
-                  {["Date","Staff","Department","Designation","Type","Time","Status","Action"].map(h => (
-                    <TableHead key={h} className="text-muted-foreground text-xs">{h}</TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {shiftsLoading
-                  ? <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                      <Loader2 className="w-5 h-5 animate-spin inline mr-2" />Loading…
-                    </TableCell></TableRow>
-                  : shifts.length === 0
-                    ? <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">No shifts this week</TableCell></TableRow>
-                    : shifts.map((s: any) => (
-                      <TableRow key={s.id} className="border-border hover:bg-muted">
-                        <TableCell className="text-xs text-muted-foreground">{s.shift_date}</TableCell>
-                        <TableCell className="text-sm text-foreground">{s.staff_name || s.staff_id}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{s.department || "—"}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground capitalize">{s.designation || "—"}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className={cn("text-xs capitalize", SHIFT_COLORS[s.shift_type] || "")}>
-                            {s.shift_type}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs font-mono text-muted-foreground">
-                          {s.start_time && s.end_time ? `${s.start_time}–${s.end_time}` : s.start_time || "—"}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground capitalize">{s.status}</TableCell>
-                        <TableCell>
-                          {s.status === "scheduled" && (
-                            <Button size="sm" variant="ghost" className="h-6 w-6 p-0 text-red-400 hover:text-red-300"
-                              onClick={() => deleteShiftMut.mutate(s.id)} disabled={deleteShiftMut.isPending}
-                              title="Remove shift">
-                              <Trash2 className="w-3 h-3" />
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                }
-              </TableBody>
-            </Table>
-          </Card>
+          <RosterCalendar />
         </TabsContent>
 
         {/* Leave Requests Tab */}
@@ -249,7 +164,7 @@ export function HRShiftsPanels() {
             {["all","pending","approved","rejected","cancelled"].map(s => (
               <button key={s} onClick={() => setFilterLeaveStatus(s)}
                 className={cn("px-3 py-1 rounded-full text-xs border transition-colors",
-                  filterLeaveStatus === s ? "bg-blue-700 border-blue-600 text-foreground" : "border-border text-muted-foreground hover:border-primary/50")}>
+                  filterLeaveStatus === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                 {s === "all" ? "All" : s}
               </button>
             ))}
@@ -312,70 +227,6 @@ export function HRShiftsPanels() {
         <TabsContent value="payroll" className="mt-4 space-y-4">
           <PayrollRunPanel />
         </TabsContent>
-
-      {/* ── Add Shift Dialog ──────────────────────────────────────────────── */}
-      <Dialog open={shiftOpen} onOpenChange={(o) => { setShiftOpen(o); if (!o) resetShiftForm(); }}>
-        <DialogContent className="bg-card border-border text-foreground max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Schedule Shift</DialogTitle>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-3 mt-2">
-            <div className="col-span-2 space-y-1">
-              <Label className="text-xs text-muted-foreground">Staff Member *</Label>
-              <StaffPicker value={shiftForm.staff_id}
-                onChange={(id, staff) => setShiftForm(p => ({ ...p, staff_id: id, department: staff?.department || p.department }))} />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Department</Label>
-              <Input value={shiftForm.department}
-                onChange={e => setShiftForm(p => ({ ...p, department: e.target.value }))}
-                className="bg-background border-border text-foreground text-sm h-8" />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Shift Type</Label>
-              <Select value={shiftForm.shift_type} onValueChange={v => setShiftForm(p => ({ ...p, shift_type: v as any }))}>
-                <SelectTrigger className="bg-background border-border text-foreground h-8 text-sm"><SelectValue /></SelectTrigger>
-                <SelectContent className="bg-popover border-border">
-                  {SHIFT_TYPES.map(t => <SelectItem key={t} value={t} className="capitalize">{t}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Date *</Label>
-              <Input type="date" value={shiftForm.shift_date}
-                onChange={e => setShiftForm(p => ({ ...p, shift_date: e.target.value }))}
-                className="bg-background border-border text-foreground text-sm h-8" />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Start Time *</Label>
-              <Input type="time" value={shiftForm.start_time}
-                onChange={e => setShiftForm(p => ({ ...p, start_time: e.target.value }))}
-                className="bg-background border-border text-foreground text-sm h-8" />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">End Time *</Label>
-              <Input type="time" value={shiftForm.end_time}
-                onChange={e => setShiftForm(p => ({ ...p, end_time: e.target.value }))}
-                className="bg-background border-border text-foreground text-sm h-8" />
-            </div>
-            <div className="col-span-2 space-y-1">
-              <Label className="text-xs text-muted-foreground">Notes</Label>
-              <Textarea value={shiftForm.notes}
-                onChange={e => setShiftForm(p => ({ ...p, notes: e.target.value }))}
-                className="bg-background border-border text-foreground text-sm h-14 resize-none" />
-            </div>
-          </div>
-          <DialogFooter className="mt-4">
-            <Button variant="outline" className="border-border" onClick={() => setShiftOpen(false)}>Cancel</Button>
-            <Button className="bg-blue-700 hover:bg-blue-800"
-              disabled={shiftMut.isPending || !shiftForm.staff_id || !shiftForm.shift_date || !shiftForm.start_time || !shiftForm.end_time}
-              onClick={() => shiftMut.mutate()}>
-              {shiftMut.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-              Schedule
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* ── Leave Request Dialog ──────────────────────────────────────────── */}
       <Dialog open={leaveOpen} onOpenChange={(o) => { setLeaveOpen(o); if (!o) resetLeaveForm(); }}>

@@ -235,7 +235,7 @@ function RegisteredStaffCard() {
           <div className="ml-auto flex items-center gap-2">
             {(["all", "active", "inactive"] as const).map((k) => (
               <button key={k} onClick={() => setStatus(k)}
-                      className={cn("rounded-full border px-2.5 py-0.5 text-xs font-normal", status === k ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}>
+                      className={cn("rounded-full border px-2.5 py-0.5 text-xs font-normal", status === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
                 {k === "all" ? "All" : k === "active" ? "Active" : "Deactivated"}
               </button>
             ))}

@@ -213,7 +213,7 @@ export default function ActivityReport() {
         <div className="flex rounded-md border p-0.5 text-sm">
           {[undefined, ...GROUPS.filter((g) => g !== "OTHER")].map((g) => (
             <button key={g ?? "all"} onClick={() => set({ payer: g ?? null })}
-              className={cn("rounded px-2.5 py-1", payer === g ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>{g ? LABEL[g] : "All payers"}</button>
+              className={cn("rounded px-2.5 py-1", payer === g ? "bg-primary font-semibold text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>{g ? LABEL[g] : "All payers"}</button>
           ))}
         </div>
       </div>

@@ -371,6 +371,12 @@ def register_patient(
     user=Depends(verify_jwt),
 ):
     """Register a new patient and return the generated MRN."""
+    return register(payload, force, user)
+
+
+def register(payload: PatientCreate, force: bool, user: dict, mrn: Optional[str] = None) -> dict:
+    """The registration itself. `mrn`: a hospital number the patient already has (images sent with it, see
+    services/pacs_register.py, which checks it); otherwise they get the next one."""
     if not force:
         dupes = _check_duplicates(payload.first_name, payload.last_name, payload.date_of_birth, payload.phone)
         if dupes:
@@ -387,7 +393,7 @@ def register_patient(
                     for d in dupes
                 ],
             }
-    mrn = _generate_mrn()
+    mrn = mrn or _generate_mrn()
     data = payload.model_dump(exclude_none=True)
     for k in ("first_name", "middle_name", "last_name"):
         if k in data:

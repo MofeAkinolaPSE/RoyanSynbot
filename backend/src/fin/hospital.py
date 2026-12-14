@@ -697,6 +697,20 @@ def price_review(conn) -> Dict[str, Any]:
     return {"drugs": rows, "count": len(rows), "below_cost": sum(1 for r in rows if r["below_cost"])}
 
 
+def confirm_all_prices(conn, ctx) -> Dict[str, Any]:
+    """Confirm the price now of every drug on the price check list in one go (client, 14 Dec 2026). A price below cost
+    is never confirmed this way: each of those is set or explained by hand, and stays on the list until it is."""
+    ctx.require("inventory.adjustment.create")
+    drugs = price_review(conn)["drugs"]
+    ok = [d["formulary_id"] for d in drugs if d["price"] is not None and not d["below_cost"]]
+    if ok:
+        ex(conn, "UPDATE royan_drug_formulary SET price_confirmed_at=now(), price_confirmed_by=%s WHERE id = ANY(%s) AND price_confirmed_at IS NULL",
+           (ctx.actor_name or ctx.actor_id, ok))
+        audit.record(conn, ctx, "SELLING_PRICES_CONFIRMED", "drug", "all", ref=f"{len(ok)} drugs",
+                     after={"formulary_ids": ok}, reason="Prices confirmed together (price check list)")
+    return {"confirmed": len(ok), "left": len(drugs) - len(ok)}
+
+
 def stock_match(conn, entity_id: str) -> Dict[str, Any]:
     """What the pharmacy (and each department store) says it holds, beside what Roy Books says, item by item
     (9 Dec 2026: "link what the pharmacy is saying and what the finance is saying"). Pharmacy = its live batches

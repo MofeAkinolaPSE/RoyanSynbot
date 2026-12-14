@@ -39,6 +39,7 @@ import { HelpHint } from "@/components/help/HelpHint";
 import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { ScancareDashboard, ScancareToBill } from "@/components/radiology/ScancareDashboard";
+import { ScancarePrices } from "@/components/radiology/ScancarePrices";
 import { ScancareBilling } from "@/components/radiology/ScancareBilling";
 import { ReferredPatients, ReferringDoctors } from "@/components/radiology/ScancareReferrals";
 import {
@@ -71,7 +72,7 @@ export default function Radiology() {
   // ?tab=billing opens Scancare's own Billing & cashier (Scancare Books links here)
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(searchParams.get("tab") ?? "dashboard");
-  // a link to ?tab=... from inside the page (e.g. Fix ID on Recent studies) switches the tab too
+  // a link to ?tab=... from inside the page switches the tab too
   useEffect(() => { const t = searchParams.get("tab"); if (t) setTab(t); }, [searchParams]);
   // "active" = still to do, any day; reported scans move to "Reported today" (starts empty each morning)
   const [statusFilter, setStatusFilter]     = useState("active");
@@ -213,6 +214,7 @@ export default function Radiology() {
         <TabsList>
           <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
           <TabsTrigger value="billing">Billing & cashier</TabsTrigger>
+          <TabsTrigger value="prices">Prices</TabsTrigger>
           <TabsTrigger value="worklist" data-tour-id="radiology-worklist-tab">Worklist</TabsTrigger>
           {recent.data && <TabsTrigger value="recent">Recent studies</TabsTrigger>}
           <TabsTrigger value="tobill">Not yet billed</TabsTrigger>
@@ -233,6 +235,7 @@ export default function Radiology() {
         <TabsContent value="referrals" className="mt-4"><ReferredPatients /></TabsContent>
         <TabsContent value="doctors" className="mt-4"><ReferringDoctors /></TabsContent>
         <TabsContent value="billing" className="mt-4"><ScancareBilling /></TabsContent>
+        <TabsContent value="prices" className="mt-4"><ScancarePrices /></TabsContent>
         <TabsContent value="tobill" className="mt-4"><ScancareToBill /></TabsContent>
         <TabsContent value="recent" className="mt-4">
           <RecentStudies onOpenOrder={(o, t, m) => openPanel({ id: String(o.id), patient_name: o.patient_name, patient_mrn: o.patient_mrn }, t, m)} />

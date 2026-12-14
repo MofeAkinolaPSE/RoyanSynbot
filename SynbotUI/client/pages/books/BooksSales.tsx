@@ -954,7 +954,7 @@ function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => voi
       <div className="mb-3 flex flex-wrap gap-1">
         {SOURCES.map(([k, l]) => (
           <button key={k} onClick={() => { setSource(k); setStatus(k === "books" ? "" : "OWING"); }}
-                  className={`rounded-full border px-3 py-1 text-xs ${source === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}>{l}</button>
+                  className={`rounded-full border px-3 py-1 text-xs ${source === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10"}`}>{l}</button>
         ))}
       </div>
       {source === "books" && (

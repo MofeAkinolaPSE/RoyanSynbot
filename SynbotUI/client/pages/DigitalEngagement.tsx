@@ -339,7 +339,7 @@ export default function DigitalEngagement() {
                 onClick={() => setLogChannel(c)}
                 className={cn(
                   "px-3 py-1 rounded-full text-xs border transition-colors",
-                  logChannel === c ? "bg-blue-600 border-blue-500 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"
+                  logChannel === c ? "bg-primary border-primary text-primary-foreground" : "border-border text-muted-foreground hover:border-primary/50"
                 )}>
                 {c === "all" ? "All Channels" : c.charAt(0).toUpperCase() + c.slice(1)}
               </button>
@@ -482,7 +482,7 @@ export default function DigitalEngagement() {
                 onClick={() => setTeleStatus(s)}
                 className={cn(
                   "px-3 py-1 rounded-full text-xs border transition-colors",
-                  teleStatus === s ? "bg-blue-700 border-blue-600 text-foreground" : "border-border text-muted-foreground hover:border-primary/50"
+                  teleStatus === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10"
                 )}>
                 {s === "all" ? "All" : s.replace("_", " ")}
               </button>

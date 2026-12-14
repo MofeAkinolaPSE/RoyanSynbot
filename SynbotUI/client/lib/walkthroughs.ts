@@ -1620,12 +1620,12 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click a card to go straight to what it counts.",
       },
       {
-        title: "The five tabs",
+        title: "The tabs",
         body:
-          "Stock shows every drug as a card - on hand, batches and nearest expiry; filter by category or risk tier, or search. Trending, Replenishment, Expired and Report are the other tabs.",
+          "Stock shows every drug as a card - on hand, batches and nearest expiry; filter by category or risk tier, or search. Consumables lists every ward item, even those that have run out. Stock orders shows what was requested and where it has got to.",
         anchor: "inventory-tabs",
         action: "click",
-        cue: "Click Replenishment",
+        cue: "Click Stock orders",
       },
       {
         title: "Add a new drug",
@@ -1750,7 +1750,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Shift roster",
-        body: "Who is rostered when. Approved leave shows here automatically.",
+        body: "A calendar of who works when. Add to the roster puts people on a shift, for one day or repeated. Everyone sees it in their own workspace with their days highlighted. Approved leave shows here automatically.",
         anchor: "hr-tab-shifts",
         action: "click",
         cue: "Click the Shift roster tab.",

@@ -22,7 +22,7 @@ import { showVisitHold } from "@/lib/pay-first";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, unitForDoseForm, computeDispenseQuantity, strengthFromName, PER_DOSE_OPTIONS,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, PER_DOSE_OPTIONS,
 } from "@/lib/clinical-options";
 import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-status";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
@@ -35,6 +35,9 @@ import { visitDate } from "@/lib/visit-date";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
+import { StayActivity } from "@/components/wards/StayActivity";
+import { DoseChips } from "@/components/pharmacy/DoseChips";
+import { doseGuide, doseText, isCounted, quantityToSend } from "@/lib/dose-guide";
 import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
@@ -45,6 +48,7 @@ interface OpdEncounterPanelProps {
     mrn: string;
     patient_id?: string | number;
     patient_name?: string;
+    encounter_type?: string;
     queue_number?: string;
     status: string;
   };
@@ -99,13 +103,13 @@ export const MODALITY_HINTS: [string, RegExp][] = [
   ["fluoroscopy", /FLUORO|BARIUM|GASTROGRAFFIN|GASTROGRAPHIN|ENEMA|\bIVU\b|\bHSG\b|[A-Z]OGRAM\b|[A-Z]OGRAPHY\b/],
   ["xray", /X-?RAY|\bXR\b|\bCXR\b|RADIOGRAPH|SKELETAL SURVEY/],
 ];
-const emptyTheatre = { procedure_name: "", urgency: "elective", case_type: "", theatre_name: "", scheduled_date: "", start_time: "", surgeon_id: "", notes: "" };
+const emptyTheatre = { procedure_name: "", service_id: undefined as number | undefined, urgency: "elective", case_type: "", theatre_name: "", scheduled_date: "", start_time: "", surgeon_id: "", notes: "" };
 const emptyRx = { drug_name: "", dosage: "", frequency: "twice daily", duration: "5 days", route: "oral", quantity: "1", unit: "tablet", per_dose: "1" };
 
-/** Re-derive quantity from frequency × duration whenever those change (countable
- * units only). The prescriber can still type over it afterwards. */
+/** Work the quantity out again whenever the dose, frequency, duration or unit changes: tablets and vials are counted,
+ * a bottle or a tube is one. The prescriber can still type over it afterwards. */
 function withAutoQty(f: typeof emptyRx): typeof emptyRx {
-  const q = computeDispenseQuantity(f.frequency, f.duration, f.unit, f.per_dose);
+  const q = quantityToSend({ ...f, name: f.drug_name });
   return q != null ? { ...f, quantity: String(q) } : f;
 }
 const emptyReferral = { referring_to: "", reason: "", urgency: "routine", additional_notes: "", referring_doctor: "" };
@@ -130,6 +134,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   // Seed quantity from the default course (twice daily × 5 days → 10) so a
   // prescription that keeps the defaults never saves a bare "1" (P14b).
   const [rxForm, setRxForm] = useState(() => withAutoQty({ ...emptyRx }));
+  const [rxDoses, setRxDoses] = useState<string[]>([]);   // the usual amounts for the drug picked, one tap each
   const [drugSearch, setDrugSearch] = useState("");
   const [referralForm, setReferralForm] = useState({ ...emptyReferral });
 
@@ -306,6 +311,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       encounter_id: Number(encounterId),
       patient_id: Number(initialEncounter.patient_id),
       procedure_name: theatreForm.procedure_name,
+      service_id: theatreForm.service_id,
       urgency: theatreForm.urgency,
       case_type: theatreForm.case_type || undefined,
       theatre_name: theatreForm.theatre_name || undefined,
@@ -333,9 +339,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       encounter_id: Number(encounterId),
       patient_id: Number(initialEncounter.patient_id),
       drug_name: rxForm.drug_name,
-      // "2 tablets (500mg)" when more than one tablet makes a dose
-      dosage: Number(rxForm.per_dose) > 0 && Number(rxForm.per_dose) !== 1
-        ? `${rxForm.per_dose} ${rxForm.unit || "tablet"}s (${rxForm.dosage})` : rxForm.dosage,
+      dosage: doseText(rxForm),   // "2 tablets (500mg)" when more than one tablet makes a dose
       frequency: rxForm.frequency,
       duration: rxForm.duration,
       route: rxForm.route,
@@ -353,6 +357,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       }
       toast({ title: "Prescription written" });
       setRxForm(withAutoQty({ ...emptyRx }));
+      setRxDoses([]);
       setDrugSearch("");
       invalidateAll();
       void billNow();
@@ -446,6 +451,8 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
 
   const status = encounter.status;
   const isPaused = !!encounter.paused_at;
+  // in a bed already: there is nothing to request
+  const admitted = !!encounter.bed_id || encounter.encounter_type === "inpatient";
   const canCall = status === "nurse_assessment";
   const canPause = status === "consulting" && !isPaused;
   const canResume = status === "consulting" && isPaused;
@@ -468,16 +475,16 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           <div className="rounded-md border max-h-28 overflow-y-auto">
             {drugResults.map((d: any) => (
               <button key={d.id} className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted"
-                onClick={() => { setRxForm(f => withAutoQty({
-                  ...f,
-                  drug_name: `${d.generic_name}${d.strength ? " " + d.strength : ""}`,
-                  // Formulary strength is blank for every row, so read it off the name.
-                  dosage: f.dosage || d.strength || strengthFromName(d.generic_name) || "",
-                  // A single licensed route can be filled in; more
-                  // than one is the prescriber's choice to make.
-                  route: f.route || (Array.isArray(d.route) && d.route.length === 1 ? d.route[0] : ""),
-                  unit: f.unit || (d.unit ?? unitForDoseForm(d.form) ?? ""),
-                })); setDrugSearch(""); }}>
+                onClick={() => {
+                  // the dose, route and unit follow what the drug is (a syrup is mL from one bottle, an injection is vials)
+                  const g = doseGuide(d);
+                  setRxDoses(g.doses);
+                  setRxForm(f => withAutoQty({
+                    ...f, drug_name: `${d.generic_name}${d.strength ? " " + d.strength : ""}`,
+                    dosage: g.dosage, route: g.route, unit: g.unit, per_dose: "1",
+                  }));
+                  setDrugSearch("");
+                }}>
                 {d.generic_name} {d.strength}{d.unit} {d.brand_name ? `(${d.brand_name})` : ""}
               </button>
             ))}
@@ -485,7 +492,11 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
         )}
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1"><Label>Dosage *</Label><Input value={rxForm.dosage} onChange={e => setRxForm(f => ({ ...f, dosage: e.target.value }))} placeholder="e.g. 500mg" /></div>
+        <div className="space-y-1">
+          <Label>Dose each time *</Label>
+          <Input value={rxForm.dosage} onChange={e => setRxForm(f => withAutoQty({ ...f, dosage: e.target.value }))} placeholder={rxDoses.length ? "Pick one below or type it" : "e.g. 500mg"} />
+          <DoseChips doses={rxDoses} value={rxForm.dosage} onPick={(v) => setRxForm(f => withAutoQty({ ...f, dosage: v }))} />
+        </div>
         <div className="space-y-1">
           <Label>Frequency *</Label>
           <Select value={rxForm.frequency} onValueChange={v => setRxForm(f => withAutoQty({ ...f, frequency: v }))}>
@@ -507,26 +518,26 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
         <div className="space-y-1">
           <Label>Route</Label>
           <Select value={rxForm.route} onValueChange={v => setRxForm(f => ({ ...f, route: v }))}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger><SelectValue placeholder="Choose IV, IM or SC" /></SelectTrigger>
             <SelectContent>
               {ROUTE_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-1">
-          <Label>Per dose ({rxForm.unit || "tablet"}s)</Label>
+        {isCounted(rxForm.unit) && <div className="space-y-1">
+          <Label className="capitalize">{rxForm.unit}s per dose</Label>
           <Select value={rxForm.per_dose} onValueChange={v => setRxForm(f => withAutoQty({ ...f, per_dose: v }))}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
               {PER_DOSE_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
+        </div>}
         <div className="space-y-1">
-          <Label>Quantity</Label>
+          <Label>Quantity to give</Label>
           <Input type="number" value={rxForm.quantity} onChange={e => setRxForm(f => ({ ...f, quantity: e.target.value }))} />
-          {computeDispenseQuantity(rxForm.frequency, rxForm.duration, rxForm.unit, rxForm.per_dose) != null && (
-            <p className="text-[10px] text-muted-foreground">Auto: per dose × frequency × duration — edit if needed</p>
+          {quantityToSend({ ...rxForm, name: rxForm.drug_name }) != null && (
+            <p className="text-xs text-muted-foreground">Worked out for you - change it if needed</p>
           )}
         </div>
         <div className="space-y-1">
@@ -539,7 +550,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           </Select>
         </div>
       </div>
-      <Button className="w-full" disabled={!rxForm.drug_name.trim() || !rxForm.dosage.trim() || !rxForm.frequency.trim() || rxMut.isPending} onClick={() => rxMut.mutate(false)}>
+      <Button className="w-full" disabled={!rxForm.drug_name.trim() || !rxForm.dosage.trim() || !rxForm.frequency.trim() || !rxForm.route || rxMut.isPending} onClick={() => rxMut.mutate(false)}>
         {rxMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Write Prescription
       </Button>
     </div>
@@ -612,7 +623,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   {lastVisit && (
                     <button type="button" onClick={() => setTab("history")}
                       className="w-full rounded-md border border-blue-500/30 bg-blue-500/5 px-3 py-2 text-left transition-colors hover:bg-blue-500/10">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-blue-800 dark:text-blue-300">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-blue-800 dark:text-blue-300">
                         Last visit · {visitDate(lastVisit, false)}
                         {lastVisit.department ? ` · ${lastVisit.department}` : ""}
                       </p>
@@ -625,7 +636,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   <section>
                     <SectionLabel icon={<HeartPulse className="h-3.5 w-3.5" />} label="Latest Vitals" />
                     {latestVitals && (latestVitals.recorded_at || latestVitals.created_at) && (
-                      <p className="-mt-1 mb-1.5 text-[11px] text-muted-foreground">
+                      <p className="-mt-1 mb-1.5 text-xs text-muted-foreground">
                         {new Date(latestVitals.recorded_at ?? latestVitals.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                         {latestVitals.recorded_by_name ? ` · ${latestVitals.recorded_by_name}` : ""}
                       </p>
@@ -643,7 +654,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     {(profileData?.vitals ?? []).length > 1 && (
                       <div className="mt-2 overflow-x-auto rounded-md border">
                         <table className="w-full text-xs tabular-nums">
-                          <thead className="bg-muted/40 text-[10px] uppercase text-muted-foreground">
+                          <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
                             <tr>{["When", "BP", "T °C", "Pulse", "RR", "SpO₂", "Wt"].map((h) => <th key={h} className="px-2 py-1 text-left font-medium">{h}</th>)}</tr>
                           </thead>
                           <tbody>
@@ -696,7 +707,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                             .filter((k) => n[k]).map((k) => `${k[0].toUpperCase()}: ${n[k]}`).join("\n") || "—";
                           return (
                             <div key={n.id ?? i} className="rounded-md border bg-muted/20 px-3 py-2">
-                              <p className="mb-0.5 text-[11px] text-muted-foreground">
+                              <p className="mb-0.5 text-xs text-muted-foreground">
                                 <span className="font-medium capitalize text-foreground/80">{n.note_title || String(n.note_type ?? "note").replace(/_/g, " ")}</span>
                                 {n.author_name ? ` · ${n.author_name}` : ""}
                                 {n.created_at ? ` · ${new Date(n.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
@@ -720,6 +731,12 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     )}
                   </section>
                   <Separator />
+                  {/* Drugs, tests, scans, surgery, pharmacy requests and charges too: the whole visit in order. */}
+                  <section>
+                    <SectionLabel icon={<HeartPulse className="h-3.5 w-3.5" />} label={admitted ? "Everything on this stay" : "Everything on this visit"} />
+                    <StayActivity encounterId={encounterId} patientMrn={initialEncounter.mrn} />
+                  </section>
+                  <Separator />
                   <section>
                     <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="Orders on this visit" />
                     {labOrders.length === 0 && prescriptions.length === 0 ? (
@@ -729,13 +746,13 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                         {labOrders.map((o: any) => (
                           <li key={`l${o.id}`} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
                             <span className="flex items-center gap-1.5"><FlaskConical className="h-3 w-3 text-amber-600" />{o.test_name}</span>
-                            <Badge variant="outline" className="h-4 px-1.5 text-[10px] capitalize">{String(o.status ?? "ordered").replace(/_/g, " ")}</Badge>
+                            <Badge variant="outline" className="h-4 px-1.5 text-xs capitalize">{String(o.status ?? "ordered").replace(/_/g, " ")}</Badge>
                           </li>
                         ))}
                         {prescriptions.map((p: any) => (
                           <li key={`p${p.id}`} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
                             <span className="min-w-0 truncate">💊 {p.drug_name}{[p.dosage, p.frequency, p.duration].filter(Boolean).length ? ` · ${[p.dosage, p.frequency, p.duration].filter(Boolean).join(" ")}` : ""}</span>
-                            <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-[10px] capitalize">{String(p.status ?? "prescribed").replace(/_/g, " ")}</Badge>
+                            <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-xs capitalize">{String(p.status ?? "prescribed").replace(/_/g, " ")}</Badge>
                           </li>
                         ))}
                       </ul>
@@ -794,7 +811,17 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                 </TabsContent>
 
                 {/* ── Notes ── */}
-                <TabsContent value="notes" className="mt-0 space-y-3">
+                {/* In a bed: today's ward round note is written at the top, with the notes so far under it. */}
+                <TabsContent value="notes" className="mt-0 flex flex-col gap-3 data-[state=inactive]:hidden">
+                  {admitted && (
+                    <div>
+                      <p className="text-base font-semibold">Ward round note</p>
+                      <p className="text-sm text-muted-foreground">
+                        {notes.length ? "Write today's note here. The notes so far on this stay are below it." : "Write today's note here. It is the first on this stay."}
+                      </p>
+                    </div>
+                  )}
+                  <div className={cn(admitted && "order-last")}>
                   <SignedNoteList
                     notes={notes}
                     encounterId={encounterId}
@@ -804,6 +831,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     patientMrn={initialEncounter.mrn}
                     printKind="visit"
                   />
+                  </div>
 
                   {/* Two modes against one endpoint. The free-text path below is
                       deliberately preserved: it is the only consumer of the
@@ -990,12 +1018,14 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                         migrated from Hope. Was free text. */}
                     <CatalogCombobox
                       value={theatreForm.procedure_name}
-                      onChange={v => setTheatreForm(f => ({ ...f, procedure_name: v }))}
+                      onChange={v => setTheatreForm(f => ({ ...f, procedure_name: v, service_id: undefined }))}
+                      onSelect={o => setTheatreForm(f => ({ ...f, service_id: o.raw?.service_id ?? undefined }))}
                       queryKey="opd-surgery-catalog"
                       fetcher={(q) => api.hospital.clinical.searchSurgeryCatalog(q)}
                       mapResults={(d) => (d?.procedures ?? []).map((p: any) => ({
-                        id: p.id,
+                        id: `${p.service_id ? "s" : "n"}${p.id}`,   // two lists: their numbers overlap
                         label: p.name,
+                        raw: p,
                         sublabel: p.surgeon_fee ? `Surgeon fee ₦${Number(p.surgeon_fee).toLocaleString()}` : p.category_name,
                       }))}
                       placeholder="Search procedures…"
@@ -1117,9 +1147,11 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
               <Button size="sm" variant="outline" className="gap-1.5" data-tour-id="consult-follow-up" onClick={() => setFollowUp(true)}>
                 <CalendarPlus className="h-3.5 w-3.5" /> Book follow-up
               </Button>
-              <Button size="sm" variant="outline" className="gap-1.5" disabled={admitMut.isPending} onClick={() => admitMut.mutate()}>
-                <BedDouble className="h-3.5 w-3.5" /> Request Admission
-              </Button>
+              {!admitted && status !== "discharged" && (
+                <Button size="sm" variant="outline" className="gap-1.5" disabled={admitMut.isPending} onClick={() => admitMut.mutate()}>
+                  <BedDouble className="h-3.5 w-3.5" /> Request Admission
+                </Button>
+              )}
               {canDischarge && (
                 <Button size="sm" variant="outline" className="gap-1.5 border-green-500/40 text-green-600 hover:bg-green-500/10"
                   disabled={dischargeMut.isPending}
@@ -1135,6 +1167,8 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           </>
         )}
       </SheetContent>
+      <BookAppointmentDialog open={followUp} onOpenChange={setFollowUp} type="follow_up"
+        patient={{ id: initialEncounter.patient_id, mrn: initialEncounter.mrn, first_name: patient?.first_name, middle_name: patient?.middle_name, last_name: patient?.last_name }} />
       <Dialog open={dischargeText !== null} onOpenChange={(o) => { if (!o) setDischargeText(null); }}>
         <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Discharge summary</DialogTitle></DialogHeader>

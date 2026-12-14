@@ -172,7 +172,7 @@ export function SpecialistClinicDashboard() {
         {busy.map((c) => (
           <button key={c.specialty} type="button" onClick={() => pick(c.specialty)}
             className={cn("flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors",
-              clinic === c.specialty ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted/40")}>
+              clinic === c.specialty ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
             {c.specialty}
             {c.active > 0 && <Badge variant="secondary" className="h-5 px-1.5 text-xs">{c.active}</Badge>}
           </button>

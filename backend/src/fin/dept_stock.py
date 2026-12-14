@@ -349,6 +349,46 @@ def _norm(s: Optional[str]) -> str:
     return re.sub(r"\s+", " ", (s or "").strip().upper())
 
 
+def edit_item(conn, ctx, department: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    """Correct an item of a store - its name, code or reorder level - or take it off the store's list (client, 14 Dec
+    2026). The whole item changes, every batch of it, and whatever names it: the tests that use it and its record of
+    uses. An item with stock left is not removed: the stock is first used, counted to zero or written off, so that the
+    books follow."""
+    dept = (department or "").upper()
+    name = str(data.get("item_name") or "").strip()
+    rows = q(conn, """SELECT id, item_name, item_code, reorder_level, quantity, fin_sku FROM royan_department_stock
+                       WHERE department=%s AND upper(trim(item_name))=upper(%s) AND is_active FOR UPDATE""", (dept, name))
+    if not rows:
+        raise not_found("Item", name)
+    ids = [r["id"] for r in rows]
+    before = {"item_name": rows[0]["item_name"], "item_code": rows[0]["item_code"],
+              "reorder_level": str(rows[0]["reorder_level"]) if rows[0]["reorder_level"] is not None else None}
+    if data.get("remove"):
+        left = sum((qty(r["quantity"]) for r in rows), ZERO)
+        if left > 0:
+            raise invalid(f"{left.normalize():f} of {name} are still on the shelf. Use, count to zero or write off the stock first, then remove it.")
+        ex(conn, "UPDATE royan_department_stock SET is_active=false, updated_at=now() WHERE id = ANY(%s)", (ids,))
+        audit.record(conn, ctx, "STORE_ITEM_REMOVED", "store_item", f"{dept}:{name}", ref=name, before=before, reason=data.get("reason"))
+        return {"item_name": name, "removed": True}
+    new = str(data.get("new_name") or name).strip()
+    if new.upper() != name.upper():
+        if q1(conn, "SELECT 1 AS x FROM royan_department_stock WHERE department=%s AND upper(trim(item_name))=upper(%s) AND is_active LIMIT 1", (dept, new)):
+            raise invalid(f"{new} is already on this store's list")
+    if new != rows[0]["item_name"]:
+        for t in ("royan_test_items", "royan_store_item_uses"):
+            ex(conn, f"UPDATE {t} SET item_name=%s WHERE department=%s AND upper(trim(item_name))=upper(%s)", (new, dept, name))
+        skus = [r["fin_sku"] for r in rows if r["fin_sku"]]
+        if skus:
+            ex(conn, "UPDATE fin_products SET name=%s WHERE legal_entity_id=%s AND sku = ANY(%s)", (new, ctx.entity_id, skus))
+    level = data.get("reorder_level")
+    code = str(data["item_code"]).strip() or None if data.get("item_code") is not None else rows[0]["item_code"]
+    ex(conn, "UPDATE royan_department_stock SET item_name=%s, item_code=%s, reorder_level=%s, updated_at=now() WHERE id = ANY(%s)",
+       (new, code, qty(level) if level not in (None, "") else None, ids))
+    audit.record(conn, ctx, "STORE_ITEM_EDITED", "store_item", f"{dept}:{new}", ref=new, before=before,
+                 after={"item_name": new, "item_code": code, "reorder_level": str(level) if level not in (None, "") else None}, reason=data.get("reason"))
+    return {"item_name": new, "item_code": code, "reorder_level": level}
+
+
 # ── Reorder queue ──────────────────────────────────────────────────────────
 REORDER_STATUSES = {"requested", "approved", "ordered", "received", "cancelled"}
 

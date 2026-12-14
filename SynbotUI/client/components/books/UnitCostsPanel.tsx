@@ -80,6 +80,21 @@ function PriceReview() {
     }
   };
 
+  const ready = drugs.filter((d) => d.price != null && !d.below_cost).length;
+  const confirmAll = async () => {
+    const left = drugs.length - ready;
+    if (!window.confirm(`Confirm the price now of ${num(ready)} drugs?\n\nEach keeps the price it sells at today and comes off this list.`
+      + (left ? ` ${num(left)} stay on the list to be set one by one: they sell below cost or have no price.` : ""))) return;
+    setBusy("all");
+    try {
+      const res: Dict = await books.post("/inventory/price-review/confirm-all", {});
+      toast({ title: `${num(res.confirmed)} prices confirmed`, description: Number(res.left) ? `${num(res.left)} still need a price of their own.` : "The list is clear." });
+      void qc.invalidateQueries({ queryKey: ["books"] });
+    } catch (e: any) {
+      toast({ title: "Could not confirm the prices", description: e?.message, variant: "destructive" });
+    } finally { setBusy(null); }
+  };
+
   return (
     <div className="mb-4 rounded-lg border-2 border-amber-300 bg-amber-50/60 p-3 dark:border-amber-700 dark:bg-amber-950/20">
       <DrugDetailsDialog drug={editDrug != null ? { id: editDrug } : null} open={editDrug != null} onOpenChange={(o) => { if (!o) setEditDrug(null); }} onSaved={() => void qc.invalidateQueries({ queryKey: ["books"] })} />
@@ -89,6 +104,7 @@ function PriceReview() {
           <p className="text-sm text-foreground/75">Hope had more than one price for these, or the price is below what the stock cost. The price kept is the one that matches the latest cost; check it against the shelf and confirm, or pick another.</p>
         </div>
         <Button variant="outline" onClick={() => setOpen((o) => !o)}>{open ? "Hide" : "Review prices"}</Button>
+        {ready > 0 && <Button disabled={busy === "all"} onClick={() => void confirmAll()}>{busy === "all" ? "Confirming…" : `Confirm all ${num(ready)}`}</Button>}
       </div>
       {open && (
         <div className="mt-3">

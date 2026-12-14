@@ -74,6 +74,90 @@ def summary(encounter_id: int) -> Dict[str, Any]:
     return {"unbilled": items, "unbilled_total": round(sum(i["quantity"] * i["unit_price"] for i in items), 2)}
 
 
+KINDS = [   # how the stay's bill is laid out, and what each part is in plain words
+    ("room", "Bed and room", "Each night in the bed, at the ward's nightly rate"),
+    ("pharmacy", "Drugs", "What the pharmacy has given this patient"),
+    ("lab", "Laboratory tests", "Tests ordered on this stay"),
+    ("imaging", "Scans (Scancare)", "Scans ordered on this stay, billed by Scancare"),
+    ("procedure", "Surgery and procedures", "Booked in theatre or on the ward"),
+    ("consultation", "Doctors' fees", "Consultations and reviews"),
+    ("nursing", "Nursing care", "Nursing services"),
+    ("consumable", "Consumables", "Items used for this patient"),
+    ("other", "Other charges", "Added by the ward or the front desk"),
+]
+
+
+def _kind(i: Dict[str, Any]) -> str:
+    if i.get("source") == ROOM or (i.get("category") == "ward"):
+        return "room"
+    c = i.get("category")
+    return c if c in {k for k, _, _ in KINDS} else "other"
+
+
+def running_bill(encounter_id: int) -> Dict[str, Any]:
+    """The whole stay in one list, whether it is on a bill already or not, so the ward, the doctor and the cashier read
+    the same figure: what each line is, when, and where it stands. `asked` is what the pharmacy has been asked for and
+    not given yet: it is charged when it is given (client, 14 Dec 2026)."""
+    from src.services.stage_billing import _drug_price
+    with tx() as conn:
+        lines: List[Dict[str, Any]] = []
+        for i in q(conn, """SELECT i.description, i.category, i.quantity, i.unit_price, i.gross_amount, i.source, i.created_at,
+                                   b.bill_number, b.status, b.entity FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                            WHERE COALESCE(i.encounter_id, b.encounter_id) = %s AND b.status <> 'void' ORDER BY i.created_at, i.id""", (encounter_id,)):
+            lines.append({"kind": _kind(i), "description": i["description"], "quantity": float(i["quantity"]), "unit_price": float(i["unit_price"]),
+                          "total": round(float(i["gross_amount"] or 0), 2), "at": i["created_at"], "bill_number": i["bill_number"],
+                          "state": "paid" if i["status"] == "paid" else "billed", "priced": True})
+        for i in (x for g in unbilled(conn, encounter_id).values() for x in g):
+            lines.append({"kind": _kind(i), "description": i["description"], "quantity": float(i["quantity"]), "unit_price": float(i["unit_price"]),
+                          "total": round(float(i["quantity"]) * float(i["unit_price"]), 2), "at": None, "bill_number": None,
+                          "state": "open", "priced": i["priced"], "removable_id": int(i["source_id"]) if i["source"] == LINE else None})
+        asked: List[Dict[str, Any]] = []
+        for p in q(conn, """SELECT p.id, p.drug_name, p.formulary_id, p.quantity, p.unit, p.prescribed_at, p.asked_by_name,
+                                   COALESCE((SELECT SUM(d.quantity_dispensed) FROM royan_dispensing d WHERE d.prescription_id = p.id), 0) AS given
+                            FROM royan_prescriptions p WHERE p.encounter_id = %s AND p.external_source IS NULL AND p.is_open
+                              AND p.status IN ('pending', 'partially_dispensed') ORDER BY p.prescribed_at""", (encounter_id,)):
+            left = float(p["quantity"]) - float(p["given"])
+            if left > 0:
+                asked.append({"description": p["drug_name"], "quantity": left, "unit": p["unit"], "at": p["prescribed_at"], "by": p["asked_by_name"],
+                              "unit_price": _drug_price(conn, p["formulary_id"], p["drug_name"]), "why": "prescription"})
+        for l in q(conn, """SELECT l.item_name, l.formulary_id, l.quantity - l.qty_issued AS left, l.unit, r.requested_at, r.requested_by_name
+                            FROM royan_requisition_lines l JOIN royan_requisitions r ON r.id = l.requisition_id
+                            WHERE l.encounter_id = %s AND l.charge_patient AND l.qty_issued < l.quantity AND r.status IN ('requested', 'part_issued')
+                            ORDER BY r.requested_at""", (encounter_id,)):
+            asked.append({"description": l["item_name"], "quantity": float(l["left"]), "unit": l["unit"], "at": l["requested_at"],
+                          "by": l["requested_by_name"], "unit_price": _drug_price(conn, l["formulary_id"], l["item_name"]), "why": "requisition"})
+        paid = float(q1(conn, """SELECT COALESCE(SUM(p.amount), 0) AS n FROM royan_payments p JOIN royan_billing b ON b.id = p.billing_id
+                                 WHERE b.encounter_id = %s AND b.status <> 'void' AND COALESCE(p.status, 'posted') <> 'void'""", (encounter_id,))["n"])
+        owed = q1(conn, """SELECT COALESCE(SUM(b.hmo_covered), 0) AS hmo, COALESCE(SUM(b.discount), 0) AS discount FROM royan_billing b
+                           WHERE b.encounter_id = %s AND b.status <> 'void'""", (encounter_id,))
+    for a in asked:
+        a["total"] = round(a["quantity"] * float(a["unit_price"] or 0), 2)
+    groups = [{"kind": k, "label": label, "about": about, "total": round(sum(x["total"] for x in mine), 2), "lines": mine}
+              for k, label, about in KINDS if (mine := [x for x in lines if x["kind"] == k])]
+    total = round(sum(x["total"] for x in lines), 2)
+    on_bills = round(sum(x["total"] for x in lines if x["state"] != "open"), 2)
+    return {"groups": groups, "total": total, "on_bills": on_bills, "not_billed": round(total - on_bills, 2), "paid": round(paid, 2),
+            "hmo_covered": float(owed["hmo"]), "discount": float(owed["discount"]), "asked": asked,
+            "asked_total": round(sum(a["total"] for a in asked), 2),
+            "no_room_rate": any(x["kind"] == "room" and not x["priced"] for x in lines)}
+
+
+def open_stays() -> List[Dict[str, Any]]:
+    """Everyone in a bed now with what their stay has run up and not been billed: the cashier's running list."""
+    with tx() as conn:
+        stays = q(conn, """SELECT b.current_encounter_id AS encounter_id, b.current_patient_id AS patient_id, b.bed_number, b.admitted_at,
+                                  w.name AS ward, p.mrn AS patient_mrn, p.first_name || ' ' || p.last_name AS patient_name, e.payer_type
+                           FROM royan_beds b JOIN royan_encounters e ON e.id = b.current_encounter_id
+                           JOIN royan_patients p ON p.id = e.patient_id LEFT JOIN royan_wards w ON w.id = b.ward_id
+                           ORDER BY w.name, b.bed_number""")
+        for s in stays:
+            items = [i for g in unbilled(conn, s["encounter_id"]).values() for i in g]
+            s["items"] = len(items)
+            s["not_billed"] = round(sum(i["quantity"] * i["unit_price"] for i in items), 2)
+            s["unpriced"] = sum(1 for i in items if not i["priced"])
+    return stays
+
+
 def bill_stay(encounter_id: int, user: Dict[str, Any], notes: str = "Ward stay") -> Dict[str, Any]:
     """Put everything not billed yet on a bill (one for Royan, one for Scancare). Nothing new: no bill."""
     from src.routers.billing_hospital import create_coverage_bill
