@@ -161,7 +161,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "An emergency? One button",
-        body: "Click the red Emergency button and Call the team now. No name is needed: every team is called, the visit opens in A&E and nothing waits for payment. Who the patient is and what happened can be filled in later on the emergency board.",
+        body: "Click the red Emergency button and Call the team now. No name is needed: every team and every doctor on seat is called, the patient goes on the inpatient queue and nothing waits for payment. Who the patient is and what happened can be filled in later on the emergency board.",
         anchor: "desk-emergency",
         action: "observe",
       },
@@ -356,7 +356,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
     steps: [
       {
         title: "Press Emergency, then Call the team now",
-        body: "The red button is on the Front Desk, the Nursing Station, this page and every patient's record. It opens a small window where nothing has to be filled in. With no name, a record is opened as UNKNOWN with the time, to be named later.",
+        body: "The red button is on the Front Desk, the Nursing Station, this page and every patient's record. It opens a small window where nothing has to be filled in. With no name, a record is opened as UNKNOWN with the time, to be named later. The patient goes on the inpatient queue at once, waiting for a bed, and their panel opens on the side.",
         navigateTo: "/hospital/emergency",
         anchor: "desk-emergency",
         action: "click",
@@ -364,8 +364,13 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Say if you are coming",
-        body: "Everyone called gets a card with a sound, whatever page they are on. On my way shows your name on the board, so the team knows who to expect.",
+        body: "Every doctor on seat and every team that is in gets a card with a sound, whatever page they are on. On my way shows your name, so the team knows who to expect. A doctor on seat who is not signed in is listed with a phone number.",
         anchor: "emergency-answer",
+      },
+      {
+        title: "Fill in what you learn",
+        body: "What happened, where they are, about how old: type it when you know it and it saves when you leave the box. Everybody with the panel open sees it, and the queue says it too.",
+        anchor: "emergency-known",
       },
       {
         title: "Ask for what is needed",
@@ -383,13 +388,18 @@ export const WALKTHROUGHS: Walkthrough[] = [
         anchor: "emergency-write",
       },
       {
+        title: "Doctors and the medical director: change, stop, advise",
+        body: "Every medicine prescribed is listed with the dose and who wrote it. A doctor or the medical director can Change it or Stop it with a reason: the first order is kept, and the pharmacy and the team are told. Advise the team puts your advice on top of the panel and rings the people treating.",
+        anchor: "emergency-advice",
+      },
+      {
         title: "Say who the patient is",
         body: "When somebody knows, click Say who this is. Find the patient if they have been here before, and everything done so far moves to their record. Otherwise type their details.",
         anchor: "emergency-identify",
       },
       {
         title: "End the emergency",
-        body: "Choose how it ended. The team is stood down and the visit carries on as usual. Anything still listed under To fill in can be done after.",
+        body: "Choose how it ended. The team is stood down. A patient who is staying remains on the inpatient queue; one who is not goes to the outpatient queue to be finished. Anything still listed under To fill in can be done after.",
         anchor: "emergency-end",
         action: "observe",
       },

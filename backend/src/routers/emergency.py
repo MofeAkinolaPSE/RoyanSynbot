@@ -73,6 +73,13 @@ class Identify(BaseModel):
     next_of_kin_phone: Optional[str] = Field(None, max_length=40)
 
 
+class Details(BaseModel):
+    complaint: Optional[str] = Field(None, max_length=1000)
+    place: Optional[str] = Field(None, max_length=120)
+    age_about: Optional[str] = Field(None, max_length=40)
+    gender: Optional[Literal["male", "female"]] = None
+
+
 class Close(BaseModel):
     outcome: str = Field(..., max_length=40)
     text: Optional[str] = Field(None, max_length=1000)
@@ -139,6 +146,23 @@ def ask_state(eid: int, ask_id: int, payload: AskState, user=Depends(staff)):
 @router.post("/{eid}/note", status_code=201)
 def note(eid: int, payload: Text, user=Depends(staff)):
     _do(svc.say, eid, user, payload.text)
+    return {"ok": True}
+
+
+@router.post("/{eid}/advice", status_code=201)
+def advise(eid: int, payload: Text, user=Depends(staff)):
+    return _do(svc.advise, eid, user, payload.text)
+
+
+@router.post("/{eid}/advice/{advice_id}")
+def advice_seen(eid: int, advice_id: int, user=Depends(staff)):
+    _do(svc.advice_seen, eid, advice_id, user)
+    return {"ok": True}
+
+
+@router.post("/{eid}/details")
+def details(eid: int, payload: Details, user=Depends(staff)):
+    _do(svc.details, eid, user, payload.model_dump(exclude_unset=True))
     return {"ok": True}
 
 

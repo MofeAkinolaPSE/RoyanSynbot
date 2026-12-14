@@ -180,9 +180,12 @@ export default function ClinicalQueue() {
   // different worklists that staff alternate between, so a switch rather than
   // two pages -- the patient identity, the panel and the muscle memory are the
   // same either way.
-  const [queueKind, setQueueKind] = useState<"opd" | "ipd">(
-    () => (searchParams.get("kind") === "ipd" ? "ipd" : "opd"),
-  );
+  const queueKind: "opd" | "ipd" = searchParams.get("kind") === "ipd" ? "ipd" : "opd";   // the address says it, so a link works from here too
+  const setQueueKind = (kind: "opd" | "ipd") => {
+    const next = new URLSearchParams(searchParams);
+    if (kind === "opd") next.delete("kind"); else next.set("kind", kind);
+    setSearchParams(next, { replace: true });
+  };
   const [ipdBed, setIpdBed] = useState<any | null>(null);
   const [filter, setFilter] = useState<string>(() => searchParams.get("status") ?? "all");
   // Item 3.4: one specialist clinic's queue (?clinic=Cardiology), opened from the Specialist Clinics page.
@@ -201,14 +204,6 @@ export default function ClinicalQueue() {
     setSearchParams(next, { replace: true });
   }, [filter, searchParams, setSearchParams]);
 
-  useEffect(() => {
-    const current = searchParams.get("kind") ?? "opd";
-    if (current === queueKind) return;
-    const next = new URLSearchParams(searchParams);
-    if (queueKind === "opd") next.delete("kind");
-    else next.set("kind", queueKind);
-    setSearchParams(next, { replace: true });
-  }, [queueKind, searchParams, setSearchParams]);
   const [triageOpen, setTriageOpen] = useState(false);
   const [consultOpen, setConsultOpen] = useState(false);
   const [dischargeOpen, setDischargeOpen] = useState(false);

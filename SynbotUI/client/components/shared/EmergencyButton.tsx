@@ -1,12 +1,13 @@
 /**
- * Emergency: opens the visit in A&E at once, calls every team that is in and goes to the emergency board. On a patient's
+ * Emergency: opens the visit in A&E at once, puts the patient on the inpatient queue, calls every team that is in and every
+ * doctor on seat, and opens the patient's side panel, which fills in as things become known. On a patient's
  * record it is for that patient; on the front desk and the nursing station it is for whoever just came in, known or not.
  * Nothing in the window has to be filled: Enter is enough.
  */
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
 import { Loader2, Siren, X } from "lucide-react";
+import { useEmergencyPanel } from "@/components/emergency/EmergencyPanel";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,7 @@ const EMPTY = { gender: "", age_about: "", complaint: "", type_code: "", place: 
 
 export function EmergencyButton({ patient, className }: { patient?: Who; className?: string }) {
   const qc = useQueryClient();
-  const navigate = useNavigate();
+  const panel = useEmergencyPanel();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<Who | null>(null);
@@ -45,14 +46,15 @@ export function EmergencyButton({ patient, className }: { patient?: Who; classNa
     },
     onSuccess: (r) => {
       setOpen(false);
-      for (const k of ["patient-profile", "clinical-queue", "fd-active-encounter-check", "fd-hospital-status", "doctor-ready-queue", "emergency-live"])
+      for (const k of ["patient-profile", "clinical-queue", "fd-active-encounter-check", "fd-hospital-status", "doctor-ready-queue", "emergency-live", "admission-requests", "inpatient-queue"])
         void qc.invalidateQueries({ queryKey: [k] });
       toast({
         title: `Emergency open: ${r.patient.name}`,
-        description: `${r.told ? `${r.told} ${r.told === 1 ? "person" : "people"} called.` : "Nobody else is signed in."}${r.nobody_from.length ? ` Nobody signed in from ${r.nobody_from.join(", ")}: phone them.` : ""}`,
-        variant: r.told && !r.nobody_from.length ? undefined : "destructive",
+        description: `${r.told ? `${r.told} ${r.told === 1 ? "person" : "people"} called.` : "Nobody else is signed in."}${r.nobody_from.length ? ` Nobody signed in from ${r.nobody_from.join(", ")}: phone them.` : ""}${
+          r.phone.length ? ` On seat but not signed in: ${r.phone.map((d) => [d.name, d.phone].filter(Boolean).join(" ")).join(", ")}.` : ""} The patient is on the inpatient queue.`,
+        variant: r.told && !r.nobody_from.length && !r.phone.length ? undefined : "destructive",
       });
-      navigate(`/hospital/emergency/${r.emergency_id}`);
+      panel.show(r.emergency_id);
     },
     onError: (e: any) => toast({ title: "Could not open the emergency", description: e.message, variant: "destructive" }),
   });
@@ -68,7 +70,7 @@ export function EmergencyButton({ patient, className }: { patient?: Who; classNa
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg" onOpenAutoFocus={(e) => { e.preventDefault(); document.getElementById("emergency-go")?.focus(); }}>
           <DialogHeader>
             <DialogTitle>{who ? `Emergency: ${nameOf(who)}` : "Emergency"}</DialogTitle>
-            <DialogDescription>Calls every team now and opens the visit in A&amp;E. Everything below can wait.</DialogDescription>
+            <DialogDescription>Calls every team and every doctor on seat, and puts the patient on the inpatient queue. Everything below can wait.</DialogDescription>
           </DialogHeader>
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!go.isPending) go.mutate(); }}>
             <Button id="emergency-go" type="submit" variant="destructive" className="h-12 w-full gap-2 text-base" disabled={go.isPending}>
