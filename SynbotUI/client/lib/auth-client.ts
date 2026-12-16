@@ -1,4 +1,5 @@
 import { apiUrl } from "@/lib/api-base";
+import { announceSignOut, setIdleMinutes } from "@/lib/idle";
 
 type TokenResponse = {
   access_token: string;
@@ -6,6 +7,7 @@ type TokenResponse = {
   expires_in: number;
   roles: string[];
   must_change_password?: boolean;
+  idle_minutes?: number;     // signed out after this long without touching Roy (0 = never)
   hidden_pages?: string[];   // pages unticked from their roles' template on User Access
 };
 
@@ -101,11 +103,14 @@ class AuthClient {
     // automatically (credentials: "include"), and JS can't read it to pre-check
     // presence, so we always attempt the call and let the server say no.
     try {
-      const res = await fetch(apiUrl("/refresh"), {
-        method: "POST",
-        credentials: "include",
-        signal,
-      });
+      let res: Response;
+      // Only the server saying "no such session" signs a person out. Busy or restarting (429, 5xx) is waited out.
+      for (let wait = 500; ; wait *= 2) {
+        res = await fetch(apiUrl("/refresh"), { method: "POST", credentials: "include", signal });
+        if (res.status !== 429 && res.status < 500) break;
+        if (wait > 8000) throw new Error("Roy is busy. Please try again in a moment.");
+        await new Promise((r) => setTimeout(r, wait + Math.random() * 300));
+      }
       if (!res.ok) {
         let detail = `${res.status}`;
         try {
@@ -141,6 +146,7 @@ class AuthClient {
       // Ignore network failures during local logout.
     }
     this.clear();
+    announceSignOut();
   }
 
   private applyTokenResponse(data: TokenResponse): void {
@@ -148,6 +154,7 @@ class AuthClient {
     this.roles = Array.isArray(data.roles) ? data.roles : [];
     this.mustChange = !!data.must_change_password;
     this.hiddenPages = Array.isArray(data.hidden_pages) ? data.hidden_pages : [];
+    if (typeof data.idle_minutes === "number") setIdleMinutes(data.idle_minutes);
     this.lastAuthError = null;
   }
 

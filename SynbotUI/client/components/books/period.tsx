@@ -47,9 +47,9 @@ export function PeriodPicker({ value, onChange, years = [], children }: { value:
           {years.map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
       )}
-      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+      <span className="flex max-w-full items-center gap-1 text-xs [&>input]:min-w-0 [&>input]:shrink max-sm:[&>input]:px-1.5 text-muted-foreground">
         <DateBox value={value.from} onDate={(d) => d && onChange({ from: d, to: d > value.to ? d : value.to, key: "custom" })} />
-        to
+        <span className="shrink-0">to</span>
         <DateBox value={value.to} onDate={(d) => d && onChange({ from: d < value.from ? d : value.from, to: d, key: "custom" })} />
       </span>
       {children}

@@ -54,12 +54,12 @@ def create_document(request: Request, payload: DocumentCreate):
 
 
 @router.post('/documents/{document_id}/upload-version')
-async def upload_version(request: Request, document_id: str, file: UploadFile = File(...)):
+def upload_version(request: Request, document_id: str, file: UploadFile = File(...)):
     verify_jwt(request)
     # generate version id
     version_id = str(uuid.uuid4())
     filename = file.filename
-    contents = await file.read()
+    contents = file.file.read()
     size = len(contents)
     checksum = hashlib.sha256(contents).hexdigest()
     subdir = os.path.join(FILES_DIR, document_id)
@@ -121,7 +121,7 @@ def generate_upload(request: Request, document_id: str, payload: dict):
 
 
 @router.put('/documents/uploads/{token}')
-async def proxy_upload(request: Request, token: str, file: UploadFile = File(...)):
+def proxy_upload(request: Request, token: str, file: UploadFile = File(...)):
     """Accepts a file upload using a short-lived token and stores the object in Supabase Storage,
     then creates a document_version metadata record and updates the document's current_version.
     """
@@ -131,7 +131,7 @@ async def proxy_upload(request: Request, token: str, file: UploadFile = File(...
         raise HTTPException(status_code=410, detail='Upload token expired or invalid')
     document_id = meta.get('document_id')
     filename = meta.get('filename') or file.filename
-    contents = await file.read()
+    contents = file.file.read()
     size = len(contents)
     checksum = hashlib.sha256(contents).hexdigest()
     version_id = str(uuid.uuid4())

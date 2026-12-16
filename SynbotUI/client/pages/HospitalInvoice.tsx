@@ -49,7 +49,7 @@ const plain = (v: any) => num(v).toLocaleString("en-NG", { maximumFractionDigits
 const method = (m?: string) => ({ pos: "Debit Card", card: "Debit Card", transfer: "Bank Transfer", cash: "Cash" } as Record<string, string>)[String(m ?? "").toLowerCase()]
   ?? String(m ?? "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
-function Letterhead({ company }: { company: string }) {
+export function Letterhead({ company }: { company: string }) {
   const c = companyOf(company);
   return (
     <div className="flex items-start justify-between gap-6 border-b-2 border-gray-800 pb-3 mb-4">
@@ -68,14 +68,14 @@ function Letterhead({ company }: { company: string }) {
   );
 }
 
-function Toolbar({ label, brand, onBrand }: { label: string; brand?: Brand; onBrand?: (b: Brand) => void }) {
+export function Toolbar({ label, brand, onBrand }: { label: string; brand?: Brand; onBrand?: (b: Brand) => void }) {
   const navigate = useNavigate();
   return (
-    <div className="print:hidden sticky top-0 z-10 flex items-center justify-between gap-2 border-b bg-background px-4 py-2.5">
+    <div className="print:hidden sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-2.5">
       <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => navigate(-1)}>
         <ArrowLeft className="h-3.5 w-3.5" /> Back
       </Button>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {brand && onBrand && <LetterheadSwitch value={brand} onChange={onBrand} />}
         <Button size="sm" className="gap-1.5" onClick={() => window.print()}>
           <Printer className="h-3.5 w-3.5" /> {label}
@@ -85,7 +85,7 @@ function Toolbar({ label, brand, onBrand }: { label: string; brand?: Brand; onBr
   );
 }
 
-function Message({ text }: { text: string }) {
+export function Message({ text }: { text: string }) {
   const navigate = useNavigate();
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background text-muted-foreground">
@@ -95,11 +95,37 @@ function Message({ text }: { text: string }) {
   );
 }
 
-const Sheet = ({ children, narrow }: { children: ReactNode; narrow?: boolean }) => (
+export const Sheet = ({ children, narrow }: { children: ReactNode; narrow?: boolean }) => (
   <div className={`${narrow ? "max-w-[720px]" : "max-w-[820px]"} mx-auto bg-white text-black my-6 print:my-0 shadow-lg print:shadow-none rounded-md print:rounded-none border print:border-0 p-8 print:p-6`}>
     {children}
   </div>
 );
+
+/** Several visits' claims forms one after another, each on its own page (HMO Desk > Claims forms by day). */
+export function ClaimsFormsPrint() {
+  const [params] = useSearchParams();
+  const visits = (params.get("visits") ?? "").split(",").filter(Boolean);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["claims-forms-print", visits.join(",")],
+    queryFn: async () => {
+      const out: any[] = [];
+      for (let i = 0; i < visits.length; i += 25) out.push(...(await api.hospital.coverage.hmoClaimsFormsPrint(visits.slice(i, i + 25))).forms);
+      return out;
+    },
+    enabled: visits.length > 0,
+  });
+  if (!visits.length) return <Message text="No claims form was chosen." />;
+  if (isLoading) return <Loading />;
+  if (error || !data) return <Message text="Couldn't load the claims forms." />;
+  return (
+    <div className="min-h-screen bg-slate-100 print:bg-white">
+      <Toolbar label={`Print ${data.length} claims form${data.length === 1 ? "" : "s"}`} />
+      {data.map((f, i) => (
+        <div key={f.encounter_id ?? i} className={i < data.length - 1 ? "break-after-page" : ""}><ClaimsForm f={f} embedded /></div>
+      ))}
+    </div>
+  );
+}
 
 export default function HospitalInvoice() {
   const { billId, encounterId } = useParams<{ billId: string; encounterId: string }>();
@@ -120,6 +146,14 @@ export default function HospitalInvoice() {
       : api.hospital.billing.claimsForm(billId!)),
     enabled: claims && (!!billId || !!encounterId),
   });
+  // The patient's signed copy, when the form changed after they signed.
+  const [asSigned, setAsSigned] = useState(false);
+  const visitId = claimsQ.data?.encounter_id;
+  const signedQ = useQuery({
+    queryKey: ["hospital-claims-form-signed", visitId],
+    queryFn: () => api.hospital.billing.claimsFormByEncounter(visitId, true),
+    enabled: asSigned && !!visitId,
+  });
   // The letterhead this document prints on. Defaults to the one the document belongs to; the user can override it at
   // print time (null = follow the document). Declared here, before the early returns, so the hook order stays stable.
   const [brandOverride, setBrandOverride] = useState<Brand | null>(null);
@@ -127,7 +161,7 @@ export default function HospitalInvoice() {
   if (claims) {
     if (claimsQ.isLoading) return <Loading />;
     if (claimsQ.error || !claimsQ.data) return <Message text="Couldn't load the claims form." />;
-    return <ClaimsForm f={claimsQ.data} />;
+    return <ClaimsForm f={asSigned && signedQ.data ? signedQ.data : claimsQ.data} onShowSigned={setAsSigned} />;
   }
   if (isLoading) return <Loading />;
   if (error || !data) return <Message text="Couldn't load this invoice." />;
@@ -277,7 +311,7 @@ function Signatory({ label, person, hideName }: {
   );
 }
 
-function Loading() {
+export function Loading() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background">
       <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -399,20 +433,24 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
 }
 
 /** Royan's HMO claims form, filled from the visit; the patient's signature is the one taken on the pharmacy tablet. */
-export function ClaimsForm({ f, embedded = false }: { f: any; embedded?: boolean }) {
+export function ClaimsForm({ f, embedded = false, onSign, onShowSigned }: {
+  f: any; embedded?: boolean;
+  onSign?: () => void;                          // the signing tablet: the patient's line can be tapped
+  onShowSigned?: (signed: boolean) => void;     // the full page: switch to the copy the patient signed
+}) {
   const [brand, setBrand] = useState<Brand>(normaliseBrand(f.company));
   const company = (COMPANIES[brand] ?? COMPANIES.ROYAN).name;
   const sum = (rows: any[]) => rows.reduce((n, r) => n + num(r.cost), 0);
   const names = (rows: any[]) => rows.map((r) => r.description).join(", ");
   const medications: any[] = f.medications ?? [];
   const blanks = Math.max(0, 12 - medications.length);
-  const line = "border-b border-dotted border-gray-500 flex-1 px-1";
+  const line = "border-b border-dotted border-gray-500 flex-1 px-1 max-sm:min-w-[6rem]";   // on a phone the answer goes under its label
   const field = (label: string, value: any) => (
-    <div className="flex items-end gap-1"><span className="whitespace-nowrap">{label}:</span><span className={line}>{value ?? ""}</span></div>
+    <div className="flex min-w-0 flex-1 items-end gap-1 max-sm:basis-full max-sm:flex-wrap"><span className="whitespace-nowrap">{label}:</span><span className={line}>{value ?? ""}</span></div>
   );
   const costed = (label: string, rows: any[], extra?: string) => (
     <div className="flex items-end gap-2">
-      <div className="flex flex-1 items-end gap-1"><span className="whitespace-nowrap">{label}:</span><span className={line}>{[names(rows), extra].filter(Boolean).join(" · ")}</span></div>
+      <div className="flex flex-1 items-end gap-1 max-sm:flex-wrap"><span className="whitespace-nowrap">{label}:</span><span className={`${line} max-sm:basis-full`}>{[names(rows), extra].filter(Boolean).join(" · ")}</span></div>
       <span className="w-24 border border-gray-600 px-1 text-right">{rows.length ? plain(sum(rows)) : ""}</span>
     </div>
   );
@@ -420,6 +458,14 @@ export function ClaimsForm({ f, embedded = false }: { f: any; embedded?: boolean
   return (
     <div className={embedded ? "" : "min-h-screen bg-slate-100 print:bg-white"}>
       {!embedded && <Toolbar label="Print claims form" brand={brand} onBrand={setBrand} />}
+      {!embedded && (f.signed_copy?.changed || f.signed_copy?.shown) && (
+        <div className="mx-auto mt-4 flex max-w-[720px] flex-wrap items-center justify-between gap-2 rounded-md border border-amber-400 bg-amber-50 px-4 py-2 text-sm text-amber-900 print:hidden">
+          {f.signed_copy.shown
+            ? <span>This is the form as the patient signed it on {fmtDate(f.signed_copy.signed_at)}.</span>
+            : <span>This form changed after the patient signed it on {fmtDate(f.signed_copy.signed_at)} (they signed for {naira(f.signed_copy.total)}; it is now {naira(f.total)}).</span>}
+          {onShowSigned && <Button size="sm" variant="outline" onClick={() => onShowSigned(!f.signed_copy.shown)}>{f.signed_copy.shown ? "Show the form as it is now" : "Show what the patient signed"}</Button>}
+        </div>
+      )}
       <Sheet narrow>
         <h1 className="text-center text-xl font-semibold tracking-wide">{company} CLAIMS FORM</h1>
         <p className="mb-4 text-center text-xs uppercase text-gray-600">{companyOf(brand).address}</p>
@@ -427,8 +473,8 @@ export function ClaimsForm({ f, embedded = false }: { f: any; embedded?: boolean
           {field("Name of HMO", f.hmo_name)}
           {field("Patient's Name", f.patient_name)}
           {field("Health Card No.", [f.health_card_no, f.authorisation_code ? `Auth: ${f.authorisation_code}` : null].filter(Boolean).join(" · "))}
-          <div className="flex gap-3">{field("Primary Diagnosis", f.primary_diagnosis)}<div className="w-24">{field("Age", f.age)}</div><div className="w-24">{field("Sex", f.sex)}</div></div>
-          <div className="flex gap-3">{field("Differential Diagnosis", f.differential_diagnosis)}<div className="w-56">{field("Date of Attendance", f.date_of_attendance ? fmtDate(f.date_of_attendance) : "")}</div></div>
+          <div className="flex gap-3 max-sm:flex-wrap max-sm:gap-y-1.5">{field("Primary Diagnosis", f.primary_diagnosis)}<div className="w-24 max-sm:w-auto max-sm:flex-1">{field("Age", f.age)}</div><div className="w-24 max-sm:w-auto max-sm:flex-1">{field("Sex", f.sex)}</div></div>
+          <div className="flex gap-3 max-sm:flex-wrap max-sm:gap-y-1.5">{field("Differential Diagnosis", f.differential_diagnosis)}<div className="w-64 shrink-0 max-sm:w-full">{field("Date of Attendance", f.date_of_attendance ? new Date(f.date_of_attendance).toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", day: "2-digit", month: "short", year: "numeric" }) : "")}</div></div>
           <div className="flex justify-end"><span className="w-24 border border-gray-600 px-1 text-center text-xs font-semibold">COSTS</span></div>
           {costed("Surgical Procedure", f.procedures ?? [])}
           {costed("Investigations", f.investigations ?? [])}
@@ -447,7 +493,7 @@ export function ClaimsForm({ f, embedded = false }: { f: any; embedded?: boolean
             {Array.from({ length: blanks }).map((_, i) => (
               <tr key={`b${i}`}><td className={`${cell} h-6`} /><td className={cell} /><td className={cell} /><td className={cell} /><td className={cell} /></tr>
             ))}
-            <tr><td colSpan={3} /><td className="px-2 py-1 text-right font-semibold">Total</td><td className={`${cell} text-right font-semibold`}>{plain(f.total)}</td></tr>
+            <tr><td colSpan={4} className="px-2 py-1 text-right font-semibold">Total</td><td className={`${cell} text-right font-semibold`}>{plain(f.total)}</td></tr>
           </tbody>
         </table>
         {(f.approval_codes ?? []).length > 0 && (
@@ -468,9 +514,9 @@ export function ClaimsForm({ f, embedded = false }: { f: any; embedded?: boolean
             </dl>
           </div>
         ) : <div className="mt-4 text-sm">{field("Clinical Summary", f.clinical_summary)}</div>}
-        <div className="mt-12 flex items-end justify-between text-sm">
+        <div className="mt-12 grid grid-cols-3 gap-5 text-sm">
           <div className="text-center">
-            <div className="flex h-12 w-56 items-end justify-center border-b border-dotted border-gray-600">
+            <div className="flex h-12 items-end justify-center border-b border-dotted border-gray-600">
               {f.officer_signature_url && <img src={f.officer_signature_url} alt="HMO officer's signature" className="max-h-12 object-contain" />}
             </div>
             <p className="italic">Authorized HMO Officer's Signature</p>
@@ -479,10 +525,26 @@ export function ClaimsForm({ f, embedded = false }: { f: any; embedded?: boolean
             )}
           </div>
           <div className="text-center">
-            <div className="w-56 border-b border-dotted border-gray-600 h-12 flex items-end justify-center">
-              {f.patient_signature_url && <img src={f.patient_signature_url} alt="Patient's signature" className="max-h-12 object-contain" />}
+            <div className="flex h-12 items-end justify-center border-b border-dotted border-gray-600">
+              {f.pharmacist_signature_url && <img src={f.pharmacist_signature_url} alt="Pharmacist's signature" className="max-h-12 object-contain" />}
             </div>
+            <p className="italic">Pharmacist's Signature</p>
+            {f.pharmacist_signed_at && (
+              <p className="text-xs"><span className="font-semibold">{f.pharmacist_name}</span> · {fmtDate(f.pharmacist_signed_at)}</p>
+            )}
+          </div>
+          <div className="text-center">
+            {onSign ? (
+              <button type="button" onClick={onSign} className="flex h-12 w-full items-center justify-center rounded-md border-2 border-dashed border-primary bg-primary/10 font-semibold text-primary">
+                Tap here to sign
+              </button>
+            ) : (
+              <div className="flex h-12 items-end justify-center border-b border-dotted border-gray-600">
+                {f.patient_signature_url && <img src={f.patient_signature_url} alt="Patient's signature" className="max-h-12 object-contain" />}
+              </div>
+            )}
             <p className="italic">Patient's Signature</p>
+            {f.patient_signature_url && f.signed_at && <p className="text-xs">{fmtDate(f.signed_at)}</p>}
           </div>
         </div>
         {f.dispensed_by && <p className="mt-3 text-xs">Drugs dispensed by: <span className="font-semibold">{f.dispensed_by}</span> (Pharmacy)</p>}

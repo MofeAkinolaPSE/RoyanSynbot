@@ -52,7 +52,8 @@ import Laboratory            from "./pages/Laboratory";
 import PharmacyDispensing    from "./pages/PharmacyDispensing";
 import Inventory             from "./pages/Inventory";
 import HospitalBilling       from "./pages/HospitalBilling";
-import HospitalInvoice       from "./pages/HospitalInvoice";
+import ConsentPrint from "./pages/ConsentPrint";
+import HospitalInvoice, { ClaimsFormsPrint } from "./pages/HospitalInvoice";
 import HospitalAppointments  from "./pages/HospitalAppointments";
 import HMOAdmin              from "./pages/HMOAdmin";
 import DoctorDashboard       from "./pages/DoctorDashboard";
@@ -240,6 +241,8 @@ const App = () => (
               {/* Public display board — no sidebar, full-screen */}
               <Route path="/hospital/display" element={<QueueDisplay />} />
               {/* Signing tablet - full screen on the pen tablet at the pharmacy (walkthrough, 9 Dec 2026) */}
+              <Route path="/hospital/patients/:patientId/consent/:consentId/print" element={<ProtectedRoute><ConsentPrint /></ProtectedRoute>} />
+              <Route path="/hospital/hmo/claims-print" element={<ProtectedRoute><ClaimsFormsPrint /></ProtectedRoute>} />
               <Route path="/signing-tablet" element={<ProtectedRoute><SigningTablet /></ProtectedRoute>} />
               {/* Printable invoice — dedicated full page, no sidebar chrome, so
                   browser print isn't fighting a scroll-clipped Sheet layout. */}

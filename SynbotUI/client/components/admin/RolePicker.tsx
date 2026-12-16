@@ -16,6 +16,8 @@ export type RoleDef = { key: string; label: string; team: string; about: string 
 /** Roles + the pages unticked from their template. `auto` = roles added only to open a ticked extra page. */
 export type Access = { roles: string[]; hidden: string[]; auto: string[] };
 
+const ALONE = ["viewer", "signing_tablet"];
+
 export const emptyAccess: Access = { roles: [], hidden: [], auto: [] };
 
 /** What is sent to the server: only pages the roles really open can be "hidden". */
@@ -35,10 +37,11 @@ export function toggleRole(a: Access, k: string): Access {
     const roles = a.roles.filter((x) => x !== k);
     return { roles, hidden: a.hidden.filter((h) => templatePages(roles).includes(h)), auto: a.auto.filter((x) => x !== k) };
   }
-  // Viewer is the "nothing else" role: picking a real role replaces it, picking viewer clears the rest.
-  const roles = k === "viewer" ? ["viewer"] : [...a.roles.filter((x) => x !== "viewer"), k];
+  // Viewer and the signing tablet stand alone: picking a real role replaces them, picking one of them clears the rest.
+  const alone = ALONE.includes(k);
+  const roles = alone ? [k] : [...a.roles.filter((x) => !ALONE.includes(x)), k];
   const fresh = new Set(templatePages([k]));
-  return { roles, hidden: k === "viewer" ? [] : a.hidden.filter((h) => !fresh.has(h)), auto: k === "viewer" ? [] : a.auto.filter((x) => x !== k) };
+  return { roles, hidden: alone ? [] : a.hidden.filter((h) => !fresh.has(h)), auto: alone ? [] : a.auto.filter((x) => x !== k) };
 }
 
 // Toggle one page.
@@ -61,7 +64,7 @@ export function togglePage(a: Access, p: PageOption, catalogKeys: string[]): Acc
   const r = roleToOpen(p, catalogKeys);
   if (!r) return a;
   const before = new Set(templatePages(a.roles));
-  const roles = [...a.roles.filter((x) => x !== "viewer"), r];
+  const roles = [...a.roles.filter((x) => !ALONE.includes(x)), r];
   const extra = templatePages(roles).filter((h) => !before.has(h) && h !== p.href);
   return { roles, hidden: [...a.hidden.filter((h) => h !== p.href), ...extra], auto: [...a.auto, r] };
 }

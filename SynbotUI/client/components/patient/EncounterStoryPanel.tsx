@@ -24,6 +24,8 @@ interface EncounterStoryPanelProps {
   /** For the print buttons (notes of this visit). */
   patientMrn?: string;
   onClose: () => void;
+  /** HMO team: the one claims form for the whole visit, one click away. */
+  claimsForm?: boolean;
   /**
    * Open the record a timeline row refers to.
    *
@@ -317,7 +319,7 @@ function buildStory(data: any): StoryEvent[] {
     .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 }
 
-export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onClose, onOpenRecord }: EncounterStoryPanelProps) {
+export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onClose, onOpenRecord, claimsForm }: EncounterStoryPanelProps) {
   const [group, setGroup] = useState<StoryGroup | "all">("all");
   const [timeOrder, setTimeOrder] = useState(false);
   const firstQ = useQuery({
@@ -428,6 +430,11 @@ export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onCl
           {/* Direct-open buttons: the documents of this visit, one click away. */}
           {enc && (
             <div className="mt-3 flex flex-wrap gap-1.5">
+              {claimsForm && (
+                <Button size="sm" className="h-8 gap-1.5" onClick={() => window.open(`#/hospital/encounter/${mainId}/claims-form`, "_blank")}>
+                  <FileText className="h-3.5 w-3.5" /> Claims form for this visit
+                </Button>
+              )}
               {mrn && noteCount > 0 && (
                 <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => printNotes(mrn, { encounter: visitIds.join(",") })}>
                   <Printer className="h-3.5 w-3.5" /> Print this visit's notes

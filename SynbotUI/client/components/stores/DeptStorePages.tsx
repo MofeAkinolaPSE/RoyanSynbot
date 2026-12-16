@@ -37,12 +37,12 @@ const STORE_ICON: Record<string, typeof Boxes> = {
 function Kpi({ label, value, sub, icon, tone }: { label: string; value: React.ReactNode; sub?: string; icon: React.ReactNode; tone?: string }) {
   return (
     <Card>
-      <CardContent className="pt-5">
-        <div className="flex items-start justify-between gap-2">
+      <CardContent className="px-3 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5">
+        <div className="flex items-start justify-between gap-1 sm:gap-2">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="text-xl font-bold tabular-nums truncate">{value}</p>
-            {sub && <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{sub}</p>}
+            <p className="text-lg font-bold tabular-nums sm:text-xl">{value}</p>
+            {sub && <p className="text-[11px] text-muted-foreground mt-0.5">{sub}</p>}
           </div>
           <span className={cn("shrink-0", tone ?? "text-muted-foreground")}>{icon}</span>
         </div>
@@ -111,8 +111,8 @@ export function StoresOverview() {
                       {d.in_books ? "In books" : "Not yet"}
                     </Badge>
                   </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-bold tabular-nums">{naira(d.value)}</span>
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="whitespace-nowrap text-2xl font-bold tabular-nums">{naira(d.value)}</span>
                     <span className="text-xs text-muted-foreground">{num(d.items)} items · {num(d.batches)} batches</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">

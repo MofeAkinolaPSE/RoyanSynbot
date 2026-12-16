@@ -364,23 +364,21 @@ def calendar_appointments(
 
 @router.get("/doctors")
 def list_doctors(user=Depends(verify_jwt)):
-    # limit() was previously applied *before* dedup at 500 rows — with
-    # 200k+ historical slot rows and numeric-junk doctor_name values from
-    # the legacy Hope import sorting ahead of real names alphabetically,
-    # every real doctor got crowded out of the first 500 sorted rows and
-    # never appeared in the deduped result. Raised well past the real row
-    # count so every distinct name is actually considered.
-    result = db.table(TABLE_APPOINTMENT_SLOTS).select("doctor_name,department").order("doctor_name").limit(250_000).execute()
-    seen: set = set()
-    doctors = []
-    for row in result.data or []:
-        name = (row.get("doctor_name") or "").strip()
-        if not name or name.isdigit():
-            continue
-        key = (name, row.get("department"))
-        if key not in seen:
-            seen.add(key)
-            doctors.append({"doctor_name": name, "department": row.get("department")})
+    # The database picks out the ~200 names. This used to read all 280,000 past slots into the app for it, which held up
+    # everyone on the same server process for three seconds each time (16 Dec 2026). Hope's numeric names are not names.
+    from src.fin.db import q, tx
+    with tx() as conn:
+        # hops from one name to the next along the index (migration 329) instead of going through every slot
+        doctors = q(conn, """
+            WITH RECURSIVE t AS (
+                (SELECT doctor_name, department FROM royan_appointment_slots ORDER BY doctor_name, department LIMIT 1)
+                UNION ALL
+                SELECT n.doctor_name, n.department FROM t CROSS JOIN LATERAL (
+                    SELECT s.doctor_name, s.department FROM royan_appointment_slots s
+                    WHERE (s.doctor_name, s.department) > (t.doctor_name, t.department)
+                    ORDER BY s.doctor_name, s.department LIMIT 1) n)
+            SELECT DISTINCT trim(doctor_name) AS doctor_name, department FROM t
+            WHERE trim(COALESCE(doctor_name, '')) !~ '^[0-9]*$' ORDER BY 1, 2""")
     return {"doctors": doctors, "count": len(doctors)}
 
 
@@ -646,7 +644,7 @@ def book_time(payload: TimeBook, user=Depends(verify_jwt)):
 
 
 @router.post("/book", status_code=201)
-async def book_appointment(payload: AppointmentBook, user=Depends(verify_jwt)):
+def book_appointment(payload: AppointmentBook, user=Depends(verify_jwt)):
     patient_id = _resolve_patient_id(payload.patient_id)
     slot = _get_slot(payload.slot_id)
     max_patients = int(slot.get("max_patients") or 1)
@@ -715,7 +713,7 @@ def get_appointment(appointment_id: int, user=Depends(verify_jwt)):
 
 
 @router.patch("/{appointment_id}/arrive")
-async def mark_arrived(appointment_id: int, user=Depends(verify_jwt)):
+def mark_arrived(appointment_id: int, user=Depends(verify_jwt)):
     """Marking an appointment arrived used to just flip its status column —
     nothing put the patient on the clinical queue, so "arrived" was a dead
     end front desk had to work around by separately opening an encounter
@@ -776,7 +774,7 @@ async def mark_arrived(appointment_id: int, user=Depends(verify_jwt)):
 
 
 @router.patch("/{appointment_id}/complete")
-async def complete_appointment(appointment_id: int, user=Depends(verify_jwt)):
+def complete_appointment(appointment_id: int, user=Depends(verify_jwt)):
     appt = _get_appointment(appointment_id)
     if appt["status"] not in ("arrived", "confirmed", "booked"):
         raise HTTPException(status_code=409, detail=f"Cannot complete appointment from status '{appt['status']}'")
@@ -787,7 +785,7 @@ async def complete_appointment(appointment_id: int, user=Depends(verify_jwt)):
 
 
 @router.patch("/{appointment_id}/cancel")
-async def cancel_appointment(appointment_id: int, payload: AppointmentCancel, user=Depends(verify_jwt)):
+def cancel_appointment(appointment_id: int, payload: AppointmentCancel, user=Depends(verify_jwt)):
     appt = _get_appointment(appointment_id)
     if appt["status"] in ("completed", "cancelled", "no_show"):
         raise HTTPException(status_code=409, detail=f"Cannot cancel appointment with status '{appt['status']}'")
@@ -810,7 +808,7 @@ async def cancel_appointment(appointment_id: int, payload: AppointmentCancel, us
 
 
 @router.patch("/{appointment_id}/no-show")
-async def mark_no_show(appointment_id: int, user=Depends(verify_jwt)):
+def mark_no_show(appointment_id: int, user=Depends(verify_jwt)):
     appt = _get_appointment(appointment_id)
     if appt["status"] in ("completed", "cancelled", "no_show"):
         raise HTTPException(status_code=409, detail=f"Cannot mark no-show from status '{appt['status']}'")

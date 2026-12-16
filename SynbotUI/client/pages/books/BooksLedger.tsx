@@ -219,7 +219,7 @@ function JournalEditor({ open, editId, onClose }: { open: boolean; editId: strin
           <div className="space-y-1"><Label className="text-xs">Narration</Label><Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Why this entry is being made" /></div>
         </div>
         {L.lines.map((l, i) => (
-          <div key={i} className="grid grid-cols-[1fr_110px_110px_32px] items-end gap-2">
+          <div key={i} className="pw-entry-row grid grid-cols-[1fr_110px_110px_32px] items-end gap-2">
             <div className="space-y-1">
               {l.hint && <div className="text-xs font-medium text-primary">{l.hint}</div>}
               <AccountPick label={i === 0 && !l.hint ? "Account" : undefined} value={l.account} accountType={l.type} onChange={(a) => L.update(i, { account: a })} />

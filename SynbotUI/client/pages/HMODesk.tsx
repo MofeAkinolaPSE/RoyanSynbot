@@ -15,6 +15,9 @@ import { SignaturePad } from "@/components/pharmacy/SignaturePad";
 import { PANEL_WIDTH, SectionLabel } from "@/components/shared/panel-shared";
 import { naira } from "@/components/billing/billing-shared";
 import { api } from "@/lib/api-client";
+import { Input } from "@/components/ui/input";
+import { HmoVisitList } from "@/components/hmo/HmoVisitList";
+import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import { encounterStatusLabel } from "@/lib/encounter-status";
 import { motionTransitions } from "@/lib/motion";
@@ -296,56 +299,53 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
 }
 
 
-/** Every past visit of an HMO patient, each with its claims form to print (walkthrough, 8 Dec 2026). */
+/** Past visits and their claims forms, found by patient, date of birth or the day of the visit (walkthrough, 8 Dec 2026;
+ *  by date, 16 Dec 2026). One row for a visit, whatever was done on it. */
 function ClaimsHistorySheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const [term, setTerm] = useState("");
-  const [q, setQ] = useState("");
-  const { data, isFetching } = useQuery({
-    queryKey: ["hmo-claims-history", q],
-    queryFn: () => api.hospital.coverage.hmoClaimsHistory(q),
-    enabled: open && q.trim().length >= 2,
+  const blank = { q: "", dob: "", date_from: "", date_to: "" };
+  const [f, setF] = useState(blank);
+  const [asked, setAsked] = useState<typeof blank | null>(null);
+  const [story, setStory] = useState<{ id: number; name: string; mrn: string } | null>(null);
+  const ready = f.q.trim().length >= 2 || !!f.dob || !!f.date_from || !!f.date_to;
+  const { data, isFetching, error } = useQuery({
+    queryKey: ["hmo-claims-history", asked],
+    queryFn: () => api.hospital.coverage.hmoClaimsHistory({ ...asked!, q: asked!.q.trim() }),
+    enabled: open && !!asked,
   });
   const patients: any[] = data?.patients ?? [];
-  const day = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const set = (k: keyof typeof blank) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const born = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : null);
+  if (story) return <EncounterStoryPanel encounterId={story.id} patientName={story.name} patientMrn={story.mrn} claimsForm onClose={() => setStory(null)} />;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className={cn(PANEL_WIDTH.default, "overflow-y-auto")}>
         <SheetHeader><SheetTitle>Claims history</SheetTitle></SheetHeader>
-        <p className="mt-1 text-sm text-muted-foreground">Find a patient by MRN, name or HMO card number; every visit's claims form can be opened and printed.</p>
-        <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); setQ(term.trim()); }}>
-          <input className="h-9 flex-1 rounded-md border bg-background px-3 text-sm" placeholder="MRN, name or card number"
-                 value={term} onChange={(e) => setTerm(e.target.value)} autoFocus />
-          <Button type="submit" size="sm" disabled={term.trim().length < 2}>{isFetching ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Search"}</Button>
+        <p className="mt-1 text-sm text-muted-foreground">Find a visit by the patient, their date of birth or the day they came - any one, or together. Each visit has one claims form for everything done on it.</p>
+        <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (ready) setAsked({ ...f }); }}>
+          <label className="space-y-1 text-xs text-muted-foreground sm:col-span-2">Patient
+            <Input placeholder="Name, MRN or card number" value={f.q} onChange={set("q")} autoFocus /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Visit from<Input type="date" value={f.date_from} max={f.date_to || undefined} onChange={set("date_from")} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Visit to<Input type="date" value={f.date_to} min={f.date_from || undefined} onChange={set("date_to")} /></label>
+          <label className="space-y-1 text-xs text-muted-foreground">Date of birth<Input type="date" value={f.dob} onChange={set("dob")} /></label>
+          <div className="flex items-end gap-2">
+            <Button type="submit" disabled={!ready || isFetching} className="flex-1">{isFetching ? <RefreshCw className="h-4 w-4 animate-spin" /> : "Search"}</Button>
+            <Button type="button" variant="outline" onClick={() => { setF(blank); setAsked(null); }}>Clear</Button>
+          </div>
         </form>
-        {q && !isFetching && patients.length === 0 && <p className="mt-6 text-center text-sm text-muted-foreground">No patient found.</p>}
+        {error && <p className="mt-6 text-center text-sm text-red-600">{(error as any)?.message ?? "The search did not work. Please try again."}</p>}
+        {asked && !isFetching && !error && patients.length === 0 && <p className="mt-6 text-center text-sm text-muted-foreground">No patient or visit found.</p>}
+        {patients.length > 0 && (data?.total ?? 0) > patients.length && (
+          <p className="mt-4 text-xs text-amber-700 dark:text-amber-400">Showing {patients.length} of {data?.total} patients. Add a name, or use the Claims forms or Patients tab for a whole period.</p>
+        )}
         <div className="mt-4 space-y-5">
           {patients.map((p) => (
             <div key={p.id} className="space-y-2">
-              <p className="text-sm font-semibold">{p.name} <span className="font-mono font-normal text-muted-foreground">{p.mrn}</span>
-                {p.hmo && <span className="font-normal text-muted-foreground"> · {p.hmo}{p.card ? ` (${p.card})` : ""}</span>}</p>
-              {(p.visits ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No visits recorded.</p> : (
-                <Table>
-                  <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Visit</TableHead><TableHead>Bills</TableHead><TableHead /></TableRow></TableHeader>
-                  <TableBody>
-                    {p.visits.map((v: any) => (
-                      <TableRow key={v.encounter_id}>
-                        <TableCell className="whitespace-nowrap text-xs">{day(v.created_at)}</TableCell>
-                        <TableCell className="text-xs">
-                          {v.department ?? "—"}{v.external_source ? " · Hope" : ""}
-                          {v.chief_complaint && <div className="max-w-[220px] truncate text-muted-foreground">{v.chief_complaint}</div>}
-                        </TableCell>
-                        <TableCell className="text-xs font-mono">{v.bills ?? "—"}</TableCell>
-                        <TableCell className="text-right">
-                          <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
-                                  onClick={() => window.open(`#/hospital/encounter/${v.encounter_id}/claims-form`, "_blank")}>
-                            <FileText className="h-3.5 w-3.5" /> Claims form
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
+              <div>
+                <p className="text-sm font-semibold">{p.name} <span className="font-mono font-normal text-muted-foreground">{p.mrn}</span></p>
+                <p className="text-xs text-muted-foreground">{[p.hmo ? `${p.hmo}${p.card ? ` (${p.card})` : ""}` : "No HMO on record", born(p.date_of_birth) && `born ${born(p.date_of_birth)}`].filter(Boolean).join(" · ")}</p>
+              </div>
+              {(p.visits ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No visits {asked?.date_from || asked?.date_to ? "in these dates" : "recorded"}.</p>
+                : <HmoVisitList visits={p.visits} first={5} onOpen={(id) => setStory({ id, name: p.name, mrn: p.mrn })} />}
             </div>
           ))}
         </div>

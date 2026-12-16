@@ -143,7 +143,7 @@ export default function MCHObGyn() {
             <p className="text-sm text-muted-foreground">Antenatal care, deliveries, newborn assessment, and immunisation</p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" className="border-border"
             onClick={() => { refetchAnc(); qc.invalidateQueries({ queryKey: ["mch-stats"] }); }}>
             <RefreshCw className="w-4 h-4 mr-1" /> Refresh

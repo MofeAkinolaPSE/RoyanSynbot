@@ -197,7 +197,7 @@ def doctors(conn) -> List[Dict[str, Any]]:
                                OR EXISTS (SELECT 1 FROM royan_staff_shifts h JOIN royan_rota_duties d ON d.shift_type = h.shift_type AND d.bookable
                                           WHERE h.staff_id = s.id AND h.shift_date >= %s) AS has_hours,
                              (SELECT string_agg(DISTINCT h.weekday::text, ',') FROM royan_doctor_hours h WHERE h.doctor_id = s.id) AS days
-                      FROM royan_staff s WHERE s.role = 'doctor' AND s.quarantined_at IS NULL AND COALESCE(s.is_active, true)
+                      FROM royan_staff s WHERE royan_sees_patients(s.id)
                       ORDER BY s.full_name""", (now().date(), now().date()))
     for r in rows:
         r["days"] = sorted(int(x) for x in (r["days"] or "").split(",") if x)

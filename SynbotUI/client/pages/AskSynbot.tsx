@@ -177,10 +177,10 @@ const AskSynbot = () => {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={motionTransitions.standard}
-      className="pw-page-surface flex min-h-[calc(100vh-8rem)]"
+      className="pw-page-surface flex min-h-[calc(100vh-8rem)] flex-col md:flex-row"
     >
       {/* Sidebar - Conversations */}
-      <div className="z-10 flex w-64 flex-col border-r border-border/70 bg-card/80 backdrop-blur-md">
+      <div className="z-10 flex w-full flex-col border-b border-border/70 bg-card/80 backdrop-blur-md md:w-64 md:shrink-0 md:border-b-0 md:border-r">
         <div className="p-4 border-b border-border space-y-3">
           {/* Mode toggle */}
           <div className="flex rounded-lg border border-border overflow-hidden">
@@ -263,7 +263,7 @@ const AskSynbot = () => {
           </Button>
         </div>
 
-        <ScrollArea className="flex-1">
+        <ScrollArea className="max-h-32 overflow-y-auto md:max-h-none md:flex-1">
           <div className="p-2 space-y-2">
             {conversations.map((conv) => (
               <div
@@ -289,18 +289,18 @@ const AskSynbot = () => {
           </div>
         </ScrollArea>
 
-        <div className="border-t border-border/70 p-4 text-xs text-muted-foreground">
+        <div className="hidden border-t border-border/70 p-4 text-xs md:block text-muted-foreground">
           <p>RoyanHealth v1.0</p>
           <p>Powered by Royan Hospital AI</p>
         </div>
       </div>
 
       {/* Main Chat Area */}
-      <div className="z-10 flex flex-1 flex-col">
+      <div className="z-10 flex min-w-0 flex-1 flex-col">
         {/* Header */}
         <div className="border-b border-border/70 bg-card/80 p-4 backdrop-blur-md flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-foreground flex flex-wrap items-center gap-2">
               {mode === "clinical" ? <Stethoscope className="h-5 w-5 text-primary" /> : <BarChart3 className="h-5 w-5 text-primary" />}
               {mode === "clinical" ? "Clinical Assistant" : "Executive Intelligence"}
               <Badge variant="outline" className="text-xs ml-1">
@@ -404,7 +404,7 @@ const AskSynbot = () => {
         </ScrollArea>
 
         {/* Disclaimer */}
-        <div className="mx-6 mb-4 rounded-xl border border-warning/30 bg-warning/15 p-3">
+        <div className="mx-3 mb-4 rounded-xl sm:mx-6 border border-warning/30 bg-warning/15 p-3">
           <div className="flex gap-3">
             <AlertCircle className="w-4 h-4 text-warning flex-shrink-0 mt-0.5" />
             <p className="text-xs text-warning">

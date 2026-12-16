@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { startFittingTables } from "./lib/fit-tables";
 
 const root = document.getElementById("root");
 if (!root) {
@@ -13,3 +14,4 @@ if (startRoute && !window.location.hash) {
 }
 
 createRoot(root).render(<App />);
+startFittingTables();

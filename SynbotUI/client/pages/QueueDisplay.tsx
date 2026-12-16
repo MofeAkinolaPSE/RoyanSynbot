@@ -171,7 +171,7 @@ function TicketCard({
           {entry.queue_number}
         </p>
         {entry.room && (
-          <p className="text-sm text-slate-400 mt-1">{entry.room}</p>
+          <p className="text-sm text-slate-400 mt-1 [overflow-wrap:normal]">{entry.room}</p>
         )}
       </div>
       <span className={cn("h-4 w-4 rounded-full", colors.dot, highlight && "animate-pulse")} />

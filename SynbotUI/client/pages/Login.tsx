@@ -19,6 +19,7 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [showPw, setShowPw]   = useState(false);
   const [error, setError]     = useState("");
+  const [idleNote] = useState(() => { const n = sessionStorage.getItem("roy-idle-note"); sessionStorage.removeItem("roy-idle-note"); return n; });
   const navigate = useNavigate();
 
   const onSubmit = async (event: FormEvent) => {
@@ -293,6 +294,7 @@ const Login = () => {
                 </div>
               </div>
 
+              {idleNote && !error && <p className="text-xs text-amber-200">{idleNote}</p>}
               {error && (
                 <motion.p
                   initial={{ opacity: 0, y: -4 }}

@@ -137,7 +137,7 @@ export function allPages(): PageOption[] {
 
 /** The page template for a set of roles: every page they open AND see in the menu. */
 export function templatePages(userRoles: string[]): string[] {
-  if (!userRoles.length) return [];
+  if (!userRoles.length || userRoles.includes("signing_tablet")) return [];   // the tablet opens its signing page only
   return allPages().filter((p) => canViewByRoles(userRoles, p.roles) && shownInMenu(userRoles, p)).map((p) => p.href);
 }
 
@@ -164,7 +164,7 @@ export function roleToOpen(page: PageOption, catalogKeys: string[]): string | un
   const allowed = (page.roles && page.roles.length ? page.roles : catalogKeys)
     .filter((r) => catalogKeys.includes(r) && (!page.showFor || page.showFor.includes(r)) && !(page.hideFor ?? []).includes(r));
   const ranked = allowed
-    .filter((r) => r !== "admin" && r !== "viewer")
+    .filter((r) => r !== "admin" && r !== "viewer" && r !== "signing_tablet")
     .sort((a, b) => templatePages([a]).length - templatePages([b]).length);
   return ranked[0] ?? (allowed.includes("admin") ? "admin" : undefined);
 }

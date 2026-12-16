@@ -452,64 +452,146 @@ def update_coverage_rule(rule_id: int, payload: CoverageRuleUpdate, user=Depends
     return {"ok": True, "rule": rule}
 
 
+def _lagos_range(col: str) -> str:
+    return (f"{col} >= (%(d1)s::date)::timestamp AT TIME ZONE 'Africa/Lagos' "
+            f"AND {col} < (%(d2)s::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos'")
+
+
+# The HMO (or staff / company scheme) policy that applies: the active one, the main one first.
+_POLICY = """LEFT JOIN LATERAL (SELECT i.* FROM royan_patient_insurance i WHERE i.patient_id = p.id AND i.status = 'active'
+                                ORDER BY i.is_primary DESC, i.id DESC LIMIT 1) pi ON true
+             LEFT JOIN royan_hmos h ON h.id = pi.hmo_id"""
+
+# Who pays for each visit. A visit opened in Synbot: what the front desk chose, else the patient's policy. A visit from
+# Hope: who Hope billed that day, else the patient's policy. So an HMO patient who came privately is not listed as an HMO
+# visit, and the other way round.
+_ATTENDED = f"""
+    WITH v AS (
+      SELECT e.id, e.patient_id, e.created_at, e.external_source IS NOT NULL AS old, e.payer_type, e.payer_hmo_id,
+             CASE WHEN e.external_source IS NULL THEN 'e' || e.id ELSE 'd' || (e.created_at AT TIME ZONE 'UTC')::date END AS vkey,
+             (e.created_at AT TIME ZONE 'UTC')::date AS hope_day
+      FROM royan_encounters e
+      WHERE {_lagos_range("e.created_at")} AND COALESCE(e.status, '') NOT IN ('removed', 'cancelled')),
+    one AS (SELECT patient_id, vkey, old, min(created_at) AS at, max(payer_type) AS payer_type, max(payer_hmo_id) AS payer_hmo_id, min(hope_day) AS hope_day
+            FROM v GROUP BY 1, 2, 3)
+    SELECT p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.date_of_birth, p.gender, p.registered_at, p.patient_type,
+           COALESCE((array_agg(COALESCE(sh.name, hope.name) ORDER BY one.at DESC))[1], max(h.name), max(p.hmo_provider)) AS hmo_name,
+           COALESCE((array_agg(COALESCE(sh.id, hope.hmo_id) ORDER BY one.at DESC))[1], max(pi.hmo_id)) AS hmo_id,
+           COALESCE(max(pi.membership_id), max(p.hmo_id::text)) AS membership_id, COALESCE(max(pi.status), 'no policy') AS status,
+           count(*) AS visits, max(one.at) AS last_visit, count(*) OVER () AS total
+    FROM one JOIN royan_patients p ON p.id = one.patient_id
+    {_POLICY}
+    LEFT JOIN royan_hmos sh ON sh.id = one.payer_hmo_id AND one.payer_type = 'staff'
+    LEFT JOIN LATERAL (SELECT y.name, y.hmo_id, y.payer_type FROM fin_hope_charges c JOIN fin_hope_payers y ON y.tariff_id = c.payer_tariff_id
+                       WHERE one.old AND c.patient_id = p.id AND c.charge_date = one.hope_day
+                       ORDER BY (y.payer_type IN ('HMO', 'STAFF', 'CORPORATE')) DESC, c.id LIMIT 1) hope ON true
+    WHERE CASE WHEN one.old THEN COALESCE(hope.payer_type IN ('HMO', 'STAFF', 'CORPORATE'), pi.id IS NOT NULL)
+               ELSE one.payer_type IN ('hmo', 'staff')
+                    OR (one.payer_type IS NULL AND (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL)) END
+"""
+
+
+def _days(date_from: Optional[dt.date], date_to: Optional[dt.date], most: int = 366) -> tuple:
+    d1, d2 = date_from or date_to, date_to or date_from
+    if d1 and d2 < d1:
+        raise HTTPException(status_code=422, detail="The end date is before the start date")
+    if d1 and (d2 - d1).days > most:
+        raise HTTPException(status_code=422, detail="Choose up to a year at a time")
+    return d1, d2
+
+
 @router.get("/patients")
 def list_covered_patients(
     hmo_id: Optional[int] = Query(None),
     search: Optional[str] = Query(None),
-    limit: int = Query(100, ge=1, le=500),
+    date_from: Optional[dt.date] = Query(None, description="only those attended to from this day"),
+    date_to: Optional[dt.date] = Query(None, description="to this day"),
+    limit: int = Query(100, ge=1, le=2000),
     user=Depends(verify_jwt),
 ):
-    """Patient roster under HMO cover — matches Hope's HMO Dashboard patient
-    list (registration date, name, insurance no., age/gender, HMO, status).
-    Joins the modern royan_patient_insurance table, falling back to the
-    legacy royan_patients.hmo_provider field for patients registered before
-    that table existed (same fallback used elsewhere in this app)."""
-    conn = db.pool.getconn()
-    try:
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            sql = """
-                SELECT p.id AS patient_id, p.mrn, p.first_name, p.last_name,
-                       p.date_of_birth, p.gender, p.registered_at, p.patient_type,
-                       COALESCE(h.name, p.hmo_provider) AS hmo_name,
-                       pi.hmo_id AS hmo_id,
-                       COALESCE(pi.membership_id, p.hmo_id::text) AS membership_id,
-                       COALESCE(pi.status, 'active') AS status
-                FROM public.royan_patients p
-                LEFT JOIN LATERAL (
-                    SELECT * FROM public.royan_patient_insurance ins
-                    WHERE ins.patient_id = p.id AND ins.is_primary = true AND ins.status = 'active'
-                    ORDER BY ins.created_at DESC LIMIT 1
-                ) pi ON true
-                LEFT JOIN public.royan_hmos h ON h.id = pi.hmo_id
-                WHERE (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL)
-            """
-            params: list = []
-            if hmo_id:
-                sql += " AND pi.hmo_id = %s"
-                params.append(hmo_id)
-            if search:
-                sql += " AND (p.first_name ILIKE %s OR p.last_name ILIKE %s OR p.mrn ILIKE %s)"
-                like = f"%{search.strip()}%"
-                params.extend([like, like, like])
-            sql += " ORDER BY upper(p.first_name), upper(p.last_name), p.id LIMIT %s"   # A-Z, as the names show
-            params.append(limit)
-            cur.execute(sql, tuple(params))
-            rows = [dict(r) for r in cur.fetchall()]
-        conn.commit()
-    except Exception as exc:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        logger.error("Covered-patients roster query failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to load HMO patient roster")
-    finally:
-        db.pool.putconn(conn)
-
+    """The HMO patients. With dates: those attended to in that period as HMO patients, latest first, with how many visits
+    they made (client, 16 Dec 2026). Without: everyone under cover, A-Z - by their policy, or the HMO typed on the
+    patient's record before policies were kept."""
+    from src.fin.db import q as _q, tx as _tx
+    d1, d2 = _days(date_from, date_to)
+    args: dict = {"d1": d1, "d2": d2, "limit": limit, "hmo": hmo_id}
+    words = ""
+    for n, w in enumerate((search or "").split()[:5]):   # every word, so first and last name in either order
+        args[f"w{n}"] = f"%{w}%"
+        words += (f" AND (p.first_name ILIKE %(w{n})s OR p.last_name ILIKE %(w{n})s OR p.middle_name ILIKE %(w{n})s"
+                  f" OR p.mrn ILIKE %(w{n})s OR pi.membership_id ILIKE %(w{n})s)")
+    with _tx() as conn:
+        if d1:
+            hmo = " AND COALESCE(sh.id, hope.hmo_id, pi.hmo_id) = %(hmo)s" if hmo_id else ""
+            rows = _q(conn, f"{_ATTENDED}{words}{hmo} GROUP BY p.id ORDER BY max(one.at) DESC LIMIT %(limit)s", args)
+        else:
+            hmo = " AND pi.hmo_id = %(hmo)s" if hmo_id else ""
+            # every patient's policy worked out once, not looked up patient by patient (67,000 of them)
+            rows = _q(conn, f"""
+                WITH pi AS MATERIALIZED (SELECT DISTINCT ON (i.patient_id) i.patient_id, i.id, i.hmo_id, i.membership_id, i.status
+                                         FROM royan_patient_insurance i WHERE i.status = 'active'
+                                         ORDER BY i.patient_id, i.is_primary DESC, i.id DESC)
+                SELECT p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.date_of_birth, p.gender, p.registered_at, p.patient_type,
+                       COALESCE(h.name, NULLIF(trim(p.hmo_provider), ''), 'HMO not recorded') AS hmo_name, pi.hmo_id AS hmo_id,
+                       COALESCE(pi.membership_id, p.hmo_id::text) AS membership_id, COALESCE(pi.status, 'no policy') AS status, count(*) OVER () AS total
+                FROM royan_patients p LEFT JOIN pi ON pi.patient_id = p.id LEFT JOIN royan_hmos h ON h.id = pi.hmo_id
+                WHERE (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL OR p.patient_type = 'hmo') {words}{hmo}
+                ORDER BY upper(p.first_name), upper(p.last_name), p.id LIMIT %(limit)s""", args)
+    total = rows[0]["total"] if rows else 0
     for r in rows:
+        r.pop("total", None)
         r["patient_name"] = f"{r.pop('first_name', '') or ''} {r.pop('last_name', '') or ''}".strip() or None
+    return {"patients": rows, "count": len(rows), "total": total, "visits": sum(int(r.get("visits") or 0) for r in rows)}
 
-    return {"patients": rows, "count": len(rows)}
+
+def claim_visits(conn, patient_id: int, date_from: Optional[dt.date] = None, date_to: Optional[dt.date] = None) -> list[dict]:
+    """The patient's visits, newest first, one row each whatever was done (consultation, tests, scans, drugs), with who
+    paid and how much was billed. main_encounter_id opens the one claims form for all of it."""
+    from src.fin.db import q as _q
+    from src.routers.clinical_docs import list_patient_visits
+    visits = list_patient_visits(patient_id, 1000, None)["visits"]
+    if date_from:
+        lagos = dt.timezone(dt.timedelta(hours=1))
+        visits = [v for v in visits if date_from <= v["started_at"].astimezone(lagos).date() <= date_to]
+    if not visits:
+        return []
+    own = [i for v in visits if not v["is_migrated"] for i in v["encounter_ids"]]
+    encs = {r["id"]: r for r in _q(conn, """
+        SELECT e.id, e.payer_type, e.claim_signed_at, e.hmo_verified_at, e.visit_purpose, sh.name AS scheme, b.bills, b.billed, b.hmo_share
+        FROM royan_encounters e LEFT JOIN royan_hmos sh ON sh.id = e.payer_hmo_id AND e.payer_type = 'staff'
+        LEFT JOIN LATERAL (SELECT string_agg(b.bill_number, ', ' ORDER BY b.id) AS bills, sum(b.subtotal - COALESCE(b.discount, 0)) AS billed,
+                                  sum(b.hmo_covered) AS hmo_share
+                           FROM royan_billing b WHERE b.encounter_id = e.id AND b.status <> 'void') b ON true
+        WHERE e.id = ANY(%s)""", (own or [-1],))}
+    policy = _q(conn, """SELECT h.name FROM royan_patient_insurance i JOIN royan_hmos h ON h.id = i.hmo_id
+                         WHERE i.patient_id = %s AND i.status = 'active' ORDER BY i.is_primary DESC, i.id DESC LIMIT 1""", (patient_id,))
+    hmo = policy[0]["name"] if policy else None
+    hope: dict = {}
+    for r in _q(conn, """SELECT c.charge_date, y.name, COALESCE(y.payer_type, 'PRIVATE') AS kind, sum(c.gross - c.discount) AS amount
+                         FROM fin_hope_charges c LEFT JOIN fin_hope_payers y ON y.tariff_id = c.payer_tariff_id
+                         WHERE c.patient_id = %s GROUP BY 1, 2, 3""", (patient_id,)):
+        hope.setdefault(r["charge_date"], []).append(r)
+    for v in visits:
+        if v["is_migrated"]:
+            day = hope.get(v["started_at"].astimezone(dt.timezone.utc).date(), [])
+            claimed = [r for r in day if r["kind"] not in ("PRIVATE", "INTERNAL")]
+            v["payer"] = claimed[0]["name"] if claimed else ("Private" if day else hmo)
+            v["private"] = bool(day) and not claimed
+            v["billed"] = float(sum(r["amount"] or 0 for r in (claimed or day))) if day else None
+            continue
+        e = encs.get(v["main_encounter_id"], {})
+        v["private"] = e.get("payer_type") == "private" or (not e.get("payer_type") and not hmo and not e.get("hmo_share"))
+        v["payer"] = "Private" if v["private"] else (e.get("scheme") or hmo or "HMO not recorded")
+        v.update(bills=e.get("bills"), billed=float(e["billed"]) if e.get("billed") is not None else None,
+                 claim_signed_at=e.get("claim_signed_at"), hmo_verified_at=e.get("hmo_verified_at"))
+    return visits
+
+
+@router.get("/patients/{patient_id}/visits")
+def covered_patient_visits(patient_id: int, user=Depends(verify_jwt)):
+    from src.fin.db import tx as _tx
+    with _tx() as conn:
+        return {"visits": claim_visits(conn, patient_id)}
 
 
 @router.post("/quote")
@@ -804,7 +886,7 @@ def _match_tariff_rows(rows: List[Dict]) -> List[Dict]:
 
 
 @router.post("/hmos/{hmo_id}/tariff-import/preview")
-async def preview_tariff_import(
+def preview_tariff_import(
     hmo_id: int,
     file: UploadFile = File(...),
     user=Depends(require_role("admin")),
@@ -814,7 +896,7 @@ async def preview_tariff_import(
     if not hmo.data:
         raise HTTPException(status_code=404, detail=f"HMO {hmo_id} not found")
 
-    content = await file.read()
+    content = file.file.read()
     if len(content) > 5 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="That file is larger than 5 MB.")
 
@@ -1042,39 +1124,105 @@ def hmo_desk(days: int = Query(0, ge=0, le=14, description="also show HMO patien
 
 
 @router.get("/hmo-desk/claims-history")
-def hmo_claims_history(q: str = Query(..., min_length=2, description="MRN, name or HMO card number"),
+def hmo_claims_history(q: str = Query("", description="MRN, name or HMO card number"),
+                       dob: Optional[dt.date] = Query(None, description="date of birth"),
+                       date_from: Optional[dt.date] = Query(None, description="visits from this day"),
+                       date_to: Optional[dt.date] = Query(None, description="to this day"),
                        user=Depends(verify_jwt)):
-    """Every visit of an HMO patient, newest first and as far back as the records go (Hope's history included), so the
-    HMO team can reprint any past claims form (walkthrough, 8 Dec 2026)."""
+    """Past visits and their claims forms, as far back as the records go (Hope's history included). Found by MRN, name or
+    card number, by date of birth, by the day of the visit, or any of them together (client, 16 Dec 2026). One row for a
+    visit, whatever was done on it. With a date alone: the HMO patients attended to then."""
     from src.fin.db import q as _q, tx as _tx
-    term = q.strip()
-    like = f"%{term.lower()}%"
+    d1, d2 = _days(date_from, date_to)
+    term = " ".join(q.split())
+    if len(term) < 2 and not dob and not d1:
+        raise HTTPException(status_code=422, detail="Type a name, MRN or card number, or choose a date")
+    most = 40
     with _tx() as conn:
-        patients = _q(conn, """
-            SELECT p.id, p.mrn, trim(concat_ws(' ', p.first_name, p.last_name)) AS name,
-                   COALESCE(h.name, p.hmo_provider) AS hmo, COALESCE(i.membership_id, p.hmo_id) AS card
-            FROM royan_patients p
-            LEFT JOIN LATERAL (SELECT * FROM royan_patient_insurance x WHERE x.patient_id = p.id
-                               ORDER BY (x.status = 'active') DESC, x.is_primary DESC, x.id DESC LIMIT 1) i ON true
-            LEFT JOIN royan_hmos h ON h.id = i.hmo_id
-            WHERE lower(p.mrn) = lower(%s) OR lower(concat_ws(' ', p.first_name, p.last_name)) LIKE %s
-               OR lower(concat_ws(' ', p.last_name, p.first_name)) LIKE %s OR lower(COALESCE(i.membership_id, '')) = lower(%s)
-            ORDER BY (lower(p.mrn) = lower(%s)) DESC, p.last_name LIMIT 20""", (term, like, like, term, term))
-        ids = [p["id"] for p in patients]
-        visits = _q(conn, """
-            SELECT e.id AS encounter_id, e.patient_id, e.created_at, e.department, e.payer_type, e.external_source,
-                   e.chief_complaint, e.claim_signed_at, e.hmo_verified_at,
-                   (SELECT string_agg(b.bill_number, ', ' ORDER BY b.id) FROM royan_billing b
-                     WHERE b.encounter_id = e.id AND b.status <> 'void') AS bills,
-                   (SELECT COALESCE(SUM(b.hmo_covered), 0) FROM royan_billing b
-                     WHERE b.encounter_id = e.id AND b.status <> 'void') AS hmo_covered
+        args: dict = {"d1": d1, "d2": d2, "dob": dob, "term": term, "limit": most + 1}
+        find = " AND p.date_of_birth = %(dob)s" if dob else ""
+        if len(term) >= 2:
+            words = []
+            for n, w in enumerate(term.split()[:5]):
+                args[f"w{n}"] = f"%{w}%"
+                words.append(f"concat_ws(' ', p.first_name, p.middle_name, p.last_name) ILIKE %(w{n})s")
+            find += f""" AND (lower(p.mrn) = lower(%(term)s) OR ({' AND '.join(words)})
+                         OR p.id IN (SELECT patient_id FROM royan_patient_insurance WHERE lower(membership_id) = lower(%(term)s)))"""
+        if d1 and len(term) < 2 and not dob:
+            found = [{**r, "name": f"{r['first_name'] or ''} {r['last_name'] or ''}".strip()} for r in
+                     _q(conn, f"{_ATTENDED} GROUP BY p.id ORDER BY max(one.at) DESC LIMIT %(limit)s", args)]
+            patients = [{"id": r["patient_id"], "mrn": r["mrn"], "name": r["name"], "date_of_birth": r["date_of_birth"],
+                         "hmo": r["hmo_name"], "card": r["membership_id"]} for r in found]
+            total = found[0]["total"] if found else 0
+        else:
+            came = (f" AND EXISTS (SELECT 1 FROM royan_encounters e WHERE e.patient_id = p.id AND {_lagos_range('e.created_at')}"
+                    " AND COALESCE(e.status, '') NOT IN ('removed', 'cancelled'))") if d1 else ""
+            patients = _q(conn, f"""
+                SELECT p.id, p.mrn, trim(concat_ws(' ', p.first_name, p.middle_name, p.last_name)) AS name, p.date_of_birth,
+                       COALESCE(h.name, p.hmo_provider) AS hmo, COALESCE(pi.membership_id, p.hmo_id::text) AS card, count(*) OVER () AS total
+                FROM royan_patients p {_POLICY} WHERE true {find}{came}
+                ORDER BY (lower(p.mrn) = lower(%(term)s)) DESC, p.last_name, p.first_name LIMIT %(limit)s""", args)
+            total = patients[0]["total"] if patients else 0
+        patients = patients[:most]
+        for p in patients:
+            p.pop("total", None)
+            p["visits"] = claim_visits(conn, p["id"], d1, d2)
+            if d1 and len(term) < 2 and not dob:   # a day of HMO patients: their private visits are not claims
+                p["visits"] = [v for v in p["visits"] if not v["private"]]
+    return {"patients": patients, "total": total}
+
+
+@router.get("/hmo-desk/claims-forms")
+def hmo_claims_forms(date_from: dt.date = Query(...), date_to: Optional[dt.date] = Query(None),
+                     user=Depends(verify_jwt)):
+    """The claims forms of every HMO visit attended on a day (or a range of days): who, which HMO, the total claimed, and
+    who has signed - to view or print together (client, 16 Dec 2026)."""
+    from src.fin.db import q as _q, tx as _tx
+    end = date_to or date_from
+    if end < date_from:
+        raise HTTPException(status_code=422, detail="The end date is before the start date")
+    if (end - date_from).days > 92:
+        raise HTTPException(status_code=422, detail="Choose up to three months at a time")
+    with _tx() as conn:
+        rows = _q(conn, """
+            SELECT e.id AS encounter_id, e.created_at, e.queue_number, e.claim_signed_at, e.claim_pharmacist_signed_at, e.hmo_verified_at,
+                   p.mrn, trim(concat_ws(' ', p.first_name, p.middle_name, p.last_name)) AS patient_name,
+                   COALESCE(sh.name, bh.name, h.name, NULLIF(trim(p.hmo_provider), ''), 'HMO not recorded') AS hmo_name,
+                   COALESCE(pi.membership_id, e.membership_id, p.hmo_id::text) AS card,
+                   bl.bills, COALESCE(bl.hmo_share, 0) AS hmo_share, COALESCE(rx.drugs, 0) AS drugs, COALESCE(rx.to_post, 0) AS to_post
             FROM royan_encounters e
-            WHERE e.patient_id = ANY(%s)
-            ORDER BY e.created_at DESC LIMIT 500""", (ids,)) if ids else []
-    by_patient: dict = {}
-    for v in visits:
-        by_patient.setdefault(v["patient_id"], []).append(v)
-    return {"patients": [{**p, "visits": by_patient.get(p["id"], [])} for p in patients]}
+            JOIN royan_patients p ON p.id = e.patient_id
+            LEFT JOIN LATERAL (SELECT * FROM royan_patient_insurance i WHERE i.patient_id = p.id AND i.status = 'active'
+                               ORDER BY i.is_primary DESC, i.id LIMIT 1) pi ON true
+            LEFT JOIN royan_hmos h ON h.id = pi.hmo_id
+            LEFT JOIN royan_hmos sh ON sh.id = e.payer_hmo_id AND e.payer_type = 'staff'
+            LEFT JOIN LATERAL (SELECT string_agg(b.bill_number, ', ' ORDER BY b.id) AS bills, SUM(b.hmo_covered) AS hmo_share,
+                                      max(b.hmo_id::text) AS hmo_id
+                               FROM royan_billing b WHERE b.encounter_id = e.id AND b.status <> 'void') bl ON true
+            LEFT JOIN royan_hmos bh ON bh.id::text = bl.hmo_id
+            LEFT JOIN LATERAL (SELECT COUNT(*) FILTER (WHERE x.status <> 'cancelled') AS drugs,
+                                      COUNT(*) FILTER (WHERE x.status IN ('pending', 'partially_dispensed') AND NOT x.is_open) AS to_post
+                               FROM royan_prescriptions x WHERE x.encounter_id = e.id AND x.external_source IS NULL) rx ON true
+            WHERE e.created_at >= (%s::date)::timestamp AT TIME ZONE 'Africa/Lagos'
+              AND e.created_at < (%s::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos'
+              AND COALESCE(e.status, '') <> 'cancelled'
+              AND e.external_source IS NULL   -- Hope's old records split a visit into several; Claims history opens those
+              AND (e.payer_type IN ('hmo', 'staff') OR COALESCE(bl.hmo_share, 0) > 0
+                   OR (e.payer_type IS NULL AND (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL)))
+            ORDER BY e.created_at LIMIT 2000""", (date_from, end))
+    for r in rows:
+        r["hmo_share"] = float(r["hmo_share"] or 0)
+    return {"forms": rows}
+
+
+@router.get("/hmo-desk/claims-forms/print")
+def hmo_claims_forms_print(visits: str = Query(..., description="visit ids, separated by commas"), user=Depends(verify_jwt)):
+    """The chosen visits' claims forms in full, in the order asked for, to print one after another."""
+    from src.routers.billing_hospital import get_claims_form_for_encounter
+    ids = list(dict.fromkeys(int(x) for x in visits.split(",") if x.strip().isdigit()))
+    if not ids or len(ids) > 25:
+        raise HTTPException(status_code=422, detail="Ask for 1 to 25 claims forms at a time")
+    return {"forms": [get_claims_form_for_encounter(i, False, user) for i in ids]}
 
 
 @router.get("/hmo-desk/{encounter_id}")
@@ -1086,7 +1234,7 @@ def hmo_desk_patient(encounter_id: int, user=Depends(verify_jwt)):
 
 
 @router.post("/hmo-desk/{encounter_id}/signature")
-async def hmo_desk_signature(encounter_id: int, file: UploadFile = File(...), user=Depends(verify_jwt)):
+def hmo_desk_signature(encounter_id: int, file: UploadFile = File(...), user=Depends(verify_jwt)):
     """The patient signs the visit's claims form on the signature pad; it prints on the form straight away."""
     from src.signatures import ALLOWED_SIGNATURE_TYPES, MAX_SIGNATURE_BYTES, save_signature
     enc = db.table("royan_encounters").select("id").eq("id", encounter_id).limit(1).execute().data
@@ -1095,14 +1243,11 @@ async def hmo_desk_signature(encounter_id: int, file: UploadFile = File(...), us
     _require_drugs_posted(encounter_id)
     if file.content_type not in ALLOWED_SIGNATURE_TYPES:
         raise HTTPException(status_code=422, detail="The signature must be a PNG, JPEG or WEBP image")
-    contents = await file.read()
+    contents = file.file.read()
     if len(contents) > MAX_SIGNATURE_BYTES:
         raise HTTPException(status_code=413, detail="Signature image too large (max 5 MB)")
     url = save_signature(contents, f"claim{encounter_id}", file.filename, file.content_type)
-    db.table("royan_encounters").update({
-        "claim_signature_url": url, "claim_signed_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "claim_signed_by": user.get("email") or user.get("sub"),
-    }).eq("id", encounter_id).execute()
+    _claim_signed(encounter_id, url, by=user.get("email") or user.get("sub"), via="staff screen")
     audit_event("claim_signature_captured", {"encounter_id": encounter_id}, actor_id=user.get("sub"),
                 subject_type="encounter", subject_id=str(encounter_id))
     return {"ok": True, "signature_url": url}
@@ -1216,12 +1361,16 @@ def approval_requests(user=Depends(verify_jwt)):
 # A tablet with a pen stays open on the app's signing page (#/signing-tablet). The pharmacist presses "Send to signing
 # tablet"; the tablet shows the patient's name, what they are signing for and a pad; the patient signs with the pen and
 # the signature goes on the visit's HMO claims form - the same place "Sign on this screen" puts it.
+# Client, 16 Dec 2026: opening the patient's signature sends the form by itself; the tablet has its own account
+# (role signing_tablet, src/middleware.py) that opens nothing else; the pharmacist then signs, and the form the patient
+# signed is kept as it was (royan_claim_form_copies).
 
 class SignRequestCreate(BaseModel):
     # the visit's HMO claims form, or one receipt (the patient signs the receipt at the cashier)
     encounter_id: Optional[int] = None
     payment_id: Optional[int] = None
     station: str = Field("pharmacy", min_length=1, max_length=40)
+    first: bool = False     # show it now: take off the tablet whatever else is waiting there
 
 
 class SignRequestComplete(BaseModel):
@@ -1232,6 +1381,103 @@ def _sign_q(sql: str, params: tuple = ()):
     from src.fin.db import q, tx
     with tx() as conn:
         return q(conn, sql, params)
+
+
+def _sign_x(sql: str, params: tuple = ()) -> None:
+    from src.fin.db import ex, tx
+    with tx() as conn:
+        ex(conn, sql, params)
+
+
+# A form nobody signed leaves the tablet after this long.
+_WAITING = "status = 'pending' AND created_at > now() - interval '30 minutes'"
+
+
+def _claim_signed(encounter_id: int, url: str, *, by: Optional[str], via: str) -> None:
+    """The patient has signed: put it on the visit and keep the form exactly as they signed it. A pharmacist's signature
+    from before is taken off - it was for the form as it stood then."""
+    from fastapi.encoders import jsonable_encoder
+    from src.fin.db import ex, tx
+    from src.routers.billing_hospital import get_claims_form_for_encounter
+    with tx() as conn:
+        ex(conn, """UPDATE royan_encounters SET claim_signature_url = %s, claim_signed_at = now(), claim_signed_by = %s,
+                           claim_pharmacist_signed_at = NULL, claim_pharmacist_signed_by = NULL WHERE id = %s""",
+           (url, by, encounter_id))
+    try:
+        form = jsonable_encoder(get_claims_form_for_encounter(encounter_id, False, {}))
+        form.pop("signed_copy", None)
+        _sign_x("INSERT INTO royan_claim_form_copies (encounter_id, form, total, signed_via) VALUES (%s, %s, %s, %s)",
+                (encounter_id, psycopg2.extras.Json(form), form.get("total"), via))
+    except Exception:   # the signature itself is saved; the copy can be made again by signing again
+        logger.exception("Claims form copy not kept for visit %s", encounter_id)
+
+
+def _is_hmo_visit(encounter_id: int) -> bool:
+    return bool(_sign_q("""
+        SELECT 1 FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
+        WHERE e.id = %s AND (e.payer_type IN ('hmo', 'staff')
+          OR EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = e.id AND b.status <> 'void' AND b.hmo_covered > 0)
+          OR (e.payer_type IS NULL AND (NULLIF(trim(p.hmo_provider), '') IS NOT NULL
+              OR EXISTS (SELECT 1 FROM royan_patient_insurance i WHERE i.patient_id = p.id AND i.status = 'active'))))""",
+                        (encounter_id,)))
+
+
+@router.get("/signing/visits/{encounter_id}")
+def visit_signing_state(encounter_id: int, user=Depends(verify_jwt)):
+    """Everything the pharmacy's signature step shows: is this an HMO visit, which drugs are still to be posted, is the
+    form on the tablet now (and is the tablet on), has the patient signed, has the pharmacist."""
+    from src.routers.billing_hospital import _hmo_officer
+    from src.signatures import signature_data_url
+    e = _sign_q("""SELECT id, claim_signature_url, claim_signed_at, claim_pharmacist_signed_at, claim_pharmacist_signed_by
+                   FROM royan_encounters WHERE id = %s""", (encounter_id,))
+    if not e:
+        raise HTTPException(status_code=404, detail="Visit not found")
+    e = e[0]
+    req = _sign_q("""SELECT id, station, status, created_at, status = 'pending' AND created_at <= now() - interval '30 minutes' AS lapsed
+                     FROM royan_signature_requests WHERE encounter_id = %s AND purpose = 'hmo_claim' ORDER BY id DESC LIMIT 1""",
+                  (encounter_id,))
+    req = req[0] if req else None
+    if req and req["status"] == "pending" and not req["lapsed"]:
+        req["ahead"] = _sign_q(f"""SELECT patient_name FROM royan_signature_requests WHERE station = %s AND {_WAITING} AND id < %s
+                                   ORDER BY id""", (req["station"], req["id"]))
+    try:
+        image = signature_data_url(e["claim_signature_url"])
+    except OSError:
+        image = None
+    ph = _hmo_officer(e["claim_pharmacist_signed_by"])
+    return {
+        "is_hmo": _is_hmo_visit(encounter_id),
+        "drugs_to_post": _drugs_to_post(encounter_id),
+        "signed_at": e["claim_signed_at"] if e["claim_signature_url"] else None, "signature": image,
+        "pharmacist_signed_at": e["claim_pharmacist_signed_at"], "pharmacist_name": ph.get("officer_name"),
+        "pharmacist_signature": ph.get("officer_signature_url"),
+        "request": req,
+        "tablet_on": _tablet_on((req or {}).get("station") or "pharmacy"),
+    }
+
+
+def _tablet_on(station: str) -> bool:
+    return bool(_sign_q("SELECT 1 FROM royan_signing_stations WHERE station = %s AND last_seen > now() - interval '30 seconds'", (station,)))
+
+
+class PharmacistSign(BaseModel):
+    signed: bool = True
+
+
+@router.post("/signing/visits/{encounter_id}/pharmacist")
+def pharmacist_sign(encounter_id: int, payload: PharmacistSign, user=Depends(require_role("pharmacist"))):
+    """The pharmacist signs the claims form, after the patient. It prints with the signature they keep on file."""
+    e = _sign_q("SELECT claim_signature_url FROM royan_encounters WHERE id = %s", (encounter_id,))
+    if not e:
+        raise HTTPException(status_code=404, detail="Visit not found")
+    if payload.signed and not e[0]["claim_signature_url"]:
+        raise HTTPException(status_code=409, detail="The patient signs first, then the pharmacist")
+    who = (user.get("email") or user.get("sub")) if payload.signed else None
+    _sign_x("UPDATE royan_encounters SET claim_pharmacist_signed_at = CASE WHEN %s THEN now() END, claim_pharmacist_signed_by = %s WHERE id = %s",
+            (payload.signed, who, encounter_id))
+    audit_event("claim_pharmacist_signed" if payload.signed else "claim_pharmacist_signature_withdrawn", {"encounter_id": encounter_id},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    return {"ok": True}
 
 
 @router.post("/signing/requests")
@@ -1250,9 +1496,15 @@ def create_sign_request(payload: SignRequestCreate, user=Depends(verify_jwt)):
                        AND status <> 'cancelled' ORDER BY id""", (payload.encounter_id,))
     summary = "HMO claims form for this visit" + (": " + ", ".join(d["drug_name"] for d in drugs if d.get("drug_name")) if drugs else "")
     name = " ".join(x for x in (e.get("first_name"), e.get("last_name")) if x) or "Patient"
-    # one request on a tablet at a time: a new one replaces any still waiting there
-    _sign_q("UPDATE royan_signature_requests SET status = 'cancelled' WHERE station = %s AND status = 'pending' RETURNING id",
-            (payload.station,))
+    # The tablet shows one form at a time, oldest first: a second patient's form waits its turn and never replaces the one
+    # being signed, unless the pharmacist says to show it now. Sent twice = the same request.
+    if payload.first:
+        _sign_x("UPDATE royan_signature_requests SET status = 'cancelled' WHERE station = %s AND status = 'pending' AND encounter_id IS DISTINCT FROM %s",
+                (payload.station, payload.encounter_id))
+    waiting = _sign_q(f"""SELECT * FROM royan_signature_requests WHERE station = %s AND encounter_id = %s AND purpose = 'hmo_claim'
+                          AND {_WAITING} ORDER BY id DESC LIMIT 1""", (payload.station, payload.encounter_id))
+    if waiting:
+        return {"request": waiting[0]}
     row = _sign_q("""INSERT INTO royan_signature_requests (station, encounter_id, patient_name, summary, requested_by)
                      VALUES (%s, %s, %s, %s, %s) RETURNING *""",
                   (payload.station, payload.encounter_id, f"{name}{' (' + e['mrn'] + ')' if e.get('mrn') else ''}", summary,
@@ -1260,16 +1512,21 @@ def create_sign_request(payload: SignRequestCreate, user=Depends(verify_jwt)):
     return {"request": row}
 
 
+def _drugs_to_post(encounter_id: int) -> list[str]:
+    return [r.get("drug_name") or "a drug" for r in _sign_q(
+        """SELECT drug_name FROM royan_prescriptions WHERE encounter_id = %s AND external_source IS NULL
+           AND status IN ('pending', 'partially_dispensed')
+           AND NOT (is_open AND EXISTS (SELECT 1 FROM royan_dispensing d WHERE d.prescription_id = royan_prescriptions.id))
+           ORDER BY id""", (encounter_id,))]
+
+
 def _require_drugs_posted(encounter_id: int) -> None:
     """No signature before the pharmacy has posted what it gave (pharmacy meeting, Dec 2026): the patient signs the
     claims form for the drugs actually dispensed, so every drug on the visit must be dispensed - or recorded not given
     - first. Otherwise the stock never balances (the patient signed, nobody posted)."""
-    open_rx = _sign_q("""SELECT drug_name FROM royan_prescriptions WHERE encounter_id = %s AND external_source IS NULL
-                         AND status IN ('pending', 'partially_dispensed')
-                         AND NOT (is_open AND EXISTS (SELECT 1 FROM royan_dispensing d WHERE d.prescription_id = royan_prescriptions.id))
-                         ORDER BY id""", (encounter_id,))
+    open_rx = _drugs_to_post(encounter_id)
     if open_rx:
-        names = ", ".join(r.get("drug_name") or "a drug" for r in open_rx[:5])
+        names = ", ".join(open_rx[:5])
         raise HTTPException(status_code=409, detail=f"Post the drugs first: {names} not yet dispensed. Dispense each (or mark "
                                                     "it not given) so the patient signs for what they actually received.")
 
@@ -1295,10 +1552,29 @@ def _receipt_sign_request(payload: SignRequestCreate, user: dict) -> dict:
 @router.get("/signing/station/{station}")
 def station_request(station: str, user=Depends(verify_jwt)):
     """What the tablet shows: the request waiting for a signature, if any (requests older than 30 minutes lapse)."""
-    rows = _sign_q("""SELECT id, encounter_id, purpose, patient_name, summary, created_at FROM royan_signature_requests
-                      WHERE station = %s AND status = 'pending' AND created_at > now() - interval '30 minutes'
-                      ORDER BY created_at DESC LIMIT 1""", (station,))
+    station = station[:40]
+    _sign_x("""INSERT INTO royan_signing_stations (station) VALUES (%s) ON CONFLICT (station) DO UPDATE SET last_seen = now()
+               WHERE royan_signing_stations.last_seen < now() - interval '8 seconds'""", (station,))
+    rows = _sign_q(f"""SELECT id, encounter_id, purpose, patient_name, summary, created_at FROM royan_signature_requests
+                      WHERE station = %s AND {_WAITING} ORDER BY id LIMIT 1""", (station,))
     return {"request": rows[0] if rows else None}
+
+
+@router.get("/signing/requests/{request_id}/form")
+def sign_request_form(request_id: int, user=Depends(verify_jwt)):
+    """The claims form for the request on the tablet - only while it is waiting to be signed."""
+    from src.routers.billing_hospital import get_claims_form_for_encounter
+    rows = _sign_q(f"SELECT encounter_id FROM royan_signature_requests WHERE id = %s AND purpose = 'hmo_claim' AND {_WAITING}", (request_id,))
+    if not rows or not rows[0]["encounter_id"]:
+        raise HTTPException(status_code=404, detail="This form is no longer waiting for a signature")
+    return get_claims_form_for_encounter(rows[0]["encounter_id"], False, user)
+
+
+@router.post("/signing/requests/{request_id}/decline")
+def decline_sign_request(request_id: int, user=Depends(verify_jwt)):
+    """"This is not my form" on the tablet: it goes back to the pharmacist unsigned."""
+    _sign_x("UPDATE royan_signature_requests SET status = 'cancelled' WHERE id = %s AND status = 'pending'", (request_id,))
+    return {"ok": True}
 
 
 @router.get("/signing/requests/{request_id}")
@@ -1325,6 +1601,8 @@ def complete_sign_request(request_id: int, payload: SignRequestComplete, user=De
     r = rows[0]
     if r["status"] != "pending":
         raise HTTPException(status_code=409, detail="This request was already signed or cancelled")
+    if r.get("purpose") != "receipt":
+        _require_drugs_posted(r["encounter_id"])
     try:
         raw = base64.b64decode(payload.image_data.split(",", 1)[-1], validate=False)
     except Exception:
@@ -1341,10 +1619,7 @@ def complete_sign_request(request_id: int, payload: SignRequestComplete, user=De
                     actor_id=user.get("sub"), subject_type="payment", subject_id=str(r["payment_id"]))
         return {"ok": True, "signature_url": url}
     url = save_signature(raw, f"claim{r['encounter_id']}", "signature.png", "image/png")
-    db.table("royan_encounters").update({
-        "claim_signature_url": url, "claim_signed_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "claim_signed_by": f"patient on signing tablet ({r['station']})",
-    }).eq("id", r["encounter_id"]).execute()
+    _claim_signed(r["encounter_id"], url, by=f"patient on signing tablet ({r['station']})", via="signing tablet")
     _sign_q("UPDATE royan_signature_requests SET status = 'signed', signature_url = %s, signed_at = now() WHERE id = %s RETURNING id",
             (url, request_id))
     audit_event("claim_signature_captured", {"encounter_id": r["encounter_id"], "via": "signing_tablet", "station": r["station"]},

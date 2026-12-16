@@ -2,6 +2,15 @@ import * as React from "react";
 
 const MOBILE_BREAKPOINT = 768;
 
+/** Narrower than `px` right now - a phone, or any screen zoomed in. */
+export function useNarrow(px: number) {
+  return React.useSyncExternalStore(
+    (on) => { const q = window.matchMedia(`(max-width: ${px - 1}px)`); q.addEventListener("change", on); return () => q.removeEventListener("change", on); },
+    () => window.innerWidth < px,
+    () => false,
+  );
+}
+
 export function useIsMobile() {
   const [isMobile, setIsMobile] = React.useState<boolean | undefined>(
     undefined,

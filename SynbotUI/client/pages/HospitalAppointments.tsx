@@ -343,7 +343,7 @@ export default function HospitalAppointments() {
           {/* View toggle + date controls */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             {viewMode === "list" ? (
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Label className="shrink-0 text-sm">From</Label>
                 <Input type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} className="w-44" />
                 <span className="text-xs text-muted-foreground">Showing next 30 days</span>
@@ -562,11 +562,11 @@ export default function HospitalAppointments() {
 
           {/* ── CALENDAR VIEW ─────────────────────────────────────────── */}
           {viewMode === "calendar" && (
-            <div className="overflow-x-auto rounded-xl border border-border/60">
+            <div className="rounded-xl border border-border/60">
               {calLoading ? (
                 <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
               ) : (
-                <div className="grid min-w-[700px]" style={{ gridTemplateColumns: "repeat(7, 1fr)" }}>
+                <div className="grid grid-cols-1 lg:grid-cols-7">
                   {/* Day headers */}
                   {weekDays.map((day, i) => {
                     const iso = toISO(day);
@@ -574,7 +574,7 @@ export default function HospitalAppointments() {
                     return (
                       <div key={iso}
                         className={cn(
-                          "border-b border-border/60 px-2 py-3 text-center text-xs font-medium",
+                          "hidden border-b border-border/60 px-2 py-3 text-center text-xs font-medium lg:block",
                           i < 6 && "border-r border-border/40",
                           isToday && "bg-primary/5",
                         )}>
@@ -597,12 +597,13 @@ export default function HospitalAppointments() {
                     return (
                       <div key={iso}
                         className={cn(
-                          "min-h-[160px] p-1.5 space-y-1",
-                          i < 6 && "border-r border-border/40",
+                          "min-w-0 space-y-1 p-1.5 max-lg:border-b lg:min-h-[160px]",
+                          i < 6 && "border-border/40 lg:border-r",
                           isToday && "bg-primary/5",
                         )}>
+                        <p className={cn("text-sm font-semibold lg:hidden", isToday && "text-primary")}>{day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</p>
                         {dayApts.length === 0 ? (
-                          <p className="py-4 text-center text-xs text-muted-foreground/40">—</p>
+                          <p className="lg:py-4 lg:text-center text-xs text-muted-foreground/40">—</p>
                         ) : dayApts.map(apt => {
                           const ns = normalizeStatus(apt.ui_status ?? apt.status);
                           const blockCls = APT_BLOCK_COLORS[ns] ?? APT_BLOCK_COLORS.scheduled;

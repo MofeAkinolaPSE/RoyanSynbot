@@ -25,6 +25,11 @@ const ProtectedRoute = ({ children }: PropsWithChildren) => {
     return <ChooseOwnPassword />;
   }
 
+  // The tablet patients sign on (client, 16 Dec 2026): its account opens the signing page and nothing else.
+  if (roles.includes("signing_tablet") && location.pathname !== "/signing-tablet") {
+    return <Navigate to="/signing-tablet" replace />;
+  }
+
   // Access rules are derived from nav-items.ts (the sidebar's own source of
   // truth) rather than a second hand-maintained list — the two used to be
   // separate and had already drifted (a receptionist could see "Front Desk"

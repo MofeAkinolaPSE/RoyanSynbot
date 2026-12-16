@@ -176,11 +176,11 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
               )}
 
               <div className="space-y-2">
-                <div className="grid grid-cols-[1fr_100px_90px_110px_32px] gap-2 text-sm font-medium text-muted-foreground px-1">
+                <div className="pw-entry-head grid grid-cols-[1fr_100px_90px_110px_32px] gap-2 text-sm font-medium text-muted-foreground px-1">
                   <span>Item</span><span>Category</span><span>Qty</span><span>Unit Price (₦)</span><span></span>
                 </div>
                 {items.map(row => (
-                  <div key={row.key} className="grid grid-cols-[1fr_100px_90px_110px_32px] gap-2 items-center">
+                  <div key={row.key} className="pw-entry-row grid grid-cols-[1fr_100px_90px_110px_32px] gap-2 items-center">
                     {row.source === "manual" ? (
                       <CatalogCombobox
                         value={row.description}

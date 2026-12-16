@@ -1216,7 +1216,7 @@ def list_patient_visits(
                 SELECT id, encounter_type, department, status, chief_complaint, consulting_doctor,
                        created_at, discharge_at, external_source, date_source,
                        CASE WHEN external_source IS NULL THEN 'e' || id
-                            ELSE 'd' || (created_at AT TIME ZONE 'Africa/Lagos')::date END AS vkey,
+                            ELSE 'd' || (created_at AT TIME ZONE 'UTC')::date END AS vkey,   -- Hope's own day: its times were stored as they read
                        (department IS NULL OR department NOT IN %(frag)s) AS is_main
                   FROM royan_encounters
                  WHERE patient_id = %(pid)s AND coalesce(status, '') <> 'removed'

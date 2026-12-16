@@ -259,7 +259,7 @@ export function FlagsPanel({ onOpen, compact }: { onOpen?: (ref: string) => void
   return (
     <Card className="border-amber-300 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/20">
       <CardContent className="space-y-2 pt-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
           <p className="flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
             <ShieldAlert className="h-4 w-4" />{flags.length} record{flags.length === 1 ? "" : "s"} to check
           </p>
@@ -267,9 +267,9 @@ export function FlagsPanel({ onOpen, compact }: { onOpen?: (ref: string) => void
         </div>
         <div className="divide-y divide-amber-200 rounded-md border border-amber-200 bg-background dark:divide-amber-900 dark:border-amber-900">
           {show.map((f) => (
-            <div key={f.id} className="flex items-start gap-3 px-3 py-2">
+            <div key={f.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2">
               <AlertTriangle className={cn("mt-0.5 h-4 w-4 shrink-0", f.severity === "info" ? "text-sky-500" : "text-amber-500")} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[12rem] flex-1">
                 <p className="text-sm font-medium">{f.title}</p>
                 <p className="text-xs text-muted-foreground">{f.message}</p>
               </div>

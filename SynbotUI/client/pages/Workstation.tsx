@@ -174,19 +174,19 @@ export default function Workstation() {
       </div>
 
       {/* ── Tier 1: Hospital Pulse (universal) ── */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Card className="cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 border-l-4 border-l-primary bg-gradient-to-br from-primary/5 to-card"
           role="button"
           tabIndex={0}
           onClick={() => navigate("/hospital/queue")}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/hospital/queue"); } }}>
-          <CardHeader className="pb-2 pt-4">
-            <div className="flex items-center justify-between">
+          <CardHeader className="px-3 pb-2 pt-4 sm:px-6">
+            <div className="flex items-start justify-between gap-1">
               <CardDescription className="text-xs font-medium uppercase tracking-wide">On the queue now</CardDescription>
-              <Users2 className="h-4 w-4 text-muted-foreground" />
+              <Users2 className="h-4 w-4 shrink-0 text-muted-foreground" />
             </div>
           </CardHeader>
-          <CardContent className="pb-4">
+          <CardContent className="px-3 pb-4 sm:px-6">
             <div className="text-3xl font-bold tabular-nums">
               {hospitalLoading ? <Skeleton className="h-8 w-16" /> : onQueue}
             </div>
@@ -204,13 +204,13 @@ export default function Workstation() {
           tabIndex={0}
           onClick={() => navigate("/hospital/queue?status=waiting&view=waits")}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/hospital/queue?status=waiting&view=waits"); } }}>
-          <CardHeader className="pb-2 pt-4">
-            <div className="flex items-center justify-between">
+          <CardHeader className="px-3 pb-2 pt-4 sm:px-6">
+            <div className="flex items-start justify-between gap-1">
               <CardDescription className="text-xs font-medium uppercase tracking-wide">Avg Wait Time</CardDescription>
-              <Clock className="h-4 w-4 text-muted-foreground" />
+              <Clock className="h-4 w-4 shrink-0 text-muted-foreground" />
             </div>
           </CardHeader>
-          <CardContent className="pb-4">
+          <CardContent className="px-3 pb-4 sm:px-6">
             <div className={cn("text-3xl font-bold tabular-nums", !hospitalLoading && waitColour)}>
               {hospitalLoading ? <Skeleton className="h-8 w-20" /> : avgWaitMin > 0 ? `${avgWaitMin}m` : <span className="text-base text-muted-foreground">—</span>}
             </div>
@@ -223,13 +223,13 @@ export default function Workstation() {
           tabIndex={0}
           onClick={() => navigate("/hospital/queue?status=discharged")}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/hospital/queue?status=discharged"); } }}>
-          <CardHeader className="pb-2 pt-4">
-            <div className="flex items-center justify-between">
+          <CardHeader className="px-3 pb-2 pt-4 sm:px-6">
+            <div className="flex items-start justify-between gap-1">
               <CardDescription className="text-xs font-medium uppercase tracking-wide">Seen Today</CardDescription>
-              <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-muted-foreground" />
             </div>
           </CardHeader>
-          <CardContent className="pb-4">
+          <CardContent className="px-3 pb-4 sm:px-6">
             <div className="text-3xl font-bold tabular-nums text-success">
               {hospitalLoading ? <Skeleton className="h-8 w-16" /> : patientsSeen}
             </div>
@@ -242,13 +242,13 @@ export default function Workstation() {
           tabIndex={0}
           onClick={() => navigate("/hospital/queue?status=consulting")}
           onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate("/hospital/queue?status=consulting"); } }}>
-          <CardHeader className="pb-2 pt-4">
-            <div className="flex items-center justify-between">
+          <CardHeader className="px-3 pb-2 pt-4 sm:px-6">
+            <div className="flex items-start justify-between gap-1">
               <CardDescription className="text-xs font-medium uppercase tracking-wide">Consultations</CardDescription>
-              <Stethoscope className="h-4 w-4 text-muted-foreground" />
+              <Stethoscope className="h-4 w-4 shrink-0 text-muted-foreground" />
             </div>
           </CardHeader>
-          <CardContent className="pb-4">
+          <CardContent className="px-3 pb-4 sm:px-6">
             <div className="text-3xl font-bold tabular-nums">
               {hospitalLoading ? <Skeleton className="h-8 w-16" /> : activeConsultations}
             </div>
@@ -272,9 +272,9 @@ export default function Workstation() {
       {/* ── Tier 2b: role-specific metrics ── */}
       {(primaryRole === "doctor" || primaryRole === "nurse") && (
         <Card className="border-primary/30 bg-primary/5">
-          <CardContent className="flex items-center justify-between gap-4 p-5">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/15 text-primary">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
                 {primaryRole === "doctor" ? <Stethoscope className="h-5 w-5" /> : <HeartPulse className="h-5 w-5" />}
               </div>
               <div>
@@ -313,7 +313,7 @@ export default function Workstation() {
             {top.length > 0 && (
               <Card className="border-warning/40 bg-warning/5">
                 <CardContent className="p-4">
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-warning">
                       <AlertCircle className="h-3.5 w-3.5" /> Needs attention
                     </p>

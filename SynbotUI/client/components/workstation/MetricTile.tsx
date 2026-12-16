@@ -44,8 +44,8 @@ export function MetricTile({
         activate && "cursor-pointer transition-all hover:border-primary/50 hover:shadow-sm group",
       )}
     >
-      <CardContent className="pt-4 pb-3">
-        <div className="flex items-start justify-between">
+      <CardContent className="px-3 pb-3 pt-4 sm:px-6">
+        <div className="flex items-start justify-between gap-1">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">{label}</p>
             <div className={cn("text-2xl font-bold mt-0.5 tabular-nums", color)}>
@@ -56,7 +56,7 @@ export function MetricTile({
           <div className="flex items-center gap-1 shrink-0">
             <Icon className={cn("h-4 w-4 mt-0.5", color)} />
             {activate && (
-              <ChevronRight className="h-3.5 w-3.5 mt-0.5 text-muted-foreground opacity-0 transition-all group-hover:opacity-100 group-hover:translate-x-0.5" />
+              <ChevronRight className="hidden h-3.5 w-3.5 mt-0.5 sm:block text-muted-foreground opacity-0 transition-all group-hover:opacity-100 group-hover:translate-x-0.5" />
             )}
           </div>
         </div>

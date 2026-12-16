@@ -156,6 +156,8 @@ keywords: front desk, reception, check in, check-in, checkin, register visit, re
 - **Lab test only / Scan only**: the patient goes straight to the lab or Scancare, who add the tests and send them to the cashier.
 - **Antenatal / Immunisation**: the patient appears on that clinic's queue for today (MCH / OB-GYN, Immunisation).
 - **Log a complaint**: takes down a patient's complaint for Quality & Safety - patient, how they complained, department and what happened. You see only the reference number afterwards; the register is confidential.
+- **Consultation** is a search box: type the specialty (e.g. Physician) to find its first-visit and follow-up fee. The prices are kept on the Fee Schedule.
+- Only doctors are offered as doctors. If someone who is not a doctor is listed, an administrator, management or HR uses **Edit doctors** and **Not a doctor** (**Put back** undoes it).
 - **Consulting rooms today** (right): as each doctor arrives, click **Assign a doctor** next to a room and type their name. The cross frees the room.
 - **Pharmacy approvals waiting** is always on the right: tick to approve, cross to reject.
 - If the button says **Already on the queue**, the patient already has an open visit. Do not register them twice.
@@ -188,10 +190,12 @@ Tabs across the top: **Cover Sheet**, **Problems**, **Meds**, **Orders**, **Note
 - Prescribe: **Write Prescription** / **Prescribe**. Order a lab: **Add Lab Order**.
 - Start a visit from the chart: **New Encounter**.
 - Letters: **Referral Letter** or **Generate Letter**. Follow-up: **Book Follow-up**.
-- Consent: **Record Consent**, then **Save Consent**.
+- Consent: **New consent form**. Choose what it is for (surgery, biopsy, minor procedure, endoscopy, anaesthesia, transfusion, HIV test...; **Other** gives a box to type), name the exact procedure and the site, write the risks, benefits and alternatives explained, say who explained it and who signs (the patient, a parent, a guardian...), choose **Agrees** or **Refuses**, and have them sign on the screen. **Save and print** prints the form (with an empty line to sign on paper if nobody signed on the screen). One form for each procedure; **Form** on a row prints it again. Choosing the patient's booked theatre case links the consent to it, and theatre sees it on the pre-op tab.
+- **Edit Patient Info** corrects phone, email, address, genotype and the rest. First name, last name, gender and date of birth lock once they are filled in: only an administrator can change them. If one is empty, anyone who edits patients can fill it in.
+- On a laptop, tablet or phone the summary folds into one line (**Contact and more** opens it). **Menu** at the top hides or shows the side menu for a wider page.
 - Documents: **Upload Document**.
 - Lab and scan results: **View report** (on the Orders tables, the visit timeline and each result) opens the printable Scancare report.
-- Change name, phone or other details: **Edit Patient Info**, then **Save Changes**.
+- Change phone, address or other details: **Edit Patient Info**, then **Save Changes**. A wrong name, gender or date of birth: ask an administrator.
 - Bills for this patient: **View Billing**.
 - Uploaded files (scans, PDFs) migrated from the old system are listed but cannot be opened. Only the list came across. This applies to document files only. Migrated notes, lab results and imaging reports open normally.
 
@@ -544,6 +548,12 @@ roles: admin, auditor, finance, hmo, management
 keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, pre-authorisation, preauthorization, approval, hmo rules, nhis, hmo desk, not covered, covered, hmo approval, request approval, authorisation code, authorization code, claims form, claim form, services check, hmo declined, hmo approved
 
 - **HMO Desk** (first tab): today's HMO patients. Open one to see their services, bills, drugs, the claims form, the patient's signature and **I have checked the claims form**.
+- **Patients** tab: pick dates in **Attended from** to list the HMO patients attended to in that period, latest first; leave them empty for everyone under cover. A patient who came privately that day is not listed as an HMO visit.
+- Open a patient on the HMO Desk: one row for each visit, whatever was done (consultation, tests, scans, drugs). Click a visit to see everything, with **one claims form for the whole visit**. What the patient paid privately is kept off it.
+- **Claims history** on the HMO Desk searches by name, MRN or card number, by date of birth, and by visit date (**Visit from**, **Visit to**).
+- **Claims forms** tab: every HMO visit's claims form for **Today**, **Yesterday** or any dates, by HMO, with who has signed (patient, pharmacist, HMO officer). **Print** prints all those ticked, one to a page; **Open** shows one. One patient's older visits: HMO Desk > **Claims history**.
+- **Signing the claims form (pharmacy)**: after the last drug is given, or on the prescription's **Patient's signature** tab, the claims form goes to the signing tablet by itself. The patient reads it, taps **Tap to sign**, signs and presses **Save**. The signature appears on the form in the pharmacy, then the pharmacist presses **Sign as pharmacist**. The HMO Desk has it at once. No tablet: **Sign on this screen instead**. If the bill changes after the patient signed, the form says so and can still show what the patient signed.
+- **The signing tablet**: give it its own account on User Access with the role **Signing tablet (device)** only. Signed in with it, the tablet opens the signing page and nothing else, stays signed in, and waits for the next form; choose **Pharmacy** or **Cashier** at the bottom. On an iPad set Auto-Lock to Never.
 - **Services - what the HMO covers**: before the claims form goes out, the HMO team marks each billed service **Covered** or **Not covered**. Not covered moves it to the patient: they pay for it at the cashier before it is given (lab, scan and pharmacy hold it), and it stays off the claims form. Unless marked, the HMO pays in full.
 - A needed service the HMO does not cover: the doctor, cashier or HMO team clicks **Request HMO approval** and gives the reason; the service is held. The HMO team asks the HMO, then records **HMO approved** (with the HMO's authorisation code - it goes back on the HMO's bill and the claims form) or **HMO declined** (the patient pays). The patient can pay instead of waiting.
 - Doctors see the same panel on the consultation's **Orders** tab (**HMO cover for this visit**).
@@ -739,6 +749,7 @@ keywords: user access, new user, create account, add user, staff account, role, 
 - Self-registered staff: **Staff Registrations**, then **Approve** or **Reject**. When approving, the system looks for the person in HR first; HR never holds the same person twice.
 - The QA officer needs the **quality_assurance** role for the Quality pages; the stores team needs **store**.
 - Forgotten password (non-admins): ask an administrator.
+- **Automatic sign-out**: after 20 minutes without use Roy asks **Are you still there?**, then signs the person out. Change the time, or choose **Never**, at **Sign people out when nobody has used Roy for** on User Access. The signing tablet stays signed in.
 
 ## Administration: system tools
 id: admin-tools

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 import logging
 from functools import partial
@@ -100,6 +101,19 @@ def _assert_not_read_only(request: Request, payload: dict) -> None:
         raise HTTPException(status_code=403, detail="Auditor accounts are read-only")
 
 
+# The tablet patients sign on (client, 16 Dec 2026) is handed to patients, so its account reaches the signing page's own
+# calls and nothing else - no patient, bill or staff record, whatever address is typed.
+_TABLET_OK = re.compile(r"/coverage/signing/(station/[^/]+|requests/\d+/(form|sign|decline))")
+
+
+def _assert_tablet_only(request: Request, payload: dict) -> None:
+    if "signing_tablet" not in {str(r).lower() for r in (payload.get("roles") or [])}:
+        return
+    path = request.url.path
+    if not (_TABLET_OK.fullmatch(path) or path.startswith(_PASSWORD_CHANGE_OK)):
+        raise HTTPException(status_code=403, detail="This account is for the signing tablet only")
+
+
 # Item 5.2: a session opened with a temporary password can only choose a new password (and sign out).
 _PASSWORD_CHANGE_OK = ("/auth/password", "/logout", "/refresh", "/token")
 
@@ -110,6 +124,7 @@ def verify_jwt(request: Request, required_role: Optional[str] = None) -> dict:
     if payload.get("pwc") and not request.url.path.startswith(_PASSWORD_CHANGE_OK):
         raise HTTPException(status_code=403, detail="Choose your own password first")
     _assert_not_read_only(request, payload)
+    _assert_tablet_only(request, payload)
     try:
         request.state.user = payload
     except Exception:

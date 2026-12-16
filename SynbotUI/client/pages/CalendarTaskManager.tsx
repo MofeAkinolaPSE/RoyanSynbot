@@ -180,6 +180,9 @@ const DEPARTMENTS = [
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
+/** A phone, or a zoomed-in page, has room for one day at a time. */
+const firstView = (): ViewMode => (window.innerWidth < 900 ? "day" : "week");
+
 function itemColor(status: string): string {
   return STATUS_COLORS[status] ?? "#6B7280";
 }
@@ -199,7 +202,7 @@ const SchedulingCenter = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const [viewMode, setViewMode] = useState<ViewMode>("week");
+  const [viewMode, setViewMode] = useState<ViewMode>(firstView);
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedItem, setSelectedItem] = useState<ScheduledItem | null>(null);
   const [showAppts, setShowAppts] = useState(true);
@@ -403,7 +406,7 @@ const SchedulingCenter = () => {
     const hours = Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i);
     return (
       <div className="flex-1 overflow-auto">
-        <div className="sticky top-0 z-10 grid bg-background border-b" style={{ gridTemplateColumns: "3.5rem repeat(7, 1fr)" }}>
+        <div className="sticky top-0 z-10 grid bg-background border-b" style={{ gridTemplateColumns: "3.5rem repeat(7, minmax(0, 1fr))" }}>
           <div className="border-r" />
           {weekDays.map(d => (
             <div key={d.toISOString()} className={cn("py-2 text-center text-xs border-l", isToday(d) && "bg-blue-50 dark:bg-blue-950/30")}>
@@ -412,7 +415,7 @@ const SchedulingCenter = () => {
             </div>
           ))}
         </div>
-        <div className="grid" style={{ gridTemplateColumns: "3.5rem repeat(7, 1fr)" }}>
+        <div className="grid" style={{ gridTemplateColumns: "3.5rem repeat(7, minmax(0, 1fr))" }}>
           <div className="border-r">
             {hours.map(h => <div key={h} className="border-b text-right pr-2 text-xs text-muted-foreground pt-1" style={{ height: `${PX_PER_HOUR}px` }}>{String(h).padStart(2,"0")}:00</div>)}
           </div>
@@ -457,7 +460,7 @@ const SchedulingCenter = () => {
           <h2 className="text-base font-semibold">{format(currentDate, "EEEE, MMMM d, yyyy")}</h2>
           <p className="text-xs text-muted-foreground mt-0.5">{dayItems.length} item{dayItems.length !== 1 ? "s" : ""} scheduled</p>
         </div>
-        <div className="grid" style={{ gridTemplateColumns: "3.5rem 1fr" }}>
+        <div className="grid" style={{ gridTemplateColumns: "3.5rem minmax(0, 1fr)" }}>
           <div className="border-r">
             {hours.map(h => <div key={h} className="border-b text-right pr-2 text-xs text-muted-foreground pt-1" style={{ height: `${PX_PER_HOUR}px` }}>{String(h).padStart(2,"0")}:00</div>)}
           </div>
@@ -497,7 +500,7 @@ const SchedulingCenter = () => {
         <div className="text-center"><p className="font-medium">No appointments for {format(currentDate, "MMMM d")}</p></div>
       </div>
     );
-    const cols = `3.5rem repeat(${uniqueDoctors.length}, 1fr)`;
+    const cols = `3.5rem repeat(${uniqueDoctors.length}, minmax(0, 1fr))`;
     return (
       <div className="flex-1 overflow-auto">
         <div className="sticky top-0 z-10 grid bg-background border-b" style={{ gridTemplateColumns: cols }}>
@@ -618,10 +621,10 @@ const SchedulingCenter = () => {
 
   // ── Render ─────────────────────────────────────────────────────────────
   return (
-    <motion.div className="flex h-[calc(100vh-64px)] overflow-hidden bg-background" {...motionTransitions}>
+    <motion.div className="flex flex-col bg-background lg:h-[calc(100vh-64px)] lg:flex-row lg:overflow-hidden" {...motionTransitions}>
 
       {/* LEFT PANEL */}
-      <div className="w-72 shrink-0 border-r flex flex-col overflow-y-auto bg-sidebar/40">
+      <div className="order-last flex w-full shrink-0 flex-col overflow-y-auto overflow-x-hidden border-t bg-sidebar/40 lg:order-none lg:w-72 lg:border-r lg:border-t-0">
         <div className="p-2 border-b">
           {/* Compact day cells overridden here rather than in components/ui/calendar.tsx,
               which StaffDashboard also renders at full width. 7 x 32px = 224px
@@ -682,7 +685,7 @@ const SchedulingCenter = () => {
 
       {/* CENTER */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="flex items-center justify-between border-b px-4 py-2 shrink-0 gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-2 py-2 shrink-0 sm:px-4">
           <div className="flex items-center gap-1">
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => navigate(-1)}><ChevronLeft className="h-4 w-4" /></Button>
             <Button variant="ghost" size="sm" className="text-xs px-2" onClick={() => setCurrentDate(new Date())}>Today</Button>
@@ -690,7 +693,7 @@ const SchedulingCenter = () => {
             <h2 className="text-sm font-semibold ml-2 whitespace-nowrap">{rangeLabel}</h2>
             {calFetching && <RefreshCw className="h-3 w-3 animate-spin text-muted-foreground ml-1" />}
           </div>
-          <div className="flex items-center rounded-md border overflow-hidden shrink-0">
+          <div className="flex flex-wrap items-center rounded-md border overflow-hidden">
             {([
               { key: "month" as ViewMode, label: "Month", Icon: LayoutGrid },
               { key: "week" as ViewMode, label: "Week", Icon: CalendarDays },

@@ -110,7 +110,7 @@ def _seat_doctors(conn) -> List[Dict[str, Any]]:
                  EXISTS (SELECT 1 FROM royan_staff_shifts h WHERE h.staff_id = s.id AND h.shift_date = (now() AT TIME ZONE 'Africa/Lagos')::date
                            AND COALESCE(h.status, 'scheduled') <> 'cancelled') AS rostered
           FROM royan_staff s
-          WHERE s.role = 'doctor' AND s.quarantined_at IS NULL AND COALESCE(s.is_active, true)
+          WHERE royan_sees_patients(s.id)
             AND NOT EXISTS (SELECT 1 FROM royan_leave_requests l WHERE l.staff_id = s.id AND l.status = 'approved'
                               AND (now() AT TIME ZONE 'Africa/Lagos')::date BETWEEN l.start_date AND l.end_date)) d
         WHERE d.signed_in OR d.on_clock OR d.room IS NOT NULL OR d.rostered ORDER BY d.signed_in DESC, d.name""", (PRESENCE_STALE_SECONDS,))
@@ -440,7 +440,9 @@ def details(eid: int, user: Dict[str, Any], given: Dict[str, Any]) -> None:
         if not new:
             return
         if new.get("gender"):
-            ex(conn, "UPDATE royan_patients SET gender = %s, updated_at = now() WHERE id = %s", (new["gender"], e["patient_id"]))
+            # a known patient's recorded sex is corrected on their chart by an administrator, not from here
+            ex(conn, "UPDATE royan_patients SET gender = %s, updated_at = now() WHERE id = %s AND (gender IS NULL OR %s)",
+               (new["gender"], e["patient_id"], not e["identified"]))
         for k in ("complaint", "place", "age_about"):
             if k in new:
                 ex(conn, f"UPDATE royan_emergencies SET {k} = %s WHERE id = %s", (new[k], eid))

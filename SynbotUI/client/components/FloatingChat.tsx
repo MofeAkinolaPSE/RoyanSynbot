@@ -164,12 +164,12 @@ const FloatingChat = () => {
             initial={{ scale: 0, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0, opacity: 0 }}
-            className="fixed bottom-6 right-6 z-50"
+            className="fixed bottom-3 right-3 z-50 sm:bottom-6 sm:right-6"
           >
             <Button
               onClick={() => setIsOpen(true)}
               size="lg"
-              className="h-14 w-14 rounded-full bg-gradient-primary shadow-lg shadow-primary/25 hover:opacity-90"
+              className="h-11 w-11 rounded-full p-0 sm:h-14 sm:w-14 bg-gradient-primary shadow-lg shadow-primary/25 hover:opacity-90"
             >
               <MessageSquare className="h-6 w-6" />
             </Button>
@@ -190,7 +190,7 @@ const FloatingChat = () => {
             }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ type: "spring", damping: 25, stiffness: 300 }}
-            className="fixed bottom-6 right-6 z-50 w-96 bg-card border border-border rounded-2xl shadow-2xl shadow-black/20 overflow-hidden"
+            className="fixed bottom-3 right-3 z-50 w-96 max-w-[calc(100vw-1.5rem)] sm:bottom-6 sm:right-6 bg-card border border-border rounded-2xl shadow-2xl shadow-black/20 overflow-hidden"
           >
             {/* Header */}
             <div className="flex items-center justify-between bg-gradient-primary px-4 py-3 text-primary-foreground">

@@ -142,7 +142,7 @@ export default function SurgicalTheatre() {
             <p className="text-sm text-muted-foreground">Case scheduling, intraoperative records, and recovery</p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" className="border-border"
             onClick={() => { refetchCases(); refetchSchedule(); refetchStats(); refetchQueue(); }}>
             <RefreshCw className="w-4 h-4 mr-1" /> Refresh
@@ -201,7 +201,7 @@ export default function SurgicalTheatre() {
                 {s === "all" ? "All Statuses" : s.replace("_", " ")}
               </button>
             ))}
-            <div className="ml-2 flex gap-2">
+            <div className="ml-2 flex flex-wrap gap-2">
               {["all", "elective", "urgent", "emergency"].map(u => (
                 <button key={u}
                   onClick={() => setFilterUrgency(u)}

@@ -543,7 +543,7 @@ def set_prescription_open(prescription_id: int, payload: OpenRequest, user=Depen
 
 
 @router.post("/prescriptions/{prescription_id}/dispense")
-async def dispense_prescription(prescription_id: int, payload: DispenseRequest, user=Depends(verify_jwt)):
+def dispense_prescription(prescription_id: int, payload: DispenseRequest, user=Depends(verify_jwt)):
     """Record dispensing of a prescription by a pharmacist."""
     rx = _get_prescription(prescription_id)
 
@@ -1288,7 +1288,7 @@ from src.signatures import ALLOWED_SIGNATURE_TYPES, MAX_SIGNATURE_BYTES, load_si
 
 
 @router.post("/dispensing/{dispensing_id}/signature")
-async def upload_dispensing_signature(
+def upload_dispensing_signature(
     dispensing_id: int,
     file: UploadFile = File(...),
     user=Depends(verify_jwt),
@@ -1302,7 +1302,7 @@ async def upload_dispensing_signature(
     if file.content_type not in ALLOWED_SIGNATURE_TYPES:
         raise HTTPException(status_code=422, detail=f"File type '{file.content_type}' not allowed. Use PNG/JPEG/WEBP.")
 
-    contents = await file.read()
+    contents = file.file.read()
     if len(contents) > MAX_SIGNATURE_BYTES:
         raise HTTPException(status_code=413, detail="File too large (max 5 MB)")
 

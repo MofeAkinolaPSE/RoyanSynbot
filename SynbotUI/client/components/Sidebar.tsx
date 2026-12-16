@@ -35,9 +35,11 @@ import {
 type SidebarProps = {
   mobileOpen: boolean;
   onMobileClose: () => void;
+  /** Folded away on a wide screen (the Menu button brings it back). */
+  hidden?: boolean;
 };
 
-const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
+const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) => {
   const location = useLocation();
   const { roles, hiddenPages, isLoading: authLoading, logout } = useAuth();
   const { startTour, hasTour } = useTour();
@@ -123,7 +125,7 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
       {/* Mobile overlay */}
       <div
         className={cn(
-          "fixed inset-0 z-20 bg-black/40 transition-opacity lg:hidden",
+          "fixed inset-0 z-20 bg-black/40 transition-opacity xl:hidden",
           mobileOpen ? "opacity-100" : "pointer-events-none opacity-0",
         )}
         onClick={onMobileClose}
@@ -132,9 +134,9 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
       {/* Sidebar panel */}
       <div
         className={cn(
-          "fixed left-0 top-0 z-30 flex h-screen w-64 flex-col border-r border-sidebar-border/70 bg-sidebar text-sidebar-foreground backdrop-blur-lg transition-transform duration-300",
+          "fixed left-0 top-0 z-30 flex h-[100dvh] w-64 max-w-[85vw] flex-col border-r border-sidebar-border/70 bg-sidebar text-sidebar-foreground backdrop-blur-lg transition-transform duration-300",
           mobileOpen ? "translate-x-0" : "-translate-x-full",
-          "lg:translate-x-0",
+          hidden ? "xl:-translate-x-full" : "xl:translate-x-0",
         )}
       >
         {/* Logo/Header */}

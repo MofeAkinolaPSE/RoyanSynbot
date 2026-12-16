@@ -234,7 +234,7 @@ function DoctorPatients() {
       <AlertBanner />
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
         {kpis.map(({ label, value, icon: Icon, color, anchor }) => (
           <Card
             key={label}

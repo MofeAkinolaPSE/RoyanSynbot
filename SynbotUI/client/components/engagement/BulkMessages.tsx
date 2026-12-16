@@ -494,7 +494,7 @@ function OptOuts() {
         <div className="flex flex-wrap gap-1.5">
           {rows.map((o) => (
             <Badge key={o.id} variant="outline" className="gap-1 font-normal">
-              {o.channel === "sms" ? "SMS" : "Email"} · {o.recipient}{o.patient ? ` (${o.patient})` : ""}
+              <span className="min-w-0 [overflow-wrap:anywhere]">{o.channel === "sms" ? "SMS" : "Email"} · {o.recipient}{o.patient ? ` (${o.patient})` : ""}</span>
               <button type="button" onClick={() => del.mutate(o.id)} aria-label="Remove"><X className="h-3 w-3" /></button>
             </Badge>
           ))}

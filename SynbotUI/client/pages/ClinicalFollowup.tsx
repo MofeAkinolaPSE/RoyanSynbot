@@ -130,7 +130,7 @@ export default function ClinicalFollowup() {
           <Button size="sm" onClick={() => setNewOpen(true)}><Plus className="mr-1.5 h-4 w-4" />New follow-up</Button>
         </div>} />
 
-      <div data-tour-id="cf-stats" className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+      <div data-tour-id="cf-stats" className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-6">
         <Stat icon={Clock} label="Waiting" value={Number(ep.waiting ?? 0)} tone="warn" />
         <Stat icon={CheckCircle2} label="Ready" value={Number(ep.ready ?? 0)} tone="good" />
         <Stat icon={PhoneCall} label="Awaiting contact" value={Number(ep.awaiting_contact ?? 0)} />

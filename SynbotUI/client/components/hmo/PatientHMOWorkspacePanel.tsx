@@ -21,6 +21,8 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { SectionLabel, DetailRow, HMO } from "@/components/hmo/hmo-shared";
+import { HmoVisitList } from "@/components/hmo/HmoVisitList";
+import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 
 interface PatientRow {
@@ -82,15 +84,13 @@ export function PatientHMOWorkspacePanel({ patient, hmos, onClose, onViewProvide
   const historyBilled = summaries.reduce((n, b: any) => n + Number(b.total_amount ?? b.net_amount ?? 0), 0);
   const historyOutstanding = summaries.reduce((n, b: any) => n + Number(b.amount_pending ?? 0), 0);
 
-  // The visit history, which is what "show the entire history of that patient's
-  // encounter" actually asked for. Uses the patient-scoped endpoint rather than
-  // the queue: the queue excludes migrated rows by design, so a patient with
-  // ten years here returned zero visits.
-  const { data: encData, isLoading: encLoading } = useQuery({
-    queryKey: ["patient-encounters", patient.patient_id],
-    queryFn: () => api.hospital.clinical.listPatientEncounters(patient.patient_id),
+  // One row per visit, as in the patient's Encounters: the consultation, tests and drugs of a day are one visit.
+  const { data: visitsData, isLoading: encLoading } = useQuery({
+    queryKey: ["hmo-patient-visits", patient.patient_id],
+    queryFn: () => api.hospital.coverage.patientVisits(patient.patient_id),
   });
-  const encounters: any[] = encData?.encounters ?? [];
+  const visits: any[] = visitsData?.visits ?? [];
+  const [storyId, setStoryId] = useState<number | null>(null);
 
   const invalidatePolicies = () => {
     void qc.invalidateQueries({ queryKey: ["patient-insurance", patient.patient_id] });
@@ -136,6 +136,12 @@ export function PatientHMOWorkspacePanel({ patient, hmos, onClose, onViewProvide
   function startEdit(p: any) {
     setEditingPolicyId(p.id);
     setEditForm({ hmo_id: String(p.hmo_id ?? ""), membership_id: p.membership_id ?? "", status: p.status ?? "active" });
+  }
+
+  // The visit takes the panel's place (two side panels at once fight over the keyboard); closing it comes back here.
+  if (storyId !== null) {
+    return <EncounterStoryPanel encounterId={storyId} patientName={patient.patient_name ?? undefined} patientMrn={patient.mrn ?? undefined}
+                                claimsForm onClose={() => setStoryId(null)} />;
   }
 
   return (
@@ -238,59 +244,14 @@ export function PatientHMOWorkspacePanel({ patient, hmos, onClose, onViewProvide
               <div className="flex justify-center py-4">
                 <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
               </div>
-            ) : encounters.length === 0 ? (
-              <p className="py-3 text-center text-xs text-muted-foreground">
-                No visits recorded for this patient.
-              </p>
+            ) : visits.length === 0 ? (
+              <p className="py-3 text-center text-xs text-muted-foreground">No visits recorded for this patient.</p>
             ) : (
               <>
-                <DetailRow
-                  label="Total visits"
-                  value={`${encData?.count ?? 0}${
-                    encData?.migrated ? ` (${encData.migrated} before go-live)` : ""
-                  }`}
-                />
-                <p className="mt-0.5 text-xs text-muted-foreground">Click a visit to open its HMO claims form & services.</p>
-                <ul className="mt-1 space-y-1">
-                  {encounters.slice(0, 8).map((e: any) => (
-                    <li key={e.id}>
-                      <button
-                        type="button"
-                        title="Open the HMO claims form for this visit"
-                        onClick={() => window.open(`#/hospital/encounter/${e.id}/claims-form`, "_blank")}
-                        className="flex w-full items-start justify-between gap-2 rounded-md border-b border-border/30 px-1 py-1 text-left last:border-0 transition-colors hover:bg-muted/60"
-                      >
-                        <div className="min-w-0">
-                          <p className="flex items-center gap-1 text-xs font-medium">
-                            <FileText className="h-3 w-3 shrink-0 text-primary" />
-                            {e.department || e.encounter_type || "Visit"}
-                            {e.is_migrated && (
-                              <span className="ml-0.5 text-xs font-normal text-muted-foreground">
-                                · pre go-live
-                              </span>
-                            )}
-                          </p>
-                          {e.chief_complaint && (
-                            <p className="truncate text-xs text-muted-foreground">{e.chief_complaint}</p>
-                          )}
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <div className="text-xs text-muted-foreground">
-                            {e.created_at ? new Date(e.created_at).toLocaleDateString() : "—"}
-                          </div>
-                          <Badge variant="outline" className="text-xs capitalize">
-                            {String(e.status ?? "").replace(/_/g, " ")}
-                          </Badge>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {encounters.length > 8 && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Showing 8 of {encounters.length}.
-                  </p>
-                )}
+                <p className="mb-2 mt-0.5 text-xs text-muted-foreground">
+                  {visits.length} visit{visits.length === 1 ? "" : "s"}. Open a visit to see everything done on it; its claims form lists all of it.
+                </p>
+                <HmoVisitList visits={visits} onOpen={setStoryId} />
               </>
             )}
           </section>

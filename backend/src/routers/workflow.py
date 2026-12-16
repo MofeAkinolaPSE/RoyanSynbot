@@ -18,23 +18,23 @@ class LockRequest(BaseModel):
 
 
 @router.post("/lock_batch")
-async def api_lock_batch(req: LockRequest, request: Request, _u=Depends(require_role("compliance"))):
+def api_lock_batch(req: LockRequest, request: Request, _u=Depends(require_role("compliance"))):
     actor = getattr(request.state, "user", {}).get("sub") if hasattr(request.state, "user") else None
     res = lock_batch(req.batch_id, req.reason or "locked_by_system", actor)
-    await realtime_hub.broadcast("workflow_updates", {
+    realtime_hub.publish("workflow_updates", {
         "event": "batch_locked",
         "batch_id": req.batch_id,
         "reason": req.reason or "locked_by_system",
         "actor": actor,
         "at": datetime.utcnow().isoformat() + "Z",
     })
-    await realtime_hub.broadcast("alerts_updates", {
+    realtime_hub.publish("alerts_updates", {
         "event": "compliance_alert",
         "batch_id": req.batch_id,
         "severity": "high",
         "at": datetime.utcnow().isoformat() + "Z",
     })
-    await realtime_hub.broadcast("finance_updates", {
+    realtime_hub.publish("finance_updates", {
         "event": "compliance_lock_changed",
         "batch_id": req.batch_id,
         "status": "locked",
@@ -49,16 +49,16 @@ class UnlockRequest(BaseModel):
 
 
 @router.post("/unlock_batch")
-async def api_unlock_batch(req: UnlockRequest, request: Request, _u=Depends(require_role("compliance"))):
+def api_unlock_batch(req: UnlockRequest, request: Request, _u=Depends(require_role("compliance"))):
     actor = getattr(request.state, "user", {}).get("sub") if hasattr(request.state, "user") else None
     res = unlock_batch(req.batch_id, actor)
-    await realtime_hub.broadcast("workflow_updates", {
+    realtime_hub.publish("workflow_updates", {
         "event": "batch_unlocked",
         "batch_id": req.batch_id,
         "actor": actor,
         "at": datetime.utcnow().isoformat() + "Z",
     })
-    await realtime_hub.broadcast("finance_updates", {
+    realtime_hub.publish("finance_updates", {
         "event": "compliance_lock_changed",
         "batch_id": req.batch_id,
         "status": "unlocked",
@@ -74,26 +74,26 @@ def api_is_locked(batch_id: str, _u=Depends(verify_jwt)):
 
 
 @router.post("/batch-approve/{batch_id}")
-async def api_batch_approve(batch_id: str, request: Request, _u=Depends(require_role("compliance"))):
+def api_batch_approve(batch_id: str, request: Request, _u=Depends(require_role("compliance"))):
     actor = getattr(request.state, "user", {}).get("sub") if hasattr(request.state, "user") else None
     res = auto_release_batch(batch_id, actor)
     if not res.get("ok"):
         if res.get("error") == "lock_record_not_found":
             raise HTTPException(status_code=404, detail=res["error"])
         raise HTTPException(status_code=400, detail=res.get("error", "batch_approval_failed"))
-    await realtime_hub.broadcast("workflow_updates", {
+    realtime_hub.publish("workflow_updates", {
         "event": "batch_approved",
         "batch_id": batch_id,
         "actor": actor,
         "at": datetime.utcnow().isoformat() + "Z",
     })
-    await realtime_hub.broadcast("finance_updates", {
+    realtime_hub.publish("finance_updates", {
         "event": "batch_approved",
         "batch_id": batch_id,
         "actor": actor,
         "at": datetime.utcnow().isoformat() + "Z",
     })
-    await realtime_hub.broadcast("logistics_updates", {
+    realtime_hub.publish("logistics_updates", {
         "event": "batch_approved",
         "batch_id": batch_id,
         "actor": actor,

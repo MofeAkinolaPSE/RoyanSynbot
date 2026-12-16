@@ -163,7 +163,7 @@ function Kpi({ to, label, value, sub, tone, spark }: { to: string; label: string
   return (
     <div role="link" tabIndex={0} onClick={() => navigate(to)} onKeyDown={(e) => e.key === "Enter" && navigate(to)} title="Open the detail behind this figure"
          className="group flex min-w-0 cursor-pointer flex-col justify-between rounded-xl border bg-card p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md hover:ring-2 hover:ring-primary/30">
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span className="truncate">{label}</span><ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition group-hover:opacity-100" /></div>
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span className="2xl:truncate">{label}</span><ArrowUpRight className="hidden h-3.5 w-3.5 shrink-0 sm:block opacity-0 transition group-hover:opacity-100" /></div>
       <div className={`mt-1 truncate text-[clamp(1rem,1.2vw,1.3rem)] font-bold tabular-nums ${t}`}>{naira(value as any)}</div>
       {spark && spark.length > 1 && (
         <div className="mt-1 h-8">
@@ -174,7 +174,7 @@ function Kpi({ to, label, value, sub, tone, spark }: { to: string; label: string
           </ResponsiveContainer>
         </div>
       )}
-      {sub && <div className="mt-1 truncate text-xs text-muted-foreground" title={sub}>{sub}</div>}
+      {sub && <div className="mt-1 text-xs text-muted-foreground 2xl:truncate" title={sub}>{sub}</div>}
     </div>
   );
 }
@@ -223,7 +223,7 @@ function AgeBars({ buckets, totals }: { buckets: string[]; totals: string[] }) {
     <div className="space-y-2">
       <p className="text-sm"><strong>{naira(all)}</strong> in all{all > 0 && old > 0 ? <>; {((old / all) * 100).toFixed(0)}% of it has waited {buckets[buckets.length - 1].toLowerCase()} days</> : null}.</p>
       {buckets.map((b, i) => (
-        <div key={b} className="grid grid-cols-[90px_1fr_140px] items-center gap-2 text-sm">
+        <div key={b} className="grid grid-cols-[minmax(0,1fr)_auto] gap-y-0.5 max-sm:[&>*:nth-child(2)]:order-last max-sm:[&>*:nth-child(2)]:col-span-2 sm:grid-cols-[90px_1fr_140px] items-center gap-2 text-sm">
           <span className="text-muted-foreground">{b} days</span>
           <div className="h-2.5 rounded-full bg-muted"><div className={`h-2.5 rounded-full ${i >= 3 ? "bg-red-500" : i >= 1 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${(Math.abs(Number(totals[i])) / max) * 100}%` }} /></div>
           <span className="text-right"><Amount value={totals[i]} /></span>

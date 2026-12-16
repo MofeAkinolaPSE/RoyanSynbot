@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useNarrow } from "@/hooks/use-mobile";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -99,17 +100,17 @@ export function RosterCalendar() {
         : <>
           {(r.shifts ?? []).length === 0 && <p className="rounded-lg border bg-card px-4 py-3 text-sm">Nobody is on the roster this month yet.{r.can_edit ? " Use Add to the roster, or click a day." : " HR puts it up; it will show here."}</p>}
           {view === "calendar" ? (
-            <div className="overflow-x-auto rounded-xl border bg-card">
-              <div className="grid min-w-[56rem] grid-cols-7">
-                {WEEK.map((w) => <div key={w} className="border-b bg-muted px-2 py-1.5 text-center text-sm font-bold">{w}</div>)}
+            <div className="rounded-xl border bg-card">
+              <div className="grid grid-cols-1 lg:grid-cols-7">
+                {WEEK.map((w) => <div key={w} className="hidden border-b lg:block bg-muted px-2 py-1.5 text-center text-sm font-bold">{w}</div>)}
                 {days.map((d) => {
                   const list = byDay.get(d) ?? [], isMine = list.some((s) => s.staff_id === r.me), out = !d.startsWith(month);
                   return (
                     <button key={d} type="button" onClick={() => setOpenDay(d)} aria-label={`${longDay(d)}: ${list.length} on the roster`}
-                      className={cn("flex min-h-28 flex-col gap-1 border-b border-r p-1.5 text-left align-top transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        out && "bg-muted/60", isMine && "bg-primary/10 shadow-[inset_0_0_0_2px_hsl(var(--primary))]")}>
+                      className={cn("flex min-w-0 flex-col gap-1 border-b lg:min-h-28 lg:border-r p-1.5 text-left align-top transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        out && "bg-muted/60 max-lg:hidden", isMine && "bg-primary/10 shadow-[inset_0_0_0_2px_hsl(var(--primary))]")}>
                       <span className="flex items-center justify-between">
-                        <span className={cn("inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-sm font-bold", d === r.today && "bg-primary text-primary-foreground", out && "font-normal text-muted-foreground")}>{Number(d.slice(8))}</span>
+                        <span className={cn("inline-flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-sm font-bold", d === r.today && "bg-primary text-primary-foreground", out && "font-normal text-muted-foreground")}><span className="mr-1 lg:hidden">{at(d).toLocaleDateString("en-GB", { weekday: "long" })}</span>{Number(d.slice(8))}</span>
                         {list.length > 0 && <span className="text-xs font-semibold text-muted-foreground">{list.length} in</span>}
                       </span>
                       {list.slice(0, 5).map((s, i) => (
@@ -140,6 +141,7 @@ function PeopleGrid({ r, days, shifts, away, people, onCell }: {
   r: any; days: string[]; shifts: Shift[]; away: { staff_id: string; date: string }[]; people: Person[]; onCell: (staff: string, date: string) => void;
 }) {
   const [everyone, setEveryone] = useState(false);
+  const narrow = useNarrow(1100);
   const at2 = useMemo(() => {
     const m = new Map<string, Shift[]>();
     for (const s of shifts) { const k = `${s.staff_id} ${s.date}`; m.set(k, [...(m.get(k) ?? []), s]); }
@@ -151,7 +153,22 @@ function PeopleGrid({ r, days, shifts, away, people, onCell }: {
     .sort((a, b) => Number(b.id === r.me) - Number(a.id === r.me) || Number(busy.has(b.id)) - Number(busy.has(a.id)) || a.name.localeCompare(b.name));
   return (
     <div className="space-y-2">
-      <div className="max-h-[70vh] overflow-auto rounded-xl border bg-card">
+      {/* no room for a column a day: each person with the days they work */}
+      {narrow ? <ul className="divide-y rounded-xl border bg-card">{rows.map((p) => (
+        <li key={p.id} className={cn("space-y-1.5 px-3 py-2", p.id === r.me && "bg-primary/10")}>
+          <p className="font-semibold">{p.name}{p.id === r.me && " (you)"} <span className="text-xs font-normal text-muted-foreground">{p.designation || p.department}</span></p>
+          <div className="flex flex-wrap gap-1">
+            {days.filter((d) => at2.has(`${p.id} ${d}`) || gone.has(`${p.id} ${d}`)).map((d) => {
+              const here = at2.get(`${p.id} ${d}`) ?? [];
+              return <button key={d} type="button" onClick={() => onCell(p.id, d)} aria-label={`${p.name}, ${longDay(d)}`}
+                className={cn("rounded px-1.5 py-1 text-xs font-bold", here.length ? TONE[here[0].code] : TONE.away)}>
+                {at(d).toLocaleDateString("en-GB", { weekday: "short" })} {Number(d.slice(8))} · {here.length ? SHORT[here[0].code] : "away"}</button>;
+            })}
+            {!days.some((d) => at2.has(`${p.id} ${d}`) || gone.has(`${p.id} ${d}`)) && <span className="text-xs text-muted-foreground">No shifts this month.</span>}
+            {r.can_edit && <button type="button" onClick={() => onCell(p.id, days.includes(r.today) ? r.today : days[0])} className="rounded border px-1.5 py-1 text-xs font-semibold text-primary">Add a shift</button>}
+          </div>
+        </li>))}</ul> :
+      <div data-no-fit className="max-h-[70vh] overflow-auto rounded-xl border bg-card">
         <table className="border-separate border-spacing-0 text-sm">
           <thead><tr>
             <th className="sticky left-0 top-0 z-20 min-w-48 border-b border-r bg-muted px-2 py-1.5 text-left">Name</th>
@@ -179,7 +196,7 @@ function PeopleGrid({ r, days, shifts, away, people, onCell }: {
             );
           })}</tbody>
         </table>
-      </div>
+      </div>}
       {!r.can_edit && rows.length < people.length && <Button size="sm" variant="outline" onClick={() => setEveryone(true)}>Show the {people.length - rows.length} with no shifts this month too</Button>}
     </div>
   );

@@ -163,6 +163,23 @@
     @apply border-border;
   }
 
+  /* Everything is sized from here (text, spacing, the menu), so the whole app fits the screen it is on (client, 16 Dec
+     2026): full size from 1536px up, a little smaller on a laptop or a zoomed-in page, never below 14px. In percent, so
+     a person's own browser text size still counts. */
+  html {
+    font-size: clamp(87.5%, 25% + 0.78125vw, 100%);
+    -webkit-text-size-adjust: 100%;
+  }
+  @media (max-width: 1023px) {
+    html { font-size: 93.75%; }
+  }
+  @media (max-width: 639px) {
+    [data-page] > .p-6 { padding: 0; }   /* the page already has its margin; a phone has no room for two */
+  }
+  @media print {
+    html { font-size: 100%; }
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
     background-image:
@@ -171,8 +188,12 @@
   }
 
   :where(p, span, li, h1, h2, h3, h4, h5, h6, a, button, label, td, th) {
-    overflow-wrap: anywhere;
-    word-break: break-word;
+    overflow-wrap: break-word;   /* breaks a word only when it cannot fit; "anywhere" let narrow columns stack letters */
+  }
+
+  /* Phones and tablets (Dec 2026): a grid column grew to its longest line and pushed the page off the side. */
+  @media (max-width: 1023px) {
+    .grid > * { min-width: 0; }
   }
 
   pre,
@@ -225,7 +246,7 @@
 /* Patient chart (PCE): everything stays on one screen, but every word must read at a glance - larger, darker,
    slightly bolder text (clinicians asked: the grey was too faint and too small). */
 .pce-readable { color: hsl(var(--foreground)); }
-.pce-readable .text-xs { font-size: 0.8125rem; line-height: 1.15rem; }
+.pce-readable .text-xs { font-size: max(0.8125rem, 12.5px); line-height: 1.15rem; }
 .pce-readable .text-sm { font-size: 0.9375rem; line-height: 1.35rem; }
 .pce-readable .text-muted-foreground { color: hsl(var(--foreground) / 0.88); }
 .pce-readable .text-xs, .pce-readable .text-sm { font-weight: 500; }
@@ -245,8 +266,8 @@
 .border-border\/30, .border-border\/40, .border-border\/50, .border-border\/60, .border-border\/70 { border-color: hsl(var(--border)); }
 
 /* The smallest labels, written at 10-11px in places, are never smaller than this. */
-.text-\[9px\], .text-\[10px\] { font-size: 0.78rem; line-height: 1.1rem; }
-.text-\[11px\], .text-\[12px\] { font-size: 0.84rem; line-height: 1.2rem; }
+.text-\[9px\], .text-\[10px\] { font-size: max(0.78rem, 12px); line-height: 1.1rem; }
+.text-\[11px\], .text-\[12px\] { font-size: max(0.84rem, 12.5px); line-height: 1.2rem; }
 
 /* The chosen tab is solid blue: grey words inside it turn white, and a count in it becomes a white pill. */
 [role="tab"][data-state="active"] .text-muted-foreground { color: inherit; }
@@ -262,6 +283,21 @@
 .pw-table td .tabular-nums, .pw-table td .font-mono, .pw-table td.tabular-nums, .pw-table td.font-mono { overflow-wrap: normal; white-space: nowrap; }
 .pw-table td > div.flex:not(.flex-col), .pw-table td > span.flex:not(.flex-col) { flex-wrap: wrap; row-gap: 0.25rem; }
 
+/* Phones (Dec 2026). A heading beside buttons was squeezed to a few letters a line: the buttons now drop below it.
+   Capital-letter labels lose their extra spacing so words stay whole. Rows of entry boxes (bill lines, journal
+   lines) give the first box the full width and sit the rest two by two. */
+@media (max-width: 639px) {
+  .flex.justify-between:not(.flex-col):has(> :is(h1, h2, h3), > div > :is(h1, h2, h3)) { flex-wrap: wrap; gap: 0.5rem; }
+  .uppercase.tracking-wide, .uppercase.tracking-wider { letter-spacing: 0; }
+  .tabular-nums { overflow-wrap: normal; }   /* an amount never breaks in the middle */
+  /* names and numbers in a table's first columns keep a readable width; the table scrolls sideways inside its card */
+  .pw-table td:nth-child(-n+2):not(.text-right):not([class*="w-"]):not(:has(> input, > [role="checkbox"])) { min-width: 6.5rem; }
+  .pw-table th, .pw-table td { padding-left: 0.375rem; padding-right: 0.375rem; }
+  .pw-entry-row { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .pw-entry-row > :first-child { grid-column: 1 / -1; }
+  .pw-entry-head { display: none !important; }
+}
+
 /* Formatted report text (RichTextEditor / RichText): Tailwind's reset removes list bullets and heading sizes */
 @layer components {
   .rich-text ul { list-style: disc; padding-left: 1.5rem; }
@@ -272,4 +308,97 @@
   .rich-text h2 { font-size: 1.3em; font-weight: 700; }
   .rich-text h3 { font-size: 1.15em; font-weight: 700; }
   .rich-text b, .rich-text strong { font-weight: 700; }
+}
+
+/* Tables fit their space at any zoom (lib/fit-tables.ts decides; this is the look). Screen only: print keeps the table. */
+@media screen {
+  table[data-fit] { width: 100% !important; min-width: 0 !important; }
+  table:is([data-fit="snug"], [data-fit="tight"]) > thead th { white-space: normal !important; height: auto; min-width: 0 !important; }
+  table:is([data-fit="snug"], [data-fit="tight"]) > * > tr > :is(td, th) { padding-left: 0.3rem; padding-right: 0.3rem; min-width: 0 !important; font-size: 0.875rem; }
+  table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td:not(.tabular-nums, .text-right, .font-mono),
+  table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td .whitespace-nowrap:not(button, a, .tabular-nums, .font-mono) { white-space: normal !important; }
+  table[data-fit="tight"] > * > tr > :is(td, th), table[data-fit="tight"] > * > tr > :is(td, th) *:not(svg, svg *) { white-space: normal !important; min-width: 0; }
+  table[data-fit="tight"] > * > tr > td .flex:not(.flex-col) { flex-wrap: wrap; }
+
+  table[data-fit="stack"] > thead { display: none; }
+  table[data-fit="stack"] > tbody > tr:has(> [data-blank]):not(:has(> :not([data-blank]))) { display: none !important; }   /* an empty line of a form */
+  :where(table[data-fit="stack"]), :where(table[data-fit="stack"]) > :where(tbody, tfoot, caption),
+  :where(table[data-fit="stack"]) > :where(tbody, tfoot) > tr,
+  :where(table[data-fit="stack"]) > :where(tbody, tfoot) > tr > :where(td, th) { display: block; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr { padding: 0.5rem 0.625rem; border-bottom: 1px solid hsl(var(--border)); }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th) {
+    position: static !important; width: auto !important; min-width: 0 !important; max-width: none !important; height: auto !important;
+    padding: 0.15rem 0 0.15rem 40% !important; text-align: left !important; white-space: normal !important; overflow: visible;
+    overflow-wrap: anywhere; border: 0; font-weight: inherit;
+  }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th)::after { content: ""; display: block; clear: both; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th)::before {
+    content: attr(data-label); float: left; width: 62%; margin-left: -66.667%; overflow-wrap: break-word;
+    font-family: inherit; font-size: 0.875rem; font-weight: 500; color: hsl(var(--muted-foreground));
+  }
+  /* no heading over it (buttons, messages, totals): the full width */
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is([data-label=""], :not([data-label])) { padding-left: 0 !important; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is([data-label=""], :not([data-label]))::before { content: none; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > [data-blank] { display: none; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th) *:not(svg, svg *) { max-width: 100%; min-width: 0; white-space: normal !important; overflow-wrap: anywhere; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th) .flex:not(.flex-col) { flex-wrap: wrap; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th) :is(.truncate, .whitespace-nowrap):not(button, .inline-flex) { white-space: normal; max-width: none; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th) :is(.justify-end, .justify-center) { justify-content: flex-start; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th) .items-end { align-items: flex-start; }
+}
+
+/* Any zoom, any phone (client, 16 Dec 2026): nothing is wider than the screen. Zooming in makes the page narrower, so
+   these work for both. A button or label wraps its words only when it is wider than the screen; a row of buttons or
+   entry boxes goes onto the next line; tiles go fewer across. */
+@media screen and (max-width: 1023px) {
+  :is(.flex, .inline-flex):not(.flex-col):is(.items-end, :has(> button ~ button), :has(> button ~ a), :has(> a ~ button), :has(> select), :has(> div > select), :has(> input ~ button), :has(> input ~ input)) { flex-wrap: wrap; }
+  .flex-wrap > * { max-width: 100%; }
+  .flex-wrap > :not([class*="min-w-["], .flex-1) { min-width: 0; }
+  .flex-wrap > .flex-1:not([class*="min-w-["]) { min-width: min(100%, 9rem); }   /* words keep room; what follows drops below */
+}
+/* Columns of a set width squeeze the rest on a small screen: there the words set the widths. */
+@media screen and (max-width: 1279px) { table.table-fixed { table-layout: auto; } }
+
+/* Tiles that go 4 to 6 across only where each keeps room for an amount like ₦1,234,567.50; otherwise fewer across. */
+.grid { --cols-4: initial; --cols-5: initial; --cols-6: initial; }
+@media screen and (min-width: 640px) {
+  .grid:is([class*=":grid-cols-4"], [class*=":grid-cols-5"], [class*=":grid-cols-6"]):not(:has(> [class*="col-span-"])) {
+    --cols-4: repeat(auto-fill, minmax(max(12rem, 100% / 5 + 0.1px), 1fr));
+    --cols-5: repeat(auto-fill, minmax(max(12rem, 100% / 6 + 0.1px), 1fr));
+    --cols-6: repeat(auto-fill, minmax(max(12rem, 100% / 7 + 0.1px), 1fr));
+  }
+}
+@media screen and (max-width: 639px) {
+  :root { --pad-5: 0.875rem; --pad-6: 1rem; --pad-8: 1rem; }
+  input, select, textarea, video, canvas { max-width: 100%; }
+  :is(button, a, div, span).inline-flex.whitespace-nowrap { white-space: normal; max-width: 100%; flex-shrink: 0; }
+  :is(button, a).inline-flex.whitespace-nowrap:is(.h-8, .h-9, .h-10, .h-11, .h-7, .h-6) { height: auto; }
+  :is(button, a).inline-flex.whitespace-nowrap.h-11 { min-height: 2.75rem; }
+  :is(button, a).inline-flex.whitespace-nowrap.h-10 { min-height: 2.5rem; }
+  :is(button, a).inline-flex.whitespace-nowrap.h-9 { min-height: 2.25rem; }
+  :is(button, a).inline-flex.whitespace-nowrap.h-8 { min-height: 2rem; }
+  :is(button, a).inline-flex.whitespace-nowrap.h-7 { min-height: 1.75rem; }
+  :is(button, a).inline-flex.whitespace-nowrap.h-6 { min-height: 1.5rem; }
+  .inline-flex:is(.h-8, .h-9, .h-10):has(> button ~ button) { height: auto; }
+  .flex.justify-between:not(.flex-col):has(button, select, input) { flex-wrap: wrap; }
+  :is(button, a).whitespace-nowrap { white-space: normal; }
+  .inline-flex.whitespace-nowrap:not(button, a) { overflow-wrap: break-word; }
+  .flex:not(.flex-col) > div:has(> :is(select, input, p)) { min-width: 0; }
+  .flex-wrap:not(.flex-col) > div[class*="min-w-["]:has(> :is(select, input, p)) { min-width: min(100%, 12rem); }   /* its buttons drop below it */
+  .flex.justify-between:not(.flex-col):has(> .inline-flex.whitespace-nowrap) { flex-wrap: wrap; }
+  h3.flex:not(.flex-col), h4.flex:not(.flex-col), p.flex:not(.flex-col, .truncate) { flex-wrap: wrap; }
+  .flex:not(.flex-wrap) > .flex-1 { min-width: 0; }
+  .pl-8 { padding-left: 2rem; }   /* room for the search icon */
+  .pr-8 { padding-right: 2rem; }
+  .grid.grid-cols-4, .grid.grid-cols-5, .grid.grid-cols-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media screen and (max-width: 359px) {
+  .grid:is(.grid-cols-2, .grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6) { grid-template-columns: minmax(0, 1fr); }
+  .grid > [class*="col-span-"] { grid-column: 1 / -1; }
+  /* so narrow that a name beside its value leaves a word a line: the name goes above */
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th) { padding-left: 0 !important; }
+  table[data-fit="stack"] > :is(tbody, tfoot) > tr > :is(td, th)::before { float: none; display: block; width: auto; margin-left: 0; }
+  [class*="min-w-["] { min-width: min(100%, 12rem); }
+  .flex:not(.flex-col, button):is(.justify-between, .justify-end, :has(> :is(button, a, select, .relative, .inline-flex))) { flex-wrap: wrap; }
+  .flex > .shrink-0:not(svg, img, button, [class*="h-"]) { flex-shrink: 1; }
 }

@@ -1682,7 +1682,7 @@ def get_refresh_token_record(token_hash: str) -> dict | None:
     try:
         resp = (
             db.table(TABLE_REFRESH_TOKENS)
-            .select("id,user_id,token_hash,expires_at,revoked_at")
+            .select("id,user_id,token_hash,expires_at,revoked_at,replaced_by")
             .eq("token_hash", token_hash)
             .limit(1)
             .execute()

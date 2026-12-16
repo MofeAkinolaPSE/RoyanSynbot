@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -41,7 +42,7 @@ from src.constants import (
 )
 from src.cache import invalidate_cache_tags
 from src.db import audit_event, db
-from src.middleware import verify_jwt
+from src.middleware import require_role, verify_jwt
 from src.services.patient_context import invalidate_patient_context
 from src.services.realtime import realtime_hub
 from src.services.signatures import attach_signatures
@@ -1027,7 +1028,7 @@ async def doctors_today(user=Depends(verify_jwt)):
                 WITH d AS (
                   SELECT s.id::text AS id, s.full_name, s.department, s.specialty, s.user_id
                   FROM royan_staff s
-                  WHERE s.role='doctor' AND s.quarantined_at IS NULL AND COALESCE(s.is_active, true)),
+                  WHERE royan_sees_patients(s.id)),   -- doctors only: managers and administrators are not offered (migration 328)
                 room AS (SELECT doctor_id::text AS id, room FROM royan_room_assignments WHERE assigned_on=CURRENT_DATE),
                 clock AS (SELECT DISTINCT user_id FROM staff_time_sessions WHERE ended_at IS NULL),
                 -- signed in to Roy and active in the last few minutes counts as in today
@@ -1069,6 +1070,36 @@ async def doctors_today(user=Depends(verify_jwt)):
     for r in rows:
         r["on_seat"] = bool((r["room"] or r["on_clock"] or r["online"] or r["rostered"]) and not r["on_leave"])
     return {"doctors": rows, "on_seat": sum(1 for r in rows if r["on_seat"]), "total": len(rows)}
+
+
+class DoctorListing(BaseModel):
+    listed: Optional[bool] = None   # true / false: an administrator's decision; null: go by the staff record
+
+
+@router.get("/doctors-listed")
+def doctors_listed(user=Depends(require_role("admin", "management", "hr"))):
+    """Who was taken off (or put on) the doctors' list by hand, to undo it."""
+    from src.fin.db import q, tx
+    with tx() as conn:
+        return {"staff": q(conn, """SELECT id::text AS id, full_name, designation, department, listed_as_doctor AS listed FROM royan_staff
+                                    WHERE listed_as_doctor IS NOT NULL ORDER BY full_name""")}
+
+
+@router.patch("/doctors/{staff_id}/listed")
+def set_doctor_listed(staff_id: str, payload: DoctorListing, user=Depends(require_role("admin", "management", "hr"))):
+    """Take a person off the doctors' list (front desk, rota, booking, emergencies) who is not a doctor, or put them back."""
+    from src.fin.db import q1, tx
+    try:
+        uuid.UUID(staff_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Staff member not found")
+    with tx() as conn:
+        row = q1(conn, "UPDATE royan_staff SET listed_as_doctor = %s WHERE id = %s RETURNING full_name", (payload.listed, staff_id))
+    if not row:
+        raise HTTPException(status_code=404, detail="Staff member not found")
+    audit_event("doctor_listing_set", {"name": row["full_name"], "listed": payload.listed}, actor_id=user.get("sub"),
+                subject_type="staff", subject_id=staff_id)
+    return {"ok": True}
 
 
 @router.get("/nurses-online")
@@ -1301,7 +1332,7 @@ def triage_encounter(encounter_id: int, payload: TriageRequest, user=Depends(ver
 
 
 @router.post("/encounters/{encounter_id}/nurse-done")
-async def nurse_assessment_done(encounter_id: int, user=Depends(verify_jwt)):
+def nurse_assessment_done(encounter_id: int, user=Depends(verify_jwt)):
     """Nurse marks vitals recorded — patient ready for doctor."""
     encounter = _get_encounter(encounter_id)
     _assert_transition(encounter["status"], "nurse_assessment")
@@ -1320,7 +1351,7 @@ async def nurse_assessment_done(encounter_id: int, user=Depends(verify_jwt)):
 
 
 @router.patch("/encounters/{encounter_id}/assign-nurse")
-async def assign_nurse(encounter_id: int, payload: AssignNurseRequest, user=Depends(verify_jwt)):
+def assign_nurse(encounter_id: int, payload: AssignNurseRequest, user=Depends(verify_jwt)):
     """Assign (or clear) the nurse responsible for this patient's care —
     Hope's Outpatient Dashboard has this as a per-row dropdown; this app had
     no such concept at all until now."""
@@ -1348,7 +1379,7 @@ async def assign_nurse(encounter_id: int, payload: AssignNurseRequest, user=Depe
 
 
 @router.post("/encounters/{encounter_id}/call")
-async def call_patient(encounter_id: int, payload: CallPatientRequest, user=Depends(verify_jwt)):
+def call_patient(encounter_id: int, payload: CallPatientRequest, user=Depends(verify_jwt)):
     """Doctor calls patient into the consulting room — appears on display board."""
     encounter = _get_encounter(encounter_id)
     _assert_transition(encounter["status"], "called")
@@ -1371,7 +1402,7 @@ async def call_patient(encounter_id: int, payload: CallPatientRequest, user=Depe
 
 
 @router.post("/encounters/{encounter_id}/consult")
-async def record_consultation(encounter_id: int, payload: ConsultRequest, user=Depends(verify_jwt)):
+def record_consultation(encounter_id: int, payload: ConsultRequest, user=Depends(verify_jwt)):
     encounter = _get_encounter(encounter_id)
     # ENCOUNTER_STATUS_TRANSITIONS allows a "consulting" self-loop specifically so
     # this can be re-called on an already-consulting encounter to (re)assign the
@@ -1424,7 +1455,7 @@ async def record_consultation(encounter_id: int, payload: ConsultRequest, user=D
 
 
 @router.post("/encounters/{encounter_id}/pause")
-async def pause_consultation(encounter_id: int, payload: PauseConsultationRequest, user=Depends(verify_jwt)):
+def pause_consultation(encounter_id: int, payload: PauseConsultationRequest, user=Depends(verify_jwt)):
     """Mark a consultation paused without changing its queue status — a
     display/ops-awareness flag, not a workflow state (the department blueprint
     names Pause/Resume as a quick action with no backing status of its own)."""
@@ -1444,7 +1475,7 @@ async def pause_consultation(encounter_id: int, payload: PauseConsultationReques
 
 
 @router.post("/encounters/{encounter_id}/resume")
-async def resume_consultation(encounter_id: int, user=Depends(verify_jwt)):
+def resume_consultation(encounter_id: int, user=Depends(verify_jwt)):
     encounter = _get_encounter(encounter_id)
     db.table(TABLE_ENCOUNTERS).update({"paused_at": None, "paused_reason": None}).eq("id", encounter_id).execute()
     invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
@@ -1456,7 +1487,7 @@ async def resume_consultation(encounter_id: int, user=Depends(verify_jwt)):
 
 
 @router.post("/encounters/{encounter_id}/end-consultation")
-async def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=Depends(verify_jwt)):
+def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=Depends(verify_jwt)):
     """One-click 'End Consultation': evaluates what was ordered during the
     visit and auto-routes the encounter to the correct next queue, matching
     the department standard's requirement that ending a consultation triggers
@@ -1506,7 +1537,7 @@ async def end_consultation(encounter_id: int, payload: EndConsultationRequest, u
             "routing_reason": f"already {target.replace('_', ' ')} — {reason}",
             "evidence": {"pending_labs": len(pending_labs), "pending_prescriptions": len(pending_rx)},
             # still bill what was ordered since: this path used to return before billing
-            "billing": await _send_to_cashier(encounter_id, user),
+            "billing": _send_to_cashier(encounter_id, user),
         }
 
     _assert_transition(encounter["status"], target)
@@ -1527,23 +1558,22 @@ async def end_consultation(encounter_id: int, payload: EndConsultationRequest, u
         "ok": True, "encounter_id": encounter_id, "status": target, "routed_to": target,
         "routing_reason": reason,
         "evidence": {"pending_labs": len(pending_labs), "pending_prescriptions": len(pending_rx)},
-        "billing": await _send_to_cashier(encounter_id, user),
+        "billing": _send_to_cashier(encounter_id, user),
     }
 
 
-async def _send_to_cashier(encounter_id: int, user: dict) -> dict:
+def _send_to_cashier(encounter_id: int, user: dict) -> dict:
     """Bill what the doctor ordered (lab, drugs; scans on a Scancare bill) so the patient pays before the services."""
-    from fastapi.concurrency import run_in_threadpool
     from src.services import stage_billing
     try:
-        return await run_in_threadpool(stage_billing.bill_orders, encounter_id, user)
+        return stage_billing.bill_orders(encounter_id, user)
     except Exception as exc:
         logger.exception("Send-to-cashier billing failed for encounter %s: %s", encounter_id, exc)
         return {"bills": [], "error": "The orders could not be billed - the cashier can bill them from the encounter."}
 
 
 @router.post("/encounters/{encounter_id}/send-to-cashier")
-async def send_to_cashier(encounter_id: int, user=Depends(verify_jwt)):
+def send_to_cashier(encounter_id: int, user=Depends(verify_jwt)):
     """Doctor (or cashier): bill everything ordered so far that is not on a bill yet.
 
     Also called straight after an order is placed from the doctor's side-panel tabs (Prescribe, Lab, Imaging,
@@ -1553,11 +1583,11 @@ async def send_to_cashier(encounter_id: int, user=Depends(verify_jwt)):
     enc = _get_encounter(encounter_id)
     if (enc.get("encounter_type") or "outpatient") != "outpatient" or enc.get("bed_id"):
         return {"ok": True, "bills": [], "admitted": True}
-    return {"ok": True, **(await _send_to_cashier(encounter_id, user))}
+    return {"ok": True, **(_send_to_cashier(encounter_id, user))}
 
 
 @router.post("/encounters/{encounter_id}/advance")
-async def advance_encounter(encounter_id: int, payload: AdvanceRequest, user=Depends(verify_jwt)):
+def advance_encounter(encounter_id: int, payload: AdvanceRequest, user=Depends(verify_jwt)):
     encounter = _get_encounter(encounter_id)
     _assert_transition(encounter["status"], payload.new_status)
     if payload.new_status == "discharged":
@@ -1607,7 +1637,7 @@ def assert_summary_finished(text: Optional[str]) -> None:
 
 
 @router.post("/encounters/{encounter_id}/discharge")
-async def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depends(verify_jwt)):
+def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depends(verify_jwt)):
     encounter = _get_encounter(encounter_id)
     _assert_transition(encounter["status"], "discharged")
     assert_summary_finished(payload.discharge_summary)
@@ -2039,7 +2069,7 @@ class AdmissionDecision(BaseModel):
 
 
 @router.post("/encounters/{encounter_id}/request-admission", status_code=201)
-async def request_admission(
+def request_admission(
     encounter_id: int, payload: AdmissionRequestCreate, user=Depends(verify_jwt)
 ):
     """Doctor asks for a bed. Raises the ticket the nursing board reads."""

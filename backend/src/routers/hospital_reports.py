@@ -22,6 +22,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 
 from src.db import db
+from src.fin.db import q, tx
 from src.middleware import verify_jwt
 from src.constants import (
     TABLE_ENCOUNTERS,
@@ -294,19 +295,19 @@ def financial_summary(
 @router.get("/patient-demographics")
 def patient_demographics(user=Depends(verify_jwt)):
     """Age band + gender distribution of registered patients."""
-    patients = db.table(TABLE_PATIENTS).select(
-        "date_of_birth,gender"
-    ).execute().data or []
+    # counted by the database: reading every patient here held up everyone else's work for over a second
+    with tx() as conn:
+        rows = q(conn, f"SELECT date_of_birth::text AS dob, gender, COUNT(*) AS n FROM {TABLE_PATIENTS} GROUP BY 1, 2")
 
     age_bands: dict = defaultdict(int)
     genders: dict   = defaultdict(int)
 
-    for p in patients:
-        age_bands[_age_band(p.get("date_of_birth"))] += 1
-        genders[str(p.get("gender") or "unknown").lower()] += 1
+    for p in rows:
+        age_bands[_age_band(p["dob"])] += p["n"]
+        genders[str(p["gender"] or "unknown").lower()] += p["n"]
 
     return {
-        "total_patients": len(patients),
+        "total_patients": sum(p["n"] for p in rows),
         "by_age_band":    dict(age_bands),
         "by_gender":      dict(genders),
     }
