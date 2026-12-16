@@ -10,6 +10,7 @@ Endpoints:
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -93,7 +94,16 @@ class PatientCreate(BaseModel):
         return v
 
 
+# Who the patient is. Once on file, only an administrator changes it (client, 16 Dec 2026): a wrong edit here puts one
+# person's record under another's name. A blank one can be filled in by anyone who can edit the patient.
+IDENTITY_FIELDS = {"first_name": "first name", "last_name": "last name", "gender": "gender", "date_of_birth": "date of birth"}
+
+
 class PatientUpdate(BaseModel):
+    first_name: Optional[str] = Field(None, max_length=100)
+    last_name: Optional[str] = Field(None, max_length=100)
+    date_of_birth: Optional[date] = None
+    gender: Optional[str] = None
     middle_name: Optional[str] = Field(None, max_length=100)
     phone: Optional[str] = Field(None, max_length=20)
     email: Optional[str] = Field(None, max_length=254)
@@ -114,6 +124,41 @@ class PatientUpdate(BaseModel):
     external_id: Optional[str] = Field(None, max_length=100)
 
     model_config = {"extra": "ignore"}
+
+    @field_validator("gender")
+    @classmethod
+    def _valid_gender(cls, v):
+        if v is None or v not in ("male", "female", "other", "prefer_not_to_say"):
+            raise ValueError("gender must be male, female, other or prefer_not_to_say")
+        return v
+
+    @field_validator("first_name", "last_name")
+    @classmethod
+    def _named(cls, v):
+        if not (v or "").strip():
+            raise ValueError("the patient's first and last name cannot be blank")
+        return " ".join(v.split())
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def _born(cls, v):
+        if v is None or v > date.today() or v.year < 1900:
+            raise ValueError("date of birth must be a real date, not in the future")
+        return v
+
+
+def identity_changes(patient: dict, updates: dict) -> dict:
+    """The identity details in `updates` that differ from the record: {field: (from, to)}."""
+    out = {}
+    for f in IDENTITY_FIELDS:
+        if f not in updates:
+            continue
+        old, new = str(patient.get(f) or "").strip(), str(updates[f] or "").strip()
+        if old.lower() in ("unknown", "not recorded"):   # the import's way of saying blank
+            old = ""
+        if (old[:10] != new[:10]) if f == "date_of_birth" else (old.lower() != new.lower() if f == "gender" else old != new):
+            out[f] = (old or None, new)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -311,16 +356,16 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
                next_of_kin_phone, father_name, place_of_birth, hmo_provider, hmo_id, is_active, blood_group, genotype,
                allergies, registered_at, registered_entity, patient_type, staff_scheme_id
         FROM (
-            SELECT *,
+            SELECT c.*,
                    CASE WHEN lower(mrn) = %s OR lower(coalesce(hmo_id, '')) = %s
                              OR (%s <> '' AND phone_intl = %s) THEN 0
-                        WHEN {name} = %s OR {short} = %s OR {rname} = %s THEN 1
-                        WHEN {name} ~ %s THEN 2
-                        WHEN {name} LIKE %s THEN 3
+                        WHEN _name = %s OR _short = %s OR _rname = %s THEN 1
+                        WHEN _name ~ %s THEN 2
+                        WHEN _name LIKE %s THEN 3
                         WHEN {word_conds} THEN 4
                         ELSE 5 END AS _rank
-            FROM royan_patients
-            WHERE ({word_conds}) OR {id_conds}
+            FROM (SELECT *, {name} AS _name, {short} AS _short, {rname} AS _rname   -- tidied once per patient, not once per comparison
+                  FROM royan_patients WHERE ({word_conds}) OR {id_conds} OFFSET 0) c
         ) m
         ORDER BY _rank, upper(first_name), upper(last_name), id
         LIMIT %s"""
@@ -594,6 +639,17 @@ def update_patient(mrn: str, payload: PatientUpdate, user=Depends(verify_jwt)):
     if "blood_type" in updates and "blood_group" not in updates:
         updates["blood_group"] = updates.pop("blood_type")
     updates.pop("blood_type", None)
+    changed = identity_changes(patient, updates)
+    locked = [IDENTITY_FIELDS[f] for f, (old, _) in changed.items() if old]
+    if locked and "admin" not in (user.get("roles") or []):
+        raise HTTPException(status_code=403, detail=f"Only an administrator can change a patient's {' and '.join(locked)} once it is on file. Ask an administrator to correct it.")
+    for f in IDENTITY_FIELDS:   # unchanged ones are not rewritten
+        if f in updates and f not in changed:
+            updates.pop(f)
+    if "date_of_birth" in updates:
+        updates["date_of_birth"] = updates["date_of_birth"].isoformat()
+    if not updates:
+        return {"ok": True, "mrn": mrn, "updated_fields": []}
 
     try:
         from datetime import datetime, timezone
@@ -605,7 +661,8 @@ def update_patient(mrn: str, payload: PatientUpdate, user=Depends(verify_jwt)):
 
     audit_event(
         "patient_updated",
-        {"fields": list(updates.keys())},
+        {"fields": list(updates.keys()),
+         **({"identity": {f: {"from": a, "to": b} for f, (a, b) in changed.items()}} if changed else {})},
         actor_id=user.get("sub"),
         subject_type="patient",
         subject_id=str(patient["id"]),

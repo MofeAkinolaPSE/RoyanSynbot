@@ -1,28 +1,63 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, PenLine, RotateCcw } from "lucide-react";
+import { CheckCircle2, Loader2, LogOut, PenLine, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
 import { ClaimsForm } from "@/pages/HospitalInvoice";
 
 /**
- * The signing tablet (walkthrough, 9 Dec 2026). A pen tablet at the pharmacy stays open on this page, signed in.
- * When the pharmacist presses "Send to signing tablet", the patient's name and what they are signing for appear here
- * with a large pad; the patient signs with the pen (or a finger) and taps Done. The signature goes straight onto the
- * visit's HMO claims form, and the pharmacist's screen shows it as signed.
+ * The signing tablet (walkthrough, 9 Dec 2026; client, 16 Dec 2026). An iPad at the pharmacy stays open here, signed in
+ * with its own account (role "Signing tablet"), which opens nothing else. When the pharmacist opens the patient's
+ * signature, the whole claims form comes up here by itself; the patient taps the signature line, signs on the pad that
+ * opens, and presses Save. The signature goes onto the claims form and the pharmacist's screen shows it.
  *
- * Open it at  https://<server>/#/signing-tablet  (add ?station=<name> if more than one desk has a tablet).
+ * The screen is kept awake while this page is open (where the browser allows it; the iPad's Auto-Lock set to Never does
+ * the same). The cashier's tablet is the same page with "Cashier" chosen, for receipts.
  */
+const STATIONS = [{ key: "pharmacy", label: "Pharmacy" }, { key: "cashier", label: "Cashier" }];
+const STORE = "signing-station";
+
+/** Keep the screen on. The lock is dropped whenever the page is hidden, so it is asked for again when it comes back. */
+function useScreenAwake() {
+  useEffect(() => {
+    let lock: any = null;
+    let gone = false;
+    const take = async () => {
+      if (document.visibilityState !== "visible" || (lock && !lock.released)) return;
+      try {
+        const l = await (navigator as any).wakeLock?.request("screen");
+        if (gone) void l?.release(); else lock = l;
+      } catch { /* not allowed (low battery, old iPad): Auto-Lock = Never covers it */ }
+    };
+    void take();
+    document.addEventListener("visibilitychange", take);
+    document.addEventListener("pointerdown", take);
+    return () => {
+      gone = true;
+      document.removeEventListener("visibilitychange", take);
+      document.removeEventListener("pointerdown", take);
+      void lock?.release?.();
+    };
+  }, []);
+}
+
 export default function SigningTablet() {
-  const station = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("station") || "pharmacy";
+  useScreenAwake();
+  const { logout } = useAuth();
+  const fromUrl = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("station");
+  const [station, setStation] = useState(() => fromUrl || localStorage.getItem(STORE) || "pharmacy");
   const qc = useQueryClient();
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["signing-station", station],
     queryFn: () => api.hospital.coverage.signStation(station),
-    refetchInterval: 2_000,
+    refetchInterval: 1_500,
+    refetchIntervalInBackground: true,
+    staleTime: 0,
   });
-  const req = data?.request ?? null;
   const [done, setDone] = useState<string | null>(null);
+  // What is on the screen stays until it is signed or taken back: the next patient's form never slides in under a pen.
+  const req = data?.request ?? null;
 
   useEffect(() => {
     if (!done) return;
@@ -30,45 +65,121 @@ export default function SigningTablet() {
     return () => clearTimeout(t);
   }, [done]);
 
+  // The page stays open for weeks: while nobody is signing and the server answers, load the newest version twice a day.
+  const idle = !req && !done && !!data && !isError;
+  useEffect(() => {
+    if (!idle) return;
+    const t = setTimeout(() => window.location.reload(), 12 * 3600_000);
+    return () => clearTimeout(t);
+  }, [idle]);
+
+  const next = () => void qc.invalidateQueries({ queryKey: ["signing-station", station] });
+  const choose = (k: string) => { localStorage.setItem(STORE, k); setStation(k); };
+
+  if (done) {
+    return (
+      <Screen>
+        <CheckCircle2 className="h-20 w-20 text-green-600" />
+        <p className="text-3xl font-semibold">Thank you, {done}</p>
+        <p className="text-lg text-slate-500">Your signature is saved. Please hand the tablet back.</p>
+      </Screen>
+    );
+  }
+  if (req) {
+    return <ToSign key={req.id} req={req} onSigned={() => { setDone(String(req.patient_name ?? "").split(" (")[0]); next(); }} onDeclined={next} />;
+  }
   return (
-    <div className="flex min-h-screen flex-col bg-slate-100 p-6 text-slate-900">
-      <div className="mb-4 flex items-center justify-between">
-        <span className="flex items-center gap-2 text-lg font-semibold"><PenLine className="h-5 w-5" /> Royan Hospital - patient signature</span>
-        <span className="text-sm text-slate-500">Station: {station}</span>
+    <Screen>
+      <img src="/royan-logo.png" alt="Royan Hospital" className="mb-4 h-20 w-auto object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+      <PenLine className="h-14 w-14 text-slate-300" />
+      <p className="text-2xl font-medium text-slate-600">{isError ? "Reconnecting…" : "Ready for the next signature"}</p>
+      <p className="max-w-md text-slate-400">
+        {isError ? "The tablet cannot reach the hospital's server. It tries again by itself; check the Wi-Fi if this stays."
+          : "The form to sign appears here by itself."}
+      </p>
+      <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center justify-center gap-2 p-4 text-sm text-slate-400">
+        This tablet is at:
+        {(STATIONS.some((s) => s.key === station) ? STATIONS : [...STATIONS, { key: station, label: station }]).map((s) => (
+          <button key={s.key} type="button" onClick={() => choose(s.key)} aria-pressed={s.key === station}
+            className={`rounded-full border px-4 py-1.5 ${s.key === station ? "border-slate-500 font-semibold text-slate-700" : "border-slate-300"}`}>{s.label}</button>
+        ))}
+        <button type="button" className="ml-4 flex items-center gap-1 px-3 py-1.5" onClick={() => { if (window.confirm("Sign this tablet out? It will need its email and password to open again.")) void logout(); }}>
+          <LogOut className="h-4 w-4" /> Sign out
+        </button>
       </div>
-      {done ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-          <CheckCircle2 className="h-16 w-16 text-green-600" />
-          <p className="text-2xl font-semibold">Thank you, {done}</p>
-          <p className="text-slate-500">Your signature has been received. Please hand the tablet back.</p>
+    </Screen>
+  );
+}
+
+const Screen = ({ children }: { children: React.ReactNode }) => (
+  <div className="relative flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-slate-50 p-6 text-center text-slate-900">{children}</div>
+);
+
+function ToSign({ req, onSigned, onDeclined }: { req: any; onSigned: () => void; onDeclined: () => void }) {
+  const isClaim = req.purpose !== "receipt" && !!req.encounter_id;
+  const [pad, setPad] = useState(!isClaim);
+  const name = String(req.patient_name ?? "").split(" (")[0];
+  const form = useQuery({
+    queryKey: ["signing-claims-form", req.id],
+    queryFn: () => api.hospital.coverage.signForm(req.id),
+    enabled: isClaim,
+    refetchOnWindowFocus: false,
+  });
+  // A form signed before opens with that signature; on the tablet the line is empty for the new one.
+  const toShow = form.data ? { ...form.data, patient_signature_url: null, pharmacist_signature_url: null, pharmacist_name: null, pharmacist_signed_at: null } : null;
+  const decline = () => {
+    if (!window.confirm("Send this back without signing?")) return;
+    void api.hospital.coverage.signDecline(req.id).finally(onDeclined);
+  };
+
+  return (
+    <div className="flex min-h-[100dvh] flex-col bg-slate-200 text-slate-900">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-white px-5 py-3 shadow-sm">
+        <div className="min-w-0">
+          <p className="truncate text-xl font-semibold">{name}</p>
+          <p className="truncate text-sm text-slate-500">{isClaim ? "Please read your claims form, then sign at the bottom" : req.summary}</p>
         </div>
-      ) : !req ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center text-slate-500">
-          <PenLine className="h-14 w-14 opacity-40" />
-          <p className="text-xl">Waiting for the next signature</p>
-          <p className="text-sm">The pharmacist sends it from the prescription's Signature tab.</p>
-        </div>
+        <button type="button" onClick={decline} className="shrink-0 rounded-md px-3 py-2 text-sm text-slate-500 underline-offset-2 hover:underline">Not my form</button>
+      </div>
+      {isClaim ? (
+        <>
+          <div className="flex-1 px-2 pb-2">
+            {form.isLoading && <p className="flex items-center justify-center gap-2 p-16 text-lg text-slate-500"><Loader2 className="h-6 w-6 animate-spin" /> Opening your claims form…</p>}
+            {form.error && (
+              <div className="space-y-3 p-16 text-center">
+                <p className="text-lg text-red-700">The claims form did not open.</p>
+                <Button variant="outline" onClick={() => void form.refetch()}>Try again</Button>
+              </div>
+            )}
+            {toShow && <ClaimsForm f={toShow} embedded onSign={() => setPad(true)} />}
+          </div>
+          {toShow && (
+            <div className="sticky bottom-0 border-t bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
+              <Button className="h-16 w-full gap-3 text-xl" onClick={() => setPad(true)}><PenLine className="h-6 w-6" /> Tap to sign</Button>
+            </div>
+          )}
+        </>
       ) : (
-        <Pad key={req.id} req={req} onSigned={() => { setDone(String(req.patient_name ?? "").split(" (")[0]); void qc.invalidateQueries({ queryKey: ["signing-station", station] }); }} />
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
+          <p className="max-w-xl text-center text-xl">{req.summary}</p>
+          <Button className="h-16 gap-3 px-10 text-xl" onClick={() => setPad(true)}><PenLine className="h-6 w-6" /> Tap to sign</Button>
+        </div>
       )}
+      {pad && <PadSheet req={req} name={name} isClaim={isClaim} onClose={() => setPad(false)} onSigned={onSigned} />}
     </div>
   );
 }
 
-function Pad({ req, onSigned }: { req: any; onSigned: () => void }) {
+/** The pad that comes up over the form: sign, then Save. */
+function PadSheet({ req, name, isClaim, onClose, onSigned }: { req: any; name: string; isClaim: boolean; onClose: () => void; onSigned: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
+  const inked = useRef(false);
   const [empty, setEmpty] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const isClaim = req.purpose !== "receipt" && !!req.encounter_id;
-  const form = useQuery({
-    queryKey: ["signing-claims-form", req.encounter_id],
-    queryFn: () => api.hospital.billing.claimsFormByEncounter(req.encounter_id),
-    enabled: isClaim,
-  });
 
-  useEffect(() => {
+  const prepare = useCallback(() => {
     const c = canvas.current;
     if (!c) return;
     const ratio = window.devicePixelRatio || 1;
@@ -76,66 +187,82 @@ function Pad({ req, onSigned }: { req: any; onSigned: () => void }) {
     c.height = c.offsetHeight * ratio;
     const ctx = c.getContext("2d")!;
     ctx.scale(ratio, ratio);
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.strokeStyle = "#111";
+    inked.current = false;
+    setEmpty(true);
   }, []);
+  // Turning the tablet changes the pad's size, which would stretch or lose the ink: start the pad again.
+  useEffect(() => {
+    prepare();
+    window.addEventListener("resize", prepare);
+    return () => window.removeEventListener("resize", prepare);
+  }, [prepare]);
 
   const pt = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const clear = () => {
-    const c = canvas.current;
-    if (c) c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
-    setEmpty(true);
-  };
   const submit = async () => {
     const c = canvas.current;
-    if (!c) return;
+    if (!c || !inked.current) return;
     setSaving(true);
     setError(null);
     try {
-      await api.hospital.coverage.signComplete(req.id, c.toDataURL("image/png"));
+      await api.hospital.coverage.signComplete(req.id, trimmed(c));
       onSigned();
     } catch (e: any) {
-      setError(e?.message ?? "The signature was not saved - please try again.");
-    } finally {
+      setError(e?.message ?? "The signature was not saved. Please press Save again.");
       setSaving(false);
     }
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-3">
-      <div className="rounded-lg bg-white p-4 shadow">
-        <p className="text-2xl font-semibold">{req.patient_name}</p>
-        <p className="text-slate-600">{req.summary}</p>
-        <p className="mt-1 text-sm text-slate-500">
-          {isClaim ? "Please read your claims form below, then sign at the bottom." : "By signing you confirm you received these services / drugs today."}
-        </p>
-      </div>
-      {/* The client (11 Dec 2026): the HMO patient sees the whole claims form - what was actually given - before signing */}
-      {isClaim && (
-        <div className="rounded-lg border bg-slate-200/60 p-2">
-          {form.isLoading && <p className="flex items-center gap-2 p-6 text-slate-500"><Loader2 className="h-5 w-5 animate-spin" /> Loading the claims form…</p>}
-          {form.error && <p className="p-6 text-red-600">The claims form could not be loaded. The pharmacist can show it on their screen.</p>}
-          {form.data && <ClaimsForm f={form.data} embedded />}
+    <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/50">
+      <div className="flex max-h-[100dvh] flex-col gap-3 rounded-t-2xl bg-white p-5 shadow-2xl">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-2xl font-semibold">Sign here, {name}</p>
+            <p className="text-slate-500">{isClaim ? "To confirm you received the drugs and services on the form." : "To confirm this receipt."}</p>
+          </div>
+          <button type="button" aria-label="Close" onClick={onClose} disabled={saving} className="rounded-full p-3 text-slate-500 hover:bg-slate-100"><X className="h-6 w-6" /></button>
         </div>
-      )}
-      {isClaim && <p className="text-center text-lg font-semibold">Sign here to confirm you received the drugs and services above</p>}
-      <canvas ref={canvas}
-        className={`${isClaim ? "h-[340px] shrink-0" : "min-h-[300px] flex-1"} w-full touch-none rounded-lg border-2 border-dashed border-slate-400 bg-white`}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drawing.current = true; const ctx = e.currentTarget.getContext("2d")!; const p = pt(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }}
-        onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const p = pt(e); ctx.lineTo(p.x, p.y); ctx.stroke(); if (empty) setEmpty(false); }}
-        onPointerUp={() => { drawing.current = false; }} onPointerLeave={() => { drawing.current = false; }} />
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      <div className="flex gap-3">
-        <Button variant="outline" className="h-14 flex-1 gap-2 text-lg" onClick={clear}><RotateCcw className="h-5 w-5" /> Clear</Button>
-        <Button className="h-14 flex-[2] gap-2 text-lg" disabled={empty || saving} onClick={() => void submit()}>
-          {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : <CheckCircle2 className="h-5 w-5" />} Done - I have signed
-        </Button>
+        <div className="relative">
+          <canvas ref={canvas} className="h-[42dvh] min-h-[180px] w-full touch-none select-none rounded-lg border-2 border-slate-400 bg-white"
+            onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); drawing.current = true; const ctx = e.currentTarget.getContext("2d")!; const p = pt(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); }}
+            onPointerMove={(e) => { if (!drawing.current) return; const ctx = e.currentTarget.getContext("2d")!; const p = pt(e); ctx.lineTo(p.x, p.y); ctx.stroke(); if (!inked.current) { inked.current = true; setEmpty(false); } }}
+            onPointerUp={() => { drawing.current = false; }} onPointerCancel={() => { drawing.current = false; }} />
+          <div className="pointer-events-none absolute inset-x-10 bottom-12 border-b-2 border-dotted border-slate-300" />
+        </div>
+        {error && <p className="rounded-md bg-red-50 p-3 text-red-700">{error}</p>}
+        <div className="flex gap-3">
+          <Button variant="outline" className="h-16 flex-1 gap-2 text-lg" disabled={saving} onClick={prepare}><RotateCcw className="h-5 w-5" /> Clear</Button>
+          <Button className="h-16 flex-[2] gap-2 text-xl" disabled={empty || saving} onClick={() => void submit()}>
+            {saving ? <Loader2 className="h-6 w-6 animate-spin" /> : <CheckCircle2 className="h-6 w-6" />} Save
+          </Button>
+        </div>
       </div>
     </div>
   );
+}
+
+/** The signature without the empty space around it, so it prints at a readable size on the form's signature line. */
+function trimmed(c: HTMLCanvasElement): string {
+  const { width: w, height: h } = c;
+  const d = c.getContext("2d")!.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = 0, y1 = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (d[(y * w + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  if (x1 <= x0 || y1 <= y0) return c.toDataURL("image/png");
+  const m = 12;
+  x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w, x1 + m); y1 = Math.min(h, y1 + m);
+  const scale = Math.min(1, 900 / (x1 - x0));
+  const out = document.createElement("canvas");
+  out.width = Math.max(1, Math.round((x1 - x0) * scale));
+  out.height = Math.max(1, Math.round((y1 - y0) * scale));
+  out.getContext("2d")!.drawImage(c, x0, y0, x1 - x0, y1 - y0, 0, 0, out.width, out.height);
+  return out.toDataURL("image/png");
 }

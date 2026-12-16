@@ -45,7 +45,7 @@ export function VaccinePrices({ defaultOpen = false }: { defaultOpen?: boolean }
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center gap-2 space-y-0 pb-2 cursor-pointer" onClick={() => setOpen((o) => !o)}>
+      <CardHeader className="flex-row flex-wrap items-center gap-2 space-y-0 pb-2 cursor-pointer" onClick={() => setOpen((o) => !o)}>
         <Syringe className="h-4 w-4 text-primary" />
         <CardTitle className="text-sm">Vaccine prices</CardTitle>
         {unpriced > 0 && (

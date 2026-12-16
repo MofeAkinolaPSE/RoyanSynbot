@@ -20,7 +20,7 @@ import {
 import {
   ShieldCheck, Plus, Loader2, Building2, ListChecks, Tag,
   RefreshCw, CheckCircle2, XCircle, Clock, KeyRound,
-  Database, Users, CalendarCheck, FlaskConical, Pill, Receipt, BedDouble,
+  Database, FileText, Users, CalendarCheck, FlaskConical, Pill, Receipt, BedDouble,
   Pencil, Check, X, ClipboardList,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
@@ -35,6 +35,7 @@ import { HMOWorkspacePanel } from "@/components/hmo/HMOWorkspacePanel";
 import { PatientHMOWorkspacePanel } from "@/components/hmo/PatientHMOWorkspacePanel";
 import { ServicePayerPricesPanel } from "@/components/hmo/ServicePayerPricesPanel";
 import HMODesk from "@/pages/HMODesk";
+import { ClaimsFormsByDay } from "@/components/hmo/ClaimsFormsByDay";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,12 +57,22 @@ export default function HMOAdmin() {
   // ── Patients (HMO Dashboard roster) ─────────────────────────────────────────
   const [patientHmoFilter, setPatientHmoFilter] = useState("");
   const [patientSearch, setPatientSearch] = useState("");
+  // The period they were attended to; no dates = everyone under cover.
+  const [seenFrom, setSeenFrom] = useState("");
+  const [seenTo, setSeenTo] = useState("");
+  const lagosDay = (back = 0) => new Date(Date.now() - back * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
+  const seenSet = (from: string, to: string) => { setSeenFrom(from); setSeenTo(to); };
+  const dated = !!(seenFrom || seenTo);
 
   const { data: coveredPatientsData, isLoading: coveredPatientsLoading, refetch: refetchCoveredPatients } = useQuery({
-    queryKey: ["hmo-patients", patientHmoFilter, patientSearch],
+    queryKey: ["hmo-patients", patientHmoFilter, patientSearch, seenFrom, seenTo],
+    enabled: !seenFrom || !seenTo || seenFrom <= seenTo,
     queryFn: () => api.hospital.coverage.patients({
       hmo_id: patientHmoFilter || undefined,
       search: patientSearch || undefined,
+      date_from: seenFrom || undefined,
+      date_to: seenTo || undefined,
+      limit: dated ? 1000 : undefined,
     }),
     staleTime: 30_000,
   });
@@ -234,6 +245,9 @@ export default function HMOAdmin() {
           <TabsTrigger value="desk" className="gap-2" data-tour-id="hmo-desk-tab">
             <ClipboardList className="h-4 w-4" /> HMO Desk
           </TabsTrigger>
+          <TabsTrigger value="forms" className="gap-2" data-tour-id="hmo-claims-forms-tab">
+            <FileText className="h-4 w-4" /> Claims forms
+          </TabsTrigger>
           <TabsTrigger value="patients" className="gap-2">
             <Users className="h-4 w-4" /> Patients
           </TabsTrigger>
@@ -265,10 +279,20 @@ export default function HMOAdmin() {
         </TabsContent>
 
         {/* ── Patients Tab (HMO Dashboard roster) ──────────────────────────────── */}
+        <TabsContent value="forms"><ClaimsFormsByDay /></TabsContent>
         <TabsContent value="patients" className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-wrap gap-1.5">
+              {([["Everyone", "", ""], ["Today", lagosDay(), lagosDay()], ["Yesterday", lagosDay(1), lagosDay(1)], ["Last 7 days", lagosDay(6), lagosDay()]] as const).map(([label, a, b]) => (
+                <Button key={label} size="sm" variant={seenFrom === a && seenTo === b ? "default" : "outline"} onClick={() => seenSet(a, b)}>{label}</Button>
+              ))}
+            </div>
+            <label className="space-y-1 text-xs text-muted-foreground">Attended from<Input type="date" className="w-40" value={seenFrom} max={lagosDay()}
+              onChange={(e) => seenSet(e.target.value, !seenTo || e.target.value > seenTo ? e.target.value : seenTo)} /></label>
+            <label className="space-y-1 text-xs text-muted-foreground">to<Input type="date" className="w-40" value={seenTo} min={seenFrom || undefined} max={lagosDay()}
+              onChange={(e) => setSeenTo(e.target.value)} /></label>
             <Input
-              placeholder="Search patient name or MRN…"
+              placeholder="Name, MRN or card number"
               value={patientSearch}
               onChange={e => setPatientSearch(e.target.value)}
               className="w-64"
@@ -285,7 +309,10 @@ export default function HMOAdmin() {
             <Button variant="outline" size="sm" onClick={() => void refetchCoveredPatients()} className="gap-2">
               <RefreshCw className="h-3.5 w-3.5" />
             </Button>
-            <p className="text-sm text-muted-foreground ml-auto">{coveredPatients.length} patient{coveredPatients.length !== 1 ? "s" : ""} under cover</p>
+            <p className="ml-auto text-sm text-muted-foreground">
+              {Number(coveredPatientsData?.total ?? coveredPatients.length).toLocaleString()} patient{coveredPatientsData?.total === 1 ? "" : "s"} {dated ? "attended to" : "under cover"}
+              {Number(coveredPatientsData?.total ?? 0) > coveredPatients.length ? ` · showing ${coveredPatients.length}, search to find the rest` : ""}
+            </p>
           </div>
 
           {coveredPatientsLoading ? (
@@ -293,7 +320,7 @@ export default function HMOAdmin() {
           ) : coveredPatients.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border py-16 text-center text-sm text-muted-foreground">
               <Users className="mx-auto mb-3 h-8 w-8 opacity-30" />
-              No patients currently attached to an HMO
+              {dated ? "No HMO patient was attended to in these dates" : patientSearch || patientHmoFilter ? "No HMO patient matches" : "No patients currently attached to an HMO"}
             </div>
           ) : (
             <Card>
@@ -301,7 +328,7 @@ export default function HMOAdmin() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Date of Registration</TableHead>
+                      <TableHead>{dated ? "Last attended" : "Date of Registration"}</TableHead>
                       <TableHead>Patient Name</TableHead>
                       <TableHead>MRN</TableHead>
                       <TableHead>Insurance No.</TableHead>
@@ -314,7 +341,8 @@ export default function HMOAdmin() {
                     {coveredPatients.map(p => (
                       <TableRow key={p.patient_id} className="cursor-pointer hover:bg-muted/30" onClick={() => setSelectedPatient(p)}>
                         <TableCell className="text-xs text-muted-foreground">
-                          {p.registered_at ? new Date(p.registered_at).toLocaleDateString() : "—"}
+                          {(dated ? p.last_visit : p.registered_at) ? new Date(dated ? p.last_visit : p.registered_at).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
+                          {dated && p.visits > 1 && <div>{p.visits} visits</div>}
                         </TableCell>
                         <TableCell className="text-sm font-medium">{p.patient_name ?? `#${p.patient_id}`}</TableCell>
                         <TableCell className="font-mono text-xs">{p.mrn ?? "—"}</TableCell>
@@ -527,6 +555,7 @@ export default function HMOAdmin() {
                       <TableHead>Code</TableHead>
                       <TableHead>Service Name</TableHead>
                       <TableHead>Category</TableHead>
+                      <TableHead>HMO Rates</TableHead>
                       <TableHead>Base Price</TableHead>
                       <TableHead className="w-16"></TableHead>
                     </TableRow>

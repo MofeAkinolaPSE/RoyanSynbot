@@ -70,7 +70,7 @@ function Panel({ title, to, linkLabel, icon: Icon, children, className = "", not
     <section className={`rounded-xl border bg-card p-4 shadow-sm ${className}`}>
       <div className="mb-3 flex items-start justify-between gap-2">
         <div>
-          <h3 className="flex items-center gap-2 text-sm font-semibold">{Icon && <Icon className="h-4 w-4 text-primary" />}{title}</h3>
+          <h3 className="flex items-center gap-2 text-sm font-semibold">{Icon && <Icon className="h-4 w-4 shrink-0 text-primary" />}{title}</h3>
           {note && <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>}
         </div>
         {to && <Link to={to} className="flex shrink-0 items-center text-xs text-primary hover:underline">{linkLabel ?? "Open"}<ChevronRight className="h-3 w-3" /></Link>}
@@ -83,7 +83,7 @@ function Panel({ title, to, linkLabel, icon: Icon, children, className = "", not
 function Row({ label, value, tone, to }: { label: ReactNode; value: ReactNode; tone?: string; to?: string }) {
   const inner = (
     <div className={`flex items-center justify-between gap-3 py-1.5 text-sm ${to ? "hover:text-primary" : ""}`}>
-      <span className="text-muted-foreground">{label}</span><span className={`text-right font-medium tabular-nums ${tone ? TONE[tone] : ""}`}>{value}</span>
+      <span className="min-w-0 text-muted-foreground">{label}</span><span className={`shrink-0 text-right font-medium tabular-nums ${tone ? TONE[tone] : ""}`}>{value}</span>
     </div>
   );
   return to ? <Link to={to}>{inner}</Link> : inner;
@@ -151,7 +151,7 @@ export default function Executive() {
       {/* header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h1 className="text-2xl font-bold tracking-tight">Executive overview</h1>
             <ShowMeHow only={["journey-hospital"]} label="Follow a patient through Royan" />
           </div>

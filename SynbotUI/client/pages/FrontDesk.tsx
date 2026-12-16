@@ -12,6 +12,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Loader2, Search, UserCheck, Ticket, Users, Clock, Activity, RefreshCw, ChevronRight, ConciergeBell, Stethoscope, UserPlus, MessageSquareWarning } from "lucide-react";
+import { SearchSelect } from "@/components/shared/SearchSelect";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useToast } from "@/hooks/use-toast";
@@ -610,15 +611,14 @@ export default function FrontDesk() {
                   {(purpose?.charge_consultation ?? true) && <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs">Consultation</Label>
-                      <Select value={specialty} onValueChange={setSpecialty}>
-                        <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="auto">From the doctor / clinic{quote?.consultation?.specialty ? ` (${quote.consultation.specialty})` : ""}</SelectItem>
-                          {(tariffsQ.data?.tariffs ?? []).filter((t: any) => t.is_active !== false).map((t: any) => (
-                            <SelectItem key={t.id} value={t.specialty}>{t.specialty}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <SearchSelect label="Consultation" className="h-8 text-xs" value={specialty} onChange={setSpecialty} searchPlaceholder="Search, e.g. physician"
+                        options={[
+                          { value: "auto", label: `From the doctor / clinic${quote?.consultation?.specialty ? ` (${quote.consultation.specialty})` : ""}` },
+                          ...(tariffsQ.data?.tariffs ?? []).filter((t: any) => t.is_active !== false).map((t: any) => ({
+                            value: t.specialty, label: t.specialty, also: `${t.initial_name ?? ""} ${t.follow_up_name ?? ""}`,
+                            note: Number(t.initial_price) ? `₦${Number(t.initial_price).toLocaleString()}` : "no price yet",
+                          })),
+                        ]} />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-xs">Visit</Label>

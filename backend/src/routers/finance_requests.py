@@ -52,7 +52,7 @@ async def _read(f: UploadFile) -> Dict[str, Any]:
 
 
 @router.get("/meta")
-async def meta(request: Request):
+def meta(request: Request):
     verify_jwt(request)
     return fr.meta()
 

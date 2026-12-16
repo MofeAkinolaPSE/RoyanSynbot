@@ -339,7 +339,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                 </button>
               ))}
             </div>
-            <div className="ml-auto flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               <select className="h-8 rounded-md border bg-background px-2 text-xs" value={payer} onChange={(e) => setPayer(e.target.value)}>
                 <option value="all">All patients</option><option value="hmo">HMO patients</option><option value="private">Private patients</option>
               </select>
@@ -353,17 +353,18 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               {billsLoading ? (
                 <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
               ) : (
-                <Table className="[&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3">
+                <Table className="[&_td]:px-1.5 [&_td]:py-2.5 [&_th]:px-1.5 sm:[&_td]:px-3 sm:[&_th]:px-3">
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Bill #</TableHead>
+                      {/* on a phone: patient (with bill number, date, status) and amount only; the rest is under them */}
+                      <TableHead className="max-sm:hidden">Bill #</TableHead>
                       <TableHead>Patient</TableHead>
-                      <TableHead className="text-right">Total</TableHead>
-                      <TableHead className="text-right">HMO</TableHead>
-                      <TableHead className="text-right">Discount</TableHead>
+                      <TableHead className="text-right max-sm:hidden">Total</TableHead>
+                      <TableHead className="text-right max-sm:hidden">HMO</TableHead>
+                      <TableHead className="text-right max-sm:hidden">Discount</TableHead>
                       <TableHead className="text-right">Patient Due</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Date</TableHead>
+                      <TableHead className="max-sm:hidden">Status</TableHead>
+                      <TableHead className="max-sm:hidden">Date</TableHead>
                       <TableHead />
                     </TableRow>
                   </TableHeader>
@@ -376,7 +377,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                       </TableRow>
                     ) : bills.map(b => (
                       <TableRow key={b.id} className="cursor-pointer hover:bg-muted" onClick={() => { setPanelReceive(false); setPanelTab(undefined); setPanelBill(b); }}>
-                        <TableCell className="font-mono text-xs">{b.bill_number ?? String(b.id).slice(0, 8)}</TableCell>
+                        <TableCell className="font-mono text-xs max-sm:hidden">{b.bill_number ?? String(b.id).slice(0, 8)}</TableCell>
                         <TableCell className="text-xs">
                           {b.patient_name ? (
                             <div className="flex flex-col">
@@ -405,14 +406,18 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                           ) : (
                             <span className="font-mono">{b.patient_id != null ? String(b.patient_id) : "—"}</span>
                           )}
+                          <div className="mt-1 space-y-1 sm:hidden">
+                            <p className="text-xs text-muted-foreground">{b.bill_number ?? String(b.id).slice(0, 8)}{b.billed_at ? ` · ${new Date(b.billed_at).toLocaleDateString()}` : ""}</p>
+                            <BillBadge status={b.status} />
+                          </div>
                         </TableCell>
-                        <TableCell className="whitespace-nowrap text-right text-sm tabular-nums">{naira(b.subtotal)}</TableCell>
-                        <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
+                        <TableCell className="whitespace-nowrap text-right text-sm tabular-nums max-sm:hidden">{naira(b.subtotal)}</TableCell>
+                        <TableCell className="whitespace-nowrap text-right text-xs tabular-nums max-sm:hidden">
                           {(b.hmo_covered ?? 0) > 0 ? (
                             <span className="text-green-700 dark:text-green-400 font-medium">{naira(b.hmo_covered)}</span>
                           ) : "—"}
                         </TableCell>
-                        <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
+                        <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground max-sm:hidden">
                           {b.discount != null && b.discount > 0 ? naira(b.discount) : "—"}
                         </TableCell>
                         <TableCell className={cn("whitespace-nowrap text-right text-sm font-semibold tabular-nums", ((b as any).outstanding ?? b.patient_balance ?? 0) > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>
@@ -420,9 +425,14 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                           {(b as any).amount_paid > 0 && ((b as any).outstanding ?? 0) > 0 && (
                             <span className="block text-xs font-normal text-muted-foreground">{naira((b as any).outstanding)} owing</span>
                           )}
+                          <span className="block text-xs font-normal text-muted-foreground sm:hidden">
+                            <span className="block">Total {naira(b.subtotal)}</span>
+                            {(b.hmo_covered ?? 0) > 0 && <span className="block">HMO {naira(b.hmo_covered)}</span>}
+                            {(b.discount ?? 0) > 0 && <span className="block">Discount {naira(b.discount)}</span>}
+                          </span>
                         </TableCell>
-                        <TableCell><BillBadge status={b.status} /></TableCell>
-                        <TableCell className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                        <TableCell className="max-sm:hidden"><BillBadge status={b.status} /></TableCell>
+                        <TableCell className="whitespace-nowrap text-xs tabular-nums text-muted-foreground max-sm:hidden">
                           {b.billed_at ? new Date(b.billed_at).toLocaleDateString() : "—"}
                         </TableCell>
                         <TableCell className="w-[1%] text-right" onClick={(e) => e.stopPropagation()}>

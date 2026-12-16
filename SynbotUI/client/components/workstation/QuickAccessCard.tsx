@@ -17,12 +17,12 @@ export function QuickAccessCard({ href }: { href: string }) {
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") navigate(href); }}
       className="cursor-pointer hover:border-primary/50 hover:shadow-sm transition-all group"
     >
-      <CardContent className="flex items-center gap-3 p-4">
+      <CardContent className="flex h-full items-center gap-2 p-3 sm:gap-3 sm:p-4">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <Icon className="h-4 w-4" />
         </div>
-        <span className="flex-1 min-w-0 text-sm font-medium truncate">{entry.label}</span>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+        <span className="min-w-0 flex-1 text-sm font-medium leading-snug">{entry.label}</span>
+        <ChevronRight className="hidden h-4 w-4 shrink-0 sm:block text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
       </CardContent>
     </Card>
   );

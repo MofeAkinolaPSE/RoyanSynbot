@@ -24,6 +24,16 @@ describe("page templates", () => {
     expect(openPages(a)).not.toContain("/admin/users");
   });
 
+  it("the signing tablet stands alone and opens no page of the menu", () => {
+    const a = toggleRole(toggleRole(emptyAccess, "doctor"), "signing_tablet");
+    expect(a.roles).toEqual(["signing_tablet"]);
+    expect(openPages(a)).toEqual([]);
+    expect(toggleRole(a, "nurse").roles).toEqual(["nurse"]);
+    // an extra page never brings the tablet's role with it
+    const b = togglePage(toggleRole(emptyAccess, "lab"), page("/hospital/theatre"), [...KEYS, "signing_tablet"]);
+    expect(b.roles).not.toContain("signing_tablet");
+  });
+
   it("unticking a page hides it, and re-ticking the role restores the full template", () => {
     let a = toggleRole(emptyAccess, "doctor");
     a = togglePage(a, page("/hospital/theatre"), KEYS);

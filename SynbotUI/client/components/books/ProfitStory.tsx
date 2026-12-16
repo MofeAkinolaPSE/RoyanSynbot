@@ -140,7 +140,7 @@ function Waterfall({ d }: { d: Dict }) {
       <div className="absolute h-3 rounded" style={{ left: `${((Math.min(x, y) - lo) / span) * 100}%`, width: `${Math.max(0.6, (Math.abs(y - x) / span) * 100)}%`, background: c }} />
     </div>
   );
-  const line = "grid grid-cols-[minmax(0,12rem)_minmax(3rem,1fr)_11rem] items-center gap-2 py-1 text-sm";
+  const line = "grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,12rem)_minmax(3rem,1fr)_11rem] max-sm:[&>*:nth-child(2)]:order-last max-sm:[&>*:nth-child(2)]:col-span-2 items-center gap-2 py-1 text-sm";
   const topEarned = earned.slice(0, 8), max = Math.max(...topEarned.map((a) => Number(a.amount)), 1);
   const more = earned.slice(8).reduce((n, a) => n + Number(a.amount), 0);
   return (

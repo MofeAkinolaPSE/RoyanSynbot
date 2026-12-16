@@ -66,8 +66,8 @@ export function useRealtimeChannel(channel: string, onMessage: MessageHandler, e
           if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
           if (stopped) return;
           if (!authClient.getAccessToken()) {
-            const refreshed = await authClient.refresh();
-            if (!refreshed) return;
+            const refreshed = await authClient.refresh().catch(() => null);   // null: server busy, try again below
+            if (refreshed === false || stopped) return;
           }
           const attempt = Math.min(retriesRef.current + 1, 6);
           retriesRef.current = attempt;

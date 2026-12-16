@@ -80,7 +80,7 @@ function WardRow({
   return (
     <div className="border-b border-border/50 last:border-0">
       <button
-        className="flex w-full items-center justify-between px-4 py-3 hover:bg-muted/40 transition-colors text-left"
+        className="flex w-full flex-wrap items-center justify-between gap-x-2 px-4 py-3 hover:bg-muted/40 transition-colors text-left"
         onClick={() => setExpanded(e => !e)}
       >
         <span className="font-medium text-sm">{ward.name ?? ward.ward_name}</span>

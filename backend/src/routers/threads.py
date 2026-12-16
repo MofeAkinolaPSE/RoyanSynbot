@@ -16,7 +16,7 @@ router = APIRouter()
 
 
 @router.post('/threads', status_code=201)
-async def create_thread(request: Request, payload: ThreadCreate):
+def create_thread(request: Request, payload: ThreadCreate):
     verify_jwt(request)
     p = payload.dict()
     thread_id = str(uuid.uuid4())
@@ -67,7 +67,7 @@ async def create_thread(request: Request, payload: ThreadCreate):
         pass
 
     try:
-        await realtime_hub.broadcast('chat_updates', {
+        realtime_hub.publish('chat_updates', {
             'event': 'thread_created',
             'thread_id': thread_id,
             'title': record.get('title'),
@@ -83,7 +83,7 @@ async def create_thread(request: Request, payload: ThreadCreate):
 
 
 @router.post('/threads/channels', status_code=201)
-async def create_channel(request: Request, payload: ChannelCreate):
+def create_channel(request: Request, payload: ChannelCreate):
     verify_jwt(request)
     actor = getattr(request.state, 'user', {}) if getattr(request.state, 'user', None) else {}
     creator = actor.get('sub') or actor.get('user_id')
@@ -95,7 +95,7 @@ async def create_channel(request: Request, payload: ChannelCreate):
         context_id=payload.context_id,
         participants=[{'user_id': member_id, 'role': 'member'} for member_id in (payload.member_ids or [])],
     )
-    return await create_thread(request, thread_payload)
+    return create_thread(request, thread_payload)
 
 
 @router.get('/threads')
@@ -161,7 +161,7 @@ def list_channels(request: Request):
 
 
 @router.post('/threads/{thread_id}/members', status_code=201)
-async def add_member(request: Request, thread_id: str, payload: ThreadMemberCreate):
+def add_member(request: Request, thread_id: str, payload: ThreadMemberCreate):
     auth = verify_jwt(request)
     roles = set(auth.get('roles') or [])
     actor = auth.get('sub') or auth.get('user_id')
@@ -176,7 +176,7 @@ async def add_member(request: Request, thread_id: str, payload: ThreadMemberCrea
             },
             on_conflict='thread_id,user_id',
         ).execute()
-        await realtime_hub.broadcast('chat_updates', {
+        realtime_hub.publish('chat_updates', {
             'event': 'member_added',
             'thread_id': thread_id,
             'user_id': payload.user_id,
@@ -189,7 +189,7 @@ async def add_member(request: Request, thread_id: str, payload: ThreadMemberCrea
 
 
 @router.delete('/threads/{thread_id}/members/{user_id}')
-async def remove_member(request: Request, thread_id: str, user_id: str):
+def remove_member(request: Request, thread_id: str, user_id: str):
     auth = verify_jwt(request)
     roles = set(auth.get('roles') or [])
     actor = auth.get('sub') or auth.get('user_id')
@@ -197,7 +197,7 @@ async def remove_member(request: Request, thread_id: str, user_id: str):
         raise HTTPException(status_code=403, detail='Insufficient role to remove member')
     try:
         db.table('thread_participants').delete().eq('thread_id', thread_id).eq('user_id', user_id).execute()
-        await realtime_hub.broadcast('chat_updates', {
+        realtime_hub.publish('chat_updates', {
             'event': 'member_removed',
             'thread_id': thread_id,
             'user_id': user_id,
@@ -227,7 +227,7 @@ def list_messages(request: Request, thread_id: str, limit: int = 100, offset: in
 
 
 @router.post('/threads/{thread_id}/messages', status_code=201)
-async def post_message(request: Request, thread_id: str, payload: MessageCreate):
+def post_message(request: Request, thread_id: str, payload: MessageCreate):
     verify_jwt(request)
     p = payload.dict()
     msg_id = str(uuid.uuid4())
@@ -254,7 +254,7 @@ async def post_message(request: Request, thread_id: str, payload: MessageCreate)
         pass
 
     try:
-        await realtime_hub.broadcast('chat_updates', {
+        realtime_hub.publish('chat_updates', {
             'event': 'thread_message_posted',
             'thread_id': thread_id,
             'message_id': msg_id,
@@ -332,7 +332,7 @@ def unread_summary(request: Request):
 
 
 @router.post('/threads/{thread_id}/presence')
-async def set_presence(request: Request, thread_id: str, payload: PresenceUpdate):
+def set_presence(request: Request, thread_id: str, payload: PresenceUpdate):
     auth = verify_jwt(request)
     user_id = auth.get('sub') or auth.get('user_id')
     status = (payload.status or 'online').strip().lower()
@@ -347,7 +347,7 @@ async def set_presence(request: Request, thread_id: str, payload: PresenceUpdate
             'last_seen_at': now,
         }
         db.table('thread_presence').upsert(rec, on_conflict='thread_id,user_id').execute()
-        await realtime_hub.broadcast('chat_updates', {
+        realtime_hub.publish('chat_updates', {
             'event': 'presence_updated',
             'thread_id': thread_id,
             'user_id': user_id,

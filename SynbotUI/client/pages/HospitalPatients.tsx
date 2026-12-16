@@ -187,13 +187,13 @@ export default function HospitalPatients() {
           { label: "Avg Wait (min)",   value: kpis.avg_wait_minutes ?? "—",     icon: <Clock className="h-4 w-4" />,    color: "text-slate-400"  },
         ].map(k => (
           <Card key={k.label}>
-            <CardContent className="pt-4 pb-3">
+            <CardContent className="px-3 pb-3 pt-4 sm:px-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-xs text-muted-foreground">{k.label}</p>
                   <p className="text-2xl font-bold">{k.value}</p>
                 </div>
-                <span className={k.color}>{k.icon}</span>
+                <span className={`hidden sm:block ${k.color}`}>{k.icon}</span>
               </div>
             </CardContent>
           </Card>

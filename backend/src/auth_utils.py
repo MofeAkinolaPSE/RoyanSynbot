@@ -74,9 +74,12 @@ def create_access_token(user_id: str, roles: list[str], email: str | None = None
     return token, exp
 
 
-def create_refresh_token() -> tuple[str, str, dt.datetime]:
+SIGNING_TABLET_DAYS = 180   # the signing tablet stays signed in at its desk; every use starts the count again
+
+
+def create_refresh_token(roles: list[str] | None = None) -> tuple[str, str, dt.datetime]:
     now = dt.datetime.now(dt.timezone.utc)
-    exp = now + dt.timedelta(days=REFRESH_TOKEN_DAYS)
+    exp = now + dt.timedelta(days=SIGNING_TABLET_DAYS if "signing_tablet" in (roles or []) else REFRESH_TOKEN_DAYS)
     raw = secrets.token_urlsafe(48)
     token_hash = hash_refresh_token(raw)
     return raw, token_hash, exp

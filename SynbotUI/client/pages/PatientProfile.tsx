@@ -1,4 +1,5 @@
 import { showPaymentNeeded } from "@/lib/pay-first";
+import { ConsentDialog, consentPrintUrl, consentTitle } from "@/components/patient/ConsentDialog";
 import { useState, useMemo, useEffect } from "react";
 import { plainPreview } from "@/components/shared/RichTextEditor";
 import { encounterStatusLabel } from "@/lib/encounter-status";
@@ -26,7 +27,7 @@ import {
   User, Phone, Mail, MapPin, Heart, Droplets, AlertTriangle,
   ShieldCheck, ShieldOff, Clock, Stethoscope, FlaskConical, Pill,
   Receipt, Activity, Plus, CalendarPlus, MessageSquare, UserCheck,
-  ChevronRight, FileText, Loader2, ListChecks, ShieldAlert, CheckCircle2,
+  ChevronDown, ChevronRight, FileText, Loader2, ListChecks, ShieldAlert, CheckCircle2,
   XCircle, PenLine, Thermometer, TrendingUp, ClipboardCheck, Upload, Send,
   Scissors, ScanLine, Eye, NotebookPen, Megaphone, CalendarClock, Bell, Syringe, Baby,
   BedDouble, Landmark, Printer, BookOpen
@@ -471,6 +472,7 @@ export default function PatientProfile() {
   const [allergyForm, setAllergyForm] = useState({ allergen: "", severity: "moderate", reaction: "" });
   const [editPatientOpen, setEditPatientOpen] = useState(false);
   const [editPatientForm, setEditPatientForm] = useState({
+    first_name: "", last_name: "", date_of_birth: "", gender: "",
     middle_name: "", phone: "", email: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
     blood_group: "", genotype: "", allergies: "",
     father_name: "", place_of_birth: "",
@@ -478,10 +480,11 @@ export default function PatientProfile() {
   const [noteOpen, setNoteOpen] = useState(false);
   const [problemOpen, setProblemOpen] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);   // the summary and the actions, folded on smaller screens
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [problemForm, setProblemForm] = useState({ description: "", icd10_code: "", status: "active", onset_date: "" });
   const [icd10Search, setIcd10Search] = useState("");
   const [drugSearch, setDrugSearch] = useState("");
-  const [consentForm, setConsentForm] = useState({ consent_type: "general_treatment", consented: true, notes: "", witness_name: "" });
   const [encounterForm, setEncounterForm] = useState({
     encounter_type: "outpatient", department: "OPD", chief_complaint: "",
   });
@@ -697,20 +700,6 @@ export default function PatientProfile() {
     staleTime: 60_000,
   });
   const consents: any[] = Array.isArray(consentData?.consents) ? consentData.consents : [];
-
-  const addConsentMut = useMutation({
-    mutationFn: () => api.hospital.consent.add(patientNumId!, {
-      ...consentForm,
-      encounter_id: data?.active_encounter?.id ?? null,
-    }),
-    onSuccess: () => {
-      toast({ title: "Consent recorded" });
-      setConsentOpen(false);
-      setConsentForm({ consent_type: "general_treatment", consented: true, notes: "", witness_name: "" });
-      void refetchConsents();
-    },
-    onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
-  });
 
   // ── Vitals query ─────────────────────────────────────────────────────────────
   const { data: vitalsData } = useQuery({
@@ -954,8 +943,17 @@ export default function PatientProfile() {
   });
 
   // ── Edit Patient Information (backfill missing demographics) ─────────────────
+  // Name, sex and date of birth say whose record this is: once on file only an administrator changes them (the server
+  // checks the same). A blank one can be filled in by anyone who can edit the patient.
+  const onFile = (k: "first_name" | "last_name" | "date_of_birth" | "gender") => {
+    const v = String(patient?.[k] ?? "").trim();
+    return ["", "unknown", "not recorded"].includes(v.toLowerCase()) ? "" : k === "date_of_birth" ? v.slice(0, 10) : v;
+  };
+  const lockedField = (k: "first_name" | "last_name" | "date_of_birth" | "gender") => !!onFile(k) && !roles.includes("admin");
   const openEditPatient = () => {
     setEditPatientForm({
+      first_name: onFile("first_name"), last_name: onFile("last_name"), date_of_birth: onFile("date_of_birth"),
+      gender: String(patient.gender ?? "").toLowerCase(),
       middle_name: patient.middle_name ?? "",
       phone: patient.phone ?? "",
       email: patient.email ?? "",
@@ -979,6 +977,9 @@ export default function PatientProfile() {
       // explicit null (not "" — royan_patients.blood_group/genotype have DB
       // CHECK constraints that reject an empty string but allow NULL; see
       // update_patient()'s exclude_unset handling on the backend).
+      // who the patient is: corrected or filled in, never cleared, and only sent when changed
+      ...Object.fromEntries((["first_name", "last_name", "date_of_birth", "gender"] as const)
+        .filter((k) => editPatientForm[k].trim() && editPatientForm[k].trim() !== onFile(k)).map((k) => [k, editPatientForm[k].trim()])),
       middle_name: editPatientForm.middle_name.trim() || null,
       phone: editPatientForm.phone || null,
       email: editPatientForm.email.trim() || null,
@@ -1035,7 +1036,7 @@ export default function PatientProfile() {
   if (isLoading) {
     return (
       <div className="flex h-full gap-4 p-1">
-        <div className="w-64 shrink-0 space-y-4">
+        <div className="hidden w-64 shrink-0 space-y-4 2xl:block">
           <Skeleton className="h-8 w-32" />
           <Skeleton className="h-40 w-full rounded-xl" />
           <Skeleton className="h-32 w-full rounded-xl" />
@@ -1044,7 +1045,7 @@ export default function PatientProfile() {
           <Skeleton className="h-6 w-40" />
           {[1, 2, 3].map(i => <Skeleton key={i} className="h-20 w-full rounded-xl" />)}
         </div>
-        <div className="w-48 shrink-0 space-y-3">
+        <div className="hidden w-48 shrink-0 space-y-3 xl:block">
           <Skeleton className="h-8 w-full rounded-lg" />
           <Skeleton className="h-8 w-full rounded-lg" />
           <Skeleton className="h-8 w-full rounded-lg" />
@@ -1115,11 +1116,34 @@ export default function PatientProfile() {
         patientName={fullName}
       />
 
-      {/* 3-panel layout */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row lg:overflow-hidden">
+      {/* Wide screen: summary | record | actions. Laptop: the summary folds into one line on top. Tablet and phone: the
+          actions fold into a row too, and the record has the whole width (client, 16 Dec 2026). */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_12rem] 2xl:min-h-0 2xl:flex-1 2xl:grid-cols-[16rem_minmax(0,1fr)_12rem] 2xl:overflow-hidden">
 
-        {/* ── LEFT: Sticky Patient Summary ──────────────────────────────── */}
-        <aside className="flex shrink-0 flex-col gap-3 lg:w-64 lg:overflow-y-auto">
+        {/* ── The summary as one line (below a wide screen) ─────────────── */}
+        <Card className="order-1 xl:col-span-2 2xl:hidden">
+          <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-2.5 text-sm">
+            <span className="font-semibold">{calcAge(patient.date_of_birth)} · <span className="capitalize">{patient.gender ?? "gender not recorded"}</span></span>
+            <span className={insuranceActive ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}>{insurance?.hmo_name ?? patient.hmo_provider ?? (insuranceActive ? "HMO active" : "No HMO")}</span>
+            {(patient.blood_group || patient.genotype) && <span>Blood {[patient.blood_group, patient.genotype].filter(Boolean).join(" · ")}</span>}
+            {(patient.allergies ?? []).length > 0 && <span className="font-semibold text-destructive">Allergic: {patient.allergies!.join(", ")}</span>}
+            {patient.phone && <span className="whitespace-nowrap">{patient.phone}</span>}
+            {lastVitals && (
+              <span className="text-muted-foreground">
+                {[lastVitals.bp_systolic && `BP ${lastVitals.bp_systolic}/${lastVitals.bp_diastolic}`, lastVitals.pulse && `Pulse ${lastVitals.pulse}`,
+                  lastVitals.temperature && `${lastVitals.temperature}°C`, lastVitals.spo2 && `SpO2 ${lastVitals.spo2}%`, lastVitals.weight && `${lastVitals.weight} kg`].filter(Boolean).join(" · ")}
+                {" "}({fmtDate(lastVitals.recorded_at)})
+              </span>
+            )}
+            <Button size="sm" variant="ghost" className="ml-auto h-7 gap-1 text-xs" aria-expanded={summaryOpen} onClick={() => setSummaryOpen((o) => !o)}>
+              {summaryOpen ? "Less" : "Contact and more"} <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", summaryOpen && "rotate-180")} />
+            </Button>
+          </CardContent>
+        </Card>
+
+        {/* ── LEFT: Patient Summary ─────────────────────────────────────── */}
+        <aside className={cn("order-1 gap-3 xl:col-span-2 2xl:col-span-1 2xl:flex 2xl:flex-col 2xl:overflow-y-auto",
+          summaryOpen ? "grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]" : "hidden")}>
 
           {/* Avatar + name */}
           <Card>
@@ -1257,7 +1281,7 @@ export default function PatientProfile() {
         </aside>
 
         {/* ── CENTER: Main Panel ─────────────────────────────────────────── */}
-        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <main className="order-3 flex min-w-0 flex-col xl:order-2 2xl:overflow-y-auto">
           {/* Active encounter banner */}
           {hasActiveEnc && (
             <div className="mb-4 flex items-center gap-3 rounded-xl border border-blue-500/30 bg-blue-500/10 px-4 py-2.5 text-sm text-blue-700 dark:text-blue-400">
@@ -1297,9 +1321,9 @@ export default function PatientProfile() {
           )}
 
           <div className="mb-3">
-            {/* Tab navigation — horizontal scroll for 9 CPRS tabs */}
-            <div className="overflow-x-auto whitespace-nowrap rounded-lg border p-0.5 text-xs scrollbar-none">
-              <div className="inline-flex gap-0.5">
+            {/* every tab in view: they go onto a second line rather than off the side */}
+            <div className="rounded-lg border p-0.5 text-xs">
+              <div role="tablist" className="flex flex-wrap gap-0.5">
                 {[
                   { key: "timeline",   label: "Cover Sheet", icon: Activity },
                   { key: "visits",     label: "Visits", icon: BookOpen },
@@ -1314,6 +1338,8 @@ export default function PatientProfile() {
                 ].map(({ key, label, icon: Icon }) => (
                   <button
                     key={key}
+                    role="tab"
+                    aria-selected={mainTab === key}
                     onClick={() => setMainTab(key as typeof mainTab)}
                     className={cn(
                       "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 transition-colors shrink-0",
@@ -1336,7 +1362,7 @@ export default function PatientProfile() {
 
           {/* ── Tab: Cover Sheet ── */}
           {mainTab === "timeline" && (
-            <div className="grid grid-cols-1 gap-3.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-3.5 sm:grid-cols-2 lg:grid-cols-3 dark:border-border dark:bg-muted/20">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-2.5 sm:p-3.5 dark:border-border dark:bg-muted/20">
               {/* Active Problems */}
               <CoverSheetWidget
                 title="Active Problems" icon={ListChecks}
@@ -2021,7 +2047,7 @@ export default function PatientProfile() {
               <div className="flex items-center justify-between">
                 <p className="text-xs text-muted-foreground">{consents.length} record{consents.length !== 1 ? "s" : ""}</p>
                 <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={() => setConsentOpen(true)}>
-                  <Plus className="h-3 w-3" /> Record Consent
+                  <Plus className="h-3 w-3" /> New consent form
                 </Button>
               </div>
               <RecordTable
@@ -2032,7 +2058,7 @@ export default function PatientProfile() {
                 // A refusal is the row a reader must not miss.
                 accent={(c: any) => (c.consented ? undefined : "border-l-red-500")}
                 onRowClick={(c: any) => setRecordDetail({
-                  title: (c.consent_type ?? "Consent").replace(/_/g, " "),
+                  title: consentTitle(c),
                   subtitle: c.signed_at ? fmtDateTime(c.signed_at) : undefined,
                   icon: ShieldAlert,
                   badges: [c.consented
@@ -2042,16 +2068,22 @@ export default function PatientProfile() {
                     ["Decision", c.consented ? "Consented" : "Refused"],
                     ["Signed", c.signed_at ? fmtDateTime(c.signed_at) : null],
                     ["Captured by", whoDid(c.captured_by_name, c.captured_by)],
+                    ["Procedure", c.procedure_name],
+                    ["Site / side", c.procedure_site],
+                    ["Explained by", c.explained_by],
+                    ["Signed by", c.signed_by_name ? `${c.signed_by_name}${c.signer_relationship ? ` (${c.signer_relationship})` : ""}` : null],
+                    ["Signature", c.signature_url ? "Signed on the screen" : "Not on the screen (paper)"],
                     ["Witness", c.witness_name],
                   ],
-                  blocks: [{ label: "Notes", text: c.notes }],
+                  blocks: [{ label: "Risks explained", text: c.risks_explained }, { label: "Benefits", text: c.benefits },
+                    { label: "Alternatives", text: c.alternatives }, { label: "Notes", text: c.notes }],
                 })}
                 columns={[
                   {
                     header: "Type",
                     cell: (c: any) => (
                       <CellStack
-                        primary={<span className="capitalize">{(c.consent_type ?? "Consent").replace(/_/g, " ")}</span>}
+                        primary={<span>{consentTitle(c)}</span>}
                         secondary={c.witness_name ? `Witness: ${c.witness_name}` : undefined}
                       />
                     ),
@@ -2065,6 +2097,15 @@ export default function PatientProfile() {
                   },
                   { header: "Captured by", width: "w-[150px]", className: "text-muted-foreground", cell: (c: any) => whoDid(c.captured_by_name, c.captured_by) ?? "—" },
                   { header: "Signed", width: "w-[150px]", className: "text-muted-foreground", cell: (c: any) => fmtDateTime(c.signed_at) },
+                  {
+                    header: "", width: "w-[90px]",
+                    cell: (c: any) => (
+                      <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
+                        onClick={(e) => { e.stopPropagation(); window.open(consentPrintUrl(patientNumId!, c.id), "_blank"); }}>
+                        <Printer className="h-3 w-3" /> Form
+                      </Button>
+                    ),
+                  },
                 ]}
               />
             </div>
@@ -2491,8 +2532,12 @@ export default function PatientProfile() {
         </main>
 
         {/* ── RIGHT: Action Panel ────────────────────────────────────────── */}
-        <aside className="order-first grid shrink-0 grid-cols-2 gap-2 lg:order-none lg:flex lg:w-48 lg:flex-col">
-          <p className="col-span-2 mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Actions</p>
+        <Button variant="outline" className="order-2 justify-between sm:hidden" aria-expanded={actionsOpen} onClick={() => setActionsOpen((o) => !o)}>
+          Actions: order, prescribe, book… <ChevronDown className={cn("h-4 w-4 transition-transform", actionsOpen && "rotate-180")} />
+        </Button>
+        <aside className={cn("order-2 grid-cols-2 gap-2 sm:flex sm:flex-wrap xl:order-3 xl:flex-col xl:flex-nowrap sm:[&>button]:w-auto xl:[&>button]:w-full",
+          actionsOpen ? "grid" : "hidden")}>
+          <p className="mb-1 hidden text-xs font-semibold uppercase tracking-wider text-muted-foreground xl:block">Actions</p>
 
           <EmergencyButton patient={patient} className="w-full justify-start" />
 
@@ -2526,7 +2571,7 @@ export default function PatientProfile() {
             Add Lab Order
           </Button>
           {!hasActiveEnc && (
-            <p className="text-xs text-muted-foreground -mt-1 pl-1">Open encounter first</p>
+            <p className="-mt-1 hidden pl-1 text-xs text-muted-foreground xl:block">Open encounter first</p>
           )}
 
           <Button
@@ -2608,15 +2653,15 @@ export default function PatientProfile() {
             </>
           )}
           {hasActiveEnc && data?.active_encounter?.status !== "billing_pending" && (
-            <p className="text-xs text-muted-foreground pl-1">
+            <p className="hidden pl-1 text-xs text-muted-foreground xl:block">
               Discharge available once the consultation is over and every bill is paid (now: {encounterStatusLabel(data?.active_encounter?.status)})
             </p>
           )}
 
-          <Separator className="my-2" />
+          <Separator className="my-2 hidden xl:block" />
 
           {/* Summary counts */}
-          <div className="rounded-xl border border-border/50 bg-card p-3 space-y-2">
+          <div className="hidden rounded-xl xl:block border border-border/50 bg-card p-3 space-y-2">
             <p className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Summary</p>
             {[
               { label: "Encounters", value: data?.encounters.length ?? 0, icon: Stethoscope },
@@ -2902,7 +2947,39 @@ export default function PatientProfile() {
             <DialogDescription>Fill in or update {fullName}'s demographics</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="grid grid-cols-2 gap-3">
+            {(["first_name", "last_name", "date_of_birth", "gender"] as const).some(lockedField) && (
+              <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                Name, gender and date of birth are locked once on file. An administrator can correct them.
+              </p>
+            )}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label>First name</Label>
+                <Input value={editPatientForm.first_name} disabled={lockedField("first_name")} aria-label="First name"
+                  onChange={e => setEditPatientForm(f => ({ ...f, first_name: e.target.value }))} />
+              </div>
+              <div className="space-y-1">
+                <Label>Last name</Label>
+                <Input value={editPatientForm.last_name} disabled={lockedField("last_name")} aria-label="Last name"
+                  onChange={e => setEditPatientForm(f => ({ ...f, last_name: e.target.value }))} />
+              </div>
+              <div className="space-y-1">
+                <Label>Date of birth</Label>
+                <Input type="date" max={new Date().toISOString().slice(0, 10)} value={editPatientForm.date_of_birth} disabled={lockedField("date_of_birth")} aria-label="Date of birth"
+                  onChange={e => setEditPatientForm(f => ({ ...f, date_of_birth: e.target.value }))} />
+              </div>
+              <div className="space-y-1">
+                <Label>Gender</Label>
+                <Select disabled={lockedField("gender")} value={editPatientForm.gender || undefined} onValueChange={v => setEditPatientForm(f => ({ ...f, gender: v }))}>
+                  <SelectTrigger aria-label="Gender"><SelectValue placeholder="Select" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="female">Female</SelectItem>
+                    <SelectItem value="male">Male</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                    <SelectItem value="prefer_not_to_say">Prefer not to say</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="space-y-1">
                 <Label>Middle name</Label>
                 <Input
@@ -3109,54 +3186,10 @@ export default function PatientProfile() {
         />
       )}
 
-      {/* ── Record Consent Dialog ─────────────────────────────────────── */}
-      <Dialog open={consentOpen} onOpenChange={setConsentOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Record Consent</DialogTitle>
-            <DialogDescription>Document informed consent for {fullName}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-1">
-              <Label>Consent Type *</Label>
-              <Select value={consentForm.consent_type} onValueChange={v => setConsentForm(f => ({ ...f, consent_type: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {["general_treatment","surgery","anaesthesia","blood_transfusion","hiv_testing","data_processing","research","other"].map(t => (
-                    <SelectItem key={t} value={t}>{t.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setConsentForm(f => ({ ...f, consented: !f.consented }))}
-                className={cn("h-8 w-8 rounded-full border-2 flex items-center justify-center transition-colors",
-                  consentForm.consented ? "border-green-500 bg-green-500/10" : "border-red-500 bg-red-500/10")}
-              >
-                {consentForm.consented
-                  ? <CheckCircle2 className="h-4 w-4 text-green-400" />
-                  : <XCircle className="h-4 w-4 text-red-400" />}
-              </button>
-              <span className="text-sm">{consentForm.consented ? "Patient consented" : "Patient refused"}</span>
-            </div>
-            <div className="space-y-1">
-              <Label>Witness Name</Label>
-              <Input value={consentForm.witness_name} onChange={e => setConsentForm(f => ({ ...f, witness_name: e.target.value }))} placeholder="Nurse / relative name" />
-            </div>
-            <div className="space-y-1">
-              <Label>Notes</Label>
-              <Textarea value={consentForm.notes} onChange={e => setConsentForm(f => ({ ...f, notes: e.target.value }))} rows={2} placeholder="Optional notes..." />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConsentOpen(false)}>Cancel</Button>
-            <Button disabled={addConsentMut.isPending} onClick={() => addConsentMut.mutate()}>
-              {addConsentMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save Consent
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {patientNumId && (
+        <ConsentDialog open={consentOpen} onOpenChange={setConsentOpen} patientId={patientNumId} patientName={fullName}
+          encounterId={data?.active_encounter?.id ?? null} onSaved={() => void refetchConsents()} />
+      )}
 
       {/* ── Existing Encounter Dialog ──────────────────────────────────────────── */}
       <Dialog open={encounterOpen} onOpenChange={setEncounterOpen}>

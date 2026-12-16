@@ -1,4 +1,5 @@
 import os
+import time
 import psycopg2
 import psycopg2.extras
 import psycopg2.pool
@@ -686,6 +687,10 @@ class WaitingConnectionPool(psycopg2.pool.ThreadedConnectionPool):
 
     def __init__(self, minconn: int, maxconn: int, wait_seconds: float, *args, **kwargs):
         super().__init__(minconn, maxconn, *args, **kwargs)
+        # Opens `minconn` at the start, but keeps every connection it has had to open. psycopg2 closes any beyond
+        # minconn as soon as it is handed back, so a busy moment spent its time opening new ones (16 Dec 2026).
+        self.minconn = maxconn
+        self._back: dict = {}   # when each waiting connection was handed back
         import threading
         self._slots = threading.BoundedSemaphore(maxconn)
         self._wait = wait_seconds
@@ -694,13 +699,26 @@ class WaitingConnectionPool(psycopg2.pool.ThreadedConnectionPool):
         if not self._slots.acquire(timeout=self._wait):
             raise psycopg2.pool.PoolError(f"connection pool exhausted (waited {self._wait:g}s)")
         try:
-            return super().getconn(key)
+            while True:
+                conn = super().getconn(key)
+                since = self._back.pop(id(conn), None)
+                if since is None or time.monotonic() - since < 30:
+                    return conn
+                try:    # unused for a while: the database may have been restarted meanwhile
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT 1")
+                    conn.rollback()
+                    return conn
+                except Exception:
+                    super().putconn(conn, key, close=True)
         except Exception:
             self._slots.release()
             raise
 
     def putconn(self, conn=None, key=None, close=False):
         lent = conn is not None and id(conn) in self._rused
+        if lent:
+            self._back[id(conn)] = time.monotonic()
         try:
             super().putconn(conn, key, close)
         finally:
@@ -720,7 +738,8 @@ class LocalDBClient:
             # a connection) and kept well under Postgres's max_connections (100). Waits instead of failing.
             maxconn = int(os.getenv('PG_MAX_CONN', '40'))
             wait = float(os.getenv('PG_POOL_WAIT', '20'))
-            self.pool = WaitingConnectionPool(2, maxconn, wait, dsn=database_url)
+            self.pool = WaitingConnectionPool(2, maxconn, wait, dsn=database_url,
+                                              options="-c jit=off")   # compiling these short queries took longer than running them
         except Exception:
             # Fallback to direct connection to preserve compatibility
             conn = psycopg2.connect(database_url)

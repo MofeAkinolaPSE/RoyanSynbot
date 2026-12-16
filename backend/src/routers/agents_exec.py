@@ -87,6 +87,21 @@ AGENT_DEFAULT_SPECS: Dict[str, List[Dict[str, Any]]] = {
 }
 
 
+def _rows(sql: str, args: Any = None) -> List[Dict[str, Any]]:
+    """Totals worked out by the database. These handlers used to read whole tables (590,000 dispensing records, 278,000
+    bills) into the app, over 2.5 GB for one question to Roy about stock: enough to stop the app for everyone (16 Dec 2026)."""
+    from src.fin.db import q, tx
+    with tx() as conn:
+        return q(conn, sql, args)
+
+
+# Pharmacy stock still on the shelf, batch by batch
+_STOCK = """SELECT b.id AS batch_id, b.batch_number, f.id AS product_id, COALESCE(NULLIF(f.brand_name, ''), f.generic_name) AS sku,
+                   b.expiry_date::text AS expiry_date, b.quantity_on_hand::float8 AS qty_on_hand, b.location, f.reorder_level::float8 AS reorder_level
+            FROM royan_inventory_batches b JOIN royan_drug_formulary f ON f.id = b.formulary_id
+            WHERE b.quantity_on_hand > 0 AND b.archived_at IS NULL"""
+
+
 def create_db_executor():
     """Create a database executor function for agent queries."""
     def executor(spec: Dict[str, Any]) -> Any:
@@ -94,17 +109,17 @@ def create_db_executor():
         query_type = spec.get("type", "")
         try:
             if query_type == "inventory_low_stock":
-                # Hospital: low drug stock = prescriptions with quantity unfilled
-                threshold = spec.get("threshold", 10)
-                result = db.table("royan_dispensing").select("*").lt("quantity_dispensed", threshold).execute()
-                return result.data if hasattr(result, 'data') else []
+                # what is left on the shelf (it used to list small past dispensings, which say nothing about stock)
+                return _rows(f"""SELECT product_id, sku, SUM(qty_on_hand) AS stock, COALESCE(NULLIF(MAX(reorder_level), 0), %(t)s)::float8 AS threshold
+                                 FROM ({_STOCK}) s GROUP BY 1, 2
+                                 HAVING SUM(qty_on_hand) < COALESCE(NULLIF(MAX(reorder_level), 0), %(t)s) ORDER BY 3 LIMIT 500""",
+                             {"t": spec.get("threshold", 10)})
             
             elif query_type == "inventory_expiring":
-                # Hospital: dispensing records with expiry_date approaching
+                # stock on the shelf with its expiry date near or past
                 import datetime as _dt
                 cutoff = (_dt.date.today() + _dt.timedelta(days=spec.get("days", 60))).isoformat()
-                result = db.table("royan_dispensing").select("*").lte("expiry_date", cutoff).execute()
-                return result.data if hasattr(result, 'data') else []
+                return _rows(f"{_STOCK} AND b.expiry_date <= %s ORDER BY b.expiry_date LIMIT 500", (cutoff,))
             
             elif query_type == "procurement_shipments_active":
                 result = db.table("royan_procurement_shipments").select("*").in_("status", ["in_transit", "at_port", "under_clearance"]).execute()
@@ -115,14 +130,13 @@ def create_db_executor():
                 return []
             
             elif query_type == "inventory_batches_with_temp":
-                # Map to hospital dispensing records (batch_number is used)
-                result = db.table("royan_dispensing").select("*").execute()
-                return result.data if hasattr(result, 'data') else []
+                return _rows(f"{_STOCK} ORDER BY b.expiry_date NULLS LAST LIMIT 500")
             
             elif query_type == "ar_aging":
                 # Hospital: unpaid/overdue bills
-                result = db.table("royan_billing").select("*").execute()
-                rows = result.data if hasattr(result, 'data') else []
+                rows = _rows("""SELECT patient_id, SUM(subtotal)::float8 AS subtotal, SUM(patient_balance)::float8 AS patient_balance,
+                                       COUNT(*) AS bills
+                                FROM royan_billing WHERE status NOT IN ('void', 'paid') GROUP BY patient_id ORDER BY 3 DESC NULLS LAST LIMIT 2000""")
                 now = dt.date.today()
                 normalized = []
                 for row in rows:
@@ -185,10 +199,7 @@ def create_db_executor():
 
             elif query_type == "revenue_by_product":
                 # Hospital: revenue by department from billing
-                result = db.table("royan_billing").select(
-                    "id, patient_id, subtotal, patient_balance, billed_at, status"
-                ).execute()
-                rows = result.data if hasattr(result, 'data') else []
+                rows = _rows("SELECT patient_id, SUM(subtotal)::float8 AS subtotal FROM royan_billing WHERE status <> 'void' GROUP BY 1")
                 normalized = []
                 for row in rows:
                     normalized.append(
@@ -205,10 +216,7 @@ def create_db_executor():
 
             elif query_type == "revenue_by_customer":
                 # Hospital: revenue by patient from billing
-                result = db.table("royan_billing").select(
-                    "id, patient_id, subtotal, patient_balance, billed_at"
-                ).execute()
-                rows = result.data if hasattr(result, 'data') else []
+                rows = _rows("SELECT patient_id, SUM(subtotal)::float8 AS subtotal FROM royan_billing WHERE status <> 'void' GROUP BY 1")
                 normalized = []
                 for row in rows:
                     normalized.append(
@@ -274,15 +282,15 @@ def create_db_executor():
 
             elif query_type == "gl_profitability":
                 # Hospital: billing by service type as profitability proxy
-                result = db.table("royan_billing").select("id,patient_id,subtotal,patient_balance,status,billed_at").execute()
-                rows = result.data or []
+                rows = _rows("""SELECT SUM(subtotal)::float8 AS subtotal, SUM(patient_balance)::float8 AS patient_balance, COUNT(*) AS bills
+                                FROM royan_billing WHERE status <> 'void'""")
                 return [
                     {
-                        "product_id": str(row.get("id")),
+                        "product_id": "hospital_service",
                         "product_name": "hospital_service",
                         "revenue": float(row.get("subtotal") or 0),
                         "cost": float(row.get("patient_balance") or 0),
-                        "units": 1,
+                        "units": row.get("bills") or 0,
                     }
                     for row in rows
                 ]

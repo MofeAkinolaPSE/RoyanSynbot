@@ -156,7 +156,7 @@ export default function Radiology() {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight">Scancare</h1>
             <ShowMeHow only={["scancare-report"]} />
             <Badge variant="outline" className="text-xs">Imaging · its own company and books</Badge>

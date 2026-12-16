@@ -116,6 +116,16 @@ function redirectToLoginIfNeeded() {
   }
 }
 
+/** fetch, waiting a moment when the front server says "too many at once" (429 with no Retry-After): it did not pass the
+ *  request on, so sending it again never does a thing twice. */
+async function fetch429(url: string, init: RequestInit): Promise<Response> {
+  for (let n = 0; ; n++) {
+    const res = await fetch(url, init);
+    if (res.status !== 429 || res.headers.has("Retry-After") || n === 3) return res;
+    await new Promise((r) => setTimeout(r, 400 * 2 ** n + Math.random() * 300));
+  }
+}
+
 async function getBearerToken(): Promise<string> {
   let token = authClient.getAccessToken();
   if (!token) {
@@ -143,7 +153,7 @@ async function getBearerToken(): Promise<string> {
 
 async function fetchJson<T>(endpoint: string): Promise<T> {
   let token = await getBearerToken();
-  let res = await fetch(apiUrl(endpoint), {
+  let res = await fetch429(apiUrl(endpoint), {
     cache: "no-store",
     headers: {
       "Authorization": `Bearer ${token}`
@@ -157,7 +167,7 @@ async function fetchJson<T>(endpoint: string): Promise<T> {
       throw new ApiError("Session expired", 401, "session");
     }
     token = await getBearerToken();
-    res = await fetch(apiUrl(endpoint), { cache: "no-store", headers: { "Authorization": `Bearer ${token}` } });
+    res = await fetch429(apiUrl(endpoint), { cache: "no-store", headers: { "Authorization": `Bearer ${token}` } });
   }
 
   if (!res.ok) {
@@ -177,7 +187,7 @@ export type PacsStudy = {
 
 async function fetchRaw<T = any>(endpoint: string): Promise<T> {
   let token = await getBearerToken();
-  let res = await fetch(apiUrl(endpoint), { cache: "no-store", headers: { "Authorization": `Bearer ${token}` } });
+  let res = await fetch429(apiUrl(endpoint), { cache: "no-store", headers: { "Authorization": `Bearer ${token}` } });
 
   if (res.status === 401) {
     const refreshed = await authClient.refresh();
@@ -186,7 +196,7 @@ async function fetchRaw<T = any>(endpoint: string): Promise<T> {
       throw new ApiError("Session expired", 401, "session");
     }
     token = await getBearerToken();
-    res = await fetch(apiUrl(endpoint), { cache: "no-store", headers: { "Authorization": `Bearer ${token}` } });
+    res = await fetch429(apiUrl(endpoint), { cache: "no-store", headers: { "Authorization": `Bearer ${token}` } });
   }
 
   if (!res.ok) {
@@ -207,7 +217,7 @@ async function sendJson<T>(
   body: Record<string, any>,
 ): Promise<T> {
   let token = await getBearerToken();
-  let res = await fetch(apiUrl(endpoint), {
+  let res = await fetch429(apiUrl(endpoint), {
     method,
     headers: {
       "Authorization": `Bearer ${token}`,
@@ -223,7 +233,7 @@ async function sendJson<T>(
       throw new ApiError("Session expired", 401, "session");
     }
     token = await getBearerToken();
-    res = await fetch(apiUrl(endpoint), {
+    res = await fetch429(apiUrl(endpoint), {
       method,
       headers: {
         "Authorization": `Bearer ${token}`,
@@ -250,7 +260,7 @@ async function sendJsonForDownload(
   body: Record<string, any>,
 ): Promise<{ blob: Blob; filename: string }> {
   let token = await getBearerToken();
-  const doFetch = () => fetch(apiUrl(endpoint), {
+  const doFetch = () => fetch429(apiUrl(endpoint), {
     method,
     headers: {
       "Authorization": `Bearer ${token}`,
@@ -286,7 +296,7 @@ async function sendJsonForDownload(
 /** GET a file (e.g. a .docx) with the session token and save it in the browser. */
 async function downloadGet(endpoint: string): Promise<void> {
   let token = await getBearerToken();
-  const doFetch = () => fetch(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
+  const doFetch = () => fetch429(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
   let res = await doFetch();
   if (res.status === 401) {
     const refreshed = await authClient.refresh();
@@ -305,7 +315,7 @@ async function downloadGet(endpoint: string): Promise<void> {
 /** GET with the session token and hand back the raw Response - for large files streamed straight to disk. */
 async function fetchResponse(endpoint: string): Promise<Response> {
   let token = await getBearerToken();
-  const doFetch = () => fetch(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
+  const doFetch = () => fetch429(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
   let res = await doFetch();
   if (res.status === 401 && await authClient.refresh()) { token = await getBearerToken(); res = await doFetch(); }
   if (!res.ok) throw await toApiError(res, `Download failed for ${endpoint}`);
@@ -315,7 +325,7 @@ async function fetchResponse(endpoint: string): Promise<Response> {
 /** GET a file (e.g. an inspection photo) with the session token, as a blob - for <img> via URL.createObjectURL. */
 async function fetchBlob(endpoint: string): Promise<Blob> {
   let token = await getBearerToken();
-  const doFetch = () => fetch(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
+  const doFetch = () => fetch429(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
   let res = await doFetch();
   if (res.status === 401 && await authClient.refresh()) { token = await getBearerToken(); res = await doFetch(); }
   if (!res.ok) throw await toApiError(res, `Could not load ${endpoint}`);
@@ -326,7 +336,7 @@ async function fetchBlob(endpoint: string): Promise<Blob> {
 async function openPdfGet(endpoint: string): Promise<void> {
   const tab = window.open("", "_blank");
   let token = await getBearerToken();
-  const doFetch = () => fetch(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
+  const doFetch = () => fetch429(apiUrl(endpoint), { headers: { Authorization: `Bearer ${token}` } });
   let res = await doFetch();
   if (res.status === 401 && await authClient.refresh()) { token = await getBearerToken(); res = await doFetch(); }
   if (!res.ok) { tab?.close(); throw await toApiError(res, `Could not open ${endpoint}`); }
@@ -347,7 +357,7 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 }
 
 async function fetchPublicJson<T>(endpoint: string): Promise<T> {
-  const res = await fetch(apiUrl(endpoint), { cache: "no-store" });
+  const res = await fetch429(apiUrl(endpoint), { cache: "no-store" });
   if (!res.ok) {
     const apiError = await toApiError(res, `Request failed for ${endpoint}`);
     console.error(`API Error ${endpoint}:`, apiError.message);
@@ -361,7 +371,7 @@ async function sendPublicJson<T>(
   method: "POST" | "PUT" | "PATCH",
   body: Record<string, any>,
 ): Promise<T> {
-  const res = await fetch(apiUrl(endpoint), {
+  const res = await fetch429(apiUrl(endpoint), {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -380,7 +390,7 @@ async function sendFormData<T>(
   body: FormData,
 ): Promise<T> {
   let token = await getBearerToken();
-  let res = await fetch(apiUrl(endpoint), {
+  let res = await fetch429(apiUrl(endpoint), {
     method,
     headers: {
       "Authorization": `Bearer ${token}`,
@@ -395,7 +405,7 @@ async function sendFormData<T>(
       throw new ApiError("Session expired", 401, "session");
     }
     token = await getBearerToken();
-    res = await fetch(apiUrl(endpoint), {
+    res = await fetch429(apiUrl(endpoint), {
       method,
       headers: {
         "Authorization": `Bearer ${token}`,
@@ -415,7 +425,7 @@ async function sendFormData<T>(
 
 async function sendDelete<T>(endpoint: string): Promise<T> {
   let token = await getBearerToken();
-  let res = await fetch(apiUrl(endpoint), {
+  let res = await fetch429(apiUrl(endpoint), {
     method: "DELETE",
     headers: {
       "Authorization": `Bearer ${token}`,
@@ -429,7 +439,7 @@ async function sendDelete<T>(endpoint: string): Promise<T> {
       throw new ApiError("Session expired", 401, "session");
     }
     token = await getBearerToken();
-    res = await fetch(apiUrl(endpoint), {
+    res = await fetch429(apiUrl(endpoint), {
       method: "DELETE",
       headers: {
         "Authorization": `Bearer ${token}`,
@@ -622,6 +632,8 @@ export const api = {
     },
     /** Lightweight user list for task/project assignment dropdowns.
      *  Accessible by admin, management, manager, hr, finance. */
+    idleSignOut: () => fetchRaw<{ minutes: number }>("/users/idle-sign-out"),
+    setIdleSignOut: (minutes: number) => sendJson<{ minutes: number }>("/users/idle-sign-out", "PUT", { minutes }),
     directory: () => fetchRaw<Array<{ id: string; email: string; display_name?: string; roles: string[] }>>("/users/directory"),
     /** The role catalogue (what each role opens) and the HR units, for User Access. */
     roles: () => fetchRaw<{ roles: Array<{ key: string; label: string; team: string; about: string }>; units: string[]; temp_passwords?: boolean }>("/users/roles"),
@@ -1564,6 +1576,8 @@ export const api = {
       listInpatients: () => fetchRaw<any>('/queue/inpatients'),
         /** Doctors on seat today (room, clock, roster, leave) for the front desk's check-in picker. */
         doctorsToday: () => fetchRaw<any>('/queue/doctors-today'),
+        doctorsListed: () => fetchRaw<{ staff: { id: string; full_name: string; designation?: string; department?: string; listed: boolean }[] }>('/queue/doctors-listed'),
+        setDoctorListed: (id: string, listed: boolean | null) => sendJson<any>(`/queue/doctors/${id}/listed`, 'PATCH', { listed }),
         nursesOnline: () => fetchRaw<any>('/queue/nurses-online'),
         // Item 4.2: prompt a doctor about a patient (app + SMS / email) and the doctor's answer
         promptDoctor: (encounterId: number | string, p: { reason: string; message?: string; channels?: string[]; doctor_staff_id?: string; doctor_user_id?: string }) =>
@@ -1768,7 +1782,8 @@ export const api = {
       clearance: (source: string, source_id: number | string) =>
         fetchRaw<any>('/billing_hospital/clearance?source=' + encodeURIComponent(source) + '&source_id=' + encodeURIComponent(String(source_id))),
       claimsForm: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/claims-form'),
-      claimsFormByEncounter: (encounterId: number | string) => fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/claims-form'),
+      claimsFormByEncounter: (encounterId: number | string, asSigned = false) =>
+        fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/claims-form' + (asSigned ? '?as_signed=true' : '')),
       patientAccount: (patientId: number | string) => fetchRaw<any>('/billing_hospital/patients/' + patientId + '/account'),
       /** What the patient still owes from bills not fully paid (part payments), oldest first. */
       patientOwed: (patientId: number | string, excludeBill?: number | string) =>
@@ -1931,10 +1946,14 @@ export const api = {
     coverage: {
       quote: (p: Record<string, any>) => sendJson<any>('/coverage/quote', 'POST', p),
       estimateBill: (p: Record<string, any>) => sendJson<any>('/coverage/estimate-bill', 'POST', p),
-      patients: (params?: { hmo_id?: string | number; search?: string }) => {
+      /** HMO patients: everyone under cover, or with dates those attended to as HMO patients in that period. */
+      patients: (params?: { hmo_id?: string | number; search?: string; date_from?: string; date_to?: string; limit?: number }) => {
         const qs = new URLSearchParams();
         if (params?.hmo_id) qs.set('hmo_id', String(params.hmo_id));
         if (params?.search) qs.set('search', params.search);
+        if (params?.date_from) qs.set('date_from', params.date_from);
+        if (params?.date_to) qs.set('date_to', params.date_to);
+        if (params?.limit) qs.set('limit', String(params.limit));
         return fetchRaw<any>('/coverage/patients' + (qs.toString() ? '?' + qs : ''));
       },
       hmos: () => fetchRaw<any>('/coverage/hmos'),
@@ -1989,7 +2008,13 @@ export const api = {
       /** HMO desk: the HMO patients on the queue now (and discharged in the last `days` days). */
       hmoDesk: (days = 0) => fetchRaw<any>('/coverage/hmo-desk?days=' + days),
       hmoDeskPatient: (encounterId: number | string) => fetchRaw<any>('/coverage/hmo-desk/' + encounterId),
-      hmoClaimsHistory: (q: string) => fetchRaw<any>('/coverage/hmo-desk/claims-history?q=' + encodeURIComponent(q)),
+      hmoClaimsHistory: (p: { q?: string; dob?: string; date_from?: string; date_to?: string }) =>
+        fetchRaw<{ patients: any[]; total: number }>('/coverage/hmo-desk/claims-history?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v) as [string, string][])),
+      /** One row per visit (consultation, tests, drugs together), with who paid and how much. */
+      patientVisits: (patientId: number | string) => fetchRaw<{ visits: any[] }>(`/coverage/patients/${patientId}/visits`),
+      /** Every HMO visit's claims form on a day, or a range of days. */
+      hmoClaimsForms: (from: string, to: string) => fetchRaw<{ forms: any[] }>(`/coverage/hmo-desk/claims-forms?date_from=${from}&date_to=${to}`),
+      hmoClaimsFormsPrint: (visits: (number | string)[]) => fetchRaw<{ forms: any[] }>('/coverage/hmo-desk/claims-forms/print?visits=' + visits.join(',')),
       hmoDeskVerify: (encounterId: number | string, verified: boolean, note?: string) =>
         sendJson<any>('/coverage/hmo-desk/' + encounterId + '/verify', 'POST', { verified, note }),
       /** The patient's signature for the visit's claims form, from the signature pad. */
@@ -1997,7 +2022,7 @@ export const api = {
         const token = await getBearerToken();
         const form = new FormData();
         form.append('file', file);
-        const res = await fetch(apiUrl('/coverage/hmo-desk/' + encounterId + '/signature'), {
+        const res = await fetch429(apiUrl('/coverage/hmo-desk/' + encounterId + '/signature'), {
           method: 'POST', headers: { 'Authorization': `Bearer ${token}` }, body: form,
         });
         if (!res.ok) throw new ApiError('Signature upload failed', res.status, 'server');
@@ -2013,8 +2038,14 @@ export const api = {
         sendJson<any>('/coverage/bill-items/' + itemId + '/approval', 'POST', p),
       approvalRequests: () => fetchRaw<any>('/coverage/approval-requests'),
       /** Signing tablet: send "please sign" to the tablet, which shows the pad; the signature lands on the claims form. */
-      signRequest: (encounterId: number | string, station = 'pharmacy') =>
-        sendJson<any>('/coverage/signing/requests', 'POST', { encounter_id: Number(encounterId), station }),
+      signRequest: (encounterId: number | string, station = 'pharmacy', first = false) =>
+        sendJson<any>('/coverage/signing/requests', 'POST', { encounter_id: Number(encounterId), station, first }),
+      /** Where the visit's claims form stands: on the tablet, signed by the patient, signed by the pharmacist. */
+      signVisit: (encounterId: number | string) => fetchRaw<any>('/coverage/signing/visits/' + encounterId),
+      signAsPharmacist: (encounterId: number | string) => sendJson<any>('/coverage/signing/visits/' + encounterId + '/pharmacist', 'POST', { signed: true }),
+      /** The tablet's own calls: the form waiting to be signed, and "not my form". */
+      signForm: (id: number | string) => fetchRaw<any>('/coverage/signing/requests/' + id + '/form'),
+      signDecline: (id: number | string) => sendJson<any>('/coverage/signing/requests/' + id + '/decline', 'POST', {}),
       /** The patient signs a receipt (signing tablet at the cashier, or the cashier's screen). */
       signReceiptRequest: (paymentId: number | string, station = 'cashier') =>
         sendJson<any>('/coverage/signing/requests', 'POST', { payment_id: Number(paymentId), station }),
@@ -2177,6 +2208,8 @@ export const api = {
     },
     consent: {
       list: (patientId: number | string) => fetchRaw<any>('/patients/' + patientId + '/consent'),
+      options: (patientId: number | string) => fetchRaw<any>('/patients/' + patientId + '/consent/options'),
+      get: (patientId: number | string, id: number | string) => fetchRaw<any>('/patients/' + patientId + '/consent/' + id),
       add: (patientId: number | string, p: Record<string, any>) =>
         sendJson<any>('/patients/' + patientId + '/consent', 'POST', p),
     },
@@ -2360,7 +2393,7 @@ export const api = {
         const token = await getBearerToken();
         const form = new FormData();
         form.append('file', file);
-        const res = await fetch(apiUrl('/pharmacy/dispensing/' + dispensingId + '/signature'), {
+        const res = await fetch429(apiUrl('/pharmacy/dispensing/' + dispensingId + '/signature'), {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${token}` },
           body: form,
@@ -2475,7 +2508,7 @@ export const api = {
         const token = await getBearerToken();
         const form = new FormData();
         form.append('file', file);
-        const res = await fetch(apiUrl('/lab/orders/' + orderId + '/report-upload'), {
+        const res = await fetch429(apiUrl('/lab/orders/' + orderId + '/report-upload'), {
           method: 'POST',
           headers: { 'Authorization': `Bearer ${token}` },
           body: form,
@@ -3300,7 +3333,7 @@ export const api = {
       const token = authClient.getAccessToken();
       const form = new FormData();
       form.append('file', file);
-      const res = await fetch(apiUrl(`/documents/${documentId}/upload-version`), {
+      const res = await fetch429(apiUrl(`/documents/${documentId}/upload-version`), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: form,

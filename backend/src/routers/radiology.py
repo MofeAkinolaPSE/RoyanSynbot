@@ -343,7 +343,7 @@ def advance_status(order_id: int, payload: StatusAdvance, user=Depends(verify_jw
 
 
 @router.patch("/orders/{order_id}/report", status_code=200)
-async def submit_report(order_id: int, payload: ReportSubmit, user=Depends(verify_jwt)):
+def submit_report(order_id: int, payload: ReportSubmit, user=Depends(verify_jwt)):
     """Radiologist submits the report and impression. An unverified report is
     updated in place on re-submission; a verified report must go through
     /report/amend instead, since authenticated reports are immutable."""
@@ -353,7 +353,7 @@ async def submit_report(order_id: int, payload: ReportSubmit, user=Depends(verif
     if order["status"] in ("ordered", "scheduled") and not order.get("pacs_study_uid"):
         # a report straight onto a scan nobody started: the payment is checked here as it is on "Start scan"
         from src.services.stage_billing import require_clearance
-        await run_in_threadpool(require_clearance, "radiology_order", order_id)
+        require_clearance("radiology_order", order_id)
     if order["status"] == "reported" and order.get("verified_at"):
         raise HTTPException(
             status_code=409,

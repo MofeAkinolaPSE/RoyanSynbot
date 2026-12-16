@@ -137,7 +137,7 @@ def list_calendar_events(
 
 
 @router.post("/events")
-async def create_calendar_event(payload: CalendarEventCreate, request: Request):
+def create_calendar_event(payload: CalendarEventCreate, request: Request):
     """Create a new calendar event (recorded as created by the caller)."""
     try:
         meta = dict(payload.metadata or {})
@@ -158,7 +158,7 @@ async def create_calendar_event(payload: CalendarEventCreate, request: Request):
         result = db.table("royan_calendar_events").insert(data).execute()
         inserted = result.data[0] if hasattr(result, 'data') and result.data else data
 
-        await realtime_hub.broadcast("calendar_tasks", {
+        realtime_hub.publish("calendar_tasks", {
             "event": "calendar_event_created",
             "id": inserted.get("id") if isinstance(inserted, dict) else None,
             "event_type": payload.event_type,
@@ -171,7 +171,7 @@ async def create_calendar_event(payload: CalendarEventCreate, request: Request):
 
 
 @router.patch("/events/{event_id}")
-async def update_calendar_event(event_id: str, payload: CalendarEventUpdate):
+def update_calendar_event(event_id: str, payload: CalendarEventUpdate):
     """Update an existing calendar event."""
     try:
         data = {k: v for k, v in payload.model_dump().items() if v is not None}
@@ -182,7 +182,7 @@ async def update_calendar_event(event_id: str, payload: CalendarEventUpdate):
         result = db.table("royan_calendar_events").update(data).eq("id", event_id).execute()
         updated = result.data[0] if hasattr(result, 'data') and result.data else data
 
-        await realtime_hub.broadcast("calendar_tasks", {
+        realtime_hub.publish("calendar_tasks", {
             "event": "calendar_event_updated",
             "id": event_id,
         })
@@ -196,11 +196,11 @@ async def update_calendar_event(event_id: str, payload: CalendarEventUpdate):
 
 
 @router.delete("/events/{event_id}")
-async def delete_calendar_event(event_id: str):
+def delete_calendar_event(event_id: str):
     """Delete a calendar event."""
     try:
         db.table("royan_calendar_events").delete().eq("id", event_id).execute()
-        await realtime_hub.broadcast("calendar_tasks", {
+        realtime_hub.publish("calendar_tasks", {
             "event": "calendar_event_deleted",
             "id": event_id,
         })
@@ -365,7 +365,7 @@ async def create_task(payload: TaskCreate, request: Request):
 
 
 @tasks_router.patch("/{task_id}")
-async def update_task(task_id: str, payload: TaskUpdate):
+def update_task(task_id: str, payload: TaskUpdate):
     """Update an existing task."""
     try:
         data = {k: v for k, v in payload.model_dump().items() if v is not None}
@@ -380,7 +380,7 @@ async def update_task(task_id: str, payload: TaskUpdate):
         result = db.table("royan_tasks").update(data).eq("id", task_id).execute()
         updated = result.data[0] if hasattr(result, 'data') and result.data else data
 
-        await realtime_hub.broadcast("calendar_tasks", {
+        realtime_hub.publish("calendar_tasks", {
             "event": "task_updated",
             "id": task_id,
             "status": data.get("status"),
@@ -395,11 +395,11 @@ async def update_task(task_id: str, payload: TaskUpdate):
 
 
 @tasks_router.delete("/{task_id}")
-async def delete_task(task_id: str):
+def delete_task(task_id: str):
     """Delete a task."""
     try:
         db.table("royan_tasks").delete().eq("id", task_id).execute()
-        await realtime_hub.broadcast("calendar_tasks", {
+        realtime_hub.publish("calendar_tasks", {
             "event": "task_deleted",
             "id": task_id,
         })

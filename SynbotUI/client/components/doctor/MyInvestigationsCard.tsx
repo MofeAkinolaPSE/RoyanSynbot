@@ -112,13 +112,13 @@ export function MyInvestigationsCard({ hideWhenEmpty = false }: { hideWhenEmpty?
 
   return (
     <Card className={chase > 0 ? "border-red-500/40" : undefined}>
-      <CardHeader className="flex flex-row items-center justify-between pb-2">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 space-y-0 pb-2">
         <CardTitle className="text-base font-semibold">My investigations</CardTitle>
         <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs" onClick={() => navigate("/hospital/doctor?tab=patients")}>
           Open My Dashboard <ArrowRight className="h-3 w-3" />
         </Button>
       </CardHeader>
-      <CardContent className="grid gap-0 p-0 lg:grid-cols-3 lg:divide-x">
+      <CardContent className="grid grid-cols-1 gap-0 p-0 lg:grid-cols-3 lg:divide-x">
         <div>
           {head(<CheckCircle2 className={cn("h-4 w-4", back.length ? "text-emerald-600" : "text-muted-foreground")} />, "Results back", back.length,
             back.length > 1 && (

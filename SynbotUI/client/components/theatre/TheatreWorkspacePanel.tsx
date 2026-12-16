@@ -313,6 +313,12 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
                       Last saved by {c.pre_op_completed_by} · {elapsed(c.pre_op_completed_at)} ago
                     </p>
                   )}
+                  {(c.consents ?? []).length > 0 ? (c.consents as any[]).map((k) => (
+                    <button key={k.id} type="button" onClick={() => window.open(`#/hospital/patients/${c.patient_id}/consent/${k.id}/print`, "_blank")}
+                      className={cn("block w-full rounded-md border p-2 text-left text-sm", k.consented ? "border-green-600/40 bg-green-50 dark:bg-green-950/30" : "border-red-600/50 bg-red-50 dark:bg-red-950/30")}>
+                      {k.consented ? (k.signed ? "Consent form signed" : "Consent form saved, not signed on screen") : "Consent REFUSED"}: {k.procedure_name ?? String(k.consent_type).replace(/_/g, " ")} · open the form
+                    </button>
+                  )) : <p className="text-xs text-muted-foreground">No consent form is linked to this case. It is filled on the patient's record, under Consent.</p>}
                   <div className="grid grid-cols-1 gap-2.5">
                     {[
                       ["consent_signed",        "Consent signed by patient"],

@@ -130,7 +130,7 @@ export function Section({ title, actions, children, className = "" }: { title?: 
   return (
     <Card className={className}>
       {(title || actions) && (
-        <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
           {title ? <CardTitle className="text-base">{title}</CardTitle> : <span />}
           {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
         </CardHeader>
@@ -144,9 +144,9 @@ export function Stat({ label, value, sub, tone }: { label: string; value: ReactN
   const t = tone === "good" ? "text-emerald-700 dark:text-emerald-300" : tone === "warn" ? "text-amber-700 dark:text-amber-300" : tone === "bad" ? "text-red-700 dark:text-red-300" : "";
   return (
     <Card>
-      <CardContent className="pt-4 pb-3">
+      <CardContent className="px-3 pb-3 pt-4 sm:px-6">
         <div className="text-xs text-muted-foreground">{label}</div>
-        <div className={`mt-1 whitespace-nowrap text-[clamp(0.9rem,1.05vw,1.125rem)] font-bold tabular-nums ${t}`}>{value}</div>
+        <div className={`mt-1 text-[clamp(0.9rem,1.05vw,1.125rem)] font-bold tabular-nums ${t}`}>{value}</div>
         {sub && <div className="mt-0.5 text-xs text-muted-foreground">{sub}</div>}
       </CardContent>
     </Card>

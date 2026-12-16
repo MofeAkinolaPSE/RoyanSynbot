@@ -284,6 +284,9 @@ def get_case(case_id: int, user=Depends(verify_jwt)):
             "patient_gender": p.get("gender"),
             "patient_dob": p.get("date_of_birth"),
         }
+    consents = (db.table("royan_consent_records").select("id,consent_type,procedure_name,consented,signature_url,signed_at")
+                .eq("theatre_case_id", case_id).order("id", desc=True).execute().data or [])
+    case = {**case, "consents": [{**{k: v for k, v in x.items() if k != "signature_url"}, "signed": bool(x.get("signature_url"))} for x in consents]}
     return {"case": case}
 
 

@@ -150,7 +150,7 @@ export default function Immunisation() {
     <motion.div className="p-6 space-y-6" {...motionTransitions.fadeInUp}>
       <AlertBanner />
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-sky-500/20 rounded-lg">
             <Syringe className="w-6 h-6 text-sky-400" />
@@ -160,7 +160,7 @@ export default function Immunisation() {
             <p className="text-sm text-muted-foreground">Babies currently in the immunisation program — due, overdue, and completed doses</p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" className="border-border" onClick={() => { window.location.hash = "#/hospital/stores/immunisation"; }}>
             <Syringe className="w-4 h-4 mr-1" /> Vaccine stock
           </Button>

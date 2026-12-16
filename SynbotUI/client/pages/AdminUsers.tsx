@@ -111,6 +111,8 @@ export default function AdminUsers() {
             options: [{ value: "active", label: "Active" }, { value: "inactive", label: "Deactivated" }] },
         ]} />
 
+      <IdleSignOutSetting />
+
       <div className="rounded-xl border bg-card">
         {usersQ.isLoading ? <p className="p-6 text-sm text-muted-foreground">Loading users...</p>
           : usersQ.isError ? <p className="p-6 text-sm text-destructive">Users could not be loaded: {errText(usersQ.error, "error")}</p>
@@ -178,6 +180,30 @@ function ReasonField({ value, onChange }: { value: string; onChange: (v: string)
     <div className="space-y-1.5">
       <Label>Reason <span className="text-destructive">*</span></Label>
       <Textarea rows={2} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Why this change - kept in the audit log" />
+    </div>
+  );
+}
+
+/** How long a computer may be left before the person on it is signed out (client, 16 Dec 2026). */
+function IdleSignOutSetting() {
+  const q = useQuery({ queryKey: ["idle-sign-out"], queryFn: () => api.users.idleSignOut() });
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: (minutes: number) => api.users.setIdleSignOut(minutes),
+    onSuccess: (d) => { qc.setQueryData(["idle-sign-out"], d); toast.success(d.minutes ? `People are signed out after ${d.minutes} minutes without using Roy` : "People stay signed in until they sign out"); },
+    onError: (e: any) => toast.error(errText(e, "Not saved")),
+  });
+  if (!q.data) return null;
+  const choices = Array.from(new Set([10, 15, 20, 30, 45, 60, 120, q.data.minutes])).filter(Boolean).sort((a, b) => a - b);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-4 py-3 text-sm">
+      <span className="font-medium">Sign people out when nobody has used Roy for</span>
+      <select aria-label="Sign out after" className="h-9 rounded-md border bg-background px-2" value={q.data.minutes} disabled={m.isPending}
+        onChange={(e) => m.mutate(Number(e.target.value))}>
+        {choices.map((n) => <option key={n} value={n}>{n} minutes</option>)}
+        <option value={0}>Never</option>
+      </select>
+      <span className="text-xs text-muted-foreground">They are warned a minute before. The pharmacy signing tablet and the waiting-room screen stay on. People already signed in get a change within the hour.</span>
     </div>
   );
 }

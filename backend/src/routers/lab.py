@@ -761,7 +761,7 @@ def reject_specimen(order_id: int, payload: RejectRequest, user=Depends(verify_j
 
 
 @router.post("/orders/{order_id}/result", status_code=201)
-async def record_result(order_id: int, payload: LabResultCreate, user=Depends(verify_jwt)):
+def record_result(order_id: int, payload: LabResultCreate, user=Depends(verify_jwt)):
     """Record the lab result for an order. An unverified result is updated
     in place on re-submission; a verified result must go through
     /result/amend instead, since authenticated results are immutable."""
@@ -776,7 +776,7 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
             detail="Result already verified — use POST /lab/orders/{order_id}/result/amend to correct it",
         )
     if not existing:
-        await run_in_threadpool(_require_paid, order_id)
+        _require_paid(order_id)
     if not existing and order["status"] == "sample_collected":   # collected before the one-click change: receive now
         db.table(TABLE_LAB_ORDERS).update({"status": "processing"}).eq("id", order_id).execute()
         order["status"] = "processing"
@@ -808,7 +808,7 @@ async def record_result(order_id: int, payload: LabResultCreate, user=Depends(ve
     stock_used = []
     if not existing:
         from src.services.store_use import take_for_order_safely
-        stock_used = await run_in_threadpool(take_for_order_safely, order_id, str(user.get("email") or user.get("sub") or "lab"))
+        stock_used = take_for_order_safely(order_id, str(user.get("email") or user.get("sub") or "lab"))
 
     res_row = result.data[0] if result.data else {**data, "id": existing["id"] if existing else None}
     alert = None
@@ -1627,7 +1627,7 @@ ALLOWED_CONTENT_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/we
 
 
 @router.post("/orders/{order_id}/report-upload")
-async def upload_lab_report(
+def upload_lab_report(
     order_id: int,
     file: UploadFile = File(...),
     user=Depends(verify_jwt),
@@ -1637,7 +1637,7 @@ async def upload_lab_report(
     """
     order = _get_order(order_id)
     if not _get_latest_result(order_id):
-        await run_in_threadpool(_require_paid, order_id)
+        _require_paid(order_id)
 
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(
@@ -1645,7 +1645,7 @@ async def upload_lab_report(
             detail=f"File type '{file.content_type}' not allowed. Use PDF or image.",
         )
 
-    contents = await file.read()
+    contents = file.file.read()
     if len(contents) > 20 * 1024 * 1024:  # 20 MB limit
         raise HTTPException(status_code=413, detail="File too large (max 20 MB)")
 

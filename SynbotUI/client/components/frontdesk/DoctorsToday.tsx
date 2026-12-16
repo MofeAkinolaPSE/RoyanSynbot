@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api-client";
+import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { CONSULTING_ROOMS } from "./ConsultingRoomBoard";
@@ -121,12 +122,51 @@ export function DoctorPicker({ value, onChange }: { value: string; onChange: (d:
   );
 }
 
+/** An administrator takes someone off the doctors' list who is not a doctor, or puts them back. */
+function DoctorListEditor({ list, onDone }: { list: DoctorToday[]; onDone: () => void }) {
+  const { toast } = useToast();
+  const [find, setFind] = useState("");
+  const handQ = useQuery({ queryKey: ["doctors-listed"], queryFn: () => api.hospital.queue.doctorsListed() });
+  const set = useMutation({
+    mutationFn: (p: { id: string; listed: boolean | null }) => api.hospital.queue.setDoctorListed(p.id, p.listed),
+    onSuccess: (_d, p) => { void handQ.refetch(); onDone(); toast({ title: p.listed === false ? "Taken off the doctors' list" : "Back on the doctors' list" }); },
+    onError: (e: any) => toast({ title: "Not changed", description: e?.message, variant: "destructive" }),
+  });
+  const off = (handQ.data?.staff ?? []).filter((s) => !s.listed);
+  const shown = list.filter((d) => !find || d.full_name.toLowerCase().includes(find.toLowerCase()));
+  return (
+    <div className="space-y-2 rounded-md border p-2.5">
+      <p className="text-xs text-muted-foreground">Who is offered as a doctor at the front desk, on the rota and for bookings.</p>
+      <Input className="h-8 text-sm" placeholder="Search name" value={find} onChange={(e) => setFind(e.target.value)} />
+      <div className="max-h-56 space-y-1 overflow-y-auto">
+        {shown.map((d) => (
+          <div key={d.id} className="flex items-center justify-between gap-2 text-sm">
+            <span className="min-w-0 truncate">{d.full_name}</span>
+            <Button size="sm" variant="ghost" className="h-7 shrink-0 text-xs text-red-600" disabled={set.isPending} onClick={() => set.mutate({ id: d.id, listed: false })}>Not a doctor</Button>
+          </div>
+        ))}
+      </div>
+      {off.length > 0 && <div className="border-t pt-2">
+        <p className="text-xs font-medium">Taken off</p>
+        {off.map((s) => (
+          <div key={s.id} className="flex items-center justify-between gap-2 text-sm">
+            <span className="min-w-0 truncate">{s.full_name}</span>
+            <Button size="sm" variant="ghost" className="h-7 shrink-0 text-xs" disabled={set.isPending} onClick={() => set.mutate({ id: s.id, listed: null })}>Put back</Button>
+          </div>
+        ))}
+      </div>}
+    </div>
+  );
+}
+
 /** Today's board: which doctor is in which consulting room. Assigning a doctor puts them on seat. */
 export function RoomBoard() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const q = useDoctorsToday();
   const [picking, setPicking] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const mayEdit = useAuth().roles.some((r) => ["admin", "management", "hr"].includes(r));
   const [search, setSearch] = useState("");
   const list: DoctorToday[] = q.data?.doctors ?? [];
   const byRoom = new Map(list.filter((d) => d.room).map((d) => [String(d.room).toLowerCase(), d]));
@@ -153,8 +193,10 @@ export function RoomBoard() {
         <DoorOpen className="h-4 w-4 text-muted-foreground" />
         <CardTitle className="text-sm">Consulting rooms today</CardTitle>
         <Badge variant="outline" className="ml-auto text-xs">{q.data?.on_seat ?? 0} doctors on seat</Badge>
+        {mayEdit && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditing((v) => !v)}>{editing ? "Done" : "Edit doctors"}</Button>}
       </CardHeader>
       <CardContent className="space-y-1.5 pt-0">
+        {editing && mayEdit && <DoctorListEditor list={list} onDone={refresh} />}
         {rooms.map((room) => {
           const held = byRoom.get(room.toLowerCase());
           return (

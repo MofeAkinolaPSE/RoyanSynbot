@@ -321,7 +321,7 @@ export function BackupAlert() {
   return (
     <div role="alert" className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive sm:mx-6">
       <AlertTriangle className="h-4 w-4 shrink-0" />
-      <span className="flex-1">
+      <span className="min-w-0 flex-1 basis-40">
         <b>Backups:</b> {red[0].text}{red.length > 1 && ` (+${red.length - 1} more)`}
       </span>
       <Link to="/settings#backups" className="rounded-md bg-destructive px-2.5 py-1 text-xs font-semibold text-destructive-foreground hover:opacity-90">Open backups</Link>

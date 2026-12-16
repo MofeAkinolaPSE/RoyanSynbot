@@ -771,6 +771,14 @@ app.add_api_route("/orders/{order_id}/status", update_order_status, methods=["PO
 
 
 @app.on_event("startup")
+async def _leave_spare_connections():
+    """Fewer requests at once than database connections. Some requests need a second connection while holding one; with
+    as many requests as connections they could all wait for each other, and everything hung until the wait ran out."""
+    import anyio
+    anyio.to_thread.current_default_thread_limiter().total_tokens = max(8, int(os.getenv("PG_MAX_CONN", "40")) - 5)
+
+
+@app.on_event("startup")
 async def _start_realtime_fanout():
     """Every worker: receive the other workers' live-update broadcasts (services/realtime.py)."""
     from src.services.realtime import realtime_hub
@@ -4447,6 +4455,7 @@ class TokenResponse(BaseModel):
     roles: list[str]
     must_change_password: bool = False   # item 5.2: signed in with a temporary password; must choose their own first
     hidden_pages: list[str] = []         # pages unticked from their roles' template on User Access (7 Dec 2026)
+    idle_minutes: int = 20                # signed out after this many minutes without touching Roy (0 = never)
 
 
 REFRESH_COOKIE_NAME = "refresh_token"
@@ -6130,35 +6139,72 @@ def _hidden_pages_for(user_id: str) -> list[str]:
     return hidden_pages(user_id)
 
 
+def _audit_later(event: str, details: dict) -> None:
+    """Write the audit record without making the person wait for it."""
+    _audit_pool.submit(audit_event, event, details)
+
+
+from concurrent.futures import ThreadPoolExecutor as _TPE   # noqa: E402
+_audit_pool = _TPE(max_workers=2, thread_name_prefix="audit")
+
+IDLE_KEY = "idle_sign_out_minutes"
+
+
+def idle_minutes(roles: Optional[list] = None) -> int:
+    """Minutes without touching Roy before a person is signed out (0 = never). Set on User Access.
+    The signing tablet waits at its desk all day and opens nothing else: it stays signed in."""
+    if roles == ["signing_tablet"]:
+        return 0
+    try:
+        rows = db.table("royan_billing_settings").select("value").eq("key", IDLE_KEY).limit(1).execute().data or []
+        return max(0, min(int(rows[0]["value"]), 720)) if rows else 20
+    except Exception:
+        return 20
+
+
+class IdleSetting(BaseModel):
+    minutes: int = Field(..., ge=0, le=720)
+
+
+@app.get("/users/idle-sign-out")
+def get_idle_sign_out(request: Request):
+    require_role(request, "admin")
+    return {"minutes": idle_minutes()}
+
+
+@app.put("/users/idle-sign-out")
+def set_idle_sign_out(request: Request, payload: IdleSetting):
+    actor = verify_jwt(request, required_role="admin")
+    if 0 < payload.minutes < 5:
+        raise HTTPException(status_code=422, detail="Choose at least 5 minutes, or 0 to never sign people out")
+    db.table("royan_billing_settings").upsert({"key": IDLE_KEY, "value": str(payload.minutes)}, on_conflict="key").execute()
+    audit_event("idle_sign_out_set", {"minutes": payload.minutes}, actor_id=(actor or {}).get("sub"))
+    return {"minutes": payload.minutes}
+
+
 @app.post("/token", response_model=TokenResponse)
-async def token(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends()):
+def token(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends()):
     username = normalize_email(form_data.username)
     rate_limit(request, key=f"auth:{username}")
     user = get_user_by_email(username)
     if not user or not user.get("is_active"):
-        asyncio.create_task(asyncio.to_thread(
-            audit_event, "auth_login_failed", {"email": username, "reason": "invalid_user"}
-        ))
+        _audit_later("auth_login_failed", {"email": username, "reason": "invalid_user"})
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     if not verify_password(form_data.password, user.get("hashed_password", "")):
-        asyncio.create_task(asyncio.to_thread(
-            audit_event, "auth_login_failed", {"email": username, "reason": "bad_password"}
-        ))
+        _audit_later("auth_login_failed", {"email": username, "reason": "bad_password"})
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     roles = [r.strip().lower() for r in (user.get("roles") or []) if isinstance(r, str) and r.strip()]
     from src.services.credentials import login_state
-    pw_state = await run_in_threadpool(login_state, str(user["id"]))
+    pw_state = login_state(str(user["id"]))
     if pw_state.get("expired"):
-        asyncio.create_task(asyncio.to_thread(
-            audit_event, "auth_login_failed", {"email": username, "reason": "temporary_password_expired"}
-        ))
+        _audit_later("auth_login_failed", {"email": username, "reason": "temporary_password_expired"})
         raise HTTPException(status_code=401, detail="Your temporary password has expired. Ask IT to send you new sign-in details.")
     must_change = bool(pw_state.get("must_change"))
     access_token, access_exp = create_access_token(user_id=user["id"], roles=roles, email=user.get("email"),
                                                    extra={"pwc": True} if must_change else None)
-    refresh_raw, refresh_hash, refresh_exp = create_refresh_token()
+    refresh_raw, refresh_hash, refresh_exp = create_refresh_token(roles)
     refresh_exp_iso = refresh_exp.replace(microsecond=0).isoformat()
 
     token_id = insert_refresh_token(
@@ -6172,7 +6218,7 @@ async def token(request: Request, response: Response, form_data: OAuth2PasswordR
         raise HTTPException(status_code=500, detail="Failed to create refresh token")
 
     _uid, _email = user["id"], user["email"]
-    asyncio.create_task(asyncio.to_thread(audit_event, "auth_login", {"user_id": _uid, "email": _email}))
+    _audit_later("auth_login", {"user_id": _uid, "email": _email})
     expires_in = int((access_exp - dt.datetime.now(dt.timezone.utc)).total_seconds())
     _set_refresh_cookie(response, refresh_raw, refresh_exp)
     return TokenResponse(
@@ -6180,34 +6226,38 @@ async def token(request: Request, response: Response, form_data: OAuth2PasswordR
         expires_in=max(expires_in, 0),
         roles=roles,
         must_change_password=must_change,
-        hidden_pages=await run_in_threadpool(_hidden_pages_for, str(user["id"])),
+        hidden_pages=_hidden_pages_for(str(user["id"])),
+        idle_minutes=idle_minutes(roles),
     )
 
 
 @app.post("/refresh", response_model=TokenResponse)
-async def refresh_token(request: Request, response: Response):
-    source_ip = request.client.host if request.client else "unknown"
-    rate_limit(request, key=f"auth:refresh:{source_ip}")
+def refresh_token(request: Request, response: Response):
     raw_refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
     if not raw_refresh_token:
         return _refresh_auth_error(401, "Missing refresh token")
 
     token_hash = hash_refresh_token(raw_refresh_token)
+    # Counted per session, not per network address: behind one router (or Docker) the whole hospital is one address,
+    # and 60 renewals a minute between everyone signed people out.
+    rate_limit(request, key=f"auth:refresh:{token_hash[:24]}")
     try:
         record = get_refresh_token_record(token_hash)
     except AuthStoreUnavailableError:
         raise HTTPException(status_code=503, detail="Authentication service temporarily unavailable")
 
     if not record:
-        asyncio.create_task(asyncio.to_thread(
-            audit_event, "auth_refresh_failed", {"reason": "not_found"}
-        ))
+        _audit_later("auth_refresh_failed", {"reason": "not_found"})
         return _refresh_auth_error(401, "Invalid refresh token")
 
-    if record.get("revoked_at"):
-        asyncio.create_task(asyncio.to_thread(
-            audit_event, "auth_refresh_failed", {"reason": "revoked"}
-        ))
+    # Several Roy tabs of one browser renew at the same moment with the same cookie: the first replaces the session and
+    # the others arrive a moment later with the old one. That is the same person, not a stolen cookie.
+    replaced = parse_iso8601(record.get("revoked_at")) if record.get("revoked_at") and record.get("replaced_by") else None
+    if replaced and replaced.tzinfo is None:
+        replaced = replaced.replace(tzinfo=dt.timezone.utc)
+    just_replaced = bool(replaced and dt.datetime.now(dt.timezone.utc) - replaced < dt.timedelta(seconds=60))
+    if record.get("revoked_at") and not just_replaced:
+        _audit_later("auth_refresh_failed", {"reason": "revoked"})
         return _refresh_auth_error(401, "Refresh token revoked")
 
     exp = parse_iso8601(record.get("expires_at"))
@@ -6216,25 +6266,21 @@ async def refresh_token(request: Request, response: Response):
         exp = exp.replace(tzinfo=dt.timezone.utc)
     if exp and exp < now:
         revoke_refresh_token(record["id"])
-        asyncio.create_task(asyncio.to_thread(
-            audit_event, "auth_refresh_failed", {"reason": "expired"}
-        ))
+        _audit_later("auth_refresh_failed", {"reason": "expired"})
         return _refresh_auth_error(401, "Refresh token expired")
 
     user = get_user_by_id(record["user_id"])
     if not user or not user.get("is_active"):
         revoke_refresh_token(record["id"])
-        asyncio.create_task(asyncio.to_thread(
-            audit_event, "auth_refresh_failed", {"reason": "invalid_user"}
-        ))
+        _audit_later("auth_refresh_failed", {"reason": "invalid_user"})
         return _refresh_auth_error(401, "Invalid user")
 
     roles = user.get("roles") or []
     from src.services.credentials import login_state
-    must_change = bool((await run_in_threadpool(login_state, str(user["id"]))).get("must_change"))
+    must_change = bool((login_state(str(user["id"]))).get("must_change"))
     access_token, access_exp = create_access_token(user_id=user["id"], roles=roles, email=user.get("email"),
                                                    extra={"pwc": True} if must_change else None)
-    refresh_raw, refresh_hash, refresh_exp = create_refresh_token()
+    refresh_raw, refresh_hash, refresh_exp = create_refresh_token(roles)
     refresh_exp_iso = refresh_exp.replace(microsecond=0).isoformat()
     new_token_id = insert_refresh_token(
         user_id=user["id"],
@@ -6247,9 +6293,10 @@ async def refresh_token(request: Request, response: Response):
     if not new_token_id:
         raise HTTPException(status_code=500, detail="Failed to rotate refresh token")
 
-    revoke_refresh_token(record["id"], replaced_by=new_token_id)
+    if not just_replaced:
+        revoke_refresh_token(record["id"], replaced_by=new_token_id)
     _uid, _rid = user["id"], record["id"]
-    asyncio.create_task(asyncio.to_thread(audit_event, "auth_refresh", {"user_id": _uid, "refresh_id": _rid}))
+    _audit_later("auth_refresh", {"user_id": _uid, "refresh_id": _rid})
     expires_in = int((access_exp - dt.datetime.now(dt.timezone.utc)).total_seconds())
     _set_refresh_cookie(response, refresh_raw, refresh_exp)
     return TokenResponse(
@@ -6257,14 +6304,13 @@ async def refresh_token(request: Request, response: Response):
         expires_in=max(expires_in, 0),
         roles=roles,
         must_change_password=must_change,
-        hidden_pages=await run_in_threadpool(_hidden_pages_for, str(user["id"])),
+        hidden_pages=_hidden_pages_for(str(user["id"])),
+        idle_minutes=idle_minutes(roles),
     )
 
 
 @app.post("/logout")
-async def logout(request: Request, response: Response):
-    source_ip = request.client.host if request.client else "unknown"
-    rate_limit(request, key=f"auth:logout:{source_ip}")
+def logout(request: Request, response: Response):
     raw_refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
     response.delete_cookie(REFRESH_COOKIE_NAME, path="/")
     if raw_refresh_token:
@@ -6275,9 +6321,7 @@ async def logout(request: Request, response: Response):
             return {"status": "ok"}
         if record and not record.get("revoked_at"):
             revoke_refresh_token(record["id"])
-            asyncio.create_task(asyncio.to_thread(
-                audit_event, "auth_logout", {"user_id": record.get("user_id")}
-            ))
+            _audit_later("auth_logout", {"user_id": record.get("user_id")})
     return {"status": "ok"}
 
 

@@ -14,6 +14,9 @@ from typing import Any, Dict, List
 
 from src.constants import STAFF_ROLES
 
+# Roles that are not a member of staff's job, so they are not in constants.STAFF_ROLES (nor on the sign-up form).
+SIGNING_TABLET = "signing_tablet"
+
 ROLE_CATALOG: List[Dict[str, Any]] = [
     {"key": "doctor", "label": "Doctor", "team": "Doctors",
      "about": "My Dashboard, patients and the full record, queue, consultations, orders, wards, theatre, specialist clinics, MCH."},
@@ -54,9 +57,12 @@ ROLE_CATALOG: List[Dict[str, Any]] = [
      "about": "Everything, including User Access, registrations, workflow, audit log and settings."},
     {"key": "viewer", "label": "Viewer", "team": "Operations",
      "about": "Own workspace (tasks, clock, messages) and the workstation only."},
+    {"key": SIGNING_TABLET, "label": "Signing tablet (device)", "team": "Operations",
+     "about": "For the tablet patients sign on, not for a person. It opens the signing page only, stays signed in, and cannot "
+              "open patients, bills or any other page. It holds no other role."},
 ]
 
-assert {r["key"] for r in ROLE_CATALOG} == set(STAFF_ROLES) | {"viewer"}, "ROLE_CATALOG must match constants.STAFF_ROLES"
+assert {r["key"] for r in ROLE_CATALOG} == set(STAFF_ROLES) | {"viewer", SIGNING_TABLET}, "ROLE_CATALOG must match constants.STAFF_ROLES"
 
 # accepted for accounts created before the catalogue (not offered for new accounts)
 LEGACY_ALIASES = {"sales"}
@@ -77,4 +83,6 @@ def normalize(roles: List[str] | None, *, allow_legacy: bool = False) -> List[st
         raise ValueError(f"Unknown role{'s' if len(bad) > 1 else ''}: {', '.join(bad)}")
     if len(values) > 1:
         values.discard("viewer")
+    if SIGNING_TABLET in values and len(values) > 1:
+        raise ValueError("The signing tablet's account is for the tablet only: give a person their own account")
     return sorted(values)

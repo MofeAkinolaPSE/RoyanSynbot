@@ -345,7 +345,7 @@ export default function QualitySafety() {
                 filterCategory === "medication_error" ? "bg-amber-600 border-amber-500 text-white" : "border-border text-muted-foreground hover:border-primary/50")}>
               Medication only
             </button>
-            <div className="ml-2 flex gap-2">
+            <div className="ml-2 flex flex-wrap gap-2">
               {["all","near_miss","minor","moderate","major","sentinel"].map(sv => (
                 <button key={sv} onClick={() => setFilterSeverity(sv)}
                   className={cn("px-3 py-1 rounded-full text-xs border transition-colors",

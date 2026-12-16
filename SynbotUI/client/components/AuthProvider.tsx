@@ -1,6 +1,8 @@
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
+import { IdleSignOut } from "@/components/IdleSignOut";
+import { SIGNED_OUT, idleNow, touch } from "@/lib/idle";
 import { usePresenceHeartbeat } from "@/hooks/use-presence-heartbeat";
 
 type AuthContextValue = {
@@ -41,7 +43,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
   const [mustChangePassword, setMustChange] = useState(authClient.mustChangePassword());
 
   const queryClient = useQueryClient();
-  usePresenceHeartbeat(isAuthenticated);
+  usePresenceHeartbeat(isAuthenticated && !roles.includes("signing_tablet"));
 
   useEffect(() => {
     let active = true;
@@ -54,6 +56,9 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       setMustChange(false);
     };
     window.addEventListener("auth:expired", onAuthExpired as EventListener);
+    // Signed out in another tab: this one goes too.
+    const onStorage = (e: StorageEvent) => { if (e.key === SIGNED_OUT && e.newValue) authClient.clear(); };
+    window.addEventListener("storage", onStorage);
 
     if (authClient.isAuthenticated()) {
       // Access token already in memory (e.g. navigated here right after login) — nothing to do.
@@ -61,7 +66,13 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
     } else {
       // Cold page load — attempt to restore the session via the httpOnly refresh cookie.
       (async () => {
-        const ok = await authClient.refresh(controller.signal);
+        // No network on opening (a tablet or laptop woken before its Wi-Fi): keep trying instead of stopping at "Loading".
+        let ok = false;
+        // Roy was closed without signing out and the computer left: the next person to open it signs in as themselves.
+        if (idleNow().out) await authClient.logout();
+        for (let wait = 1000; active; wait = Math.min(wait * 2, 10_000)) {
+          try { ok = await authClient.refresh(controller.signal); break; } catch { await new Promise((r) => setTimeout(r, wait)); }
+        }
         if (!active) return;
         const roleList = authClient.getRoles();
         setIsAuthenticated(ok || authClient.isAuthenticated());
@@ -81,6 +92,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       active = false;
       controller.abort();
       window.removeEventListener("auth:expired", onAuthExpired as EventListener);
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
 
@@ -90,6 +102,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       isLoading,
       login: async (email: string, password: string) => {
         await authClient.login(email, password);
+        touch();
         queryClient.clear();   // never show what a previous login fetched in this browser
         setIsAuthenticated(true);
         const roleList = authClient.getRoles();
@@ -132,7 +145,17 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
     [isAuthenticated, isLoading, roles, mustChangePassword, queryClient],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      {isAuthenticated && (
+        <IdleSignOut onIdle={(minutes) => {
+          sessionStorage.setItem("roy-idle-note", `You were signed out after ${minutes} minutes without using Roy.`);
+          void value.logout();
+        }} />
+      )}
+    </AuthContext.Provider>
+  );
 };
 
 export default AuthProvider;

@@ -11,8 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from src.db import db
-from src.constants import TABLE_KPI_PROMOTIONS
-from src.workflow.batch_locking import lock_batch, is_batch_locked
+from src.fin.db import q, tx
 from src.workflow.credit_risk import apply_credit_action, is_customer_flagged
 
 logger = logging.getLogger(__name__)
@@ -73,10 +72,9 @@ class WorkflowAutomation:
         # 1. Check for low stock and trigger replenishment
         self._check_low_stock()
 
-        # 2. Check for near-expiry items and create promotions
-        self._check_expiry_prevention()
-
-        # 3. Check for AR aging and flag credit risks
+        # (A third check, discounting near-expiry drugs, was removed on 16 Dec 2026: it read 590,000 records every five
+        # minutes, never recognised a date, and wrote to a table that does not exist. Pharmacy's Expiring Soon card does this.)
+        # 2. Check for AR aging and flag credit risks
         self._check_credit_risk()
 
         logger.debug("Workflow automation checks completed")
@@ -94,11 +92,13 @@ class WorkflowAutomation:
             threshold = AUTOMATION_CONFIG["low_stock_threshold"]
 
             # Query pharmacy prescriptions pending dispensing
-            result = db.table("royan_prescriptions").select(
-                "id, drug_name, drug_code, quantity, unit"
-            ).eq("status", "pending").execute()
-
-            items = result.data if hasattr(result, 'data') else []
+            # One row per drug, picked by the database. This check runs every five minutes and used to read every pending
+            # prescription ever imported (about 289,000) into the app, which slowed everyone down (16 Dec 2026).
+            with tx() as conn:
+                items = q(conn, """SELECT DISTINCT ON (COALESCE(NULLIF(drug_code, ''), drug_name))
+                                          id, drug_name, drug_code, quantity::float8 AS quantity, unit
+                                   FROM royan_prescriptions WHERE status = 'pending'
+                                   ORDER BY COALESCE(NULLIF(drug_code, ''), drug_name), id""")
             if not items:
                 return
 
@@ -143,93 +143,6 @@ class WorkflowAutomation:
         except Exception as e:
             logger.error(f"Low stock check failed: {e}")
 
-    def _check_expiry_prevention(self):
-        """
-        Check for near-expiry items and create discount promotions.
-        Locks batches that are expired.
-
-        Batched: the promotion-existence check and the promotion/KPI inserts
-        happen once for the whole cycle instead of once per near-expiry item.
-        (Batch locking stays a plain loop — batch_locking.py is currently a
-        no-op stub with no DB cost.)
-        """
-        try:
-            warning_days = AUTOMATION_CONFIG["expiry_warning_days"]
-            discount = AUTOMATION_CONFIG["auto_promotion_discount"]
-            cutoff = (datetime.utcnow() + timedelta(days=warning_days)).isoformat()
-
-            # Query dispensing records for near-expiry drugs
-            result = db.table("royan_dispensing").select(
-                "drug_name, batch_number, quantity_dispensed, expiry_date"
-            ).lt("expiry_date", cutoff).gt("quantity_dispensed", 0).execute()
-
-            items = result.data if hasattr(result, 'data') else []
-            if not items:
-                return
-
-            now = datetime.utcnow()
-            expired_batch_ids: List[str] = []
-            near_expiry: Dict[tuple, Dict[str, Any]] = {}  # (sku, batch_id) -> item
-
-            for item in items:
-                sku = item.get("drug_name")
-                batch_id = item.get("batch_number")
-                expiry = item.get("expiry_date")
-
-                if not expiry:
-                    continue
-                try:
-                    exp_date = datetime.fromisoformat(expiry.replace("Z", "+00:00"))
-                except Exception:
-                    continue
-
-                if exp_date < now.replace(tzinfo=exp_date.tzinfo):
-                    if batch_id:
-                        expired_batch_ids.append(batch_id)
-                    continue
-
-                key = (sku, batch_id)
-                if key not in near_expiry:
-                    near_expiry[key] = item
-
-            for batch_id in expired_batch_ids:
-                if not is_batch_locked(batch_id):
-                    lock_batch(batch_id, "Auto-locked: Expired", "system")
-                    logger.warning(f"Batch {batch_id} auto-locked due to expiry")
-
-            if not near_expiry:
-                return
-
-            # One query for every SKU that might already have a promotion,
-            # then refine to exact (sku, batch_id) matches in Python.
-            skus = list({sku for sku, _ in near_expiry.keys()})
-            existing = db.table("promotions").select("sku, batch_id").in_("sku", skus).execute()
-            existing_keys = {(row.get("sku"), row.get("batch_id")) for row in (existing.data or [])}
-
-            new_promotions = []
-            new_kpi_rows = []
-            for (sku, batch_id), item in near_expiry.items():
-                if (sku, batch_id) in existing_keys:
-                    continue
-                qty = item.get("quantity_dispensed", 0)
-                new_promotions.append({
-                    "sku": sku, "batch_id": batch_id, "qty": qty,
-                    "discount_pct": float(discount), "created_by": "system_auto_expiry",
-                })
-                new_kpi_rows.append({
-                    "sku": sku, "batch_id": batch_id, "qty": qty,
-                    "discount_pct": discount, "created_by": "system_auto_expiry",
-                })
-
-            if new_promotions:
-                db.table("promotions").insert(new_promotions).execute()
-                db.table(TABLE_KPI_PROMOTIONS).insert(new_kpi_rows).execute()
-                for p in new_promotions:
-                    logger.info(f"Auto-promotion created: {p['sku']} batch={p['batch_id']} discount={discount}%")
-
-        except Exception as e:
-            logger.error(f"Expiry prevention check failed: {e}")
-
     def _check_credit_risk(self):
         """
         Check AR aging and flag credit risk customers.
@@ -240,13 +153,12 @@ class WorkflowAutomation:
             warning_days = AUTOMATION_CONFIG["ar_aging_warning_days"]
             
             # Query hospital billing for outstanding patient balances
-            result = db.table("royan_billing").select(
-                "patient_id, bill_number, patient_balance, billed_at, external_source"
-            ).gt("patient_balance", 0).execute()
+            # Synbot's own bills only: the 247,000 imported from Hope are left in the database, not read and then skipped
+            with tx() as conn:
+                rows = q(conn, """SELECT patient_id, bill_number, patient_balance::float8 AS patient_balance, billed_at, external_source
+                                  FROM royan_billing WHERE patient_balance > 0 AND external_source IS DISTINCT FROM 'hope'""")
 
-            rows = result.data if hasattr(result, 'data') else []
-
-            # Group by patient — skip historical Hope imports (only check native system bills)
+            # Group by patient
             customer_ar: Dict[str, Dict[str, Any]] = {}
             for row in rows:
                 if row.get("external_source") == "hope":

@@ -89,7 +89,7 @@ def _sse_message(payload: dict[str, Any], event: str | None = None) -> str:
 
 
 @router.post("/shipments")
-async def create_shipment(payload: ShipmentCreateRequest, user: dict[str, Any] = Depends(require_procurement_write)):
+def create_shipment(payload: ShipmentCreateRequest, user: dict[str, Any] = Depends(require_procurement_write)):
     try:
         status = validate_state(payload.status)
     except ValueError as exc:
@@ -138,7 +138,7 @@ async def create_shipment(payload: ShipmentCreateRequest, user: dict[str, Any] =
         actor_role=(user.get("roles") or [None])[0],
     )
 
-    await realtime_hub.broadcast(
+    realtime_hub.publish(
         "procurement_import",
         {
             "event": "shipment_created",
@@ -150,7 +150,7 @@ async def create_shipment(payload: ShipmentCreateRequest, user: dict[str, Any] =
 
 
 @router.patch("/shipments/{shipment_id}/status")
-async def transition_shipment_status(
+def transition_shipment_status(
     shipment_id: str,
     payload: ShipmentTransitionRequest,
     user: dict[str, Any] = Depends(require_procurement_write),
@@ -201,7 +201,7 @@ async def transition_shipment_status(
         actor_role=(user.get("roles") or [None])[0],
     )
 
-    await realtime_hub.broadcast(
+    realtime_hub.publish(
         "procurement_import",
         {
             "event": "shipment_status_changed",
@@ -237,7 +237,7 @@ def get_shipment_events(
 
 
 @router.post("/analyze")
-async def analyze_procurement_state(
+def analyze_procurement_state(
     payload: ClearanceAnalyzeRequest,
     user: dict[str, Any] = Depends(require_procurement_read),
 ):
@@ -264,7 +264,7 @@ async def analyze_procurement_state(
             actor_role=(user.get("roles") or [None])[0],
         )
 
-    await realtime_hub.broadcast(
+    realtime_hub.publish(
         "procurement_import",
         {
             "event": "clearance_analysis_completed",
@@ -277,7 +277,7 @@ async def analyze_procurement_state(
 
 
 @router.post("/shipments/{shipment_id}/escalate")
-async def escalate_shipment(
+def escalate_shipment(
     shipment_id: str,
     payload: EscalationRequest,
     user: dict[str, Any] = Depends(require_procurement_write),
@@ -347,7 +347,7 @@ async def escalate_shipment(
         notify_executive_dashboard=payload.notify_executive_dashboard,
     )
 
-    await realtime_hub.broadcast(
+    realtime_hub.publish(
         "procurement_import",
         {
             "event": "shipment_escalated",

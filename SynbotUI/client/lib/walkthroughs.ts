@@ -737,7 +737,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "The claims form",
-        body: "Open Royan claims form prints the visit's claim. The patient signs on the signature pad; then I have checked the claims form.",
+        body: "Open Royan claims form shows the visit's claim with the patient's and the pharmacist's signatures, taken at the pharmacy. Sign as HMO officer once you have checked it.",
+      },
+      {
+        title: "A day's claims forms",
+        body: "The Claims forms tab lists every HMO visit for a day, or any dates, with who has signed. Choose an HMO if you want one only, then Print prints them all, one to a page.",
+        anchor: "hmo-claims-forms-tab",
+        action: "click",
+        cue: "Click Claims forms",
       },
     ],
   },

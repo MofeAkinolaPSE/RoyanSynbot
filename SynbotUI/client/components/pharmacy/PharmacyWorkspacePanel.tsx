@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { handlePayFirst } from "@/lib/pay-first";
 import { useAuth } from "@/components/AuthProvider";
 import { SignaturePad } from "@/components/pharmacy/SignaturePad";
+import { ClaimSignature } from "@/components/pharmacy/ClaimSignature";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -388,7 +389,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                 <TabsTrigger value="dispense">Dispense</TabsTrigger>
                 <TabsTrigger value="administer">Administer</TabsTrigger>
                 <TabsTrigger value="history">History</TabsTrigger>
-                {rx.encounter_id && <TabsTrigger value="signature">Signature</TabsTrigger>}
+                {rx.encounter_id && <TabsTrigger value="signature">Patient's signature</TabsTrigger>}
               </TabsList>
 
               <div className="flex-1 overflow-y-auto px-5 py-4">
@@ -905,10 +906,10 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
         bill={data?.bill ?? null} currentPrice={data?.unit_price ? Number(data.unit_price) : undefined} initialDrug={changeTo} />
       {/* The visit's drugs are all given: the HMO patient signs the claims form now (walkthrough, 9 Dec 2026) */}
       <Dialog open={signNow} onOpenChange={setSignNow}>
-        <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Patient's signature</DialogTitle></DialogHeader>
-          {rx.encounter_id && <ClaimSignature encounterId={rx.encounter_id} onSigned={() => setSignNow(false)} />}
-          <Button variant="ghost" size="sm" onClick={() => setSignNow(false)}>Later (Signature tab)</Button>
+        <DialogContent className="max-h-[92dvh] max-w-3xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Claims form signatures</DialogTitle></DialogHeader>
+          {rx.encounter_id && <ClaimSignature encounterId={rx.encounter_id} onClose={() => setSignNow(false)} />}
+          <Button variant="ghost" size="sm" onClick={() => setSignNow(false)}>Later (Patient's signature tab)</Button>
         </DialogContent>
       </Dialog>
     </Sheet>
@@ -989,78 +990,5 @@ function LoadingSkeleton() {
       <Skeleton className="h-20 w-full" />
       <Skeleton className="h-24 w-full" />
     </div>
-  );
-}
-
-
-/**
- * The patient's signature for the visit's HMO claims form (walkthrough, 9 Dec 2026). Main way: "Send to signing
- * tablet" - the pen tablet kept open on #/signing-tablet shows the patient's name and a pad, the patient signs there,
- * and this screen turns to "Signed". Fallback: sign on this screen. Either way it prints on the claims form.
- */
-export function ClaimSignature({ encounterId, onSigned }: { encounterId: number | string; onSigned?: () => void }) {
-  const { toast } = useToast();
-  const [signing, setSigning] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
-  const [requestId, setRequestId] = useState<number | null>(null);
-  const openForm = () => window.open(`#/hospital/encounter/${encounterId}/claims-form`, "_blank");
-  const done = () => { setSigning(false); setFile(null); setRequestId(null); onSigned?.(); };
-  const save = useMutation({
-    mutationFn: () => api.hospital.coverage.hmoDeskSignature(encounterId, file!),
-    onSuccess: () => { toast({ title: "Signature saved", description: "It prints on the claims form." }); done(); },
-    onError: (e: any) => toast({ title: "Signature not saved", description: e?.message, variant: "destructive" }),
-  });
-  const send = useMutation({
-    mutationFn: () => api.hospital.coverage.signRequest(encounterId),
-    onSuccess: (r: any) => setRequestId(r?.request?.id ?? null),
-    onError: (e: any) => toast({ title: "Not sent to the tablet", description: e?.message, variant: "destructive" }),
-  });
-  // while the tablet has it, watch for the patient's signature
-  const { data: status } = useQuery({
-    queryKey: ["sign-request", requestId],
-    queryFn: () => api.hospital.coverage.signRequestStatus(requestId!),
-    enabled: requestId != null,
-    refetchInterval: 2_000,
-  });
-  const st = status?.request?.status;
-  useEffect(() => {
-    if (st === "signed") { toast({ title: "Signed on the tablet", description: "The signature is on the claims form." }); done(); }
-    if (st === "cancelled") setRequestId(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [st]);
-
-  return (
-    <section className="space-y-3">
-      <SectionLabel icon={<PenLine className="h-3.5 w-3.5" />} label="Patient's signature for the HMO claims form" />
-      {requestId != null ? (
-        <div className="space-y-2 rounded-md border-2 border-primary/40 bg-primary/5 p-3 text-sm">
-          <p className="flex items-center gap-2 font-medium"><Loader2 className="h-4 w-4 animate-spin" /> Waiting for the patient to sign on the tablet…</p>
-          <p className="text-xs text-muted-foreground">Hand the tablet to the patient. This turns to "Signed" by itself.</p>
-          <Button variant="outline" size="sm" className="w-full"
-            onClick={() => { void api.hospital.coverage.signRequestCancel(requestId); setRequestId(null); }}>Cancel</Button>
-        </div>
-      ) : !signing ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">The patient signs once for the whole visit; it prints on the claims form.</p>
-          <Button className="w-full gap-1.5" disabled={send.isPending} onClick={() => send.mutate()}>
-            {send.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} Send to signing tablet
-          </Button>
-          <Button variant="outline" className="w-full" onClick={() => setSigning(true)}>Sign on this screen instead</Button>
-          <Button variant="ghost" className="w-full" onClick={openForm}>Open claims form</Button>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <div className="rounded-md border-2 border-dashed border-primary/40 bg-white p-1">
-            <SignaturePad onChange={setFile} />
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={() => { setSigning(false); setFile(null); }}>Cancel</Button>
-            <Button className="flex-1" disabled={!file || save.isPending} onClick={() => save.mutate()}>
-              {save.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save signature
-            </Button>
-          </div>
-        </div>
-      )}
-    </section>
   );
 }

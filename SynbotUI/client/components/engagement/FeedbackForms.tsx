@@ -124,7 +124,7 @@ export function FeedbackForms() {
                 <p className="text-sm font-medium">{f.title} {!f.active && <Badge variant="outline" className="ml-1 text-[10px]">Off</Badge>}</p>
                 <p className="text-xs text-muted-foreground">{f.questions.length} question{f.questions.length === 1 ? "" : "s"}</p>
               </div>
-              <div className="flex gap-4 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground">
                 <span><b className="text-foreground">{f.sent}</b> sent</span>
                 <span><b className="text-foreground">{f.opened}</b> opened</span>
                 <span><b className="text-foreground">{f.responses}</b> answered</span>

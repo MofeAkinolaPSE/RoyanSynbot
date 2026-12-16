@@ -606,7 +606,7 @@ function CreditNoteForm({ open, onClose }: { open: boolean; onClose: () => void 
         <div className="space-y-1"><Label className="text-xs">Reason</Label><Input placeholder="e.g. HMO disallowed part of the claim" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
         <div className="flex items-center gap-2"><Switch checked={toStock} onCheckedChange={setToStock} /><span className="text-sm">Goods returned to stock</span></div>
         {L.lines.map((l, i) => (
-          <div key={i} className="grid grid-cols-[1fr_80px_110px_110px_32px] items-end gap-2">
+          <div key={i} className="pw-entry-row grid grid-cols-[1fr_80px_110px_110px_32px] items-end gap-2">
             <ProductPick label={i === 0 ? "Product" : undefined} value={l.product} onChange={(p) => L.update(i, { product: p })} />
             <Input className="h-9" type="number" placeholder="Qty" value={l.quantity} onChange={(e) => L.update(i, { quantity: e.target.value })} />
             <Input className="h-9" type="number" placeholder="Unit price" value={l.unit_price} onChange={(e) => L.update(i, { unit_price: e.target.value })} />

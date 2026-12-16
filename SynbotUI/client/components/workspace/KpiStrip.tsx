@@ -30,15 +30,15 @@ export function KpiStrip({ items, tourId }: { items: KpiItem[]; tourId?: string 
       {items.map((item) => (
         <Card key={item.label} onClick={item.onClick}
               className={item.onClick ? "cursor-pointer transition-colors hover:border-primary/50" : undefined}>
-          <CardContent className="pt-4 pb-3">
-            <div className="flex items-center justify-between">
+          <CardContent className="px-3 pb-3 pt-4 sm:px-6">
+            <div className="flex items-start justify-between gap-1">
               <span className="text-xs text-muted-foreground">{item.label}</span>
-              {item.icon && <item.icon className="h-4 w-4 text-muted-foreground" />}
+              {item.icon && <item.icon className="h-4 w-4 shrink-0 text-muted-foreground" />}
             </div>
             <div className={`text-xl font-bold mt-1 ${TONE_CLASSES[item.tone ?? "default"]}`}>
               {item.value}
             </div>
-            {item.sub && <div className="mt-0.5 truncate text-xs text-muted-foreground">{item.sub}</div>}
+            {item.sub && <div className="mt-0.5 text-xs sm:truncate text-muted-foreground">{item.sub}</div>}
           </CardContent>
         </Card>
       ))}

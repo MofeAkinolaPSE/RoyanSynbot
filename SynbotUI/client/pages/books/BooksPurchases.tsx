@@ -401,7 +401,7 @@ function DebitNoteForm({ open, onClose }: { open: boolean; onClose: () => void }
         ) : (
           <>
             {L.lines.map((l, i) => (
-              <div key={i} className="grid grid-cols-[1fr_70px_100px_120px_32px] items-end gap-2">
+              <div key={i} className="pw-entry-row grid grid-cols-[1fr_70px_100px_120px_32px] items-end gap-2">
                 <ProductPick label={i === 0 ? "Product" : undefined} value={l.product} onChange={(p) => L.update(i, { product: p })} />
                 <Input className="h-9" type="number" placeholder="Qty" value={l.quantity} onChange={(e) => L.update(i, { quantity: e.target.value })} />
                 <Input className="h-9" placeholder="Batch" value={l.batch_number} onChange={(e) => L.update(i, { batch_number: e.target.value })} />

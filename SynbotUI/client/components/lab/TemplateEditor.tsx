@@ -64,7 +64,7 @@ export function TemplateEditor({ testName, catalogId, onSaved }: { testName: str
 
   if (isLoading) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   if (error) return <p className="py-6 text-sm text-destructive">{(error as any)?.message ?? "Could not load this test's lines."}</p>;
-  const cols = "grid grid-cols-[minmax(120px,1.4fr)_76px_minmax(90px,1fr)_minmax(110px,1.2fr)_66px] gap-1.5";
+  const cols = "grid sm:grid-cols-[minmax(120px,1.4fr)_76px_minmax(90px,1fr)_minmax(110px,1.2fr)_66px] gap-1.5";
 
   return (
     <section className="space-y-3">
@@ -78,15 +78,15 @@ export function TemplateEditor({ testName, catalogId, onSaved }: { testName: str
         {data?.saved ? `Set by ${data.saved.by ?? "the lab"} on ${new Date(data.saved.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}. ` : "The lab has not changed this test. "}
         Results already recorded keep the lines they were entered with.
       </p>
-      <div className="overflow-x-auto">
-        <div className="min-w-[540px] space-y-1.5">
-          <div className={`${cols} px-0.5 text-xs text-muted-foreground`}>
+      <div>
+        <div className="space-y-1.5">
+          <div className={`${cols} px-0.5 max-sm:hidden text-xs text-muted-foreground`}>
             <span>Line</span><span>Unit</span><span>Normal range</span><span>Answers to choose from</span><span />
           </div>
           {rows.map((r, i) => (
             <div key={i}>
               {r.section && r.section !== rows[i - 1]?.section && <p className="pb-1 pt-2 text-xs font-semibold">{r.section}</p>}
-              <div className={`${cols} items-center`}>
+              <div className={`${cols} items-center max-sm:grid-cols-2 max-sm:rounded-md max-sm:border max-sm:p-2`}>
                 <Input aria-label="Line" className="h-8 text-xs" value={r.name} onChange={(e) => set(i, "name", e.target.value)} placeholder="Total bilirubin" />
                 <Input aria-label="Unit" className="h-8 text-xs" value={r.unit} onChange={(e) => set(i, "unit", e.target.value)} placeholder="mg/dl" />
                 <Input aria-label="Normal range" className="h-8 text-xs" value={r.reference_range} onChange={(e) => set(i, "reference_range", e.target.value)} placeholder="0.2 - 1.2" />

@@ -189,7 +189,7 @@ function VoucherForm({ open, onClose, preset }: { open: boolean; onClose: (id?: 
         <div className="space-y-1"><Label className="text-xs">Description</Label><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
         <div className="text-xs font-semibold uppercase text-muted-foreground">{f.kind === "SPEND" ? "What was it for?" : "What was it for?"}</div>
         {L.lines.map((l, i) => (
-          <div key={i} className="grid grid-cols-[1fr_1fr_120px_32px] items-end gap-2">
+          <div key={i} className="pw-entry-row grid grid-cols-[1fr_1fr_120px_32px] items-end gap-2">
             <AccountPick value={l.account} onChange={(a) => L.update(i, { account: a })} />
             <Input className="h-9" placeholder="Line description" value={l.description} onChange={(e) => L.update(i, { description: e.target.value })} />
             <Input className="h-9" type="number" placeholder="Amount" value={l.amount} onChange={(e) => L.update(i, { amount: e.target.value })} />

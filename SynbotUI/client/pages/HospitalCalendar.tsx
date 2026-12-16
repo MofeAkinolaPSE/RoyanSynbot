@@ -76,11 +76,12 @@ export default function HospitalCalendar() {
         {q.isFetching && <span className="text-xs text-muted-foreground">loading...</span>}
       </div>
       {q.error && <p className="text-sm text-destructive">{(q.error as any)?.message}</p>}
-      <div className="overflow-x-auto rounded-xl border bg-card">
-        <div className="grid min-w-[720px] grid-cols-7 border-b text-xs font-medium text-muted-foreground">
+      {/* a month of boxes when there is room; on a phone or zoomed in, the days that have something, one under another */}
+      <div className="rounded-xl border bg-card">
+        <div className="hidden grid-cols-7 border-b md:grid text-xs font-medium text-muted-foreground">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="px-2 py-1.5">{d}</div>)}
         </div>
-        <div className="grid min-w-[720px] grid-cols-7">
+        <div className="grid grid-cols-1 md:grid-cols-7">
           {days.map((d) => {
             const k = iso(d);
             const ev = byDay[k] ?? [];
@@ -89,8 +90,8 @@ export default function HospitalCalendar() {
               <div key={k}
                    onDragOver={(e) => { if (drag) e.preventDefault(); }}
                    onDrop={(e) => { e.preventDefault(); if (drag && k !== drag.date) move.mutate({ e: drag, date: k }); setDrag(null); }}
-                   className={`min-h-[104px] border-b border-r p-1 ${inMonth ? "" : "bg-muted/30"} ${k < today ? "" : ""}`}>
-                <div className={`mb-1 text-right text-xs ${k === today ? "font-bold text-primary" : inMonth ? "" : "text-muted-foreground"}`}>{d.getDate()}</div>
+                   className={`min-w-0 border-b p-2 md:min-h-[104px] md:border-r md:p-1 ${inMonth ? "" : "bg-muted/30"} ${ev.length && inMonth ? "" : "max-md:hidden"}`}>
+                <div className={`mb-1 text-xs md:text-right ${k === today ? "font-bold text-primary" : inMonth ? "" : "text-muted-foreground"}`}><span className="font-semibold md:hidden">{d.toLocaleDateString("en-GB", { weekday: "long" })} </span>{d.getDate()}</div>
                 <div className="space-y-0.5">
                   {ev.slice(0, 4).map((e) => (
                     <button key={e.key + k} draggable={e.movable && k === e.date} onDragStart={() => setDrag(e)} onDragEnd={() => setDrag(null)}
@@ -106,6 +107,7 @@ export default function HospitalCalendar() {
               </div>
             );
           })}
+          {!days.some((d) => d.getMonth() === month.getMonth() && (byDay[iso(d)] ?? []).length) && <p className="p-4 text-sm text-muted-foreground md:hidden">Nothing on the calendar this month.</p>}
         </div>
       </div>
       <p className="text-xs text-muted-foreground">Audits, equipment servicing, maintenance jobs, stock deliveries and HMO follow-ups can be dragged to another day. Appointments, theatre and leave are changed on their own pages.</p>

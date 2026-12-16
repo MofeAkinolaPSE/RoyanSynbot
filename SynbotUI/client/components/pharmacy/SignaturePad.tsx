@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
  * Sign-on-the-tablet pad: the HMO patient signs with a finger or stylus at the pharmacy, and the signature goes on
  * the HMO claims form for the visit. Produces a PNG File so it uploads through the existing signature endpoint.
  */
-export function SignaturePad({ onChange }: { onChange: (file: File | null) => void }) {
+export function SignaturePad({ onChange, label = "Patient signs here" }: { onChange: (file: File | null) => void; label?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const [empty, setEmpty] = useState(true);
@@ -64,7 +64,7 @@ export function SignaturePad({ onChange }: { onChange: (file: File | null) => vo
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up}
       />
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>{empty ? "Patient signs here" : "Signed"}</span>
+        <span>{empty ? label : "Signed"}</span>
         <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={clear}>Clear</Button>
       </div>
     </div>

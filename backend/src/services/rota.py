@@ -40,7 +40,7 @@ def month(conn, year: int, mon: int) -> Dict[str, Any]:
     first, last = dt.date(year, mon, 1), dt.date(year, mon, calendar.monthrange(year, mon)[1])
     return {"first": first, "last": last, "today": now().date(), "duties": duties(conn), "away": _away(conn, first, last),
             "doctors": q(conn, """SELECT s.id::text AS id, s.full_name, s.specialty FROM royan_staff s
-                                  WHERE s.role = 'doctor' AND s.quarantined_at IS NULL AND COALESCE(s.is_active, true) ORDER BY s.full_name"""),
+                                  WHERE royan_sees_patients(s.id) ORDER BY s.full_name"""),
             "shifts": q(conn, """SELECT h.staff_id::text AS doctor_id, h.shift_date AS date, h.shift_type AS code, h.picked_by_self
                                  FROM royan_staff_shifts h JOIN royan_staff s ON s.id = h.staff_id AND s.role = 'doctor'
                                  WHERE h.shift_date BETWEEN %s AND %s AND h.status <> 'swapped'""", (first, last)),
