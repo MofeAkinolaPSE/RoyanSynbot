@@ -43,9 +43,9 @@ It stops by itself if anything fails and says at which step (1 to 5). Once that 
 ## 4. Put it on the hospital server 172.16.0.26 (about 20 min)
 Copy the dump into the dump-inbox folder, then from `deploy/`:
 ```bash
-bash restore_full.sh synbot_health_ready_20261214.dump
+bash restore_full.sh synbot_health_ready_20261216.dump
 ```
-It backs up what is there first and keeps the sign-ins. If it stops, it prints how to go back.
+It backs up what is there first and keeps the sign-ins, and the work entered in Roy since 11 December (Scancare's patients, scans, reports, lab results, bills and payments): each thing once, joined with what Hope has. The list it prints at the end says what was carried, and names anyone the front desk should check for a second record. If it stops, it prints how to go back.
 
 ## 5. Check (about 15 min)
 - [ ] Patients: the same number as Hope. One patient registered today opens, with today's visit and bill.
@@ -61,7 +61,7 @@ It backs up what is there first and keeps the sign-ins. If it stops, it prints h
 - [ ] The doctor prescribes again what should continue. Drugs are carried over for reading, not as orders.
 - [ ] Each confirmed patient is discharged in Hope **before 18:30 on Tuesday**: Hope adds a night's room charge at 18:30, and Synbot charges the room from the moment of confirming.
 - [ ] What is owed in Hope up to then is collected against Hope's bill; Synbot's bill starts from confirming.
-- [ ] An administrator (the finance role is not allowed to) opens Roy Books > Setup > **Go live now** and changes the date from 1 December to **15 December**: Hope's bills up to the 14th are already in as history. It loads the opening stock and opens Scancare's books; bills made before it is pressed are posted then.
+- [ ] An administrator (the finance role is not allowed to) opens Roy Books > Setup > **Go live now** and changes the date from 1 December to **17 December**: Hope's bills up to the 16th are already in as history. It loads the opening stock and opens Scancare's books; bills made before it is pressed are posted then.
 
 ## Rules after that
 - **Never restore a dump over the hospital server again.** It replaces everything the staff entered in Synbot.
