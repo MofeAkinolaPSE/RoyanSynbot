@@ -20,6 +20,8 @@
 #   5. post_restore_cleanup.sql: clear the build machine's logins/telemetry
 #   6. keep_accounts_merge.sql: put this server's logins back, attached to the
 #      matching staff records (same password - nobody has to re-register)
+#      keep_work_save/merge.sql do the same for the work entered in Roy since 11 Dec 2026 (patients, scans and reports,
+#      lab results, bills, payments), joined with what Hope has so nothing is there twice
 #   7. start backend + portal
 # Any error stops the script (see the rollback note it prints).
 set -euo pipefail
@@ -34,6 +36,8 @@ DB "test -f /dump-inbox/$DUMP" || { echo "/dump-inbox/$DUMP not visible in the d
 PUT post_restore_cleanup.sql
 PUT keep_accounts_save.sql
 PUT keep_accounts_merge.sql
+PUT keep_work_save.sql
+PUT keep_work_merge.sql
 
 # Only the app services this server actually has (some servers run no portal).
 APP=$(docker compose config --services | grep -xE 'backend|portal' | tr '
@@ -43,11 +47,13 @@ APP=$(docker compose config --services | grep -xE 'backend|portal' | tr '
 STAMP=$(date +%Y%m%d_%H%M)
 BACKUP="pre_restore_$STAMP.dump"
 KEEP="keep_accounts_$STAMP.dump"
+WORK="keep_work_$STAMP.dump"
 on_error() {
   echo
   echo "!! restore_full.sh stopped at an error (see above). Nothing after that step ran."
   echo "   The database as it was before:   /dump-inbox/$BACKUP"
   echo "   This server's accounts alone:     /dump-inbox/$KEEP"
+  echo "   The work entered in Roy alone:    /dump-inbox/$WORK"
   echo "   To go back to before:  docker compose exec -T db sh -c 'dropdb -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\" && createdb -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\" && pg_restore -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" --no-owner --no-acl /dump-inbox/$BACKUP'"
   echo "   then: docker compose start $APP"
 }
@@ -62,6 +68,9 @@ DB 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -Z6 -f /dump-inbox/'"$BACK
 echo "[3/7] saving this server's sign-ins -> $KEEP"
 DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q -f /dump-inbox/keep_accounts_save.sql'
 DB 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -n keep_accounts -Fc -f /dump-inbox/'"$KEEP"
+echo "      saving the work entered in Roy (patients, scans, lab, bills, payments) -> $WORK"
+DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q -f /dump-inbox/keep_work_save.sql'
+DB 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -n keep_work -Fc -f /dump-inbox/'"$WORK"
 
 echo "[4/7] recreate database and restore $DUMP (10-30 min)"
 DB 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -q \
@@ -81,6 +90,9 @@ echo "[6/7] putting this server's sign-ins back"
 DB 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-on-error /dump-inbox/'"$KEEP"
 DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /dump-inbox/keep_accounts_merge.sql'
 DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT email, roles, is_active FROM royan_users ORDER BY created_at;"'
+echo "      putting the work entered in Roy back, each thing once"
+DB 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl --exit-on-error /dump-inbox/'"$WORK"
+DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f /dump-inbox/keep_work_merge.sql'
 
 echo "[7/7] starting $APP"
 docker compose start $APP
@@ -88,5 +100,5 @@ trap - ERR
 
 echo
 echo "Done. Everyone above signs in with the same email and password as before."
-echo "Check: docker compose exec db psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c 'SELECT count(*) FROM royan_patients;'   (67,381 in the 2026-12-02 dump)"
-echo "Keep $BACKUP until the team has confirmed everything; it is the only copy of anything entered here before today."
+echo "Check: docker compose exec db psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c 'SELECT count(*) FROM royan_patients;'"
+echo "Keep $BACKUP until the team has confirmed everything; it is the only other copy of what was entered here before today."
