@@ -114,7 +114,7 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
     active-encounter lookup endpoint so the two can never drift apart."""
     existing = (
         db.table(TABLE_ENCOUNTERS)
-        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan")
+        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan,payer_type")
         .eq("patient_id", patient_id)
         .neq("status", "discharged")
         .is_("external_source", None)
@@ -768,6 +768,13 @@ class CounterDrug(BaseModel):
     dosage: Optional[str] = Field(None, max_length=120)
     frequency: Optional[str] = Field(None, max_length=120)
     duration: Optional[str] = Field(None, max_length=120)
+    patient_pays: bool = False      # an HMO patient pays for this one themselves
+
+
+class CounterService(BaseModel):
+    service_id: int
+    quantity: float = Field(1, gt=0, le=1000)
+    patient_pays: bool = False
 
 
 class ServiceVisitCreate(BaseModel):
@@ -776,6 +783,10 @@ class ServiceVisitCreate(BaseModel):
     lab_tests: list[int] = Field(default_factory=list)     # royan_lab_catalog ids
     scans: list[int] = Field(default_factory=list)         # royan_radiology_catalog ids (Scancare books its own walk-ins)
     drugs: list[CounterDrug] = Field(default_factory=list) # over the counter: royan_drug_formulary ids + quantity
+    # the HMO covers the visit, but the patient pays for these (client, 17 Dec 2026): ids out of the lists above
+    services: list[CounterService] = Field(default_factory=list)      # anything else on the price list, for a patient already on a visit
+    patient_pays_labs: list[int] = Field(default_factory=list)
+    patient_pays_scans: list[int] = Field(default_factory=list)
     clinical_indication: Optional[str] = None
     payer_type: Optional[str] = None
     membership_id: Optional[str] = None
@@ -826,8 +837,8 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
     """A patient comes only for a test: the cashier picks the tests, the visit opens on the lab / scan queue (no vitals,
     no doctor), the tests are ordered and billed at once - a Royan bill for the lab, a Scancare bill for scans - and
     the bills come back to take payment. A patient already on the queue gets the tests on that visit."""
-    if not payload.lab_tests and not payload.scans and not payload.drugs:
-        raise HTTPException(status_code=422, detail="Choose at least one test or medicine")
+    if not payload.lab_tests and not payload.scans and not payload.drugs and not payload.services:
+        raise HTTPException(status_code=422, detail="Choose at least one test, medicine or service")
     from src.fin.db import q as _q, tx as _tx
     from src.services import stage_billing
     with _tx() as conn:
@@ -838,10 +849,17 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
         drugs = {r["id"]: r for r in _q(conn, """SELECT id, generic_name, brand_name, strength, form, unit, route
                                                 FROM royan_drug_formulary WHERE id = ANY(%s) AND is_active""",
                                         ([d.formulary_id for d in payload.drugs] or [0],))}
-    missing = [i for i in payload.lab_tests if i not in labs] + [i for i in payload.scans if i not in scans] \
+        others = {r["id"]: r for r in _q(conn, """SELECT id, service_code, name, category, base_price FROM royan_service_catalog
+                                                 WHERE id = ANY(%s) AND COALESCE(is_active, true)
+                                                   AND COALESCE(category, '') NOT IN ('lab', 'pharmacy', 'imaging')""",
+                                         ([s.service_id for s in payload.services] or [0],))}
+    missing = [s.service_id for s in payload.services if s.service_id not in others] + [i for i in payload.lab_tests if i not in labs] + [i for i in payload.scans if i not in scans] \
         + [d.formulary_id for d in payload.drugs if d.formulary_id not in drugs]
     if missing:
         raise HTTPException(status_code=404, detail=f"Not in the test / medicine list: {missing}")
+    # A vaccine needs no visit first: it is paid for here, then the immunisation clinic gives it (client, 17 Dec 2026).
+    if any((s["category"] or "") != "immunisation" for s in others.values()) and not _find_active_encounter(payload.patient_id):
+        raise HTTPException(status_code=422, detail="This patient has no open visit. Register them at the front desk first, then add the service.")
     # The medicines as prescriptions for the pharmacy to dispense - made ready before the visit opens, so a bad row
     # is a message here and not a visit left with nothing on it.
     rx_rows = []
@@ -859,19 +877,20 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
             "route": route if route in ("oral", "iv", "im", "sc", "topical", "inhaled", "sublingual", "rectal") else "other",
             "quantity": d.quantity, "unit": f.get("unit") or f.get("form") or "unit", "status": "pending",
             "notes": (f"Paper prescription from {paper}, entered at the pharmacy" if paper else "Over the counter, sold at the cashier"),
+            "patient_pays": d.patient_pays,
             **({"paper_prescriber": paper} if paper else {}),
         })
     tests = bool(payload.lab_tests or payload.scans)
-    purpose = ("pharmacy" if not tests else "lab" if not payload.scans else "scan" if not payload.lab_tests else "investigation")
+    purpose = ("immunisation" if others and not tests and not rx_rows else "pharmacy" if not tests else "lab" if not payload.scans else "scan" if not payload.lab_tests else "investigation")
     encounter, already_active = open_encounter_for_patient(
-        payload.patient_id, department="Pharmacy" if purpose == "pharmacy" else "Laboratory & Diagnostics",
-        chief_complaint=payload.clinical_indication,
+        payload.patient_id, department={"pharmacy": "Pharmacy", "immunisation": "OPD"}.get(purpose, "Laboratory & Diagnostics"),
+        chief_complaint=payload.clinical_indication or ("Immunisation" if purpose == "immunisation" else None),
         payer_type=payload.payer_type, membership_id=payload.membership_id, payer_hmo_id=payload.payer_hmo_id,
         actor_sub=user.get("sub"), visit_purpose=purpose)
     eid = encounter.get("id")
     if not eid:
         raise HTTPException(status_code=500, detail="Could not open the visit")
-    if already_active and encounter.get("visit_purpose") in SERVICE_ONLY_PURPOSES:
+    if already_active and (tests or rx_rows) and encounter.get("visit_purpose") in SERVICE_ONLY_PURPOSES:
         # more on a service-only visit: waiting on the lab again (tests), else on the pharmacy (medicines only)
         want = "lab_ordered" if tests else "pharmacy_dispensing"
         if encounter.get("status") != want and not (want == "pharmacy_dispensing" and encounter.get("status") == "lab_ordered"):
@@ -884,7 +903,7 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
         db.table(TABLE_LAB_ORDERS).insert({
             "encounter_id": eid, "patient_id": payload.patient_id, "test_name": t["name"], "test_code": t.get("code"),
             "catalog_id": tid, "sample_type": t.get("specimen_type"), "urgency": "routine", "status": "ordered",
-            "ordered_by": by, "notes": "Lab-only visit, booked at the cashier",
+            "ordered_by": by, "notes": "Lab-only visit, booked at the cashier", "patient_pays": tid in payload.patient_pays_labs,
         }).execute()
     if payload.scans:
         from src.routers.radiology import RadiologyOrderCreate, create_order
@@ -893,11 +912,32 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
             create_order(RadiologyOrderCreate(patient_id=payload.patient_id, encounter_id=eid, modality=(c["modality"] or "other").lower(),
                                               radiology_catalog_id=sid, test_name=c["name"],
                                               clinical_indication=payload.clinical_indication, ordered_by=by), user)
-    billed = stage_billing.bill_orders(int(eid), user)
+        if payload.patient_pays_scans:
+            from src.fin.db import ex as _ex
+            with _tx() as conn:
+                _ex(conn, """UPDATE royan_radiology_orders SET patient_pays = true WHERE encounter_id = %s AND radiology_catalog_id::text = ANY(%s)
+                              AND NOT EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.source = 'radiology_order' AND i.source_id = royan_radiology_orders.id::text)""",
+                    (eid, [str(i) for i in payload.patient_pays_scans]))
+    billed = stage_billing.bill_orders(int(eid), user) if tests or rx_rows else {"bills": [], "unpriced": []}
+    if payload.services:
+        from src.routers.billing_hospital import create_coverage_bill
+        stamp = f"{datetime.now(timezone.utc).timestamp():.0f}"
+        lines = [{"service_id": s.service_id, "service_code": others[s.service_id]["service_code"], "description": others[s.service_id]["name"],
+                  "category": others[s.service_id]["category"] or "misc", "quantity": s.quantity,
+                  "unit_price": float(others[s.service_id]["base_price"] or 0), "patient_pays": s.patient_pays,
+                  "source": "counter_service", "source_id": f"{eid}:{s.service_id}:{stamp}"} for s in payload.services]
+        with _tx() as conn:
+            lines = stage_billing._at_visit_prices(conn, {"id": eid, "patient_id": payload.patient_id}, lines)
+        billed["bills"] = [*billed["bills"], create_coverage_bill(int(eid), payload.patient_id, lines, user, stage="services", notes="Added at the cashier")]
+        billed["unpriced"] = [*(billed.get("unpriced") or []), *(l["description"] for l in lines if not l["unit_price"])]
+        from src.services.vaccines import link_doses
+        with _tx() as conn:          # a vaccine already given is paid for by this line
+            link_doses(conn, payload.patient_id)
     invalidate_cache_tags("hospital", "queue", "encounters", "patient_flow")
     realtime_hub.publish("encounter_updates", {"event": "service_visit", "encounter_id": eid})
     audit_event("service_visit_booked", {"lab_tests": payload.lab_tests, "scans": payload.scans,
-                                         "drugs": [d.model_dump() for d in payload.drugs]},
+                                         "drugs": [d.model_dump() for d in payload.drugs], "services": [s.model_dump() for s in payload.services],
+                                         "patient_pays_labs": payload.patient_pays_labs},
                 actor_id=user.get("sub"), subject_type="encounter", subject_id=str(eid))
     return {"ok": True, "encounter": encounter, "already_active": already_active, **billed}
 

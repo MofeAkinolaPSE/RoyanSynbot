@@ -137,7 +137,7 @@ export function ScancareDashboard() {
 }
 
 /** Studies done or booked without a Scancare bill: walk-in clients and referrals the doctor has not sent to the cashier. */
-export function ScancareToBill() {
+export function ScancareToBill({ term = "" }: { term?: string }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data, isLoading } = useQuery({ queryKey: ["scancare-overview", "unbilled"], queryFn: () => api.hospital.radiology.scancareOverview() });
@@ -146,11 +146,13 @@ export function ScancareToBill() {
     onSuccess: (r: any) => {
       toast({ title: `Scancare bill ${r?.bill?.bill_number ?? ""} raised`, description: `${naira(r?.bill?.patient_balance)} to pay at the cashier` });
       void qc.invalidateQueries({ queryKey: ["scancare-overview"] });
+      void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
       if (r?.bill?.id) window.open(`#/hospital/billing/${r.bill.id}/invoice`, "_blank");
     },
     onError: (e: any) => toast({ title: "Could not bill the study", description: e.message, variant: "destructive" }),
   });
-  const rows: any[] = data?.unbilled ?? [];
+  const words = term.toLowerCase().split(/\s+/).filter(Boolean);
+  const rows: any[] = (data?.unbilled ?? []).filter((o: any) => words.every((w) => `${o.patient_name} ${o.mrn} ${o.test_name}`.toLowerCase().includes(w)));
   return (
     <Card>
       <CardContent className="p-0">
@@ -160,7 +162,7 @@ export function ScancareToBill() {
               <TableHead>Order #</TableHead><TableHead>Client</TableHead><TableHead>Study</TableHead><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead />
             </TableRow></TableHeader>
             <TableBody>
-              {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">Every study in the last 30 days is on a Scancare bill.</TableCell></TableRow>}
+              {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">{words.length ? `No study waiting for “${term}”.` : "Every study in the last 30 days is on a Scancare bill."}</TableCell></TableRow>}
               {rows.map((o) => (
                 <TableRow key={o.id}>
                   <TableCell className="font-mono text-xs">#{o.id}</TableCell>

@@ -1,11 +1,9 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PayerChooser, SCANCARE_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { ReferrerPicker } from "@/components/radiology/ScancareReferrals";
@@ -14,82 +12,8 @@ import { FlaskConical, Loader2, Plus, ReceiptText, ScanLine, Sparkles, UserPlus,
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
-import { BillBadge } from "@/components/billing/billing-shared";
-import { ScancareToBill } from "@/components/radiology/ScancareDashboard";
 
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
-const STATUSES = ["all", "pending", "partial", "paid", "void"];
-
-/** Scancare's own billing: its invoices (SCB- series, Scancare's books), receive payment, print. Scans the hospital's
- *  doctors order arrive here by themselves; walk-in clients are billed from New walk-in. */
-export function ScancareBilling() {
-  const [status, setStatus] = useState("all");
-  const [panel, setPanel] = useState<{ bill: any; receive: boolean } | null>(null);
-  const [walkIn, setWalkIn] = useState<boolean | any>(false);   // true, or a just-registered client to start from
-  const [register, setRegister] = useState(false);
-  const { data, isLoading } = useQuery({
-    queryKey: ["hospital-bills", "SCANCARE", status],
-    queryFn: () => api.hospital.billing.listBills({ entity: "SCANCARE", status: status === "all" ? undefined : status, limit: 200 }),
-    refetchInterval: 30_000,
-  });
-  const bills: any[] = data?.bills ?? (Array.isArray(data) ? data : []);
-  return (
-    <div className="space-y-5">
-      {/* Booked tests that aren't on an invoice yet — a doctor's order or a walk-in arrives here by itself.
-          Bill one and it drops into the invoice list below to take payment. */}
-      <div className="space-y-2">
-        <p className="text-sm font-semibold">Studies awaiting billing</p>
-        <p className="text-xs text-muted-foreground -mt-1">Booked tests with no Scancare invoice yet. Press “Bill study” to raise the invoice, then take the payment below.</p>
-        <ScancareToBill />
-      </div>
-
-      <div className="space-y-3">
-      <p className="text-sm font-semibold">Scancare invoices</p>
-      <div className="flex flex-wrap items-center gap-2">
-        {STATUSES.map((s) => (
-          <button key={s} onClick={() => setStatus(s)}
-                  className={cn("rounded-full border px-3 py-1 text-xs capitalize", status === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{s}</button>
-        ))}
-        <Button size="sm" variant="outline" className="ml-auto gap-1.5" onClick={() => setRegister(true)}><UserPlus className="h-3.5 w-3.5" /> Register client</Button>
-        <Button size="sm" className="gap-1.5" onClick={() => setWalkIn(true)}><Plus className="h-3.5 w-3.5" /> Walk-in registration</Button>
-      </div>
-      <Card><CardContent className="p-0">
-        {isLoading ? <div className="flex justify-center py-12"><Loader2 className="h-5 w-5 animate-spin" /></div> : (
-          <Table>
-            <TableHeader><TableRow>
-              <TableHead>Invoice</TableHead><TableHead>Client</TableHead><TableHead>Source</TableHead><TableHead className="text-right">Total</TableHead>
-              <TableHead className="text-right">To pay</TableHead><TableHead>Status</TableHead><TableHead>Date</TableHead><TableHead />
-            </TableRow></TableHeader>
-            <TableBody>
-              {bills.length === 0 && <TableRow><TableCell colSpan={8} className="py-10 text-center text-muted-foreground">No Scancare invoices{status !== "all" ? ` that are ${status}` : ""}.</TableCell></TableRow>}
-              {bills.map((b) => (
-                <TableRow key={b.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setPanel({ bill: b, receive: false })}>
-                  <TableCell className="font-mono text-xs">{b.bill_number}</TableCell>
-                  <TableCell className="text-sm">{b.patient_name ?? `#${b.patient_id}`}{b.patient_mrn && <span className="block font-mono text-xs text-muted-foreground"><Mrn v={b.patient_mrn} /></span>}</TableCell>
-                  <TableCell className="text-xs">{/walk-in/i.test(b.notes ?? "") || !b.encounter_id ? "Walk-in" : "Referred by Royan"}{Number(b.lab_charges) > 0 && <span className="block text-muted-foreground">{Number(b.procedure_charges) > 0 ? "Scans and lab" : "Lab tests"}</span>}</TableCell>
-                  <TableCell className="text-right">{naira(b.subtotal)}</TableCell>
-                  <TableCell className={cn("text-right font-semibold", Number(b.outstanding) > 0 ? "text-red-600" : "text-green-600")}>{naira(b.outstanding)}</TableCell>
-                  <TableCell><BillBadge status={b.status} /></TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{b.billed_at ? new Date(b.billed_at).toLocaleDateString() : "—"}</TableCell>
-                  <TableCell className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
-                    {["pending", "partial"].includes(b.status) && Number(b.outstanding) > 0 && (
-                      <Button size="sm" className="h-7 px-2 text-xs" onClick={() => setPanel({ bill: b, receive: true })}>Receive</Button>)}
-                    <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice`, "_blank")}>Invoice</Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent></Card>
-      </div>
-      {panel && <BillingWorkspacePanel key={`${panel.bill.id}:${panel.receive}`} bill={panel.bill} receive={panel.receive} onClose={() => setPanel(null)} />}
-      <WalkInBill open={!!walkIn} initialClient={walkIn === true ? null : walkIn} onClose={(bill) => { setWalkIn(false); if (bill) setPanel({ bill, receive: true }); }} />
-      <ScancareRegisterDialog open={register} onClose={(p) => { setRegister(false); if (p) setWalkIn(p); }} />
-    </div>
-  );
-}
 
 type NewClient = { first_name: string; middle_name: string; last_name: string; phone: string; gender: string; date_of_birth: string };
 const NEW_CLIENT: NewClient = { first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "" };

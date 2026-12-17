@@ -35,6 +35,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.cache import invalidate_cache_tags
 from src.db import db, audit_event
 from src.middleware import verify_jwt
 from src.constants import (
@@ -206,6 +207,8 @@ class ImmunisationRecord(BaseModel):
     # Given before (elsewhere, or before the system): recorded for the card only - not billed, not taken off the
     # store, not tied to today's visit (walkthrough, 9 Dec 2026).
     given_earlier: bool = False
+    # Given here on an earlier day and only written down now: its payment is looked for, else it goes to the cashier.
+    given_here_before: bool = False
 
     model_config = {"extra": "ignore"}
 
@@ -666,61 +669,77 @@ def log_immunisation(
 ):
     """Record one or more immunisation doses for a patient in a single call
     (client ask: "can take multiple immunisation at once")."""
+    from src.fin.db import ex as _ex, q1 as _q1, tx as _tx
+    from src.services import vaccines
     records = payload if isinstance(payload, list) else [payload]
     if not records:
         raise HTTPException(status_code=422, detail="At least one immunisation record is required")
+    if any(r.given_here_before and not r.date_given for r in records):
+        raise HTTPException(status_code=422, detail="Enter the date it was given")
 
-    # Item 3.1: doses given on today's visit are billed on it. The visit is the one named, else the patient's open
-    # live visit; the price is the item picked, else the vaccine's mapped item. No visit -> recorded, not billed.
-    from src.fin.db import q1 as _q1, tx as _tx
+    # What each dose is on the price list. Given elsewhere, or "no charge": recorded only.
     with _tx() as conn:
+        items = {}
+        for rec in records:
+            free = rec.given_earlier or rec.service_id == 0
+            items[id(rec)] = None if free else vaccines.service(conn, rec.service_id) or vaccines.service_for(conn, rec.vaccine_name)
+            if not free and rec.service_id and items[id(rec)]:
+                # the nurse said what this vaccine is billed as: remembered for the next one, unless one is set already
+                _ex(conn, """INSERT INTO royan_vaccine_service_map (vaccine_name, service_id, updated_by) VALUES (%s, %s, %s)
+                             ON CONFLICT (vaccine_name) DO UPDATE SET service_id = EXCLUDED.service_id, updated_by = EXCLUDED.updated_by
+                             WHERE royan_vaccine_service_map.service_id IS NULL""",
+                    (rec.vaccine_name.strip(), rec.service_id, user.get("email") or user.get("sub") or "staff"))
         visit = None
         named = next((r.encounter_id for r in records if r.encounter_id), None)
         if named:
             visit = _q1(conn, "SELECT id FROM royan_encounters WHERE id=%s AND patient_id=%s", (named, patient_id))
             if not visit:
                 raise HTTPException(status_code=422, detail="That visit is not this patient's")
+    charged = [r for r in records if not r.given_earlier and r.service_id != 0]
+    just_paper = False       # the visit exists only to charge doses given on an earlier day: nobody is waiting
+    if not visit and any(not r.given_earlier for r in records):
+        # no visit open: one is opened, so the dose reaches the cashier (client, 17 Dec 2026: doses given from the
+        # child's record were never billed)
+        from src.routers.queue_clinical import open_encounter_for_patient
+        if charged:
+            visit, already = open_encounter_for_patient(patient_id, department="OPD", chief_complaint="Immunisation",
+                                                        actor_sub=user.get("sub"), visit_purpose="immunisation")
+            just_paper = not already and all(r.given_here_before for r in charged)
         else:
-            visit = _q1(conn, """SELECT id FROM royan_encounters WHERE patient_id=%s AND external_source IS NULL
-                                 AND status NOT IN ('discharged','cancelled') ORDER BY id DESC LIMIT 1""", (patient_id,))
-        mapped = {}
-        for rec in records:
-            if rec.given_earlier:
-                mapped[id(rec)] = None
-            elif rec.service_id is None:
-                m = _q1(conn, "SELECT service_id FROM royan_vaccine_service_map WHERE lower(vaccine_name)=lower(%s)", (rec.vaccine_name,))
-                mapped[id(rec)] = (m or {}).get("service_id")
-            else:
-                mapped[id(rec)] = rec.service_id or None   # 0 = record only
-    if visit:
-        _vaccines_paid_first(patient_id, int(visit["id"]),
-                             [(r.vaccine_name, r.dose_number, mapped[id(r)]) for r in records if mapped[id(r)]], user)
+            from src.routers.queue_clinical import _find_active_encounter
+            visit = _find_active_encounter(patient_id)
+    visit_id = (visit or {}).get("id")
+    if visit_id:
+        vaccines.pay_first(patient_id, int(visit_id), [{"vaccine_name": r.vaccine_name, "dose_number": r.dose_number, "service": items[id(r)]}
+                                                       for r in charged if items[id(r)] and not r.given_here_before], user)
 
     rows = []
     for rec in records:
         row = rec.model_dump(exclude_none=True)
-        earlier = row.pop("given_earlier", False)
+        earlier, before = row.pop("given_earlier", False), row.pop("given_here_before", False)
+        row.pop("encounter_id", None)
+        row.pop("service_id", None)
         row["patient_id"]      = patient_id
         row["administered_by"] = rec.administered_by or user.get("sub") or "system"
-        if "date_given" not in row:
-            row["date_given"] = _now()[:10]
-        row["encounter_id"] = None if earlier else (visit or {}).get("id")
-        row["service_id"] = mapped.get(id(rec))
-        if earlier:
-            row["notes"] = "; ".join(x for x in ("Given earlier - recorded from the card", row.get("notes")) if x)
-        if row["encounter_id"] is None:
-            row.pop("encounter_id")
-        if row["service_id"] is None:
-            row.pop("service_id")
+        row.setdefault("date_given", _now()[:10])
+        row["no_charge"] = earlier or rec.service_id == 0
+        if not earlier and visit_id:
+            row["encounter_id"] = visit_id
+        if items[id(rec)]:
+            row["service_id"] = items[id(rec)]["id"]
+        note = "Given earlier - recorded from the card" if earlier else "Given here earlier, recorded later" if before else None
+        if note:
+            row["notes"] = "; ".join(x for x in (note, row.get("notes")) if x)
         rows.append(row)
 
     try:
-        result = db.table(TABLE_IMMUNISATION).insert(rows).execute()
+        # one at a time: the rows do not all have the same columns
+        saved = [(db.table(TABLE_IMMUNISATION).insert(row).execute().data or [row])[0] for row in rows]
     except Exception as exc:
         logger.error("Immunisation log failed: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to log immunisation")
 
-    saved = result.data or rows
+    stock_needed = []
     for rec, row in zip(records, saved):
         audit_event(
             "immunisation_logged",
@@ -729,119 +748,82 @@ def log_immunisation(
             subject_type="immunisation",
             subject_id=str(row.get("id") or ""),
         )
-        if not rec.given_earlier:
-            _decrement_immunisation_store(rec.vaccine_name, patient_id)
-    bill = _bill_doses(patient_id, (visit or {}).get("id"),
-                       [r for r, rec in zip(saved, records) if not rec.given_earlier], user)
-    return {"ok": True, "records": saved, "count": len(saved), **({"bill": bill} if bill else {})}
+        if not rec.given_earlier and not rec.given_here_before:
+            missing = vaccines.take_stock(patient_id, rec.vaccine_name, (items[id(rec)] or {}).get("name"))
+            if missing:
+                stock_needed.append(missing)
+    bill = _bill_doses(patient_id, visit_id, [r["id"] for r, rec in zip(saved, records) if rec in charged and r.get("id")], user)
+    if just_paper:
+        _close_paper_visit(visit_id)
+    invalidate_cache_tags("billing", "hospital", "queue")
+    return {"ok": True, "records": saved, "count": len(saved), "encounter_id": visit_id,
+            **({"bill": bill} if bill else {}), **({"stock_needed": stock_needed} if stock_needed else {})}
 
 
-def _vaccine_bill_key(encounter_id: int, service_id: Any, vaccine: Optional[str]) -> str:
-    return f"{encounter_id}:{service_id}:{(vaccine or '').strip().lower()}"
-
-
-def _vaccines_paid_first(patient_id: int, encounter_id: int, vaccines: list[tuple], user: dict) -> None:
-    """A private outpatient pays for a vaccine before it is given, like every other service (12 Dec 2026). The first
-    "record" raises the bill and answers 402 with what to pay; once it is paid (or the cashier released it) the same
-    click records the dose. HMO, staff, admitted and emergency patients are not held: their doses are billed as given."""
-    from src.fin.db import q1 as _q1, tx as _tx
-    from src.routers.billing_hospital import create_coverage_bill
-    from src.services.stage_billing import pays_before_service
-    if not vaccines or not pays_before_service(encounter_id):
-        return
-    find = """SELECT b.bill_number, b.status, b.released_at, i.payer_type,
-                     b.patient_balance - COALESCE((SELECT SUM(amount) FROM royan_payments p WHERE p.billing_id=b.id
-                                                   AND COALESCE(p.status,'posted') <> 'void'), 0) AS patient_balance
-              FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
-              WHERE b.status <> 'void' AND ((i.source='vaccine_due' AND i.source_id=%s) OR (i.source='front_desk_service' AND i.source_id=%s))
-              ORDER BY i.id DESC LIMIT 1"""
-    items, bills = [], {}
+def _close_paper_visit(encounter_id: int) -> None:
+    from src.fin.db import ex as _ex, tx as _tx
     with _tx() as conn:
-        for name, dose, sid in vaccines:
-            s = _q1(conn, "SELECT id, service_code, name, base_price FROM royan_service_catalog WHERE id=%s", (sid,))
-            if not s or not float(s["base_price"] or 0):
-                continue   # no price: nothing to pay, reported as unpriced when the dose is saved
-            key = _vaccine_bill_key(encounter_id, sid, name)
-            b = _q1(conn, find, (key, f"{encounter_id}:{sid}"))
-            if b:
-                bills[b["bill_number"]] = b
-            else:
-                items.append({"service_id": s["id"], "service_code": s["service_code"],
-                              "description": f"{s['name']} ({name}{' dose ' + str(dose) if dose else ''})", "category": "pharmacy",
-                              "quantity": 1, "unit_price": float(s["base_price"]), "source": "vaccine_due", "source_id": key})
-    if items:
-        out = create_coverage_bill(encounter_id, patient_id, items, user, stage="services", notes="Vaccines - paid before they are given")
-        b = out["bill"]
-        bills[b["bill_number"]] = {**b, "payer_type": out["items"][0]["payer_type"]}
-    owed = [b for b in bills.values() if b["status"] not in ("paid", "waived") and not b.get("released_at")
-            and (b.get("payer_type") or "private") == "private" and float(b.get("patient_balance") or 0) > 0.009]
-    if owed:
-        total = sum(float(b["patient_balance"]) for b in owed)
-        raise HTTPException(status_code=402, detail=f"₦{total:,.2f} to pay first ({', '.join(b['bill_number'] for b in owed)}) - the patient "
-                            "pays at the cashier, then record the dose here.")
+        _ex(conn, """UPDATE royan_encounters SET status = 'discharged', discharge_at = now(), discharge_summary = 'Immunisation given earlier, recorded for billing'
+                      WHERE id = %s""", (encounter_id,))
 
 
-def _bill_doses(patient_id: int, encounter_id: Optional[int], saved: list[dict], user: dict) -> Optional[dict]:
-    """Item 3.1: one bill for the doses just given on this visit, priced from the price list (HMO / RHS cover applies
-    through the visit's payer). Best-effort: a billing failure never loses the clinical record."""
-    if not encounter_id:
+def _bill_doses(patient_id: int, encounter_id: Optional[int], dose_ids: list[int], user: dict) -> Optional[dict]:
+    """The doses just given: tied to the line that already pays for them (picked at the desk, bought at the cashier, paid in
+    Hope), and the rest put on one bill at the price list (HMO / RHS cover applies through the visit's payer). A vaccine
+    with no price waits at the cashier for one. Best-effort: a billing failure never loses the clinical record."""
+    if not encounter_id or not dose_ids:
         return None
     try:
-        from src.fin.db import q1 as _q1, tx as _tx
+        from src.fin.db import tx as _tx
         from src.routers.billing_hospital import create_coverage_bill
-        items, unpriced = [], []
+        from src.services import vaccines
         with _tx() as conn:
-            for r in saved:
-                if not r.get("service_id"):
-                    unpriced.append(r.get("vaccine_name"))
-                    continue
-                # already paid for before it was given: that bill line becomes this dose's
-                if _q1(conn, """UPDATE royan_bill_items SET source='immunisation', source_id=%s WHERE id=(
-                                  SELECT i.id FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
-                                  WHERE i.source='vaccine_due' AND i.source_id=%s AND b.status <> 'void' ORDER BY i.id DESC LIMIT 1)
-                                RETURNING id""",
-                       (str(r["id"]), _vaccine_bill_key(encounter_id, r["service_id"], r.get("vaccine_name")))):
-                    continue
-                if _q1(conn, """SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id WHERE b.status <> 'void'
-                                AND i.source='front_desk_service' AND i.source_id=%s""", (f"{encounter_id}:{r['service_id']}",)):
-                    continue   # the front desk billed this vaccine at check-in
-                if _q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='immunisation' AND source_id=%s", (str(r["id"]),)):
-                    continue
-                s = _q1(conn, "SELECT id, service_code, name, base_price FROM royan_service_catalog WHERE id=%s", (r["service_id"],))
-                if not s or not float(s["base_price"] or 0):
-                    unpriced.append(r.get("vaccine_name"))
-                    continue
-                items.append({"service_id": s["id"], "service_code": s["service_code"],
-                              "description": f"{s['name']} ({r.get('vaccine_name')}{' dose ' + str(r['dose_number']) if r.get('dose_number') else ''})",
-                              "category": "pharmacy", "quantity": 1, "unit_price": float(s["base_price"]),
-                              "source": "immunisation", "source_id": str(r["id"])})
+            vaccines.link_doses(conn, patient_id, dose_ids)
+            left = [i for i in vaccines.unbilled(conn, encounter_id) if int(i["source_id"]) in set(dose_ids)]
+        items = [{k: v for k, v in i.items() if k != "priced"} for i in left if i["priced"]]
+        unpriced = [i["description"] for i in left if not i["priced"]]
         out = create_coverage_bill(encounter_id, patient_id, items, user, stage="services", notes="Vaccines given") if items else {}
         return {**out, "unpriced": unpriced} if (out or unpriced) else None
     except Exception as exc:
         logger.exception("Billing the doses for patient %s failed: %s", patient_id, exc)
-        return {"error": "The doses are recorded, but the bill could not be created - the cashier can raise it."}
+        return {"error": "The doses are recorded, but the bill could not be created - they are waiting at the cashier to be billed."}
 
 
-def _decrement_immunisation_store(vaccine_name: Optional[str], patient_id: int) -> None:
-    """A dose given comes off the Immunisation department store (one unit of the matching vaccine).
-    Best-effort and isolated in its own transaction: a stock gap or a store that does not track
-    the vaccine must never fail the immunisation record itself."""
-    if not vaccine_name:
-        return
-    try:
-        from src.fin.context import system_context
-        from src.fin.db import tx
-        from src.fin import dept_stock
-        with tx() as conn:
-            ctx = system_context(conn, actor="immunisation")
-            m = dept_stock.consume(conn, ctx, "IMMUNISATION", vaccine_name, qty=1,
-                                   reason=f"Vaccine given (patient {patient_id})")
-            if m:
-                from src.services.store_use import log_use
-                log_use(conn, move_id=m["id"], department="IMMUNISATION", item_name=vaccine_name, patient_id=patient_id,
-                        quantity=abs(m["quantity"]), service=f"{vaccine_name} given", automatic=True, actor="immunisation")
-    except Exception as exc:
-        logger.warning("Immunisation store auto-decrement skipped for %r: %s", vaccine_name, exc)
+class DoseCharge(BaseModel):
+    charge: bool = True       # True: send it to the cashier; False: no charge for this dose
+
+
+@router.post("/immunisation/{dose_id}/charge")
+def charge_dose(dose_id: int, payload: DoseCharge, user=Depends(verify_jwt)):
+    """A dose already on the record: look for its payment, and send it to the cashier when there is none - or say it is free."""
+    from src.fin.db import ex as _ex, q1 as _q1, tx as _tx
+    from src.services import vaccines
+    with _tx() as conn:
+        d = _q1(conn, f"SELECT d.*, NOT ({vaccines.NOT_BILLED}) AS settled FROM royan_immunisation d WHERE d.id = %s", (dose_id,))
+        if not d:
+            raise HTTPException(status_code=404, detail="That dose is not on record")
+        if d["settled"]:
+            raise HTTPException(status_code=409, detail="This dose is already on a bill. Change it on the bill.")
+        if not payload.charge:
+            _ex(conn, "UPDATE royan_immunisation SET no_charge = true WHERE id = %s", (dose_id,))
+        svc = vaccines.service(conn, d["service_id"]) or vaccines.service_for(conn, d["vaccine_name"])
+    audit_event("immunisation_charge", {"charge": payload.charge}, actor_id=user.get("sub"), subject_type="immunisation", subject_id=str(dose_id))
+    if not payload.charge:
+        return {"ok": True, "no_charge": True}
+    visit_id, already = d["encounter_id"], True
+    if not visit_id:
+        from src.routers.queue_clinical import open_encounter_for_patient
+        visit, already = open_encounter_for_patient(d["patient_id"], department="OPD", chief_complaint="Immunisation",
+                                                    actor_sub=user.get("sub"), visit_purpose="immunisation")
+        visit_id = visit["id"]
+    with _tx() as conn:
+        _ex(conn, "UPDATE royan_immunisation SET encounter_id = %s, service_id = COALESCE(service_id, %s), no_charge = false WHERE id = %s",
+            (visit_id, (svc or {}).get("id"), dose_id))
+    bill = _bill_doses(d["patient_id"], visit_id, [dose_id], user)
+    if not already:
+        _close_paper_visit(visit_id)
+    invalidate_cache_tags("billing", "hospital", "queue")
+    return {"ok": True, "encounter_id": visit_id, "paid": not bill, **({"bill": bill} if bill else {})}
 
 
 @router.get("/patients/{patient_id}/immunisation")
@@ -865,6 +847,10 @@ def get_immunisation_history(
         attach_staff_names(rows, {"administered_by": "administered_by_name"})
     except Exception:
         pass
+    from src.fin.db import tx as _tx
+    from src.services.vaccines import payment_states
+    with _tx() as conn:
+        payment_states(conn, rows)
     return {"immunisations": rows, "count": len(rows)}
 
 
@@ -942,7 +928,15 @@ def immunisation_queue(user=Depends(verify_jwt)):
             r["oldest_overdue"] = summary.get("oldest_overdue")
             r["overall_status"] = summary.get("overall_status")
             r["owed"] = _visit_owed(conn, r["encounter_id"])
-    return {"queue": rows, "count": len(rows)}
+            # vaccines on this visit's bills that no dose has used yet: what was paid for and is still to give
+            r["to_give"] = [{"name": x["name"], "paid": x["paid"]} for x in _q(conn, """
+                SELECT i.description AS name, (b.status IN ('paid', 'waived') OR b.released_at IS NOT NULL OR COALESCE(i.payer_type, 'private') <> 'private') AS paid
+                FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id JOIN royan_service_catalog s ON s.id = i.service_id
+                WHERE b.encounter_id = %s AND b.status <> 'void' AND s.category = 'immunisation' AND COALESCE(i.source, '') <> 'immunisation'
+                  AND i.quantity > (SELECT COUNT(*) FROM royan_immunisation d WHERE d.bill_item_id = i.id) ORDER BY i.id""", (r["encounter_id"],))]
+        from src.services.store_use import missing_stock
+        stock = missing_stock(conn, "IMMUNISATION")
+    return {"queue": rows, "count": len(rows), "stock_needed": stock}
 
 
 def _visit_owed(conn, encounter_id: int) -> float:
@@ -1064,7 +1058,7 @@ def vaccine_billing_options(user=Depends(verify_jwt)):
     from src.fin.db import q as _q, tx as _tx
     with _tx() as conn:
         services = _q(conn, """SELECT id, name, base_price FROM royan_service_catalog
-                               WHERE COALESCE(is_active, true) AND (name ILIKE '%%VACCINE%%' OR name ILIKE '%%IMMUNOGLOBULIN%%' OR name = 'HPV'
+                               WHERE COALESCE(is_active, true) AND (category = 'immunisation'
                                     OR id IN (SELECT service_id FROM royan_vaccine_service_map WHERE service_id IS NOT NULL))
                                ORDER BY name""")
         mapping = _q(conn, "SELECT vaccine_name, service_id FROM royan_vaccine_service_map")
@@ -1123,8 +1117,8 @@ def set_vaccine_price(vaccine_name: str, payload: VaccinePriceSet, user=Depends(
         raise HTTPException(status_code=422, detail="Give a price or the price-list item to bill it as")
     who = user.get("email") or user.get("sub") or "staff"
     with _tx() as conn:
-        known = _q1(conn, """SELECT 1 FROM royan_vaccine_schedule WHERE vaccine_name=%s
-                             UNION SELECT 1 FROM royan_vaccine_service_map WHERE vaccine_name=%s""", (vaccine_name, vaccine_name))
+        known = _q1(conn, """SELECT 1 AS x FROM royan_vaccine_schedule WHERE vaccine_name=%s
+                             UNION SELECT 1 AS x FROM royan_vaccine_service_map WHERE vaccine_name=%s""", (vaccine_name, vaccine_name))
         if not known:
             raise HTTPException(status_code=404, detail=f"'{vaccine_name}' is not on the vaccine schedule")
         if payload.service_id is not None:
@@ -1140,7 +1134,7 @@ def set_vaccine_price(vaccine_name: str, payload: VaccinePriceSet, user=Depends(
             name = f"{vaccine_name.upper()} - IMMUNISATION"
             code = "VAC-" + re.sub(r"[^A-Z0-9]+", "-", vaccine_name.upper()).strip("-")
             svc = _q1(conn, """INSERT INTO royan_service_catalog (service_code, name, category, base_price)
-                               VALUES (%s, %s, 'pharmacy', %s)
+                               VALUES (%s, %s, 'immunisation', %s)
                                ON CONFLICT (service_code) DO UPDATE SET is_active = true, base_price = EXCLUDED.base_price, updated_at = now()
                                RETURNING id, name, base_price""", (code, name, payload.price or 0))
             created = True

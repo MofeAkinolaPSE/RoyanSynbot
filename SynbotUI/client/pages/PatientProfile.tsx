@@ -3000,7 +3000,7 @@ export default function PatientProfile() {
             </div>
             <div className="space-y-1">
               <Label htmlFor="edit-card">Card number</Label>
-              <Input id="edit-card" maxLength={40} value={editPatientForm.card_number}
+              <Input id="edit-card" maxLength={120} value={editPatientForm.card_number}
                 onChange={e => setEditPatientForm(f => ({ ...f, card_number: e.target.value }))} placeholder="The number on their paper folder" />
             </div>
             <div className="space-y-1">

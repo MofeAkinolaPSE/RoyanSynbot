@@ -17,6 +17,7 @@ import {
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { VisitServicesButton } from "@/components/clinics/VisitServices";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -248,7 +249,7 @@ export function SpecialistClinicDashboard() {
                           <TableCell>
                             <p className="text-sm font-medium">{e.patient_name}</p>
                             <p className="text-xs text-muted-foreground">
-                              {[e.mrn, e.age_display ?? e.patient_age, e.gender ?? e.patient_gender,
+                              <Mrn v={e.mrn} />{" · "}{[e.age_display ?? e.patient_age, e.gender ?? e.patient_gender,
                                 e.payer_type && e.payer_type !== "private" ? (e.payer_type === "staff" ? "RHS" : "HMO") : null].filter(Boolean).join(" · ")}
                             </p>
                             {e.chief_complaint && <p className="text-xs">{e.chief_complaint}</p>}
@@ -260,6 +261,7 @@ export function SpecialistClinicDashboard() {
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">
                               {action(e)}
+                              <VisitServicesButton encounterId={e.id} patient={e.patient_name ?? "the patient"} payerType={e.payer_type} />
                               <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-amber-700" title="Prompt the doctor" onClick={() => setPromptEnc(e)}>
                                 <BellRing className="h-3.5 w-3.5" />Prompt
                               </Button>

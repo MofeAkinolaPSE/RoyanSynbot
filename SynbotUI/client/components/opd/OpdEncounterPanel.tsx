@@ -3,6 +3,7 @@ import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { VisitServicesButton } from "@/components/clinics/VisitServices";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +42,7 @@ import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoCover } from "@/components/hmo/HmoCover";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
+import { DischargeSteps } from "@/components/wards/DischargeSteps";
 import { StayActivity } from "@/components/wards/StayActivity";
 import { DoseChips } from "@/components/pharmacy/DoseChips";
 import { doseGuide, doseText, isCounted, quantityToSend } from "@/lib/dose-guide";
@@ -603,6 +605,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       {(status ?? "—").replace(/_/g, " ")}{isPaused ? " · paused" : ""}
                     </Badge>
                     {encounter.queue_number && <span className="text-xs font-mono text-primary">{encounter.queue_number}</span>}
+                    <VisitServicesButton encounterId={encounterId} patient={patient.first_name ?? "the patient"} payerType={encounter.payer_type} className="h-6" />
                   </div>
                   {patient.allergies && patient.allergies.length > 0 && (
                     <p className="text-xs text-destructive mt-1">⚠ Allergies: {Array.isArray(patient.allergies) ? patient.allergies.join(", ") : patient.allergies}</p>
@@ -1216,6 +1219,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       <Dialog open={dischargeText !== null} onOpenChange={(o) => { if (!o) setDischargeText(null); }}>
         <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Discharge summary</DialogTitle></DialogHeader>
+          {!!encounter.bed_id && <DischargeSteps encounterId={encounterId} patient={[patient?.first_name, patient?.last_name].filter(Boolean).join(" ") || undefined} />}
           <DischargeSummaryEditor encounterId={encounterId} value={dischargeText ?? ""} onChange={setDischargeText} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setDischargeText(null)}>Cancel</Button>

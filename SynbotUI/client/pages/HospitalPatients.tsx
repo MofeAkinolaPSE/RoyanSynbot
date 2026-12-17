@@ -23,6 +23,8 @@ import {
   Droplets, User, ChevronRight, Activity, Clock,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { useAuth } from "@/components/AuthProvider";
+import { CsvImportButton } from "@/components/shared/CsvImportButton";
 import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
@@ -88,6 +90,7 @@ const emptyForm = {
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function HospitalPatients() {
   const qc = useQueryClient();
+  const isAdmin = (useAuth().roles ?? []).some((r) => ["admin", "management"].includes(String(r).toLowerCase()));
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -183,9 +186,17 @@ export default function HospitalPatients() {
           <h1 className="text-2xl font-bold tracking-tight">Patient Registry</h1>
           <p className="text-sm text-muted-foreground">Search, register, and manage patient records</p>
         </div>
-        <Button onClick={() => setDialogOpen(true)} className="gap-2">
-          <UserPlus className="h-4 w-4" /> Register Patient
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {isAdmin && (
+            <CsvImportButton label="Load card numbers" title="Card numbers from a file" columns={["mrn", "card_number"]} required={["mrn", "card_number"]} per={4000}
+              about="Each patient without a card number gets the one in the file. A card number somebody typed here is never changed."
+              save={(rows) => api.hospital.patients.importCardNumbers(rows as any)} words={{ saved: "saved", already: "had one already", not_found: "not found" }}
+              onDone={() => { for (const k of ["patients-az", "patients-search"]) void qc.invalidateQueries({ queryKey: [k] }); }} />
+          )}
+          <Button onClick={() => setDialogOpen(true)} className="gap-2">
+            <UserPlus className="h-4 w-4" /> Register Patient
+          </Button>
+        </div>
       </div>
 
       {/* KPI cards */}
@@ -408,7 +419,7 @@ export default function HospitalPatients() {
             </div>
             <div className="space-y-1">
               <Label>Card number</Label>
-              <Input value={form.card_number} maxLength={40} onChange={e => field("card_number", e.target.value)} placeholder="On their paper folder, if any" />
+              <Input value={form.card_number} maxLength={120} onChange={e => field("card_number", e.target.value)} placeholder="On their paper folder, if any" />
             </div>
             <div className="space-y-1">
               <Label>Phone</Label>

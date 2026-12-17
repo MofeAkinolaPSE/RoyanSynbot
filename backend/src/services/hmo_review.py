@@ -24,6 +24,8 @@ from typing import Any, Dict, List, Optional
 from src.fin.db import q, q1, tx
 
 DECIDERS = {"admin", "finance", "hmo"}          # who records the HMO's decision
+COUNTER = {"cashier", "receptionist", "frontdesk", "management"}   # may say the patient pays for one service themselves
+PATIENT_PAYS = "The patient pays for this one"
 CLAIM_SENT = ("submitted", "approved", "paid")
 
 
@@ -99,10 +101,15 @@ def decide(item_id: int, decision: str, note: Optional[str], user: Dict[str, Any
     """The HMO team marks a billed service covered or not covered. Returns {review_id} when money moved."""
     if decision not in ("covered", "not_covered"):
         raise ReviewError("Decision must be 'covered' or 'not_covered'")
-    if not _can_decide(user):
-        raise PermissionError("Only the HMO team (or finance / admin) records what the HMO covers")
+    counter = not _can_decide(user)
+    if counter and not COUNTER & {str(r).lower() for r in (user.get("roles") or [])}:
+        raise PermissionError("Only the HMO team, the cashier or the front desk says who pays")
+    if counter and decision == "not_covered":        # the desk does not judge the HMO's cover: the patient chose to pay
+        note = f"{PATIENT_PAYS}. {note}" if note and not note.startswith(PATIENT_PAYS) else PATIENT_PAYS
     with tx() as conn:
         it = _item(conn, item_id)
+        if counter and decision == "covered" and not (it.get("hmo_decision_note") or "").startswith(PATIENT_PAYS):
+            raise PermissionError("The HMO desk decided this one. Only they can move it back to the HMO.")
         if (it.get("visit_payer") or "") not in ("hmo", "staff") and not it.get("bill_hmo") and not it.get("hmo_decision"):
             raise ReviewError("This is not an HMO visit")
         sent = _claim_sent(conn, it["billing_id"])
@@ -123,7 +130,7 @@ def decide(item_id: int, decision: str, note: Optional[str], user: Dict[str, Any
                 last = q1(conn, """SELECT amount FROM royan_hmo_service_reviews WHERE bill_item_id=%s AND decision='not_covered'
                                    ORDER BY id DESC LIMIT 1""", (item_id,))
                 # never moved by hand: the HMO's own terms put it on the patient when it was billed
-                amount = _f(it["patient_amount"]) if not last and not it.get("hmo_decided_by") else _f((last or {}).get("amount"))
+                amount = _f(it["patient_amount"]) if not last and (not it.get("hmo_decided_by") or it.get("payer_type") == "private") else _f((last or {}).get("amount"))
                 if amount > 0:
                     b = q1(conn, "SELECT patient_balance FROM royan_billing WHERE id=%s", (it["billing_id"],))
                     if _paid(conn, it["billing_id"]) > _f(b["patient_balance"]) - amount + 0.009:

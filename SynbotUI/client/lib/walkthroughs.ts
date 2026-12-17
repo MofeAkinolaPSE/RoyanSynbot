@@ -476,7 +476,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Find the patient's bill",
-        body: "Bills lists every bill - Royan's and, separately, Scancare's. Search by name, MRN or bill number.",
+        body: "Bills lists every bill - Royan's and, separately, Scancare's. The search box finds anybody by name, hospital number, card number, phone or bill number, paid bills too.",
         navigateTo: "/hospital/billing",
         anchor: "billing-bills-tab",
         action: "click",
@@ -542,7 +542,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Write the whole note from the keyboard",
         body:
-          "Enter goes to the next box, and from the last box of a section to the next section. Shift+Enter starts a new line. Alt+1 to 4 jump to a section; Alt+M medicine, Alt+L lab, Alt+R scan, Alt+G diagnosis, Alt+T templates. If you want Enter to start a new line instead, press the button here.",
+          "Enter goes to the next box, and from the last box of a section to the next section. Shift+Enter starts a new line. Alt+1 to 4 jump to a section; Alt+M medicine, Alt+L lab, Alt+R scan, Alt+G diagnosis, Alt+T templates. From the Plan it lands on Sign note, and Enter again signs.",
         anchor: "soap-keyboard",
         action: "observe",
         cue: "Enter on the finished plan goes to Sign note; Enter again signs.",
@@ -844,6 +844,50 @@ export const WALKTHROUGHS: Walkthrough[] = [
 
   // ───────────────────────────────────────────────────────────────────────────
   {
+    id: "discharge-inpatient",
+    title: "Sending an admitted patient home",
+    summary: "From the last drug to the empty bed: the nurse confirms, the pharmacy closes, the cashier is paid, the doctor discharges.",
+    roles: ["nurse", "doctor", "pharmacist", "cashier", "admin", "management", "ops"],
+    homeRoute: "/hospital/wards",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Open the patient's bed",
+        body: "Wards & Beds, then press the bed. Going home: the steps lists what is left, who does it, and marks the next one.",
+        navigateTo: "/hospital/wards",
+        anchor: "wards-beds-tab",
+        action: "click",
+        cue: "Click Bed Detail",
+      },
+      {
+        title: "1. The nurse confirms what was given",
+        body: "Press Confirm what was given. Every drug is listed with what the pharmacy issued. Change the number if the patient had less. What was not used is written down to go back to the pharmacy.",
+        anchor: "ward-confirm-given",
+        action: "observe",
+      },
+      {
+        title: "2. The pharmacy closes the drugs",
+        body: "The pharmacist opens the patient and presses Nothing more to give. Unused drugs go back on the shelf and come off the bill, so the patient pays only for what they had.",
+        anchor: "pharmacy-finish-drugs",
+        action: "observe",
+      },
+      {
+        title: "3. The bill",
+        body: "Press Generate bill on the bed, or the cashier presses See the bill under Awaiting Generation. The bed, drugs, tests and procedures are already on it.",
+      },
+      {
+        title: "4. The patient pays",
+        body: "Cashier: Billing & Cashier, find the patient, Receive. An HMO patient signs the claims form instead and pays only what is not covered.",
+      },
+      {
+        title: "5. Discharge",
+        body: "The doctor presses Discharge patient, checks the summary and saves. The bed is free.",
+        anchor: "discharge-steps",
+        action: "observe",
+      },
+    ],
+  },
+  {
     id: "scancare-report",
     title: "Serving a patient at Scancare",
     summary: "From the doctor's request, a front-desk walk-in or a walk-in study to the scan, the pre-filled report, verification, printing and emailing it.",
@@ -961,7 +1005,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
     steps: [
       {
         title: "Who is waiting",
-        body: "Today's immunisation queue lists everyone the front desk checked in for Immunisation: their last dose, the dose due next (or the oldest one missed), the doses given today and the amount owed.",
+        body: "Today's immunisation queue lists everyone the front desk checked in for Immunisation: their last dose, the dose due next (or the oldest one missed), the doses given today and the amount owed. A vaccine paid for at the cashier says paid, give it.",
         navigateTo: "/hospital/immunisation",
         anchor: "immunisation-queue",
         action: "click",

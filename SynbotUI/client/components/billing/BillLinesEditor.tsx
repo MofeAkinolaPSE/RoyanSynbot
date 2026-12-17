@@ -65,6 +65,7 @@ export function BillLinesEditor({ billId, items, editable, onRevised }: Props) {
   });
 
   if (!items.length && !editable) return null;
+  const split = items.some((it) => Number(it.covered_amount) > 0 || it.hmo_decision);      // who pays is said line by line
 
   return (
     <section>
@@ -90,6 +91,8 @@ export function BillLinesEditor({ billId, items, editable, onRevised }: Props) {
                   <span className="mr-1.5 text-muted-foreground">{i + 1}.</span>
                   <span className="font-medium">{it.description}</span> × {Number(it.quantity)}
                   {Number(it.unit_price) > 0 && <span className="text-xs text-muted-foreground"> @ {naira(it.unit_price)}</span>}
+                  {split && <span className={cn("block text-xs", Number(it.patient_amount) > 0 ? "font-medium text-sky-800 dark:text-sky-300" : "text-emerald-700 dark:text-emerald-300")}>
+                    {Number(it.patient_amount) <= 0 ? "HMO covers it" : Number(it.covered_amount) > 0 ? `HMO ${naira(it.covered_amount)}, patient ${naira(it.patient_amount)}` : "Patient pays"}</span>}
                 </span>
                 <span className={cn("shrink-0 font-semibold", Number(it.unit_price) <= 0 && "text-amber-700 dark:text-amber-400")}
                       title={Number(it.unit_price) <= 0 ? "No price on this line: Edit lines and Save to take today's price from the price list" : undefined}>

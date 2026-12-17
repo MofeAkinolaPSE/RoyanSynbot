@@ -93,7 +93,7 @@ _DEPTS: Dict[str, tuple] = {
 
 def _patients_like(conn, text: str) -> List[int]:
     words = [w for w in text.split() if w]
-    cond = " AND ".join("(first_name ILIKE %s OR last_name ILIKE %s OR middle_name ILIKE %s OR mrn ILIKE %s OR card_number ILIKE %s)" for _ in words)
+    cond = " AND ".join("(first_name ILIKE %s OR last_name ILIKE %s OR middle_name ILIKE %s OR mrn ILIKE %s OR replace(card_number, ' ', '') ILIKE %s)" for _ in words)
     vals = [f"%{w}%" for w in words for _ in range(5)]
     return [r["id"] for r in q(conn, f"SELECT id FROM royan_patients WHERE {cond} LIMIT 400", tuple(vals))]
 

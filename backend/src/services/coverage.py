@@ -190,7 +190,7 @@ def at_payer_prices(conn, hmo_id: Any, items: list[dict]) -> list[dict]:
     for r in rows:
         by_name.setdefault((r["kind"], squash(r["name"])), r)
     for i in items:
-        if i.get("category") in ("imaging", "pharmacy", "drug") or i.get("source") == "front_desk_extra":
+        if i.get("patient_pays") or i.get("category") in ("imaging", "pharmacy", "drug") or i.get("source") == "front_desk_extra":
             continue
         lab = i.get("category") == "lab"
         t = by_id.get(("lab", int(i["lab_catalog_id"]))) if i.get("lab_catalog_id") else \

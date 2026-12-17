@@ -124,7 +124,7 @@ export function BooksShell({ title, subtitle, actions, children }: { title: stri
                     {actions}
                   </>} />
       <nav className="flex flex-wrap gap-1.5 rounded-lg border bg-card p-1.5 shadow-sm">
-        {NAV.map((n) => company.code === "SCN" && n.to === "/finance/books/billing" ? { ...n, to: "/hospital/radiology?tab=billing", label: "Scancare Billing & Cashier" } : n).map((n) => (
+        {NAV.map((n) => company.code === "SCN" && n.to === "/finance/books/billing" ? { ...n, to: "/hospital/scancare-billing", label: "Scancare Billing & Cashier" } : n).map((n) => (
           <NavLink key={n.to} to={n.to} end={n.end} data-tour-id={n.tour}
                    className={({ isActive }) => `whitespace-nowrap rounded-md border px-3 py-1.5 text-sm font-semibold transition-colors ${isActive ? "border-primary bg-primary text-primary-foreground shadow" : "border-border bg-card text-foreground hover:border-primary hover:bg-primary/10"}`}>
             {n.label}

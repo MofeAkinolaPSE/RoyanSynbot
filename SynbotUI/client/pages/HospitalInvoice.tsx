@@ -181,15 +181,23 @@ export default function HospitalInvoice() {
   }
 
   // Royan's invoice: registration and consultation line by line, everything else one line per department.
-  const grouped: { label: string; code?: string; rate: number | null; qty: number | null; amount: number }[] = [];
-  const byCat = new Map<string, number>();
+  const grouped: { label: string; code?: string; rate: number | null; qty: number | null; amount: number; pays?: string }[] = [];
+  // an HMO patient can pay for one service themselves: each line says whose it is (client, 17 Dec 2026)
+  const split = (items ?? []).some((it: any) => num(it.covered_amount) > 0);
+  const whose = (it: any) => (!split ? undefined : num(it.patient_amount) <= 0 ? "HMO covers" : num(it.covered_amount) > 0 ? `HMO ${naira(it.covered_amount)}, patient ${naira(it.patient_amount)}` : "Patient pays");
+  const byCat = new Map<string, { label: string; pays?: string; amount: number }>();
   for (const it of items ?? []) {
     const cat = String(it.category ?? "").toLowerCase();
     const amount = num(it.gross_amount ?? num(it.quantity) * num(it.unit_price));
-    if (ITEMISED.has(cat) || !cat || it.source === "registration" || it.source === "consultation") grouped.push({ label: it.description, code: it.service_code, rate: num(it.unit_price), qty: num(it.quantity), amount });
-    else byCat.set(CATEGORY_LABEL[cat] ?? `${cat[0].toUpperCase()}${cat.slice(1)} Charges`, (byCat.get(CATEGORY_LABEL[cat] ?? `${cat[0].toUpperCase()}${cat.slice(1)} Charges`) ?? 0) + amount);
+    if (ITEMISED.has(cat) || !cat || it.source === "registration" || it.source === "consultation") grouped.push({ label: it.description, code: it.service_code, rate: num(it.unit_price), qty: num(it.quantity), amount, pays: whose(it) });
+    else {
+      const label = CATEGORY_LABEL[cat] ?? `${cat[0].toUpperCase()}${cat.slice(1)} Charges`;
+      const pays = !split ? undefined : num(it.patient_amount) > 0 ? "Patient pays" : "HMO covers";
+      const at = byCat.get(`${label}|${pays}`);
+      byCat.set(`${label}|${pays}`, { label, pays, amount: (at?.amount ?? 0) + amount });
+    }
   }
-  byCat.forEach((amount, label) => grouped.push({ label, rate: amount, qty: null, amount }));
+  byCat.forEach(({ label, pays, amount }) => grouped.push({ label, rate: amount, qty: null, amount, pays }));
   if (admitted) for (const l of inpatientLines ?? []) grouped.push({ label: `${l.service_name}${l.charged_at ? ` (${fmtDate(l.charged_at)})` : ""}`, rate: num(l.unit_price), qty: num(l.quantity), amount: num(l.total) });
   const regId = `${company === "SCANCARE" ? "SC" : "RO"}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
   const cell = "border border-gray-500 px-2 py-1";
@@ -240,7 +248,7 @@ export default function HospitalInvoice() {
             ) : grouped.map((g, i) => (
               <tr key={i} className="align-top">
                 <td className={`${cell} text-center`}>{i + 1}</td>
-                <td className={`${cell} uppercase break-words`}>{g.label}</td>
+                <td className={`${cell} uppercase break-words`}>{g.label}{g.pays && <span className="block text-xs normal-case text-gray-600">{g.pays}</span>}</td>
                 <td className={`${cell} font-mono text-xs whitespace-nowrap overflow-hidden text-ellipsis`} title={g.code ?? ""}>{g.code ?? ""}</td>
                 <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{g.rate === null ? "" : plain(g.rate)}</td>
                 <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>{g.qty === null ? "-" : g.qty}</td>
@@ -256,6 +264,9 @@ export default function HospitalInvoice() {
             )}
             {num(bill.hmo_covered) > 0 && (
               <tr><td className={cell} colSpan={5}><span className="float-right">HMO Covered</span></td><td className={`${cell} text-right`}>-{naira(bill.hmo_covered)}</td></tr>
+            )}
+            {num(bill.hmo_covered) > 0 && (
+              <tr className="font-semibold"><td className={cell} colSpan={5}><span className="float-right">Patient pays</span></td><td className={`${cell} text-right`}>{naira(bill.patient_due ?? bill.patient_balance)}</td></tr>
             )}
           </tbody>
         </table>

@@ -202,6 +202,7 @@ const App = () => (
                 <Route path="/hospital/pharmacy"         element={<PharmacyDispensing />} />
                 <Route path="/hospital/pharmacy/inventory" element={<Inventory />} />
                 <Route path="/hospital/billing"          element={<HospitalBilling />} />
+                <Route path="/hospital/scancare-billing" element={<HospitalBilling scancare />} />
                 <Route path="/hospital/appointments"     element={<HospitalAppointments />} />
                 <Route path="/hospital/hmo"              element={<HMOAdmin />} />
                 <Route path="/hospital/hmo/desk"         element={<Navigate to="/hospital/hmo?tab=desk" replace />} />

@@ -165,6 +165,7 @@ export function roleToOpen(page: PageOption, catalogKeys: string[]): string | un
     .filter((r) => catalogKeys.includes(r) && (!page.showFor || page.showFor.includes(r)) && !(page.hideFor ?? []).includes(r));
   const ranked = allowed
     .filter((r) => r !== "admin" && r !== "viewer" && r !== "signing_tablet")
-    .sort((a, b) => templatePages([a]).length - templatePages([b]).length);
+    // a cashier's page is opened as a cashier, never as a role that also decides HMO cover
+    .sort((a, b) => (page.href.includes("billing") ? Number(b === "cashier") - Number(a === "cashier") : 0) || templatePages([a]).length - templatePages([b]).length);
   return ranked[0] ?? (allowed.includes("admin") ? "admin" : undefined);
 }

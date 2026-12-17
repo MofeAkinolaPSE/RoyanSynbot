@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 /**
  * Item 4.1: a critical lab result pops up for the doctor and the nurse, whatever page they are on.
  *
@@ -97,7 +98,7 @@ export function CriticalResultAlert({ enabled }: { enabled: boolean }) {
           <div className="rounded-md border border-red-300 bg-red-50 p-3 dark:bg-red-950/30">
             <p className="text-base font-semibold">{current.patient_name}</p>
             <p className="text-xs text-muted-foreground">
-              {current.patient_mrn}
+              <Mrn v={current.patient_mrn} />
               {current.ward && <span className="ml-2 inline-flex items-center gap-1"><BedDouble className="h-3 w-3" />{current.ward}</span>}
             </p>
             <p className="mt-2 text-sm font-medium">{current.test_name}</p>

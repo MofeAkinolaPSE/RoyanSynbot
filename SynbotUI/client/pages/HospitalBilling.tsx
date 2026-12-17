@@ -1,5 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
@@ -24,7 +24,11 @@ import { cn } from "@/lib/utils";
 import { BooksShell } from "@/components/books/BooksShell";
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
-import { BillBadge, ClaimBadge, naira, fmtDate, BILL_STATUSES, CLAIM_STATUSES, OPEN_BILL_STATUSES } from "@/components/billing/billing-shared";
+import { BillsTable } from "@/components/billing/BillsTable";
+import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
+import { ScancareToBill } from "@/components/radiology/ScancareDashboard";
+import { Input } from "@/components/ui/input";
+import { ClaimBadge, naira, fmtDate, BILL_STATUSES, CLAIM_STATUSES, OPEN_BILL_STATUSES } from "@/components/billing/billing-shared";
 import { DoneTodayCard, doneToday, type DoneRow } from "@/components/shared/DoneTodayCard";
 import { PatientBillingHistory } from "@/components/billing/PatientBillingHistory";
 import { WardRatesCard } from "@/components/billing/WardRatesCard";
@@ -33,7 +37,7 @@ import { DiscountApprovalsCard } from "@/components/billing/DiscountApprovalsCar
 import { CashierDayPanel } from "@/components/billing/CashierDayPanel";
 import { OwedBanner } from "@/components/billing/OwedBanner";
 import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, Search, UserPlus, X } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Bill {
@@ -78,10 +82,16 @@ interface UnbilledEncounter {
   unbilled_orders?: number;
   /** what the patient came for: lab / scan / investigation = a test only (no vitals, no doctor) */
   visit_purpose?: string | null;
+  /** the clinic, and the names of what is waiting for a bill */
+  seen_at?: string | null;
+  waiting_for?: string[];
 }
 
+const CLINICS = [["", "Every clinic"], ["specialist", "Specialist clinics (all)"], ["immunisation", "Immunisation"], ["antenatal", "Antenatal"], ["lab_pharmacy", "Lab or medicines only"]];
+
 // ─── Component ────────────────────────────────────────────────────────────────
-export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean } = {}) {
+/** The hospital's Billing & Cashier; with `scancare`, the same page for Scancare's own bills (client, 17 Dec 2026). */
+export default function HospitalBilling({ inBooks = false, scancare = false, embedded = false }: { inBooks?: boolean; scancare?: boolean; embedded?: boolean } = {}) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const patientIdFilter = Number(searchParams.get("patient_id") ?? 0) || undefined;
@@ -105,7 +115,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
   // Walkthrough (8 Dec 2026): the cashier works the bills still to collect; a paid bill moves to "Paid today" below.
   const [billFilter, setBillFilter]     = useState("open");
   // Royan and Scancare are separate companies: the hospital's bills by default, Scancare's on request
-  const [company, setCompany]           = useState("ROYAN");
+  const [company, setCompany]           = useState(scancare ? "SCANCARE" : "ROYAN");
   // HMO patients' bills apart from private ones (the HMO desk opens this page on ?payer=hmo)
   const [payer, setPayer]               = useState<string>(() => (["hmo", "private"].includes(searchParams.get("payer") ?? "") ? searchParams.get("payer")! : "all"));
   // Inpatient vs outpatient billing queues, so the cashier can work one at a time
@@ -118,21 +128,34 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
   // Lab / scan only (11 Dec 2026): true for a new walk-in, or the patient already on a lab-only visit
   const [serviceWalkIn, setServiceWalkIn] = useState<boolean | any>(false);
 
+  // Find anybody: what is typed is looked for in every bill, paid ones too, and among the visits waiting for a bill
+  const [typed, setTyped] = useState(searchParams.get("q") ?? "");
+  const [term, setTerm] = useState(typed.trim());
+  useEffect(() => { const t = setTimeout(() => setTerm(typed.trim().length >= 2 ? typed.trim() : ""), 300); return () => clearTimeout(t); }, [typed]);
+  const [clinic, setClinic] = useState("");
+  // Scancare's own walk-in: true, or a client just registered
+  const [scancareWalkIn, setScancareWalkIn] = useState<boolean | any>(false);
+  const [registering, setRegistering] = useState(false);
+  const openBill = (b: any, receive: boolean) => { setPanelTab(undefined); setPanelReceive(receive); setPanelBill(b); };
+  const status = billFilter === "all" || (term && billFilter === "open") ? undefined : billFilter;
+
   // Queries
   const { data: billsData, isLoading: billsLoading, refetch: refetchBills, isFetching: billingFetching } = useQuery({
-    queryKey: ["hospital-bills", billFilter, patientIdFilter, company, payer, care],
+    queryKey: ["hospital-bills", status, patientIdFilter, company, payer, care, term, clinic],
     queryFn: () => api.hospital.billing.listBills({
       ...(company !== "ALL" && { entity: company }),
       ...(payer !== "all" && { payer }),
       ...(care !== "all" && { care }),
-      ...(billFilter !== "all" && { status: billFilter }),
-      ...(billFilter === "open" && { limit: 500 }),
+      ...(status && { status }),
+      ...(term && { q: term, limit: 100 }),
+      ...(clinic && { clinic }),
+      ...(status === "open" && { limit: 500 }),
       ...(patientIdFilter && { patient_id: patientIdFilter }),
     }),
     refetchInterval: 60_000,
   });
   const allBills: Bill[] = Array.isArray(billsData?.bills) ? billsData.bills : Array.isArray(billsData) ? billsData : [];
-  const bills: Bill[] = billFilter === "open" ? allBills.filter((b) => (OPEN_BILL_STATUSES as readonly string[]).includes(String(b.status))) : allBills;
+  const bills: Bill[] = status === "open" ? allBills.filter((b) => (OPEN_BILL_STATUSES as readonly string[]).includes(String(b.status))) : allBills;
   const { data: paidData } = useQuery({
     queryKey: ["hospital-bills", "paid-today", company],
     queryFn: () => api.hospital.billing.listBills({ ...(company !== "ALL" && { entity: company }), status: "paid" }),
@@ -144,8 +167,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
     .map((b: any) => ({ id: b.id, patient: b.patient_name ?? "—", mrn: b.patient_mrn, what: `${b.bill_number} · ${naira(b.total_amount ?? b.subtotal)}`, at: b.paid_at ?? b.updated_at }));
 
   const { data: claimsData, isLoading: claimsLoading, refetch: refetchClaims } = useQuery({
-    queryKey: ["hospital-hmo-claims", claimFilter],
-    queryFn: () => api.hospital.billing.listClaims(claimFilter !== "all" ? { status: claimFilter } : undefined),
+    queryKey: ["hospital-hmo-claims", claimFilter, company],
+    queryFn: () => api.hospital.billing.listClaims({ ...(claimFilter !== "all" && { status: claimFilter }), ...(company !== "ALL" && { entity: company }) }),
     enabled: tab === "claims",
     refetchInterval: 120_000,
   });
@@ -155,18 +178,21 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
   // off the Bills tab) came from exactly this kind of gating. The tab
   // trigger's badge count must stay accurate regardless of active tab.
   const { data: unbilledData, refetch: refetchUnbilled } = useQuery({
-    queryKey: ["hospital-unbilled-encounters"],
-    queryFn: () => api.hospital.billing.listUnbilledEncounters(),
+    queryKey: ["hospital-unbilled-encounters", term, clinic],
+    queryFn: () => api.hospital.billing.listUnbilledEncounters({ q: term || undefined, clinic: clinic || undefined }),
     refetchInterval: 30_000,
+    enabled: !scancare,
   });
   const unbilled: UnbilledEncounter[] = Array.isArray(unbilledData?.encounters) ? unbilledData.encounters : [];
   // Came only for a test and nothing chosen yet (registered at the front desk as lab / scan only)
-  const { data: staysData } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000 });
+  const { data: staysData } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000, enabled: !scancare });
+  const { data: scansData } = useQuery({ queryKey: ["scancare-overview", "unbilled"], queryFn: () => api.hospital.radiology.scancareOverview(), refetchInterval: 60_000, enabled: scancare });
   const stayCount: number = (staysData?.stays ?? []).filter((s: any) => s.items > 0).length;
-  const isServiceOnly = (e: UnbilledEncounter) => ["lab", "scan", "investigation", "pharmacy"].includes(e.visit_purpose ?? "");
+  const awaiting = scancare ? (scansData?.unbilled ?? []).length : unbilled.length + stayCount;
+  const isServiceOnly = (e: UnbilledEncounter) => ["lab", "scan", "investigation", "pharmacy", "immunisation"].includes(e.visit_purpose ?? "");
   const waitingTests = unbilled.filter((e) => isServiceOnly(e) && !e.unbilled_orders);
   const chooseTests = (e: UnbilledEncounter) =>
-    setServiceWalkIn({ id: e.patient_id, patient_name: e.patient_name, patient_mrn: e.patient_mrn });
+    setServiceWalkIn({ vaccine: e.visit_purpose === "immunisation", id: e.patient_id, patient_name: e.patient_name, patient_mrn: e.patient_mrn });
   // Bill a visit's waiting orders with their prices and links (the same as the doctor's send-to-cashier).
   const billOrdersMut = useMutation({
     mutationFn: (encounterId: number) => api.hospital.billing.sendToCashier(encounterId),
@@ -224,22 +250,22 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               );
             })()}
           </span>
-          <BackButton fallback="/hospital/billing" className="h-7 text-xs text-muted-foreground hover:text-foreground">All Bills</BackButton>
+          <BackButton fallback={scancare ? "/hospital/scancare-billing" : "/hospital/billing"} className="h-7 text-xs text-muted-foreground hover:text-foreground">All Bills</BackButton>
         </div>
       )}
 
       {/* Header — hidden inside the Books shell, which supplies its own title bar */}
-      {!inBooks && (
+      {!inBooks && !embedded && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">
-                {patientIdFilter ? "Patient Billing" : "Hospital Billing"}
+                {patientIdFilter ? "Patient Billing" : scancare ? "Scancare Billing & Cashier" : "Hospital Billing"}
               </h1>
               <ShowMeHow only={["cashier-payment"]} />
             </div>
             <p className="text-sm text-muted-foreground">
-              {patientIdFilter ? "Bills, payments and claims for this patient" : "Bills, payments, and HMO claims management"}
+              {patientIdFilter ? "Bills, payments and claims for this patient" : scancare ? "Scancare's own bills, payments and claims, apart from the hospital's" : "Bills, payments, and HMO claims management"}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => { void refetchBills(); void refetchClaims(); void refetchUnbilled(); }} disabled={billingFetching} className="gap-2">
@@ -275,13 +301,20 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
       </div>
 
       {/* Lab / scan only: the patient comes to the cashier, the tests are picked and paid, the patient goes to the lab */}
-      {!patientIdFilter && (
+      {scancare ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-500/30 bg-teal-500/5 px-3 py-2.5">
+          <span className="text-sm font-medium">A client at the desk?</span>
+          <span className="text-xs text-muted-foreground">Choose the scans or lab tests, and the payment opens by itself.</span>
+          <Button size="sm" variant="outline" className="ml-auto h-8 gap-1.5" onClick={() => setRegistering(true)}><UserPlus className="h-3.5 w-3.5" /> Register client</Button>
+          <Button size="sm" className="h-8 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" onClick={() => setScancareWalkIn(true)}><FilePlus2 className="h-3.5 w-3.5" /> New bill for a client</Button>
+        </div>
+      ) : !patientIdFilter && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-500/30 bg-teal-500/5 px-3 py-2.5">
           <FlaskConical className="h-4 w-4 text-teal-600" />
-          <span className="text-sm font-medium">Only a lab test or medicines?</span>
+          <span className="text-sm font-medium">Only a lab test, medicines or a vaccine?</span>
           {waitingTests.length > 0 ? (
             <>
-              <span className="text-xs text-muted-foreground">Waiting for their tests to be chosen:</span>
+              <span className="text-xs text-muted-foreground">Waiting to have them chosen:</span>
               {waitingTests.slice(0, 6).map((e) => (
                 <Button key={e.id} size="sm" variant="outline" className="h-7 gap-1 border-teal-500/50 px-2 text-xs" onClick={() => chooseTests(e)}>
                   {e.patient_name ?? "Patient"}{e.queue_number && <span className="font-mono text-muted-foreground">{e.queue_number}</span>}
@@ -289,12 +322,31 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               ))}
             </>
           ) : (
-            <span className="text-xs text-muted-foreground">Pick the tests or over-the-counter medicines, take the payment, and the patient goes straight to the lab or the pharmacy (no vitals, no doctor).</span>
+            <span className="text-xs text-muted-foreground">Pick them, take the payment, and the patient goes straight to the lab, the pharmacy or the immunisation nurse (no vitals, no doctor).</span>
           )}
           <Button size="sm" className="ml-auto h-8 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" onClick={() => setServiceWalkIn(true)}>
-            <FlaskConical className="h-3.5 w-3.5" /> Lab / medicines walk-in
+            <FlaskConical className="h-3.5 w-3.5" /> Lab, medicines or vaccine
           </Button>
         </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2" data-tour-id="billing-search">
+        <div className="relative min-w-[16rem] flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input className="h-10 pl-9 pr-9" aria-label="Find a patient or a bill" placeholder="Find a patient: name, hospital number, card number, phone, ticket or bill number"
+            value={typed} onChange={(e) => { setTyped(e.target.value); if (!["bills", "unbilled"].includes(tab)) setTab("bills"); }} />
+          {typed && <button type="button" aria-label="Clear the search" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setTyped("")}><X className="h-4 w-4" /></button>}
+        </div>
+        {!scancare && (
+          <select aria-label="Clinic" className="h-10 rounded-md border bg-background px-3 text-sm" value={clinic} onChange={(e) => setClinic(e.target.value)}>
+            {CLINICS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        )}
+      </div>
+      {term && tab === "bills" && (
+        <p className="!mt-2 text-xs text-muted-foreground">{status ? `Only bills that are ${status.replace(/_/g, " ")}.` : "Every bill, paid ones included."}
+          {unbilled.length > 0 && <> <button type="button" className="font-semibold text-primary underline" onClick={() => setTab("unbilled")}>
+            {unbilled.length} visit{unbilled.length === 1 ? "" : "s"} also waiting for a bill</button></>}</p>
       )}
 
       <Tabs value={tab} onValueChange={setTab}>
@@ -306,8 +358,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
           </TabsTrigger>
           <TabsTrigger value="unbilled" className="gap-1.5">
             Awaiting Generation
-            {unbilled.length + stayCount > 0 && (
-              <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{unbilled.length + stayCount}</span>
+            {awaiting > 0 && (
+              <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{awaiting}</span>
             )}
           </TabsTrigger>
           {!patientIdFilter && <TabsTrigger value="day" data-tour-id="billing-day-tab">End of day</TabsTrigger>}
@@ -344,9 +396,9 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               <select className="h-8 rounded-md border bg-background px-2 text-xs" value={payer} onChange={(e) => setPayer(e.target.value)}>
                 <option value="all">All patients</option><option value="hmo">HMO patients</option><option value="private">Private patients</option>
               </select>
-              <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
+              {!scancare && <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
                 <option value="ROYAN">Royan Hospital bills</option><option value="SCANCARE">Scancare bills</option><option value="ALL">Both companies</option>
-              </select>
+              </select>}
             </div>
           </div>
           <Card>
@@ -354,109 +406,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               {billsLoading ? (
                 <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
               ) : (
-                <Table className="[&_td]:px-1.5 [&_td]:py-2.5 [&_th]:px-1.5 sm:[&_td]:px-3 sm:[&_th]:px-3">
-                  <TableHeader>
-                    <TableRow>
-                      {/* on a phone: patient (with bill number, date, status) and amount only; the rest is under them */}
-                      <TableHead className="max-sm:hidden">Bill #</TableHead>
-                      <TableHead>Patient</TableHead>
-                      <TableHead className="text-right max-sm:hidden">Total</TableHead>
-                      <TableHead className="text-right max-sm:hidden">HMO</TableHead>
-                      <TableHead className="text-right max-sm:hidden">Discount</TableHead>
-                      <TableHead className="text-right">Patient Due</TableHead>
-                      <TableHead className="max-sm:hidden">Status</TableHead>
-                      <TableHead className="max-sm:hidden">Date</TableHead>
-                      <TableHead />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {bills.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={9} className="py-8 text-center text-muted-foreground">
-                          <ReceiptText className="mx-auto mb-2 h-6 w-6 opacity-30" />No bills found
-                        </TableCell>
-                      </TableRow>
-                    ) : bills.map(b => (
-                      <TableRow key={b.id} className="cursor-pointer hover:bg-muted" onClick={() => { setPanelReceive(false); setPanelTab(undefined); setPanelBill(b); }}>
-                        <TableCell className="font-mono text-xs max-sm:hidden">{b.bill_number ?? String(b.id).slice(0, 8)}</TableCell>
-                        <TableCell className="text-xs">
-                          {b.patient_name ? (
-                            <div className="flex flex-col">
-                              <span className="font-medium">{b.patient_name}</span>
-                              {b.patient_mrn && <span className="font-mono text-xs text-muted-foreground"><Mrn v={b.patient_mrn} /></span>}
-                              {(b as any).payer_type === "hmo" ? (
-                                <span className="mt-0.5 inline-flex w-fit items-center rounded border border-violet-400 bg-violet-50 px-1.5 py-0.5 text-xs font-semibold text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">
-                                  HMO · {(b as any).hmo_name ?? "insured"}{(b as any).membership_id ? ` · ${(b as any).membership_id}` : ""}
-                                </span>
-                              ) : (b as any).payer_type === "staff" ? (
-                                <span className="mt-0.5 inline-flex w-fit items-center rounded border border-sky-400 bg-sky-50 px-1.5 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-500/15 dark:text-sky-300">
-                                  RHS · {(b as any).hmo_name ?? "Staff scheme"}
-                                </span>
-                              ) : (b as any).payer_type === "private" ? (
-                                <span className="mt-0.5 w-fit text-xs font-medium text-foreground/70">Private</span>
-                              ) : null}
-                              {(b as any).care_type && (
-                                <span className={cn("mt-0.5 w-fit rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-                                  (b as any).care_type === "ipd"
-                                    ? "border-teal-400 bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300"
-                                    : "border-border bg-muted/40 text-muted-foreground")}>
-                                  {(b as any).care_type === "ipd" ? "Inpatient" : "Outpatient"}
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="font-mono">{b.patient_id != null ? String(b.patient_id) : "—"}</span>
-                          )}
-                          <div className="mt-1 space-y-1 sm:hidden">
-                            <p className="text-xs text-muted-foreground">{b.bill_number ?? String(b.id).slice(0, 8)}{b.billed_at ? ` · ${new Date(b.billed_at).toLocaleDateString()}` : ""}</p>
-                            <BillBadge status={b.status} />
-                          </div>
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-right text-sm tabular-nums max-sm:hidden">{naira(b.subtotal)}</TableCell>
-                        <TableCell className="whitespace-nowrap text-right text-xs tabular-nums max-sm:hidden">
-                          {(b.hmo_covered ?? 0) > 0 ? (
-                            <span className="text-green-700 dark:text-green-400 font-medium">{naira(b.hmo_covered)}</span>
-                          ) : "—"}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground max-sm:hidden">
-                          {b.discount != null && b.discount > 0 ? naira(b.discount) : "—"}
-                        </TableCell>
-                        <TableCell className={cn("whitespace-nowrap text-right text-sm font-semibold tabular-nums", ((b as any).outstanding ?? b.patient_balance ?? 0) > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>
-                          {naira(b.patient_balance)}
-                          {(b as any).amount_paid > 0 && ((b as any).outstanding ?? 0) > 0 && (
-                            <span className="block text-xs font-normal text-muted-foreground">{naira((b as any).outstanding)} owing</span>
-                          )}
-                          <span className="block text-xs font-normal text-muted-foreground sm:hidden">
-                            <span className="block">Total {naira(b.subtotal)}</span>
-                            {(b.hmo_covered ?? 0) > 0 && <span className="block">HMO {naira(b.hmo_covered)}</span>}
-                            {(b.discount ?? 0) > 0 && <span className="block">Discount {naira(b.discount)}</span>}
-                          </span>
-                        </TableCell>
-                        <TableCell className="max-sm:hidden"><BillBadge status={b.status} /></TableCell>
-                        <TableCell className="whitespace-nowrap text-xs tabular-nums text-muted-foreground max-sm:hidden">
-                          {b.billed_at ? new Date(b.billed_at).toLocaleDateString() : "—"}
-                        </TableCell>
-                        <TableCell className="w-[1%] text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex flex-wrap items-center justify-end gap-1">
-                          {["pending", "partial"].includes(String(b.status)) && ((b as any).outstanding ?? 0) > 0 && (
-                            <Button size="sm" className="h-7 px-2 text-xs" onClick={() => { setPanelTab(undefined); setPanelReceive(true); setPanelBill(b); }}>
-                              Receive
-                            </Button>
-                          )}
-                          {(b as any).payer_type === "hmo" && (
-                            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice?claims=1`, "_blank")}>
-                              Claims form
-                            </Button>
-                          )}
-                          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice`, "_blank")}>
-                            Invoice
-                          </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <BillsTable bills={bills} onOpen={openBill}
+                  empty={term ? <>No bill found for “{term}”. Try fewer letters, the hospital number, the card number or the bill number.</> : "No bills found"} />
               )}
             </CardContent>
           </Card>
@@ -527,7 +478,13 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
 
         {/* Awaiting Generation tab */}
         <TabsContent value="unbilled" className="space-y-4">
-          <OpenStays />
+          {scancare ? (
+            <div className="mt-4 space-y-2">
+              <p className="text-xs text-muted-foreground">Scans with no Scancare bill yet. Press <b>Bill study</b>, then take the payment under Bills.</p>
+              <ScancareToBill term={term} />
+            </div>
+          ) : <>
+          {!term && !clinic && <OpenStays />}
           <h3 className="pt-2 text-sm font-semibold">Outpatients</h3>
           <p className="text-xs text-muted-foreground">
             Visits with something not billed yet: drugs, tests, scans or procedures ordered but not on a bill, or a visit routed to billing with no bill.
@@ -540,8 +497,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                   <TableRow>
                     <TableHead>Queue #</TableHead>
                     <TableHead>Patient</TableHead>
-                    <TableHead>Department</TableHead>
-                    <TableHead>Chief Complaint</TableHead>
+                    <TableHead>Seen at</TableHead>
                     <TableHead>Not billed</TableHead>
                     <TableHead>Since</TableHead>
                     <TableHead />
@@ -550,8 +506,8 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                 <TableBody>
                   {unbilled.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                        <FilePlus2 className="mx-auto mb-2 h-6 w-6 opacity-30" />Nothing awaiting a bill
+                      <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                        <FilePlus2 className="mx-auto mb-2 h-6 w-6 opacity-30" />{term ? `Nobody called “${term}” is waiting for a bill` : "Nothing awaiting a bill"}
                       </TableCell>
                     </TableRow>
                   ) : unbilled.map(e => (
@@ -561,10 +517,10 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                         <div className="text-sm font-medium">{e.patient_name ?? "Unknown"}</div>
                         {e.patient_mrn && <div className="text-xs font-mono text-muted-foreground"><Mrn v={e.patient_mrn} /></div>}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{e.department ?? "—"}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-[180px] truncate">{e.chief_complaint ?? "—"}</TableCell>
-                      <TableCell className="text-xs">{e.unbilled_orders ? `${e.unbilled_orders} order${e.unbilled_orders === 1 ? "" : "s"}`
-                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">came for a test / medicines - choose them</span>
+                      <TableCell className="text-xs">{e.seen_at ?? e.department ?? "—"}{e.chief_complaint && e.chief_complaint !== e.seen_at && <span className="block max-w-[180px] truncate text-muted-foreground">{e.chief_complaint}</span>}</TableCell>
+                      <TableCell className="max-w-[280px] text-xs">{e.unbilled_orders ? <>{(e.waiting_for ?? []).slice(0, 3).map((w, i) => <span key={i} className="line-clamp-1">{w}</span>)}
+                          {e.unbilled_orders > 3 && <span className="text-muted-foreground">and {e.unbilled_orders - 3} more</span>}</>
+                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">{e.visit_purpose === "immunisation" ? "came for a vaccine: choose it" : "came for a test or medicines: choose them"}</span>
                         : <span className="text-muted-foreground">no bill</span>}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{fmtDate(e.created_at)}</TableCell>
                       <TableCell className="w-[1%] text-right" onClick={(ev) => ev.stopPropagation()}>
@@ -576,7 +532,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                         )}
                         {!e.unbilled_orders && isServiceOnly(e) && (
                           <Button size="sm" className="h-7 gap-1 bg-teal-600 px-2 text-xs text-white hover:bg-teal-700" onClick={() => chooseTests(e)}>
-                            <FlaskConical className="h-3.5 w-3.5" /> Choose tests / medicines
+                            <FlaskConical className="h-3.5 w-3.5" /> {e.visit_purpose === "immunisation" ? "Choose the vaccine" : "Choose them"}
                           </Button>
                         )}
                       </TableCell>
@@ -586,6 +542,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
               </Table>
             </CardContent>
           </Card>
+          </>}
         </TabsContent>
         {/* Search any patient and read their whole account, including bills
             from before go-live. The Bills worklist deliberately hides those. */}
@@ -599,6 +556,9 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
         </TabsContent>
       </Tabs>
 
+      {scancare && <WalkInBill open={!!scancareWalkIn} initialClient={scancareWalkIn === true ? null : scancareWalkIn}
+        onClose={(b) => { setScancareWalkIn(false); if (b) openBill(b, true); }} />}
+      {scancare && <ScancareRegisterDialog open={registering} onClose={(p) => { setRegistering(false); if (p) setScancareWalkIn(p); }} />}
       <ServiceWalkIn open={!!serviceWalkIn} initialClient={serviceWalkIn === true ? null : serviceWalkIn}
         onClose={(bills) => {
           setServiceWalkIn(false);
@@ -620,13 +580,13 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
           billing work off the screen. Rooms first: the charge resolves
           bed -> room -> ward, so the room rate is what almost every bed bills
           at, and the ward card sets the fallback for rooms with none. */}
-      <div className="space-y-3 pt-2">
+      {!scancare && <div className="space-y-3 pt-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Rate configuration
         </p>
         <RoomRatesCard />
         <WardRatesCard />
-      </div>
+      </div>}
 
     </motion.div>
   );

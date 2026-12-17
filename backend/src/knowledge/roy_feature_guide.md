@@ -275,7 +275,7 @@ Write the sections in order: Subjective, Objective, Assessment, Plan. A section 
 3. **Assessment**: click **Add diagnosis** and search in words (for example "malaria"). The ICD-10 code fills itself. You never type a code. This unlocks Plan.
 4. **Plan**: write the plan and use the order bar: **Medication**, **Allergy**, **Immunisation**, **Lab**, **Radiology**, **Procedure**. Orders are held until you sign.
 5. Click **Sign note**. The note saves first, then the orders go out. Signing locks the note permanently.
-- From the keyboard: **Enter** goes to the next box, then the next section, then Sign note. **Shift+Enter** starts a new line. **Alt+1** to **Alt+4** jump to a section; **Alt+M** medicine, **Alt+L** lab, **Alt+R** scan, **Alt+G** diagnosis, **Alt+T** templates. A button at the top changes Enter back to starting a new line.
+- From the keyboard: **Enter** goes to the next box, then the next section, then Sign note. **Shift+Enter** starts a new line. **Alt+1** to **Alt+4** jump to a section; **Alt+M** medicine, **Alt+L** lab, **Alt+R** scan, **Alt+G** diagnosis, **Alt+T** templates.
 - Every section has a **Template** button. Your own templates are listed first. To make one, click **New template** in that window.
 - If Objective or Plan is locked, the section says why: no chief complaint, or no diagnosis yet.
 - Guided walkthrough: the **Help** button on the note.
@@ -514,7 +514,10 @@ keywords: immunisation, immunization, vaccine, vaccination, vaccines due, overdu
 
 - **Today's immunisation queue**: everyone checked in for Immunisation, with their last dose, the dose due next (or the oldest missed), doses given today and the amount owed.
   - **Open record** opens the child's card for this visit. The dose pop-up ticks only what is due now (overdue up to 90 days or due within 14 days).
-  - Each dose has **Billed as** - filled in from the vaccine's usual price item - or **Record only**. Recording bills the doses on the visit (HMO and RHS cover apply) and takes each dose off the Immunisation store.
+  - **Order of work**: the cashier takes the payment for the vaccine (**Lab, medicines or vaccine**), the queue then says **paid, give it**, and the nurse records **Given now**. The dose is tied to that payment.
+  - Each dose is **Given now**, **Given here before** (put the date; Roy looks for the payment, and if there is none it goes to the cashier) or **Given elsewhere** (for the card only, nothing to pay). The **Dose Log** shows paid or to pay for every dose, with **Send to cashier** and **No charge** for older ones.
+  - A vaccine the store has none of on its list is still given and recorded; Roy then asks **How many are left?** **Later** leaves it on the page as a reminder.
+  - Each dose has **Billed as**, filled in from the vaccine's usual price item, or **Free, nothing to pay**. Recording bills the doses on the visit (HMO and RHS cover apply) and takes each dose off the Immunisation store.
   - A private patient pays before the dose: the first **Record** raises the bill and shows what to pay; once the cashier has taken it, record the dose again. **Finish** needs a dose recorded and nothing owed.
 - **Vaccine prices**: each vaccine with what it is billed as and its price, unpriced first. A new price applies to every patient from then on (bills already raised keep theirs); **Bill as…** links a vaccine to an existing price item. Every change is logged.
 - Filters: **All**, **Due Soon**, **Overdue**, **On Schedule**, **Complete**, **No record**. New child: **New Baby**, then **Register Baby**. Off-schedule vaccines: **Add Other Vaccine**.
@@ -543,7 +546,12 @@ route: /hospital/billing, /hospital/billing/:billId/invoice, /finance/books/bill
 roles: admin, auditor, cashier, finance, hmo
 keywords: bill, billing, generate bill, create bill, invoice, print invoice, receipt, payment, take payment, record payment, cashier, pay, outstanding, balance, waive, write off, hmo claim, submit claim, claims, disputed bill, partial payment, release services, end of day, close my day, cash count, count the drawer, balance the till, cashier report, daily takings, reconcile cash, pos, transfer, mark reviewed, query count, consultation fee, pay first
 
-Tabs: **Bills**, **HMO Claims**, **End of day**.
+Tabs: **Bills**, **HMO Claims**, **Patient Account**, **Awaiting Generation**, **End of day**.
+- **Find a patient**: the search box takes a name, hospital number, card number, phone, ticket or bill number, and looks in every bill, paid ones too. Beside it, choose a clinic (specialist, immunisation, antenatal).
+- **What each bill shows**: the clinic, what is on it with a tick for what the patient has been given, what is owed and paid, and whether the HMO claims form is **Signed** or **Not signed**.
+- **Scancare Billing & Cashier** (/hospital/scancare-billing, in the same menu) is the same page for Scancare's own bills and payments. Scancare's and the hospital's money stay apart.
+- **Specialist clinics**: the clinic presses **Services** beside the patient, chooses from the price list, and it is at the cashier straight away.
+- **Admitted patient going home**: nurse **Confirm what was given**, pharmacist **Nothing more to give**, **Generate bill**, payment, then **Discharge patient**. The bed panel lists these under **Going home: the steps**.
 - **Two visits to the cashier**: a private outpatient pays the consultation after vitals (the doctor cannot call them in before), and pays for the tests, scans and drugs ordered after the doctor. HMO and RHS (staff) patients pay only what is not covered. Royan and Scancare bills are separate.
 - Take payment: open the bill, click **Record Payment** (the amount owed is filled in; Cash, POS, Transfer or Card), then **Receipt** or **Print Invoice**.
 - Part payment: **Release services** lets lab, scan and pharmacy go ahead; the balance stays on the account.

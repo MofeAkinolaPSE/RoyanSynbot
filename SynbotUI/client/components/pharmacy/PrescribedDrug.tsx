@@ -33,8 +33,8 @@ export function PrescribedDrug({ rx, canDirect, onDone }: { rx: Record<string, a
         {rx.status === "discontinued" && <p className="text-xs text-red-700 dark:text-red-400">Stopped{rx.discontinued_by_name ? ` by ${rx.discontinued_by_name}` : ""}: {rx.discontinue_reason}</p>}
       </div>
       {rx.status === "discontinued" ? <Badge variant="secondary">Stopped</Badge>
-        : rx.is_open && live ? <Badge className="bg-sky-600 text-white hover:bg-sky-600">Running{Number(rx.given) > 0 ? ` · ${Number(rx.given)} of ${Number(rx.quantity ?? 0)} given` : ""}</Badge>
-        : <StatusBadge status={rx.status} given={rx.given} of={rx.quantity} />}
+        : rx.is_open && live ? <Badge className="bg-sky-600 text-white hover:bg-sky-600">Running{Number(rx.given) > 0 ? ` · ${Number(rx.given)} of ${Number(rx.quantity ?? 0)} issued` : ""}</Badge>
+        : <StatusBadge status={rx.status} given={rx.given} of={rx.quantity} ward={rx.is_open} />}
       {canDirect && (live || (rx.is_open && rx.status === "dispensed")) && (
         <>
           {live && <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setEdit(true)}><Pencil className="h-3 w-3" />Change</Button>}

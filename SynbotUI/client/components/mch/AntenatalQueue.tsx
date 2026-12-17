@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, HeartPulse, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { VisitServicesButton } from "@/components/clinics/VisitServices";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -73,6 +74,7 @@ export function AntenatalQueue({ onOpen, onBook }: {
               {r.recorded_today && <Badge variant="secondary" className="gap-1 text-xs"><CheckCircle2 className="h-3 w-3" />Seen today</Badge>}
               {r.owed > 0 && <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">₦{Number(r.owed).toLocaleString()} to pay</Badge>}
               <div className="ml-auto flex gap-1.5">
+                <VisitServicesButton encounterId={r.encounter_id} patient={r.patient_name ?? "the patient"} payerType={r.payer_type} />
                 {r.anc ? (
                   <Button size="sm" className="h-7 text-xs" onClick={() => onOpen(r.anc, r.encounter_id)}>Open ANC record</Button>
                 ) : (

@@ -23,12 +23,13 @@ export const MED_ADMIN_STATUS_COLORS: Record<string, string> = {
 
 const RX_WORDS: Record<string, string> = { pending: "To give", partially_dispensed: "Given in part", discontinued: "Stopped" };
 
-/** Where a drug stands, in words; given / of say how much when it is given in part. */
-export function StatusBadge({ status, given, of }: { status?: string; given?: number | string | null; of?: number | string | null }) {
+/** Where a drug stands, in words; given / of say how much when it is given in part. A ward drug is issued to a nurse:
+ *  what the patient received is confirmed apart, so it never says "given" (client, 17 Dec 2026). */
+export function StatusBadge({ status, given, of, ward }: { status?: string; given?: number | string | null; of?: number | string | null; ward?: boolean }) {
   const s = status ?? "pending";
   const cls = RX_STATUS_COLORS[s] ?? RX_STATUS_COLORS.pending;
   return <Badge variant="outline" className={cn("shrink-0 whitespace-nowrap text-xs", cls)}>
-    {s === "partially_dispensed" && Number(given) > 0 ? `Given ${Number(given)} of ${Number(of ?? 0)}` : RX_WORDS[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ")}
+    {s === "partially_dispensed" && Number(given) > 0 ? `${ward ? "Issued" : "Given"} ${Number(given)} of ${Number(of ?? 0)}` : ward && s === "dispensed" ? "Issued in full" : RX_WORDS[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ")}
   </Badge>;
 }
 

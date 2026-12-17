@@ -324,7 +324,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
               <section>
                 <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                 <DetailRow label="Name"   value={initialEncounter.patient_name} />
-                <DetailRow label="MRN"    value={initialEncounter.patient_mrn} mono />
+                <DetailRow label="MRN"    value={initialEncounter.patient_mrn && <Mrn v={initialEncounter.patient_mrn} />} mono />
                 <DetailRow label="Gender" value={initialEncounter.patient_gender} />
                 <DetailRow label="DOB"    value={initialEncounter.patient_dob} />
               </section>

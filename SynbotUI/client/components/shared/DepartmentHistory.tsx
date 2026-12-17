@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ChevronRight, Download, History, Loader2, Search, X } from "lucide-react";
@@ -99,7 +100,7 @@ export function DepartmentHistory({ dept, specialty }: { dept: HistoryDept; spec
                     <TableCell className="align-top text-sm">{historyDate(r.at)}</TableCell>
                     <TableCell className="align-top">
                       <button type="button" className="text-left text-sm font-medium hover:underline" onClick={() => setPatient(r)}>{r.patient_name || "Unnamed"}</button>
-                      <p className="font-mono text-xs text-muted-foreground">{r.mrn}{r.card_number ? ` · card ${r.card_number}` : ""}</p>
+                      <p className="font-mono text-xs text-muted-foreground"><Mrn v={r.mrn} /></p>
                     </TableCell>
                     <TableCell className="align-top text-sm"><span className="line-clamp-3">{r.item}</span></TableCell>
                     <TableCell className="hidden align-top text-xs text-muted-foreground lg:table-cell"><span className="line-clamp-2">{r.detail || "—"}</span></TableCell>
@@ -156,7 +157,7 @@ function PatientDeptHistory({ dept, patient, onClose }: { dept: HistoryDept; pat
         <SheetHeader className="border-b px-5 pb-4 pt-5">
           <SheetTitle className="text-base">{patient.patient_name}</SheetTitle>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant="outline" className="font-mono">{patient.mrn}</Badge>
+            <Badge variant="outline" className="font-mono"><Mrn v={patient.mrn} /></Badge>
             {patient.card_number && <Badge variant="outline">Card {patient.card_number}</Badge>}
             <a className="font-medium text-primary hover:underline" href={`#/hospital/patients/${patient.mrn}`}>Open the full record</a>
           </div>

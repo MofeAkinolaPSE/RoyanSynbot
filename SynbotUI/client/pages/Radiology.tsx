@@ -42,7 +42,7 @@ import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/Scanc
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { ScancareDashboard, ScancareToBill } from "@/components/radiology/ScancareDashboard";
 import { ScancarePrices } from "@/components/radiology/ScancarePrices";
-import { ScancareBilling } from "@/components/radiology/ScancareBilling";
+import HospitalBilling from "@/pages/HospitalBilling";
 import { ReferredPatients, ReferringDoctors } from "@/components/radiology/ScancareReferrals";
 import {
   StageBadge, UrgencyBadge, ModalityBadge, elapsed, MODALITY_COLORS, URGENCY_LEFT_BORDER,
@@ -238,7 +238,7 @@ export default function Radiology() {
         <TabsContent value="history" className="mt-4"><DepartmentHistory dept="radiology" /></TabsContent>
         <TabsContent value="referrals" className="mt-4"><ReferredPatients /></TabsContent>
         <TabsContent value="doctors" className="mt-4"><ReferringDoctors /></TabsContent>
-        <TabsContent value="billing" className="mt-4"><ScancareBilling /></TabsContent>
+        <TabsContent value="billing" className="mt-4"><HospitalBilling scancare embedded /></TabsContent>
         <TabsContent value="prices" className="mt-4"><ScancarePrices /></TabsContent>
         <TabsContent value="tobill" className="mt-4"><ScancareToBill /></TabsContent>
         <TabsContent value="recent" className="mt-4">

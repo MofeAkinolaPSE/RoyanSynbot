@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
+import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/AuthProvider";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
@@ -72,6 +73,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const qc = useQueryClient();
   const [tab, setTab] = useState(initialTab ?? (receive ? "payments" : "detail"));
 
+  const [adding, setAdding] = useState(false);      // one more test, medicine or service for this patient, on the same visit
   const [letGo, setLetGo] = useState(true);
   const [signFor, setSignFor] = useState<{ id: number | string; number?: string } | null>(null);
   const [paymentFormOpen, setPaymentFormOpen] = useState(!!receive);
@@ -294,6 +296,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <FileText className="h-3 w-3" /> Claims form
                   </Button>
                 )}
+                {bill.entity !== "SCANCARE" && status !== "void" && bill.patient_id && (
+                  <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" data-tour-id="billing-add-service" onClick={() => setAdding(true)}
+                    title="One more test, medicine or service for this patient, paid by the HMO or by the patient">
+                    <Plus className="h-3 w-3" /> Add a service
+                  </Button>
+                )}
                 {status === "partial" && !bill.released_at && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" disabled={releaseMut.isPending} onClick={askRelease}>
                     <Unlock className="h-3 w-3" /> Release services
@@ -323,7 +331,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name" value={bill.patient_name} />
-                    <DetailRow label="MRN"  value={bill.patient_mrn} mono />
+                    <DetailRow label="MRN"  value={bill.patient_mrn && <Mrn v={bill.patient_mrn} />} mono />
                   </section>
                   <Separator />
                   <section>
@@ -359,7 +367,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <DetailRow label="Amount Paid"  value={naira(bill.amount_paid)} accent="text-green-500" />
                     <DetailRow label="Outstanding"  value={naira(bill.outstanding)} accent={(bill.outstanding ?? 0) > 0 ? "text-red-500 font-semibold" : "text-green-500"} />
                   </section>
-                  {isHmo && bill.encounter_id && (
+                  {bill.encounter_id && (isHmo || ["hmo", "staff"].includes(bill.payer_type ?? "")) && (
                     <>
                       <Separator />
                       <HmoServicesCheck encounterId={bill.encounter_id} />
@@ -726,6 +734,14 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       <ReceiptSignatureDialog paymentId={signFor?.id ?? null} receiptNumber={signFor?.number}
         onClose={() => { const id = signFor?.id; setSignFor(null); if (id) window.open(`#/hospital/billing/${billId}/invoice?receipt=${id}`, "_blank"); invalidateAll(); }} />
       </SheetContent>
+      {adding && (
+        <ServiceWalkIn open initialClient={{ id: bill.patient_id, patient_name: bill.patient_name, patient_mrn: bill.patient_mrn }}
+          onClose={(bills) => {       // what was added is on a bill of its own: the panel goes to it, ready to take payment
+            setAdding(false);
+            invalidateAll();
+            if (bills?.length && bills[0].id) { setBillId(String(bills[0].id)); setTab("detail"); }
+          }} />
+      )}
     </Sheet>
   );
 }

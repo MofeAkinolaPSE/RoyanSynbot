@@ -11,7 +11,7 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, Loader2, ShieldAlert, ShieldCheck, ShieldQuestion, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, ShieldAlert, ShieldCheck, ShieldQuestion, Wallet, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,10 +25,15 @@ import { cn } from "@/lib/utils";
 type Svc = Record<string, any>;
 type Ask = { id: number; kind: "not_covered" | "request" | "approve" | "decline" } | null;
 const DECIDERS = ["hmo", "admin", "finance"];
+// the cashier and the desk do not judge the cover: they say the patient will pay for one service themselves (client, 17 Dec 2026)
+const COUNTER = ["cashier", "receptionist", "frontdesk", "management"];
+export const PATIENT_PAYS = "The patient pays for this one";
 
 function StateBadge({ s }: { s: Svc }) {
   if (s.state === "approval_requested")
     return <Badge variant="outline" className="gap-1 border-amber-500/50 text-amber-700 dark:text-amber-400"><Clock className="h-3 w-3" /> Awaiting HMO approval</Badge>;
+  if (s.hmo_decision === "not_covered" && (s.hmo_decision_note ?? "").startsWith(PATIENT_PAYS))
+    return <Badge variant="outline" className="gap-1 border-sky-500/50 text-sky-800 dark:text-sky-300"><Wallet className="h-3 w-3" /> Patient pays{s.bill_paid ? " · paid" : ""}</Badge>;
   if (s.hmo_decision === "not_covered")
     return <Badge variant="outline" className="gap-1 border-red-500/50 text-red-700 dark:text-red-400"><XCircle className="h-3 w-3" />
       Not covered{s.hmo_approval_status === "declined" ? " (HMO declined)" : ""} - patient pays{s.bill_paid ? " · paid" : ""}</Badge>;
@@ -43,6 +48,7 @@ export function HmoServicesCheck({ encounterId, title = "What the HMO covers", c
 }) {
   const { roles } = useAuth();
   const canDecide = (roles ?? []).some((r) => DECIDERS.includes(String(r).toLowerCase()));
+  const atCounter = !canDecide && (roles ?? []).some((r) => COUNTER.includes(String(r).toLowerCase()));
   const qc = useQueryClient();
   const { toast } = useToast();
   const [ask, setAsk] = useState<Ask>(null);
@@ -65,11 +71,12 @@ export function HmoServicesCheck({ encounterId, title = "What the HMO covers", c
     void qc.invalidateQueries({ queryKey: ["hmo-desk"] });
     void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
     void qc.invalidateQueries({ queryKey: ["hospital-bill"] });
+    void qc.invalidateQueries({ queryKey: ["billing-panel-detail"] });
   };
   const fail = (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" });
   const decide = useMutation({
     mutationFn: (p: { id: number; decision: "covered" | "not_covered"; note?: string }) => api.hospital.coverage.decideService(p.id, p.decision, p.note),
-    onSuccess: (_d, p) => done(p.decision === "covered" ? "Marked covered by the HMO" : "Not covered - moved to the patient to pay"),
+    onSuccess: (_d, p) => done(p.decision === "covered" ? (canDecide ? "Marked covered by the HMO" : "Back on the HMO") : canDecide ? "Not covered - moved to the patient to pay" : "The patient pays for this one"),
     onError: fail,
   });
   const request = useMutation({
@@ -110,7 +117,7 @@ export function HmoServicesCheck({ encounterId, title = "What the HMO covers", c
       <p className="text-xs text-foreground/75">
         {data.hmo_name ?? "HMO"}{data.membership_id ? ` · card ${data.membership_id}` : ""}. HMO pays {naira(sm.hmo_total ?? 0)} · patient pays {naira(sm.patient_total ?? 0)}
         {sm.unchecked ? ` · ${sm.unchecked} not checked yet` : ""}{sm.approval_requested ? ` · ${sm.approval_requested} awaiting the HMO` : ""}.
-        {canDecide ? " Mark anything the plan does not cover before the claims form goes out." : " The HMO team marks what the plan covers; you can ask for approval of a needed service it does not."}
+        {canDecide ? " Mark anything the plan does not cover before the claims form goes out." : atCounter ? " If the patient wants to pay for one of these themselves, press Patient pays on it: the HMO is charged for the rest." : " The HMO team marks what the plan covers; you can ask for approval of a needed service it does not."}
       </p>
       <div className="divide-y rounded-md border">
         {services.map((s) => (
@@ -122,7 +129,7 @@ export function HmoServicesCheck({ encounterId, title = "What the HMO covers", c
               </div>
               <StateBadge s={s} />
             </div>
-            {(s.hmo_decision_note || s.hmo_approval_reason) && (
+            {((s.hmo_decision_note && s.hmo_decision_note !== PATIENT_PAYS) || s.hmo_approval_reason) && (
               <p className="text-xs text-foreground/75">
                 {s.hmo_decision_note && <>Note: {s.hmo_decision_note}. </>}
                 {s.hmo_approval_reason && <>Requested by {s.hmo_approval_requested_by}: "{s.hmo_approval_reason}"</>}
@@ -141,7 +148,18 @@ export function HmoServicesCheck({ encounterId, title = "What the HMO covers", c
                   <XCircle className="h-3.5 w-3.5" /> Not covered
                 </Button>
               )}
-              {s.hmo_decision === "not_covered" && s.state !== "approval_requested" && !s.bill_paid && (
+              {atCounter && s.hmo_decision !== "not_covered" && (
+                <Button size="sm" variant="outline" className="h-7 gap-1 border-sky-500/50 text-xs text-sky-800 dark:text-sky-300" disabled={busy}
+                  title="Takes this one off the HMO's part and puts it on the patient's" onClick={() => decide.mutate({ id: s.id, decision: "not_covered" })}>
+                  <Wallet className="h-3.5 w-3.5" /> Patient pays
+                </Button>
+              )}
+              {atCounter && s.hmo_decision === "not_covered" && !s.bill_paid && (s.hmo_decision_note ?? "").startsWith(PATIENT_PAYS) && (
+                <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" disabled={busy} onClick={() => decide.mutate({ id: s.id, decision: "covered" })}>
+                  <ShieldCheck className="h-3.5 w-3.5" /> Back to the HMO
+                </Button>
+              )}
+              {s.hmo_decision === "not_covered" && s.state !== "approval_requested" && !s.bill_paid && !(s.hmo_decision_note ?? "").startsWith(PATIENT_PAYS) && (
                 <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" disabled={busy}
                   onClick={() => { setAsk({ id: s.id, kind: "request" }); setText(""); }}>
                   <ShieldAlert className="h-3.5 w-3.5" /> Request HMO approval

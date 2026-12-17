@@ -13,6 +13,7 @@ import { CheckCircle2, Loader2, Syringe } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StockNeeded } from "@/components/stores/StockNeeded";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ export function ImmunisationQueue() {
         <Badge variant="outline" className="ml-auto text-xs">{rows.length}</Badge>
       </CardHeader>
       <CardContent className="space-y-2 pt-0">
+        <StockNeeded department="IMMUNISATION" items={q.data?.stock_needed ?? []} />
         {q.isLoading && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading…</p>}
         {!q.isLoading && rows.length === 0 && (
           <p className="text-xs text-muted-foreground">Nobody is waiting. Patients appear here when the front desk checks them in for "Immunisation".</p>
@@ -75,6 +77,11 @@ export function ImmunisationQueue() {
               {r.given_today?.length > 0 && (
                 <Badge variant="secondary" className="gap-1 text-xs"><CheckCircle2 className="h-3 w-3" />Given today: {r.given_today.join(", ")}</Badge>
               )}
+              {(r.to_give ?? []).map((v: any, i: number) => (
+                <Badge key={i} variant="outline" className={cn("gap-1 text-xs", v.paid ? "border-green-600/50 text-green-700 dark:text-green-400" : "border-amber-400 text-amber-700")}>
+                  <Syringe className="h-3 w-3" />{v.name}: {v.paid ? "paid, give it" : "not paid yet"}</Badge>
+              ))}
+              {!r.to_give?.length && !r.given_today?.length && <Badge variant="outline" className="text-xs text-muted-foreground">Vaccine to choose and pay for at the cashier</Badge>}
               {r.owed > 0 && <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">₦{Number(r.owed).toLocaleString()} to pay</Badge>}
               <div className="ml-auto flex gap-1.5">
                 <Button size="sm" className="h-7 text-xs" onClick={() => navigate(`/hospital/immunisation/${r.patient_id}?encounter=${r.encounter_id}`)}>

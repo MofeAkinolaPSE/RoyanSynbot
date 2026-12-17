@@ -1542,6 +1542,7 @@ export const api = {
           ...payload,
           blood_group: payload.blood_group ?? payload.blood_type,
         }),
+      importCardNumbers: (rows: { mrn: string; card_number: string }[]) => sendJson<any>('/patients/card-numbers/import', 'POST', { rows }),
       cardNumbers: (mrns: string[]) => sendJson<any>('/patients/card-numbers', 'POST', { mrns }),
       search: (q: string) =>
         fetchRaw<any>('/patients/search?q=' + encodeURIComponent(q)),
@@ -1732,11 +1733,13 @@ export const api = {
       decideDiscount: (billId: number | string, approve: boolean, note?: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/discount-decision', 'POST', { approve, note }),
       createBillFromEncounter: (p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/from-encounter', 'POST', p),
-      listBills: (params?: { status?: string; patient_id?: number; encounter_id?: number; entity?: string; limit?: number; payer?: string; care?: string }) => {
+      listBills: (params?: { status?: string; q?: string; clinic?: string; patient_id?: number; encounter_id?: number; entity?: string; limit?: number; payer?: string; care?: string }) => {
         const qs = new URLSearchParams();
         if (params?.payer)       qs.set('payer', params.payer);
         if (params?.entity)      qs.set('entity', params.entity);
         if (params?.care)        qs.set('care', params.care);
+        if (params?.q)           qs.set('q', params.q);
+        if (params?.clinic)      qs.set('clinic', params.clinic);
         if (params?.limit)       qs.set('limit', String(params.limit));
         if (params?.status)      qs.set('status', params.status);
         if (params?.patient_id)  qs.set('patient_id', String(params.patient_id));
@@ -1758,8 +1761,9 @@ export const api = {
         billing_id: p.billing_id ?? p.bill_id,
         hmo_provider: p.hmo_provider ?? p.insurer_name,
       }),
-      listClaims: (params?: { status?: string }) => {
+      listClaims: (params?: { status?: string; entity?: string }) => {
         const qs = new URLSearchParams();
+        if (params?.entity) qs.set('entity', params.entity);
         if (params?.status) qs.set('status', params.status);
         return fetchRaw<any>('/billing_hospital/claims' + (qs.toString() ? '?' + qs : ''));
       },
@@ -1772,8 +1776,18 @@ export const api = {
       writeOffBill: (id: string, p: Record<string, any> = {}) =>
         sendJson<any>('/billing_hospital/bills/' + id + '/write-off', 'POST', p),
       openStays: () => fetchRaw<any>('/billing_hospital/open-stays'),
-      listUnbilledEncounters: (limit?: number) =>
-        fetchRaw<any>('/billing_hospital/unbilled-encounters' + (limit ? '?limit=' + limit : '')),
+      listUnbilledEncounters: (params?: { q?: string; clinic?: string }) => {
+        const qs = new URLSearchParams();
+        if (params?.q) qs.set('q', params.q);
+        if (params?.clinic) qs.set('clinic', params.clinic);
+        return fetchRaw<any>('/billing_hospital/unbilled-encounters' + (qs.toString() ? '?' + qs : ''));
+      },
+      // What a clinic did for the patient, from the price list: it goes to the cashier straight away
+      visitServices: (encounterId: number | string) => fetchRaw<{ services: any[] }>('/billing_hospital/encounters/' + encounterId + '/services'),
+      addVisitServices: (encounterId: number | string, services: { service_id: number; quantity: number; patient_pays?: boolean; notes?: string }[]) =>
+        sendJson<{ bill?: any; unpriced: string[] }>('/billing_hospital/encounters/' + encounterId + '/services', 'POST', { services }),
+      visitServiceDone: (encounterId: number | string, lineId: number) =>
+        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/services/' + lineId + '/done', 'POST', {}),
       // Stage billing (front desk -> doctor -> cashier -> services), corrections and printed documents.
       voidPayment: (paymentId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/payments/' + paymentId + '/void', 'POST', { reason }),
@@ -1803,7 +1817,8 @@ export const api = {
         sendJson<any>('/queue/encounters/' + encounterId + '/send-to-cashier', 'POST', {}),
       /** Lab / scan only: open the visit on the lab queue (no vitals, no doctor), order the tests and bill them. */
       serviceVisit: (p: { patient_id: number; lab_tests: number[]; scans?: number[]; clinical_indication?: string; paper_prescriber?: string;
-                          drugs?: { formulary_id: number; quantity: number; dosage?: string; frequency?: string; duration?: string }[];
+                          drugs?: { formulary_id: number; quantity: number; dosage?: string; frequency?: string; duration?: string; patient_pays?: boolean }[];
+                          services?: { service_id: number; quantity: number; patient_pays?: boolean }[]; patient_pays_labs?: number[];
                           payer_type?: string; membership_id?: string; payer_hmo_id?: number }) =>
         sendJson<any>('/queue/service-visit', 'POST', p),
       /** Medicines the cashier can sell over the counter, with the price the bill will charge. */
@@ -2299,7 +2314,15 @@ export const api = {
       notGiven: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/not-given', 'POST', { reason }),
       // open (inpatient) prescriptions: only the doctor stops one; open / one-off before anything is given
       discontinue: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/discontinue', 'POST', { reason }),
-      finishDrugs: (encounterId: string | number) => sendJson<any>('/pharmacy/encounters/' + encounterId + '/finish-drugs', 'POST', {}),
+      // a ward patient's drugs: issue several to one nurse, the nurse confirms what was given, the pharmacist closes them
+      wardDrugs: (encounterId: string | number) => fetchRaw<any>('/pharmacy/encounters/' + encounterId + '/ward-drugs'),
+      dischargeSteps: (encounterId: string | number) => fetchRaw<any>('/pharmacy/encounters/' + encounterId + '/discharge-steps'),
+      issueDrugs: (encounterId: string | number, p: { collected_by: string; lines: { prescription_id: number; quantity: number }[] }) =>
+        sendJson<any>('/pharmacy/encounters/' + encounterId + '/issue-drugs', 'POST', p),
+      confirmGiven: (encounterId: string | number, p: { nurse: string; lines: { prescription_id: number; given: number; restock?: boolean }[] }) =>
+        sendJson<any>('/pharmacy/encounters/' + encounterId + '/confirm-given', 'POST', p),
+      finishDrugs: (encounterId: string | number, p: { nurse?: string; lines: { prescription_id: number; given: number; restock?: boolean }[]; not_given: number[] }) =>
+        sendJson<any>('/pharmacy/encounters/' + encounterId + '/finish-drugs', 'POST', p),
       setOpen: (id: string | number, is_open: boolean) => sendJson<any>('/pharmacy/prescriptions/' + id + '/open', 'POST', { is_open }),
       // ward requisitions, consumables in use, stock vs what is owed (pharmacy meeting, Dec 2026)
       requisitions: {
@@ -2613,13 +2636,15 @@ export const api = {
                             referral_source?: "self" | "royan" | "doctor"; referrer_id?: number }) =>
         sendJson<any>('/radiology/scancare/walk-in', 'POST', p),
       // Scancare referrals: referring doctors, the referral report, doctors' rebate dues (backend scancare_referrals.py)
-      referrers: (p: { search?: string; include_inactive?: boolean } = {}) => {
+      referrers: (p: { search?: string; include_inactive?: boolean; limit?: number } = {}) => {
         const qs = new URLSearchParams();
+        if (p.limit) qs.set('limit', String(p.limit));
         if (p.search) qs.set('search', p.search);
         if (p.include_inactive) qs.set('include_inactive', 'true');
         return fetchRaw<any>('/radiology/scancare/referrers' + (qs.toString() ? '?' + qs : ''));
       },
       createReferrer: (p: Record<string, any>) => sendJson<any>('/radiology/scancare/referrers', 'POST', p),
+      importReferrers: (rows: Record<string, string>[]) => sendJson<any>('/radiology/scancare/referrers/import', 'POST', { rows }),
       updateReferrer: (id: number | string, p: Record<string, any>) => sendJson<any>('/radiology/scancare/referrers/' + id, 'PATCH', p),
       referrals: (p: { date_from?: string; date_to?: string; referrer_id?: number; source?: string } = {}) => {
         const qs = new URLSearchParams();
@@ -2636,7 +2661,7 @@ export const api = {
       rebatePayments: (referrerId?: number | string) =>
         fetchRaw<any>('/radiology/scancare/rebate-payments' + (referrerId ? '?referrer_id=' + referrerId : '')),
       rebateSettings: () => fetchRaw<any>('/radiology/scancare/rebate-settings'),
-      setRebateRate: (rate_percent: number) => sendJson<any>('/radiology/scancare/rebate-settings', 'PUT', { rate_percent }),
+      setRebateRate: (rate_percent: number, lab_rate_percent: number | null) => sendJson<any>('/radiology/scancare/rebate-settings', 'PUT', { rate_percent, lab_rate_percent }),
       chargePreview: (orderId: number | string) =>
         fetchRaw<any>('/radiology/orders/' + orderId + '/charge-preview'),
       /** Scancare image-server (PACS) viewer-URL link — read by everyone, set by admins. */
@@ -2798,6 +2823,8 @@ export const api = {
         sendJson<any>('/mch/antenatal-queue/' + encounterId + '/finish', 'POST', {}),
       finishImmunisationVisit: (encounterId: number | string) =>
         sendJson<any>('/mch/immunisation-queue/' + encounterId + '/finish', 'POST', {}),
+      /** An earlier dose: send it to the cashier, or write down that it was free. */
+      chargeDose: (doseId: number, charge: boolean) => sendJson<any>('/mch/immunisation/' + doseId + '/charge', 'POST', { charge }),
       vaccineBilling: () => fetchRaw<{ services: { id: number; name: string; base_price: number | string }[]; map: Record<string, number | null> }>('/mch/vaccine-billing'),
       // Vaccine prices, kept by the immunisation team (client follow-up on 3.1)
       vaccinePrices: () => fetchRaw<{ vaccines: any[]; unpriced: number; can_edit: boolean }>('/mch/vaccine-prices'),

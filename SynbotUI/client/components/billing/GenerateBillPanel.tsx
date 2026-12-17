@@ -17,6 +17,8 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
+import { WhoPays } from "@/components/billing/WhoPays";
+import { naira } from "@/components/billing/billing-shared";
 
 interface GenerateBillPanelProps {
   encounter: {
@@ -32,12 +34,15 @@ interface GenerateBillPanelProps {
 
 interface ItemRow {
   key: string;
-  source: "lab" | "pharmacy" | "manual";
+  source: "order" | "manual";
   description: string;
   category: string;
   quantity: number;
   unit_price: number;
   matched: boolean;
+  order?: { source?: string; source_id?: string; service_id?: number };     // what this line charges: never billed twice
+  listPrice?: number;
+  patientPays?: boolean;
 }
 
 const MANUAL_CATEGORIES = [
@@ -68,12 +73,15 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
     if (seeded || !suggested) return;
     const rows: ItemRow[] = (suggested.suggested_items || []).map((s: any) => ({
       key: nextKey(),
-      source: s.category === "pharmacy" ? "pharmacy" : "lab",
+      source: "order" as const,
       description: s.description,
       category: s.category,
       quantity: Number(s.quantity) || 1,
       unit_price: Number(s.unit_price) || 0,
       matched: !!s.matched,
+      order: { source: s.source, source_id: s.source_id != null ? String(s.source_id) : undefined, service_id: s.service_id ?? undefined },
+      listPrice: s.list_price != null ? Number(s.list_price) : undefined,
+      patientPays: !!(s.patient_pays || s.not_covered),
     }));
     setItems(rows);
     setSeeded(true);
@@ -85,6 +93,7 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
   const inpatientLines = suggested?.inpatient_lines || [];
   const inpatientRunningTotal = Number(suggested?.inpatient_running_total) || 0;
 
+  const byHmo = ["hmo", "staff"].includes(encounterInfo?.payer_type ?? "") || (!encounterInfo?.payer_type && patient?.patient_type === "hmo");
   const payerLabel = patient?.patient_type === "hmo"
     ? (patient?.hmo_provider || "HMO")
     : patient?.patient_type === "private" ? "Private" : "Cash / Self-pay";
@@ -102,8 +111,11 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
   }
 
   const total = items.reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unit_price) || 0), 0);
+  const own = items.filter(r => r.patientPays).reduce((s, r) => s + (Number(r.quantity) || 0) * (Number(r.unit_price) || 0), 0);
+  // paid by the patient, a service is at our list price; on the HMO, at the price agreed with them
+  const setPays = (r: ItemRow, v: boolean) => updateRow(r.key, { patientPays: v, ...(r.listPrice != null && { unit_price: r.listPrice, listPrice: r.unit_price }) });
   const validItems = items.filter(r => r.description.trim() && (Number(r.unit_price) || 0) >= 0);
-  const hasUnpricedMatches = items.some(r => r.source === "lab" && !r.matched && (Number(r.unit_price) || 0) === 0);
+  const hasUnpricedMatches = items.some(r => r.source === "order" && !r.matched && (Number(r.unit_price) || 0) === 0);
 
   const createMut = useMutation({
     mutationFn: () => api.hospital.billing.createBillFromEncounter({
@@ -114,6 +126,8 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
         category: r.category,
         quantity: Number(r.quantity) || 1,
         unit_price: Number(r.unit_price) || 0,
+        ...r.order,
+        patient_pays: byHmo && !!r.patientPays,
       })),
       discount: Number(discount) || 0,
       notes: notes || undefined,
@@ -172,7 +186,7 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
               {hasUnpricedMatches && (
                 <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm flex items-start gap-2">
                   <AlertTriangle className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
-                  <span>One or more lab tests couldn't be auto-priced from the catalog — set a price manually below before generating the bill.</span>
+                  <span>One or more lines have no price on the list. Type the price before you generate the bill.</span>
                 </div>
               )}
 
@@ -181,7 +195,7 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
                   <span>Item</span><span>Category</span><span>Qty</span><span>Unit Price (₦)</span><span></span>
                 </div>
                 {items.map(row => (
-                  <div key={row.key} className="pw-entry-row grid grid-cols-[1fr_100px_90px_110px_32px] gap-2 items-center">
+                  <div key={row.key} className="pw-entry-row grid grid-cols-[1fr_100px_90px_110px_32px] items-center gap-x-2 gap-y-1">
                     {row.source === "manual" ? (
                       <CatalogCombobox
                         value={row.description}
@@ -203,7 +217,7 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
                     ) : (
                       <div className="flex items-center gap-1.5 text-sm truncate">
                         <span className="truncate">{row.description}</span>
-                        {row.source === "lab" && !row.matched && (
+                        {!row.matched && !row.unit_price && (
                           <Badge variant="outline" className="text-xs text-amber-600 border-amber-500/40 shrink-0">needs price</Badge>
                         )}
                       </div>
@@ -225,6 +239,7 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
                     <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => removeRow(row.key)}>
                       <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                     </Button>
+                    {byHmo && <div className="col-span-full"><WhoPays patientPays={!!row.patientPays} onChange={(v) => setPays(row, v)} /></div>}
                   </div>
                 ))}
                 <Button variant="outline" size="sm" className="gap-1.5" onClick={addManualRow}>
@@ -264,6 +279,11 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
                 <Textarea rows={2} placeholder="Optional notes…" value={notes} onChange={e => setNotes(e.target.value)} />
               </div>
 
+              {byHmo && own > 0 && (
+                <div className="flex items-center justify-between rounded-md border border-sky-500/40 bg-sky-500/10 p-3 text-sm">
+                  <span>The patient pays {naira(own)}</span><span>{payerLabel} covers {naira(total - own)}</span>
+                </div>
+              )}
               <div className="rounded-md border p-3 flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">Subtotal (excl. ward charges)</span>
                 <span className="font-semibold">{`₦${total.toLocaleString("en-NG", { minimumFractionDigits: 2 })}`}</span>

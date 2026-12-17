@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 /**
  * Radiology > Image server (ScanCare PACS, Dec 2026): the app's own image server, for admin and management.
  *
@@ -201,7 +202,7 @@ function Received({ data, loading }: { data: any[]; loading: boolean }) {
         <div key={s.id} className={`flex flex-wrap items-center gap-2 rounded border p-1.5 ${s.app_patient ? "" : "border-amber-500/50 bg-amber-500/5"}`}>
           <span className="w-28 shrink-0 text-muted-foreground">{fmtWhen((s.received || "").replace(/-/g, ""))}</span>
           {s.app_patient
-            ? <span className="font-medium">{s.app_patient.name} <span className="font-mono font-normal text-muted-foreground">{s.app_patient.mrn}</span></span>
+            ? <span className="font-medium">{s.app_patient.name} <span className="font-mono font-normal text-muted-foreground"><Mrn v={s.app_patient.mrn} /></span></span>
             : <span><Badge variant="outline" className="mr-1 border-amber-500/50 text-amber-700">Not matched</Badge><span className="font-mono">{s.patient_id || "(no ID)"}</span> {s.patient_name}</span>}
           <span className="min-w-0 flex-1 truncate text-muted-foreground">
             {s.description || "study"}{s.modalities?.length ? ` · ${s.modalities.join(", ")}` : ""}{s.images ? ` · ${s.images} image${s.images === 1 ? "" : "s"}` : ""} · taken {fmtDate(s.date)}
