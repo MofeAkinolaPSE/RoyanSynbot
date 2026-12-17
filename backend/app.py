@@ -985,6 +985,32 @@ async def _start_backups():
 
 
 @app.on_event("startup")
+async def _start_visit_closing():
+    """Client, 17 Dec 2026: a finished outpatient visit leaves the queues by itself (services/visit_close.py). Leader only."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import visit_close as _v
+        await asyncio.sleep(30)
+        while True:
+            try:
+                closed = await asyncio.to_thread(_v.sweep)
+                if closed:
+                    logging.info("visits closed: %s", closed)
+            except Exception:
+                logging.exception("closing finished visits failed")
+            await asyncio.sleep(60)
+
+    try:
+        asyncio.create_task(_loop())
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
 async def _start_inbox_poller():
     """Client, 5 Dec: patients' email replies are read from the hospital mailbox into the platform's Replies inbox
     (services/replies_inbox.py). Leader only; does nothing until email is set up."""

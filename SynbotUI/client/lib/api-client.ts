@@ -1557,6 +1557,9 @@ export const api = {
         fetchRaw<any>('/patients/' + encodeURIComponent(mrn) + '/profile'),
       relationshipTree: (mrn: string) =>
         fetchRaw<any>('/patients/' + encodeURIComponent(mrn) + '/relationship-tree'),
+      /** Another HMO, a staff scheme, or private: the open visit and what is billed from now follow. */
+      changePayer: (mrn: string, p: { patient_type: string; monthly_billing?: boolean; payer_scheme_id?: number; membership_id?: string }) =>
+        sendJson<any>('/patients/' + encodeURIComponent(mrn) + '/payer', 'PUT', p),
       update: (mrn: string, payload: Record<string, any>) => {
         const body = { ...payload };
         // Only fall back to the legacy blood_type name when blood_group is
@@ -1776,6 +1779,10 @@ export const api = {
       writeOffBill: (id: string, p: Record<string, any> = {}) =>
         sendJson<any>('/billing_hospital/bills/' + id + '/write-off', 'POST', p),
       openStays: () => fetchRaw<any>('/billing_hospital/open-stays'),
+      /** Patients billed once a month, with what is on each one's tab. */
+      monthlyAccounts: (patientId?: number) => fetchRaw<any>('/billing_hospital/monthly' + (patientId ? '?patient_id=' + patientId : '')),
+      monthlyAccount: (patientId: number) => fetchRaw<any>('/billing_hospital/monthly/' + patientId),
+      generateMonthlyBill: (patientId: number, upto?: string) => sendJson<any>('/billing_hospital/monthly/' + patientId + '/bill', 'POST', { upto }),
       listUnbilledEncounters: (params?: { q?: string; clinic?: string }) => {
         const qs = new URLSearchParams();
         if (params?.q) qs.set('q', params.q);
@@ -2072,6 +2079,7 @@ export const api = {
       },
       /** The HMO team's check of a visit's billed services (covered / not covered / HMO approval). */
       visitServices: (encounterId: number | string) => fetchRaw<any>('/coverage/visits/' + encounterId + '/services'),
+      useHmoPrices: (encounterId: number | string) => sendJson<{ lines: number }>('/coverage/visits/' + encounterId + '/hmo-prices', 'POST', {}),
       decideService: (itemId: number | string, decision: 'covered' | 'not_covered', note?: string) =>
         sendJson<any>('/coverage/bill-items/' + itemId + '/decision', 'POST', { decision, note }),
       requestServiceApproval: (itemId: number | string, reason: string) =>
@@ -2311,6 +2319,8 @@ export const api = {
       cancel:   (id: string | number, p: Record<string, any> = {}) => sendJson<any>('/pharmacy/prescriptions/' + id + '/cancel',   'POST', p),
       // pharmacy meeting (Dec 2026): the pharmacist changes what is given (the doctor's order is kept), or records it not given
       modifyRx: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/modify', 'POST', p),
+      /** A drug the patient's HMO does not cover: the patient pays, or the HMO desk asks the HMO. */
+      whoPays: (id: string | number, choice: 'patient' | 'ask_hmo', reason?: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/who-pays', 'POST', { choice, reason }),
       notGiven: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/not-given', 'POST', { reason }),
       // open (inpatient) prescriptions: only the doctor stops one; open / one-off before anything is given
       discontinue: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/discontinue', 'POST', { reason }),
@@ -2625,7 +2635,9 @@ export const api = {
         if (p.include_history) qs.set('include_history', 'true');
         return fetchRaw<any>('/radiology/scancare/overview' + (qs.toString() ? '?' + qs : ''));
       },
-      billStudy: (orderId: number | string) => sendJson<any>('/radiology/orders/' + orderId + '/bill', 'POST', {}),
+      /** Everything Scancare sold and received on a day. */
+      scancareDaily: (from: string, to: string) => fetchRaw<any>(`/radiology/scancare/daily-report?date_from=${from}&date_to=${to}`),
+      billStudy: (orderId: number | string, p: { catalog_id?: number; price?: number } = {}) => sendJson<any>('/radiology/orders/' + orderId + '/bill', 'POST', p),
       /** Scancare's own price list by catalogue id, for everyone who comes through Scancare, whoever pays. */
       scancarePrices: () =>
         fetchRaw<{ scancare: { id: number; name: string } | null; lab: Record<string, number>; scan: Record<string, number> }>('/radiology/scancare/price-list'),
@@ -2636,8 +2648,9 @@ export const api = {
                             referral_source?: "self" | "royan" | "doctor"; referrer_id?: number }) =>
         sendJson<any>('/radiology/scancare/walk-in', 'POST', p),
       // Scancare referrals: referring doctors, the referral report, doctors' rebate dues (backend scancare_referrals.py)
-      referrers: (p: { search?: string; include_inactive?: boolean; limit?: number } = {}) => {
+      referrers: (p: { search?: string; include_inactive?: boolean; show?: string; limit?: number } = {}) => {
         const qs = new URLSearchParams();
+        if (p.show) qs.set('show', p.show);
         if (p.limit) qs.set('limit', String(p.limit));
         if (p.search) qs.set('search', p.search);
         if (p.include_inactive) qs.set('include_inactive', 'true');
@@ -2816,6 +2829,7 @@ export const api = {
       getImmunisationHistory: (patientId: number | string) =>
         fetchRaw<any>('/mch/patients/' + patientId + '/immunisation'),
       // Item 3.1: today's immunisation queue, closing a visit, and what each dose is billed as
+      vaccinesDue: (patientId: number | string) => fetchRaw<{ due: any[] }>('/mch/vaccines-due/' + patientId),
       immunisationQueue: () => fetchRaw<any>('/mch/immunisation-queue'),
       // Item 3.2: today's antenatal queue and closing an antenatal visit
       antenatalQueue: () => fetchRaw<any>('/mch/antenatal-queue'),

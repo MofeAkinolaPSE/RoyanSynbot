@@ -17,7 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
-import { isRich } from "@/lib/rich-text";
+import { isRich, richToPlain } from "@/lib/rich-text";
 import { RichText } from "@/components/shared/RichTextEditor";
 import { LetterheadSwitch, type Brand } from "./LetterheadSwitch";
 import { EmailResultsButton } from "./EmailResultsButton";
@@ -173,7 +173,10 @@ const MAIN_SECTION = /^\s*((?:CLINICAL\s+)?INDICATIONS?|CLINICAL\s+(?:HISTORY|DE
 /** Narrative report text: main sections as headings, other "LABEL:" lines bolded - structure instead of a wall of
  *  text. Blank lines become spacing. */
 function StructuredReportText({ text }: { text: string }) {
-  const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
+  // the words around a twins / triplets table read like any other report: headings, bold labels
+  const lines = String(text ?? "").replace(/\r\n/g, "\n").split(/(<table[\s\S]*?<\/table>)/i)
+    .flatMap((part) => (/^<table/i.test(part) ? [part] : /<table/i.test(text) && !/<(b|strong|i|em|u|s|strike|ul|ol|font|h[1-4]|blockquote|sub|sup)\b|style=|align=/i.test(part)
+      ? richToPlain(part).split("\n") : part.split("\n")));
   return (
     <div className="text-[1em] leading-[18px]">
       {lines.map((ln, i) => {

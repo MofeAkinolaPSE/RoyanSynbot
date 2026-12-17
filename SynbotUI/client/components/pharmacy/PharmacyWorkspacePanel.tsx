@@ -36,6 +36,7 @@ import { computeDispenseQuantity } from "@/lib/clinical-options";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { historyDate } from "@/components/shared/DepartmentHistory";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
+import { CoverAlert, type Cover } from "@/components/pharmacy/CoverAlert";
 import { MedicationHistoryTab } from "@/components/pharmacy/MedicationHistoryTab";
 import {
   StatusBadge, MedAdminStatusBadge, WorkflowProgress, DetailRow, elapsed,
@@ -95,6 +96,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   // brands by payer (pharmacy meeting, Dec 2026): the dispense refused a product this patient's payer does not get
   const [brandAlert, setBrandAlert] = useState<{ message: string; alternatives: any[] } | null>(null);
   const [changeTo, setChangeTo] = useState<any | null>(null);
+  const [coverOpen, setCoverOpen] = useState(false);      // the HMO does not cover this drug: say what happens
   const accepted = useRef<Record<string, boolean>>({});
 
   const rxId = String(initialRx.id);
@@ -169,6 +171,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
     }); },
     onSuccess: (res: any) => {
       if (res?.ok === false) {
+        if (res.cover_alert) { setCoverOpen(true); void qc.invalidateQueries({ queryKey: ["pharmacy-panel-rx", rxId] }); return; }
         if (res.brand_alert) { setBrandAlert({ message: res.message, alternatives: res.alternatives ?? [] }); return; }
         if (res.allergy_alert) setSafetyAlert({ kind: "allergy", items: res.allergies ?? [], message: res.message });
         else if (res.ddi_alert) setSafetyAlert({ kind: "ddi", items: res.interactions ?? [], message: res.message });
@@ -477,6 +480,10 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                   </section>
                   )}
 
+                  {data?.cover && data.cover.ok === false && !accepted.current.cover_ok && (
+                    <CoverAlert rxId={rxId} drug={rx.drug_name} cover={data.cover as Cover} open={coverOpen} onOpenChange={setCoverOpen} onDone={invalidateAll} onNotGiven={askNotGiven}
+                      onGiveAnyway={canDispense && Number(dispenseForm.quantity_dispensed) > 0 ? () => dispenseMut.mutate({ cover_ok: true }) : undefined} />
+                  )}
                   {/* Brands by payer (pharmacy meeting, Dec 2026): the product this patient's payer gets */}
                   {data?.payer && (
                     <BrandBox payer={data.payer} check={brandAlert ? { ok: false, why: brandAlert.message } : data.brand_check}

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BookOpen, Loader2, ReceiptText, Wallet, ScanLine, Users, Timer, AlertTriangle } from "lucide-react";
 import { api } from "@/lib/api-client";
@@ -138,12 +139,14 @@ export function ScancareDashboard() {
 
 /** Studies done or booked without a Scancare bill: walk-in clients and referrals the doctor has not sent to the cashier. */
 export function ScancareToBill({ term = "" }: { term?: string }) {
+  const [naming, setNaming] = useState<any | null>(null);        // ordered as just "X-RAY": say which one
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data, isLoading } = useQuery({ queryKey: ["scancare-overview", "unbilled"], queryFn: () => api.hospital.radiology.scancareOverview() });
   const bill = useMutation({
-    mutationFn: (id: number) => api.hospital.radiology.billStudy(id),
+    mutationFn: (p: { id: number; catalog_id?: number; price?: number }) => api.hospital.radiology.billStudy(p.id, { catalog_id: p.catalog_id, price: p.price }),
     onSuccess: (r: any) => {
+      setNaming(null);
       toast({ title: `Scancare bill ${r?.bill?.bill_number ?? ""} raised`, description: `${naira(r?.bill?.patient_balance)} to pay at the cashier` });
       void qc.invalidateQueries({ queryKey: ["scancare-overview"] });
       void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
@@ -156,23 +159,24 @@ export function ScancareToBill({ term = "" }: { term?: string }) {
   return (
     <Card>
       <CardContent className="p-0">
+        {naming && <NameStudy order={naming} busy={bill.isPending} onClose={() => setNaming(null)} onBill={(catalog_id, price) => bill.mutate({ id: naming.id, catalog_id, price })} />}
         {isLoading ? <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : (
           <Table>
             <TableHeader><TableRow>
-              <TableHead>Order #</TableHead><TableHead>Client</TableHead><TableHead>Study</TableHead><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead />
+              <TableHead>Came in</TableHead><TableHead>Client</TableHead><TableHead>Study</TableHead><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead />
             </TableRow></TableHeader>
             <TableBody>
               {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">{words.length ? `No study waiting for “${term}”.` : "Every study in the last 30 days is on a Scancare bill."}</TableCell></TableRow>}
               {rows.map((o) => (
                 <TableRow key={o.id}>
-                  <TableCell className="font-mono text-xs">#{o.id}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs">{o.ordered_at ? new Date(o.ordered_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : `#${o.id}`}</TableCell>
                   <TableCell className="text-sm">{o.patient_name ?? `ID ${o.patient_id}`}<span className="block font-mono text-xs text-muted-foreground"><Mrn v={o.mrn} /></span></TableCell>
-                  <TableCell className="text-sm">{o.test_name ?? o.modality ?? "—"}</TableCell>
+                  <TableCell className="text-sm">{o.test_name ?? o.modality ?? "—"}{!Number(o.price) && <div className="text-xs text-amber-700 dark:text-amber-300">The order does not say which one</div>}</TableCell>
                   <TableCell className="text-xs">{o.encounter_id ? "Referred by Royan" : "Walk-in"}</TableCell>
                   <TableCell className="text-xs capitalize">{String(o.status ?? "").replace(/_/g, " ")}</TableCell>
                   <TableCell>
-                    <Button size="sm" className="h-7 gap-1 text-xs" disabled={bill.isPending} onClick={() => bill.mutate(o.id)}>
-                      <ReceiptText className="h-3 w-3" /> Bill study
+                    <Button size="sm" className="h-7 gap-1 text-xs" disabled={bill.isPending} onClick={() => (Number(o.price) ? bill.mutate({ id: o.id }) : setNaming(o))}>
+                      <ReceiptText className="h-3 w-3" /> {Number(o.price) ? "Bill study" : "Choose and bill"}
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -182,5 +186,41 @@ export function ScancareToBill({ term = "" }: { term?: string }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** An order that only says "X-RAY": the cashier picks the study that was done, so it is priced and named on the bill. */
+function NameStudy({ order, busy, onClose, onBill }: { order: any; busy: boolean; onClose: () => void; onBill: (catalogId: number, price?: number) => void }) {
+  const [q, setQ] = useState("");
+  const [pick, setPick] = useState<any | null>(null);
+  const [price, setPrice] = useState("");
+  const { data, isLoading } = useQuery({ queryKey: ["scancare-price-page"], queryFn: () => api.hospital.radiology.scancarePricePage(), staleTime: 60_000 });
+  const tidy = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  const kind = tidy(order.modality || order.test_name);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const scans: any[] = (data?.rows ?? []).filter((r: any) => r.kind === "scan" && words.every((w) => r.name.toLowerCase().includes(w)));
+  const same = scans.filter((r) => kind && (tidy(r.grp) === kind || tidy(r.name).includes(kind)));
+  const rows = words.length || !same.length ? scans : same;
+  const listed = (r: any) => Number(r.price || r.list_price || 0);
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader><DialogTitle className="text-base">Which study was it?</DialogTitle>
+          <DialogDescription>{order.patient_name}: the order only says “{order.test_name ?? order.modality}”. The study you choose is named and priced on the bill.</DialogDescription></DialogHeader>
+        <Input autoFocus placeholder="Search, e.g. chest, lumbar, knee" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="max-h-64 overflow-y-auto rounded-md border">
+          {isLoading ? <div className="flex justify-center py-6"><Loader2 className="h-4 w-4 animate-spin" /></div> : rows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No study matches.</p>
+            : rows.slice(0, 80).map((r) => (
+              <button key={r.id} type="button" onClick={() => { setPick(r); setPrice(listed(r) ? String(listed(r)) : ""); }}
+                className={cn("flex w-full justify-between gap-3 border-b px-3 py-2 text-left text-sm last:border-0 hover:bg-muted", pick?.id === r.id && "bg-primary/10 font-semibold")}>
+                <span>{r.name}</span><span className="shrink-0 tabular-nums text-muted-foreground">{listed(r) ? naira(listed(r)) : "no price"}</span></button>))}
+        </div>
+        <DialogFooter className="items-center gap-2">
+          {pick && <label className="mr-auto flex items-center gap-2 text-sm">Price ₦<Input type="number" min={1} className="h-9 w-32" value={price} onChange={(e) => setPrice(e.target.value)} /></label>}
+          <Button disabled={!pick || !(Number(price) > 0) || busy} onClick={() => onBill(pick.id, Number(price) !== listed(pick) ? Number(price) : undefined)}>
+            {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Bill it</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

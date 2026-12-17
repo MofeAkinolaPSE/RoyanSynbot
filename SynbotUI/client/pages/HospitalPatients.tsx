@@ -1,4 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -43,6 +44,7 @@ interface Patient {
   phone?: string;
   blood_group?: string;
   hmo_provider?: string;
+  monthly_billing?: boolean;
   hmo_id?: string;
   current_status?: string;
   insurance?: { active?: boolean; hmo_name?: string; plan_name?: string; membership_id?: string };
@@ -289,7 +291,7 @@ export default function HospitalPatients() {
                       ) : "—"}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {(p.hmo_provider || p.insurance?.hmo_name) ? (
+                      {p.monthly_billing ? <MonthlyTag /> : (p.hmo_provider || p.insurance?.hmo_name) ? (
                         <Badge variant="outline" className="text-xs">{p.hmo_provider ?? p.insurance?.hmo_name}</Badge>
                       ) : "—"}
                     </TableCell>
@@ -347,7 +349,7 @@ export default function HospitalPatients() {
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
                     <TableCell className="text-sm">{p.phone || "—"}</TableCell>
-                    <TableCell className="text-sm">{p.hmo_provider || p.insurance?.hmo_name || "—"}</TableCell>
+                    <TableCell className="text-sm">{p.monthly_billing ? <MonthlyTag /> : p.hmo_provider || p.insurance?.hmo_name || "—"}</TableCell>
                     <TableCell className="text-sm">
                       {p.blood_group ? (
                         <span className="flex items-center gap-1">
@@ -430,9 +432,9 @@ export default function HospitalPatients() {
               <Input type="email" value={form.email} onChange={e => field("email", e.target.value)} placeholder="name@example.com — for result reminders" />
             </div>
             <div className="space-y-1">
-              <Label>Blood Group</Label>
+              <Label>Blood Group <span className="font-normal text-muted-foreground">(if known)</span></Label>
               <Select value={form.blood_group} onValueChange={v => field("blood_group", v)}>
-                <SelectTrigger><SelectValue placeholder="Select blood group" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Not known yet" /></SelectTrigger>
                 <SelectContent>
                   {BLOOD_TYPES.map(bt => <SelectItem key={bt} value={bt}>{bt}</SelectItem>)}
                 </SelectContent>
@@ -444,7 +446,7 @@ export default function HospitalPatients() {
             </div>
             <div className="col-span-2 space-y-1">
               <Label>Who pays</Label>
-              <PayerChooser value={payer} onChange={setPayer} />
+              <PayerChooser value={payer} onChange={setPayer} monthly />
             </div>
             <div className="space-y-1">
               <Label>Next of Kin Name</Label>

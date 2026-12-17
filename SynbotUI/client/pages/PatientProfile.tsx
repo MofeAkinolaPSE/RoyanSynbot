@@ -64,6 +64,8 @@ import { PatientImages } from "@/components/radiology/PatientImages";
 import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
 import { RecordTable, CellStack, type RecordColumn } from "@/components/patient/RecordTable";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
+import { MonthlyTag } from "@/components/billing/MonthlyBilling";
+import { ChangePayerDialog } from "@/components/shared/ChangePayer";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -919,13 +921,14 @@ export default function PatientProfile() {
   });
 
   // ── Edit Patient Information (backfill missing demographics) ─────────────────
-  // Name, sex and date of birth say whose record this is: once on file only an administrator changes them (the server
-  // checks the same). A blank one can be filled in by anyone who can edit the patient.
+  // Name, sex and date of birth say whose record this is: once on file, the people who deal with patients change them
+  // (the server checks the same, and keeps the old value). A blank one can be filled in by anyone who can edit the patient.
   const onFile = (k: "first_name" | "last_name" | "date_of_birth" | "gender") => {
     const v = String(patient?.[k] ?? "").trim();
     return ["", "unknown", "not recorded"].includes(v.toLowerCase()) ? "" : k === "date_of_birth" ? v.slice(0, 10) : v;
   };
-  const lockedField = (k: "first_name" | "last_name" | "date_of_birth" | "gender") => !!onFile(k) && !roles.includes("admin");
+  const lockedField = (k: "first_name" | "last_name" | "date_of_birth" | "gender") => !!onFile(k) && !roles.some((r) => ["admin", "management", "ops", "receptionist", "nurse", "doctor", "radiology", "lab", "hmo", "cashier"].includes(r));
+  const [payerOpen, setPayerOpen] = useState(false);
   const openEditPatient = () => {
     setEditPatientForm({
       first_name: onFile("first_name"), last_name: onFile("last_name"), date_of_birth: onFile("date_of_birth"),
@@ -1104,7 +1107,7 @@ export default function PatientProfile() {
         <Card className="order-1 xl:col-span-2 2xl:hidden">
           <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-4 py-2.5 text-sm">
             <span className="font-semibold">{calcAge(patient.date_of_birth)} · <span className="capitalize">{patient.gender ?? "gender not recorded"}</span></span>
-            <span className={insuranceActive ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}>{insurance?.hmo_name ?? patient.hmo_provider ?? (insuranceActive ? "HMO active" : "No HMO")}</span>
+            <span className={insuranceActive ? "text-green-700 dark:text-green-400" : "text-muted-foreground"}>{(patient as any).monthly_billing ? <MonthlyTag /> : insurance?.hmo_name ?? patient.hmo_provider ?? (insuranceActive ? "HMO active" : "No HMO")}</span>
             {(patient.blood_group || patient.genotype) && <span>Blood {[patient.blood_group, patient.genotype].filter(Boolean).join(" · ")}</span>}
             {(patient.allergies ?? []).length > 0 && <span className="font-semibold text-destructive">Allergic: {patient.allergies!.join(", ")}</span>}
             {patient.phone && <span className="whitespace-nowrap">{patient.phone}</span>}
@@ -1146,7 +1149,7 @@ export default function PatientProfile() {
                     : "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-400",
                 )}>
                   {insuranceActive ? <ShieldCheck className="h-3.5 w-3.5" /> : <ShieldOff className="h-3.5 w-3.5" />}
-                  {insurance?.hmo_name ?? patient.hmo_provider ?? (insuranceActive ? "HMO Active" : "No HMO")}
+                  {(patient as any).monthly_billing ? "Monthly billing" : insurance?.hmo_name ?? patient.hmo_provider ?? (insuranceActive ? "HMO Active" : "No HMO")}
                 </div>
                 {insurance?.plan_name && (
                   <p className="text-xs text-muted-foreground">{insurance.plan_name}</p>
@@ -2914,6 +2917,7 @@ export default function PatientProfile() {
         </DialogContent>
       </Dialog>
 
+      {payerOpen && <ChangePayerDialog mrn={patient.mrn} name={fullName} current={(patient as any).monthly_billing ? "Monthly billing" : insurance?.hmo_name ?? patient.hmo_provider} onClose={() => setPayerOpen(false)} />}
       {/* ── Edit Patient Information Dialog ─────────────────────────────── */}
       <Dialog open={editPatientOpen} onOpenChange={setEditPatientOpen}>
         <DialogContent className="sm:max-w-md max-h-[80vh] overflow-y-auto">
@@ -2922,9 +2926,14 @@ export default function PatientProfile() {
             <DialogDescription>Fill in or update {fullName}'s demographics</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
+            <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm">
+              <span className="min-w-0"><span className="block text-xs text-muted-foreground">Who pays</span>
+                <span className="font-medium">{(patient as any).monthly_billing ? "Monthly billing" : insurance?.hmo_name ?? patient.hmo_provider ?? "Private"}</span></span>
+              <Button size="sm" variant="outline" onClick={() => setPayerOpen(true)}>Change who pays</Button>
+            </div>
             {(["first_name", "last_name", "date_of_birth", "gender"] as const).some(lockedField) && (
               <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                Name, gender and date of birth are locked once on file. An administrator can correct them.
+                Name, gender and date of birth are locked once on file. The front desk, the cashier, a nurse, a doctor or Scancare can correct them.
               </p>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

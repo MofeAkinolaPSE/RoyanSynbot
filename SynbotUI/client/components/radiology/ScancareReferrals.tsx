@@ -291,7 +291,8 @@ export function ReferringDoctors() {
   const [labEdit, setLabEdit] = useState("");
 
   const dues = useQuery({ queryKey: ["scancare-dues", from, to], queryFn: () => api.hospital.radiology.referrerDues({ date_from: from, date_to: to }) });
-  const doctors = useQuery({ queryKey: ["scancare-referrers", "all", search], queryFn: () => api.hospital.radiology.referrers({ search: search || undefined, include_inactive: true, limit: 100 }) });
+  const [show, setShow] = useState("");       // which doctors: active, on the list only, paid a rebate or not
+  const doctors = useQuery({ queryKey: ["scancare-referrers", "all", search, show], queryFn: () => api.hospital.radiology.referrers({ search: search || undefined, show: show || undefined, include_inactive: true, limit: 200 }) });
   const payments = useQuery({ queryKey: ["scancare-rebate-payments"], queryFn: () => api.hospital.radiology.rebatePayments() });
   const dueRows: any[] = dues.data?.doctors ?? [];
   const t = dues.data?.totals ?? {};
@@ -435,7 +436,11 @@ export function ReferringDoctors() {
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-base"><Stethoscope className="h-4 w-4 text-primary" /> Referring doctors ({howMany.toLocaleString()})</CardTitle>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select className="h-9 rounded-md border bg-background px-2 text-sm" value={show} onChange={(e) => setShow(e.target.value)} aria-label="Which doctors">
+                <option value="">Every doctor</option><option value="active">Sent a client in the last year</option><option value="never">On the list, no client yet</option>
+                <option value="paid">Paid a rebate before</option><option value="unpaid">Sent clients, never paid</option>
+              </select>
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input className="h-9 w-56 pl-8" placeholder="Search doctor or clinic…" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -459,7 +464,7 @@ export function ReferringDoctors() {
             </TableRow></TableHeader>
             <TableBody>
               {list.length === 0 ? (
-                <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">{search ? "No doctor or clinic matches." : <>No referring doctors yet. Add the first with <b>Add doctor</b>.</>}</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">{search || show ? "No doctor or clinic matches." : <>No referring doctors yet. Add the first with <b>Add doctor</b>.</>}</TableCell></TableRow>
               ) : list.map((r) => (
                 <TableRow key={r.id} className={cn(!r.is_active && "opacity-60")}>
                   <TableCell><div className="text-sm font-medium">Dr {r.name}{!r.is_active && <Badge variant="outline" className="ml-1.5 text-[10px]">inactive</Badge>}</div><div className="text-xs text-muted-foreground">{r.facility}</div></TableCell>

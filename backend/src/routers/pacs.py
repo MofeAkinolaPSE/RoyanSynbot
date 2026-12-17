@@ -215,7 +215,17 @@ async def viewer_proxy(path: str, request: Request):
     if ".." in clean or clean.startswith(_BLOCKED):
         raise HTTPException(status_code=403, detail="Not available in the viewer")
     import httpx
+    from src.services.viewer_look import DRESSED
     url = f"{pacs.ORTHANC_URL}/{clean}"
+    if clean in DRESSED:      # larger buttons, marks that can be seen
+        dress, kind = DRESSED[clean]
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0), auth=pacs._AUTH) as own:
+                r = await own.get(url, params=request.query_params)
+        except httpx.HTTPError:
+            raise HTTPException(status_code=503, detail="The image server is not reachable")
+        return Response(dress(r.content) if r.status_code == 200 else r.content, status_code=r.status_code, media_type=kind,
+                        headers={"Cache-Control": "private, max-age=600"})
     fwd = {k: v for k, v in request.headers.items() if k.lower() in ("accept", "range", "if-none-match", "if-modified-since")}
     client = httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0), auth=pacs._AUTH)
     try:

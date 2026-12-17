@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { useFind } from "@/components/shared/FindBox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +65,7 @@ export default function FeeSchedule() {
 
   // KPIs
   const totalActive = fees.filter(f => f.active).length;
+  const find = useFind("Find a service");
   const totalServices = fees.length;
   const avgPrice = fees.length ? fees.reduce((s, f) => s + Number(f.base_price || 0), 0) / fees.length : 0;
   const categories = Object.keys(summary).length;
@@ -162,6 +164,7 @@ export default function FeeSchedule() {
         ))}
       </div>
 
+      {find.box}
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
         {["all", ...FEE_CATEGORIES].map(cat => (
@@ -211,7 +214,7 @@ export default function FeeSchedule() {
                       <DollarSign className="mx-auto mb-2 h-6 w-6 opacity-30" />No services found
                     </TableCell>
                   </TableRow>
-                ) : fees.map(fee => (
+                ) : find.only(fees).map(fee => (
                   <TableRow key={fee.id} className={cn(!fee.active && "opacity-50")}>
                     <TableCell className="font-medium">{fee.service_name}</TableCell>
                     <TableCell>

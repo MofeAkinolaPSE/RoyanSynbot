@@ -2,6 +2,7 @@ import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useFind } from "@/components/shared/FindBox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,6 +91,7 @@ export default function WardsAndBeds() {
     enabled: selectedWard !== "all",
     staleTime: 30_000,
   });
+  const find = useFind("Find a patient, room or bed in this ward");
   const beds: Bed[] = Array.isArray(bedsData?.beds) ? bedsData.beds : Array.isArray(bedsData) ? bedsData : [];
 
   const totalBeds     = wards.reduce((s, w) => s + (w.total_beds ?? 0), 0);
@@ -265,6 +267,8 @@ export default function WardsAndBeds() {
           ) : bedsLoading ? (
             <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
           ) : (
+            <div className="space-y-3">
+            {find.box}
             <Card>
               <CardContent className="p-0">
                 <Table>
@@ -285,7 +289,7 @@ export default function WardsAndBeds() {
                       <TableRow>
                         <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">No beds found for this ward</TableCell>
                       </TableRow>
-                    ) : beds.map(bed => (
+                    ) : find.only(beds).map(bed => (
                       <TableRow key={bed.id} className="cursor-pointer hover:bg-muted/40"
                         onClick={() => setSelectedBed({ ...bed, ward_name: selectedWardObj?.name } as any)}>
                         <TableCell className="text-sm font-medium">
@@ -319,6 +323,7 @@ export default function WardsAndBeds() {
                 </Table>
               </CardContent>
             </Card>
+            </div>
           )}
         </TabsContent>
       </Tabs>

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useFind } from "@/components/shared/FindBox";
 import { DoneTodayCard, doneByVisit, type DoneRow } from "@/components/shared/DoneTodayCard";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -66,6 +67,7 @@ export default function PharmacyDispensing() {
   const rxList: Prescription[] = Array.isArray(data?.prescriptions) ? data.prescriptions : Array.isArray(data) ? data : [];
   // One queue row per patient visit (walkthrough, 9 Dec 2026): a patient's 2 drugs are one row with a Drugs count;
   // the panel lists them 1, 2, 3 and moves to the next after each dispense.
+  const find = useFind("Find a patient or drug on this list");
   const rxVisits: Prescription[][] = (() => {
     const m = new Map<string, Prescription[]>();
     for (const r of rxList as any[]) {
@@ -176,7 +178,8 @@ export default function PharmacyDispensing() {
 
         {/* ── Prescriptions Tab ─────────────────────────────────────────── */}
         <TabsContent value="prescriptions" className="space-y-4">
-          <div className="mt-4 flex flex-wrap gap-2" data-tour-id="pharmacy-filters">
+          <div className="mt-4">{find.box}</div>
+          <div className="flex flex-wrap gap-2" data-tour-id="pharmacy-filters">
             {["active", "ward", "all", "pending", "partially_dispensed", "dispensed", "cancelled", "returned"].map(s => (
               <button
                 key={s}
@@ -212,7 +215,7 @@ export default function PharmacyDispensing() {
                           <Pill className="mx-auto mb-2 h-6 w-6 opacity-30" />No prescriptions found
                         </TableCell>
                       </TableRow>
-                    ) : rxVisits.map((group, i) => { const rx = group.find(r => r.status === "pending") ?? group[0]; return (
+                    ) : find.only(rxVisits).map((group, i) => { const rx = group.find(r => r.status === "pending") ?? group[0]; return (
                       <TableRow key={rx.id} data-tour-id={i === 0 ? "pharmacy-row" : undefined} onClick={() => openPanel(rx)} className="cursor-pointer hover:bg-muted/50">
                         <TableCell className="font-mono text-xs text-muted-foreground">#{rx.id}</TableCell>
                         <TableCell>

@@ -37,7 +37,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   imaging: "Radiology Charges", ward: "Ward Charges", nursing: "Nursing Charges", procedure: "Procedure Charges",
   surgery: "Surgery Charges", theatre: "Theatre Charges",
 };
-const ITEMISED = new Set(["consultation", "registration", "misc", "other"]);
+const OTHER = new Set(["registration", "misc", "other"]);
 
 function ageFromDob(dob?: string): string {
   if (!dob) return "—";
@@ -166,7 +166,7 @@ export default function HospitalInvoice() {
   if (isLoading) return <Loading />;
   if (error || !data) return <Message text="Couldn't load this invoice." />;
 
-  const { bill, items, patient, encounter, inpatient_lines: inpatientLines, amount_in_words: amountInWords } = data;
+  const { bill, items, patient, encounter, amount_in_words: amountInWords } = data;
   const docCompany = data.company ?? bill?.entity ?? "ROYAN";
   const company = brandOverride ?? normaliseBrand(docCompany);
   const patientName = [patient?.first_name, patient?.middle_name, patient?.last_name].filter(Boolean).join(" ") || "—";
@@ -180,27 +180,50 @@ export default function HospitalInvoice() {
     return <Receipt bill={bill} items={items ?? []} receipts={receipts} r={r} company={company} patientName={patientName} />;
   }
 
-  // Royan's invoice: registration and consultation line by line, everything else one line per department.
-  const grouped: { label: string; code?: string; rate: number | null; qty: number | null; amount: number; pays?: string }[] = [];
+  // Every item by itself under its heading, with the day it was used, so the patient can check what they are charged for
+  // (client, 17 Dec 2026).
+  type Line = { label: string; code?: string; more?: string; on?: string; rate: number; qty: number; amount: number; pays?: string; head?: boolean };
+  let line = 0;
   // an HMO patient can pay for one service themselves: each line says whose it is (client, 17 Dec 2026)
   const split = (items ?? []).some((it: any) => num(it.covered_amount) > 0);
   const whose = (it: any) => (!split ? undefined : num(it.patient_amount) <= 0 ? "HMO covers" : num(it.covered_amount) > 0 ? `HMO ${naira(it.covered_amount)}, patient ${naira(it.patient_amount)}` : "Patient pays");
-  const byCat = new Map<string, { label: string; pays?: string; amount: number }>();
-  for (const it of items ?? []) {
-    const cat = String(it.category ?? "").toLowerCase();
-    const amount = num(it.gross_amount ?? num(it.quantity) * num(it.unit_price));
-    if (ITEMISED.has(cat) || !cat || it.source === "registration" || it.source === "consultation") grouped.push({ label: it.description, code: it.service_code, rate: num(it.unit_price), qty: num(it.quantity), amount, pays: whose(it) });
-    else {
-      const label = CATEGORY_LABEL[cat] ?? `${cat[0].toUpperCase()}${cat.slice(1)} Charges`;
-      const pays = !split ? undefined : num(it.patient_amount) > 0 ? "Patient pays" : "HMO covers";
-      const at = byCat.get(`${label}|${pays}`);
-      byCat.set(`${label}|${pays}`, { label, pays, amount: (at?.amount ?? 0) + amount });
+  const day = (v: any) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" }) : "");
+  const laid = (list: any[], tell: boolean): Line[] => {
+    const heads = new Map<string, any[]>();
+    for (const it of list) {
+      const cat = String(it.category ?? "").toLowerCase();
+      const head = it.source === "room_nights" || cat === "ward" ? "Bed and Room" : it.source === "registration" || cat === "consultation" ? "Registration and Doctors' Fees"
+        : CATEGORY_LABEL[cat] ?? (OTHER.has(cat) || !cat ? "Other Charges" : `${cat[0].toUpperCase()}${cat.slice(1)} Charges`);
+      heads.set(head, [...(heads.get(head) ?? []), it]);
     }
-  }
-  byCat.forEach(({ label, pays, amount }) => grouped.push({ label, rate: amount, qty: null, amount, pays }));
-  if (admitted) for (const l of inpatientLines ?? []) grouped.push({ label: `${l.service_name}${l.charged_at ? ` (${fmtDate(l.charged_at)})` : ""}`, rate: num(l.unit_price), qty: num(l.quantity), amount: num(l.total) });
+    return Array.from(heads).flatMap(([label, mine]) => {
+      const rows: Line[] = mine.map((it) => ({
+        label: it.description, code: it.service_code, more: [it.unit && num(it.quantity) ? `${num(it.quantity)} ${it.unit}` : "", it.how].filter(Boolean).join(" · "),
+        on: day(it.used_at), rate: num(it.unit_price), qty: num(it.quantity), amount: num(it.gross_amount ?? num(it.quantity) * num(it.unit_price)), pays: tell ? whose(it) : undefined }));
+      return [{ label, head: true, rate: 0, qty: 0, amount: rows.reduce((n, r) => n + r.amount, 0) }, ...rows];
+    });
+  };
+  const grouped = laid(items ?? [], true);
+  const since = laid(data.open_items ?? [], false);      // used since, on no bill yet
   const regId = `${company === "SCANCARE" ? "SC" : "RO"}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
   const cell = "border border-gray-500 px-2 py-1";
+  const rowsOf = (lines: Line[]) => lines.map((g, i) => g.head ? (
+    <tr key={i} className="break-after-avoid bg-gray-50 font-semibold">
+      <td className={cell} colSpan={5}>{g.label}</td>
+      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
+    </tr>
+  ) : (
+    <tr key={i} className="break-inside-avoid align-top">
+      <td className={`${cell} text-center`}>{(line += 1)}</td>
+      <td className={`${cell} whitespace-nowrap`}>{g.on}</td>
+      <td className={`${cell} break-words`}><span className="uppercase">{g.label}</span>
+        {(g.more || g.code) && <span className="block text-xs text-gray-600">{[g.more, g.code && `Code ${g.code}`].filter(Boolean).join(" · ")}</span>}
+        {g.pays && <span className="block text-xs text-gray-600">{g.pays}</span>}</td>
+      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.rate)}</td>
+      <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>{g.qty}</td>
+      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
+    </tr>
+  ));
 
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
@@ -216,26 +239,26 @@ export default function HospitalInvoice() {
             <div><span className="text-gray-600">Patient ID :</span> <span className="font-mono">{patient?.mrn ?? "—"}</span></div>
             <div><span className="text-gray-600">Primary Care Provider :</span> <span>{data.doctor ?? encounter?.consulting_doctor ?? "—"}</span></div>
             <div><span className="text-gray-600">Sex / Age :</span> <span className="capitalize">{patient?.gender ?? "—"} / {ageFromDob(patient?.date_of_birth)} Year</span></div>
-            <div><span className="text-gray-600">Bill No :</span> <span className="font-mono">{bill.bill_number}</span></div>
+            <div><span className="text-gray-600">Bill No :</span> <span className="font-mono break-words">{bill.bill_number}</span></div>
             <div><span className="text-gray-600">Date :</span> <span>{fmtDate(bill.billed_at)}</span></div>
           </div>
         </div>
 
-        {/* Fixed column widths: the item column takes the slack; code, rate, qty and amount never wrap. */}
+        {/* Fixed column widths: the item column takes the slack; date, rate, qty and amount never wrap. */}
         <table className="w-full table-fixed border-collapse text-sm mb-3">
           <colgroup>
             <col className="w-[7%]" />
+            <col className="w-[11%]" />
             <col />
-            <col className="w-[16%]" />
-            <col className="w-[15%]" />
+            <col className="w-[14%]" />
             <col className="w-[8%]" />
             <col className="w-[17%]" />
           </colgroup>
           <thead className="bg-gray-100">
             <tr className="whitespace-nowrap">
               <th className={`${cell} text-center`}>S/N</th>
+              <th className={`${cell} text-left`}>Date</th>
               <th className={`${cell} text-left`}>Item</th>
-              <th className={`${cell} text-left`}>Code</th>
               <th className={`${cell} text-right`}>Rate (₦)</th>
               <th className={`${cell} text-center`}>Qty</th>
               <th className={`${cell} text-right`}>Amount (₦)</th>
@@ -245,16 +268,7 @@ export default function HospitalInvoice() {
             <tr><td className={`${cell} font-semibold italic`} colSpan={6}>{admitted ? "Inpatient Charges" : "Outpatient Charges"}</td></tr>
             {grouped.length === 0 ? (
               <tr><td colSpan={6} className={`${cell} text-center text-gray-500`}>No charges recorded</td></tr>
-            ) : grouped.map((g, i) => (
-              <tr key={i} className="align-top">
-                <td className={`${cell} text-center`}>{i + 1}</td>
-                <td className={`${cell} uppercase break-words`}>{g.label}{g.pays && <span className="block text-xs normal-case text-gray-600">{g.pays}</span>}</td>
-                <td className={`${cell} font-mono text-xs whitespace-nowrap overflow-hidden text-ellipsis`} title={g.code ?? ""}>{g.code ?? ""}</td>
-                <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{g.rate === null ? "" : plain(g.rate)}</td>
-                <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>{g.qty === null ? "-" : g.qty}</td>
-                <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
-              </tr>
-            ))}
+            ) : rowsOf(grouped)}
             <tr className="font-semibold">
               <td className={cell} colSpan={5}><span className="float-right">Total</span></td>
               <td className={`${cell} text-right`}>{naira(bill.total_amount)}</td>
@@ -271,6 +285,15 @@ export default function HospitalInvoice() {
           </tbody>
         </table>
 
+        {since.length > 0 && (
+          <div className="mb-3 text-sm">
+            <p className="mb-1 font-semibold">Used since, not on this bill yet: {naira(data.not_billed)}</p>
+            <table className="w-full table-fixed border-collapse">
+              <colgroup><col className="w-[7%]" /><col className="w-[11%]" /><col /><col className="w-[14%]" /><col className="w-[8%]" /><col className="w-[17%]" /></colgroup>
+              <tbody>{rowsOf(since)}</tbody>
+            </table>
+          </div>
+        )}
         <div className="flex items-start justify-between gap-6 text-sm mb-10">
           <div>
             <p className="text-gray-600">Amount Chargeable (in words)</p>
@@ -288,11 +311,9 @@ export default function HospitalInvoice() {
         <div className="space-y-6 text-sm">
           <div className="border border-gray-500 px-4 pt-2 pb-2 text-center">
             <p className="font-bold">For {companyOf(company).name}</p>
-            {/* until staff signatures are on file, each signatory's name and role stand in for the signature */}
-            <div className="mt-3 grid grid-cols-4 gap-6 text-xs">
-              {([["bill_manager", "Bill Manager"], ["cashier", "Cashier"], ["med_supdt", "Med. Supdt."], ["authorised", "Authorised Signatory"]] as const).map(([k, label]) => (
-                <Signatory key={k} label={label} person={data.signatories?.[k]} />
-              ))}
+            {/* only the cashier signs (client, 17 Dec 2026) */}
+            <div className="mx-auto mt-3 w-56 text-xs">
+              <Signatory label="Cashier" person={data.signatories?.cashier} />
             </div>
           </div>
         </div>

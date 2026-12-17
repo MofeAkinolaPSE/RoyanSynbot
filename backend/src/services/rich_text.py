@@ -12,9 +12,9 @@ import re
 from html.parser import HTMLParser
 from typing import List, Optional, Tuple
 
-_RICH = re.compile(r"</?(b|strong|i|em|u|s|strike|p|div|br|ul|ol|li|span|font|h[1-4]|blockquote|sub|sup)\b[^>]*>", re.I)
+_RICH = re.compile(r"</?(b|strong|i|em|u|s|strike|p|div|br|ul|ol|li|span|font|h[1-4]|blockquote|sub|sup|table|tbody|tr|td|th)\b[^>]*>", re.I)
 _ALLOWED = {"b", "strong", "i", "em", "u", "s", "strike", "p", "div", "br", "ul", "ol", "li", "span", "font",
-            "h1", "h2", "h3", "h4", "blockquote", "sub", "sup"}
+            "h1", "h2", "h3", "h4", "blockquote", "sub", "sup", "table", "tbody", "tr", "td", "th"}
 _DROP = {"script", "style", "iframe", "object", "embed", "template", "head", "title", "meta", "link", "xml"}
 _STYLE_OK = {
     "text-align": re.compile(r"^(left|right|center|justify)$"),
@@ -47,6 +47,8 @@ def _clean_attrs(tag: str, attrs) -> str:
                         decls.append(f"{p}: {val}")
             if decls:
                 out.append(f'style="{html.escape("; ".join(decls))}"')
+        elif k == "colspan" and tag in ("td", "th") and re.fullmatch(r"[1-9]", v):
+            out.append(f'colspan="{v}"')
         elif k == "align" and v.lower() in ("left", "right", "center", "justify"):
             out.append(f'align="{v.lower()}"')
         elif k == "size" and tag == "font" and re.fullmatch(r"[1-7]", v):
@@ -110,11 +112,32 @@ def sanitize(s: Optional[str]) -> Optional[str]:
     return "".join(p.out) + "".join(f"</{t}>" for t in reversed(p.open))
 
 
+TABLE = re.compile(r"<table\b.*?</table>", re.I | re.S)
+
+
+def table_rows(markup: str) -> List[List[Tuple[str, int]]]:
+    """A table as rows of (cell markup, columns it spans)."""
+    return [[(c.group(2).strip(), int((re.search(r'colspan="(\d)"', c.group(1)) or [0, 1])[1]))
+             for c in re.finditer(r"<t[dh]\b([^>]*)>(.*?)</t[dh]>", row, re.I | re.S)]
+            for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", markup, re.I | re.S)]
+
+
+def _table_words(markup: str) -> str:
+    words = lambda c: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c)).strip()
+    out = []
+    for row in table_rows(markup):
+        cells = [words(c) for c, _ in row]
+        if cells:
+            out.append((f"{cells[0]}: " if cells[0] else "") + (" " * 8).join(cells[1:]))
+    return "\n".join(out)
+
+
 def to_plain(s: Optional[str]) -> str:
     """The words, with line breaks for paragraphs and bullets for list items."""
     t = s or ""
     if not is_rich(t):
         return html.unescape(t)
+    t = TABLE.sub(lambda m: "\n" + _table_words(m.group(0)) + "\n", t)
     t = t.replace("\n", "<br>")
     t = re.sub(r"<br\s*/?>", "\n", t, flags=re.I)
     t = re.sub(r"<li\b[^>]*>", "\n• ", t, flags=re.I)

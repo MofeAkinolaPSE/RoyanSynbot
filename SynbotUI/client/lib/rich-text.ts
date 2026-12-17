@@ -5,13 +5,13 @@
  * raw newline is a line break, so code that joins sections with "\n" (e.g. "FINDINGS:") still works.
  */
 
-const RICH_TAG = /<\/?(b|strong|i|em|u|s|strike|p|div|br|ul|ol|li|span|font|h[1-4]|blockquote|sub|sup)\b[^>]*>/i;
+const RICH_TAG = /<\/?(b|strong|i|em|u|s|strike|p|div|br|ul|ol|li|span|font|h[1-4]|blockquote|sub|sup|table|tbody|tr|td|th)\b[^>]*>/i;
 
 /** Does this text carry formatting (HTML), or is it plain text? */
 export const isRich = (s?: string | null): boolean => !!s && RICH_TAG.test(s);
 
 const ALLOWED = new Set(["B", "STRONG", "I", "EM", "U", "S", "STRIKE", "P", "DIV", "BR", "UL", "OL", "LI", "SPAN", "FONT",
-  "H1", "H2", "H3", "H4", "BLOCKQUOTE", "SUB", "SUP"]);
+  "H1", "H2", "H3", "H4", "BLOCKQUOTE", "SUB", "SUP", "TABLE", "TBODY", "TR", "TD", "TH"]);
 const DROP_WITH_CONTENT = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "HEAD", "TITLE", "META", "LINK", "XML"]);
 const STYLE_OK: Record<string, RegExp> = {
   "text-align": /^(left|right|center|justify)$/,
@@ -31,7 +31,7 @@ function cleanNode(node: Node, doc: Document): void {
     const el = child as HTMLElement;
     if (DROP_WITH_CONTENT.has(el.tagName)) { el.remove(); continue; }
     cleanNode(el, doc);
-    if (!ALLOWED.has(el.tagName)) {        // unknown tag (a, table, o:p from Word...): keep its text, drop the tag
+    if (!ALLOWED.has(el.tagName)) {        // unknown tag (a, o:p from Word...): keep its text, drop the tag
       const frag = doc.createDocumentFragment();
       while (el.firstChild) frag.appendChild(el.firstChild);
       el.replaceWith(frag);
@@ -41,10 +41,12 @@ function cleanNode(node: Node, doc: Document): void {
       .filter(([k, v]) => k && v && STYLE_OK[k]?.test(v)).map(([k, v]) => `${k}: ${v}`).join("; ");
     const align = el.getAttribute("align");
     const size = el.tagName === "FONT" ? el.getAttribute("size") : null;
+    const span = el.tagName === "TD" || el.tagName === "TH" ? el.getAttribute("colspan") : null;
     for (const a of Array.from(el.attributes)) el.removeAttribute(a.name);
     if (style) el.setAttribute("style", style);
     if (align && /^(left|right|center|justify)$/i.test(align)) el.setAttribute("align", align.toLowerCase());
     if (size && /^[1-7]$/.test(size)) el.setAttribute("size", size);
+    if (span && /^[1-9]$/.test(span)) el.setAttribute("colspan", span);
   }
 }
 
@@ -78,14 +80,14 @@ export function toHtml(s?: string | null): string {
 export function richToPlain(s?: string | null): string {
   const t = String(s ?? "");
   if (!isRich(t)) return decodeEntities(t);
-  const withBreaks = t.replace(/\n/g, "<br>")
+  const withBreaks = t.replace(/<\/(td|th)>\s*(?=<t[dh])/gi, "    ").replace(/<\/tr>/gi, "\n").replace(/\n/g, "<br>")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<li\b[^>]*>/gi, "\n• ")
     .replace(/<\/(p|div|h[1-4]|blockquote|li|ul|ol)>/gi, "\n");
   return decodeEntities(withBreaks.replace(/<[^>]+>/g, "")).replace(/\n{3,}/g, "\n\n").trim();
 }
 
-const FORMATTING = "b,strong,i,em,u,s,strike,font,ul,ol,h1,h2,h3,h4,blockquote,sub,sup,[style],[align]";
+const FORMATTING = "table,b,strong,i,em,u,s,strike,font,ul,ol,h1,h2,h3,h4,blockquote,sub,sup,[style],[align]";
 
 /** What the editor's content is stored as: plain text when nothing is formatted, else sanitised HTML on one line. */
 export function fromEditor(el: HTMLElement): string {

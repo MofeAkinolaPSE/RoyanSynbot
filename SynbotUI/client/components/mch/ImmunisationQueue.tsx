@@ -81,7 +81,9 @@ export function ImmunisationQueue() {
                 <Badge key={i} variant="outline" className={cn("gap-1 text-xs", v.paid ? "border-green-600/50 text-green-700 dark:text-green-400" : "border-amber-400 text-amber-700")}>
                   <Syringe className="h-3 w-3" />{v.name}: {v.paid ? "paid, give it" : "not paid yet"}</Badge>
               ))}
-              {!r.to_give?.length && !r.given_today?.length && <Badge variant="outline" className="text-xs text-muted-foreground">Vaccine to choose and pay for at the cashier</Badge>}
+              {!r.to_give?.length && !r.given_today?.length && ((r.due_now ?? []).length > 0
+                ? <Badge variant="outline" className="whitespace-normal text-xs">Due now: {r.due_now.map((v: any) => v.name).join(", ")}. To pay for at the cashier</Badge>
+                : <Badge variant="outline" className="text-xs text-muted-foreground">Vaccine to choose and pay for at the cashier</Badge>)}
               {r.owed > 0 && <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">₦{Number(r.owed).toLocaleString()} to pay</Badge>}
               <div className="ml-auto flex gap-1.5">
                 <Button size="sm" className="h-7 text-xs" onClick={() => navigate(`/hospital/immunisation/${r.patient_id}?encounter=${r.encounter_id}`)}>

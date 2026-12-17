@@ -136,7 +136,7 @@ def running_bill(encounter_id: int) -> Dict[str, Any]:
     total = round(sum(x["total"] for x in lines), 2)
     on_bills = round(sum(x["total"] for x in lines if x["state"] != "open"), 2)
     return {"groups": groups, "total": total, "on_bills": on_bills, "not_billed": round(total - on_bills, 2), "paid": round(paid, 2),
-            "hmo_covered": float(owed["hmo"]), "discount": float(owed["discount"]), "asked": asked,
+            "bills": stay_bills(encounter_id), "hmo_covered": float(owed["hmo"]), "discount": float(owed["discount"]), "asked": asked,
             "asked_total": round(sum(a["total"] for a in asked), 2),
             "no_room_rate": any(x["kind"] == "room" and not x["priced"] for x in lines)}
 
@@ -145,10 +145,11 @@ def open_stays() -> List[Dict[str, Any]]:
     """Everyone in a bed now with what their stay has run up and not been billed: the cashier's running list."""
     with tx() as conn:
         stays = q(conn, """SELECT b.current_encounter_id AS encounter_id, b.current_patient_id AS patient_id, b.bed_number, b.admitted_at,
-                                  w.name AS ward, p.mrn AS patient_mrn, p.first_name || ' ' || p.last_name AS patient_name, e.payer_type
+                                  w.name AS ward, p.mrn AS patient_mrn, p.first_name || ' ' || p.last_name AS patient_name, e.payer_type,
+                                  EXISTS (SELECT 1 FROM royan_monthly_accounts m WHERE m.patient_id = p.id AND m.active) AS monthly
                            FROM royan_beds b JOIN royan_encounters e ON e.id = b.current_encounter_id
                            JOIN royan_patients p ON p.id = e.patient_id LEFT JOIN royan_wards w ON w.id = b.ward_id
-                           ORDER BY w.name, b.bed_number""")
+                           ORDER BY upper(p.first_name), upper(p.last_name), b.id""")
         from src.services.hope_inpatients import first_admitted
         came_in = first_admitted([s["encounter_id"] for s in stays])      # carried over from Hope: when they really came in
         for s in stays:
@@ -157,20 +158,96 @@ def open_stays() -> List[Dict[str, Any]]:
             s["items"] = len(items)
             s["not_billed"] = round(sum(i["quantity"] * i["unit_price"] for i in items), 2)
             s["unpriced"] = sum(1 for i in items if not i["priced"])
+            s["to_pay"] = 0.0
+        owed = {int(r["encounter_id"]): float(r["owed"]) for r in q(conn, """SELECT b.encounter_id, SUM(GREATEST(b.patient_balance - COALESCE(p.paid, 0), 0)) AS owed
+                    FROM royan_billing b LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments
+                         WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') p ON TRUE
+                    WHERE b.encounter_id = ANY(%s) AND b.status NOT IN ('void', 'waived', 'written_off') GROUP BY 1""",
+                    ([s["encounter_id"] for s in stays],))}
+        for s in stays:
+            s["to_pay"] = round(owed.get(int(s["encounter_id"]), 0.0), 2)
     return stays
 
 
+def _joinable(conn, encounter_id: int, entity: str) -> List[int]:
+    """The stay's bills that can still be rewritten: not paid in part, no discount, no claim sent, not released."""
+    return [int(r["id"]) for r in q(conn, """SELECT b.id FROM royan_billing b WHERE b.encounter_id = %s AND b.entity = %s
+                    AND b.status IN ('pending', 'disputed') AND b.external_source IS NULL AND b.released_at IS NULL
+                    AND COALESCE(b.discount, 0) = 0 AND COALESCE(b.discount_status, 'none') <> 'pending'
+                    AND NOT EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void')
+                    AND NOT EXISTS (SELECT 1 FROM royan_insurance_claims c WHERE c.billing_id = b.id)
+                    ORDER BY b.id""", (encounter_id, entity))]
+
+
+def stay_bills(encounter_id: int) -> List[Dict[str, Any]]:
+    """The stay's bills that stand, with what is still to pay on each."""
+    with tx() as conn:
+        rows = q(conn, """SELECT b.id, b.bill_number, b.status, b.entity, b.patient_id, b.encounter_id, b.patient_balance,
+                                 COALESCE(b.hmo_covered, 0) AS hmo_covered, COALESCE(p.paid, 0) AS amount_paid,
+                                 CASE WHEN b.status IN ('waived', 'written_off') THEN 0 ELSE GREATEST(b.patient_balance - COALESCE(p.paid, 0), 0) END AS outstanding
+                          FROM royan_billing b LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments
+                               WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') p ON TRUE
+                          WHERE b.encounter_id = %s AND b.status <> 'void' ORDER BY b.id""", (encounter_id,))
+    for r in rows:
+        for k in ("patient_balance", "hmo_covered", "amount_paid", "outstanding"):
+            r[k] = round(float(r[k] or 0), 2)
+    return rows
+
+
+def open_items(encounter_id: int, entity: str = "ROYAN") -> List[Dict[str, Any]]:
+    """What the stay has used that is on no bill yet, for the printed invoice."""
+    with tx() as conn:
+        return [{k: i.get(k) for k in ("description", "category", "quantity", "unit_price", "source", "source_id", "service_code")}
+                for i in unbilled(conn, encounter_id).get(entity, [])]
+
+
+def rest_of_stay(encounter_id: int, bill_id: int) -> Optional[Dict[str, Any]]:
+    """For the cashier with one bill of an admitted patient open: what the stay owes besides it. None for a visit
+    without a bed."""
+    with tx() as conn:
+        e = q1(conn, "SELECT bed_id, encounter_type FROM royan_encounters WHERE id = %s", (encounter_id,))
+        if not e or not (e["bed_id"] or (e["encounter_type"] or "") == "inpatient"):
+            return None
+        waiting = [i for g in unbilled(conn, encounter_id).values() for i in g]
+    others = [b for b in stay_bills(encounter_id) if b["id"] != bill_id and b["outstanding"] > 0.009]
+    new = round(sum(i["quantity"] * i["unit_price"] for i in waiting), 2)
+    return {"encounter_id": encounter_id, "not_billed": new, "waiting": len(waiting), "bills": others,
+            "more": round(new + sum(b["outstanding"] for b in others), 2)}
+
+
+def _join(encounter_id: int, entity: str, bill_ids: List[int], new: List[Dict[str, Any]], user: Dict[str, Any], notes: str) -> Dict[str, Any]:
+    """One bill in place of several: the old ones are voided (the books follow) and their lines raised again on one."""
+    from src.routers import billing_hospital as bh
+    with tx() as conn:
+        old = q(conn, "SELECT * FROM royan_bill_items WHERE billing_id = ANY(%s) ORDER BY billing_id, id", (bill_ids,))
+        first = q1(conn, "SELECT patient_id, stage FROM royan_billing WHERE id = %s", (bill_ids[0],))
+    items = [bh.line_again(i) for i in old]
+    for b in bill_ids:
+        bh.void_bill(b, bh.VoidRequest(reason="Joined into one bill for the stay"), user)
+    out = bh.create_coverage_bill(encounter_id, int(first["patient_id"]), items + new, user, entity=entity, stage=first["stage"] or "services", notes=notes)
+    if out["bill"].get("id"):
+        bh._lines_moved([int(i["id"]) for i in old], out["bill"]["id"])
+    return out["bill"]
+
+
 def bill_stay(encounter_id: int, user: Dict[str, Any], notes: str = "Ward stay") -> Dict[str, Any]:
-    """Put everything not billed yet on a bill (one for Royan, one for Scancare). Nothing new: no bill."""
+    """One bill for the whole stay (one for Royan, one for Scancare): what is new joins the bill not paid yet, and
+    several unpaid bills become one (client, 17 Dec 2026: the cashier saw one drug, not the stay). A bill with money on
+    it stays as it is, and what came after goes on the next. Nothing new and one bill already: nothing is done."""
     from src.routers.billing_hospital import create_coverage_bill
     with tx() as conn:
         enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (encounter_id,))
         if not enc:
             raise LookupError(f"Visit {encounter_id} not found")
         groups = unbilled(conn, encounter_id)
-    bills = [create_coverage_bill(encounter_id, int(enc["patient_id"]), [{k: v for k, v in i.items() if k != "priced"} for i in items],
-                                  user, entity=entity, stage="services", notes=notes)["bill"]
-             for entity, items in groups.items() if items]
+        held = {entity: _joinable(conn, encounter_id, entity) for entity in groups}
+    bills = []
+    for entity, items in groups.items():
+        new = [{k: v for k, v in i.items() if k != "priced"} for i in items]
+        if held[entity] and (new or len(held[entity]) > 1):
+            bills.append(_join(encounter_id, entity, held[entity], new, user, notes))
+        elif new:
+            bills.append(create_coverage_bill(encounter_id, int(enc["patient_id"]), new, user, entity=entity, stage="services", notes=notes)["bill"])
     return {"bills": bills, "total": round(sum(i["quantity"] * i["unit_price"] for g in groups.values() for i in g), 2),
             "unpriced": [i["description"] for g in groups.values() for i in g if not i["priced"]]}
 

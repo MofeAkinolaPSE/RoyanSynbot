@@ -15,7 +15,10 @@ import {
   DollarSign, RefreshCw, Loader2, ReceiptText, Building, AlertCircle,
   User, FilePlus2, AlertTriangle,
 } from "lucide-react";
+import { MonthlyBilling, useMonthlyAccounts } from "@/components/billing/MonthlyBilling";
+import { Segmented } from "@/components/shared/Segmented";
 import { OpenStays } from "@/components/billing/OpenStays";
+import { ScancareDayReport } from "@/components/billing/ScancareDayReport";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { motion } from "framer-motion";
@@ -183,11 +186,17 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
     refetchInterval: 30_000,
     enabled: !scancare,
   });
-  const unbilled: UnbilledEncounter[] = Array.isArray(unbilledData?.encounters) ? unbilledData.encounters : [];
+  const unbilled: UnbilledEncounter[] = (Array.isArray(unbilledData?.encounters) ? unbilledData.encounters as UnbilledEncounter[] : [])
+    .slice().sort((a, b) => String(a.patient_name ?? "").localeCompare(String(b.patient_name ?? "")));     // by name, as they are looked for
   // Came only for a test and nothing chosen yet (registered at the front desk as lab / scan only)
   const { data: staysData } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000, enabled: !scancare });
   const { data: scansData } = useQuery({ queryKey: ["scancare-overview", "unbilled"], queryFn: () => api.hospital.radiology.scancareOverview(), refetchInterval: 60_000, enabled: scancare });
   const stayCount: number = (staysData?.stays ?? []).filter((s: any) => s.items > 0).length;
+  const { data: monthlyData } = useMonthlyAccounts(!scancare);
+  const monthlyCount: number = (monthlyData?.accounts ?? []).filter((a: any) => a.items > 0).length;
+  const [waitingKind, setWaitingKind] = useState<"all" | "inpatient" | "monthly" | "outpatient">("all");
+  const shows = (k: string) => waitingKind === "all" || waitingKind === k;
+  // a monthly tab is not waiting for anything until the month ends, so it is not counted in red
   const awaiting = scancare ? (scansData?.unbilled ?? []).length : unbilled.length + stayCount;
   const isServiceOnly = (e: UnbilledEncounter) => ["lab", "scan", "investigation", "pharmacy", "immunisation"].includes(e.visit_purpose ?? "");
   const waitingTests = unbilled.filter((e) => isServiceOnly(e) && !e.unbilled_orders);
@@ -362,6 +371,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{awaiting}</span>
             )}
           </TabsTrigger>
+          {scancare && <TabsTrigger value="report" data-tour-id="scancare-report-tab">Daily sales report</TabsTrigger>}
           {!patientIdFilter && <TabsTrigger value="day" data-tour-id="billing-day-tab">End of day</TabsTrigger>}
         </TabsList>
 
@@ -484,7 +494,12 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               <ScancareToBill term={term} />
             </div>
           ) : <>
-          {!term && !clinic && <OpenStays />}
+          <Segmented className="mt-4" label="Which bills" value={waitingKind} onChange={setWaitingKind} options={[
+            { value: "all", label: "All" }, { value: "inpatient", label: "Inpatients", count: stayCount },
+            { value: "monthly", label: "Monthly billing", count: monthlyCount }, { value: "outpatient", label: "Outpatients", count: unbilled.length }]} />
+          {shows("inpatient") && !clinic && <OpenStays term={term} />}
+          {shows("monthly") && !clinic && <MonthlyBilling term={term} />}
+          {shows("outpatient") && <>
           <h3 className="pt-2 text-sm font-semibold">Outpatients</h3>
           <p className="text-xs text-muted-foreground">
             Visits with something not billed yet: drugs, tests, scans or procedures ordered but not on a bill, or a visit routed to billing with no bill.
@@ -520,7 +535,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
                       <TableCell className="text-xs">{e.seen_at ?? e.department ?? "—"}{e.chief_complaint && e.chief_complaint !== e.seen_at && <span className="block max-w-[180px] truncate text-muted-foreground">{e.chief_complaint}</span>}</TableCell>
                       <TableCell className="max-w-[280px] text-xs">{e.unbilled_orders ? <>{(e.waiting_for ?? []).slice(0, 3).map((w, i) => <span key={i} className="line-clamp-1">{w}</span>)}
                           {e.unbilled_orders > 3 && <span className="text-muted-foreground">and {e.unbilled_orders - 3} more</span>}</>
-                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">{e.visit_purpose === "immunisation" ? "came for a vaccine: choose it" : "came for a test or medicines: choose them"}</span>
+                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">{e.visit_purpose === "immunisation" ? ((e as any).vaccines_due?.length ? `due: ${(e as any).vaccines_due.map((v: any) => v.name).join(", ")}` : "came for a vaccine: choose it") : "came for a test or medicines: choose them"}</span>
                         : <span className="text-muted-foreground">no bill</span>}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{fmtDate(e.created_at)}</TableCell>
                       <TableCell className="w-[1%] text-right" onClick={(ev) => ev.stopPropagation()}>
@@ -532,7 +547,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
                         )}
                         {!e.unbilled_orders && isServiceOnly(e) && (
                           <Button size="sm" className="h-7 gap-1 bg-teal-600 px-2 text-xs text-white hover:bg-teal-700" onClick={() => chooseTests(e)}>
-                            <FlaskConical className="h-3.5 w-3.5" /> {e.visit_purpose === "immunisation" ? "Choose the vaccine" : "Choose them"}
+                            <FlaskConical className="h-3.5 w-3.5" /> {e.visit_purpose === "immunisation" ? ((e as any).vaccines_due?.length ? "Bill the vaccine" : "Choose the vaccine") : "Choose them"}
                           </Button>
                         )}
                       </TableCell>
@@ -543,6 +558,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
             </CardContent>
           </Card>
           </>}
+          </>}
         </TabsContent>
         {/* Search any patient and read their whole account, including bills
             from before go-live. The Bills worklist deliberately hides those. */}
@@ -551,6 +567,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
         </TabsContent>
 
         {/* Cashier end of day: cash / POS / transfer taken, counted against the drawer (6.4) */}
+        {scancare && <TabsContent value="report" className="space-y-4"><ScancareDayReport /></TabsContent>}
         <TabsContent value="day" className="space-y-4">
           <CashierDayPanel />
         </TabsContent>

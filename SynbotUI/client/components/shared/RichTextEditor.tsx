@@ -89,6 +89,14 @@ export function RichTextEditor({ value, onChange, placeholder, minRows = 4, clas
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== "Tab") return;
     e.preventDefault();
+    const at = window.getSelection()?.anchorNode;
+    const cell = (at instanceof Element ? at : at?.parentElement)?.closest("td,th");
+    if (cell) {        // Tab goes to the next box of a table, as in Word
+      const all = Array.from(cell.closest("table")!.querySelectorAll("td"));
+      const next = all[all.indexOf(cell as HTMLTableCellElement) + (e.shiftKey ? -1 : 1)];
+      if (next) { const r = document.createRange(); r.selectNodeContents(next); const s = window.getSelection(); s?.removeAllRanges(); s?.addRange(r); }
+      return;
+    }
     const inList = on("insertUnorderedList") || on("insertOrderedList");
     if (e.shiftKey) exec("outdent");
     else if (inList) exec("indent");

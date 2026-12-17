@@ -1,5 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -251,6 +251,29 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const isOpen = OPEN_BILL_STATUSES.includes(status as any);
   const outstanding = Number(bill.outstanding ?? 0);
   // The cashier confirms rather than types: the amount is filled with what is outstanding (change it for a part payment).
+  // An admitted patient's bill holds the whole stay (client, 17 Dec 2026): what was used since, and the stay's other
+  // unpaid bills, are put on one bill before the money is taken.
+  const stay = data?.stay;
+  const gathered = useRef(false);
+  const gather = useMutation({
+    mutationFn: () => api.hospital.billing.billStay(stay.encounter_id),
+    onSuccess: (r: any) => {
+      const mine = (r?.stay_bills ?? []).filter((b: any) => (b.entity ?? "ROYAN") === (bill.entity ?? "ROYAN"));
+      const next = mine.find((b: any) => String(b.id) === billId) ?? [...mine].reverse().find((b: any) => b.outstanding > 0) ?? mine[mine.length - 1];
+      setPaymentForm((f) => ({ ...f, amount: "" }));
+      invalidateAll();
+      for (const k of ["open-stays", "encounter-charges", "patient-owed"]) void qc.invalidateQueries({ queryKey: [k] });
+      if (next && String(next.id) !== billId) { setBillId(String(next.id)); toast({ title: `The whole stay is on bill ${next.bill_number}` }); }
+    },
+    onError: (e: any) => toast({ title: "Could not put the stay on one bill", description: e?.message, variant: "destructive" }),
+  });
+  const canGather = !!stay && (stay.waiting > 0 || (standingPayments.length === 0 && isOpen && stay.bills.some((b: any) => b.status !== "partial" && b.entity === (bill.entity ?? "ROYAN"))));
+  useEffect(() => {
+    if (!paymentFormOpen || !canGather || gathered.current || gather.isPending) return;
+    gathered.current = true;
+    gather.mutate();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paymentFormOpen, canGather]);
   const openReceive = () => { setPaymentForm({ ...emptyPayment, amount: outstanding > 0 ? String(outstanding) : "" }); setPaymentFormOpen(true); setTab("payments"); };
   useEffect(() => {
     if (paymentFormOpen && !paymentForm.amount && data?.bill && outstanding > 0) setPaymentForm((f) => ({ ...f, amount: String(outstanding) }));
@@ -328,6 +351,20 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
                   <InvoiceRecalls kind="BILL" id={bill.id} />
+                  {stay && stay.more > 0 && (
+                    <div className="space-y-2 rounded-md border-2 border-primary/40 bg-primary/5 px-3 py-2 text-sm" data-tour-id="bill-rest-of-stay">
+                      <p className="font-semibold">This stay has {naira(stay.more)} more to pay</p>
+                      <p className="text-xs text-muted-foreground">
+                        {[stay.waiting > 0 && `${stay.waiting} item${stay.waiting === 1 ? "" : "s"} not billed yet (${naira(stay.not_billed)})`,
+                          ...stay.bills.map((b: any) => `bill ${b.bill_number}${b.entity === "SCANCARE" ? " (Scancare)" : ""}: ${naira(b.outstanding)}`)].filter(Boolean).join(" · ")}
+                      </p>
+                      {canGather && (
+                        <Button size="sm" className="gap-1.5" disabled={gather.isPending} onClick={() => gather.mutate()}>
+                          {gather.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Put the whole stay on one bill
+                        </Button>
+                      )}
+                    </div>
+                  )}
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name" value={bill.patient_name} />
@@ -512,7 +549,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     </div>
                   )}
 
-                  <OwedBanner patientId={bill.patient_id} excludeBillId={bill.id} label="This patient also owes from earlier bills" />
+                  <OwedBanner patientId={bill.patient_id} excludeBillId={bill.id} label="This patient also owes on other bills"
+                    onOpenBill={(id) => { setPaymentForm({ ...emptyPayment }); setBillId(String(id)); }} />
                   <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                     <span>Paid <span className="font-semibold text-green-600">{naira(bill.amount_paid)}</span> of {naira(bill.patient_due ?? bill.patient_balance)}</span>
                     <span className={outstanding > 0 ? "font-semibold text-red-600" : "font-semibold text-green-600"}>
@@ -572,7 +610,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" className="flex-1" onClick={() => { setPaymentFormOpen(false); setPaymentForm({ ...emptyPayment }); }}>Cancel</Button>
                         <Button size="sm" className="flex-1 gap-1.5"
-                          disabled={!(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
+                          disabled={gather.isPending || !(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
                           onClick={() => paymentMut.mutate()}>
                           {paymentMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Confirm {entered > 0 ? naira(entered) : ""} received
                         </Button>

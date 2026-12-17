@@ -193,6 +193,11 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
             items.append({"service_id": sid, "service_code": svc["service_code"], "description": svc["name"],
                           "category": svc.get("category") or "misc", "quantity": 1, "unit_price": float(svc["base_price"] or 0),
                           "source": "front_desk_service", "source_id": key})
+    if p["code"] == "immunisation" and not service_ids:
+        # The vaccines due today are on the bill straight away, so the patient pays without seeing the nurse first; if they
+        # came for another, they say so at the cashier, who changes the bill (client, 17 Dec 2026).
+        from src.services.vaccines import due_items
+        items += due_items(conn, encounter)
     # Item 2.4: a visiting consultant's fee or an outside procedure, typed in at the desk with its price.
     for n, x in enumerate(extras or [], 1):
         key = f"{encounter['id']}:x{n}"
@@ -214,6 +219,15 @@ def _at_visit_prices(conn, encounter: Dict[str, Any], items: List[Dict[str, Any]
         return items
     hmo_id = encounter["payer_hmo"] if "payer_hmo" in encounter else \
         (insurance_for_visit(int(encounter["patient_id"]), encounter.get("id")) or {}).get("hmo_id")
+    if not hmo_id:                      # a patient on monthly billing keeps the prices agreed with them, and pays for everything
+        from src.services.monthly_billing import price_list
+        own = price_list(conn, encounter["patient_id"])
+        if own:
+            before = [bool(i.get("not_covered")) for i in items]
+            at_payer_prices(conn, own, items)
+            for i, was in zip(items, before):
+                i["not_covered"] = was
+        return items
     return at_payer_prices(conn, hmo_id, items)
 
 
@@ -416,6 +430,16 @@ def bill_one(source: str, source_id: Any, user: Dict[str, Any]) -> Dict[str, Any
     return {}
 
 
+def _monthly(conn, source: str, source_id: Any) -> bool:
+    """Is this order for a patient on monthly billing, who pays at the end of the month?"""
+    from src.services.monthly_billing import on_account
+    table = {"lab_order": "royan_lab_orders", "radiology_order": "royan_radiology_orders", "prescription": "royan_prescriptions",
+             "theatre_case": "royan_theatre_cases", "inpatient_line": "royan_inpatient_bill_lines"}.get(source)
+    row = q1(conn, f"SELECT patient_id FROM {table} WHERE id = %s", (source_id,)) if table else \
+        q1(conn, "SELECT patient_id FROM royan_bill_items WHERE source = %s AND source_id = %s LIMIT 1", (source, str(source_id)))
+    return on_account(conn, (row or {}).get("patient_id"))
+
+
 def clearance(source: str, source_id: Any) -> Dict[str, Any]:
     """May this order be served yet? ok=True, or ok=False with why and what is owed."""
     with tx() as conn:
@@ -435,6 +459,8 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
         rel = q1(conn, "SELECT reason, released_by FROM royan_service_releases WHERE source=%s AND source_id=%s", (source, str(source_id)))
         if rel:
             return {"ok": True, "reason": f"released by {rel['released_by']}: {rel['reason']}"}
+        if _monthly(conn, source, source_id):
+            return {"ok": True, "reason": "monthly billing - on the month's bill"}
         item = q1(conn, """SELECT i.billing_id, b.bill_number, b.status, b.released_at, b.patient_balance, b.encounter_id, b.entity,
                                   e.payer_type, e.encounter_type, e.bed_id, e.arrival_priority, e.triage_level, i.payer_type AS line_payer,
                                   i.hmo_decision, i.hmo_approval_status
@@ -515,8 +541,11 @@ def pays_before_service(encounter_id: Any) -> bool:
     with tx() as conn:
         if (_setting(conn, "pay_first") or "off") == "off":
             return False
-        e = q1(conn, """SELECT payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source
+        e = q1(conn, """SELECT patient_id, payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source
                         FROM royan_encounters WHERE id=%s""", (encounter_id,))
+        from src.services.monthly_billing import on_account
+        if e and on_account(conn, e["patient_id"]):
+            return False
     return bool(e) and not e["external_source"] and (e["payer_type"] or "") not in ("hmo", "staff") and not e["bed_id"] \
         and (e["encounter_type"] or "outpatient") == "outpatient" \
         and e["arrival_priority"] != "emergency" and e["triage_level"] != "immediate"
@@ -532,10 +561,13 @@ def visit_clearance(encounter_id: Any, desk_only: bool = False) -> Dict[str, Any
         mode = _setting(conn, "pay_first") or "off"
         if mode == "off":
             return {"ok": True, "reason": "pay first is off"}
-        enc = q1(conn, """SELECT payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source
+        enc = q1(conn, """SELECT patient_id, payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source
                           FROM royan_encounters WHERE id=%s""", (encounter_id,))
         if not enc or enc.get("external_source"):
             return {"ok": True, "reason": "not a live visit"}
+        from src.services.monthly_billing import on_account
+        if on_account(conn, enc["patient_id"]):
+            return {"ok": True, "reason": "monthly billing - on the month's bill"}
         if (enc.get("payer_type") or "") in ("hmo", "staff"):
             # claimed, not paid at the till - unless the HMO team marked the consultation not covered
             nc = q1(conn, """SELECT b.bill_number, i.hmo_approval_status FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id

@@ -1,5 +1,6 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { useState, useEffect } from "react";
+import { useFind } from "@/components/shared/FindBox";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -129,6 +130,14 @@ function waitMins(ts?: string): string {
   const mins = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
   if (mins < 60) return `${mins}m`;
   return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+
+/** When they came in, as the clock says it; the day too when it was not today. */
+function cameIn(ts?: string): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time}`;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -298,8 +307,10 @@ export default function ClinicalQueue() {
     ? data
     : [];
 
-  const encounters: Encounter[] =
-    filter === WAITING_FILTER ? allEncounters.filter((e) => WAITING_STATUSES.includes(e.status))
+  // a search looks through every stage, whichever one is chosen
+  const find = useFind("Find a patient: name, MRN, card or queue number");
+  const encounters: Encounter[] = find.term ? find.only(allEncounters)
+    : filter === WAITING_FILTER ? allEncounters.filter((e) => WAITING_STATUSES.includes(e.status))
       : filter === "all" ? allEncounters
       : allEncounters.filter((e) => e.status === filter);
   // the hospital-wide counts (the same numbers the Workstation and the register show): how many were left open earlier
@@ -742,6 +753,7 @@ export default function ClinicalQueue() {
       {queueKind === "opd" && !earlier && <ResultsReturns />}
 
       {/* Filter tabs */}
+      {queueKind === "opd" && <div data-tour-id="queue-search">{find.box}</div>}
       {queueKind === "opd" && (
       <div className="flex flex-wrap gap-2" data-tour-id="queue-stages">
         {statuses.map(s => (
@@ -808,7 +820,7 @@ export default function ClinicalQueue() {
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" />{waitMins(enc.results_returned_at ?? enc.created_at)}
+                          <Clock className="h-3 w-3" />{cameIn(enc.results_returned_at ?? enc.created_at)} · {waitMins(enc.results_returned_at ?? enc.created_at)}
                         </span>
                         {enc.department && <span>· {enc.department}</span>}
                         {enc.consulting_room && <span>· {enc.consulting_room}</span>}
@@ -1014,7 +1026,7 @@ export default function ClinicalQueue() {
                         </Badge>
                       ) : "—"}
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{waitMins(enc.results_returned_at ?? enc.created_at)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap"><span className="font-medium text-foreground">{cameIn(enc.results_returned_at ?? enc.created_at)}</span><span className="block">{waitMins(enc.results_returned_at ?? enc.created_at)} ago</span></TableCell>
                     <TableCell className="sticky right-0 bg-card" onClick={e => e.stopPropagation()}>{renderActions(enc)}</TableCell>
                   </TableRow>
                 ))}

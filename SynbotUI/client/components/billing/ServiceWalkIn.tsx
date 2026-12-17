@@ -90,6 +90,17 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
     },
     onError: (e: any) => toast({ title: "Could not add them", description: e?.message, variant: "destructive" }),
   });
+  // a child's next vaccines come chosen from the schedule; the cashier keeps them or changes them (client, 17 Dec 2026)
+  const due = useQuery({ queryKey: ["vaccines-due", client?.id], queryFn: () => api.hospital.mch.vaccinesDue(client.id), enabled: open && !!client?.id && kind === "vaccine", staleTime: 60_000 });
+  const [offered, setOffered] = useState<number | null>(null);
+  const dueRows: any[] = due.data?.due ?? [];
+  useEffect(() => {
+    if (!open) { setOffered(null); return; }
+    if (kind !== "vaccine" || !client?.id || !due.data || offered === client.id) return;
+    setOffered(client.id);
+    const add = dueRows.filter((d) => d.service_id).map((d) => ({ kind: "vaccine" as Kind, id: Number(d.service_id), name: d.name, price: Number(d.price ?? 0), qty: 1 }));
+    setPicked((now) => (now.some((p) => p.kind === "vaccine") ? now : [...now, ...add.filter((a, i) => add.findIndex((x) => x.id === a.id) === i)]));
+  }, [open, kind, client?.id, due.data, offered]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = (client || (newClient && newClient.first_name.trim() && newClient.last_name.trim() && newClient.phone.trim() && payerReady(payer)))
     && picked.length > 0 && !here.isLoading && (visit || !picked.some((p) => p.kind === "service"));
 
@@ -146,6 +157,10 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
                 ))}
               </div>
             </div>
+            {kind === "vaccine" && dueRows.length > 0 && (
+              <p className="rounded-md bg-primary/5 px-3 py-2 text-xs">On the schedule: <b>{dueRows.map((d) => d.vaccine_name).join(", ")}</b>, {dueRows[0].overdue ? "was due" : "due"} {new Date(dueRows[0].due_date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}.
+                {dueRows.some((d) => !d.service_id) ? ` Not on the price list: ${dueRows.filter((d) => !d.service_id).map((d) => d.vaccine_name).join(", ")}.` : ""} Take off or add any before you bill.</p>
+            )}
             {picked.map((p) => { const Icon = ICON[p.kind]; return (
               <div key={`${p.kind}:${p.id}`} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md border px-3 py-1.5 text-sm">
                 <span className="flex items-center gap-1.5"><Icon className="h-3.5 w-3.5 text-muted-foreground" />{p.name}</span>

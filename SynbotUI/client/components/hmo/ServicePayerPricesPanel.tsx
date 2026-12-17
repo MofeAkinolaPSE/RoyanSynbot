@@ -32,7 +32,7 @@ export const CoverText = ({ covered }: { covered?: boolean | null }) => (covered
 
 export function ServicePayerPricesPanel({ service, kind = "service", onClose }: {
   service: { id: number | string; name: string; category?: string; base_price?: number };
-  kind?: "service" | "lab"; onClose: () => void;
+  kind?: "service" | "lab" | "drug"; onClose: () => void;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();

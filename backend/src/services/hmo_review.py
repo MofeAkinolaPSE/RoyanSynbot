@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 from src.fin.db import q, q1, tx
 
 DECIDERS = {"admin", "finance", "hmo"}          # who records the HMO's decision
-COUNTER = {"cashier", "receptionist", "frontdesk", "management"}   # may say the patient pays for one service themselves
+COUNTER = {"cashier", "receptionist", "frontdesk", "management", "pharmacist", "pharm_tech"}   # may say the patient pays for one service themselves
 PATIENT_PAYS = "The patient pays for this one"
 CLAIM_SENT = ("submitted", "approved", "paid")
 
@@ -103,7 +103,7 @@ def decide(item_id: int, decision: str, note: Optional[str], user: Dict[str, Any
         raise ReviewError("Decision must be 'covered' or 'not_covered'")
     counter = not _can_decide(user)
     if counter and not COUNTER & {str(r).lower() for r in (user.get("roles") or [])}:
-        raise PermissionError("Only the HMO team, the cashier or the front desk says who pays")
+        raise PermissionError("Only the HMO team, the cashier, the front desk or the pharmacy says who pays")
     if counter and decision == "not_covered":        # the desk does not judge the HMO's cover: the patient chose to pay
         note = f"{PATIENT_PAYS}. {note}" if note and not note.startswith(PATIENT_PAYS) else PATIENT_PAYS
     with tx() as conn:
@@ -233,6 +233,37 @@ def visit_services(encounter_id: int) -> Dict[str, Any]:
             "patient_total": round(sum(s["patient_amount"] for s in out), 2),
         },
     }
+
+
+def off_price(encounter_id: int) -> List[Dict[str, Any]]:
+    """The visit's bills whose HMO lines are not at the HMO's own price, and can still be corrected (nothing paid, no
+    claim sent): [{billing_id, bill_number, lines: [{description, now, hmo_price}]}]."""
+    from src.services.stage_billing import _at_visit_prices
+    from src.services.stay_billing import _joinable
+    out = []
+    with tx() as conn:
+        enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
+        for bid in _joinable(conn, encounter_id, "ROYAN") if enc else []:
+            rows = q(conn, "SELECT * FROM royan_bill_items WHERE billing_id=%s AND covered_amount > 0 AND hmo_decision IS NULL ORDER BY id", (bid,))
+            was = [_f(r["unit_price"]) for r in rows]
+            lines = [{"description": r["description"], "now": w, "hmo_price": _f(r["unit_price"])}
+                     for r, w in zip(_at_visit_prices(conn, enc, rows), was) if abs(_f(r["unit_price"]) - w) > 0.009]
+            if lines:
+                out.append({"billing_id": bid, "lines": lines,
+                            "bill_number": q1(conn, "SELECT bill_number FROM royan_billing WHERE id=%s", (bid,))["bill_number"]})
+    return out
+
+
+def put_at_hmo_prices(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
+    """Raise the visit's open bills again at the HMO's own prices (client, 17 Dec 2026). Every line stays on its bill."""
+    from src.routers.billing_hospital import BillReviseRequest, revise_bill
+    changed = 0
+    for b in off_price(encounter_id):
+        with tx() as conn:
+            keep = {int(r["id"]): float(r["quantity"]) for r in q(conn, "SELECT id, quantity FROM royan_bill_items WHERE billing_id=%s", (b["billing_id"],))}
+        revise_bill(b["billing_id"], BillReviseRequest(keep=keep, reason="put at the HMO's own prices"), user)
+        changed += len(b["lines"])
+    return {"ok": True, "lines": changed}
 
 
 def open_requests() -> List[Dict[str, Any]]:

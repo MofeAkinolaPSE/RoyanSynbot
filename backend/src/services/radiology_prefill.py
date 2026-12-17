@@ -66,6 +66,7 @@ def _clean(text: Optional[str], indication: Optional[str]) -> str:
 
 
 def report_template(order_id: int) -> Dict[str, Any]:
+    from src.services.report_columns import tidy
     with tx() as conn:
         o = q1(conn, """SELECT o.id, o.test_name, o.modality, o.clinical_indication, o.radiology_catalog_id, c.external_id AS hope_exam
                         FROM royan_radiology_orders o
@@ -102,7 +103,7 @@ def report_template(order_id: int) -> Dict[str, Any]:
         out.update({
             "source": "scancare_previous" if not prev["external_source"] else "hope_previous",
             "based_on": f"Scancare's standard {o['test_name']} report (measurements blanked - fill in this patient's)",
-            "report": _clean(prev["report"], o["clinical_indication"]),
+            "report": tidy(_clean(prev["report"], o["clinical_indication"])),
             "impression": blank_measurements(html.unescape(prev["impression"] or "").replace("\r\n", "\n").strip()),
         })
     elif o["clinical_indication"]:

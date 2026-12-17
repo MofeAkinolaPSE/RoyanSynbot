@@ -44,6 +44,7 @@ from src.cache import invalidate_cache_tags
 from src.db import audit_event, db
 from src.middleware import require_role, verify_jwt
 from src.services.patient_context import invalidate_patient_context
+from src.services.hospital_ops import LIVE_QUEUE_HOURS
 from src.services.realtime import realtime_hub
 from src.services.signatures import attach_signatures
 
@@ -114,7 +115,7 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
     active-encounter lookup endpoint so the two can never drift apart."""
     existing = (
         db.table(TABLE_ENCOUNTERS)
-        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan,payer_type")
+        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan,results_returned_at,payer_type,bed_id,arrival_priority")
         .eq("patient_id", patient_id)
         .neq("status", "discharged")
         .is_("external_source", None)
@@ -123,7 +124,18 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
         .execute()
     ).data or []
     # One who went home to come back for a result is not on the queue: they can be seen for something else meanwhile.
-    return next((e for e in existing if e.get("results_plan") != "returning"), None)
+    # Nor is one whose visit was left open on an earlier day: they came back, so it is a new visit (client, 17 Dec 2026).
+    return next((e for e in existing if e.get("results_plan") != "returning" and not _left_open(e)), None)
+
+
+def _left_open(e: dict) -> bool:
+    """An outpatient visit from before the last 24 hours (the queue's own window) that the doctor is not in the middle of."""
+    since = e.get("results_returned_at") or e.get("created_at")
+    if e.get("bed_id") or (e.get("encounter_type") or "outpatient") in ("inpatient", "emergency") or e.get("arrival_priority") == "emergency" or not since:
+        return False
+    at = since if isinstance(since, datetime) else datetime.fromisoformat(str(since).replace("Z", "+00:00"))
+    at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - at).total_seconds() > LIVE_QUEUE_HOURS * 3600
 
 
 def _results_visit(patient_id: int | str) -> Optional[dict]:
@@ -484,6 +496,8 @@ def _outstanding_by_encounter(encounter_ids: list) -> dict:
                                               WHERE billing_id=b.id AND COALESCE(status,'posted') <> 'void') p ON true
                            WHERE b.encounter_id = ANY(%s) AND b.status NOT IN ('void','waived','written_off')
                              AND b.released_at IS NULL
+                             -- monthly billing: paid at the end of the month, so nothing waits for it
+                             AND NOT EXISTS (SELECT 1 FROM royan_monthly_accounts m WHERE m.patient_id = b.patient_id AND m.active)
                            GROUP BY 1""", (list(encounter_ids),))
     return {int(r["encounter_id"]): float(r["owed"] or 0) for r in rows}
 

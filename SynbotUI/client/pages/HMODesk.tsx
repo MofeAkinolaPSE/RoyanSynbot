@@ -1,5 +1,6 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
+import { useFind } from "@/components/shared/FindBox";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
@@ -37,6 +38,7 @@ type Drug = { id: number; drug: string; dosage?: string; duration?: string; quan
 type Row = {
   encounter_id: number; queue_number?: string; status: string; arrived_at?: string; discharged_at?: string; doctor?: string;
   chief_complaint?: string; patient_id: number; mrn: string; patient_name: string; hmo_name?: string; membership_id?: string;
+  date_of_birth?: string; hmo_id?: number; note?: { label: string; text: string }[]; note_by?: string; note_at?: string; scans?: { test: string; status: string }[];
   diagnoses: { code?: string; description?: string }[]; labs: { test: string; status: string }[]; drugs: Drug[];
   drugs_dispensed: number; bills: any[]; billed: number; hmo_share: number; patient_owes: number; claim_bill_id?: number;
   claim_status?: string; approvals_pending: number; signed: boolean; signed_at?: string; signed_by?: string;
@@ -59,8 +61,21 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
   });
   const rows: Row[] = data?.patients ?? [];
   const s = data?.summary ?? {};
-  const active = rows.filter((r) => r.status !== "discharged");
-  const done = rows.filter((r) => r.status === "discharged");
+  const find = useFind("Find a patient: name, MRN, card, HMO or membership number");
+  // by HMO, by the day they came, by date of birth (client, 17 Dec 2026)
+  const none = { hmo: "", from: "", to: "", dob: "" };
+  const [f, setF] = useState(none);
+  const day = (t?: string) => (t ? new Date(t).toLocaleDateString("en-CA") : "");
+  const kept = find.only(rows).filter((r) => (!f.hmo || r.hmo_name === f.hmo) && (!f.from || day(r.arrived_at) >= f.from) && (!f.to || day(r.arrived_at) <= f.to)
+    && (!f.dob || String(r.date_of_birth ?? "").slice(0, 10) === f.dob));
+  const hmos = Object.entries(rows.reduce<Record<string, number>>((n, r) => { const k = r.hmo_name ?? ""; if (k) n[k] = (n[k] ?? 0) + 1; return n; }, {})).sort(([a], [b]) => a.localeCompare(b));
+  const pickFrom = (v: string) => {        // an earlier day than the list holds: fetch back to it
+    setF((x) => ({ ...x, from: v }));
+    if (v) setDays((d) => Math.min(92, Math.max(d, Math.ceil((Date.now() - new Date(`${v}T00:00`).getTime()) / 86_400_000))));
+  };
+  const filtered = Object.values(f).some(Boolean);
+  const active = kept.filter((r) => r.status !== "discharged");
+  const done = kept.filter((r) => r.status === "discharged");
   const open = rows.find((r) => r.encounter_id === openId) ?? null;
 
   const kpis = [
@@ -77,20 +92,22 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Queue</TableHead><TableHead>Patient</TableHead><TableHead>HMO · card</TableHead><TableHead>Where</TableHead>
+          <TableHead>Queue</TableHead><TableHead>Came in</TableHead><TableHead>Patient</TableHead><TableHead>HMO · card</TableHead><TableHead>Where</TableHead>
           <TableHead>Services</TableHead><TableHead className="text-right">HMO share</TableHead><TableHead className="text-right">Patient owes</TableHead>
           <TableHead>Claims form</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {list.length === 0 ? (
-          <TableRow><TableCell colSpan={8} className="py-8 text-center text-foreground/70">{empty}</TableCell></TableRow>
+          <TableRow><TableCell colSpan={9} className="py-8 text-center text-foreground/70">{empty}</TableCell></TableRow>
         ) : list.map((r) => {
           const labsDone = r.labs.filter((l) => LAB_DONE.has(l.status)).length;
           return (
             <TableRow key={r.encounter_id} className="cursor-pointer hover:bg-muted/60" onClick={() => setOpenId(r.encounter_id)}>
               <TableCell className="font-mono text-sm font-semibold">{r.queue_number ?? "—"}</TableCell>
-              <TableCell><div className="font-semibold">{r.patient_name}</div><div className="font-mono text-xs text-foreground/70"><Mrn v={r.mrn} /></div></TableCell>
+              <TableCell className="whitespace-nowrap text-sm">{r.arrived_at ? <>{new Date(r.arrived_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}<div className="text-xs text-foreground/70">{new Date(r.arrived_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div></> : "—"}</TableCell>
+              <TableCell><div className="font-semibold">{r.patient_name}</div><div className="font-mono text-xs text-foreground/70"><Mrn v={r.mrn} /></div>
+                {r.date_of_birth && <div className="text-xs text-foreground/70">born {new Date(r.date_of_birth).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</div>}</TableCell>
               <TableCell><div className="font-medium">{r.hmo_name ?? "—"}</div><div className="font-mono text-xs text-foreground/70">{r.membership_id ?? "no card no."}</div></TableCell>
               <TableCell><Badge variant="outline" className="whitespace-nowrap text-xs">{encounterStatusLabel(r.status)}</Badge>
                 {r.approvals_pending > 0 && <div className="mt-1 text-xs font-semibold text-orange-700">{r.approvals_pending} approval{r.approvals_pending > 1 ? "s" : ""} pending</div>}</TableCell>
@@ -146,17 +163,27 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
         ))}
       </div>
 
+      <div className="flex flex-wrap items-end gap-2" data-tour-id="hmo-desk-search">
+        {find.box}
+        <label className="text-xs font-medium text-foreground/75">HMO
+          <select className="mt-1 block h-9 w-52 rounded-md border bg-background px-2 text-sm text-foreground" value={f.hmo} onChange={(e) => setF({ ...f, hmo: e.target.value })}>
+            <option value="">Every HMO ({rows.length})</option>{hmos.map(([h, n]) => <option key={h} value={h}>{h} ({n})</option>)}</select></label>
+        <label className="text-xs font-medium text-foreground/75">Came from<Input type="date" className="mt-1 h-9 w-[150px]" value={f.from} max={f.to || undefined} onChange={(e) => pickFrom(e.target.value)} /></label>
+        <label className="text-xs font-medium text-foreground/75">to<Input type="date" className="mt-1 h-9 w-[150px]" value={f.to} min={f.from || undefined} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+        <label className="text-xs font-medium text-foreground/75">Date of birth<Input type="date" className="mt-1 h-9 w-[150px]" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} /></label>
+        {filtered && <Button size="sm" variant="ghost" className="h-9" onClick={() => setF(none)}>Clear</Button>}
+      </div>
       <Card><CardContent className="p-0">
         <div className="border-b px-4 py-2.5 text-sm font-semibold">On the queue now ({active.length})</div>
         {isLoading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
-          : table(active, "No HMO patients on the queue right now.")}
+          : table(active, find.term || filtered ? "Nobody on the queue matches." : "No HMO patients on the queue right now.")}
       </CardContent></Card>
 
       <Card><CardContent className="p-0">
         <div className="flex items-center justify-between border-b px-4 py-2.5">
           <span className="text-sm font-semibold">Discharged {days === 0 ? "today" : `- last ${days} days`} ({done.length})</span>
           <select className="h-8 rounded-md border bg-background px-2 text-xs" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            <option value={0}>Today</option><option value={3}>Last 3 days</option><option value={7}>Last 7 days</option><option value={14}>Last 14 days</option>
+            <option value={0}>Today</option><option value={3}>Last 3 days</option><option value={7}>Last 7 days</option><option value={14}>Last 14 days</option><option value={31}>Last month</option><option value={92}>Last 3 months</option>{![0, 3, 7, 14, 31, 92].includes(days) && <option value={days}>Last {days} days</option>}
           </select>
         </div>
         {!isLoading && table(done, "No HMO patients discharged in this period.")}
@@ -176,7 +203,9 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [sig, setSig] = useState<File | null>(null);
-  const [signing, setSigning] = useState(!r.signed);
+  // signed at the pharmacy while this is open: it shows as signed here too, with no second signature (client, 17 Dec 2026)
+  const [again, setSigning] = useState(false);
+  const signing = !r.signed || again;
   const refresh = () => void qc.invalidateQueries({ queryKey: ["hmo-desk"] });
   const fail = (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" });
   const signMut = useMutation({
@@ -189,8 +218,10 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
     onSuccess: (_d, v) => { toast({ title: v ? "Claim confirmed" : "Confirmation withdrawn" }); refresh(); },
     onError: fail,
   });
+  const [story, setStory] = useState(false);
   const claimsForm = () => r.claim_bill_id && window.open(`#/hospital/billing/${r.claim_bill_id}/invoice?claims=1`, "_blank");
 
+  if (story) return <EncounterStoryPanel encounterId={r.encounter_id} patientName={r.patient_name} patientMrn={r.mrn} claimsForm onClose={() => setStory(false)} />;
   return (
     <div className="space-y-5 text-sm">
       <SheetHeader>
@@ -203,15 +234,19 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
 
       <div className="flex flex-wrap gap-2">
         <Button className="gap-1.5" disabled={!r.claim_bill_id} onClick={claimsForm}><FileText className="h-4 w-4" /> Open Royan claims form</Button>
+        <Button variant="outline" className="gap-1.5" onClick={() => setStory(true)}>See the whole visit</Button>
         <Button variant="outline" className="gap-1.5" onClick={() => navigate(`/hospital/patients/${r.mrn}`)}>Patient record</Button>
         {r.approvals_pending > 0 && <Badge variant="outline" className="gap-1.5 border-orange-400 px-2.5 py-1 text-orange-800"><KeyRound className="h-4 w-4" /> {r.approvals_pending} approval(s) to decide - below</Badge>}
       </div>
       {!r.claim_bill_id && <p className="text-xs text-foreground/75">The claims form opens once the visit has a bill.</p>}
 
       <section>
-        <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="Diagnosis and investigations" />
+        <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="What the doctor found and ordered" />
         <p><span className="font-medium">Complaint:</span> {r.chief_complaint || "—"}</p>
-        <p><span className="font-medium">Diagnosis:</span> {r.diagnoses.length ? r.diagnoses.map((d) => `${d.description ?? ""}${d.code ? ` (${d.code})` : ""}`).join("; ") : "not yet entered by the doctor"}</p>
+        <p><span className="font-medium">Diagnosis:</span> {r.diagnoses.length ? r.diagnoses.map((d) => `${d.description ?? ""}${d.code ? ` (${d.code})` : ""}`).join("; ") : <span className="text-foreground/70">{r.note?.length ? "not written as a diagnosis; see the note below" : "the doctor has not written a note on this visit yet"}</span>}</p>
+        {(r.note ?? []).filter((n) => n.label !== "Complaint").map((n) => <p key={n.label}><span className="font-medium">{n.label}:</span> {n.text}</p>)}
+        {!!r.note?.length && r.note_by && <p className="text-xs text-foreground/70">Note by {r.note_by}{r.note_at ? `, ${when(r.note_at)}` : ""}</p>}
+        {(r.scans ?? []).length > 0 && <p><span className="font-medium">Scans:</span> {r.scans!.map((l) => `${l.test} - ${l.status === "reported" ? "report out" : String(l.status ?? "").replace(/_/g, " ")}`).join("; ")}</p>}
         {r.labs.length > 0 && <p><span className="font-medium">Lab:</span> {r.labs.map((l) => `${l.test} - ${LAB_DONE.has(l.status) ? "result out" : l.status.replace(/_/g, " ")}`).join("; ")}</p>}
       </section>
 

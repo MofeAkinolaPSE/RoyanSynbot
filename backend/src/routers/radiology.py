@@ -582,6 +582,9 @@ def list_report_templates(
                       (%(s)s::text IS NOT NULL AND replace(variant_name, '-', '') ILIKE %(s)s) DESC,
                       (source_file LIKE 'standard:%%') DESC, variant_name
              LIMIT %(lim)s""", {"mod": modality.lower() if modality else None, "s": norm, "lim": limit, "test": test_name})
+    from src.services.report_columns import tidy
+    for r in rows:
+        r["template_text"] = tidy(r["template_text"])
     return {"templates": rows, "count": len(rows)}
 
 
@@ -592,7 +595,8 @@ def get_report_template(template_id: int, user=Depends(verify_jwt)):
     r = db.table(TABLE_REPORT_TEMPLATES).select("*").eq("id", template_id).execute()
     if not r.data:
         raise HTTPException(status_code=404, detail=f"Report template {template_id} not found")
-    return {"template": r.data[0]}
+    from src.services.report_columns import tidy
+    return {"template": {**r.data[0], "template_text": tidy(r.data[0].get("template_text"))}}
 
 
 # ─── Royan's own section templates (migrated from Hope, migration 184) ───────
@@ -904,8 +908,11 @@ def scancare_overview(date_from: Optional[str] = None, date_to: Optional[str] = 
                              WHERE b.entity='SCANCARE' AND b.status <> 'void' AND b.billed_at::date BETWEEN %s AND %s
                              GROUP BY 1 ORDER BY 2 DESC""", rng)
         unbilled = _q(conn, """SELECT o.id, o.test_name, o.modality, o.patient_id, o.status, o.encounter_id,
+                                      COALESCE(o.ordered_at, o.created_at) AS ordered_at, c.base_price AS price,
                                       p.first_name || ' ' || p.last_name AS patient_name, p.mrn
                                FROM royan_radiology_orders o LEFT JOIN royan_patients p ON p.id=o.patient_id
+                               LEFT JOIN LATERAL (SELECT base_price FROM royan_radiology_catalog rc WHERE rc.id::text = o.radiology_catalog_id::text
+                                                     OR upper(rc.name) = upper(o.test_name) ORDER BY (rc.id::text = o.radiology_catalog_id::text) DESC NULLS LAST LIMIT 1) c ON true
                                WHERE o.external_source IS NULL AND o.status <> 'cancelled'
                                  AND COALESCE(o.ordered_at, o.created_at) >= now() - interval '30 days'
                                  AND NOT EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.source='radiology_order' AND i.source_id=o.id::text)
@@ -924,27 +931,56 @@ def scancare_overview(date_from: Optional[str] = None, date_to: Optional[str] = 
             "books": {"live": bool(books), **(ledger or {})} if _opens_scancare_books(user) else None}
 
 
+@router.get("/scancare/daily-report")
+def scancare_daily_report(date_from: Optional[str] = None, date_to: Optional[str] = None,
+                          user=Depends(require_role("admin", "management", "ops", "finance", "auditor", "radiology", "cashier", "receptionist"))):
+    """Everything Scancare sold and received on a day (or between two), for its front desk to print or send."""
+    import datetime as _dt
+    from src.services.scancare_day import report
+    try:
+        first = _dt.date.fromisoformat(date_from) if date_from else (_dt.datetime.utcnow() + _dt.timedelta(hours=1)).date()
+        last = _dt.date.fromisoformat(date_to) if date_to else first
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Choose a date")
+    if last < first or (last - first).days > 92:
+        raise HTTPException(status_code=422, detail="Choose up to three months, the first day before the last")
+    return report(first, last)
+
+
+class StudyBill(BaseModel):
+    catalog_id: Optional[int] = None                                  # which study it was, when the order did not say
+    price: Optional[float] = Field(None, gt=0, le=100_000_000)        # what this client is charged, when not the list's
+
+
 @router.post("/orders/{order_id}/bill")
-def bill_study(order_id: int, user=Depends(verify_jwt)):
+def bill_study(order_id: int, payload: Optional[StudyBill] = None, user=Depends(verify_jwt)):
     """Raise the Scancare bill for one study - a walk-in client, or a referral not billed yet. Priced from the
     radiology tariff (the patient's HMO rate applies through their cover)."""
     from src.fin.db import q1 as _q1, tx as _tx
     from src.routers.billing_hospital import create_coverage_bill
     order = _get_order(order_id)
-    cid = str(order.get("radiology_catalog_id") or "")
+    payload = payload or StudyBill()
+    cid = str(payload.catalog_id or order.get("radiology_catalog_id") or "")
     with _tx() as conn:
         if _q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='radiology_order' AND source_id=%s", (str(order_id),)):
             raise HTTPException(status_code=409, detail="This study is already on a bill")
+        if payload.catalog_id:      # ordered as just "X-RAY": the order, the report and the bill now name the study
+            study = _q1(conn, "SELECT id, name, modality FROM royan_radiology_catalog WHERE id = %s", (payload.catalog_id,))
+            if not study:
+                raise HTTPException(status_code=404, detail="That study is not on the list")
+            _q1(conn, "UPDATE royan_radiology_orders SET radiology_catalog_id = %s, test_name = %s WHERE id = %s RETURNING id", (study["id"], study["name"], order_id))
+            order = {**order, "radiology_catalog_id": study["id"], "test_name": study["name"]}
         price = _q1(conn, """SELECT id, name, base_price FROM royan_radiology_catalog
                              WHERE id::text=%s OR upper(name)=upper(%s) ORDER BY (id::text=%s) DESC LIMIT 1""",
                     (cid, order.get("test_name") or "", cid))
-    if not price or not float(price.get("base_price") or 0):
-        raise HTTPException(status_code=422, detail="This study has no price in the radiology tariff - set its price first")
-    amount = float(price["base_price"])
+    if not price or not (payload.price or float(price.get("base_price") or 0)):
+        raise HTTPException(status_code=422, detail="The order does not say which study it was. Choose it under Awaiting Generation in Scancare's billing, then bill it")
+    amount = float(price["base_price"] or 0)
     if not order.get("encounter_id") and order.get("referral_source") != "royan":   # Scancare's own client: Scancare's prices
         from src.services.coverage import catalogue_prices, scancare_price_list
         own = catalogue_prices((scancare_price_list() or {}).get("id"), labs=[], scans=[price["id"]])
         amount = own["scan"].get(int(price["id"])) or amount
+    amount = payload.price or amount
     item = {"description": order.get("test_name") or price["name"], "category": "imaging", "quantity": 1,
             "unit_price": amount, "source": "radiology_order", "source_id": str(order_id)}
     return create_coverage_bill(order.get("encounter_id"), int(order["patient_id"]), [item], user, entity="SCANCARE",

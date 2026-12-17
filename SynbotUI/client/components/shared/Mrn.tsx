@@ -37,6 +37,9 @@ function ask(mrn: string) {
   }, 40);
 }
 
+/** The card number if it is already known on this screen. */
+export const cardOf = (mrn?: string | null): string | null => (mrn ? cards.get(String(mrn)) ?? null : null);
+
 export function useCardNumber(mrn?: string | null): string | null {
   const key = mrn ? String(mrn) : "";
   const card = useSyncExternalStore(subscribe, () => cards.get(key) ?? null);
