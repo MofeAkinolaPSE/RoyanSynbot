@@ -57,11 +57,6 @@ def unbilled(conn, encounter_id: int) -> Dict[str, List[Dict[str, Any]]]:
     """What this stay has run up that is on no bill yet, by company (Royan, Scancare)."""
     from src.services.stage_billing import _at_visit_prices, unbilled_order_items
     groups, stay = unbilled_order_items(conn, encounter_id), []
-    for l in q(conn, """SELECT l.* FROM royan_inpatient_bill_lines l WHERE l.encounter_id = %s AND l.quantity > 0
-                          AND NOT EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.source = %s AND i.source_id = l.id::text)
-                        ORDER BY l.charged_at, l.id""", (encounter_id, LINE)):
-        stay.append({"description": l["description"], "category": l["category"], "quantity": float(l["quantity"]),
-                                "unit_price": float(l["unit_price"]), "source": LINE, "source_id": str(l["id"]), "priced": l["unit_price"] > 0})
     room = _room(conn, encounter_id)
     if room and room["nights"] > room["billed"]:
         stay.insert(0, _room_item(room, room["nights"] - room["billed"]))
@@ -83,6 +78,7 @@ KINDS = [   # how the stay's bill is laid out, and what each part is in plain wo
     ("lab", "Laboratory tests", "Tests ordered on this stay"),
     ("imaging", "Scans (Scancare)", "Scans ordered on this stay, billed by Scancare"),
     ("procedure", "Surgery and procedures", "Booked in theatre or on the ward"),
+    ("immunisation", "Vaccines", "Vaccines given on this stay"),
     ("consultation", "Doctors' fees", "Consultations and reviews"),
     ("nursing", "Nursing care", "Nursing services"),
     ("consumable", "Consumables", "Items used for this patient"),

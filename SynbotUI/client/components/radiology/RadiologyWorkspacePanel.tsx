@@ -351,7 +351,7 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name"   value={order.patient_name} />
-                    <DetailRow label="MRN"    value={order.patient_mrn} mono />
+                    <DetailRow label="MRN"    value={order.patient_mrn && <Mrn v={order.patient_mrn} />} mono />
                     <DetailRow label="Gender" value={order.patient_gender} />
                     <DetailRow label="DOB"    value={order.patient_dob} />
                   </section>

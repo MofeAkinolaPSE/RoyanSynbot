@@ -56,7 +56,7 @@ class PatientCreate(BaseModel):
     allergies: Optional[list[str]] = None
     hmo_provider: Optional[str] = None
     hmo_id: Optional[str] = None
-    card_number: Optional[str] = Field(None, max_length=40)   # on the paper folder; not the MRN (client, 17 Dec 2026)
+    card_number: Optional[str] = Field(None, max_length=120)   # on the paper folder; not the MRN (client, 17 Dec 2026)
     # Who pays (registration, Dec 2026): private | hmo | staff (RHS, Royan Hospital Staff scheme). Defaults from
     # hmo_provider when omitted (legacy callers). With hmo/staff, payer_scheme_id is the HMO or staff scheme
     # (royan_hmos) and hmo_id the membership / staff number: a policy is opened so the front desk bills it.
@@ -115,7 +115,7 @@ class PatientUpdate(BaseModel):
     place_of_birth: Optional[str] = Field(None, max_length=200)
     hmo_provider: Optional[str] = Field(None, max_length=200)
     hmo_id: Optional[str] = Field(None, max_length=100)
-    card_number: Optional[str] = Field(None, max_length=40)
+    card_number: Optional[str] = Field(None, max_length=120)
     patient_type: Optional[str] = Field(None, max_length=20)
     allergies: Optional[list[str]] = None
     blood_group: Optional[str] = Field(None, max_length=10)
@@ -360,6 +360,10 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
         word_args += [_like(w)] * 3
     id_conds = "mrn ILIKE %s OR phone ILIKE %s OR hmo_id ILIKE %s OR card_number ILIKE %s"
     id_args = [_like(safe)] * 4
+    tight = safe.replace(" ", "")
+    if any(ch.isdigit() for ch in tight):        # a card number is found with or without its spaces: "G 1537/22", "G1537/22"
+        id_conds += " OR replace(card_number, ' ', '') ILIKE %s"
+        id_args += [_like(tight)]
     intl = ""
     if len(digits) >= 6:            # 0708..., +234 708..., (070) 8... all find the same phone
         local = digits[3:] if digits.startswith("234") else digits.lstrip("0")
@@ -528,6 +532,30 @@ def card_numbers(payload: CardNumbers, user=Depends(verify_jwt)):
     with _tx() as conn:
         rows = _q(conn, "SELECT mrn, card_number FROM royan_patients WHERE mrn = ANY(%s) AND card_number IS NOT NULL", (payload.mrns,))
     return {"cards": {r["mrn"]: r["card_number"] for r in rows}}
+
+
+class CardRow(BaseModel):
+    mrn: str = Field(..., max_length=60)
+    card_number: str = Field(..., max_length=120)
+
+
+class CardImport(BaseModel):
+    rows: list[CardRow] = Field(..., min_length=1, max_length=5000)
+
+
+@router.post("/card-numbers/import", dependencies=[Depends(require_role("admin", "management"))])
+def import_card_numbers(payload: CardImport, user=Depends(verify_jwt)):
+    """Card numbers from a file (the old system's). Only patients without one get it: what the staff typed is never changed."""
+    from src.fin.db import q as _q, tx as _tx
+    cards = {r.mrn.strip(): tidy_card(r.card_number) for r in payload.rows if tidy_card(r.card_number)}
+    with _tx() as conn:
+        known = {r["mrn"]: r["card_number"] for r in _q(conn, "SELECT mrn, card_number FROM royan_patients WHERE mrn = ANY(%s)", (list(cards),))}
+        saved = _q(conn, """UPDATE royan_patients p SET card_number = v.card FROM unnest(%s::text[], %s::text[]) AS v(mrn, card)
+                           WHERE p.mrn = v.mrn AND p.card_number IS NULL RETURNING p.id""", (list(cards), list(cards.values())))
+    out = {"saved": len(saved), "already": sum(1 for c in known.values() if c), "not_found": len(cards) - len(known)}
+    audit_event("card_numbers_imported", out, actor_id=user.get("sub"), subject_type="patient", subject_id="import")
+    invalidate_cache_tags("hospital", "patient_flow")
+    return {"ok": True, **out}
 
 
 @router.get("/by-id/{patient_id}")

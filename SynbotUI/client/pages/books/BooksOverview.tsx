@@ -28,7 +28,7 @@ export default function BooksOverview() {
   const { data: d, isLoading, error, refetch, isFetching } = useBooks<any>(["dashboard", asOf], "/dashboard", { as_of: asOf });
   const k = d?.kpis;
   const actions: [string, string][] = [
-    currentCompany() === "SCN" ? ["Scancare Billing & Cashier", "/hospital/radiology?tab=billing"] : ["Billing & Cashier", "/hospital/billing"],
+    currentCompany() === "SCN" ? ["Scancare Billing & Cashier", "/hospital/scancare-billing"] : ["Billing & Cashier", "/hospital/billing"],
     ["Record receipt / HMO remittance", "/finance/books/sales?new=receipt"],
     ["Supplier bill", "/finance/books/purchases?new=bill"], ["Pay supplier or expense", "/finance/books/purchases?new=payment"],
     ["Spend / receive money", "/finance/books/banking?new=voucher"], ["Journal entry", "/finance/books/ledger?new=journal"],

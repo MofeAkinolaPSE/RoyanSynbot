@@ -42,7 +42,7 @@ import { ClaimsFormsByDay } from "@/components/hmo/ClaimsFormsByDay";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-const CATEGORIES = ["consultation", "lab", "pharmacy", "ward", "procedure", "imaging", "misc"] as const;
+const CATEGORIES = ["immunisation", "consultation", "lab", "pharmacy", "ward", "procedure", "imaging", "misc"] as const;
 
 function ageFromDob(dob?: string | null): string {
   if (!dob) return "—";

@@ -263,6 +263,13 @@ const PAGES: NavItem[] = [
     tourEssential: true,
   },
   {
+    label: "Scancare Billing & Cashier",
+    icon: Receipt,
+    href: "/hospital/scancare-billing",
+    roles: ["admin", "ops", "radiology", "management", "cashier", "finance", "auditor"],
+    tourDescription: "Scancare's own cashier, the same page as the hospital's: find a client, receive and confirm payments, see what each bill is for and what has been done, and count the day's takings. Scancare's bills and money stay apart from the hospital's.",
+  },
+  {
     label: "Surgical Theatre",
     icon: Scissors,
     href: "/hospital/theatre",
@@ -638,6 +645,8 @@ const SECTIONS: NavItem[] = [
   folder("Billing, Cashier & HMO", Receipt,
     "Patient bills and cashier payments, the HMO desk (cover checks, approvals and claims) and Patient Relations, the HMO and corporate payer accounts. Its own home, apart from the books (user, 6 Dec).",
     [...billingHmo.map((c) => ({ ...c, roles: c.roles ?? page("Finance").roles })),
+     // Scancare's own cashier, the same page for its own bills (client, 17 Dec 2026)
+     child("Scancare Billing & Cashier"),
      // The HMO and corporate payer accounts (what each owes, follow-ups) - user, 6 Dec.
      child("Patient Relations")]),
 

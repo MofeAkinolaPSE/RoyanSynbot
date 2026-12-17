@@ -15,20 +15,14 @@ from src.constants import (
     PAYMENT_METHODS_ALLOWED,
     TABLE_BILL_ITEMS,
     TABLE_BILLING,
-    TABLE_DISPENSING,
     TABLE_ENCOUNTERS,
     TABLE_INPATIENT_BILL_LINES,
     TABLE_INSURANCE_CLAIMS,
     TABLE_BEDS,
-    TABLE_LAB_CATALOG,
-    TABLE_RADIOLOGY_ORDERS,
-    TABLE_RADIOLOGY_CATALOG,
     TABLE_SERVICE_CATALOG,
     TABLE_WARDS,
-    TABLE_LAB_ORDERS,
     TABLE_PATIENTS,
     TABLE_PAYMENTS,
-    TABLE_PRESCRIPTIONS,
 )
 import datetime as dt
 
@@ -76,6 +70,8 @@ class BillItemInput(BaseModel):
     # the order this line charges (lab_order / prescription / radiology_order / consultation ...), so it is billed once
     source: Optional[str] = None
     source_id: Optional[str] = None
+    # an HMO patient pays for this one themselves, at our list price (client, 17 Dec 2026)
+    patient_pays: bool = False
 
 
 class BillFromEncounterRequest(BaseModel):
@@ -124,6 +120,7 @@ _DEPARTMENT_BY_CATEGORY = {
     "lab": "Lab",
     "pharmacy": "Pharmacy",
     "imaging": "Radiology",
+    "immunisation": "Immunisation",
 }
 
 
@@ -166,8 +163,9 @@ def _total_from_bill(bill: dict) -> float:
     )
 
 
-def _bill_with_amounts(bill: dict) -> dict:
-    payments = db.table(TABLE_PAYMENTS).select("amount,status").eq("billing_id", bill["id"]).execute().data or []
+def _bill_with_amounts(bill: dict, payments: Optional[list] = None) -> dict:
+    if payments is None:
+        payments = db.table(TABLE_PAYMENTS).select("amount,status").eq("billing_id", bill["id"]).execute().data or []
     amount_paid = round(sum(_num(row.get("amount")) for row in payments if (row.get("status") or "posted") != "void"), 2)
     patient_balance = _num(bill.get("patient_balance"), _total_from_bill(bill) - _num(bill.get("discount")) - _num(bill.get("hmo_covered")))
     total_amount = _total_from_bill(bill)
@@ -239,6 +237,11 @@ def _quote_items(encounter_id: int, patient_id: int, items: list[dict], payer: O
     ]
 
 
+PATIENT_PAYS = "The patient pays for this one"
+HMO_REVIEW_FIELDS = ("hmo_decision", "hmo_decided_by", "hmo_decided_at", "hmo_decision_note", "hmo_approval_status", "hmo_approval_reason",
+                     "hmo_approval_requested_by", "hmo_approval_requested_at", "hmo_approval_code", "hmo_approval_decided_by", "hmo_approval_decided_at")
+
+
 def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], quotes: list[dict]) -> list[dict]:
     rows = []
     for item, quote in zip(items, quotes):
@@ -246,7 +249,7 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
         category = service.get("category") or item.get("category") or "misc"
         ins = quote.get("insurance") or {}
         # staff (RHS) lines are claimed against the staff scheme like an HMO's, but reported as staff
-        payer_type = item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") and not item.get("not_covered") else "private")
+        payer_type = "private" if item.get("not_covered") else item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") else "private")
         rows.append({
             "billing_id": bill_id,
             "encounter_id": encounter_id,
@@ -262,13 +265,14 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
             "covered_amount": quote.get("covered_amount") or 0,
             "patient_amount": quote.get("patient_amount") or 0,
             "hmo_decision": "not_covered" if item.get("not_covered") else None,
-            "hmo_decision_note": "Not covered in this HMO's terms" if item.get("not_covered") else None,
+            "hmo_decision_note": None if not item.get("not_covered") else PATIENT_PAYS if item.get("patient_pays") else "Not covered in this HMO's terms",
             "requires_approval": bool(quote.get("requires_approval")),
             "approval_required_reason": quote.get("approval_required_reason"),
             "coverage_rule_id": quote.get("coverage_rule_id"),
             "coverage_snapshot": quote,
             "source": item.get("source"),
             "source_id": str(item["source_id"]) if item.get("source_id") is not None else None,
+            **(item.get("hmo_review") or {}),
         })
     return rows
 
@@ -283,8 +287,11 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
     `payer` ({"insurance": policy or None}) is who pays when that was decided at the counter for this sale (Scancare)."""
     quotes = _quote_items(encounter_id, patient_id, items, payer)
     for item, quote in zip(items, quotes):
+        if item.get("patient_pays") and (quote.get("insurance") or {}).get("active"):
+            item["not_covered"] = True   # the patient pays for this one, the HMO covers the rest
         if item.get("not_covered"):      # the HMO's terms say it does not cover this service: the patient pays it
-            quote.update(covered_amount=0.0, patient_amount=quote["gross_amount"], coverage_type="none", coverage_value=0.0)
+            quote.update(covered_amount=0.0, patient_amount=quote["gross_amount"], coverage_type="none", coverage_value=0.0,
+                         requires_approval=False, approval_required_reason=None)
     breakdown = billing_breakdown_from_quotes(quotes)
     bill_number = _generate_bill_number(entity)
     bill_data = {
@@ -338,7 +345,8 @@ def create_bill_from_encounter(payload: BillFromEncounterRequest, user=Depends(v
     from src.fin.db import tx as _tx
     from src.services.stage_billing import _at_visit_prices
     with _tx() as conn:                      # a line left at our list price takes the HMO's agreed price
-        items = _at_visit_prices(conn, {"id": payload.encounter_id, "patient_id": patient_id}, [i.model_dump() for i in payload.items])
+        items = [i.model_dump() for i in payload.items]          # (a line from an order came priced: what the cashier set stands)
+        _at_visit_prices(conn, {"id": payload.encounter_id, "patient_id": patient_id}, [i for i in items if not i.get("source")])
     return create_coverage_bill(payload.encounter_id, int(patient_id), items, user,
                                 discount=payload.discount, notes=payload.notes)
 
@@ -351,33 +359,29 @@ def list_bills(
     entity: Optional[str] = Query(None, description="ROYAN or SCANCARE - each company's own bills"),
     payer: Optional[str] = Query(None, description="hmo or private - the HMO desk's billing queue reads payer=hmo"),
     care: Optional[str] = Query(None, description="ipd or opd - split the cashier's queue into inpatient vs outpatient bills"),
+    q: Optional[str] = Query(None, max_length=80, description="name, hospital number, card number, phone, ticket or bill number"),
+    clinic: Optional[str] = Query(None, description="specialist, immunisation, antenatal or lab_pharmacy"),
     limit: int = Query(50, ge=1, le=500),
     user=Depends(verify_jwt),
 ):
     # status=open: every bill still to collect (pending, partial, disputed), however old. The cashier's "To collect"
     # used to take the newest 50 bills of any status and keep the open ones, so an unpaid bill from a day earlier
     # dropped off the list while the clinic still showed the patient owing (walkthrough, 9 Dec 2026).
-    # Live worklist = native bills only (external_source IS NULL). Hope's
-    # historical import (259k+ rows, confirmed) must never crowd out or
-    # masquerade as an actionable bill — same filter queue_clinical.py's
-    # list_encounters already applies for the identical reason.
-    # Payer/care are computed from the encounter after fetch, so widen the pull
-    # when one is set or the post-filter could return far fewer than `limit`.
-    query = db.table(TABLE_BILLING).select("*").is_("external_source", None).order("billed_at", desc=True).limit(min(limit * 4, 400) if (payer or care) else limit)
-    if patient_id:
-        query = query.eq("patient_id", patient_id)
-    if encounter_id:
-        query = query.eq("encounter_id", encounter_id)
-    if entity:
-        query = query.eq("entity", entity.upper())
-    if status == "open":
-        query = query.in_("status", ["pending", "partial", "disputed"])
-    elif status:
-        if status not in BILL_STATUS_ALLOWED:
-            raise HTTPException(status_code=422, detail=f"Unknown status '{status}'")
-        query = query.eq("status", status)
-    result = query.execute()
-    bills = [_bill_with_amounts(row) for row in (result.data or [])]
+    # Roy's own bills only: Hope's import (259k+ rows) must never crowd out or pass for a bill to act on.
+    if status and status != "open" and status not in BILL_STATUS_ALLOWED:
+        raise HTTPException(status_code=422, detail=f"Unknown status '{status}'")
+    from src.fin.db import q as _q, tx as _tx
+    from src.services import cashier_list
+    with _tx() as conn:
+        # payer and care are worked out from the visit after the rows are read, so more are read when one is set
+        ids = cashier_list.find_bills(conn, term=q, clinic=clinic, entity=entity.upper() if entity else None, patient_id=patient_id,
+                                      statuses=["pending", "partial", "disputed"] if status == "open" else [status] if status else None,
+                                      limit=min(limit * 4, 500) if (payer or care) else limit)
+        paid: dict = {}
+        for p in _q(conn, "SELECT billing_id, amount, status FROM royan_payments WHERE billing_id = ANY(%s)", (ids or [-1],)):
+            paid.setdefault(p["billing_id"], []).append(p)
+    rows = {r["id"]: r for r in (db.table(TABLE_BILLING).select("*").in_("id", ids).execute().data or [])} if ids else {}
+    bills = [_bill_with_amounts(rows[i], paid.get(i, [])) for i in ids if i in rows and (not encounter_id or rows[i].get("encounter_id") == encounter_id)]
 
     # Attach patient name/MRN so the frontend can show who a bill actually
     # belongs to instead of a bare numeric id — a mismatch here was previously
@@ -401,6 +405,9 @@ def list_bills(
         bills = [b for b in bills if b.get("payer_type") == payer]
     if care in ("ipd", "opd"):
         bills = [b for b in bills if b.get("care_type") == care]
+    bills = bills[:limit]
+    with _tx() as conn:
+        cashier_list.describe(conn, bills)
 
     return {"bills": bills, "count": len(bills)}
 
@@ -779,11 +786,13 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
         raise HTTPException(status_code=409, detail="Money has been received on this bill - void the receipt first, or bill the rest separately")
     old = db.table(TABLE_BILL_ITEMS).select("*").eq("billing_id", bill_id).order("id").execute().data or []
     items: list[dict] = []
+    kept: list[int] = []
     with _tx() as conn:
         for it in old:
             qty = payload.keep.get(int(it["id"]))
             if not qty or qty <= 0:
                 continue
+            kept.append(int(it["id"]))
             price = _num(it.get("unit_price"))
             if price <= 0 and it.get("source") == "prescription":
                 rx = db.table("royan_prescriptions").select("formulary_id,drug_name").eq("id", str(it.get("source_id")).split(":")[0]).limit(1).execute().data
@@ -795,7 +804,10 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             items.append({"service_id": it.get("service_id"), "service_code": it.get("service_code"), "description": it["description"],
                           "category": it.get("category") or "misc", "quantity": qty, "unit_price": price,
                           "payer_type": it.get("payer_type") if it.get("payer_type") == "staff" else None,
-                          "source": it.get("source"), "source_id": it.get("source_id")})
+                          "source": it.get("source"), "source_id": it.get("source_id"),
+                          # who pays was already decided on this line: a corrected bill keeps it
+                          "not_covered": it.get("hmo_decision") == "not_covered",
+                          "hmo_review": {k: it.get(k) for k in HMO_REVIEW_FIELDS} if it.get("hmo_decision") else None})
         for a in payload.add:
             d = a.model_dump()
             if d.get("source") == "prescription" and not d.get("unit_price"):
@@ -815,6 +827,12 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
     out = create_coverage_bill(bill.get("encounter_id"), int(bill["patient_id"]), items, user,
                                discount=0.0, notes=bill.get("notes"), entity=bill.get("entity") or "ROYAN", stage=bill.get("stage"))
     new_id = out["bill"].get("id")
+    if new_id and kept:      # vaccines already given stay tied to the line that pays for them
+        new_lines = db.table(TABLE_BILL_ITEMS).select("id").eq("billing_id", new_id).order("id").execute().data or []
+        from src.fin.db import ex as _ex
+        with _tx() as conn:
+            for old_id, line in zip(kept, new_lines):
+                _ex(conn, "UPDATE royan_immunisation SET bill_item_id = %s WHERE bill_item_id = %s", (line["id"], old_id))
     if new_id and discount > 0 and discount <= _num(out["bill"].get("subtotal")):
         db.table(TABLE_BILLING).update({k: bill.get(k) for k in ("discount", "discount_status", "discount_reason",
                                         "discount_requested_by", "discount_decided_by", "discount_decided_at",
@@ -982,10 +1000,18 @@ def revenue_split(
 def list_claims(
     status: Optional[str] = Query(None),
     hmo_provider: Optional[str] = Query(None),
+    entity: Optional[str] = Query(None, description="ROYAN or SCANCARE - each company's own claims"),
     limit: int = Query(50, ge=1, le=200),
     user=Depends(verify_jwt),
 ):
     query = db.table(TABLE_INSURANCE_CLAIMS).select("*").order("submitted_at", desc=True).limit(limit)
+    if entity:
+        from src.fin.db import q as _q, tx as _tx
+        with _tx() as conn:
+            mine = [r["id"] for r in _q(conn, """SELECT c.id FROM royan_insurance_claims c LEFT JOIN royan_billing b ON b.id = c.billing_id
+                                                  WHERE COALESCE(b.entity, 'ROYAN') = %s AND (%s::text IS NULL OR c.status = %s)
+                                                  ORDER BY c.submitted_at DESC NULLS LAST LIMIT %s""", (entity.upper(), status, status, limit))]
+        query = query.in_("id", mine or [-1])
     if status:
         if status not in CLAIM_STATUS_ALLOWED:
             raise HTTPException(status_code=422, detail=f"Unknown claim status '{status}'")
@@ -1093,53 +1119,16 @@ def write_off_bill(bill_id: int, user=Depends(require_role("admin"))):
 
 
 @router.get("/unbilled-encounters")
-def unbilled_encounters(limit: int = Query(50, ge=1, le=200), user=Depends(verify_jwt)):
-    """Outpatient encounters with something to bill: orders (drugs, lab tests, scans, procedures) not on any live
-    bill yet, or routed to billing with no bill at all. Before Dec 2026 only the second kind was listed, so a
-    patient who had paid the consultation fee and was then prescribed for never showed here.
-    `unbilled_orders` counts the orders waiting; "Bill the orders" (send-to-cashier) bills them with their links."""
-    from src.fin.db import q as _q, tx as _tx
-    open_order = """NOT EXISTS (SELECT 1 FROM royan_bill_items bi WHERE bi.source = %s AND bi.source_id = x.id::text)"""
+def unbilled_encounters(limit: int = Query(100, ge=1, le=200), q: Optional[str] = Query(None, max_length=80), clinic: Optional[str] = None,
+                        user=Depends(verify_jwt)):
+    """Outpatient visits with something to bill: orders, clinic services and vaccines on no live bill yet, a visit sent to
+    billing with no bill, or one that came for a test, medicine or vaccine not chosen yet. `unbilled_orders` counts what
+    waits; "Bill the orders" (send-to-cashier) bills it with its links."""
+    from src.fin.db import tx as _tx
+    from src.services import cashier_list
     with _tx() as conn:
-        unbilled = _q(conn, f"""
-            WITH cand AS (
-                SELECT e.id, e.patient_id, e.queue_number, e.department, e.chief_complaint, e.status, e.created_at, e.visit_purpose
-                  FROM royan_encounters e
-                 WHERE e.external_source IS NULL AND e.created_at > now() - interval '30 days'
-                   AND coalesce(e.encounter_type, 'outpatient') = 'outpatient' AND e.bed_id IS NULL
-                   AND coalesce(e.status, '') NOT IN ('cancelled', 'removed')
-            )
-            SELECT c.*, o.n AS unbilled_orders FROM cand c
-            CROSS JOIN LATERAL (SELECT
-                (SELECT count(*) FROM royan_prescriptions x WHERE x.encounter_id = c.id AND x.external_source IS NULL
-                    AND coalesce(x.status, '') NOT IN ('cancelled', 'returned') AND {open_order.replace('%s', "'prescription'")})
-              + (SELECT count(*) FROM royan_lab_orders x WHERE x.encounter_id = c.id AND x.external_source IS NULL
-                    AND coalesce(x.status, '') NOT IN ('cancelled', 'rejected') AND {open_order.replace('%s', "'lab_order'")})
-              + (SELECT count(*) FROM royan_radiology_orders x WHERE x.encounter_id = c.id AND x.external_source IS NULL
-                    AND coalesce(x.status, '') NOT IN ('cancelled') AND {open_order.replace('%s', "'radiology_order'")})
-              + (SELECT count(*) FROM royan_theatre_cases x WHERE x.encounter_id = c.id
-                    AND coalesce(x.status, '') NOT IN ('cancelled') AND {open_order.replace('%s', "'theatre_case'")}) AS n) o
-             WHERE o.n > 0
-                OR (c.status = 'billing_pending' AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = c.id))
-                -- a lab / scan-only visit with nothing chosen yet: the cashier picks the tests (11 Dec 2026)
-                OR (c.visit_purpose IN ('lab', 'scan', 'investigation', 'pharmacy') AND c.status <> 'discharged'
-                    AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = c.id))
-             ORDER BY c.created_at DESC
-             LIMIT %s""", (limit,))
-    if not unbilled:
-        return {"encounters": [], "count": 0}
-
-    if unbilled:
-        patient_ids = list({e["patient_id"] for e in unbilled if e.get("patient_id") is not None})
-        patients = db.table(TABLE_PATIENTS).select("id,first_name,last_name,mrn").in_("id", patient_ids).execute().data or []
-        by_id = {p["id"]: p for p in patients}
-        for e in unbilled:
-            p = by_id.get(e.get("patient_id"))
-            if p:
-                e["patient_name"] = f"{p.get('first_name','')} {p.get('last_name','')}".strip()
-                e["patient_mrn"] = p.get("mrn")
-
-    return {"encounters": unbilled, "count": len(unbilled)}
+        rows = cashier_list.waiting(conn, term=q, clinic=clinic, limit=limit)
+    return {"encounters": rows, "count": len(rows)}
 
 
 def _encounter_admitted(enc: dict) -> bool:
@@ -1148,31 +1137,6 @@ def _encounter_admitted(enc: dict) -> bool:
     both an emergency/maternity encounter that never got a bed, and an
     outpatient encounter that unexpectedly did."""
     return (enc.get("encounter_type") or "outpatient") != "outpatient" or bool(enc.get("bed_id"))
-
-
-def _match_lab_catalog(test_name: str, test_code: Optional[str]) -> Optional[dict]:
-    """Best-effort match of a free-text lab order onto the priced catalog.
-    royan_lab_orders.catalog_id exists but is never populated by the order-
-    creation flow today, so this fuzzy match is the only path to a real price."""
-    if test_code:
-        exact = db.table(TABLE_LAB_CATALOG).select("*").eq("is_active", True).eq("code", test_code).limit(1).execute()
-        if exact.data:
-            return exact.data[0]
-    if not test_name:
-        return None
-    term = test_name.strip()
-    for column in ("name", "abbreviation"):
-        match = (
-            db.table(TABLE_LAB_CATALOG)
-            .select("*")
-            .eq("is_active", True)
-            .ilike(column, term)
-            .limit(1)
-            .execute()
-        )
-        if match.data:
-            return match.data[0]
-    return None
 
 
 @router.get("/encounters/{encounter_id}/suggested-items")
@@ -1194,124 +1158,22 @@ def suggested_bill_items(encounter_id: int, user=Depends(verify_jwt)):
 
     suggested_items: list[dict] = []
 
-    # Lab — fuzzy-matched against the priced catalog; unmatched tests are
-    # still surfaced (unit_price 0, matched=False) so staff can price them
-    # manually rather than the line silently vanishing.
-    lab_orders = (
-        db.table(TABLE_LAB_ORDERS)
-        .select("id,test_name,test_code,catalog_id,status")
-        .eq("encounter_id", encounter_id)
-        .is_("external_source", "null")
-        .execute()
-    )
-    for order in (lab_orders.data or []):
-        catalog_row = None
-        if order.get("catalog_id"):
-            found = db.table(TABLE_LAB_CATALOG).select("*").eq("id", order["catalog_id"]).limit(1).execute()
-            catalog_row = found.data[0] if found.data else None
-        if not catalog_row:
-            catalog_row = _match_lab_catalog(order.get("test_name") or "", order.get("test_code"))
-        # NOTE: catalog_row.id/code are royan_lab_catalog's own IDs/codes — a
-        # completely different ID space from royan_service_catalog (which is
-        # what /bills/from-encounter's coverage lookup resolves service_id/
-        # service_code against). Passing the lab catalog's id back as
-        # "service_id" would silently collide with an unrelated
-        # royan_service_catalog row. lab_catalog_id is informational only
-        # (for the frontend to display what matched); service_id/service_code
-        # stay null so the bill item is priced from unit_price directly.
-        suggested_items.append({
-            "source": "lab_order",
-            "source_id": order["id"],
-            "service_id": None,
-            "service_code": None,
-            "lab_catalog_id": (catalog_row or {}).get("id"),
-            "description": order.get("test_name") or "Lab Test",
-            "category": "lab",
-            "quantity": 1,
-            "unit_price": _num((catalog_row or {}).get("base_price"), 0.0),
-            "matched": catalog_row is not None,
-        })
-
-    # Pharmacy — royan_dispensing has no encounter_id directly; join via the
-    # prescription it was dispensed against. Cost is what the pharmacist
-    # actually recorded, not a catalog lookup, so this is always reliable.
-    prescriptions = (
-        db.table(TABLE_PRESCRIPTIONS).select("id").eq("encounter_id", encounter_id).execute()
-    )
-    prescription_ids = [p["id"] for p in (prescriptions.data or [])]
-    dispensed_rows: list[dict] = []
-    if prescription_ids:
-        dispensed = (
-            db.table(TABLE_DISPENSING)
-            .select("id,drug_name,quantity_dispensed,unit_cost,total_cost,prescription_id")
-            .in_("prescription_id", prescription_ids).gt("quantity_dispensed", 0)
-            .execute()
-        )
-        dispensed_rows = dispensed.data or []
-    for row in dispensed_rows:
-        qty = _num(row.get("quantity_dispensed"), 1.0) or 1.0
-        suggested_items.append({
-            "source": "dispensing",
-            "source_id": row["id"],
-            "service_id": None,
-            "service_code": None,
-            "description": row.get("drug_name") or "Dispensed Medication",
-            "category": "pharmacy",
-            "quantity": qty,
-            "unit_price": _num(row.get("unit_cost"), _num(row.get("total_cost")) / qty if qty else 0.0),
-            "matched": True,
-        })
-
-    # Radiology — was missing entirely, so every scan was typed in by hand.
-    # The order carries the study name; migration 200 gave the catalog a
-    # base_price (209 of 211), so this resolves as cleanly as lab does.
-    radiology_orders = (
-        db.table(TABLE_RADIOLOGY_ORDERS)
-        .select("id,test_name,modality,status,radiology_catalog_id")
-        .eq("encounter_id", encounter_id)
-        .is_("external_source", "null")
-        .execute()
-    )
-    for order in (radiology_orders.data or []):
-        cat_row = None
-        try:
-            if order.get("radiology_catalog_id"):
-                found = (
-                    db.table(TABLE_RADIOLOGY_CATALOG).select("id,name,base_price")
-                    .eq("id", order["radiology_catalog_id"]).limit(1).execute()
-                )
-                cat_row = found.data[0] if found.data else None
-            if not cat_row and order.get("test_name"):
-                found = (
-                    db.table(TABLE_RADIOLOGY_CATALOG).select("id,name,base_price")
-                    .ilike("name", order["test_name"]).limit(1).execute()
-                )
-                cat_row = found.data[0] if found.data else None
-        except Exception:
-            cat_row = None
-
-        # Same ID-space caution as lab: royan_radiology_catalog ids are NOT
-        # royan_service_catalog ids, so service_id stays null and the line is
-        # priced from unit_price directly.
-        suggested_items.append({
-            "source": "radiology_order",
-            "source_id": order["id"],
-            "service_id": None,
-            "service_code": None,
-            "radiology_catalog_id": (cat_row or {}).get("id"),
-            "description": order.get("test_name") or "Imaging Study",
-            "category": "imaging",
-            "quantity": 1,
-            "unit_price": _num((cat_row or {}).get("base_price"), 0.0),
-            "matched": cat_row is not None,
-        })
+    # What this visit used and no bill has yet, at the price of whoever pays (the same list the cashier's "Bill these" uses),
+    # each line tied to its order so it can never be billed twice. Scans go on Scancare's own bill.
+    from src.fin.db import q1 as _q1, tx as _tx
+    from src.services.stage_billing import unbilled_order_items
+    with _tx() as conn:
+        groups = unbilled_order_items(conn, encounter_id)
+        consulted = _q1(conn, """SELECT 1 AS x FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                                 WHERE b.encounter_id = %s AND b.status <> 'void' AND i.category = 'consultation' LIMIT 1""", (encounter_id,))
+    suggested_items += [{**i, "matched": i["priced"]} for i in groups["ROYAN"]]
 
     # Consultation — suggested only when a doctor actually saw the patient.
     # An encounter that never left the queue did not incur a consultation fee,
     # and billing one would be charging for a visit that did not happen.
     SEEN_STATUSES = ("consulting", "lab_ordered", "awaiting_results",
                      "pharmacy_dispensing", "billing_pending", "discharged")
-    if enc.get("status") in SEEN_STATUSES:
+    if enc.get("status") in SEEN_STATUSES and not consulted:
         consult_row = None
         try:
             found = (
@@ -1374,6 +1236,7 @@ def suggested_bill_items(encounter_id: int, user=Depends(verify_jwt)):
             "hmo_provider": patient_row.get("hmo_provider"),
         },
         "suggested_items": suggested_items,
+        "scans_waiting": len(groups["SCANCARE"]),
         "inpatient_lines": inpatient_lines,
         "inpatient_running_total": inpatient_running_total,
     }
@@ -2261,6 +2124,63 @@ def add_encounter_charge(
     )
     invalidate_cache_tags("billing", "hospital")
     return {"ok": True, "charge": (created.data or [row])[0]}
+
+
+class VisitService(BaseModel):
+    service_id: int
+    quantity: float = Field(1, gt=0, le=100)
+    patient_pays: bool = False
+    notes: Optional[str] = Field(None, max_length=300)
+
+
+class VisitServicesAdd(BaseModel):
+    services: list[VisitService] = Field(..., min_length=1, max_length=20)
+
+
+@router.get("/encounters/{encounter_id}/services")
+def list_visit_services(encounter_id: int, user=Depends(verify_jwt)):
+    """What the clinic has put on this visit from the price list, and whether each is billed, paid and done."""
+    from src.fin.db import tx as _tx
+    from src.services.cashier_list import visit_services
+    with _tx() as conn:
+        return {"services": visit_services(conn, encounter_id)}
+
+
+@router.post("/encounters/{encounter_id}/services", status_code=201)
+def add_visit_services(encounter_id: int, payload: VisitServicesAdd, user=Depends(verify_jwt)):
+    """A clinic charges what it does for the patient from the price list. An outpatient's services go on a bill straight
+    away, so the cashier has them; an admitted patient's join the stay. One with no price waits at the cashier for it."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    from src.services import cashier_list
+    from src.services.stage_billing import unbilled_order_items
+    try:
+        with _tx() as conn:
+            ids = cashier_list.add_services(conn, encounter_id, [s.model_dump() for s in payload.services], user.get("sub") or "staff")
+            enc = _q1(conn, "SELECT patient_id, encounter_type, bed_id FROM royan_encounters WHERE id = %s", (encounter_id,))
+            mine = {str(i) for i in ids}
+            items = [i for i in unbilled_order_items(conn, encounter_id)["ROYAN"] if i["source"] == "inpatient_line" and i["source_id"] in mine]
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    audit_event("clinic_services_added", {"encounter_id": encounter_id, "services": [i["description"] for i in items]},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    priced = [{k: v for k, v in i.items() if k != "priced"} for i in items if i["priced"]]
+    bill = None
+    if priced and not _encounter_admitted(enc):
+        bill = create_coverage_bill(encounter_id, int(enc["patient_id"]), priced, user, stage="services", notes="Clinic services")["bill"]
+    invalidate_cache_tags("billing", "hospital")
+    return {"ok": True, "bill": bill, "unpriced": [i["description"] for i in items if not i["priced"]]}
+
+
+@router.post("/encounters/{encounter_id}/services/{line_id}/done")
+def visit_service_done(encounter_id: int, line_id: int, user=Depends(verify_jwt)):
+    """The patient has had this service."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    with _tx() as conn:
+        row = _q1(conn, """UPDATE royan_inpatient_bill_lines SET done_at = COALESCE(done_at, now()), done_by = COALESCE(done_by, %s)
+                           WHERE id = %s AND encounter_id = %s RETURNING id, done_at""", (user.get("email") or user.get("sub"), line_id, encounter_id))
+    if not row:
+        raise HTTPException(status_code=404, detail="That service is not on this visit")
+    return {"ok": True, **row}
 
 
 @router.delete("/encounters/{encounter_id}/charges/{charge_id}")

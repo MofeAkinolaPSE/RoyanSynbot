@@ -223,14 +223,69 @@ def adjust_for(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]
         if not (data.get("reason") or "").strip():
             names = sorted({str(u.get("service") or "").strip() for u in uses} - {""})
             data = {**data, "reason": f"Used for {len(uses)} patient{'s' if len(uses) > 1 else ''}{': ' + ', '.join(names) if names else ''}"}
-    m = dept_stock.adjust(conn, ctx, stock_id, data)
+    short = 0
     if uses:
-        s = q1(conn, "SELECT department, item_name FROM royan_department_stock WHERE id=%s", (stock_id,))
+        # more was used than the shelf shows: take what is there and write down the rest, rather than refuse the record
+        s = q1(conn, "SELECT department, item_name, quantity FROM royan_department_stock WHERE id=%s FOR UPDATE", (stock_id,))
+        try:
+            asked = round(abs(float(data.get("quantity") or 0)), 3)
+        except (TypeError, ValueError):
+            raise invalid("The quantity must be a number")
+        have = float(s["quantity"]) if s else asked
+        if s and asked > have:
+            short = round(asked - have, 3)
+            if have <= 0:
+                use_unlisted(conn, s["department"], s["item_name"], asked, uses, ctx.actor_name or ctx.actor_id)
+                return {"stock_id": stock_id, "quantity": 0, "quantity_after": 0, "value": 0, "posted": False, "not_in_stock": short}
+            use_unlisted(conn, s["department"], s["item_name"], short, uses[:1], ctx.actor_name or ctx.actor_id)
+            data = {**data, "quantity": have}
+    m = dept_stock.adjust(conn, ctx, stock_id, data)
+    if short:
+        m["not_in_stock"] = short
+    if uses:
         each = round(abs(m["quantity"]) / len(uses), 3)
         for u in uses:
             log_use(conn, move_id=m["id"], department=s["department"], item_name=s["item_name"], patient_id=int(u["patient_id"]), quantity=each,
                     service=u.get("service"), lab_order_id=u.get("lab_order_id"), actor=ctx.actor_name or ctx.actor_id)
     return m
+
+
+# ── Used, but not in stock here: never stops the work, and the store is asked how many it has (client, 17 Dec 2026) ─────
+_TIGHT_NAME = "regexp_replace(upper(trim({})), '[[:space:]]+', ' ', 'g')"
+
+
+def missing_stock(conn, department: str, item: Optional[str] = None) -> Any:
+    """Items used for patients that the store has none of on its books: what it should be asked to count."""
+    rows = q(conn, f"""SELECT min(u.item_name) AS item_name, SUM(u.quantity) AS used, MAX(u.created_at) AS last_used,
+                              EXISTS (SELECT 1 FROM royan_department_stock s WHERE s.department = %(d)s AND s.is_active
+                                        AND {_TIGHT_NAME.format('s.item_name')} = {_TIGHT_NAME.format('min(u.item_name)')}) AS known
+                       FROM royan_store_item_uses u
+                       WHERE u.department = %(d)s AND u.status = 'none_left' AND u.created_at > now() - interval '60 days'
+                         AND (%(i)s::text IS NULL OR {_TIGHT_NAME.format('u.item_name')} = {_TIGHT_NAME.format('%(i)s::text')})
+                         AND NOT EXISTS (SELECT 1 FROM royan_department_stock s WHERE s.department = %(d)s AND s.is_active
+                                           AND {_TIGHT_NAME.format('s.item_name')} = {_TIGHT_NAME.format('u.item_name')}
+                                           AND (s.quantity > 0 OR s.updated_at > u.created_at))
+                       GROUP BY {_TIGHT_NAME.format('u.item_name')} ORDER BY 3 DESC""", {"d": department.upper(), "i": item})
+    for r in rows:
+        r["department"], r["used"] = department.upper(), float(r["used"])
+    return (rows[0] if rows else None) if item else rows
+
+
+def use_unlisted(conn, department: str, item_name: str, quantity: Any, uses: List[Dict[str, Any]], actor: str) -> Optional[Dict[str, Any]]:
+    """An item used for a patient that this store has none of on its list: written down, nothing taken off a shelf."""
+    item, uses = " ".join((item_name or "").split()), [u for u in uses if u.get("patient_id")]
+    if not item or not uses:
+        raise invalid("Name the item and the patient it was used for")
+    try:
+        each = round(float(quantity or 1) / len(uses), 3)
+    except (TypeError, ValueError):
+        raise invalid("The quantity must be a number")
+    if each <= 0:
+        raise invalid("The quantity must be more than nothing")
+    for u in uses:
+        log_use(conn, move_id=None, department=department, item_name=item, patient_id=int(u["patient_id"]), quantity=each, service=u.get("service"),
+                lab_order_id=u.get("lab_order_id"), status="none_left", actor=actor)
+    return missing_stock(conn, department, item)
 
 
 # ── Who an item can have been used for (the Reason box) ─────────────────────

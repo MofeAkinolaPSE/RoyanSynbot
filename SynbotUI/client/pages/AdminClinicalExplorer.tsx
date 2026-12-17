@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -176,7 +177,7 @@ function SearchTab({ onSelectMrn }: { onSelectMrn: (mrn: string) => void }) {
                 <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground text-sm">No matching patients</TableCell></TableRow>
               ) : patients.map((p) => (
                 <TableRow key={p.id} className="cursor-pointer hover:bg-muted/40" onClick={() => setDrillMrn(p.mrn)}>
-                  <TableCell className="text-xs font-mono">{p.mrn}</TableCell>
+                  <TableCell className="text-xs font-mono"><Mrn v={p.mrn} /></TableCell>
                   <TableCell className="text-sm font-medium">{p.first_name} {p.middle_name} {p.last_name}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{p.date_of_birth ?? "—"}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{p.phone ?? "—"}</TableCell>

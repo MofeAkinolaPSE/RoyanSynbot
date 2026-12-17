@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 /**
  * Images whose patient is not recognised (12 Dec 2026): find who they are, or register them from here.
  *
@@ -101,7 +102,7 @@ function Body({ study, onClose }: { study: UnknownStudy; onClose: () => void }) 
   const person = (p: Person) => (
     <div key={p.id} className={cn("flex items-center gap-3 rounded-md border p-2.5", p.likely && "border-primary/50 bg-primary/5")}>
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">{p.name} <span className="font-mono text-xs font-normal text-muted-foreground">{p.mrn}</span></div>
+        <div className="text-sm font-medium">{p.name} <span className="font-mono text-xs font-normal text-muted-foreground"><Mrn v={p.mrn} /></span></div>
         <div className="text-xs text-muted-foreground">{[p.gender, p.date_of_birth ? `born ${day(p.date_of_birth)}` : "no date of birth", p.phone].filter(Boolean).join(" · ")}</div>
         {!!p.why?.length && <div className="mt-1 flex flex-wrap gap-1">{p.why.map((x) => <Badge key={x} variant="outline" className="text-[10px] font-normal">{x}</Badge>)}</div>}
       </div>

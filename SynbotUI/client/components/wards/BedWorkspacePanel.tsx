@@ -36,6 +36,7 @@ import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 import { StayActivity } from "@/components/wards/StayActivity";
 import { RunningDrugs } from "@/components/wards/RunningDrugs";
+import { DischargeSteps, DischargeWarning } from "@/components/wards/DischargeSteps";
 import { RequisitionDialog } from "@/components/pharmacy/RequisitionDialog";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { RemoveVisitButton } from "@/components/patient/RemoveFromRecord";
@@ -381,7 +382,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Occupant" />
                     <DetailRow label="Name" value={b.patient_name} />
-                    <DetailRow label="MRN"  value={b.patient_mrn} mono />
+                    <DetailRow label="MRN"  value={b.patient_mrn && <Mrn v={b.patient_mrn} />} mono />
                     {/* Derived from admitted_at rather than stored — royan_beds
                         has no duration column, and an open stay measures to now,
                         which is what a ward round wants to know. */}
@@ -558,7 +559,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                       );
                     })()}
 
-                    {b.current_encounter_id && <RunningDrugs encounterId={b.current_encounter_id} />}
+                    {b.current_encounter_id && <RunningDrugs encounterId={b.current_encounter_id} patient={b.patient_name ?? undefined} />}
                     <RequisitionDialog open={askPharmacy} onClose={() => { setAskPharmacy(false); refreshStay(); }} wardName={b.ward_name ?? initialBed.ward_name}
                       patient={b.current_patient_id ? { id: b.current_patient_id, name: b.patient_name ?? undefined } : null} />
 
@@ -652,6 +653,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                       <section>
                         <InpatientCharges encounterId={b.current_encounter_id} />
                       </section>
+                      <Separator />
+                      <DischargeSteps encounterId={b.current_encounter_id} patient={b.patient_name ?? undefined} />
                     </>
                   )}
                 </>
@@ -730,6 +733,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
             together, with an optional discharge summary saved on the encounter. */}
         {canFree && showDischarge && (
           <div className="px-5 py-3 border-t shrink-0 space-y-2 max-h-[55vh] overflow-y-auto">
+            {b.current_encounter_id && <DischargeWarning encounterId={b.current_encounter_id} />}
             <DischargeSummaryEditor encounterId={b.current_encounter_id} value={dischargeSummary} onChange={setDischargeSummary}
               required={false} rows={8} label="Discharge summary (written from the stay)" />
             <div className="flex gap-2">

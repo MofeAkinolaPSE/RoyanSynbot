@@ -281,7 +281,7 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name"   value={c.patient_name} />
-                    <DetailRow label="MRN"    value={c.patient_mrn} mono />
+                    <DetailRow label="MRN"    value={c.patient_mrn && <Mrn v={c.patient_mrn} />} mono />
                     <DetailRow label="Gender" value={c.patient_gender} />
                     <DetailRow label="DOB"    value={c.patient_dob} />
                   </section>

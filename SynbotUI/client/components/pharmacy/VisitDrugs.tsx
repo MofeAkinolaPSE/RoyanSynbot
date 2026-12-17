@@ -1,46 +1,36 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import { CheckCheck, ChevronDown, Loader2 } from "lucide-react";
+import { CheckCheck, ChevronDown, PackageCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
-import { useToast } from "@/hooks/use-toast";
 import { StatusBadge } from "@/components/pharmacy/pharmacy-shared";
+import { ConfirmGivenDialog, IssueDrugsDialog } from "@/components/pharmacy/WardDrugs";
 
 const OVER = ["cancelled", "returned", "discontinued"];
 
-/** "2 to give, 5 given in part, 1 given, 3 cancelled" - where a visit's drugs stand, in one line. */
+/** "2 to give, 5 issued in part, 1 issued in full, 3 cancelled" - where a visit's drugs stand, in one line. */
 export function drugsInWords(drugs: any[]): string {
   const n = (f: (d: any) => boolean) => drugs.filter(f).length;
-  return ([[n((d) => (d.status ?? "pending") === "pending"), "to give"], [n((d) => d.status === "partially_dispensed"), "given in part"],
-    [n((d) => d.status === "dispensed"), "given"], [n((d) => d.status === "discontinued"), "stopped"],
+  const ward = drugs.some((d) => d.is_open);
+  return ([[n((d) => (d.status ?? "pending") === "pending"), "to give"], [n((d) => d.status === "partially_dispensed"), ward ? "issued in part" : "given in part"],
+    [n((d) => d.status === "dispensed"), ward ? "issued in full" : "given"], [n((d) => d.status === "discontinued"), "stopped"],
     [n((d) => ["cancelled", "returned"].includes(d.status)), "cancelled"]] as [number, string][])
     .filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`).join(", ");
 }
 
 /**
  * Every drug of the visit, folded (client, 17 Dec 2026): a ward patient had ten, and the list pushed the Issue form off the
- * screen. Folded it is one line; open it scrolls on its own, what is still to give first. When the patient is going home,
- * "Nothing more to give" closes the ward drugs given in part - each issue is already on the bill.
+ * screen. Folded it is one line; open it scrolls on its own, what is still to give first. A ward patient's drugs are
+ * issued together to one nurse, and closed together ("Nothing more to give") on what the nurse says the patient received.
  */
-export function VisitDrugs({ drugs, currentId, encounterId, onPick, onDone }: {
-  drugs: any[]; currentId: string; encounterId?: number | string; onPick?: (d: any) => void; onDone: () => void;
+export function VisitDrugs({ drugs, currentId, encounterId, patient, nurse, onPick, onDone, onIssued }: {
+  drugs: any[]; currentId: string; encounterId?: number | string; patient?: string; nurse?: string;
+  onPick?: (d: any) => void; onDone: () => void; onIssued?: (nurse: string) => void;
 }) {
-  const { toast } = useToast();
+  const [asking, setAsking] = useState<"issue" | "finish" | null>(null);
   const [open, setOpen] = useState(drugs.length <= 3);
   const rank = (d: any) => (OVER.includes(d.status) ? 3 : d.status === "dispensed" ? 2 : d.status === "partially_dispensed" ? 1 : 0);
   const list = [...drugs].sort((a, b) => rank(a) - rank(b) || Number(a.id) - Number(b.id));
-  const part = drugs.filter((d) => d.is_open && d.status === "partially_dispensed");
-  const finish = useMutation({
-    mutationFn: () => api.hospital.pharmacy.finishDrugs(encounterId!),
-    onSuccess: (r: any) => {
-      const left = (r?.waiting ?? []).map((w: any) => w.drug_name).join(", ");
-      toast({ title: `${r?.closed?.length ?? 0} drug${r?.closed?.length === 1 ? "" : "s"} closed as given`,
-              description: left ? `Still to give, or record as not given: ${left}.` : "The pharmacy is done. The patient can be billed and discharged." });
-      onDone();
-    },
-    onError: (e: any) => toast({ title: "Could not close them", description: e?.message, variant: "destructive" }),
-  });
+  const ward = drugs.filter((d) => d.is_open && !OVER.includes(d.status));
   const at = list.findIndex((d) => String(d.id) === currentId);
   return (
     <div className="mt-3 rounded-md border-2 border-primary/30 bg-background/60" data-tour-id="pharmacy-visit-drugs">
@@ -69,7 +59,7 @@ export function VisitDrugs({ drugs, currentId, encounterId, onPick, onDone }: {
                     {d.drug_name ?? "Drug"}
                     <span className="font-normal text-muted-foreground">{how ? ` · ${how}` : ""}{d.quantity ? ` · × ${Number(d.quantity)}` : ""}</span>
                   </span>
-                  <StatusBadge status={d.status} given={d.given} of={d.quantity} />
+                  <StatusBadge status={d.status} given={d.given} of={d.quantity} ward={d.is_open} />
                 </button>
               </li>
             );
@@ -81,14 +71,17 @@ export function VisitDrugs({ drugs, currentId, encounterId, onPick, onDone }: {
         {onPick && at >= 0 && at < list.length - 1 && !OVER.includes(list[at + 1].status) && (
           <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => onPick(list[at + 1])}>Next drug</Button>
         )}
-        {part.length > 0 && encounterId && (
-          <Button size="sm" variant="outline" className="ml-auto h-7 gap-1 px-2 text-xs" disabled={finish.isPending} data-tour-id="pharmacy-finish-drugs"
-            title="The patient is going home: what was given is all they get"
-            onClick={() => { if (window.confirm(`Nothing more to give this patient?\n\n${part.length} drug${part.length === 1 ? "" : "s"} given in part will be closed as given. The bill stays at what was issued.`)) finish.mutate(); }}>
-            {finish.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCheck className="h-3 w-3" />} Nothing more to give
-          </Button>
+        {ward.length > 0 && encounterId && (
+          <span className="ml-auto flex flex-wrap gap-2">
+            <Button size="sm" className="h-7 gap-1 px-2 text-xs" data-tour-id="pharmacy-issue-several" title="Tick the drugs, choose the nurse once, issue them together"
+              onClick={() => setAsking("issue")}><PackageCheck className="h-3.5 w-3.5" /> Issue several</Button>
+            <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" data-tour-id="pharmacy-finish-drugs" title="The patient is going home: close the drugs on what they received"
+              onClick={() => setAsking("finish")}><CheckCheck className="h-3.5 w-3.5" /> Nothing more to give</Button>
+          </span>
         )}
       </div>
+      {asking === "issue" && encounterId && <IssueDrugsDialog encounterId={encounterId} patient={patient} nurse={nurse} onIssued={onIssued} onClose={() => setAsking(null)} />}
+      {asking === "finish" && encounterId && <ConfirmGivenDialog encounterId={encounterId} patient={patient} mode="pharmacy" onDone={onDone} onClose={() => setAsking(null)} />}
     </div>
   );
 }

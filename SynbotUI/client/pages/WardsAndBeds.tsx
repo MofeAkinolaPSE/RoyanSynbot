@@ -167,7 +167,7 @@ export default function WardsAndBeds() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="wards">Ward Overview</TabsTrigger>
-          <TabsTrigger value="beds">Bed Detail</TabsTrigger>
+          <TabsTrigger value="beds" data-tour-id="wards-beds-tab">Bed Detail</TabsTrigger>
         </TabsList>
 
         {/* Ward overview tab */}

@@ -47,7 +47,7 @@ export function useCardNumber(mrn?: string | null): string | null {
 export function Mrn({ v }: { v?: string | null }) {
   const card = useCardNumber(v);
   if (!v) return null;
-  return <>{v}{card && <span title="Card number, on the paper folder" className="whitespace-nowrap"> · Card {card}</span>}</>;
+  return <>{v}{card && <span title="Card number, on the paper folder" className={cn(card.length <= 24 && "whitespace-nowrap")}> · Card {card}</span>}</>;
 }
 
 /** Asked gently when a patient has no card number on file: type it and go on, or leave it. */
@@ -73,7 +73,7 @@ export function CardNumberPrompt({ patient, className }: { patient: { mrn: strin
       onSubmit={(e) => { e.preventDefault(); if (value.trim()) save.mutate(); }}>
       <FolderOpen className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" />
       <span className="text-sm">No card number on file. Is it on their folder?</span>
-      <Input aria-label="Card number" className="h-8 w-40 bg-background" maxLength={40} placeholder="Card number" value={value} onChange={(e) => setValue(e.target.value)} />
+      <Input aria-label="Card number" className="h-8 w-40 bg-background" maxLength={120} placeholder="Card number" value={value} onChange={(e) => setValue(e.target.value)} />
       <Button type="submit" size="sm" className="h-8" disabled={!value.trim() || save.isPending}>{save.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Save</Button>
     </form>
   );

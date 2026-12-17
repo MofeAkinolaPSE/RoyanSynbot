@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
@@ -22,13 +23,13 @@ export function DetailRow({
 }: {
   label: string;
   /** number is accepted deliberately — see the 0 note above. */
-  value?: string | number | null;
+  value?: ReactNode;
   mono?: boolean;
   /** Extra classes for the value, e.g. "text-red-500 font-semibold". */
   accent?: string;
 }) {
   // Explicit rather than `!value`: 0 is a real, displayable value.
-  if (value === null || value === undefined || value === "") return null;
+  if (value === null || value === undefined || value === "" || value === false) return null;
   return (
     <div className="flex items-start justify-between gap-3 py-1 border-b border-border/30 last:border-0">
       <span className="text-xs text-muted-foreground shrink-0">{label}</span>

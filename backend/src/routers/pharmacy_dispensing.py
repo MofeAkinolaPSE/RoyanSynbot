@@ -412,6 +412,34 @@ class PrescriptionModify(BaseModel):
     model_config = {"extra": "ignore"}
 
 
+class GivenLine(BaseModel):
+    prescription_id: int
+    given: float = Field(..., ge=0, le=100000)
+    restock: bool = True            # what came back can be given to someone else
+
+
+class ConfirmGivenRequest(BaseModel):
+    nurse: str = Field(..., min_length=2, max_length=120)
+    lines: list[GivenLine] = Field(..., min_length=1, max_length=200)
+
+
+class FinishDrugsRequest(BaseModel):
+    nurse: Optional[str] = Field(None, max_length=120)      # only where the nurse has not confirmed in Roy
+    lines: list[GivenLine] = Field(default_factory=list, max_length=200)
+    not_given: list[int] = Field(default_factory=list, max_length=200)
+
+
+class IssueLine(BaseModel):
+    prescription_id: int
+    quantity: float = Field(..., gt=0, le=100000)
+
+
+class IssueDrugsRequest(BaseModel):
+    collected_by: str = Field(..., min_length=2, max_length=120)
+    given_at: Optional[str] = None
+    lines: list[IssueLine] = Field(..., min_length=1, max_length=100)
+
+
 class NotGivenRequest(BaseModel):
     reason: str = Field("Out of stock", min_length=3, max_length=500)
 
@@ -427,13 +455,26 @@ def _only_prescribers(user: dict, *also: str) -> None:
             raise HTTPException(status_code=403, detail="Only a doctor or the medical director can change what is prescribed")
 
 
+def _ward_nurse(user: dict, rx: dict) -> bool:
+    """Any nurse may change or stop the drugs of a patient on admission, whoever wrote them or admitted the patient
+    (client, 17 Dec 2026). Their name stays on the change, and the pharmacy and the doctor who wrote it are told."""
+    if "nurse" not in (user.get("roles") or []) or not rx.get("encounter_id"):
+        return False
+    from src.fin.db import q1 as _q1, tx as _tx
+    with _tx() as conn:
+        e = _q1(conn, "SELECT bed_id, encounter_type FROM royan_encounters WHERE id = %s", (rx["encounter_id"],)) or {}
+    return bool(e.get("bed_id")) or (e.get("encounter_type") or "outpatient") != "outpatient"
+
+
 @router.post("/prescriptions/{prescription_id}/modify",
-             dependencies=[Depends(require_role("pharmacist", "doctor", "management", "admin"))])
+             dependencies=[Depends(require_role("pharmacist", "doctor", "nurse", "management", "admin"))])
 def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=Depends(verify_jwt)):
     """The pharmacist changes what is given (product, strength, quantity, dose...) before or after dispensing, or a doctor or the
     medical director corrects the order; the original is kept and the bill follows. See services/prescription_changes."""
-    _only_prescribers(user, "pharmacist")
     rx = _get_prescription(prescription_id)
+    by = "nurse" if _ward_nurse(user, rx) else "doctor"
+    if by != "nurse":
+        _only_prescribers(user, "pharmacist")
     out = prescription_changes.modify(rx, payload.model_dump(exclude={"reason", "restock"}), payload.reason.strip(), user, payload.restock)
     if "pharmacist" not in (user.get("roles") or []):
         names = {"drug_name": "now", "dosage": "dose", "frequency": "frequency", "duration": "duration", "route": "route", "quantity": "quantity",
@@ -443,7 +484,7 @@ def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=
         line = f"{rx.get('drug_name')} changed: " + ", ".join(
             f"{label} {show(a.get(k))}" if k == "drug_name" else f"{label} {show(was.get(k))} to {show(a.get(k))}"
             for k, label in names.items() if was.get(k) != a.get(k))
-        _notify_pharmacy(f"Changed by the doctor: {line}", payload.reason.strip(), prescription_id, user.get("sub"))
+        _notify_pharmacy(f"Changed by the {by}: {line}", payload.reason.strip(), prescription_id, user.get("sub"), rx.get("prescribed_by") if by == "nurse" else None)
         if rx.get("encounter_id"):
             from src.services.emergency import drug_changed
             drug_changed(rx["encounter_id"], user, f"{line}. {payload.reason.strip()}")
@@ -477,13 +518,13 @@ class OpenRequest(BaseModel):
     is_open: bool
 
 
-def _notify_pharmacy(title: str, body: str, prescription_id: int, actor: Optional[str]) -> None:
+def _notify_pharmacy(title: str, body: str, prescription_id: int, actor: Optional[str], prescriber: Optional[str] = None) -> None:
     try:
         from src.fin.db import q as _q, tx as _tx
         from src.services.staff_workspace import notify
         with _tx() as _c:
             ids = [r["id"] for r in _q(_c, """SELECT id::text AS id FROM royan_users WHERE is_active
-                                              AND roles && ARRAY['pharmacist','pharm_tech']::text[]""")]
+                                              AND (roles && ARRAY['pharmacist','pharm_tech']::text[] OR id::text = %s)""", (prescriber,))]
             notify(_c, ids, "prescription_discontinued", "action", title, body,
                    link_type="prescription", link_id=str(prescription_id), actor=actor)
     except Exception as exc:
@@ -491,11 +532,14 @@ def _notify_pharmacy(title: str, body: str, prescription_id: int, actor: Optiona
 
 
 @router.post("/prescriptions/{prescription_id}/discontinue",
-             dependencies=[Depends(require_role("doctor", "management", "admin"))])
+             dependencies=[Depends(require_role("doctor", "nurse", "management", "admin"))])
 def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, user=Depends(verify_jwt)):
-    """The doctor stops a running drug. What was already issued stays issued and billed; nothing more goes out."""
-    _only_prescribers(user)
+    """The doctor, or any nurse for a patient on admission, stops a running drug. What was already issued stays issued and
+    billed; nothing more goes out."""
     rx = _get_prescription(prescription_id)
+    by = "nurse" if _ward_nurse(user, rx) else "doctor"
+    if by != "nurse":
+        _only_prescribers(user)
     if rx["status"] in ("cancelled", "returned", "discontinued"):
         raise HTTPException(status_code=409, detail=f"Prescription is already '{rx['status']}'")
     now = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -511,7 +555,7 @@ def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, 
         who = f" for {(pt[0].get('first_name') or '')} {(pt[0].get('last_name') or '')}".rstrip() if pt else ""
     except Exception:
         pass
-    _notify_pharmacy(f"Stopped by the doctor: {rx.get('drug_name')}{who}", payload.reason.strip(), prescription_id, user.get("sub"))
+    _notify_pharmacy(f"Stopped by the {by}: {rx.get('drug_name')}{who}", payload.reason.strip(), prescription_id, user.get("sub"), rx.get("prescribed_by") if by == "nurse" else None)
     if rx.get("encounter_id"):
         realtime_hub.publish("encounter_updates", {"event": "prescription_discontinued", "encounter_id": rx["encounter_id"],
                                                    "prescription_id": prescription_id, "drug_name": rx.get("drug_name")})
@@ -531,27 +575,83 @@ def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, 
 
 
 @router.post("/encounters/{encounter_id}/finish-drugs",
-             dependencies=[Depends(require_role("pharmacist", "pharm_tech", "doctor", "nurse", "management", "admin"))])
-def finish_drugs(encounter_id: int, prescription_id: Optional[int] = Query(None), user=Depends(verify_jwt)):
-    """The patient is going home: what was given is all they get (client, 17 Dec 2026). Ward drugs given in part are closed
-    as dispensed - every issue is already billed as it went out, so the bill does not change. Returns what still needs
-    the pharmacy: drugs nobody has given (give them, or record them not given), and one-offs given in part."""
-    from src.fin.db import q as _q, tx as _tx
-    with _tx() as conn:
-        closed = _q(conn, """UPDATE royan_prescriptions p SET status = 'dispensed', modified_at = now()
-                             WHERE p.encounter_id = %s AND p.is_open AND p.external_source IS NULL AND p.status = 'partially_dispensed'
-                               AND (%s::bigint IS NULL OR p.id = %s)
-                               AND EXISTS (SELECT 1 FROM royan_dispensing d WHERE d.prescription_id = p.id AND d.quantity_dispensed > 0)
-                             RETURNING p.id, p.drug_name""", (encounter_id, prescription_id, prescription_id))
-        waiting = _q(conn, """SELECT id, drug_name, status FROM royan_prescriptions WHERE encounter_id = %s AND external_source IS NULL
-                              AND status IN ('pending', 'partially_dispensed') ORDER BY id""", (encounter_id,))
-    if closed:
-        audit_event("ward_drugs_finished", {"drugs": [c["drug_name"] for c in closed], "prescription_ids": [c["id"] for c in closed]},
-                    actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
-        realtime_hub.publish("encounter_updates", {"event": "prescription_dispensed", "encounter_id": encounter_id})
+             dependencies=[Depends(require_role("pharmacist", "pharm_tech", "management", "admin"))])
+def finish_drugs(encounter_id: int, payload: FinishDrugsRequest, user=Depends(verify_jwt)):
+    """Nothing more to give: the ward drugs are closed on what the nurse says the patient received (services/ward_drugs.py).
+    What was not given leaves the bill and goes back on the shelf."""
+    from src.services import ward_drugs
+    out = ward_drugs.finish(encounter_id, [l.model_dump() for l in payload.lines], payload.not_given, (payload.nurse or "").strip(), user)
+    realtime_hub.publish("encounter_updates", {"event": "prescription_dispensed", "encounter_id": encounter_id})
     _advance_after_pharmacy(encounter_id)
     invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
-    return {"ok": True, "closed": closed, "waiting": waiting}
+    return out
+
+
+@router.get("/encounters/{encounter_id}/ward-drugs")
+def ward_drugs_state(encounter_id: int, user=Depends(verify_jwt)):
+    """Every drug of the visit: prescribed, issued by the pharmacy, and confirmed as given by the nurse."""
+    from src.services import ward_drugs
+    drugs = ward_drugs.state(encounter_id)
+    for d in drugs:
+        fid = inv.resolve_formulary_id(d["drug_name"], d["formulary_id"])
+        d["unit_price"] = float(_rx_unit_price(d["id"], d, fid) or 0)
+        d["on_hand"] = sum(float(b.get("quantity_on_hand") or 0) for b in inv.list_live_batches(fid)) if fid else None
+    return {"drugs": drugs}
+
+
+@router.get("/encounters/{encounter_id}/discharge-steps")
+def discharge_steps(encounter_id: int, user=Depends(verify_jwt)):
+    from src.services import ward_drugs
+    return ward_drugs.discharge_steps(encounter_id)
+
+
+@router.post("/encounters/{encounter_id}/confirm-given",
+             dependencies=[Depends(require_role("nurse", "doctor", "pharmacist", "pharm_tech", "management", "admin"))])
+def confirm_given(encounter_id: int, payload: ConfirmGivenRequest, user=Depends(verify_jwt)):
+    """The nurse says how much of each issued drug the patient received. The pharmacy closes the drugs on it."""
+    from src.services import ward_drugs
+    out = ward_drugs.confirm(encounter_id, [l.model_dump() for l in payload.lines], payload.nurse.strip(), user)
+    if out["to_return"]:
+        pt = db.table("royan_encounters").select("patient_id").eq("id", encounter_id).limit(1).execute().data
+        who = db.table(TABLE_PATIENTS).select("first_name,last_name").eq("id", pt[0]["patient_id"]).limit(1).execute().data if pt else []
+        name = f"{who[0].get('first_name') or ''} {who[0].get('last_name') or ''}".strip() if who else "a patient"
+        _notify_pharmacy(f"Drugs coming back from the ward: {name}",
+                         "; ".join(f"{b['drug_name']} x{b['quantity']:g}" for b in out["to_return"]), payload.lines[0].prescription_id, user.get("sub"))
+    realtime_hub.publish("encounter_updates", {"event": "ward_drugs_confirmed", "encounter_id": encounter_id})
+    invalidate_cache_tags("pharmacy", "hospital", "queue")
+    return out
+
+
+@router.post("/encounters/{encounter_id}/issue-drugs",
+             dependencies=[Depends(require_role("pharmacist", "pharm_tech", "admin"))])
+def issue_drugs(encounter_id: int, payload: IssueDrugsRequest, user=Depends(verify_jwt)):
+    """Several drugs to one nurse in one go (client, 17 Dec 2026). Each goes through the same checks as a single issue:
+    one that stops (allergy, interaction, the payer's brand, no approval) is listed with why, and the rest go out."""
+    mine = {int(r["id"]): r for r in db.table(TABLE_PRESCRIPTIONS).select("id,drug_name").eq("encounter_id", encounter_id).execute().data or []}
+    issued, stopped = [], []
+    for l in {l.prescription_id: l for l in payload.lines}.values():
+        rx = mine.get(l.prescription_id)
+        if not rx:
+            raise HTTPException(status_code=422, detail="One of these drugs is not on this visit")
+        try:
+            out = dispense_prescription(l.prescription_id, DispenseRequest(quantity_dispensed=l.quantity, collected_by=payload.collected_by,
+                                                                            given_at=payload.given_at), user)
+            if out.get("ok"):
+                issued.append({"prescription_id": l.prescription_id, "drug_name": rx["drug_name"], "quantity": l.quantity,
+                               "dispensing_id": (out.get("dispensing") or {}).get("id")})
+                continue
+            why = out.get("message") or "Needs a check"
+            if out.get("allergy_alert"):
+                why = "The patient is allergic to " + ", ".join(str(a.get("allergen") or "") for a in out.get("allergies") or [])
+            elif out.get("ddi_alert"):
+                why = "Must not be given with " + ", ".join(str(i.get("drug") or "") for i in out.get("interactions") or [])
+        except HTTPException as exc:
+            why = str(exc.detail)
+        except Exception:
+            logger.exception("issuing prescription %s", l.prescription_id)
+            why = "It could not be recorded. Open the drug and try again."
+        stopped.append({"prescription_id": l.prescription_id, "drug_name": rx["drug_name"], "reason": why})
+    return {"ok": True, "issued": issued, "stopped": stopped}
 
 
 @router.post("/prescriptions/{prescription_id}/open",
@@ -781,6 +881,8 @@ def dispense_prescription(prescription_id: int, payload: DispenseRequest, user=D
     db.table(TABLE_PRESCRIPTIONS).update({
         "status": new_status,
         "dispensed_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        # more went out after the nurse's count: it has to be counted again
+        "given_confirmed_qty": None, "given_confirmed_by": None, "given_confirmed_at": None,
     }).eq("id", prescription_id).execute()
 
     disp = disp_rows_written[0]

@@ -348,7 +348,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className="text-xs text-muted-foreground">{rx.patient_name ?? `Patient ID ${rx.patient_id}`}</span>
                     {rx.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={rx.patient_mrn} /></Badge>}
-                    <StatusBadge status={status} given={totalDispensed} of={rx.quantity} />
+                    <StatusBadge status={status} given={totalDispensed} of={rx.quantity} ward={rx.is_open} />
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Rx #{rx.id} · Prescribed {elapsed(rx.prescribed_at)} ago</p>
                   {hmoBill && (
@@ -365,7 +365,9 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                 </div>
               </div>
               {visitDrugs.length > 0 && (
-                <VisitDrugs drugs={visitDrugs} currentId={rxId} encounterId={encounterId} onDone={invalidateAll}
+                <VisitDrugs drugs={visitDrugs} currentId={rxId} encounterId={encounterId} patient={rx.patient_name} nurse={collector.get(String(encounterId)) || dispenseForm.collected_by}
+                  onIssued={(n) => { collector.set(String(encounterId), n); setDispenseForm((f) => ({ ...f, collected_by: n })); }}
+                  onDone={() => { invalidateAll(); if (hmoBill) setSignNow(true); }}
                   onPick={onSwitch ? (d) => onSwitch({ ...initialRx, ...d }) : undefined} />
               )}
             </SheetHeader>
@@ -388,7 +390,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                   <section>
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name"   value={rx.patient_name} />
-                    <DetailRow label="MRN"    value={rx.patient_mrn} mono />
+                    <DetailRow label="MRN"    value={rx.patient_mrn && <Mrn v={rx.patient_mrn} />} mono />
                     <DetailRow label="Gender" value={rx.patient_gender} />
                     <DetailRow label="DOB"    value={rx.patient_dob} />
                   </section>

@@ -1,0 +1,222 @@
+"""Vaccines: each dose given is tied to the price-list item it is, the bill line that pays for it and the stock it came from
+(client, 17 Dec 2026).
+
+A dose is paid for before it is given (private outpatients) or billed as it is given (HMO, staff, admitted). Whatever way
+the vaccine reached a bill - picked at the front desk, added at the cashier, raised by the nurse - one line pays for one
+dose, so nothing is charged twice and nothing given is left off. A dose with no visit opens one, so the cashier always sees
+it. Payments made in Hope shortly before count too. Missing stock never stops a dose: the use is written down and the
+department is asked how many it has.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+from typing import Any, Dict, List, Optional
+
+from src.fin.db import ex, q, q1, tx
+
+log = logging.getLogger(__name__)
+
+STORE = "IMMUNISATION"
+PAID_AHEAD_DAYS = 30      # a vaccine paid for this long before it is given is still this dose's
+HOPE_DAYS = 14            # ... and this long when the payment is in Hope
+_TIGHT = "regexp_replace(upper(trim({})), '[[:space:]]+', ' ', 'g')"
+
+
+def service_for(conn, vaccine_name: str) -> Optional[Dict[str, Any]]:
+    """The price-list item a vaccine is: the one the team linked, else the item of the same name."""
+    name = (vaccine_name or "").strip()
+    cols = "s.id, s.service_code, s.name, s.base_price, s.category"
+    return q1(conn, f"""SELECT {cols} FROM royan_vaccine_service_map m JOIN royan_service_catalog s ON s.id = m.service_id
+                        WHERE lower(m.vaccine_name) = lower(%s)""", (name,)) or \
+        q1(conn, f"""SELECT {cols} FROM royan_service_catalog s WHERE s.category = 'immunisation' AND COALESCE(s.is_active, true)
+                       AND {_TIGHT.format('s.name')} = ANY(%s) ORDER BY (s.base_price > 0) DESC, s.id LIMIT 1""",
+           ([" ".join(x.upper().split()) for x in (name, name + " vaccine")],))
+
+
+def service(conn, service_id: Any) -> Optional[Dict[str, Any]]:
+    return q1(conn, "SELECT id, service_code, name, base_price, category FROM royan_service_catalog WHERE id = %s", (service_id,)) if service_id else None
+
+
+_LINE = """SELECT i.id, i.billing_id, i.encounter_id, i.quantity, i.payer_type, b.bill_number, b.status, b.released_at, b.billed_at,
+                  b.patient_balance - COALESCE((SELECT SUM(p.amount) FROM royan_payments p WHERE p.billing_id = b.id
+                                                AND COALESCE(p.status, 'posted') <> 'void'), 0) AS owed,
+                  i.quantity - (SELECT COUNT(*) FROM royan_immunisation d WHERE d.bill_item_id = i.id) AS free
+           FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+           WHERE b.status <> 'void'"""
+
+
+def line_for(conn, patient_id: int, service_id: Any, on: dt.date, encounter_id: Any = None, taken: Optional[Dict[int, int]] = None) -> Optional[Dict[str, Any]]:
+    """A live bill line for this vaccine that no dose has used yet. `taken`: lines already promised in this same save."""
+    if not service_id:
+        return None
+    rows = q(conn, _LINE + """ AND i.patient_id = %s AND i.service_id = %s AND COALESCE(i.source, '') <> 'immunisation'
+                               AND b.billed_at::date BETWEEN %s AND %s
+                               ORDER BY (b.encounter_id = %s) DESC NULLS LAST, (b.status = 'paid') DESC, b.id""",
+             (patient_id, service_id, on - dt.timedelta(days=PAID_AHEAD_DAYS), on + dt.timedelta(days=PAID_AHEAD_DAYS), encounter_id))
+    return next((r for r in rows if float(r["free"]) - (taken or {}).get(r["id"], 0) >= 1), None)
+
+
+def hope_payment(conn, patient_id: int, service_name: Optional[str], on: dt.date, taken: Optional[set] = None) -> Optional[Dict[str, Any]]:
+    """This vaccine, paid for in Hope around that day and not used by a dose already on record."""
+    if not service_name:
+        return None
+    rows = q(conn, f"""SELECT c.id, c.charge_date, c.service, c.gross, c.paid, c.outstanding FROM fin_hope_charges c
+                       WHERE c.patient_id = %s AND c.category = 'IMMUNIZATION' AND c.charge_date BETWEEN %s AND %s
+                         AND {_TIGHT.format('c.service')} = {_TIGHT.format('%s')} AND c.outstanding = 0 AND c.paid > 0
+                         AND NOT EXISTS (SELECT 1 FROM royan_immunisation d WHERE d.hope_charge_id = c.id)
+                         AND NOT EXISTS (SELECT 1 FROM royan_immunisation d WHERE d.patient_id = c.patient_id AND d.external_source = 'hope'
+                                          AND d.date_given BETWEEN c.charge_date - 1 AND c.charge_date + 7)
+                       ORDER BY c.charge_date DESC""",
+             (patient_id, on - dt.timedelta(days=HOPE_DAYS), on + dt.timedelta(days=7), service_name))
+    return next((r for r in rows if r["id"] not in (taken or set())), None)
+
+
+def is_settled(line: Dict[str, Any]) -> bool:
+    """May the dose be given on this line: paid, released by the cashier, or somebody else's to pay."""
+    return line["status"] in ("paid", "waived") or bool(line["released_at"]) or (line["payer_type"] or "private") != "private" \
+        or float(line["owed"] or 0) <= 0.009
+
+
+def pay_first(patient_id: int, encounter_id: int, doses: List[Dict[str, Any]], user: Dict[str, Any]) -> None:
+    """Private outpatients pay before the vaccine is given. Doses nobody has billed go on a bill now; what is still owed is
+    said (402) and the same click gives the dose once the cashier has taken the money."""
+    from fastapi import HTTPException
+    from src.routers.billing_hospital import create_coverage_bill
+    from src.services.stage_billing import pays_before_service
+    if not doses or not pays_before_service(encounter_id):
+        return
+    today, items, owed = dt.date.today(), [], {}
+    with tx() as conn:
+        taken: Dict[int, int] = {}
+        hope: set = set()
+        for d in doses:
+            s = d["service"]
+            if not float(s["base_price"] or 0):
+                continue                      # no price yet: given, and the cashier is asked for the price
+            line = line_for(conn, patient_id, s["id"], today, encounter_id, taken)
+            if line:
+                taken[line["id"]] = taken.get(line["id"], 0) + 1
+                if not is_settled(line):
+                    owed[line["bill_number"]] = float(line["owed"])
+                continue
+            paid = hope_payment(conn, patient_id, s["name"], today, hope)
+            if paid:
+                hope.add(paid["id"])
+                continue
+            stamp = f"{dt.datetime.now().timestamp():.3f}:{len(items)}"
+            items.append({"service_id": s["id"], "service_code": s["service_code"], "description": _label(s, d), "category": "immunisation",
+                          "quantity": 1, "unit_price": float(s["base_price"]), "source": "vaccine_due", "source_id": f"{encounter_id}:{s['id']}:{stamp}"})
+    if items:
+        out = create_coverage_bill(encounter_id, patient_id, items, user, stage="services", notes="Vaccines - paid before they are given")
+        if float(out["bill"].get("patient_balance") or 0) > 0.009 and (out["items"][0]["payer_type"] or "private") == "private":
+            owed[out["bill"]["bill_number"]] = float(out["bill"]["patient_balance"])
+    if owed:
+        raise HTTPException(status_code=402, detail=f"₦{sum(owed.values()):,.2f} to pay first ({', '.join(owed)}) - the patient pays at the cashier, "
+                            "then record the dose here.")
+
+
+def _label(s: Dict[str, Any], d: Dict[str, Any]) -> str:
+    name, n = (d.get("vaccine_name") or "").strip(), d.get("dose_number")
+    extra = " ".join(x for x in (name if " ".join(name.upper().split()) != " ".join(s["name"].upper().split()) else "", f"dose {n}" if n else "") if x)
+    return " ".join(s["name"].split()) + (f" ({extra})" if extra else "")
+
+
+def link_doses(conn, patient_id: int, dose_ids: Optional[List[int]] = None) -> int:
+    """Tie doses with no bill line to the line (or the Hope payment) that pays for them. Run after a dose is saved and after
+    a vaccine is billed some other way, so the two always meet."""
+    n, taken = 0, {}
+    for d in q(conn, f"""SELECT d.* FROM royan_immunisation d WHERE d.patient_id = %s AND NOT d.no_charge AND d.service_id IS NOT NULL
+                           AND d.encounter_id IS NOT NULL AND {NOT_BILLED}{' AND d.id = ANY(%s)' if dose_ids else ''} ORDER BY d.id""",
+               (patient_id, dose_ids) if dose_ids else (patient_id,)):
+        line = line_for(conn, patient_id, d["service_id"], d["date_given"], d["encounter_id"], taken)
+        if line:
+            ex(conn, "UPDATE royan_immunisation SET bill_item_id = %s WHERE id = %s", (line["id"], d["id"]))
+            n += 1
+            continue
+        paid = hope_payment(conn, patient_id, (service(conn, d["service_id"]) or {}).get("name"), d["date_given"])
+        if paid:
+            ex(conn, "UPDATE royan_immunisation SET hope_charge_id = %s WHERE id = %s", (paid["id"], d["id"]))
+            n += 1
+    return n
+
+
+# a dose on no live bill (a voided bill frees it)
+NOT_BILLED = """d.hope_charge_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                    WHERE b.status <> 'void' AND (i.id = d.bill_item_id OR (i.source = 'immunisation' AND i.source_id = d.id::text)))"""
+
+
+def unbilled(conn, encounter_id: int) -> List[Dict[str, Any]]:
+    """Doses given on this visit that no bill charges yet, as bill lines (a vaccine with no price shows as one to price)."""
+    out = []
+    for d in q(conn, f"SELECT d.* FROM royan_immunisation d WHERE d.encounter_id = %s AND NOT d.no_charge AND {NOT_BILLED} ORDER BY d.id", (encounter_id,)):
+        s = service(conn, d["service_id"]) or service_for(conn, d["vaccine_name"])
+        price = float((s or {}).get("base_price") or 0)
+        out.append({"service_id": (s or {}).get("id"), "service_code": (s or {}).get("service_code"),
+                    "description": _label(s, d) if s else f"{d['vaccine_name']} (vaccine)", "category": "immunisation", "quantity": 1,
+                    "unit_price": price, "source": "immunisation", "source_id": str(d["id"]), "priced": price > 0})
+    return out
+
+
+# ── The vaccine store ─────────────────────────────────────────────────────────────────────────────────────────────────
+def take_stock(patient_id: int, vaccine_name: str, service_name: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Take the dose off the vaccine store. A vaccine the store does not hold is written down all the same, and comes back
+    as {item_name, used} so the nurse can be asked how many there are. Never stops the dose."""
+    item = " ".join((service_name or vaccine_name or "").split())
+    if not item:
+        return None
+    try:
+        from src.fin import dept_stock
+        from src.fin.context import system_context
+        from src.services.store_use import log_use, missing_stock
+        with tx() as conn:
+            ctx = system_context(conn, actor="immunisation")
+            m = None
+            for name in dict.fromkeys((item, vaccine_name)):
+                m = dept_stock.consume(conn, ctx, STORE, name, qty=1, reason=f"Vaccine given (patient {patient_id})")
+                if m:
+                    item = name
+                    break
+            log_use(conn, move_id=m["id"] if m else None, department=STORE, item_name=item, patient_id=patient_id, quantity=1,
+                    service=f"{vaccine_name} given", automatic=True, status="taken" if m else "none_left", actor="immunisation")
+            return None if m else missing_stock(conn, STORE, item)
+    except Exception as exc:
+        log.warning("Vaccine store not updated for %r: %s", vaccine_name, exc)
+        return None
+
+
+# ── What happened to each dose's money ────────────────────────────────────────────────────────────────────────────────
+def payment_states(conn, doses: List[Dict[str, Any]]) -> None:
+    """Add `payment` to each dose: {state: paid | to_pay | covered | not_billed | no_charge | unknown, text, bill_id}."""
+    if not doses:
+        return
+    pid = doses[0]["patient_id"]
+    ids = [d["id"] for d in doses]
+    lines = {r["dose_id"]: r for r in q(conn, """
+        SELECT DISTINCT ON (d.id) d.id AS dose_id, b.id AS bill_id, b.bill_number, b.status, b.paid_at, i.payer_type, i.patient_amount, i.gross_amount
+        FROM royan_immunisation d JOIN royan_bill_items i ON i.id = d.bill_item_id OR (i.source = 'immunisation' AND i.source_id = d.id::text)
+        JOIN royan_billing b ON b.id = i.billing_id AND b.status <> 'void' WHERE d.id = ANY(%s) ORDER BY d.id, b.id DESC""", (ids,))}
+    hope = q(conn, """SELECT id, charge_date, service, gross, paid, outstanding FROM fin_hope_charges
+                      WHERE patient_id = %s AND category = 'IMMUNIZATION' ORDER BY charge_date""", (pid,))
+    for d in doses:
+        line, on = lines.get(d["id"]), d["date_given"]
+        on = on if isinstance(on, dt.date) else dt.date.fromisoformat(str(on)[:10])
+        near = [h for h in hope if (h["id"] == d.get("hope_charge_id")) or (d.get("external_source") and abs((h["charge_date"] - on).days) <= 7)]
+        if d.get("no_charge"):
+            p = {"state": "no_charge", "text": "No charge"}
+        elif line and line["status"] in ("paid", "waived"):
+            p = {"state": "paid", "text": f"Paid · {line['bill_number']}"}
+        elif line and (line["payer_type"] or "private") != "private":
+            p = {"state": "covered", "text": f"On the {'RHS' if line['payer_type'] == 'staff' else 'HMO'} bill · {line['bill_number']}"}
+        elif line:
+            p = {"state": "to_pay", "text": f"To pay · {line['bill_number']}"}
+        elif near:
+            owing = sum(float(h["outstanding"] or 0) for h in near)
+            total = sum(float(h["gross"] or 0) for h in near)
+            p = {"state": "to_pay" if owing else "paid", "text": f"{'Owing in Hope' if owing else 'Paid in Hope'} · ₦{owing or total:,.0f} · {near[-1]['charge_date']:%d %b %Y}"}
+        elif d.get("external_source") or not d.get("encounter_id"):
+            p = {"state": "unknown", "text": "No payment found"}
+        else:
+            p = {"state": "not_billed", "text": "Not billed yet: the cashier has it"}
+        d["payment"] = {**p, "bill_id": (line or {}).get("bill_id")}

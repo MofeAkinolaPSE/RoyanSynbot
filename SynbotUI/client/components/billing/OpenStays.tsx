@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DischargeSteps } from "@/components/wards/DischargeSteps";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
 import { api } from "@/lib/api-client";
 
@@ -56,6 +57,7 @@ export function OpenStays() {
           <DialogHeader><DialogTitle>{open?.patient_name}</DialogTitle>
             <DialogDescription>{open?.ward} · bed {open?.bed_number} · <Mrn v={open?.patient_mrn} /></DialogDescription></DialogHeader>
           {open && <InpatientCharges encounterId={open.encounter_id} />}
+          {open && <DischargeSteps encounterId={open.encounter_id} patient={open.patient_name} />}
         </DialogContent>
       </Dialog>
     </div>

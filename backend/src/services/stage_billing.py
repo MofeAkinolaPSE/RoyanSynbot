@@ -241,7 +241,7 @@ def _drug_price(conn, formulary_id: Any, drug_name: str) -> float:
         # No fallback to the formulary's unit_cost: that is what the drug COST, not its price (the dispense panel was
         # showing it as the price). No price -> 0, and the bill lists the drug as having no price to set.
     if (not r or not r.get("p")) and drug_name:
-        r = q1(conn, """SELECT base_price p FROM royan_service_catalog WHERE category='pharmacy' AND upper(name)=upper(%s)
+        r = q1(conn, """SELECT base_price p FROM royan_service_catalog WHERE category IN ('pharmacy','immunisation') AND upper(name)=upper(%s)
                         AND base_price > 0 LIMIT 1""", (drug_name,))
     return float((r or {}).get("p") or 0)
 
@@ -253,7 +253,7 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
                      WHERE encounter_id=%s AND source IS NOT NULL""", (encounter_id,))}
     royan: List[Dict[str, Any]] = []
     scancare: List[Dict[str, Any]] = []
-    for o in q(conn, """SELECT o.id, o.test_name, o.test_code, c.id AS catalog_id, c.base_price, c.name AS cat_name
+    for o in q(conn, """SELECT o.id, o.test_name, o.test_code, o.patient_pays, c.id AS catalog_id, c.base_price, c.name AS cat_name
                         FROM royan_lab_orders o
                         LEFT JOIN LATERAL (SELECT lc.id, base_price, name FROM royan_lab_catalog lc
                                            WHERE lc.is_active AND (lc.id=o.catalog_id OR lc.code=o.test_code
@@ -264,9 +264,9 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         if ("lab_order", str(o["id"])) in billed:
             continue
         royan.append({"description": o["test_name"] or o["cat_name"] or "Lab test", "category": "lab", "quantity": 1,
-                      "unit_price": float(o["base_price"] or 0), "source": "lab_order", "source_id": str(o["id"]), "lab_catalog_id": o["catalog_id"],
+                      "unit_price": float(o["base_price"] or 0), "patient_pays": o["patient_pays"], "source": "lab_order", "source_id": str(o["id"]), "lab_catalog_id": o["catalog_id"],
                       "priced": o["base_price"] is not None})
-    for o in q(conn, """SELECT o.id, o.test_name, o.modality, c.base_price
+    for o in q(conn, """SELECT o.id, o.test_name, o.modality, o.patient_pays, c.base_price
                         FROM royan_radiology_orders o
                         LEFT JOIN LATERAL (SELECT base_price FROM royan_radiology_catalog rc
                                            WHERE rc.id::text=o.radiology_catalog_id::text OR upper(rc.name)=upper(o.test_name)
@@ -276,7 +276,7 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         if ("radiology_order", str(o["id"])) in billed:
             continue
         scancare.append({"description": o["test_name"] or o["modality"] or "Imaging", "category": "imaging", "quantity": 1,
-                         "unit_price": float(o["base_price"] or 0), "source": "radiology_order", "source_id": str(o["id"]),
+                         "unit_price": float(o["base_price"] or 0), "patient_pays": o["patient_pays"], "source": "radiology_order", "source_id": str(o["id"]),
                          "priced": o["base_price"] is not None})
     # Procedures the doctor planned (booked as theatre cases): priced from the catalogue procedure picked, else by name.
     for o in q(conn, """SELECT t.id, t.procedure_name, s.base_price, s.id AS service_id
@@ -293,26 +293,28 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         royan.append({"service_id": o["service_id"], "description": o["procedure_name"] or "Procedure", "category": "procedure", "quantity": 1,
                       "unit_price": float(o["base_price"] or 0), "source": "theatre_case", "source_id": str(o["id"]),
                       "priced": o["base_price"] is not None})
-    for p in q(conn, """SELECT id, drug_name, formulary_id, quantity, is_open FROM royan_prescriptions
+    for p in q(conn, """SELECT id, drug_name, formulary_id, quantity, is_open, patient_pays FROM royan_prescriptions
                         WHERE encounter_id=%s AND external_source IS NULL AND COALESCE(status,'') NOT IN ('cancelled','returned')""",
                (encounter_id,)):
         if ("prescription", str(p["id"])) in billed:
             continue
         if p["is_open"]:
             # an open (inpatient) prescription is billed issue by issue, at the price it went out at
-            for d in q(conn, """SELECT id, quantity_dispensed, unit_cost, collected_by,
-                                       to_char(dispensed_at AT TIME ZONE 'Africa/Lagos', 'DD Mon HH24:MI') AS at_local FROM royan_dispensing
+            # less what came back to the pharmacy (client, 17 Dec 2026)
+            for d in q(conn, """SELECT id, quantity_dispensed - COALESCE((SELECT SUM(r.quantity_returned) FROM royan_sales_returns r
+                                                                          WHERE r.dispensing_id = d.id), 0) AS quantity_dispensed, unit_cost, collected_by,
+                                       to_char(dispensed_at AT TIME ZONE 'Africa/Lagos', 'DD Mon HH24:MI') AS at_local FROM royan_dispensing d
                                 WHERE prescription_id=%s ORDER BY dispensed_at""", (p["id"],)):
-                if ("rx_issue", str(d["id"])) in billed:
+                if ("rx_issue", str(d["id"])) in billed or float(d["quantity_dispensed"] or 0) <= 0:
                     continue
                 price = float(d["unit_cost"] or 0) or _drug_price(conn, p["formulary_id"], p["drug_name"])
                 royan.append({"description": f"{p['drug_name'] or 'Medication'} ({d['at_local']})",
-                              "category": "pharmacy", "quantity": float(d["quantity_dispensed"] or 1), "unit_price": price,
-                              "source": "rx_issue", "source_id": str(d["id"]), "priced": price > 0})
+                              "category": "pharmacy", "quantity": float(d["quantity_dispensed"]), "unit_price": price,
+                              "patient_pays": p["patient_pays"], "source": "rx_issue", "source_id": str(d["id"]), "priced": price > 0})
             continue
         price = _drug_price(conn, p["formulary_id"], p["drug_name"])
         royan.append({"description": p["drug_name"] or "Medication", "category": "pharmacy", "quantity": float(p["quantity"] or 1),
-                      "unit_price": price, "source": "prescription", "source_id": str(p["id"]), "priced": price > 0})
+                      "unit_price": price, "patient_pays": p["patient_pays"], "source": "prescription", "source_id": str(p["id"]), "priced": price > 0})
     # items the ward asked the pharmacy for this patient (a requisition), once issued (pharmacy meeting, Dec 2026)
     for l in q(conn, """SELECT id, item_name, qty_issued, unit_price FROM royan_requisition_lines
                         WHERE encounter_id=%s AND charge_patient AND qty_issued > 0""", (encounter_id,)):
@@ -321,6 +323,16 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         price = float(l["unit_price"] or 0)
         royan.append({"description": f"{l['item_name']} (ward requisition)", "category": "pharmacy", "quantity": float(l["qty_issued"]),
                       "unit_price": price, "source": "requisition_line", "source_id": str(l["id"]), "priced": price > 0})
+    # what the clinic or the ward did for the patient, and the vaccines given (client, 17 Dec 2026)
+    from src.services import vaccines
+    for l in q(conn, """SELECT id, description, category, quantity, unit_price, service_id, patient_pays FROM royan_inpatient_bill_lines
+                        WHERE encounter_id=%s AND quantity > 0 ORDER BY charged_at, id""", (encounter_id,)):
+        if ("inpatient_line", str(l["id"])) in billed:
+            continue
+        royan.append({"description": l["description"], "category": l["category"], "quantity": float(l["quantity"]), "service_id": l["service_id"],
+                      "unit_price": float(l["unit_price"]), "patient_pays": l["patient_pays"], "source": "inpatient_line", "source_id": str(l["id"]),
+                      "priced": l["unit_price"] > 0})
+    royan += vaccines.unbilled(conn, encounter_id)
     enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
     return {"ROYAN": _at_visit_prices(conn, enc or {}, royan), "SCANCARE": scancare}
 
@@ -342,8 +354,11 @@ def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optio
                     subject_type="encounter", subject_id=str(encounter_id))
     if not items:
         return None
-    return create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration",
-                                notes=f"Front desk: {label}")
+    out = create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration", notes=f"Front desk: {label}")
+    from src.services.vaccines import link_doses
+    with tx() as conn:
+        link_doses(conn, int(enc["patient_id"]))
+    return out
 
 
 def bill_result_review(encounter_id: int, user: Dict[str, Any], on: str) -> Optional[Dict[str, Any]]:
@@ -385,7 +400,7 @@ def bill_one(source: str, source_id: Any, user: Dict[str, Any]) -> Dict[str, Any
     doctor did not send to the cashier. {} when it is already on a bill; `unpriced` when it has no price to charge."""
     from src.routers.billing_hospital import create_coverage_bill
     table = {"lab_order": "royan_lab_orders", "radiology_order": "royan_radiology_orders",
-             "prescription": "royan_prescriptions", "theatre_case": "royan_theatre_cases"}[source]
+             "prescription": "royan_prescriptions", "theatre_case": "royan_theatre_cases", "inpatient_line": "royan_inpatient_bill_lines"}[source]
     with tx() as conn:
         o = q1(conn, f"SELECT encounter_id, patient_id FROM {table} WHERE id=%s", (source_id,))
         if not o or not o["encounter_id"]:

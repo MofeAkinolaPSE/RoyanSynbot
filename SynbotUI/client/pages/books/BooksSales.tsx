@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { currentCompany } from "@/components/books/BooksShell";
 import { LedgerCoverageNote, SageLedgerTable } from "@/components/books/sage-ledger";
@@ -118,7 +119,7 @@ function ScancareLabTests() {
                   <TableRow key={r.id} className="cursor-pointer hover:bg-muted/50" onClick={() => window.open(`#/hospital/billing/${r.bill_id}/invoice`, "_blank")}>
                     <TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
                     <TableCell className="font-mono text-xs">{r.bill_number}</TableCell>
-                    <TableCell>{r.client}<span className="block font-mono text-xs text-muted-foreground">{r.mrn}</span></TableCell>
+                    <TableCell>{r.client}<span className="block font-mono text-xs text-muted-foreground"><Mrn v={r.mrn} /></span></TableCell>
                     <TableCell className="font-medium">{r.test}</TableCell>
                     <TableCell className="text-xs">{r.payer_type === "private" ? "Client" : r.payer_name ?? (r.payer_type === "staff" ? "Staff" : "HMO")}</TableCell>
                     <TableCell className="text-right"><Amount value={r.amount} /></TableCell>
@@ -878,7 +879,7 @@ function InvoiceRegister({ onOpen }: { onOpen: (id: string) => void }) {
                 {r.link === "hopebill" && <div className="font-sans text-[11px] text-muted-foreground">Hope bill no. (before go-live)</div>}</TableCell>
               <TableCell className="whitespace-nowrap">{fmtDate(r.date)}</TableCell>
               <TableCell className="max-w-[240px] truncate">{r.customer_id ? <DrillLink to={{ type: "customer", id: String(r.customer_id), label: r.customer }}>{r.customer}</DrillLink> : r.customer}
-                {r.mrn && <div className="font-mono text-[11px] text-muted-foreground">{r.mrn}</div>}</TableCell>
+                {r.mrn && <div className="font-mono text-[11px] text-muted-foreground"><Mrn v={r.mrn} /></div>}</TableCell>
               <TableCell className="text-right"><Amount value={r.amount} /></TableCell><TableCell className="text-right"><Amount value={r.paid} blankZero /></TableCell>
               <TableCell className="text-right"><Amount value={r.balance} blankZero /></TableCell>
               <TableCell><span className={`rounded px-1.5 py-0.5 text-xs ${r.status === "void" ? "bg-red-500/15 text-red-700" : r.status === "open" ? "bg-amber-500/15 text-amber-700" : "bg-muted"}`}>{r.status}</span></TableCell>
@@ -918,7 +919,7 @@ function PayerPatients({ payer, onPatient }: { payer: Dict; onPatient: (p: Dict)
             <TableBody>{rows.map((r) => (
               <TableRow key={r.patient_id} className="cursor-pointer hover:bg-muted/50" onClick={() => onPatient(r)}>
                 <TableCell><span className="font-medium">{r.name}</span>
-                  <span className="block text-xs text-muted-foreground">{r.mrn}{r.lines ? ` · ${r.lines} line(s)` : ""}</span></TableCell>
+                  <span className="block text-xs text-muted-foreground"><Mrn v={r.mrn} />{r.lines ? ` · ${r.lines} line(s)` : ""}</span></TableCell>
                 <TableCell className="text-right"><Amount value={r.billed} /></TableCell>
                 <TableCell className="text-right"><Amount value={r.received} blankZero /></TableCell>
                 <TableCell className={`text-right font-semibold ${r.status === "OWING" ? "text-red-600" : r.status === "IN_CREDIT" ? "text-blue-600" : "text-green-600"}`}><Amount value={r.balance} /></TableCell>
@@ -991,7 +992,7 @@ function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => voi
             <TableRow key={`${r.id ?? r.patient_id ?? r.payer_id}-${n}`} className={source !== "books" ? "cursor-pointer hover:bg-muted/50" : ""}
                       onClick={() => source === "patients" ? setPatient(r) : source === "payers" ? setPayer(r) : undefined}>
               <TableCell>{source === "books" ? <DrillLink to={{ type: "customer", id: String(r.id), label: r.name }}>{r.name}</DrillLink> : <span className="font-medium">{r.name}</span>}
-                <span className="block text-xs text-muted-foreground">{String(r.party_type ?? "").toLowerCase()}{r.mrn ? ` · ${r.mrn}` : ""}{r.invoices ? ` · ${r.invoices} bill(s)` : ""}</span></TableCell>
+                <span className="block text-xs text-muted-foreground">{String(r.party_type ?? "").toLowerCase()}{r.mrn && <> · <Mrn v={r.mrn} /></>}{r.invoices ? ` · ${r.invoices} bill(s)` : ""}</span></TableCell>
               <TableCell className="text-right"><Amount value={r.invoiced} /></TableCell>
               <TableCell className="text-right"><Amount value={r.received} blankZero /></TableCell>
               {source === "books" && <TableCell className="text-right"><Amount value={r.credited} blankZero /></TableCell>}

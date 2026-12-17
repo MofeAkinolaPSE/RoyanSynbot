@@ -125,6 +125,20 @@ def store_use_candidates(department: str, item: str, search: Optional[str] = Non
     return _run(lambda c, x: store_use.candidates(c, department, item, search), user)
 
 
+@router.get("/inventory/departments/{department}/missing")
+def store_missing(department: str, user=Depends(verify_jwt)):
+    """Items used for patients that this store has none of on its books: what it should count and enter."""
+    return _run(lambda c, x: {"items": store_use.missing_stock(c, department)}, user)
+
+
+@router.post("/inventory/departments/{department}/use", status_code=201)
+def store_use_unlisted(department: str, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    """An item used for a patient though the store does not list it: kept with the patient, and never refused."""
+    _can_move(user)
+    return _run(lambda c, x: {"ok": True, "stock_needed": store_use.use_unlisted(c, department.upper(), payload.get("item_name"), payload.get("quantity"),
+                                                                                 payload.get("uses") or [], x.actor_name or x.actor_id)}, user)
+
+
 # who decides what a test uses
 RECIPE_KEEPERS = {"admin", "lab", "lab_tech", "laboratory", "management"}
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle, CornerUpRight, FileSignature, FileStack, Keyboard, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
+import { AlertTriangle, CornerUpRight, FileSignature, FileStack, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -124,9 +124,9 @@ export function SoapNoteComposer({
 
   // ---- The whole note from the keyboard (asked for 12 Dec 2026) ----
   // Enter goes to the next box and, from the last box of a section, closes it and opens the next one; from the Plan it
-  // lands on Sign note, so a second Enter signs. Shift+Enter is a new line. A doctor who prefers Enter to make a new
-  // line can switch it (kept on this computer); Ctrl+Enter then moves on.
-  const [enterMoves, setEnterMoves] = useState(() => localStorage.getItem("soap-enter") !== "newline");
+  // lands on Sign note, so a second Enter signs. Shift+Enter is a new line. It is the same for
+  // everybody: a button that changed it was kept per computer, so one press on a shared one turned it off for every
+  // doctor after (client, 17 Dec 2026).
   const signRef = useRef<HTMLButtonElement>(null);
   const boxesOf = (sec: string) =>
     Array.from(composerRef.current?.querySelectorAll<HTMLElement>(`[data-soap-section="${sec}"] :is(input, textarea)`) ?? []);
@@ -167,7 +167,6 @@ export function SoapNoteComposer({
       return;
     }
     if (e.key !== "Enter" || e.shiftKey || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
-    if (!enterMoves && el instanceof HTMLTextAreaElement && !e.ctrlKey) return;
     const sec = el.closest("[data-soap-section]")?.getAttribute("data-soap-section") as (typeof SECTION_ORDER)[number] | null;
     if (!sec) return;
     e.preventDefault();
@@ -402,21 +401,9 @@ export function SoapNoteComposer({
         >
           <CornerUpRight className="h-3.5 w-3.5" /> Copy forward
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="ml-auto h-7 gap-1.5 text-xs"
-          data-tour-id="soap-keyboard"
-          aria-pressed={enterMoves}
-          title="Change what Enter does"
-          onClick={() => setEnterMoves((v) => { localStorage.setItem("soap-enter", v ? "newline" : "next"); return !v; })}
-        >
-          <Keyboard className="h-3.5 w-3.5" /> Enter: {enterMoves ? "next box" : "new line"}
-        </Button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {enterMoves ? "Shift+Enter: new line" : "Ctrl+Enter: next section"} · Alt+1 to 4: sections · Alt+M medicine · Alt+L lab · Alt+R scan · Alt+G diagnosis · Alt+T template
+      <p className="text-xs text-muted-foreground" data-tour-id="soap-keyboard">
+        <b className="text-foreground">Enter: next box</b>, and from the last one to Sign note · Shift+Enter: new line · Alt+1 to 4: sections · Alt+M medicine · Alt+L lab · Alt+R scan · Alt+G diagnosis · Alt+T template
       </p>
 
       {/* ── S ─────────────────────────────────────────────────────────────── */}

@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CsvButton } from "@/components/books/kit";
+import { CsvImportButton } from "@/components/shared/CsvImportButton";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/AuthProvider";
@@ -76,29 +77,31 @@ function Period({ from, to, onFrom, onTo }: { from: string; to: string; onFrom: 
 
 // ── Add / edit a referring doctor ───────────────────────────────────────────
 
-const EMPTY = { name: "", facility: "", phone: "", email: "", bank_name: "", account_name: "", account_number: "", notes: "" };
+const EMPTY = { name: "", facility: "", phone: "", email: "", bank_name: "", account_name: "", account_number: "", notes: "", rebate_percent: "" };
 
 export function ReferrerDialog({ open, referrer, initialName, onClose }: {
   open: boolean; referrer?: any | null; initialName?: string; onClose: (saved?: any) => void;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const canPay = useCanPay();
   const [f, setF] = useState<Record<string, string>>(EMPTY);
   const [seeded, setSeeded] = useState<string | null>(null);
   const key = open ? String(referrer?.id ?? "new") + (initialName ?? "") : null;
   if (open && seeded !== key) {
     setSeeded(key);
-    setF(referrer ? Object.fromEntries(Object.keys(EMPTY).map((k) => [k, referrer[k] ?? ""])) : { ...EMPTY, name: initialName ?? "" });
+    setF(referrer ? Object.fromEntries(Object.keys(EMPTY).map((k) => [k, referrer[k] == null ? "" : k === "rebate_percent" ? String(Number(referrer[k])) : String(referrer[k])])) : { ...EMPTY, name: initialName ?? "" });
   }
   if (!open && seeded !== null) setSeeded(null);
   const save = useMutation({
     mutationFn: () => {
-      const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim() || null]));
+      const body: Record<string, any> = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim() || null]));
+      if (canPay) body.rebate_percent = f.rebate_percent.trim() ? Number(f.rebate_percent) : null; else delete body.rebate_percent;
       return referrer ? api.hospital.radiology.updateReferrer(referrer.id, body) : api.hospital.radiology.createReferrer(body);
     },
     onSuccess: (r: any) => {
       toast({ title: referrer ? "Doctor updated" : `${r.referrer?.name} added` });
-      void qc.invalidateQueries({ queryKey: ["scancare-referrers"] });
+      for (const k of ["scancare-referrers", "scancare-dues", "scancare-referrals"]) void qc.invalidateQueries({ queryKey: [k] });
       onClose(r.referrer);
     },
     onError: (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" }),
@@ -125,6 +128,15 @@ export function ReferrerDialog({ open, referrer, initialName, onClose }: {
           {field("bank_name", "Bank", "e.g. Guaranty Trust Bank")}
           {field("account_number", "Account number")}
           {field("account_name", "Account name", undefined, true)}
+          {canPay && (
+            <div className="col-span-2 space-y-1">
+              <Label className="text-xs">Their share of what clients pay (%)</Label>
+              <div className="flex items-center gap-2">
+                <Input type="number" min={0} max={100} step="0.5" className="w-28" value={f.rebate_percent} placeholder="General" onChange={(e) => setF({ ...f, rebate_percent: e.target.value })} />
+                <span className="text-xs text-muted-foreground">Leave empty to use the general percentage. Rebates already paid do not change.</span>
+              </div>
+            </div>
+          )}
           {field("notes", "Notes", undefined, true)}
         </div>
         <DialogFooter>
@@ -211,7 +223,7 @@ export function ReferredPatients() {
           { key: "amount", label: "Price" }, { key: "paid", label: "Paid" }, { key: "rebate", label: "Rebate earned" }, { key: "expected", label: "Rebate when the client pays" }, { key: "rebate_status", label: "Rebate" }]} /></div>
       </div>
       <p className="text-sm text-muted-foreground">
-        Every Scancare scan and lab test in the period and who sent the client. A referring doctor earns <b>{data?.rate_percent ?? 5}%</b> of what the client pays, once the bill is settled.
+        Every Scancare scan and lab test in the period and who sent the client. A referring doctor earns <b>{data?.rate_percent ?? 5}%</b> of what the client pays{data?.lab_rate_percent != null && <> ({data.lab_rate_percent}% on lab tests)</>}, or their own percentage if they have one, once the bill is settled.
         Royan Hospital referrals and walk-ins earn no rebate.
         {!source && rows.length > 0 && <> This period: {by.doctor ?? 0} from referring doctors, {by.royan ?? 0} from Royan Hospital, {by.self ?? 0} walk-ins.</>}
       </p>
@@ -276,14 +288,17 @@ export function ReferringDoctors() {
   const [payForm, setPayForm] = useState({ paid_on: iso(new Date()), paid_from: "bank" as "bank" | "cash", reference: "" });
   const [search, setSearch] = useState("");
   const [rateEdit, setRateEdit] = useState<string | null>(null);
+  const [labEdit, setLabEdit] = useState("");
 
   const dues = useQuery({ queryKey: ["scancare-dues", from, to], queryFn: () => api.hospital.radiology.referrerDues({ date_from: from, date_to: to }) });
-  const doctors = useQuery({ queryKey: ["scancare-referrers", "all", search], queryFn: () => api.hospital.radiology.referrers({ search: search || undefined, include_inactive: true }) });
+  const doctors = useQuery({ queryKey: ["scancare-referrers", "all", search], queryFn: () => api.hospital.radiology.referrers({ search: search || undefined, include_inactive: true, limit: 100 }) });
   const payments = useQuery({ queryKey: ["scancare-rebate-payments"], queryFn: () => api.hospital.radiology.rebatePayments() });
   const dueRows: any[] = dues.data?.doctors ?? [];
   const t = dues.data?.totals ?? {};
   const list: any[] = doctors.data?.referrers ?? [];
   const rate = dues.data?.rate_percent ?? 5;
+  const labRate = dues.data?.lab_rate_percent;
+  const howMany = Number(doctors.data?.count ?? list.length);
 
   const pay = useMutation({
     mutationFn: () => api.hospital.radiology.payReferrer(paying.referrer_id, { date_from: from, date_to: to, ...payForm, reference: payForm.reference.trim() || undefined }),
@@ -298,7 +313,7 @@ export function ReferringDoctors() {
     onError: (e: any) => toast({ title: "Could not record the payment", description: e?.message, variant: "destructive" }),
   });
   const setRate = useMutation({
-    mutationFn: (v: number) => api.hospital.radiology.setRebateRate(v),
+    mutationFn: (v: number) => api.hospital.radiology.setRebateRate(v, labEdit.trim() ? Number(labEdit) : null),
     onSuccess: () => { setRateEdit(null); toast({ title: "Rebate rate saved" }); void qc.invalidateQueries({ queryKey: ["scancare-dues"] }); void qc.invalidateQueries({ queryKey: ["scancare-referrals"] }); },
     onError: (e: any) => toast({ title: "Could not save the rate", description: e?.message, variant: "destructive" }),
   });
@@ -311,7 +326,7 @@ export function ReferringDoctors() {
 
   return (
     <div className="space-y-5">
-      {dues.data && <Figures items={[["Clients referred", String(t.clients ?? 0), `${t.services ?? 0} scans and tests`], ["Total rebate", naira(t.total_rebate), `${rate}% of what they are charged`],
+      {dues.data && <Figures items={[["Clients referred", String(t.clients ?? 0), `${t.services ?? 0} scans and tests`], ["Total rebate", naira(t.total_rebate), "their share of what clients are charged"],
         ["To pay now", naira(t.rebate_to_pay), "their clients have paid"], ["When clients pay", naira(t.expected), "bills still open"]]} />}
       {/* Dues for the period */}
       <Card>
@@ -321,14 +336,15 @@ export function ReferringDoctors() {
               <CardTitle className="flex items-center gap-2 text-base"><Banknote className="h-4 w-4 text-primary" /> Referring doctor dues</CardTitle>
               <p className="mt-1 text-xs text-muted-foreground">
                 Each doctor earns {rateEdit === null ? (
-                  <><b>{rate}%</b> of what their clients pay{canPay && <button className="ml-1 text-primary hover:underline" onClick={() => setRateEdit(String(rate))}>change</button>}</>
+                  <><b>{rate}%</b> of what their clients pay{labRate != null && <> (<b>{labRate}%</b> on lab tests)</>}{canPay && <button className="ml-1 text-primary hover:underline" onClick={() => { setRateEdit(String(rate)); setLabEdit(labRate != null ? String(labRate) : ""); }}>change</button>}</>
                 ) : (
                   <span className="inline-flex items-center gap-1">
-                    <Input className="inline h-7 w-16 px-2" type="number" value={rateEdit} onChange={(e) => setRateEdit(e.target.value)} />%
+                    <Input className="inline h-7 w-16 px-2" type="number" value={rateEdit} onChange={(e) => setRateEdit(e.target.value)} />%, lab tests
+                    <Input className="inline h-7 w-20 px-2" type="number" placeholder="same" title="Empty: the same as scans. 0: no rebate on lab tests" value={labEdit} onChange={(e) => setLabEdit(e.target.value)} />%
                     <Button size="sm" className="h-7 px-2" disabled={setRate.isPending} onClick={() => setRate.mutate(Number(rateEdit))}>Save</Button>
                     <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setRateEdit(null)}>Cancel</Button>
                   </span>
-                )}for scans and lab tests at Scancare, once each bill is settled. Press a doctor to see every client behind the figure.
+                )} for scans and lab tests at Scancare, once each bill is settled. A doctor with their own percentage earns that instead. Press a doctor to see every client behind the figure.
               </p>
             </div>
             <div className="flex items-end gap-2">
@@ -359,7 +375,7 @@ export function ReferringDoctors() {
                       <TableCell>
                         <button type="button" className="flex items-start gap-1.5 text-left" aria-expanded={open === d.referrer_id} onClick={() => setOpen(open === d.referrer_id ? null : d.referrer_id)}>
                           {open === d.referrer_id ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />}
-                          <span><span className="text-sm font-medium hover:underline">Dr {d.name}</span><span className="block text-xs text-muted-foreground">{d.facility}</span>
+                          <span><span className="text-sm font-medium hover:underline">Dr {d.name}</span>{d.rebate_percent != null && <Badge variant="outline" className="ml-1.5 text-xs">{Number(d.rebate_percent)}%</Badge>}<span className="block text-xs text-muted-foreground">{d.facility}</span>
                             <span className="block text-xs">{d.bank_name ? <span className="text-muted-foreground">{d.bank_name} · {d.account_number}</span> : <span className="text-amber-700 dark:text-amber-300">no bank details</span>}</span></span>
                         </button>
                       </TableCell>
@@ -368,7 +384,7 @@ export function ReferringDoctors() {
                       <TableCell className="text-right tabular-nums">{naira(d.paid)}</TableCell>
                       <TableCell className="text-right tabular-nums">{naira(d.total_rebate)}{d.rebate_paid > 0 && <div className="text-xs text-emerald-700 dark:text-emerald-300">{naira(d.rebate_paid)} paid out</div>}</TableCell>
                       <TableCell className="text-right font-semibold tabular-nums">{naira(d.rebate_to_pay)}
-                        {d.rebate_to_pay > 0 && <div className="text-xs font-normal text-muted-foreground">{rate}% of {naira(d.rebate_on)}, {d.clients_settled} client{d.clients_settled === 1 ? "" : "s"}</div>}
+                        {d.rebate_to_pay > 0 && <div className="text-xs font-normal text-muted-foreground">on {naira(d.rebate_on)}, {d.clients_settled} client{d.clients_settled === 1 ? "" : "s"}</div>}
                         {d.earlier > 0 && <button type="button" className="block w-full text-right text-xs font-normal text-amber-700 hover:underline dark:text-amber-300" onClick={() => setFrom(String(d.earlier_from).slice(0, 10))}>and {naira(d.earlier)} from before</button>}</TableCell>
                       <TableCell className="text-right tabular-nums text-muted-foreground">{d.expected ? naira(d.expected) : "—"}</TableCell>
                       <TableCell className="w-[1%] text-right">
@@ -418,12 +434,19 @@ export function ReferringDoctors() {
       <Card>
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2 text-base"><Stethoscope className="h-4 w-4 text-primary" /> Referring doctors ({list.length})</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base"><Stethoscope className="h-4 w-4 text-primary" /> Referring doctors ({howMany.toLocaleString()})</CardTitle>
             <div className="flex items-center gap-2">
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input className="h-9 w-56 pl-8" placeholder="Search doctor or clinic…" value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
+              {canPay && (
+                <CsvImportButton label="Load from a file" title="Referring doctors from a file" required={["name"]} per={800}
+                  columns={["name", "facility", "phone", "email", "bank_name", "account_name", "account_number"]}
+                  about="New doctors are added with their phone and bank details. A doctor already on the list only has empty details filled in, so nothing typed here changes."
+                  save={(rows) => api.hospital.radiology.importReferrers(rows)} words={{ added: "added", filled: "completed", unchanged: "already complete" }}
+                  onDone={() => void qc.invalidateQueries({ queryKey: ["scancare-referrers"] })} />
+              )}
               <Button size="sm" className="h-9 gap-1.5" onClick={() => setEditing(null)}><Plus className="h-4 w-4" /> Add doctor</Button>
             </div>
           </div>
@@ -432,16 +455,17 @@ export function ReferringDoctors() {
           <Table>
             <TableHeader><TableRow>
               <TableHead>Doctor</TableHead><TableHead>Phone</TableHead><TableHead>Bank details</TableHead>
-              <TableHead className="text-right">Clients sent</TableHead><TableHead className="text-right">Rebates paid</TableHead><TableHead />
+              <TableHead className="text-right">Share</TableHead><TableHead className="text-right">Clients sent</TableHead><TableHead className="text-right">Rebates paid</TableHead><TableHead />
             </TableRow></TableHeader>
             <TableBody>
               {list.length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No referring doctors yet. Add the first with <b>Add doctor</b>.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground">{search ? "No doctor or clinic matches." : <>No referring doctors yet. Add the first with <b>Add doctor</b>.</>}</TableCell></TableRow>
               ) : list.map((r) => (
                 <TableRow key={r.id} className={cn(!r.is_active && "opacity-60")}>
                   <TableCell><div className="text-sm font-medium">Dr {r.name}{!r.is_active && <Badge variant="outline" className="ml-1.5 text-[10px]">inactive</Badge>}</div><div className="text-xs text-muted-foreground">{r.facility}</div></TableCell>
                   <TableCell className="text-xs">{r.phone || "—"}{r.email && <div className="text-muted-foreground">{r.email}</div>}</TableCell>
                   <TableCell className="text-xs">{r.bank_name || <span className="text-amber-700 dark:text-amber-300">not given</span>}{r.account_number && <div className="font-mono text-muted-foreground">{r.account_number}{r.account_name ? ` · ${r.account_name}` : ""}</div>}</TableCell>
+                  <TableCell className="text-right tabular-nums">{r.rebate_percent != null ? <b>{Number(r.rebate_percent)}%</b> : <span className="text-muted-foreground">{rate}%</span>}</TableCell>
                   <TableCell className="text-right tabular-nums">{r.referrals}{r.last_referral && <div className="text-[11px] text-muted-foreground">last {fmtDate(r.last_referral)}</div>}</TableCell>
                   <TableCell className="text-right tabular-nums">{naira(r.rebates_paid)}</TableCell>
                   <TableCell className="w-[1%] whitespace-nowrap text-right">
@@ -452,6 +476,7 @@ export function ReferringDoctors() {
               ))}
             </TableBody>
           </Table>
+          {howMany > list.length && <p className="border-t px-4 py-2 text-center text-sm text-muted-foreground">Showing {list.length} of {howMany.toLocaleString()}. Search for a doctor or clinic to find the others.</p>}
         </CardContent>
       </Card>
 

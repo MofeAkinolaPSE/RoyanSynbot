@@ -12,6 +12,7 @@ import { act, Amount, CsvButton, Empty, ErrorNote, Loading, Section, Stat, useBo
 import { books, Dict, fmtDate, naira, num, today } from "@/lib/books-api";
 import { askConfirm } from "@/lib/ask";
 import { StockKindChoice } from "@/components/stores/SupplierInvoiceFields";
+import { RecordItemUsed, StockNeeded } from "@/components/stores/StockNeeded";
 import { ItemUses, UsedForPicker, type UsePick } from "@/components/stores/StoreUses";
 
 
@@ -72,6 +73,7 @@ export function DeptBar({ value, onChange }: { value: string; onChange: (d: stri
 
 /** Stock by department: every item on the chosen department's shelves; click a row (or Adjust) to work with it. */
 export function DepartmentStock({ dept, onAdjustPharmacy, onItem }: { dept: string; onAdjustPharmacy: (p: Dict) => void; onItem: (sku: string) => void }) {
+  const [recording, setRecording] = useState(false);
   const qc = useQueryClient();
   const api = useContext(StoreApiContext);
   const { data, isLoading, error } = useStore<Dict>(["departments"], "/inventory/departments");
@@ -103,7 +105,10 @@ export function DepartmentStock({ dept, onAdjustPharmacy, onItem }: { dept: stri
           <Button className="h-11 px-5 text-base" onClick={confirmAll}>Put every store in the books</Button>
         </div>
       )}
-      <div className="flex justify-end">
+      {dept !== "PHARMACY" && <StockNeeded department={dept} />}
+      {recording && <RecordItemUsed department={dept} onClose={() => setRecording(false)} />}
+      <div className="flex justify-end gap-2">
+        {dept !== "PHARMACY" && <Button size="sm" variant="outline" data-tour-id="stock-record-used" onClick={() => setRecording(true)}>Record an item used</Button>}
         <Button size="sm" variant="outline" data-tour-id="stock-add-item" onClick={() => setAdding(true)}><Plus className="mr-1 h-4 w-4" />Add item to {dept === "PHARMACY" ? "a store" : DEPT_LABEL[dept] ?? dept}</Button>
       </div>
       {dept === "PHARMACY" ? (api.finance ? <PharmacyStock position={data?.pharmacy} onAdjust={onAdjustPharmacy} onItem={onItem} /> : (
