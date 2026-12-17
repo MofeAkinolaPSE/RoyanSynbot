@@ -47,9 +47,9 @@ export default function ConsentPrint() {
             {c.procedure_site && row("Site / side", c.procedure_site)}
             {row("Explained by", c.explained_by)}
           </div>
-          {told("Why it is being done (benefits)", c.benefits)}
-          {told("Risks and possible complications", c.risks_explained)}
-          {told("Alternatives", c.alternatives)}
+          {c.benefits && told("Why it is being done (benefits)", c.benefits)}
+          {c.risks_explained && told("Risks and possible complications", c.risks_explained)}
+          {c.alternatives && told("Alternatives", c.alternatives)}
           {c.notes && told("Notes", c.notes)}
           <p className="leading-relaxed">
             {c.consented
@@ -57,7 +57,7 @@ export default function ConsentPrint() {
               : <>The above has been explained to me in a language I understand: what it is, why it is advised, its risks, the alternatives, and what may happen without it. I have been able to ask questions, and they were answered. <b>I do not agree to the following being done for {who}: {what}.</b> I understand that I can change my mind and ask for it later.</>}
           </p>
           <div className="grid grid-cols-3 gap-6 pt-6">
-            {line(forSelf ? "Patient" : c.signer_relationship, [c.signed_by_name ?? (forSelf ? name : ""), c.signature ? date(c.signed_at, true) : "Date:"].filter(Boolean).join(" · "), c.signature)}
+            {line(forSelf ? "Patient" : c.signer_relationship, [c.signed_by_name ?? (forSelf ? name : ""), date(c.signed_at, true)].filter(Boolean).join(" · "), c.signature)}
             {line("Explained by", c.explained_by ?? "")}
             {line("Witness", c.witness_name ?? "")}
           </div>

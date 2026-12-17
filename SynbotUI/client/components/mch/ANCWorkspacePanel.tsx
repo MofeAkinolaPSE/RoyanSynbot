@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { showPaymentNeeded } from "@/lib/pay-first";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -206,7 +207,7 @@ export function ANCWorkspacePanel({ anc: initialAnc, onClose, encounterId }: ANC
             <div className="flex-1 min-w-0">
               <SheetTitle className="text-base leading-tight">{anc.patient_name ?? `ANC #${ancId}`}</SheetTitle>
               <div className="flex flex-wrap items-center gap-2 mt-1">
-                {anc.mrn && <span className="text-xs text-muted-foreground font-mono">{anc.mrn}</span>}
+                {anc.mrn && <span className="text-xs text-muted-foreground font-mono"><Mrn v={anc.mrn} /></span>}
                 <ANCStatusBadge status={anc.status} />
                 <span className="text-xs text-muted-foreground">G{anc.gravida ?? "?"}/P{anc.para ?? "?"}</span>
               </div>
@@ -331,7 +332,7 @@ export function ANCWorkspacePanel({ anc: initialAnc, onClose, encounterId }: ANC
                 <div className="space-y-2">
                   {babies.map((b: any) => (
                     <div key={b.id} className="flex items-center justify-between text-sm border-b border-border/50 pb-1.5 last:border-0">
-                      <span>{b.first_name} {b.middle_name} {b.last_name} · {b.gender ?? "—"} · MRN {b.mrn}</span>
+                      <span>{b.first_name} {b.middle_name} {b.last_name} · {b.gender ?? "—"} · MRN <Mrn v={b.mrn} /></span>
                       <div className="flex gap-1">
                         <Button size="sm" variant="ghost" className="h-6 text-xs px-2"
                           onClick={() => navigate(`/hospital/immunisation/${b.id}`)}>

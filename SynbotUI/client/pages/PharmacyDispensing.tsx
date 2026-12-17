@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -19,7 +20,9 @@ import { AlertBanner } from "@/components/AlertBanner";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
 import { PharmacyWorkspacePanel } from "@/components/pharmacy/PharmacyWorkspacePanel";
+import { drugsInWords } from "@/components/pharmacy/VisitDrugs";
 import { StatusBadge, elapsed } from "@/components/pharmacy/pharmacy-shared";
 
 interface Prescription {
@@ -49,7 +52,7 @@ export default function PharmacyDispensing() {
   // ── Queries ────────────────────────────────────────────────────────────────
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["pharmacy-rx", statusFilter],
-    queryFn: () => api.hospital.pharmacy.listRx(statusFilter === "active" ? { view: "active" } : statusFilter !== "all" ? { status: statusFilter } : undefined),
+    queryFn: () => api.hospital.pharmacy.listRx(statusFilter === "active" || statusFilter === "ward" ? { view: statusFilter } : statusFilter !== "all" ? { status: statusFilter } : undefined),
     refetchInterval: 60_000,
   });
   const { data: doneData } = useQuery({
@@ -125,7 +128,7 @@ export default function PharmacyDispensing() {
           <p className="text-sm text-muted-foreground">Prescriptions, dispensing, and returns</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" className="gap-2" onClick={() => setPaperOpen(true)}>
+          <Button size="sm" className="gap-2" data-tour-id="pharmacy-paper" onClick={() => setPaperOpen(true)}>
             <FilePlus2 className="h-3.5 w-3.5" /> Paper prescription
           </Button>
           <Button variant="outline" size="sm" className="gap-2" data-tour-id="pharmacy-inventory-link" onClick={() => navigate("/hospital/pharmacy/inventory")}>
@@ -166,13 +169,15 @@ export default function PharmacyDispensing() {
             {openReqs > 0 && <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-semibold text-white">{openReqs}</span>}
           </TabsTrigger>
           <TabsTrigger value="returns">Returns</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
+        <TabsContent value="history" className="mt-4"><DepartmentHistory dept="pharmacy" /></TabsContent>
         <TabsContent value="requisitions"><RequisitionsQueue /></TabsContent>
 
         {/* ── Prescriptions Tab ─────────────────────────────────────────── */}
         <TabsContent value="prescriptions" className="space-y-4">
-          <div className="mt-4 flex flex-wrap gap-2">
-            {["active", "all", "pending", "partially_dispensed", "dispensed", "cancelled", "returned"].map(s => (
+          <div className="mt-4 flex flex-wrap gap-2" data-tour-id="pharmacy-filters">
+            {["active", "ward", "all", "pending", "partially_dispensed", "dispensed", "cancelled", "returned"].map(s => (
               <button
                 key={s}
                 onClick={() => setStatusFilter(s)}
@@ -180,7 +185,7 @@ export default function PharmacyDispensing() {
                   "rounded-full border px-3 py-1 text-xs capitalize transition-colors",
                   statusFilter === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
                 )}
-              >{s === "active" ? "To dispense" : s === "all" ? "All" : s.replace(/_/g, " ")}</button>
+              >{({ active: "To dispense", ward: "On the ward", all: "All", pending: "Nothing given yet", partially_dispensed: "Given in part" } as Record<string, string>)[s] ?? s}</button>
             ))}
           </div>
 
@@ -207,15 +212,15 @@ export default function PharmacyDispensing() {
                           <Pill className="mx-auto mb-2 h-6 w-6 opacity-30" />No prescriptions found
                         </TableCell>
                       </TableRow>
-                    ) : rxVisits.map(group => { const rx = group.find(r => r.status === "pending") ?? group[0]; return (
-                      <TableRow key={rx.id} onClick={() => openPanel(rx)} className="cursor-pointer hover:bg-muted/50">
+                    ) : rxVisits.map((group, i) => { const rx = group.find(r => r.status === "pending") ?? group[0]; return (
+                      <TableRow key={rx.id} data-tour-id={i === 0 ? "pharmacy-row" : undefined} onClick={() => openPanel(rx)} className="cursor-pointer hover:bg-muted/50">
                         <TableCell className="font-mono text-xs text-muted-foreground">#{rx.id}</TableCell>
                         <TableCell>
                           <div className="flex flex-col gap-0.5">
                             <span className="text-sm font-medium leading-tight">
                               {rx.patient_name ?? <span className="text-muted-foreground italic text-xs">ID {rx.patient_id}</span>}
                             </span>
-                            {rx.patient_mrn && <span className="font-mono text-xs text-muted-foreground">{rx.patient_mrn}</span>}
+                            {rx.patient_mrn && <span className="font-mono text-xs text-muted-foreground"><Mrn v={rx.patient_mrn} /></span>}
                             <PayerChip rx={rx} />
                           </div>
                         </TableCell>
@@ -229,11 +234,13 @@ export default function PharmacyDispensing() {
                             <div key={r.id} className="leading-tight" title={[r.dosage ?? r.dose, r.frequency].filter(Boolean).join(" · ")}>
                               <span className="mr-1 text-xs font-semibold text-muted-foreground">{i + 1}.</span>
                               <span className="font-medium">{r.drug_name}</span>
+                              {r.status === "partially_dispensed" && <span className="ml-1 text-xs text-muted-foreground">(given {Number((r as any).given ?? 0)} of {Number((r as any).quantity ?? 0)})</span>}
                               {(r as any).hmo_state && <HmoStateChip state={(r as any).hmo_state} code={(r as any).hmo_code} />}
                             </div>
                           ))}
                         </TableCell>
-                        <TableCell><StatusBadge status={rx.status} /></TableCell>
+                        <TableCell>{group.length > 1 ? <span className="text-xs font-medium">{drugsInWords(group)}</span>
+                          : <StatusBadge status={rx.status} given={(rx as any).given} of={(rx as any).quantity} />}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">{elapsed(rx.prescribed_at)}</TableCell>
                       </TableRow>
                     ); })}

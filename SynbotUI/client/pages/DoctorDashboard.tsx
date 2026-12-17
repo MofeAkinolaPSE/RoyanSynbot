@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useMemo, useState } from "react";
 import { WorkspaceView } from "@/pages/StaffWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -305,7 +306,7 @@ function DoctorPatients() {
                             <span className="text-sm font-medium">
                               {enc.patient_name ?? <span className="text-muted-foreground italic text-xs">Unknown</span>}
                             </span>
-                            {enc.mrn && <span className="font-mono text-xs text-muted-foreground">{enc.mrn}</span>}
+                            {enc.mrn && <span className="font-mono text-xs text-muted-foreground"><Mrn v={enc.mrn} /></span>}
                             {isEmergency(enc) && <span className="w-fit rounded bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground">Emergency</span>}
                           </div>
                         </TableCell>

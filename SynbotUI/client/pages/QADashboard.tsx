@@ -3,6 +3,7 @@
  * read from the records the work is done in (incidents, equipment repairs and servicing, facility audits, complaints,
  * poor feedback), plus the complaints register. q&S requirement.txt s1 and s4.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -102,7 +103,7 @@ export function LogComplaintDialog({ open, onClose, preset }: { open: boolean; o
               <label className="text-xs text-muted-foreground">Patient (if the complaint is about a patient's care)</label>
               {patient ? (
                 <div className="flex items-center justify-between rounded-md border p-2 text-sm">
-                  <span>{patient.first_name} {patient.middle_name} {patient.last_name} <span className="font-mono text-xs text-muted-foreground">{patient.mrn}</span></span>
+                  <span>{patient.first_name} {patient.middle_name} {patient.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={patient.mrn} /></span></span>
                   <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setPatient(null)}>Change</Button>
                 </div>
               ) : (
@@ -110,7 +111,7 @@ export function LogComplaintDialog({ open, onClose, preset }: { open: boolean; o
                   <Input placeholder="Patient name, MRN or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
                   {results.map((p) => (
                     <button key={p.id} onClick={() => setPatient(p)} className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted">
-                      {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
+                      {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>
                     </button>
                   ))}
                 </>
@@ -216,7 +217,7 @@ function ComplaintSheet({ id, onClose }: { id: string | null; onClose: () => voi
             <RaiseCapaButton kind="complaint" id={c.id} className="ml-auto h-7 text-xs" />
           </div>
           <div className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-            <div><span className="text-muted-foreground">Patient: </span>{c.patient_name ? <>{c.patient_name} <span className="font-mono text-xs">{c.mrn}</span></> : "-"}</div>
+            <div><span className="text-muted-foreground">Patient: </span>{c.patient_name ? <>{c.patient_name} <span className="font-mono text-xs"><Mrn v={c.mrn} /></span></> : "-"}</div>
             <div><span className="text-muted-foreground">Complainant: </span>{c.complainant_name || (c.patient_name ? "the patient" : "-")}{c.complainant_contact ? ` · ${c.complainant_contact}` : ""}</div>
             <div><span className="text-muted-foreground">Department: </span>{c.department || "Not stated"}</div>
             <div><span className="text-muted-foreground">Handled by: </span>{c.assigned_to || "Not assigned"}</div>

@@ -146,6 +146,19 @@ def _num(v: Any) -> Optional[float]:
         return None
 
 
+def _lines(v: Any) -> Any:
+    """Text as it was meant to read: Hope and pasted texts carry the letters \\r\\n, \\n or \\t instead of the line break, and
+    sometimes the brackets and quotes of a list around them (client, 16 Dec 2026: the hormonal profile's comment)."""
+    if not isinstance(v, str) or not ("\\" in v or "\r" in v or v.lstrip()[:2] == '["'):
+        return v
+    t = re.sub(r"\\r\\n|\\r(?![a-z])|\\n(?![a-z])|\r\n?", "\n", v)
+    t = re.sub(r"\\t(?![a-z])", " ", t)
+    if t is not v and re.search(r'^\s*\[?\s*"|"\s*\]?\s*$', t):
+        t = re.sub(r'(?m)^\s*\[?\s*"\s*|\s*"\s*\]?\s*,?\s*$', "", t)
+    t = re.sub(r"\]?\"\s*(?=[A-Z])", "", t) if ']"' in t else t
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+\n", "\n", t)).strip()
+
+
 def _range(a: Dict[str, Any]) -> Optional[str]:
     if a.get("reference_range"):
         return str(a["reference_range"])
@@ -221,7 +234,8 @@ def _rows(results: List[Dict[str, Any]], test_name: str) -> tuple:
             rows.append({"name": test_name, "value": r["result_summary"], "unit": None, "range": r.get("reference_range"), "flag": None})
         if r.get("notes") and not r.get("external_source"):
             notes.append(str(r["notes"]).strip())
-    return rows, notes
+    rows = [{k: _lines(v) for k, v in row.items()} for row in rows]
+    return rows, [_lines(n) for n in notes]
 
 
 def lab_report(order_ids: List[int], show_names: bool = False) -> Dict[str, Any]:

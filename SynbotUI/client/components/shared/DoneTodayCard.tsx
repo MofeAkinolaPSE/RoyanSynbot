@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import type { ReactNode } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,7 +43,7 @@ export function DoneTodayCard({ title, rows, whatLabel = "Service", byLabel, onO
             </TableRow></TableHeader>
             <TableBody>{rows.map((r) => (
               <TableRow key={r.id} className={onOpen ? "cursor-pointer hover:bg-muted/30" : undefined} onClick={() => onOpen?.(r.id)}>
-                <TableCell><div className="text-sm font-medium">{r.patient}</div>{r.mrn && <div className="font-mono text-xs text-foreground/70">{r.mrn}</div>}</TableCell>
+                <TableCell><div className="text-sm font-medium">{r.patient}</div>{r.mrn && <div className="font-mono text-xs text-foreground/70"><Mrn v={r.mrn} /></div>}</TableCell>
                 <TableCell className="text-sm">{r.what}</TableCell>
                 {byLabel && <TableCell className="text-sm">{r.by ?? "—"}</TableCell>}
                 <TableCell className="text-sm">{r.at ? new Date(r.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "—"}</TableCell>

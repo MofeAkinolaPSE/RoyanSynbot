@@ -7,7 +7,7 @@
  *   <ViewReportButton kind="lab" orderIds={[id]} />      one or more lab tests of one patient
  *   <ViewReportButton kind="scan" orderIds={[id]} />     one scan
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, ImageIcon, Loader2, Printer } from "lucide-react";
 import { openImages } from "@/components/radiology/PatientImages";
@@ -223,30 +223,44 @@ function LabBody({ r }: { r: Dict }) {
                 </p>
               )}
               {!t.resulted && <p className="text-[1em] italic text-gray-600">Result not ready yet.</p>}
+              {/* one table with fixed columns: a long name or result wraps inside its own column (client, 17 Dec 2026) */}
               {t.resulted && t.rows.length > 0 && (
-                <div className="grid grid-cols-[2fr_1.2fr_0.4fr_0.9fr_1.3fr] border-y border-gray-700 bg-gray-100 px-1 text-[0.909em] font-bold">
-                  <span>PARAMETER</span><span>RESULT</span><span>FLAG</span><span>UNITS</span><span>REFERENCE RANGE</span>
-                </div>
+                <table className="w-full table-fixed border-collapse text-left text-[1em] leading-[17px]">
+                  <colgroup>
+                    <col style={{ width: "34%" }} /><col style={{ width: "24%" }} /><col style={{ width: "7%" }} />
+                    <col style={{ width: "14%" }} /><col style={{ width: "21%" }} />
+                  </colgroup>
+                  <thead>
+                    <tr className="border-y border-gray-700 bg-gray-100 text-[0.909em]">
+                      {["PARAMETER", "RESULT", "FLAG", "UNITS", "REFERENCE RANGE"].map((h) => <th key={h} className="px-1 py-1 font-bold">{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {t.rows.map((row: Dict, i: number) => {
+                      const flagged = !!row.flag;
+                      const head = row.section && row.section !== t.rows[i - 1]?.section ? row.section : null;
+                      const cell = "px-1 py-[3px] align-top [overflow-wrap:anywhere]";
+                      return (
+                        <Fragment key={i}>
+                          {head && (
+                            <tr className="border-b border-gray-400">
+                              <td colSpan={5} className="px-1 pb-0.5 pt-2 text-[0.909em] font-bold uppercase underline">{head}</td>
+                            </tr>
+                          )}
+                          <tr className="break-inside-avoid border-b border-gray-200">
+                            <td className={cn(cell, "pr-3")}>{row.name}</td>
+                            <td className={cn(cell, "pr-2", flagged ? "font-bold text-red-600" : "text-green-700", "whitespace-pre-line")}>{row.value ?? "—"}</td>
+                            <td className={cn(cell, "font-bold text-red-600")}>{flagged && row.flag !== "*" ? row.flag : ""}</td>
+                            <td className={cell}>{row.unit ?? ""}</td>
+                            <td className={cn(cell, "whitespace-pre-line")}>{row.range ?? ""}</td>
+                          </tr>
+                          {row.comment && <tr><td colSpan={5} className="px-1 pl-4 text-[0.909em] italic text-gray-700">{row.comment}</td></tr>}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
               )}
-              {t.rows.map((row: Dict, i: number) => {
-                const flagged = !!row.flag;
-                const head = row.section && row.section !== t.rows[i - 1]?.section ? row.section : null;
-                return (
-                  <div key={i}>
-                    {head && (
-                      <div className="mt-1 border-b border-gray-400 px-1 text-[0.909em] font-bold uppercase underline">{head}</div>
-                    )}
-                    <div className="grid grid-cols-[2fr_1.2fr_0.4fr_0.9fr_1.3fr] border-b border-gray-200 px-1 text-[1em] leading-[22px]">
-                      <span className="pr-4">{row.name}</span>
-                      <span className={cn(flagged ? "font-bold text-red-600" : "text-green-700")}>{row.value ?? "—"}</span>
-                      <span className="font-bold text-red-600">{flagged && row.flag !== "*" ? row.flag : ""}</span>
-                      <span>{row.unit ?? ""}</span>
-                      <span>{row.range ?? ""}</span>
-                    </div>
-                    {row.comment && <div className="px-1 pl-4 text-[0.909em] italic text-gray-700">{row.comment}</div>}
-                  </div>
-                );
-              })}
               {t.notes?.length > 0 && (
                 <div className="mt-1 text-[0.955em]">
                   <span className="font-bold">Comment: </span>

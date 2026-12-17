@@ -835,6 +835,12 @@ def radiology_charge_preview(order_id: int, user=Depends(verify_jwt)):
 
 # ── Scancare: its own dashboard and billing ───────────────────────────────────
 #
+def _opens_scancare_books(user: dict) -> bool:
+    from src.fin import company_access
+    from src.fin.context import permissions_for
+    return bool(permissions_for(user.get("roles") or [])) and "SCN" in company_access.allowed_for(user)
+
+
 # Scancare is a separate business with its own books (finance meeting, 10 Oct 2026). Every study it performs is
 # billed on a Scancare bill - one visit can carry a Royan invoice and a Scancare invoice - and its revenue, cash and
 # receivables land in Scancare's books. This is the department's own view of its work and its money.
@@ -914,7 +920,8 @@ def scancare_overview(date_from: Optional[str] = None, date_to: Optional[str] = 
     return {"date_from": d_from, "date_to": d_to, "work": {**work, **lab}, "queue": queue, "modalities": modalities,
             "money": {**money, **paid, "outstanding": owing["outstanding"], "outstanding_bills": owing["bills"]},
             "top_studies": top, "payers": payers, "unbilled": unbilled,
-            "books": {"live": bool(books), **(ledger or {})}}
+            # the books' own figures only for somebody who was given Scancare's books (client, 17 Dec 2026)
+            "books": {"live": bool(books), **(ledger or {})} if _opens_scancare_books(user) else None}
 
 
 @router.post("/orders/{order_id}/bill")
@@ -1155,6 +1162,7 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
                 "catalog_id": t.get("id"), "sample_type": t.get("specimen_type"),
                 "urgency": payload.urgency if payload.urgency in ("routine", "urgent", "stat") else "routine",
                 "status": "ordered", "ordered_by": user.get("sub") or "Scancare",
+                "referral_source": payload.referral_source, "referrer_id": payload.referrer_id if referrer else None,
                 "notes": note if t.get("id") else f"Special test, priced at Scancare. {note}",
             }).execute().data[0]
             lab_orders.append(row["id"])

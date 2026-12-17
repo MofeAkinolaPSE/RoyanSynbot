@@ -39,10 +39,10 @@ const WORKSPACE: DayStep = {
 const HELP: DayStep = {
   title: "Help is always one click away",
   href: "/",
-  body: "Ask Roy anything about the system with the chat button at the bottom right - for example \"how do I record a payment?\". Show me how, in the top bar of every page, walks you through a task step by step.",
+  body: "Ask Roy anything about the system with the chat button at the bottom right - for example \"how do I record a payment?\". Show me how explains the page you are on, part by part, with nothing saved.",
   points: [
     "Roy: the round chat button, bottom right of every page.",
-    "Show me how: top bar, every page. The guides for the page you are on are listed first; every guide for your role is below them.",
+    "Show me how: every page, and inside the patient panels. One press explains that page; the arrow beside it lists step-by-step guides for each task.",
     "Take the tour again: your name at the bottom of the menu, then Take the tour again.",
   ],
 };
@@ -279,7 +279,7 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "The claims form",
       href: "/hospital/hmo",
-      body: "Open Royan claims form prints the visit's claim. The patient signs on the signature pad; then I have checked the claims form.",
+      body: "Open Royan claims form prints the visit's claim. The patient has signed on the tablet at the pharmacy; check it, then press I have checked this claim.",
     },
     {
       title: "HMO bills and what HMOs owe",
@@ -444,7 +444,7 @@ const DAYS: Record<string, DayStep[]> = {
     { title: "Approve leave", href: "/hr", body: "Staff request leave from their own workspace; approve or decline it on Leave. It shows on the Hospital Calendar." },
     { title: "Rosters and time", href: "/hr", body: "Shift roster is a calendar of who is on, which all staff can see in their workspace; Timesheets come from staff's Start work / End work." },
     { title: "Payroll", href: "/hr", body: "Run payroll on Payroll; it posts to Roy Books." },
-    { title: "The hospital's diary", href: "/calendar", body: "Everyone's leave alongside appointments, theatre, audits and deliveries." },
+    { title: "The hospital's diary", href: "/calendar", body: "Who is on duty and on leave, beside theatre, admissions, audits and deliveries. Add an event puts a meeting or holiday on it for all staff." },
     WORKSPACE,
     HELP,
   ],
@@ -476,7 +476,7 @@ const DAYS: Record<string, DayStep[]> = {
     { title: "Stores and reorders", href: "/procurement", body: "Reorder plan, stock orders, By store (deliveries, where stock went, data checks) and suppliers." },
     { title: "Quality", href: "/quality/dashboard", body: "The QA Dashboard, Inspections, Monitoring and Quality audits are open to operations." },
     { title: "Audits & Maintenance", href: "/hospital/audits-maintenance", body: "What is due and overdue for servicing and maintenance." },
-    { title: "The hospital's diary", href: "/calendar", body: "Appointments, theatre, audits, maintenance, leave and deliveries together." },
+    { title: "The hospital's diary", href: "/calendar", body: "Who is on duty, theatre, admissions, audits, leave and deliveries together. Click a day for everything on it; Show appointments adds the bookings." },
     WORKSPACE,
     HELP,
   ],
@@ -529,7 +529,7 @@ const MANAGEMENT: DayStep[] = [
   { title: "Quality and compliance", href: "/quality/dashboard", body: "QA Dashboard: pending and resolved issues, inspections due, complaints. Inspections, Monitoring (department scorecards), Corrective actions (escalations come to you), Quality audits, Training and Policies sit beside it." },
   { title: "Incidents and infection control", href: "/hospital/quality", body: "Quality & Safety: incidents, infection control and HEFAMAA; Audits & Maintenance and Compliance sit in the same section." },
   { title: "Requests to finance", href: "/requests", body: "What departments have asked finance to pay for, with quotations, and what was approved, ordered and delivered." },
-  { title: "The hospital's diary", href: "/calendar", body: "Every doctor's appointments, theatre, audits, servicing, leave, deliveries and HMO follow-ups." },
+  { title: "The hospital's diary", href: "/calendar", body: "Who is on duty, theatre, admissions and discharges, audits, servicing, leave and deliveries. Click a day for all of it; Show appointments adds the bookings." },
   { title: "Reports", href: "/reports/new", body: "Write a report about any record (an incident, an HMO, a month) and download it as Word; Hospital activity for a month or year; Analytics for trends." },
   HELP,
 ];

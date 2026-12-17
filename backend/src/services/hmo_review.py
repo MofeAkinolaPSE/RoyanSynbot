@@ -122,7 +122,8 @@ def decide(item_id: int, decision: str, note: Optional[str], user: Dict[str, Any
             if it.get("hmo_decision") == "not_covered":
                 last = q1(conn, """SELECT amount FROM royan_hmo_service_reviews WHERE bill_item_id=%s AND decision='not_covered'
                                    ORDER BY id DESC LIMIT 1""", (item_id,))
-                amount = _f((last or {}).get("amount"))
+                # never moved by hand: the HMO's own terms put it on the patient when it was billed
+                amount = _f(it["patient_amount"]) if not last and not it.get("hmo_decided_by") else _f((last or {}).get("amount"))
                 if amount > 0:
                     b = q1(conn, "SELECT patient_balance FROM royan_billing WHERE id=%s", (it["billing_id"],))
                     if _paid(conn, it["billing_id"]) > _f(b["patient_balance"]) - amount + 0.009:

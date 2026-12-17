@@ -6,6 +6,7 @@
  * visit, where the midwife records today's ANC visit. A mother not yet booked gets "Book ANC" (the registration form,
  * filled in with her and this visit). Once today's visit is recorded and nothing is owed, "Finish" closes the visit.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, HeartPulse, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +51,7 @@ export function AntenatalQueue({ onOpen, onBook }: {
               <span className="font-mono text-xs text-muted-foreground">{r.queue_number}</span>
               <div className="min-w-[10rem]">
                 <p className="text-sm font-medium">{r.patient_name}</p>
-                <p className="text-xs text-muted-foreground">{r.mrn}{r.payer_type && r.payer_type !== "private" ? ` · ${r.payer_type === "staff" ? "RHS" : "HMO"}` : ""}</p>
+                <p className="text-xs text-muted-foreground"><Mrn v={r.mrn} />{r.payer_type && r.payer_type !== "private" ? ` · ${r.payer_type === "staff" ? "RHS" : "HMO"}` : ""}</p>
               </div>
               {r.anc ? (
                 <>

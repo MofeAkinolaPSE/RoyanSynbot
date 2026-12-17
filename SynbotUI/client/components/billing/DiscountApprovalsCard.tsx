@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Percent, Loader2, Check, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -76,7 +77,7 @@ export function DiscountApprovalsCard() {
                     </span>
                     <span className="text-sm">{b.patient_name ?? "Patient"}</span>
                     {b.patient_mrn && (
-                      <span className="font-mono text-xs text-muted-foreground">{b.patient_mrn}</span>
+                      <span className="font-mono text-xs text-muted-foreground"><Mrn v={b.patient_mrn} /></span>
                     )}
                   </div>
 

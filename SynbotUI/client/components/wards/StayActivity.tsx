@@ -10,6 +10,7 @@ import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { openImages } from "@/components/radiology/PatientImages";
+import { OpenScannedNote } from "@/components/patient/ScannedNotes";
 import { cleanNoteText } from "@/lib/note-text";
 
 type Item = {
@@ -168,6 +169,7 @@ export function StayActivity({ encounterId, patientMrn, live = true, withoutNote
                     </button>
                   )}
                   <div className="flex items-center gap-2">
+                    {i.ref?.document_id && <OpenScannedNote id={i.ref.document_id} className="mt-1 h-6" />}
                     {i.by && <span className="text-[11px] text-muted-foreground">by {i.by}</span>}
                     {(i.kind === "scan_report" || (i.kind === "scan" && !["ordered", "scheduled"].includes(String(i.status)))) && patientMrn && (
                       <Button size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-[11px]" onClick={() => void openImages(undefined, patientMrn)}>

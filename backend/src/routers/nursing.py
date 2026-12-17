@@ -16,7 +16,7 @@ Endpoints:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -219,8 +219,9 @@ def list_care_plans(
         query = query.eq("encounter_id", encounter_id)
     if status:
         query = query.eq("status", status)
-    result = query.execute()
-    return {"care_plans": result.data or [], "count": len(result.data or [])}
+    plans = query.execute().data or []
+    attach_staff_names(plans, {"created_by": "created_by_name"})
+    return {"care_plans": plans, "count": len(plans)}
 
 
 @router.patch("/care-plans/{plan_id}")
@@ -367,6 +368,7 @@ def list_mar(
         query = query.eq("status", status)
     result = query.execute()
     entries = result.data or []
+    attach_staff_names(entries, {"administered_by": "administered_by_name"})
 
     summary: dict[str, int] = {}
     for e in entries:
@@ -404,3 +406,154 @@ def update_mar_entry(entry_id: int, payload: MARUpdate, user=Depends(verify_jwt)
     db.table(TABLE_MAR_ENTRIES).update(updates).eq("id", entry_id).execute()
     audit_event("mar_updated", updates, actor_id=user.get("sub"), subject_type="mar", subject_id=str(entry_id))
     return {"ok": True, "entry_id": entry_id}
+
+
+# ---------------------------------------------------------------------------
+# Endpoints — the flowsheet (client, 17 Dec 2026)
+# ---------------------------------------------------------------------------
+# One day of a patient on one sheet: a row for each observation, a column for each time it was taken. It is put together
+# from what is already recorded (vitals, fluids, doses, the old system's chart), so nothing is written twice; one entry
+# on the sheet saves the vitals as vitals and the fluids as fluids, and anything else as an observation of its own.
+
+class ChartObservation(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    value: str = Field(..., min_length=1, max_length=200)
+    unit: Optional[str] = Field(None, max_length=30)
+
+
+class ChartEntry(BaseModel):
+    patient_id: int
+    encounter_id: int
+    at: Optional[datetime] = None              # when it was taken; now when empty
+    vitals: dict = Field(default_factory=dict)
+    intake_ml: Optional[float] = Field(None, gt=0, le=20000)
+    intake_name: Optional[str] = Field(None, max_length=120)
+    output_ml: Optional[float] = Field(None, gt=0, le=20000)
+    output_name: Optional[str] = Field(None, max_length=120)
+    others: list[ChartObservation] = Field(default_factory=list, max_length=40)
+
+
+_CHART_VITALS = (("temperature", "Temperature", "°C", 25, 45), ("pulse", "Pulse", "bpm", 0, 300), ("respiratory_rate", "Respiratory rate", "/min", 0, 150),
+                 ("bp_systolic", "Blood pressure", "mmHg", 0, 320), ("bp_diastolic", None, None, 0, 250), ("spo2", "SpO₂", "%", 0, 100),
+                 ("pain_score", "Pain score", "/10", 0, 10), ("gcs", "GCS", "/15", 3, 15), ("blood_glucose", "Blood glucose", "mmol/L", 0, 60),
+                 ("weight", "Weight", "kg", 0, 400))
+
+
+def _plain_number(v) -> str:
+    return f"{float(v):g}"
+
+
+@router.get("/chart/{patient_id}")
+def nursing_chart(patient_id: int, day: Optional[date] = Query(None), user=Depends(verify_jwt)):
+    from src.fin.db import q, tx
+    P = {"p": patient_id}
+    L = "AT TIME ZONE 'Africa/Lagos'"
+    with tx() as conn:
+        days = [r["d"] for r in q(conn, f"""
+            SELECT d FROM (SELECT (recorded_at {L})::date AS d FROM royan_vitals WHERE patient_id = %(p)s
+              UNION SELECT (recorded_at {L})::date FROM royan_fluid_balance WHERE patient_id = %(p)s
+              UNION SELECT (NULLIF(administered_at, '')::timestamptz {L})::date FROM royan_mar_entries WHERE patient_id = %(p)s
+              UNION SELECT (admin_time {L})::date FROM royan_medication_admin WHERE patient_id = %(p)s
+              UNION SELECT observed_date FROM royan_nursing_flowsheet WHERE patient_id = %(p)s) x
+            WHERE d IS NOT NULL ORDER BY d DESC LIMIT 120""", P)]
+        today = q(conn, f"SELECT (now() {L})::date AS d")[0]["d"]
+        the_day = day or (today if today in days or not days else days[0])
+        P["d"] = the_day
+        vit = q(conn, f"SELECT *, to_char(recorded_at {L}, 'HH24:MI') AS t FROM royan_vitals WHERE patient_id = %(p)s AND (recorded_at {L})::date = %(d)s ORDER BY recorded_at", P)
+        flu = q(conn, f"SELECT *, to_char(recorded_at {L}, 'HH24:MI') AS t FROM royan_fluid_balance WHERE patient_id = %(p)s AND (recorded_at {L})::date = %(d)s ORDER BY recorded_at", P)
+        mar = q(conn, f"""SELECT drug_name, dose, route, administered_by, status, to_char(at {L}, 'HH24:MI') AS t FROM (
+                            SELECT drug_name, dose, route, administered_by, status, NULLIF(administered_at, '')::timestamptz AS at FROM royan_mar_entries WHERE patient_id = %(p)s
+                            UNION ALL SELECT drug_name, dose_given, route, administered_by, COALESCE(status, 'given'), admin_time FROM royan_medication_admin WHERE patient_id = %(p)s) d
+                          WHERE drug_name IS NOT NULL AND (at {L})::date = %(d)s ORDER BY at""", P)
+        obs = q(conn, """SELECT observation_name, unit, value_text, recorded_by, COALESCE(NULLIF(actual_time, ''), lpad(hour_slot, 2, '0') || ':00') AS t
+                         FROM royan_nursing_flowsheet WHERE patient_id = %(p)s AND observed_date = %(d)s ORDER BY id""", P)
+
+    rows: dict = {}
+    times: dict = {}
+
+    def put(group: str, name: str, unit: Optional[str], t: Optional[str], value: str, by: Optional[str]):
+        t = (t or "00:00")[:5]
+        times.setdefault(t, set())
+        if by:
+            times[t].add(str(by))
+        cell = rows.setdefault((group, name), {"group": group, "name": name, "unit": unit, "values": {}})["values"]
+        cell[t] = f"{cell[t]}; {value}" if t in cell and cell[t] != value else value
+
+    for v in vit:
+        for key, name, unit, _lo, _hi in _CHART_VITALS:
+            if name is None or v.get(key) is None:
+                continue
+            text = f"{v['bp_systolic']}/{v['bp_diastolic'] if v.get('bp_diastolic') is not None else '-'}" if key == "bp_systolic" else _plain_number(v[key])
+            put("Vital signs", name, unit, v["t"], text, v.get("recorded_by"))
+        if v.get("notes"):
+            put("Remarks", "Remark", None, v["t"], v["notes"], v.get("recorded_by"))
+    for o in obs:
+        put("Observations", o["observation_name"], o["unit"], o["t"], o["value_text"], o.get("recorded_by"))
+    for f in flu:
+        put("Fluids", f"{'In' if f['fluid_type'] == 'intake' else 'Out'}: {f.get('fluid_name') or f.get('route') or 'fluid'}", "ml", f["t"],
+            _plain_number(f["volume_ml"]), f.get("recorded_by"))
+    for m in mar:
+        put("Medicines", m["drug_name"], None, m["t"], " ".join(x for x in (m.get("dose"), m.get("route"), None if m["status"] in ("administered", "given") else m["status"]) if x) or "given",
+            m.get("administered_by"))
+
+    people = [{"by": b} for b in {b for s in times.values() for b in s}]
+    attach_staff_names(people, {"by": "name"})
+    names = {p["by"]: p.get("name") or p["by"] for p in people}
+    order = {"Vital signs": 0, "Observations": 1, "Fluids": 2, "Medicines": 3, "Remarks": 4}
+    rank = {n: i for i, (_k, n, *_r) in enumerate(_CHART_VITALS) if n}
+    intake = sum(float(f["volume_ml"]) for f in flu if f["fluid_type"] == "intake")
+    output = sum(float(f["volume_ml"]) for f in flu if f["fluid_type"] == "output")
+    return {
+        "day": str(the_day), "today": str(today), "days": [str(d) for d in days],
+        "times": [{"t": t, "by": ", ".join(sorted(str(names.get(b, b)) for b in times[t]))} for t in sorted(times)],
+        "rows": sorted(rows.values(), key=lambda r: (order[r["group"]], rank.get(r["name"], 99), r["name"])),
+        "fluids": {"in": intake, "out": output, "balance": intake - output},
+    }
+
+
+@router.post("/chart", status_code=201)
+def add_to_chart(payload: ChartEntry, user=Depends(verify_jwt)):
+    from src.fin.db import ex, q1, tx
+    now = datetime.now(timezone.utc)
+    at = payload.at or now
+    at = at if at.tzinfo else at.replace(tzinfo=timezone(timedelta(hours=1)))
+    if at > now + timedelta(minutes=5):
+        raise HTTPException(422, "The time is in the future")
+    if at < now - timedelta(days=3):
+        raise HTTPException(422, "That is more than 3 days ago: write it as a note instead")
+    vitals = {}
+    for key, name, _unit, lo, hi in _CHART_VITALS:
+        raw = payload.vitals.get(key)
+        if raw in (None, ""):
+            continue
+        try:
+            n = float(raw)
+        except (TypeError, ValueError):
+            raise HTTPException(422, f"{name or 'Diastolic pressure'}: type a number")
+        if not lo <= n <= hi:
+            raise HTTPException(422, f"{name or 'Diastolic pressure'}: {n:g} is outside {lo} to {hi}, check it")
+        vitals[key] = int(n) if key in ("pulse", "respiratory_rate", "bp_systolic", "bp_diastolic", "pain_score", "gcs") else n
+    if not (vitals or payload.others or payload.intake_ml or payload.output_ml):
+        raise HTTPException(422, "Fill in at least one observation")
+    who = user.get("sub") or "system"
+    local = at.astimezone(timezone(timedelta(hours=1)))
+    with tx() as conn:
+        if not q1(conn, "SELECT 1 FROM royan_encounters WHERE id = %s AND patient_id = %s", (payload.encounter_id, payload.patient_id)):
+            raise HTTPException(422, "That visit belongs to another patient")
+        if vitals:
+            cols = list(vitals)
+            ex(conn, f"INSERT INTO royan_vitals (patient_id, encounter_id, recorded_by, recorded_at, {', '.join(cols)}) VALUES (%s,%s,%s,%s{',%s' * len(cols)})",
+               (payload.patient_id, payload.encounter_id, who, at, *vitals.values()))
+        for kind, ml, name in (("intake", payload.intake_ml, payload.intake_name), ("output", payload.output_ml, payload.output_name)):
+            if ml:
+                ex(conn, "INSERT INTO royan_fluid_balance (patient_id, encounter_id, fluid_type, volume_ml, fluid_name, recorded_by, recorded_at) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                   (payload.patient_id, payload.encounter_id, kind, ml, name or None, who, at))
+        for o in payload.others:
+            ex(conn, """INSERT INTO royan_nursing_flowsheet (patient_id, encounter_id, category_name, observation_name, unit, value_text, observed_date,
+                           hour_slot, actual_time, recorded_by) VALUES (%s,%s,'Ward chart',%s,%s,%s,%s,%s,%s,%s)""",
+               (payload.patient_id, payload.encounter_id, o.name.strip(), o.unit or None, o.value.strip(), local.date(), f"{local:%H}", f"{local:%H:%M}", who))
+    audit_event("nursing_chart_entry", {"vitals": list(vitals), "others": len(payload.others)}, actor_id=who, subject_type="encounter", subject_id=str(payload.encounter_id))
+    if vitals:
+        emit_clinical_event(event_type="VITALS_RECORDED", encounter_id=payload.encounter_id, patient_id=payload.patient_id, entity_type="vitals",
+                            performed_by=who, event_data={"pain_score": vitals.get("pain_score"), "spo2": vitals.get("spo2")})
+    return {"ok": True, "day": str(local.date())}

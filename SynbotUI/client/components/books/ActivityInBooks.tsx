@@ -16,7 +16,7 @@ const LABEL: Record<string, string> = {
   CUSTOMER_RECEIPT: "Payments received", PAYMENT: "Payments received at the cashier", CREDIT_NOTE: "Discounts, waivers & credits",
   BILL_DISCOUNT: "Discounts", BILL_WAIVER: "Waivers", BILL_WRITEOFF: "Write-offs", BILL_ADJUSTMENT: "Bill corrections",
   BILL_COVER: "HMO cover decisions", PAYMENT_WAIVER: "Waived at the cashier", PAYMENT_HMO: "Moved to HMO at the cashier",
-  CUSTOMER_REFUND: "Refunds to patients", DISPENSING: "Drugs dispensed (cost of drugs)", DISPENSE_RETURN: "Drugs returned",
+  CUSTOMER_REFUND: "Refunds to patients", DISPENSING: "Drugs dispensed (cost of drugs)", DISPENSE_RETURN: "Drugs returned", DISPENSE_CHANGE: "Drugs changed after they were given",
   PHARMACY_RECEIPT: "Pharmacy stock received", PHARMACY_OPENING: "Opening pharmacy stock", STORE_REORDER: "Store stock received",
   DEPT_STOCK: "Department stores", SUPPLIER_BILL: "Supplier bills & expenses billed", SUPPLIER_PAYMENT: "Supplier payments",
   DEBIT_NOTE: "Returns to suppliers", CASH_VOUCHER: "Expenses paid / money in & out (vouchers)", PAYROLL: "Payroll (salary cost)",

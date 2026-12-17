@@ -194,9 +194,36 @@ def _dump_database(bid: str, kind: str) -> None:
         except OSError as exc:
             saved.append({"where": "copy", "path": host_path("copy"), "ok": False, "error": str(exc)[:200]})
             warning = f"Saved, but the second copy failed: {exc}"[:500]
+    notes_warning = _copy_scanned_notes()
+    warning = "; ".join(w for w in (warning, notes_warning) if w)[:500] or None
     _finish(bid, "READY", size_bytes=size, sha256=digest, saved_to=saved, warning=warning)
     with tx() as conn:
         _prune(conn, int(settings(conn)["keep_last"]))
+
+
+def _copy_scanned_notes() -> Optional[str]:
+    """The scanned physician notes go with the dump: new pages are copied into scanned-notes/ beside it, in both places.
+    A page never changes once stored and nothing is deleted from the copies. Returns a warning, or None."""
+    src = os.getenv("SCANNED_NOTES_PATH", "/app/scanned-notes")
+    if not os.path.isdir(src):
+        return None
+    failed = 0
+    for root in (MAIN_DIR, COPY_DIR if host_path("copy") else None):
+        if not root:
+            continue
+        for dirpath, _dirs, files in os.walk(src):
+            for f in files:
+                full = os.path.join(dirpath, f)
+                dst = os.path.join(root, "scanned-notes", os.path.relpath(full, src))
+                try:
+                    if f.endswith(".partial") or (os.path.exists(dst) and os.path.getsize(dst) == os.path.getsize(full)):
+                        continue
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.copyfile(full, dst + ".partial")
+                    os.replace(dst + ".partial", dst)
+                except OSError:
+                    failed += 1
+    return f"{failed} scanned note(s) could not be copied" if failed else None
 
 
 def _prune(conn, keep: int) -> None:

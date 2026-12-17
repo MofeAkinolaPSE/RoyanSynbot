@@ -6,8 +6,8 @@ the visit already holds: complaint, diagnoses, history and findings from the not
 its result, procedures, ward stay and medicines. They edit it, or ignore it and write their own; what they save is what
 goes on the encounter (royan_encounters.discharge_summary), as before.
 
-The gaps the record cannot fill - condition at discharge, follow-up - are left as [brackets] for the doctor, and the
-discharge box will not save while one is still there. Results that are not back yet are listed, since the client
+Condition at discharge and follow-up are written in too (client, 17 Dec 2026): the condition from the last vital signs and
+where the patient is going, the follow-up from the appointment booked, the plan or the surgeon's note. Results that are not back yet are listed, since the client
 expects discharge to come after everything requested has returned.
 """
 from __future__ import annotations
@@ -122,7 +122,51 @@ def _scan_lines(conn, encounter_id: int) -> tuple:
     return done, pending
 
 
-def draft(encounter_id: int) -> Dict[str, Any]:
+_RANGES = (("temperature", "temperature", 36.0, 37.5, "°C"), ("pulse", "pulse", 50, 100, " bpm"), ("respiratory_rate", "breathing rate", 10, 22, "/min"),
+           ("bp_systolic", "systolic BP", 90, 140, " mmHg"), ("bp_diastolic", "diastolic BP", 55, 90, " mmHg"), ("spo2", "SpO2", 94, 100, "%"))
+
+
+def _condition(vit: Optional[Dict[str, Any]], age: Optional[int], disposition: Optional[str]) -> str:
+    """The patient's condition as the record shows it. Only what was measured is said; a value out of range is named."""
+    if disposition == "deceased":
+        return "Deceased"
+    going = {"refer": "Referred to another hospital", "admit": "Admitted to the ward"}.get(disposition or "", "Discharged home")
+    measured, out = 0, []
+    for key, label, low, high, unit in _RANGES:
+        try:
+            v = float((vit or {}).get(key))
+        except (TypeError, ValueError):
+            continue
+        if age is not None and age < 13 and key not in ("temperature", "spo2"):
+            continue                # a child's pulse, breathing and BP have their own ranges by age
+        measured += 1
+        if v < low or v > high:
+            out.append(f"{label} {v:g}{unit} ({'low' if v < low else 'high'})")
+    if not measured:
+        return f"{going}; no vital signs were recorded on this visit"
+    when = _day(vit.get("recorded_at"), True)
+    if out:
+        return f"{going}. At the last check ({when}): {', '.join(out)}"
+    return f"{going}, stable: vital signs within normal limits at the last check ({when})"
+
+
+_REVIEW = re.compile(r"follow.?up|review|come back|return|see (?:again|in)|clinic in|\b\d+\s*/\s*(?:7|52|12)\b|appointment", re.I)
+
+
+def _follow_up(booked: List[Dict[str, Any]], surgeon_said: Optional[str], plan: str) -> str:
+    parts = [f"{_day(b['slot_date'])} at {str(b['slot_time'])[:5]}" + (f" with {b['doctor_name']}" if b.get("doctor_name") else "")
+             + (f" ({b['reason']})" if b.get("reason") else "") for b in booked]
+    if parts:
+        return "Appointment booked: " + "; ".join(parts)
+    if surgeon_said:
+        return surgeon_said
+    said = [ln.strip(" -") for ln in re.split(r"\n|(?<=[.;])\s", plan or "") if _REVIEW.search(ln)]
+    if said:
+        return " ".join(said)[:300]
+    return "No appointment booked; come back if symptoms return or get worse"
+
+
+def draft(encounter_id: int, disposition: Optional[str] = None) -> Dict[str, Any]:
     with tx() as conn:
         e = q1(conn, "SELECT * FROM royan_encounters WHERE id = %s", (encounter_id,))
         if not e:
@@ -158,6 +202,11 @@ def draft(encounter_id: int) -> Dict[str, Any]:
         # carried over from Hope at go-live: admitted when they came in, not when they were confirmed here
         came_in = q1(conn, "SELECT first_admitted_at FROM royan_ward_stay_history WHERE encounter_id = %s AND first_admitted_at IS NOT NULL LIMIT 1",
                      (encounter_id,))
+        booked = q(conn, """SELECT s.slot_date, s.slot_time, s.doctor_name, a.reason FROM royan_appointments a
+                              JOIN royan_appointment_slots s ON s.id = a.slot_id
+                              WHERE a.patient_id = %s AND a.status IN ('booked', 'confirmed') AND a.encounter_id IS DISTINCT FROM %s
+                                AND (s.slot_date + s.slot_time) > (now() AT TIME ZONE 'Africa/Lagos')
+                              ORDER BY s.slot_date, s.slot_time LIMIT 3""", (e["patient_id"], encounter_id))
         surgeons = {str(t["surgeon_id"]): _staff_name(conn, t["surgeon_id"]) for t in theatre if t.get("surgeon_id")}
 
     # ---- what the notes say: the first history, the latest assessment and plan -------------------------------
@@ -255,7 +304,7 @@ def draft(encounter_id: int) -> Dict[str, Any]:
             except ValueError:
                 pass
             follow = f"{po.get('follow_up') or ''} {when}".strip()
-    out += [f"Condition at discharge: {TO_FILL}", f"Follow-up: {follow or TO_FILL}"]
+    out += [f"Condition at discharge: {_condition(vit, age, disposition)}", f"Follow-up: {'None' if disposition == 'deceased' else _follow_up(booked, follow, plan)}"]
 
     pending = labs_pending + scans_pending
     if pending:

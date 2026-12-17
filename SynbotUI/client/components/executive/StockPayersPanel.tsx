@@ -7,6 +7,7 @@
  * dark steps, CVD-checked) plus gray for "other". Values and labels stay in text inks; a legend and the table give
  * every colour a name.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -319,7 +320,7 @@ function Drill({ pick, onClose, onPick }: { pick: Pick | null; onClose: () => vo
                       <TableBody>
                         {(d.patients ?? []).map((r: Dict) => (
                           <TableRow key={r.patient_id} className="cursor-pointer hover:bg-muted/50" onClick={() => r.mrn && nav(`/hospital/patients/${encodeURIComponent(r.mrn)}`)}>
-                            <TableCell className="text-xs font-medium">{r.patient}<div className="text-[10px] font-normal text-muted-foreground">{r.mrn} · {N(r.dispensings)} dispensings · last {day(r.last)}</div></TableCell>
+                            <TableCell className="text-xs font-medium">{r.patient}<div className="text-[10px] font-normal text-muted-foreground"><Mrn v={r.mrn} /> · {N(r.dispensings)} dispensings · last {day(r.last)}</div></TableCell>
                             <TableCell className="text-xs">{r.payer || r.label}</TableCell>
                             <TableCell className="text-right tabular-nums">{NAIRA(r.cost)}</TableCell>
                             <TableCell className={cn("text-right tabular-nums", r.charged < r.cost && "text-red-600")}>{NAIRA(r.charged)}</TableCell>

@@ -16,7 +16,8 @@ import { HelpHint } from "@/components/help/HelpHint";
  * must never encounter the original text without the correction attached, or
  * the amendment trail is worse than useless.
  *
- * Signed notes show a lock and offer "Amend"; unsigned ones say so plainly
+ * Only the person who wrote a note is offered "Amend" (client, 17 Dec 2026; the server checks it too).
+ * Signed notes show a lock; unsigned ones say so plainly
  * (the backend only signs when the acting user maps to a royan_staff row, so
  * an unsigned note is a real state a clinician can hit).
  */
@@ -83,8 +84,8 @@ export function SignedNoteList({
                       )}
                       {n.corrected_at && (
                         <Badge variant="outline" className="border-blue-500/30 bg-blue-500/10 text-xs text-blue-700 dark:text-blue-400"
-                               title={`Corrected by ${n.corrected_by ?? "—"} on ${new Date(n.corrected_at).toLocaleString()}${n.correction_reason ? ` - ${n.correction_reason}` : ""}`}>
-                          corrected
+                               title={`Modified by ${n.corrected_by ?? "—"} on ${new Date(n.corrected_at).toLocaleString()}${n.correction_reason ? ` - ${n.correction_reason}` : ""}`}>
+                          modified
                         </Badge>
                       )}
                       {addenda.filter((a) => a.kind !== "original").length > 0 && (
@@ -98,16 +99,18 @@ export function SignedNoteList({
                       {n.created_at ? new Date(n.created_at).toLocaleString() : ""}
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 shrink-0 gap-1 px-1.5 text-xs"
-                    data-tour-id="note-amend-button"
-                    onClick={() => setAmending(n)}
-                  >
-                    <PenLine className="h-3 w-3" /> Amend
-                  </Button>
+                  {n.mine && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 shrink-0 gap-1 px-1.5 text-xs"
+                      data-tour-id="note-amend-button"
+                      onClick={() => setAmending(n)}
+                    >
+                      <PenLine className="h-3 w-3" /> Amend
+                    </Button>
+                  )}
                   {patientMrn && (
                     <Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 gap-1 px-1.5 text-xs"
                       title="Print this note" onClick={() => printNotes(patientMrn, { note: n.id })}>
@@ -119,7 +122,7 @@ export function SignedNoteList({
                 <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{cleanNoteText(summariseSoap(n))}</p>
                 {n.corrected_at && (
                   <p className="mt-0.5 text-xs text-blue-700 dark:text-blue-400">
-                    Corrected by {n.corrected_by ?? "—"} · {new Date(n.corrected_at).toLocaleString()}{n.correction_reason ? ` · ${n.correction_reason}` : ""}
+                    Modified by {n.corrected_by ?? "—"} · {new Date(n.corrected_at).toLocaleString()}{n.correction_reason ? ` · ${n.correction_reason}` : ""}
                   </p>
                 )}
 
@@ -136,13 +139,13 @@ export function SignedNoteList({
 
                 {addenda.filter((a) => a.kind === "original").length > 0 && (
                   <details className="mt-1.5 text-xs">
-                    <summary className="cursor-pointer text-muted-foreground">Show the wording before correction</summary>
+                    <summary className="cursor-pointer text-muted-foreground">Show the wording before it was modified</summary>
                     {addenda.filter((a) => a.kind === "original").map((a) => {
                       let before: Record<string, string> = {};
                       try { before = JSON.parse(a.content); } catch { before = { content: a.content }; }
                       return (
                         <div key={a.id} className="mt-1 border-l-2 border-muted-foreground/40 pl-2 text-muted-foreground">
-                          <p className="text-[11px]">Before the correction of {new Date(a.created_at).toLocaleString()} ({a.author_name ?? "—"}):</p>
+                          <p className="text-[11px]">Before the change of {new Date(a.created_at).toLocaleString()} ({a.author_name ?? "—"}):</p>
                           <p className="whitespace-pre-wrap">{summariseSoap(before as any) || Object.values(before).join("\n")}</p>
                         </div>
                       );
@@ -171,7 +174,7 @@ export function SignedNoteList({
         <AddendumDialog
           open
           onOpenChange={(v) => !v && setAmending(null)}
-          encounterId={encounterId}
+          encounterId={amending.encounter_id ?? encounterId}
           note={amending}
           onAdded={onChanged}
         />

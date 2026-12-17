@@ -1,4 +1,6 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { askNotice } from "@/lib/ask";
+import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
 import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
 import { useState, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -431,14 +433,17 @@ export default function Laboratory() {
 
       {/* ── Tabs ────────────────────────────────────────────────────────────── */}
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="orders" data-tour-id="lab-worklist">Order Queue</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="turnaround" data-tour-id="lab-result-entry">Turnaround &amp; Critical</TabsTrigger>
           <TabsTrigger value="catalog">Test Catalogue</TabsTrigger>
           <TabsTrigger value="templates">Result templates</TabsTrigger>
           <TabsTrigger value="test-items">Tests and items</TabsTrigger>
           <TabsTrigger value="references">Critical limits</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="history" className="mt-4"><DepartmentHistory dept="lab" /></TabsContent>
 
         {/* ── Order Queue tab ─────────────────────────────────────────────── */}
         <TabsContent value="orders" className="space-y-4">
@@ -542,7 +547,7 @@ export default function Laboratory() {
                               {order.patient_name ?? <span className="text-muted-foreground italic text-xs">ID {order.patient_id}</span>}
                             </span>
                             {order.patient_mrn && (
-                              <span className="font-mono text-xs text-muted-foreground">{order.patient_mrn}</span>
+                              <span className="font-mono text-xs text-muted-foreground"><Mrn v={order.patient_mrn} /></span>
                             )}
                           </div>
                         </TableCell>
@@ -697,7 +702,7 @@ export default function Laboratory() {
                         <TableCell className="font-mono text-xs">#{r.lab_order_id ?? r.id}</TableCell>
                         <TableCell className="text-sm">
                           {r.test_name ?? "—"}
-                          {r.patient_mrn && <span className="block text-xs text-muted-foreground font-mono">{r.patient_mrn}</span>}
+                          {r.patient_mrn && <span className="block text-xs text-muted-foreground font-mono"><Mrn v={r.patient_mrn} /></span>}
                         </TableCell>
                         <TableCell className="text-sm font-semibold text-red-700 dark:text-red-400">
                           {r.result_summary ?? [r.result_data?.value, r.result_data?.unit].filter(Boolean).join(" ") ?? "Critical"}

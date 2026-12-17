@@ -1,3 +1,4 @@
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Pill, ShoppingBasket, X } from "lucide-react";
@@ -141,7 +142,7 @@ export function RequisitionDialog({ open, onClose, patient, wardName }: {
           )}
           {theirDrugs.length > 0 && (
             <div className="space-y-1"><Label htmlFor="req-doctor">Doctor who ordered the drug <span className="font-normal text-muted-foreground">(if known)</span></Label>
-              <Input id="req-doctor" value={orderedBy} placeholder="Dr…" onChange={(e) => setOrderedBy(e.target.value)} /></div>
+              <StaffNameInput kind="doctor" id="req-doctor" value={orderedBy} onChange={setOrderedBy} /></div>
           )}
         </div>
         <Textarea rows={2} placeholder="Note for the pharmacy (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />

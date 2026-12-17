@@ -1,3 +1,5 @@
+import { Mrn } from "@/components/shared/Mrn";
+import { HistoryButton } from "@/components/shared/DepartmentHistory";
 import { AntenatalQueue } from "@/components/mch/AntenatalQueue";
 import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -144,6 +146,7 @@ export default function MCHObGyn() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <HistoryButton dept="clinics" specialty="OB-GYN" title="Past antenatal and OB-GYN visits" />
           <Button variant="outline" size="sm" className="border-border"
             onClick={() => { refetchAnc(); qc.invalidateQueries({ queryKey: ["mch-stats"] }); }}>
             <RefreshCw className="w-4 h-4 mr-1" /> Refresh
@@ -209,7 +212,7 @@ export default function MCHObGyn() {
                         className="w-full text-left px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                         onClick={() => { setFilterPatient(p); setFilterQuery(""); setFilterDebounced(""); }}>
                         <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
-                        <p className="text-muted-foreground">MRN: {p.mrn}</p>
+                        <p className="text-muted-foreground">MRN: <Mrn v={p.mrn} /></p>
                       </button>
                     ))}
                   </div>
@@ -218,7 +221,7 @@ export default function MCHObGyn() {
             ) : (
               <div className="flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs">
                 <span className="font-medium">{filterPatient.first_name} {filterPatient.middle_name} {filterPatient.last_name}</span>
-                <span className="text-muted-foreground font-mono">{filterPatient.mrn}</span>
+                <span className="text-muted-foreground font-mono"><Mrn v={filterPatient.mrn} /></span>
                 <Button size="sm" variant="ghost" className="h-5 px-1.5 text-xs" onClick={() => setFilterPatient(null)}>Clear</Button>
               </div>
             )}
@@ -249,7 +252,7 @@ export default function MCHObGyn() {
                         <TableCell className="font-mono text-xs text-muted-foreground">{r.id}</TableCell>
                         <TableCell className="text-sm text-foreground">
                           {r.patient_name ?? `#${r.patient_id}`}
-                          {r.mrn && <span className="text-xs text-muted-foreground font-mono ml-2">{r.mrn}</span>}
+                          {r.mrn && <span className="text-xs text-muted-foreground font-mono ml-2"><Mrn v={r.mrn} /></span>}
                         </TableCell>
                         <TableCell className="text-sm">G{r.gravida ?? "?"}/P{r.para ?? "?"}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">{r.edd || "—"}</TableCell>
@@ -335,7 +338,7 @@ export default function MCHObGyn() {
                           className="w-full text-left rounded-md border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                           onClick={() => setRegPatient(p)}>
                           <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
-                          <p className="text-muted-foreground">MRN: {p.mrn} · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
+                          <p className="text-muted-foreground">MRN: <Mrn v={p.mrn} /> · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
                         </button>
                       ))}
                     </div>
@@ -348,7 +351,7 @@ export default function MCHObGyn() {
                 <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium">{regPatient.first_name} {regPatient.middle_name} {regPatient.last_name}</p>
-                    <p className="text-xs text-muted-foreground font-mono">{regPatient.mrn}</p>
+                    <p className="text-xs text-muted-foreground font-mono"><Mrn v={regPatient.mrn} /></p>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => setRegPatient(null)}>Change</Button>
                 </div>

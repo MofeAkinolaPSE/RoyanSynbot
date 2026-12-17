@@ -169,6 +169,48 @@ def catalogue_prices(hmo_id: int | None, *, labs: list[int] | None = None, scans
             "scan": {int(r["radiology_catalog_id"]): float(r["price"]) for r in rows if r["radiology_catalog_id"]}}
 
 
+def at_payer_prices(conn, hmo_id: Any, items: list[dict]) -> list[dict]:
+    """Put this payer's agreed price on each bill line (client, 17 Dec 2026). Hope charged HMOs, staff schemes and
+    companies their own price; lines reached the bill at our list price. Scans are Scancare's and keep its list.
+      - an order or a desk service takes the agreed price;
+      - a price somebody typed stays as typed: only a typed line still at our list price is changed;
+      - a service the payer does not cover keeps our list price and is the patient's to pay (`not_covered`)."""
+    from src.fin.db import q
+    if not hmo_id or not items:
+        return items
+    squash = lambda v: "".join(str(v or "").upper().split())
+    rows = q(conn, """SELECT 'service' AS kind, s.id, s.name, s.category, s.base_price, p.price, p.covered
+                        FROM royan_payer_service_prices p JOIN royan_service_catalog s ON s.id = p.service_id WHERE p.hmo_id = %s
+                      UNION ALL
+                      SELECT 'lab', c.id, c.name, 'lab', c.base_price, p.price, p.covered
+                        FROM royan_payer_service_prices p JOIN royan_lab_catalog c ON c.id = p.lab_catalog_id AND c.is_active
+                       WHERE p.hmo_id = %s""", (int(hmo_id), int(hmo_id)))
+    by_id = {(r["kind"], int(r["id"])): r for r in rows}
+    by_name: dict[tuple, dict] = {}
+    for r in rows:
+        by_name.setdefault((r["kind"], squash(r["name"])), r)
+    for i in items:
+        if i.get("category") in ("imaging", "pharmacy", "drug") or i.get("source") == "front_desk_extra":
+            continue
+        lab = i.get("category") == "lab"
+        t = by_id.get(("lab", int(i["lab_catalog_id"]))) if i.get("lab_catalog_id") else \
+            by_id.get(("service", int(i["service_id"]))) if i.get("service_id") else \
+            by_name.get(("lab" if lab else "service", squash(i.get("tariff_name") or i.get("description"))))
+        if not t:
+            continue
+        listed = float(i.get("unit_price") or 0)
+        typed = i.get("source") in (None, "", "manual", "inpatient_line")
+        if typed and round(listed, 2) != round(float(t["base_price"] or 0), 2):
+            continue
+        if not t["covered"]:
+            i["not_covered"] = True
+            continue
+        i["list_price"], i["unit_price"] = listed, float(t["price"])
+        if "priced" in i:
+            i["priced"] = True
+    return items
+
+
 def insurance_for_visit(patient_id: int, encounter_id: int | None) -> dict[str, Any] | None:
     """Who pays for this visit, as the front desk decided it (5 Dec 2026). Before this, the patient's active policy
     was used whatever the desk chose, so an HMO member registered as private was still billed to the HMO.

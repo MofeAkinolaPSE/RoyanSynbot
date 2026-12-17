@@ -26,6 +26,7 @@ import { PatientContextStrip } from "./PatientContextStrip";
 import { SmartPhraseTextarea } from "./SmartPhraseTextarea";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { HelpHint } from "@/components/help/HelpHint";
+import { prescribeAsking } from "@/components/shared/OrderLines";
 
 /**
  * Doctor SOAP note composer.
@@ -215,13 +216,14 @@ export function SoapNoteComposer({
             });
             break;
           case "medication":
-            await api.hospital.pharmacy.createRx({
+            if (await prescribeAsking((override) => api.hospital.pharmacy.createRx({
               patient_id: pid, encounter_id: eid,
               drug_name: p.name, dosage: p.dosage,
               route: p.route || undefined, frequency: p.frequency || undefined,
               duration: p.duration || undefined,
               quantity: p.quantity ? Number(p.quantity) : undefined,
-            });
+              ...(override ? { override_duplicate: true } : {}),
+            })) === null) failed.push(`${o.label} (prescribed lately, not repeated)`);
             break;
           case "allergy":
             if (pid != null) {
@@ -370,7 +372,7 @@ export function SoapNoteComposer({
         <div data-tour-id="soap-stepper" className="min-w-0 flex-1">
           <SoapProgressStepper gate={gate} onJump={goTo} />
         </div>
-        <ShowMeHow only={["soap-note", "note-addendum", "personal-template"]} label="Help" />
+        <ShowMeHow guide="" only={["soap-note", "note-addendum", "personal-template"]} label="Help" />
       </div>
 
       {/* Whole-note shortcuts: drop a full template across every section, or

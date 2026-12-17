@@ -1,3 +1,5 @@
+import { Mrn } from "@/components/shared/Mrn";
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useEffect, useState } from "react";
 import { PatientImages } from "@/components/radiology/PatientImages";
 import { handlePayFirst } from "@/lib/pay-first";
@@ -5,6 +7,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -293,9 +296,10 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                   <SheetTitle className="text-base leading-tight">
                     {order.modality ? order.modality.toUpperCase() : "Imaging Order"}{order.body_part ? ` — ${order.body_part}` : ""}
                   </SheetTitle>
+                  <ShowMeHow guide="panel:radiology" className="-ml-2 h-6 gap-1 px-2 text-xs text-primary" />
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className="text-xs text-muted-foreground">{order.patient_name ?? `Patient ID ${order.patient_id}`}</span>
-                    {order.patient_mrn && <Badge variant="outline" className="text-xs font-mono">{order.patient_mrn}</Badge>}
+                    {order.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={order.patient_mrn} /></Badge>}
                     <UrgencyBadge urgency={order.urgency} />
                     <StageBadge order={order} />
                   </div>
@@ -482,9 +486,8 @@ export function RadiologyWorkspacePanel({ order: initialOrder, onClose, initialT
                       )}
                       <div className="space-y-1">
                         <Label>Radiologist</Label>
-                        <Input value={reportForm.radiologist_id}
-                          onChange={e => setReportForm(f => ({ ...f, radiologist_id: e.target.value }))}
-                          placeholder="Radiologist name / ID" />
+                        <StaffNameInput kind="radiologist" prefillMe value={reportForm.radiologist_id}
+                          onChange={v => setReportForm(f => ({ ...f, radiologist_id: v }))} placeholder="Choose or type the radiologist" />
                       </div>
                       {/* Report templates — always available. Pick one and its findings fill the Report box and its
                           Impression/Conclusion fills the Impression box. Defaults to this study's modality; "All

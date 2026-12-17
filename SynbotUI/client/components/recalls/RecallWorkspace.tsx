@@ -9,6 +9,7 @@
  *    are listed for Finance) and the stock goes back into the frozen batch;
  *  - send stock back to the supplier, close the recall, or void it (releases the batch) if nothing has moved yet.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -158,7 +159,7 @@ export function InvoicePicker({ onPick, pickLabel = "Recall this", hint }: { onP
               {rows.map((r) => (
                 <TableRow key={`${r.kind}${r.id}`} className="cursor-pointer" onClick={() => setPicked(r)}>
                   <TableCell><div className="font-mono text-xs">{r.number || "—"}</div><div className="text-[11px] text-muted-foreground">{KIND[r.kind]}{r.payer ? ` · ${r.payer}` : ""}</div></TableCell>
-                  <TableCell><div className="text-sm">{r.patient}</div><div className="font-mono text-[11px] text-muted-foreground">{r.mrn}</div></TableCell>
+                  <TableCell><div className="text-sm">{r.patient}</div><div className="font-mono text-[11px] text-muted-foreground"><Mrn v={r.mrn} /></div></TableCell>
                   <TableCell className="text-xs">{D(r.date)}</TableCell>
                   <TableCell className="text-right tabular-nums">{M(r.total)}</TableCell>
                   <TableCell className="text-right tabular-nums">{r.drug_lines}</TableCell>

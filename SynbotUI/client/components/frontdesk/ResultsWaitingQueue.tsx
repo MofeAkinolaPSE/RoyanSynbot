@@ -43,7 +43,7 @@ export function ResultsWaitingQueue({
     refetchInterval: 30_000,
   });
 
-  const rows: any[] = data?.encounters ?? [];
+  const rows: any[] = (data?.encounters ?? []).filter((e: any) => e.results_plan !== "returning");   // those have their own list
 
   return (
     <Card className={cn(rows.length > 0 && "border-teal-500/40")}>
@@ -118,7 +118,7 @@ export function ResultsWaitingQueue({
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap text-xs">
-                      {enc.lab_resulted_count ?? 0} of {enc.lab_order_count ?? 0} back
+                      {enc.results_called_at ? <span className="font-semibold text-teal-700 dark:text-teal-300">Called in{enc.consulting_room ? `: ${enc.consulting_room}` : ""}</span> : `${(enc.lab_resulted_count ?? 0) + (enc.radiology_resulted_count ?? 0)} of ${(enc.lab_order_count ?? 0) + (enc.radiology_order_count ?? 0)} back`}
                     </TableCell>
 
                     {/* Time since the encounter opened, which is what the patient

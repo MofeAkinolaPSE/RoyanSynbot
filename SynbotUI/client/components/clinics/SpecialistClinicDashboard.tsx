@@ -6,12 +6,13 @@
  * the cashier and discharge - nothing sends the clinic to the OPD queue.
  * Patients arrive here when the front desk picks "Specialist clinic" and the clinic.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { richToPlain } from "@/lib/rich-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  Activity, BellRing, CheckCircle2, Clock, FlaskConical, HeartPulse, Loader2, LogOut, ReceiptText, Stethoscope, Users, Wallet,
+  Activity, BellRing, CheckCircle2, Clock, FlaskConical, HeartPulse, Loader2, LogOut, ReceiptText, Stethoscope, Syringe, Users, Wallet,
 } from "lucide-react";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,7 @@ import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { HistoryButton } from "@/components/shared/DepartmentHistory";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 
 const PRE_DOCTOR = ["patient_registered", "triaged", "nurse_assessment", "called"];
@@ -151,7 +153,7 @@ export function SpecialistClinicDashboard() {
     if (e.status === "billing_pending" && owed > 0.009)
       return <Button size="sm" variant="outline" className="h-7 gap-1 border-amber-500/60 text-xs text-amber-800" onClick={() => navigate(`/hospital/billing?patient_id=${e.patient_id}`)}><ReceiptText className="h-3.5 w-3.5" />At cashier</Button>;
     if (e.status === "billing_pending" && pending(e) === 0)
-      return <Button size="sm" className="h-7 gap-1 bg-green-600 text-xs hover:bg-green-700" onClick={() => setDischargeEnc(e)}><LogOut className="h-3.5 w-3.5" />Discharge</Button>;
+      return <Button size="sm" className="h-7 gap-1 bg-green-600 text-xs hover:bg-green-700" onClick={() => { setDischarge({ disposition: "home", discharge_summary: "" }); setDischargeEnc(e); }}><LogOut className="h-3.5 w-3.5" />Discharge</Button>;
     return <Button size="sm" className="h-7 gap-1 bg-blue-600 text-xs hover:bg-blue-700" onClick={() => void openDoctor(e)}><Stethoscope className="h-3.5 w-3.5" />Doctor</Button>;
   };
 
@@ -183,6 +185,9 @@ export function SpecialistClinicDashboard() {
             {clinics.map((c) => <SelectItem key={c.specialty} value={c.specialty}>{c.specialty}{c.active ? ` (${c.active})` : ""}</SelectItem>)}
           </SelectContent>
         </Select>
+        {/* the two clinics with their own page, so all the clinics are found from here (client, 17 Dec 2026) */}
+        <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => navigate("/hospital/mch")}><HeartPulse className="h-4 w-4" /> OB-GYN &amp; antenatal</Button>
+        <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => navigate("/hospital/immunisation")}><Syringe className="h-4 w-4" /> Immunisation</Button>
         {clinicsQ.isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
       </div>
 
@@ -193,7 +198,10 @@ export function SpecialistClinicDashboard() {
         </CardContent></Card>
       ) : (
         <>
-          <h2 className="text-lg font-semibold">{clinic} clinic</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">{clinic} clinic</h2>
+            <HistoryButton dept="clinics" specialty={clinic} title={`${clinic} clinic: past visits`} />
+          </div>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             {cards.map((k) => (
               <Card key={k.label}>
@@ -276,7 +284,7 @@ export function SpecialistClinicDashboard() {
                   <div key={e.id} className="flex min-w-0 items-center gap-x-3 text-xs" title={e.discharge_summary ? richToPlain(e.discharge_summary) : undefined}>
                     <span className="shrink-0 font-mono text-muted-foreground">{e.queue_number}</span>
                     <span className="shrink-0 font-medium">{e.patient_name}</span>
-                    <span className="shrink-0 text-muted-foreground">{e.mrn}</span>
+                    <span className="shrink-0 text-muted-foreground"><Mrn v={e.mrn} /></span>
                     <span className="shrink-0 text-muted-foreground">gone {new Date(e.discharge_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
                     {e.discharge_summary && <span className="min-w-0 flex-1 truncate text-muted-foreground">{shortSummary(e.discharge_summary)}</span>}
                   </div>
@@ -333,7 +341,7 @@ export function SpecialistClinicDashboard() {
                 </SelectContent>
               </Select>
             </div>
-            <DischargeSummaryEditor encounterId={dischargeEnc?.id} value={discharge.discharge_summary}
+            <DischargeSummaryEditor encounterId={dischargeEnc?.id} disposition={discharge.disposition} value={discharge.discharge_summary}
               onChange={(t) => setDischarge((d) => ({ ...d, discharge_summary: t }))} />
             <p className="text-xs text-muted-foreground">To admit the patient, the doctor requests admission from the doctor's panel; the nurses place them in a bed.</p>
           </div>

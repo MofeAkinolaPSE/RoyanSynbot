@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ScanLine, Loader2, Search, UserCheck, AlertTriangle } from "lucide-react";
@@ -121,7 +122,7 @@ export function WalkInOrderDialog({
                   <p className="truncate text-sm font-medium">
                     {patient.first_name} {patient.middle_name} {patient.last_name}
                   </p>
-                  <p className="font-mono text-xs text-muted-foreground">{patient.mrn}</p>
+                  <p className="font-mono text-xs text-muted-foreground"><Mrn v={patient.mrn} /></p>
                 </div>
                 <Button size="sm" variant="ghost" className="h-7 text-xs"
                   onClick={() => { setPatient(null); setPatientQuery(""); }}>
@@ -151,7 +152,7 @@ export function WalkInOrderDialog({
                         className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs hover:bg-muted/60"
                       >
                         <span className="min-w-0 truncate">{p.first_name} {p.middle_name} {p.last_name}</span>
-                        <span className="shrink-0 font-mono text-muted-foreground">{p.mrn}</span>
+                        <span className="shrink-0 font-mono text-muted-foreground"><Mrn v={p.mrn} /></span>
                       </button>
                     ))}
                   </div>

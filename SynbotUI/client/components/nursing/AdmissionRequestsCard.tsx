@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BedDouble, Loader2, Check, X, AlertTriangle } from "lucide-react";
@@ -143,7 +144,7 @@ export function AdmissionRequestsCard({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-medium">{r.patient_name ?? "Patient"}</span>
                     {r.patient_mrn && (
-                      <span className="font-mono text-xs text-muted-foreground">{r.patient_mrn}</span>
+                      <span className="font-mono text-xs text-muted-foreground"><Mrn v={r.patient_mrn} /></span>
                     )}
                     <Badge variant="outline" className={cn("text-xs capitalize", URGENCY_STYLE[r.urgency] ?? "")}>
                       {r.urgency === "immediate" && <AlertTriangle className="mr-1 h-3 w-3" />}

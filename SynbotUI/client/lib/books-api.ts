@@ -28,6 +28,8 @@ async function token(): Promise<string> {
   return t;
 }
 
+const currentEntity = () => { try { return localStorage.getItem("roy_books_entity") || "RHL"; } catch { return "RHL"; } };
+
 function entityHeader(): Record<string, string> {
   try {
     const e = localStorage.getItem("roy_books_entity");
@@ -63,6 +65,12 @@ async function request<T>(method: string, path: string, body?: unknown, form?: F
     const err = new BooksError(message, res.status, res.status === 403 ? "permission" : res.status >= 500 ? "server" : "validation");
     err.code = detail?.code;
     err.details = detail?.details;
+    // This computer was left on a company this person was not given: go to the books that are theirs, once.
+    const mine: string[] = detail?.details?.allowed ?? [];
+    if (res.status === 403 && mine.length && !mine.includes(currentEntity())) {
+      try { if (mine[0] === "RHL") localStorage.removeItem("roy_books_entity"); else localStorage.setItem("roy_books_entity", mine[0]); } catch { throw err; }
+      return request<T>(method, path, body, form, idem);
+    }
     throw err;
   }
   return res.json();

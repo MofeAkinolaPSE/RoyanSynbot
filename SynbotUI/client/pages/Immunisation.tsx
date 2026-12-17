@@ -1,3 +1,5 @@
+import { Mrn } from "@/components/shared/Mrn";
+import { HistoryButton } from "@/components/shared/DepartmentHistory";
 import { VaccinePrices } from "@/components/mch/VaccinePrices";
 import { ImmunisationQueue } from "@/components/mch/ImmunisationQueue";
 import { useState, useRef } from "react";
@@ -164,6 +166,7 @@ export default function Immunisation() {
           <Button variant="outline" size="sm" className="border-border" onClick={() => { window.location.hash = "#/hospital/stores/immunisation"; }}>
             <Syringe className="w-4 h-4 mr-1" /> Vaccine stock
           </Button>
+          <HistoryButton dept="immunisation" title="Vaccines given" />
           <Button variant="outline" size="sm" className="border-border" onClick={() => refetch()}>
             <RefreshCw className={cn("w-4 h-4 mr-1", isFetching && "animate-spin")} /> Refresh
           </Button>
@@ -230,7 +233,7 @@ export default function Immunisation() {
                   >
                     <TableCell>
                       <div className="font-medium text-foreground">{b.first_name} {b.middle_name} {b.last_name}</div>
-                      <div className="text-xs text-muted-foreground">MRN {b.mrn}</div>
+                      <div className="text-xs text-muted-foreground">MRN <Mrn v={b.mrn} /></div>
                     </TableCell>
                     <TableCell className="text-sm">
                       <div>{b.date_of_birth || "—"}</div>
@@ -303,7 +306,7 @@ export default function Immunisation() {
                   <div className="flex items-center gap-2 text-sm">
                     <UserCheck className="h-4 w-4 text-green-500" />
                     <span className="font-medium">{selectedMother.first_name} {selectedMother.middle_name} {selectedMother.last_name}</span>
-                    <span className="text-xs text-muted-foreground font-mono">{selectedMother.mrn}</span>
+                    <span className="text-xs text-muted-foreground font-mono"><Mrn v={selectedMother.mrn} /></span>
                   </div>
                   <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => setSelectedMother(null)}>
                     <X className="h-3.5 w-3.5" />
@@ -330,7 +333,7 @@ export default function Immunisation() {
                           onClick={() => { setSelectedMother(m); setMotherResults([]); setMotherQuery(""); }}
                         >
                           <span>{m.first_name} {m.middle_name} {m.last_name}</span>
-                          <span className="text-xs text-muted-foreground font-mono">{m.mrn}</span>
+                          <span className="text-xs text-muted-foreground font-mono"><Mrn v={m.mrn} /></span>
                         </button>
                       ))}
                     </div>

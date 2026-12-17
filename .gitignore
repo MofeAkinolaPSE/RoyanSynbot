@@ -58,3 +58,6 @@ backend/docs/Post-deployment-mods/Scancare pacs/*
 
 # Nightly database dumps when BACKUP_DIR is not set (deploy/backups) - patient data, never in git
 deploy/backups/
+
+# Scanned physician notes when SCANNED_NOTES_DIR is not set - patient data, never in git
+deploy/scanned-notes/

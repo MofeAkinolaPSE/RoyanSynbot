@@ -4,6 +4,7 @@
  * went - to which patients, under which payer, at what cost and what was charged. Click an order for its steps.
  * Data checks (records that look wrong) show at the top for the roles they affect and on the delivery they are about.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -550,7 +551,7 @@ function WhereItWent({ d, onPatient }: { d: Dict; onPatient: (mrn: string) => vo
               {pts.map((p, i) => (
                 <TableRow key={i} className={p.mrn ? "cursor-pointer hover:bg-muted/50" : ""} onClick={() => p.mrn && onPatient(p.mrn)}>
                   <TableCell className="whitespace-nowrap text-xs">{day(p.date)}</TableCell>
-                  <TableCell><div className="text-sm font-medium">{p.patient}</div><div className="text-[11px] text-muted-foreground">{p.mrn}</div></TableCell>
+                  <TableCell><div className="text-sm font-medium">{p.patient}</div><div className="text-[11px] text-muted-foreground"><Mrn v={p.mrn} /></div></TableCell>
                   <TableCell className="text-xs">{p.drug}</TableCell>
                   <TableCell className="text-right tabular-nums">{N(p.qty)}</TableCell>
                   <TableCell className="text-xs">{p.payer_label}{p.payer && p.payer !== p.payer_label ? <div className="text-[11px] text-muted-foreground">{p.payer}</div> : null}</TableCell>

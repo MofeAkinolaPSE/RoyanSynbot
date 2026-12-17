@@ -654,11 +654,17 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
     # Close the linked encounter first, so the queue and the bed never disagree.
     discharged_encounter = None
     if encounter_id:
-        enc = db.table(TABLE_ENCOUNTERS).select("id,status").eq("id", encounter_id).limit(1).execute().data
+        enc = db.table(TABLE_ENCOUNTERS).select("id,status,discharge_summary").eq("id", encounter_id).limit(1).execute().data
         if enc and enc[0].get("status") != "discharged":
             now = datetime.now(timezone.utc).isoformat()
-            summary = (payload.discharge_summary.strip() if payload and payload.discharge_summary else "") \
-                or "Discharged from ward"
+            summary = payload.discharge_summary.strip() if payload and payload.discharge_summary else ""
+            if not summary:      # nothing typed: the summary written out from the stay is the one kept
+                try:
+                    from src.services.discharge_summary import draft
+                    summary = (enc[0].get("discharge_summary") or "").strip() or draft(int(encounter_id))["text"]
+                except Exception as exc:
+                    logger.warning("Discharge summary of encounter %s could not be written: %s", encounter_id, exc)
+                    summary = "Discharged from ward"
             try:
                 db.table(TABLE_ENCOUNTERS).update({
                     "status": "discharged",

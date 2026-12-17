@@ -1,7 +1,10 @@
+import { Mrn } from "@/components/shared/Mrn";
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,12 +31,15 @@ import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-s
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
 import { EncounterResults } from "@/components/opd/EncounterResults";
 import { CalendarPlus, Printer } from "lucide-react";
+import { SignatureReminder } from "@/components/staff/SignatureReminder";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { PastVisits, usePastVisits } from "@/components/opd/PastVisits";
 import { visitDate } from "@/lib/visit-date";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
+import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/shared/OrderLines";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { HmoCover } from "@/components/hmo/HmoCover";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import { StayActivity } from "@/components/wards/StayActivity";
 import { DoseChips } from "@/components/pharmacy/DoseChips";
@@ -131,6 +137,10 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const [labSearch, setLabSearch] = useState("");
   const [radForm, setRadForm] = useState({ ...emptyRad });
   const [theatreForm, setTheatreForm] = useState({ ...emptyTheatre });
+  const [labList, setLabList] = useState<(typeof emptyLab)[]>([]);
+  const [radList, setRadList] = useState<(typeof emptyRad)[]>([]);
+  const [rxList, setRxList] = useState<(typeof emptyRx)[]>([]);
+  const [theatreList, setTheatreList] = useState<(typeof emptyTheatre)[]>([]);
   // Seed quantity from the default course (twice daily × 5 days → 10) so a
   // prescription that keeps the defaults never saves a bare "1" (P14b).
   const [rxForm, setRxForm] = useState(() => withAutoQty({ ...emptyRx }));
@@ -254,49 +264,51 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       content: noteForm.content,
     }),
     onSuccess: () => {
-      toast({ title: "Note saved" });
+      toast({ title: "Note signed and saved" });
+      void qc.invalidateQueries({ queryKey: ["stay-activity"] });
       setNoteForm({ ...emptyNote });
       void refetchNotes();
     },
     onError: (e: any) => toast({ title: "Failed to save note", description: e.message, variant: "destructive" }),
   });
 
+  // Several at once (client, 17 Dec 2026): what is added to a list goes together with whatever is still in the form.
+  const finish = (what: string, r: { sent: any[]; failed: any[]; reasons: string[] }) => {
+    if (r.sent.length) { toast({ title: `${r.sent.length} ${what}${r.sent.length === 1 ? "" : "s"} sent` }); invalidateAll(); void billNow(); }
+    if (r.reasons.length) toast({ title: `${r.reasons.length} not sent, still on the list`, description: Array.from(new Set(r.reasons)).join("; "), variant: "destructive" });
+  };
+  const labDraft = labForm.test_name.trim() ? [...labList, labForm] : labList;
+  const addLab = (f: typeof emptyLab) => {
+    const name = f.test_name.trim();
+    if (name) setLabList((l) => l.some((x) => x.test_name.toLowerCase() === name.toLowerCase()) ? l : [...l, { ...f, test_name: name }]);
+    setLabForm({ ...emptyLab, urgency: f.urgency });
+    setLabSearch("");
+  };
   const labMut = useMutation({
-    mutationFn: () => api.hospital.lab.placeOrder({
+    mutationFn: () => sendEach(labDraft, (f) => api.hospital.lab.placeOrder({
       patient_id: Number(initialEncounter.patient_id),
       encounter_id: Number(encounterId),
-      test_name: labForm.test_name,
+      test_name: f.test_name.trim(),
       urgency: labForm.urgency,
-      sample_type: labForm.specimen_type || undefined,
-      notes: labForm.notes || undefined,
-    }),
-    onSuccess: () => {
-      toast({ title: "Lab order placed" });
-      setLabForm({ ...emptyLab });
-      invalidateAll();
-      void billNow();
-    },
-    onError: (e: any) => toast({ title: "Failed to order lab test", description: e.message, variant: "destructive" }),
+      sample_type: f.specimen_type || undefined,
+      notes: f.notes || undefined,
+    })),
+    onSuccess: (r) => { setLabList(r.failed); setLabForm({ ...emptyLab }); setLabSearch(""); finish("lab test", r); },
   });
 
+  const radReady = !!(radForm.test_name.trim() || radForm.body_part.trim());
   const radMut = useMutation({
-    mutationFn: () => api.hospital.radiology.createOrder({
+    mutationFn: () => sendEach(radReady ? [...radList, radForm] : radList, (f) => api.hospital.radiology.createOrder({
       patient_id: Number(initialEncounter.patient_id),
       encounter_id: Number(encounterId),
-      test_name: radForm.test_name || undefined,
-      modality: radForm.modality,
-      body_part: radForm.body_part || undefined,
-      clinical_indication: radForm.clinical_indication || undefined,
-      urgency: radForm.urgency,
-      notes: radForm.notes || undefined,
-    }),
-    onSuccess: () => {
-      toast({ title: "Radiology order placed" });
-      setRadForm({ ...emptyRad });
-      invalidateAll();
-      void billNow();
-    },
-    onError: (e: any) => toast({ title: "Failed to order imaging", description: e.message, variant: "destructive" }),
+      test_name: f.test_name || undefined,
+      modality: f.modality,
+      body_part: f.body_part || undefined,
+      clinical_indication: f.clinical_indication || undefined,
+      urgency: f.urgency,
+      notes: f.notes || undefined,
+    })),
+    onSuccess: (r) => { setRadList(r.failed); setRadForm({ ...emptyRad }); finish("scan", r); },
   });
 
   const { data: theatreCasesData } = useQuery({
@@ -307,62 +319,44 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const theatreCases: any[] = theatreCasesData?.cases ?? [];
 
   const theatreMut = useMutation({
-    mutationFn: () => api.hospital.theatre.scheduleCase({
+    mutationFn: () => sendEach(theatreForm.procedure_name.trim() ? [...theatreList, theatreForm] : theatreList, (f) => api.hospital.theatre.scheduleCase({
       encounter_id: Number(encounterId),
       patient_id: Number(initialEncounter.patient_id),
-      procedure_name: theatreForm.procedure_name,
-      service_id: theatreForm.service_id,
-      urgency: theatreForm.urgency,
-      case_type: theatreForm.case_type || undefined,
-      theatre_name: theatreForm.theatre_name || undefined,
-      scheduled_date: theatreForm.scheduled_date || undefined,
-      start_time: theatreForm.start_time || undefined,
-      surgeon_id: theatreForm.surgeon_id || undefined,
-      notes: theatreForm.notes || undefined,
-    }),
-    onSuccess: () => {
-      toast({ title: "Surgery booked" });
+      procedure_name: f.procedure_name,
+      service_id: f.service_id,
+      urgency: f.urgency,
+      case_type: f.case_type || undefined,
+      theatre_name: f.theatre_name || undefined,
+      scheduled_date: f.scheduled_date || undefined,
+      start_time: f.start_time || undefined,
+      surgeon_id: f.surgeon_id || undefined,
+      notes: f.notes || undefined,
+    })),
+    onSuccess: (r) => {
+      setTheatreList(r.failed);
       setTheatreForm({ ...emptyTheatre });
-      void billNow();
       void qc.invalidateQueries({ queryKey: ["opd-panel-theatre-cases", initialEncounter.patient_id] });
-      invalidateAll();
+      finish("surgery booking", r);
     },
-    onError: (e: any) => toast({ title: "Failed to book surgery", description: e.message, variant: "destructive" }),
   });
 
-  // Explicit generics: with only a defaulted parameter TypeScript infers the
-  // mutation variable as `void`, so the duplicate-override retry below
-  // (rxMut.mutate(true)) failed to typecheck. It worked at runtime, which is
-  // why it went unnoticed while tsc was disabled by an invalid tsconfig value.
-  const rxMut = useMutation<any, any, boolean | undefined>({
-    mutationFn: (overrideDuplicate = false) => api.hospital.pharmacy.createRx({
+  const rxReady = (f: typeof emptyRx) => !!(f.drug_name.trim() && f.dosage.trim() && f.frequency.trim() && f.route);
+  const rxCount = rxList.length + (rxForm.drug_name.trim() ? 1 : 0);
+  const clearRx = () => { setRxForm(withAutoQty({ ...emptyRx })); setRxDoses([]); setDrugSearch(""); };
+  const rxMut = useMutation({
+    mutationFn: () => sendEach(rxReady(rxForm) ? [...rxList, rxForm] : rxList, (f) => prescribeAsking((override) => api.hospital.pharmacy.createRx({
       encounter_id: Number(encounterId),
       patient_id: Number(initialEncounter.patient_id),
-      drug_name: rxForm.drug_name,
-      dosage: doseText(rxForm),   // "2 tablets (500mg)" when more than one tablet makes a dose
-      frequency: rxForm.frequency,
-      duration: rxForm.duration,
-      route: rxForm.route,
-      quantity: Number(rxForm.quantity) || 1,
-      unit: rxForm.unit,
-      ...(overrideDuplicate ? { override_duplicate: true } : {}),
-    }),
-    onSuccess: (res: any) => {
-      if (res?.duplicate_alert) {
-        toast({ title: "Duplicate prescription", description: res.message, variant: "destructive" });
-        if (window.confirm(`${res.message}\n\nPrescribe anyway?`)) {
-          rxMut.mutate(true);
-        }
-        return;
-      }
-      toast({ title: "Prescription written" });
-      setRxForm(withAutoQty({ ...emptyRx }));
-      setRxDoses([]);
-      setDrugSearch("");
-      invalidateAll();
-      void billNow();
-    },
-    onError: (e: any) => toast({ title: "Failed to write prescription", description: e.message, variant: "destructive" }),
+      drug_name: f.drug_name,
+      dosage: doseText(f),   // "2 tablets (500mg)" when more than one tablet makes a dose
+      frequency: f.frequency,
+      duration: f.duration,
+      route: f.route,
+      quantity: Number(f.quantity) || 1,
+      unit: f.unit,
+      ...(override ? { override_duplicate: true } : {}),
+    }))),
+    onSuccess: (r) => { setRxList(r.failed); clearRx(); finish("prescription", r); },
   });
 
   const referralMut = useMutation({
@@ -383,6 +377,18 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     },
   });
 
+  // The results are read: the patient's number comes up on the queue and the board; then the same consultation goes on.
+  const resultsCallMut = useMutation({
+    mutationFn: () => api.hospital.queue.resultsCall(encounterId),
+    onSuccess: (r: any) => { toast({ title: "Patient called in", description: `Their number is on the waiting-room screen${r.room ? `: ${r.room}` : ""}.` }); invalidateAll(); },
+    onError: async (e: any) => { if (await showVisitHold(e)) return; toast({ title: "Not called", description: e.message, variant: "destructive" }); },
+  });
+  const reviewMut = useMutation({
+    mutationFn: () => api.hospital.queue.consult(encounterId, { doctor_id: encounter?.doctor_id || undefined }),
+    onSuccess: () => invalidateAll(),
+    onError: async (e: any) => { if (await showVisitHold(e)) return; toast({ title: "Error", description: e.message, variant: "destructive" }); },
+  });
+
   const pauseMut = useMutation({
     mutationFn: () => api.hospital.queue.pauseConsultation(encounterId),
     onSuccess: () => { toast({ title: "Consultation paused" }); invalidateAll(); },
@@ -396,9 +402,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   });
 
   const endConsultMut = useMutation({
-    // review: "see the patient again when the results are back" (the visit returns for review when the last result
-    // arrives); otherwise the consultation is over and the visit moves on to pharmacy / payment.
-    mutationFn: (review: boolean = false) => api.hospital.queue.endConsultation(encounterId, { review_results: review }),
+    // plan: the patient waits here for the results, or goes home and comes back for them another day; the same visit goes
+    // on either way. Without a plan the consultation is over and the visit moves on to pharmacy / payment.
+    mutationFn: (plan: "waiting" | "returning" | null) => api.hospital.queue.endConsultation(encounterId, plan ? { review_results: true, results_plan: plan } : {}),
     onSuccess: (res: any) => {
       // The orders are billed now (Royan lab + drugs, Scancare scans) so the patient pays at the cashier first.
       const bills: any[] = res.billing?.bills ?? [];
@@ -454,10 +460,12 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   // in a bed already: there is nothing to request
   const admitted = !!encounter.bed_id || encounter.encounter_type === "inpatient";
   const canCall = status === "nurse_assessment";
+  const canCallForResults = status === "awaiting_results" && encounter?.results_plan !== "returning";
   const canPause = status === "consulting" && !isPaused;
   const canResume = status === "consulting" && isPaused;
   const canEndConsult = ["consulting", "lab_ordered", "pharmacy_dispensing", "awaiting_results"].includes(status);
-  const canDischarge = status === "billing_pending";
+  // a patient in a bed can be discharged from any step; what they owe is still checked (client, 17 Dec 2026)
+  const canDischarge = status === "billing_pending" || (!!encounter.bed_id && status !== "discharged");
 
   // The prescription form - shown on the Prescribe tab and as "Order Medication" on the Orders tab, so medication is
   // ordered alongside lab and radiology (Oct 2026), not only from the note's plan.
@@ -516,9 +524,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           </Select>
         </div>
         <div className="space-y-1">
-          <Label>Route</Label>
+          <Label>Route *</Label>
           <Select value={rxForm.route} onValueChange={v => setRxForm(f => ({ ...f, route: v }))}>
-            <SelectTrigger><SelectValue placeholder="Choose IV, IM or SC" /></SelectTrigger>
+            <SelectTrigger className={rxForm.drug_name.trim() && !rxForm.route ? "border-amber-500 ring-1 ring-amber-500/40" : undefined}><SelectValue placeholder="Choose IV, IM or SC" /></SelectTrigger>
             <SelectContent>
               {ROUTE_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
             </SelectContent>
@@ -550,9 +558,17 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           </Select>
         </div>
       </div>
-      <Button className="w-full" disabled={!rxForm.drug_name.trim() || !rxForm.dosage.trim() || !rxForm.frequency.trim() || !rxForm.route || rxMut.isPending} onClick={() => rxMut.mutate(false)}>
-        {rxMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Write Prescription
+      <AddAnother label="Add another medicine" disabled={!rxReady(rxForm) || rxMut.isPending} onClick={() => { setRxList((l) => [...l, rxForm]); clearRx(); }} />
+      <OrderLines title="Medicines to prescribe" onRemove={(i) => setRxList((l) => l.filter((_, x) => x !== i))}
+        lines={rxList.map((f) => [f.drug_name, doseText(f), f.frequency, f.duration, f.route, `${f.quantity} ${f.unit}`].filter(Boolean).join(" · "))} />
+      <Button className="w-full" disabled={!rxCount || (!!rxForm.drug_name.trim() && !rxReady(rxForm)) || rxMut.isPending} onClick={() => rxMut.mutate()}>
+        {rxMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{rxCount > 1 ? `Write ${rxCount} prescriptions` : "Write prescription"}
       </Button>
+      {!!rxForm.drug_name.trim() && !rxReady(rxForm) && (
+        <p className="text-center text-xs font-medium text-amber-700 dark:text-amber-400">
+          Still needed: {[!rxForm.dosage.trim() && "the dose", !rxForm.frequency.trim() && "how often", !rxForm.route && "the route (IV, IM or SC for an injection)"].filter(Boolean).join(", ")}
+        </p>
+      )}
     </div>
   );
 
@@ -574,12 +590,13 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                 </div>
                 <div className="flex-1 min-w-0">
                   <SheetTitle className="text-base leading-tight">{patient.first_name} {patient.middle_name} {patient.last_name}</SheetTitle>
+                  <ShowMeHow guide="panel:opd" className="-ml-2 h-6 gap-1 px-2 text-xs text-primary" />
                   {/* Named explicitly. The nursing panel says "Nursing record"
                       in teal; this says "Consultation record" in blue, so the
                       two are never mistaken for each other mid-shift. */}
                   <p className="text-xs font-medium text-blue-700 dark:text-blue-400">Consultation record</p>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <Badge variant="outline" className="text-xs font-mono">{patient.mrn}</Badge>
+                    <Badge variant="outline" className="text-xs font-mono"><Mrn v={patient.mrn} /></Badge>
                     <span className="text-xs text-muted-foreground">{ageFromDob(patient.date_of_birth)} · {patient.gender ?? "—"}</span>
                     {patient.blood_group && <Badge className="text-xs bg-red-100 text-red-700 hover:bg-red-100">{patient.blood_group}</Badge>}
                     <Badge className={cn("text-xs capitalize", STATUS_COLORS[status] ?? "bg-slate-100 text-slate-700")}>
@@ -854,6 +871,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     ))}
                   </div>
 
+                  <SignatureReminder />
                   {noteMode === "soap" ? (
                     <SoapNoteComposer
                       encounterId={encounterId}
@@ -913,7 +931,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       placeholder="Clinical note content..." className="font-mono text-sm" />
                   </div>
                   <Button className="w-full" disabled={!noteForm.content.trim() || noteMut.isPending} onClick={() => noteMut.mutate()}>
-                    {noteMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save Note
+                    {noteMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Sign and save
                   </Button>
                   </>
                   )}
@@ -922,18 +940,17 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                 {/* ── Orders (Lab + Radiology) ── */}
                 <TabsContent value="orders" className="mt-0 space-y-5">
                   <HmoServicesCheck encounterId={encounterId} title="HMO cover for this visit" />
+                  {initialEncounter.patient_id && <HmoCover patientId={initialEncounter.patient_id} encounterId={encounterId} />}
                   <section className="space-y-2">
                     <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="Order Lab Test" />
-                    <Input placeholder="Test name, e.g. CBC" value={labForm.test_name}
+                    <Input placeholder="Test name, e.g. FBC. Choose one, then the next" value={labForm.test_name}
+                      onKeyDown={e => { if (e.key === "Enter" && labForm.test_name.trim()) { e.preventDefault(); addLab(labForm); } }}
                       onChange={e => { setLabForm(f => ({ ...f, test_name: e.target.value })); setLabSearch(e.target.value); }} />
                     {labCatalogResults.length > 0 && (
                       <div className="rounded-md border max-h-28 overflow-y-auto">
                         {labCatalogResults.map((t: any) => (
                           <button key={t.id} className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted"
-                            onClick={() => {
-                              setLabForm(f => ({ ...f, test_name: t.name, specimen_type: f.specimen_type || t.specimen_type || "" }));
-                              setLabSearch("");
-                            }}>
+                            onClick={() => addLab({ ...labForm, test_name: t.name, specimen_type: labForm.specimen_type || t.specimen_type || "" })}>
                             {t.name} {t.abbreviation ? `(${t.abbreviation})` : ""} <span className="text-muted-foreground">· {t.category}</span>
                           </button>
                         ))}
@@ -950,8 +967,10 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       </Select>
                       <Input placeholder="Specimen type (optional)" value={labForm.specimen_type} onChange={e => setLabForm(f => ({ ...f, specimen_type: e.target.value }))} />
                     </div>
-                    <Button size="sm" className="w-full" disabled={!labForm.test_name.trim() || labMut.isPending} onClick={() => labMut.mutate()}>
-                      {labMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Order Lab Test
+                    <OrderLines title="Tests to order" lines={labList.map((f) => [f.test_name, f.specimen_type].filter(Boolean).join(" · "))}
+                      onRemove={(i) => setLabList((l) => l.filter((_, x) => x !== i))} />
+                    <Button size="sm" className="w-full" disabled={!labDraft.length || labMut.isPending} onClick={() => labMut.mutate()}>
+                      {labMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{labDraft.length > 1 ? `Order ${labDraft.length} lab tests` : "Order lab test"}
                     </Button>
                     {labOrders.length > 0 && (
                       <ul className="text-xs text-muted-foreground space-y-0.5">
@@ -1002,8 +1021,12 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     </div>
                     <Input placeholder="Body part (optional)" value={radForm.body_part} onChange={e => setRadForm(f => ({ ...f, body_part: e.target.value }))} />
                     <Textarea rows={2} placeholder="Clinical indication" value={radForm.clinical_indication} onChange={e => setRadForm(f => ({ ...f, clinical_indication: e.target.value }))} />
-                    <Button size="sm" className="w-full" disabled={radMut.isPending} onClick={() => radMut.mutate()}>
-                      {radMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Order Imaging
+                    <AddAnother label="Add another scan" disabled={!radReady || radMut.isPending}
+                      onClick={() => { setRadList((l) => [...l, radForm]); setRadForm({ ...emptyRad, urgency: radForm.urgency, clinical_indication: radForm.clinical_indication }); }} />
+                    <OrderLines title="Scans to order" onRemove={(i) => setRadList((l) => l.filter((_, x) => x !== i))}
+                      lines={radList.map((f) => [f.test_name || f.modality.toUpperCase(), f.body_part, f.urgency !== "routine" && f.urgency].filter(Boolean).join(" · "))} />
+                    <Button size="sm" className="w-full" disabled={!(radList.length || radReady) || radMut.isPending} onClick={() => radMut.mutate()}>
+                      {radMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{radList.length + (radReady ? 1 : 0) > 1 ? `Order ${radList.length + (radReady ? 1 : 0)} scans` : "Order scan"}
                     </Button>
                   </section>
                   <Separator />
@@ -1051,8 +1074,8 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     <div className="grid grid-cols-2 gap-2">
                       <Input placeholder="Theatre (optional)" value={theatreForm.theatre_name}
                         onChange={e => setTheatreForm(f => ({ ...f, theatre_name: e.target.value }))} />
-                      <Input placeholder="Surgeon (optional)" value={theatreForm.surgeon_id}
-                        onChange={e => setTheatreForm(f => ({ ...f, surgeon_id: e.target.value }))} />
+                      <StaffNameInput kind="doctor" prefillMe placeholder="Surgeon (optional)" value={theatreForm.surgeon_id}
+                        onChange={v => setTheatreForm(f => ({ ...f, surgeon_id: v }))} />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <Input type="date" value={theatreForm.scheduled_date}
@@ -1062,8 +1085,12 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     </div>
                     <Textarea rows={2} placeholder="Notes (optional)" value={theatreForm.notes}
                       onChange={e => setTheatreForm(f => ({ ...f, notes: e.target.value }))} />
-                    <Button size="sm" className="w-full" disabled={!theatreForm.procedure_name.trim() || theatreMut.isPending} onClick={() => theatreMut.mutate()}>
-                      {theatreMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Book Surgery
+                    <AddAnother label="Add another procedure" disabled={!theatreForm.procedure_name.trim() || theatreMut.isPending}
+                      onClick={() => { setTheatreList((l) => [...l, theatreForm]); setTheatreForm((f) => ({ ...f, procedure_name: "", service_id: undefined, notes: "" })); }} />
+                    <OrderLines title="Procedures to book" onRemove={(i) => setTheatreList((l) => l.filter((_, x) => x !== i))}
+                      lines={theatreList.map((f) => [f.procedure_name, f.urgency, f.scheduled_date].filter(Boolean).join(" · "))} />
+                    <Button size="sm" className="w-full" disabled={!(theatreList.length || theatreForm.procedure_name.trim()) || theatreMut.isPending} onClick={() => theatreMut.mutate()}>
+                      {theatreMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{theatreList.length + (theatreForm.procedure_name.trim() ? 1 : 0) > 1 ? `Book ${theatreList.length + (theatreForm.procedure_name.trim() ? 1 : 0)} procedures` : "Book surgery"}
                     </Button>
                     {theatreCases.length > 0 && (
                       <ul className="text-xs text-muted-foreground space-y-0.5">
@@ -1100,7 +1127,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1"><Label>Referring Doctor</Label><Input value={referralForm.referring_doctor} onChange={e => setReferralForm(f => ({ ...f, referring_doctor: e.target.value }))} placeholder="Dr. Name" /></div>
+                    <div className="space-y-1"><Label>Referring Doctor</Label><StaffNameInput kind="doctor" prefillMe value={referralForm.referring_doctor} onChange={v => setReferralForm(f => ({ ...f, referring_doctor: v }))} /></div>
                   </div>
                   <div className="space-y-1">
                     <Label>Additional Notes</Label>
@@ -1121,6 +1148,18 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   <PhoneCall className="h-3.5 w-3.5" /> Call Patient
                 </Button>
               )}
+              {canCallForResults && (
+                <Button size="sm" className="gap-1.5 bg-teal-700 text-white hover:bg-teal-800" disabled={resultsCallMut.isPending} onClick={() => resultsCallMut.mutate()}
+                        title="You have read the results: their number comes up on the queue and the waiting-room screen">
+                  <PhoneCall className="h-3.5 w-3.5" /> {encounter?.results_called_at ? "Call again" : "Doctor will see you now"}
+                </Button>
+              )}
+              {canCallForResults && (
+                <Button size="sm" variant="outline" className="gap-1.5" disabled={reviewMut.isPending} onClick={() => reviewMut.mutate()}
+                        title="The patient is with you: the same consultation goes on">
+                  <Play className="h-3.5 w-3.5" /> Patient is here
+                </Button>
+              )}
               {canPause && (
                 <Button size="sm" variant="outline" className="gap-1.5" disabled={pauseMut.isPending} onClick={() => pauseMut.mutate()}>
                   <Pause className="h-3.5 w-3.5" /> Pause
@@ -1133,14 +1172,19 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
               )}
               {canEndConsult && (
                 <>
-                  <Button size="sm" className="gap-1.5 bg-blue-700 hover:bg-blue-800" data-tour-id="consult-end" disabled={endConsultMut.isPending} onClick={() => endConsultMut.mutate(false)}
+                  <Button size="sm" className="gap-1.5 bg-blue-700 hover:bg-blue-800" data-tour-id="consult-end" disabled={endConsultMut.isPending} onClick={() => endConsultMut.mutate(null)}
                           title="The visit moves on: the patient pays, collects drugs and goes home (results go to the record)">
                     {endConsultMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ChevronRight className="h-3.5 w-3.5" />} End consultation
                   </Button>
                   <Button size="sm" variant="outline" className="gap-1.5 border-teal-600/50 text-teal-800 hover:bg-teal-500/10 dark:text-teal-300"
-                          disabled={endConsultMut.isPending} onClick={() => endConsultMut.mutate(true)}
-                          title="The patient keeps their place and comes back to you when the results are ready">
-                    <ChevronRight className="h-3.5 w-3.5" /> End – see again with results
+                          disabled={endConsultMut.isPending} onClick={() => endConsultMut.mutate("waiting")}
+                          title="The patient stays in the hospital and keeps their place; you read the results and call them in. Nothing more is charged.">
+                    <ChevronRight className="h-3.5 w-3.5" /> Waits for results
+                  </Button>
+                  <Button size="sm" variant="outline" className="gap-1.5 border-teal-600/50 text-teal-800 hover:bg-teal-500/10 dark:text-teal-300"
+                          disabled={endConsultMut.isPending} onClick={() => endConsultMut.mutate("returning")}
+                          title="The patient goes home and comes back for the results. Another day, the result review is charged; the same day, nothing.">
+                    <CalendarPlus className="h-3.5 w-3.5" /> Returns for results
                   </Button>
                 </>
               )}

@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { handlePayFirst } from "@/lib/pay-first";
 import { useAuth } from "@/components/AuthProvider";
 import { useEffect, useState } from "react";
@@ -254,7 +255,7 @@ export function TheatreWorkspacePanel({ case: initialCase, onClose, initialTab }
                   <SheetTitle className="text-base leading-tight">{c.procedure_name ?? "Theatre Case"}</SheetTitle>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className="text-xs text-muted-foreground">{c.patient_name ?? `Patient ID ${c.patient_id}`}</span>
-                    {c.patient_mrn && <Badge variant="outline" className="text-xs font-mono">{c.patient_mrn}</Badge>}
+                    {c.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={c.patient_mrn} /></Badge>}
                     <UrgencyBadge urgency={c.urgency} />
                     <StatusBadge status={status} />
                   </div>

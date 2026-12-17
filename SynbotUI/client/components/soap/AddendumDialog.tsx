@@ -56,7 +56,7 @@ export function AddendumDialog({
         reason: reason.trim(),
       }),
     onSuccess: () => {
-      toast({ title: "Note corrected", description: "Marked Corrected; the original wording is kept in its history." });
+      toast({ title: "Note modified", description: "It is marked as modified; what it said before is kept in its history." });
       setReason("");
       onAdded?.();
       onOpenChange(false);
@@ -71,14 +71,14 @@ export function AddendumDialog({
         <DialogHeader>
           <DialogTitle>Amend note</DialogTitle>
           <DialogDescription>
-            Edit the note below. It will show as Corrected, with your name, the time and the reason.
+            Edit the note below. It will show as modified, with your name, the time and the reason.
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p className="text-amber-800 dark:text-amber-300">
-            This note is part of the medical record. The wording before your correction is kept and can be viewed from the note.
+            This note is part of the medical record. What it said before is kept, and can be read from the note.
           </p>
         </div>
 
@@ -92,7 +92,7 @@ export function AddendumDialog({
               </div>
             ))}
             <div>
-              <FieldLabel required>Reason for the correction</FieldLabel>
+              <FieldLabel required>Why you are changing it</FieldLabel>
               <Input
                 data-tour-id="addendum-reason"
                 value={reason}
@@ -107,7 +107,7 @@ export function AddendumDialog({
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button size="sm" disabled={!changed.length || reason.trim().length < 3 || mut.isPending} onClick={() => mut.mutate()}>
-            {mut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save correction
+            {mut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save and sign
           </Button>
         </DialogFooter>
       </DialogContent>

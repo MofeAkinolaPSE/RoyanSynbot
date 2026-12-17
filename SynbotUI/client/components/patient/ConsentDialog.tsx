@@ -1,7 +1,7 @@
 /**
  * Consent for one named thing (client, 16 Dec 2026): consent is a legal document, so the form says which procedure it is
- * for, where on the body, what was explained, and who signed - not just "surgery". "Other" is typed. The patient (or
- * the person signing for them) signs on this screen; or save it and print the form to sign on paper.
+ * for, where on the body, what was explained, and who signed - not just "surgery". "Other" is typed. Kept short (client,
+ * 17 Dec 2026): choose what it is for, Agreed, Save. No signature on the screen; risks and the rest are there if wanted.
  */
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { SignaturePad } from "@/components/pharmacy/SignaturePad";
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -23,7 +23,6 @@ const blank = {
   explained_by: "", signed_by_name: "", signer_relationship: "Patient", witness_name: "", notes: "", consented: true,
   theatre_case_id: null as number | null,
 };
-const readFile = (f: File) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(f); });
 
 export const consentPrintUrl = (patientId: number | string, consentId: number | string) => `#/hospital/patients/${patientId}/consent/${consentId}/print`;
 
@@ -32,9 +31,8 @@ export function ConsentDialog({ open, onOpenChange, patientId, patientName, enco
 }) {
   const { toast } = useToast();
   const [f, setF] = useState(blank);
-  const [sig, setSig] = useState<File | null>(null);
   const set = (p: Partial<typeof blank>) => setF((x) => ({ ...x, ...p }));
-  useEffect(() => { if (open) { setF({ ...blank, signed_by_name: patientName }); setSig(null); } }, [open, patientName]);
+  useEffect(() => { if (open) { setF({ ...blank, signed_by_name: patientName }); } }, [open, patientName]);
   const { data } = useQuery({
     queryKey: ["consent-options", patientId],
     queryFn: () => api.hospital.consent.options(patientId),
@@ -48,6 +46,8 @@ export function ConsentDialog({ open, onOpenChange, patientId, patientName, enco
     : type.procedure && !f.procedure_name.trim() ? "Name the procedure"
     : !f.signed_by_name.trim() ? "Say who is signing" : null;
 
+  const what = f.procedure_name || f.other_type || type?.label || "";
+
   const save = useMutation({
     mutationFn: async (_print: boolean) => {
       const { theatre_case_id, ...rest } = f;
@@ -55,11 +55,10 @@ export function ConsentDialog({ open, onOpenChange, patientId, patientName, enco
         ...rest, theatre_case_id, encounter_id: encounterId ?? null,
         ...(type?.procedure ? {} : { procedure_name: null, procedure_site: null, theatre_case_id: null }),
         other_type: type?.key === "other" ? f.other_type : null,
-        signature: sig ? await readFile(sig) : null,
       });
     },
     onSuccess: (r: any, print) => {
-      toast({ title: f.consented ? "Consent recorded" : "Refusal recorded", description: sig ? undefined : "Not signed on the screen: print it and have it signed." });
+      toast({ title: f.consented ? "Consent recorded" : "Refusal recorded", description: `${what}${f.signed_by_name ? `, ${f.signed_by_name}` : ""}` });
       onSaved();
       onOpenChange(false);
       if (print) window.open(consentPrintUrl(patientId, r.consent.id), "_blank");
@@ -73,7 +72,7 @@ export function ConsentDialog({ open, onOpenChange, patientId, patientName, enco
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Consent form</DialogTitle>
           <DialogDescription>{patientName}. One form for each procedure or treatment.</DialogDescription>
@@ -111,32 +110,32 @@ export function ConsentDialog({ open, onOpenChange, patientId, patientName, enco
           )}
           {type && (
             <>
-              {text("Risks and possible complications explained", "risks_explained", "What the patient was told could go wrong")}
               <div className="grid gap-3 sm:grid-cols-2">
-                {text("Benefits explained", "benefits", "Why it is being done")}
-                {text("Alternatives explained", "alternatives", "Other options, including doing nothing")}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1"><Label>Explained by</Label><Input value={f.explained_by} onChange={(e) => set({ explained_by: e.target.value })} placeholder="Doctor's name" /></div>
-                <div className="space-y-1"><Label>Witness</Label><Input value={f.witness_name} onChange={(e) => set({ witness_name: e.target.value })} placeholder="Nurse or relative" /></div>
-                <div className="space-y-1"><Label>Signed by *</Label><Input value={f.signed_by_name} onChange={(e) => set({ signed_by_name: e.target.value })} /></div>
-                <div className="space-y-1"><Label>Who they are</Label>
-                  <select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={f.signer_relationship}
+                <div className="space-y-1"><Label htmlFor="consent-doctor">Doctor</Label><StaffNameInput id="consent-doctor" kind="doctor" prefillMe value={f.explained_by} onChange={(v) => set({ explained_by: v })} /></div>
+                <div className="space-y-1"><Label htmlFor="consent-witness">Witness</Label><StaffNameInput id="consent-witness" kind="nurse" placeholder="Choose the nurse, or type a name" value={f.witness_name} onChange={(v) => set({ witness_name: v })} /></div>
+                <div className="space-y-1"><Label htmlFor="consent-signer">Signed by *</Label><Input id="consent-signer" className="h-9" value={f.signed_by_name} onChange={(e) => set({ signed_by_name: e.target.value })} /></div>
+                <div className="space-y-1"><Label htmlFor="consent-who">Who they are</Label>
+                  <select id="consent-who" className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={f.signer_relationship}
                     onChange={(e) => set({ signer_relationship: e.target.value, signed_by_name: e.target.value === "Patient" ? patientName : f.signed_by_name === patientName ? "" : f.signed_by_name })}>
                     {RELATIONSHIPS.map((r) => <option key={r}>{r}</option>)}</select></div>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {([[true, "Agrees", CheckCircle2, "border-green-600 bg-green-50 text-green-800 dark:bg-green-950/30 dark:text-green-300"],
-                   [false, "Refuses", XCircle, "border-red-600 bg-red-50 text-red-800 dark:bg-red-950/30 dark:text-red-300"]] as const).map(([v, label, Icon, on]) => (
+                {([[true, "Agreed", CheckCircle2, "border-green-600 bg-green-50 text-green-800 dark:bg-green-950/30 dark:text-green-300"],
+                   [false, "Refused", XCircle, "border-red-600 bg-red-50 text-red-800 dark:bg-red-950/30 dark:text-red-300"]] as const).map(([v, label, Icon, on]) => (
                   <button key={label} type="button" aria-pressed={f.consented === v} onClick={() => set({ consented: v })}
                     className={cn("flex h-11 items-center justify-center gap-2 rounded-md border-2 font-semibold", f.consented === v ? on : "border-border text-muted-foreground")}>
                     <Icon className="h-5 w-5" /> {label}</button>
                 ))}
               </div>
-              {text("Notes", "notes", "Anything else to keep on the form")}
-              <div className="space-y-1"><Label>Signature</Label>
-                <SignaturePad label={`${f.signed_by_name || "They"} sign${f.signed_by_name ? "s" : ""} here`} onChange={setSig} />
-                <p className="text-xs text-muted-foreground">Or leave it empty, save and print, and have the paper signed.</p></div>
+              <details className="rounded-md border px-3 py-2">
+                <summary className="cursor-pointer text-sm font-medium">Risks, benefits and notes <span className="font-normal text-muted-foreground">(only if you want to write them)</span></summary>
+                <div className="space-y-3 pt-3">
+                  {text("Risks and possible complications explained", "risks_explained", "What the patient was told could go wrong")}
+                  {text("Benefits explained", "benefits", "Why it is being done")}
+                  {text("Alternatives explained", "alternatives", "Other options, including doing nothing")}
+                  {text("Notes", "notes", "Anything else to keep on the form")}
+                </div>
+              </details>
             </>
           )}
         </div>

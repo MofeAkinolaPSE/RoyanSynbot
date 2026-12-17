@@ -1,9 +1,11 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { handlePayFirst, payFirstPopup } from "@/lib/pay-first";
 import { useAuth } from "@/components/AuthProvider";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -403,9 +405,10 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                 </div>
                 <div className="flex-1 min-w-0">
                   <SheetTitle className="text-base leading-tight">{order.test_name ?? "Lab Order"}</SheetTitle>
+                  <ShowMeHow guide="panel:lab" className="-ml-2 h-6 gap-1 px-2 text-xs text-primary" />
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className="text-xs text-muted-foreground">{order.patient_name ?? `Patient ID ${order.patient_id}`}</span>
-                    {order.patient_mrn && <Badge variant="outline" className="text-xs font-mono">{order.patient_mrn}</Badge>}
+                    {order.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={order.patient_mrn} /></Badge>}
                     <UrgencyBadge urgency={order.urgency} />
                     <StatusBadge status={status} />
                     {result?.is_critical && (

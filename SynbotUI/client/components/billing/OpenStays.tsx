@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BedDouble, Loader2 } from "lucide-react";
@@ -30,15 +31,15 @@ export function OpenStays() {
             : stays.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Nobody is in a bed.</p> : (
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Patient</TableHead><TableHead>Ward and bed</TableHead><TableHead>In this bed since</TableHead>
+                <TableHead>Patient</TableHead><TableHead>Ward and bed</TableHead><TableHead>Admitted</TableHead>
                 <TableHead>Pays</TableHead><TableHead className="text-right">Not billed yet</TableHead><TableHead />
               </TableRow></TableHeader>
               <TableBody>
                 {stays.map((s) => (
                   <TableRow key={s.encounter_id} className="cursor-pointer" onClick={() => setOpen(s)}>
-                    <TableCell><div className="text-sm font-medium">{s.patient_name}</div><div className="font-mono text-xs text-muted-foreground">{s.patient_mrn}</div></TableCell>
+                    <TableCell><div className="text-sm font-medium">{s.patient_name}</div><div className="font-mono text-xs text-muted-foreground"><Mrn v={s.patient_mrn} /></div></TableCell>
                     <TableCell className="text-sm">{s.ward} · bed {s.bed_number}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{s.admitted_at ? new Date(s.admitted_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">{s.admitted_at ? new Date(s.hope_admitted_at ?? s.admitted_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}</TableCell>
                     <TableCell className="text-sm uppercase">{s.payer_type ?? "—"}</TableCell>
                     <TableCell className="text-right"><div className="text-sm font-semibold tabular-nums">{naira(s.not_billed)}</div>
                       <div className="text-xs text-muted-foreground">{s.items} item{s.items === 1 ? "" : "s"}{s.unpriced ? `, ${s.unpriced} without a price` : ""}</div></TableCell>
@@ -53,7 +54,7 @@ export function OpenStays() {
       <Dialog open={!!open} onOpenChange={(o) => { if (!o) setOpen(null); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{open?.patient_name}</DialogTitle>
-            <DialogDescription>{open?.ward} · bed {open?.bed_number} · {open?.patient_mrn}</DialogDescription></DialogHeader>
+            <DialogDescription>{open?.ward} · bed {open?.bed_number} · <Mrn v={open?.patient_mrn} /></DialogDescription></DialogHeader>
           {open && <InpatientCharges encounterId={open.encounter_id} />}
         </DialogContent>
       </Dialog>

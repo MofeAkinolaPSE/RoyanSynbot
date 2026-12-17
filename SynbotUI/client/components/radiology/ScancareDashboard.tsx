@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -61,7 +62,7 @@ export function ScancareDashboard() {
         </label>
         <div className="ml-auto flex gap-2">
           {/* Scancare's own Billing & cashier is a tab on this page — no separate button that jumps to the hospital's. */}
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => navigate("/finance/books?company=SCN")}><BookOpen className="h-3.5 w-3.5" /> Scancare Books</Button>
+          {d.books && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => navigate("/finance/books?company=SCN")}><BookOpen className="h-3.5 w-3.5" /> Scancare Books</Button>}
         </div>
       </div>
 
@@ -78,15 +79,15 @@ export function ScancareDashboard() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Billed" value={naira(m.billed)} icon={<ReceiptText className="h-4 w-4" />} sub={`${m.bills ?? 0} bills · HMO ${naira(m.hmo)}`}
-          onClick={() => navigate("/finance/books/sales?company=SCN")} />
+          onClick={d.books ? () => navigate("/finance/books/sales?company=SCN") : undefined} />
         <Kpi label="Collected" value={naira(m.collected)} icon={<Wallet className="h-4 w-4" />} sub="cash, card and transfer received" tone="text-green-700 dark:text-green-400"
-          onClick={() => navigate("/finance/books/banking?company=SCN")} />
+          onClick={d.books ? () => navigate("/finance/books/banking?company=SCN") : undefined} />
         <Kpi label="Outstanding (all dates)" value={naira(m.outstanding)} icon={<Wallet className="h-4 w-4" />}
           sub={`${m.outstanding_bills ?? 0} bills awaiting payment`} tone={Number(m.outstanding) > 0 ? "text-red-600" : undefined}
-          onClick={() => navigate("/finance/books/sales?company=SCN")} />
-        <Kpi label="In Scancare's books" value={d.books?.live ? naira(d.books.revenue) : "not set up"} icon={<BookOpen className="h-4 w-4" />}
+          onClick={d.books ? () => navigate("/finance/books/sales?company=SCN") : undefined} />
+        {d.books && <Kpi label="In Scancare's books" value={d.books?.live ? naira(d.books.revenue) : "not set up"} icon={<BookOpen className="h-4 w-4" />}
           sub={d.books?.live ? `revenue · expenses ${naira(d.books.expenses)}` : "Setup › Companies"}
-          onClick={() => navigate("/finance/books?company=SCN")} />
+          onClick={d.books ? () => navigate("/finance/books?company=SCN") : undefined} />}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -163,7 +164,7 @@ export function ScancareToBill() {
               {rows.map((o) => (
                 <TableRow key={o.id}>
                   <TableCell className="font-mono text-xs">#{o.id}</TableCell>
-                  <TableCell className="text-sm">{o.patient_name ?? `ID ${o.patient_id}`}<span className="block font-mono text-xs text-muted-foreground">{o.mrn}</span></TableCell>
+                  <TableCell className="text-sm">{o.patient_name ?? `ID ${o.patient_id}`}<span className="block font-mono text-xs text-muted-foreground"><Mrn v={o.mrn} /></span></TableCell>
                   <TableCell className="text-sm">{o.test_name ?? o.modality ?? "—"}</TableCell>
                   <TableCell className="text-xs">{o.encounter_id ? "Referred by Royan" : "Walk-in"}</TableCell>
                   <TableCell className="text-xs capitalize">{String(o.status ?? "").replace(/_/g, " ")}</TableCell>

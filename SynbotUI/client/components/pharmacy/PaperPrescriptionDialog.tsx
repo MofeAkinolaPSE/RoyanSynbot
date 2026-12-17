@@ -1,3 +1,5 @@
+import { Mrn } from "@/components/shared/Mrn";
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, X } from "lucide-react";
@@ -68,7 +70,7 @@ export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onCl
           {patient ? (
             <div className="flex items-center justify-between rounded-md border-2 border-primary/40 px-3 py-2 text-sm">
               <span><span className="font-medium">{patient.full_name ?? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`}</span>
-                <span className="text-muted-foreground"> · {patient.mrn}{patient.payer_type ? ` · ${patient.payer_type}` : ""}</span></span>
+                <span className="text-muted-foreground"> · <Mrn v={patient.mrn} />{patient.payer_type ? ` · ${patient.payer_type}` : ""}</span></span>
               <Button size="sm" variant="ghost" onClick={() => setPatient(null)}>Change</Button>
             </div>
           ) : (
@@ -80,7 +82,7 @@ export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onCl
                   {!found.isLoading && matches.length === 0 && <p className="p-2 text-xs text-muted-foreground">No patient found - register them at the front desk first.</p>}
                   {matches.slice(0, 10).map((p: any) => (
                     <button key={p.id} type="button" onClick={() => setPatient(p)} className="block w-full border-b px-3 py-1.5 text-left text-sm last:border-0 hover:bg-muted/60">
-                      {p.full_name ?? `${p.first_name ?? ""} ${p.last_name ?? ""}`} <span className="text-muted-foreground">· {p.mrn}</span>
+                      {p.full_name ?? `${p.first_name ?? ""} ${p.last_name ?? ""}`} <span className="text-muted-foreground">· <Mrn v={p.mrn} /></span>
                     </button>
                   ))}
                 </div>
@@ -91,7 +93,7 @@ export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onCl
 
         <div className="space-y-1">
           <Label>Prescribed by <span className="text-red-600">*</span></Label>
-          <Input placeholder="e.g. Dr Ade, endocrinology clinic" value={prescriber} onChange={(e) => setPrescriber(e.target.value)} />
+          <StaffNameInput kind="doctor" value={prescriber} onChange={setPrescriber} placeholder="Choose the doctor, or type a visiting doctor's name" />
         </div>
 
         <div className="space-y-1">

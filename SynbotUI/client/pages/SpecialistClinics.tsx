@@ -1,3 +1,5 @@
+import { Mrn } from "@/components/shared/Mrn";
+import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
 import { SpecialistClinicDashboard } from "@/components/clinics/SpecialistClinicDashboard";
 import { useState, useRef } from "react";
 import { motionTransitions } from "@/lib/motion";
@@ -14,6 +16,7 @@ import {
   Layers,
   CheckCircle2,
   Edit3,
+  History,
 } from "lucide-react";
 import {
   Card,
@@ -78,7 +81,7 @@ const SPECIALTY_COLORS: Record<string, string> = {
   general: "bg-gray-50 text-gray-700 border-gray-200",
 };
 
-type AppTab = "clinic" | "templates" | "notes" | "write";
+type AppTab = "clinic" | "history" | "templates" | "notes" | "write";
 
 // ── Dynamic field renderer ────────────────────────────────────────────────
 function FieldInput({
@@ -266,7 +269,7 @@ function NoteWriter({
                     className="w-full text-left rounded-md border px-3 py-2 text-xs hover:bg-muted/40 transition-colors"
                     onClick={() => { setSelectedPatient(p); setEncounterId("none"); }}>
                     <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
-                    <p className="text-muted-foreground">MRN: {p.mrn} · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
+                    <p className="text-muted-foreground">MRN: <Mrn v={p.mrn} /> · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
                   </button>
                 ))}
               </div>
@@ -279,7 +282,7 @@ function NoteWriter({
           <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
             <div>
               <p className="text-sm font-medium">{selectedPatient.first_name} {selectedPatient.middle_name} {selectedPatient.last_name}</p>
-              <p className="text-xs text-muted-foreground font-mono">{selectedPatient.mrn}</p>
+              <p className="text-xs text-muted-foreground font-mono"><Mrn v={selectedPatient.mrn} /></p>
             </div>
             <Button variant="ghost" size="sm" onClick={() => { setSelectedPatient(null); setEncounterId("none"); }}>Change</Button>
           </div>
@@ -488,6 +491,7 @@ export default function SpecialistClinics() {
 
   const tabs: { key: AppTab; label: string; icon: React.ElementType }[] = [
     { key: "clinic",    label: "Clinic dashboard & queue", icon: Stethoscope },
+    { key: "history",   label: "History",                  icon: History },
     { key: "templates", label: "Note templates",           icon: Layers },
     { key: "notes",     label: "Clinic notes",             icon: FileText },
   ];
@@ -517,7 +521,7 @@ export default function SpecialistClinics() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
         {tabs.map(t => {
           const Icon = t.icon;
           return (
@@ -593,6 +597,7 @@ export default function SpecialistClinics() {
 
       {/* Item 3.4 (revised): the clinic's own dashboard, metrics and queue */}
       {tab === "clinic" && <SpecialistClinicDashboard />}
+      {tab === "history" && <DepartmentHistory dept="clinics" />}
       {tab === "notes" && <NotesTab />}
     </motion.div>
   );

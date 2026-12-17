@@ -155,7 +155,7 @@ export default function PatientRecordPrint() {
       <h2>Patient</h2>
       <div className="rp-grid">
         <div><span className="rp-label">Name:</span> {fullName || "—"}</div>
-        <div><span className="rp-label">MRN:</span> {patient.mrn ?? "—"}</div>
+        <div><span className="rp-label">MRN:</span> {patient.mrn ?? "—"}{patient.card_number ? ` · Card number ${patient.card_number}` : ""}</div>
         <div><span className="rp-label">Age / Sex:</span> {age(patient.date_of_birth)} · {patient.gender ?? "—"}</div>
         <div><span className="rp-label">Date of birth:</span> {patient.date_of_birth ?? "—"}</div>
         <div><span className="rp-label">Phone:</span> {patient.phone ?? "—"}</div>

@@ -3,6 +3,7 @@
  * dispensing and the recall it led to. Opened from Quality & Safety, Pharmacy QC, a recall and notifications
  * (/hospital/quality?incident=<id>).
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
@@ -49,7 +50,7 @@ export function IncidentSheet({ id, onClose, onRecall }: { id: string | null; on
             {i.equipment_involved && <Field label="Equipment">{i.equipment_involved}</Field>}
           </div>
           {i.patient_id && (
-            <Field label="Patient">{i.mrn ? <Link className="text-primary hover:underline" to={`/hospital/patients/${encodeURIComponent(i.mrn)}`}>{i.patient_name || i.mrn}</Link> : i.patient_name}{i.mrn && <span className="ml-1 font-mono text-xs text-muted-foreground">{i.mrn}</span>}</Field>
+            <Field label="Patient">{i.mrn ? <Link className="text-primary hover:underline" to={`/hospital/patients/${encodeURIComponent(i.mrn)}`}>{i.patient_name || i.mrn}</Link> : i.patient_name}{i.mrn && <span className="ml-1 font-mono text-xs text-muted-foreground"><Mrn v={i.mrn} /></span>}</Field>
           )}
           {med && (
             <div className="rounded-md border p-3">

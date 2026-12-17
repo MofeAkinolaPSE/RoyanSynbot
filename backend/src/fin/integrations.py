@@ -59,7 +59,7 @@ LAGOS = "Africa/Lagos"
 SOURCE_LABELS = {
     "BILL": "Hospital bill", "BILL_DISCOUNT": "Bill discount", "PAYMENT": "Cashier payment",
     "BILL_WAIVER": "Bill waiver", "BILL_WRITEOFF": "Bill write-off", "BILL_ADJUSTMENT": "Bill correction",
-    "DISPENSING": "Drug dispensed", "DISPENSE_RETURN": "Drug returned", "PHARMACY_RECEIPT": "Pharmacy stock received",
+    "DISPENSING": "Drug dispensed", "DISPENSE_RETURN": "Drug returned", "DISPENSE_CHANGE": "Drug changed after it was given", "PHARMACY_RECEIPT": "Pharmacy stock received",
     "PHARMACY_ADJUST": "Pharmacy stock adjustment", "PAYROLL": "Payroll (salary cost)",
     "PAYROLL_PAYMENT": "Payroll paid", "PAYMENT_VOID": "Receipt voided", "CLAIM_PAYMENT": "HMO claim paid", "BILL_VOID": "Bill voided",
     "BILL_COVER": "HMO cover decision", "CONSUMABLE_ISSUE": "Consumable opened for use",
@@ -819,6 +819,31 @@ def _post_dispense_return(conn, ctx, s, payload, return_id):
     return ("POSTED", ref, d, "INVENTORY_TXN", str(t["id"]), f"₦{value:,.2f} back in stock")
 
 
+def _post_dispense_change(conn, ctx, s, payload, change_id):
+    """A medicine changed after it was given (services/prescription_changes.amend_given): what came back returns to
+    stock at the cost it left with. Nothing to do when the original never reached the books: it is posted as changed."""
+    did = str((payload or {}).get("dispensing_id") or str(change_id).split("-")[0])
+    d = dt.date.today()
+    ref = f"DCHG-{change_id}"
+    orig = q1(conn, """SELECT * FROM fin_inventory_transactions WHERE legal_entity_id=%s AND source_type='DISPENSING'
+                       AND source_id=%s ORDER BY created_at LIMIT 1""", (ctx.entity_id, did))
+    if not orig or not payload:
+        return _skip(ref, d, f"DISP-{did} is not in the books, so there is nothing to take back")
+    t = inventory.restore(conn, ctx, original_txn_id=str(orig["id"]), quantity=payload["quantity"], txn_type="RETURN_IN", txn_date=d,
+                          source_type="DISPENSE_CHANGE", source_id=str(change_id), reference=ref, customer_id=orig["customer_id"],
+                          reason="Changed after it was given: back in stock", mirror=False)   # the pharmacy put it on the shelf itself
+    value = money(t["total_cost"])
+    if value > 0:
+        acc = rules.product_accounts(conn, ctx.entity_id, orig["sku"])
+        j = posting.post_system(conn, ctx, event_type="DRUG_RETURNED", journal_date=d, lines=[
+            {"account_id": acc["inventory_account_id"], "debit": value, "product_sku": orig["sku"]},
+            {"account_id": acc["cogs_account_id"], "credit": value, "product_sku": orig["sku"], "customer_id": orig["customer_id"],
+             "description": f"Changed after it was given: {ref}"}],
+            description=f"Drug changed after it was given, back in stock ({ref})", source_type="DISPENSE_CHANGE", source_id=change_id, source_ref=ref)
+        inventory.link_journal(conn, [str(t["id"])], j["id"])
+    return ("POSTED", ref, d, "INVENTORY_TXN", str(t["id"]), f"₦{value:,.2f} back in stock")
+
+
 def _post_pharmacy_receipt(conn, ctx, s, payload, event_id):
     """Stock the pharmacy received: DR stock / CR goods received not invoiced."""
     from src.fin import hospital
@@ -990,6 +1015,7 @@ _HANDLERS: Dict[str, Callable] = {
     "BILL_COVER": _post_cover_decision,
     "DISPENSING": _post_dispensing,
     "DISPENSE_RETURN": _post_dispense_return,
+    "DISPENSE_CHANGE": _post_dispense_change,
     "CONSUMABLE_ISSUE": _post_consumable_issue,
     "PHARMACY_RECEIPT": _post_pharmacy_receipt,
     "PHARMACY_ADJUST": _post_pharmacy_adjust,
@@ -1012,10 +1038,10 @@ def post_event(source_type: str, payload: Dict[str, Any], *, actor: str = "syste
     return post(source_type, uuid.uuid4().hex, actor=actor, payload={**payload, "actor": actor})
 
 
-def after_commit(source_type: str, source_id: Any, actor: Optional[str] = None) -> Optional[Dict[str, Any]]:
+def after_commit(source_type: str, source_id: Any, actor: Optional[str] = None, payload: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Hook for routers: posts the record and returns the outcome (also kept in fin_source_postings). Never raises."""
     try:
-        return post(source_type, source_id, actor=actor or "system")
+        return post(source_type, source_id, actor=actor or "system", payload=payload)
     except Exception:  # the hook must never surface in the operational response
         log.exception("Roy Books hook failed for %s %s", source_type, source_id)
         return None

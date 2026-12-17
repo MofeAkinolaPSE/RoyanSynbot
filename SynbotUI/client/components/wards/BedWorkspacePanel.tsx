@@ -1,7 +1,9 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +21,8 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { BedBadge, DetailRow, SectionLabel } from "@/components/wards/wards-shared";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { AddAnother, OrderLines, sendEach } from "@/components/shared/OrderLines";
+import { MODALITY_HINTS } from "@/components/opd/OpdEncounterPanel";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { NursingWorkspacePanel } from "@/components/nursing/NursingWorkspacePanel";
 import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
@@ -227,22 +231,28 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
   const [askPharmacy, setAskPharmacy] = useState(false);
   const [orderName, setOrderName] = useState("");
   const [orderUrgency, setOrderUrgency] = useState("routine");
-  const resetOrder = () => { setOrderKind(null); setOrderName(""); setOrderUrgency("routine"); };
+  const [orderList, setOrderList] = useState<string[]>([]);
+  const resetOrder = () => { setOrderKind(null); setOrderList([]); setOrderName(""); setOrderUrgency("routine"); };
 
   const placeOrderMut = useMutation({
     mutationFn: () => {
       const eid = Number(b.current_encounter_id);
       const pid = Number(b.current_patient_id);
-      return orderKind === "lab"
-        ? api.hospital.lab.placeOrder({ patient_id: pid, encounter_id: eid, test_name: orderName.trim(), urgency: orderUrgency })
-        : api.hospital.radiology.createOrder({ patient_id: pid, encounter_id: eid, test_name: orderName.trim(), modality: "other", urgency: orderUrgency });
+      const last = orderName.trim();
+      return sendEach(last ? [...orderList, last] : orderList, (name) => orderKind === "lab"
+        ? api.hospital.lab.placeOrder({ patient_id: pid, encounter_id: eid, test_name: name, urgency: orderUrgency })
+        : api.hospital.radiology.createOrder({ patient_id: pid, encounter_id: eid, test_name: name, urgency: orderUrgency,
+            modality: MODALITY_HINTS.find(([, re]) => re.test(name.toUpperCase()))?.[0] ?? "other" }));
     },
-    onSuccess: () => {
-      toast({ title: orderKind === "lab" ? "Lab ordered" : "Scan ordered" });
-      resetOrder();
+    onSuccess: (r) => {
+      const what = orderKind === "lab" ? "lab test" : "scan";
+      if (r.sent.length) toast({ title: `${r.sent.length} ${what}${r.sent.length === 1 ? "" : "s"} ordered` });
+      if (r.failed.length) {
+        setOrderList(r.failed); setOrderName("");
+        toast({ title: `${r.failed.length} not sent, still on the list`, description: Array.from(new Set(r.reasons)).join("; "), variant: "destructive" });
+      } else resetOrder();
       refreshStay();
     },
-    onError: (e: any) => toast({ title: "Could not place the order", description: e.message, variant: "destructive" }),
   });
 
   const scheduleSurgeryMut = useMutation({
@@ -329,6 +339,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
             </div>
             <div className="flex-1 min-w-0">
               <SheetTitle className="text-base leading-tight">Bed {b.bed_number ?? bedId}</SheetTitle>
+                  <ShowMeHow guide="panel:bed" className="-ml-2 h-6 gap-1 px-2 text-xs text-primary" />
               <div className="flex flex-wrap items-center gap-2 mt-1">
                 <span className="text-xs text-muted-foreground">{b.ward_name ?? initialBed.ward_name ?? `Ward ${wardId}`}</span>
                 <Badge variant="outline" className="text-xs capitalize">{b.bed_type ?? "standard"}</Badge>
@@ -553,7 +564,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
 
                     {orderKind && b.current_encounter_id && (
                       <div className="mt-3 space-y-2 rounded-md border p-3">
-                        <p className="text-xs font-medium">{orderKind === "lab" ? "Order a lab test" : "Order a scan"}</p>
+                        <p className="text-xs font-medium">{orderKind === "lab" ? "Order lab tests" : "Order scans"}</p>
                         <CatalogCombobox
                           value={orderName}
                           onChange={setOrderName}
@@ -573,10 +584,13 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                             ))}
                           </SelectContent>
                         </Select>
+                        <AddAnother label={orderKind === "lab" ? "Add another test" : "Add another scan"} disabled={!orderName.trim() || placeOrderMut.isPending}
+                          onClick={() => { setOrderList((l) => [...l, orderName.trim()]); setOrderName(""); }} />
+                        <OrderLines title={orderKind === "lab" ? "Tests to order" : "Scans to order"} lines={orderList} onRemove={(i) => setOrderList((l) => l.filter((_, x) => x !== i))} />
                         <div className="flex gap-2">
-                          <Button size="sm" className="gap-1.5" disabled={!orderName.trim() || placeOrderMut.isPending} onClick={() => placeOrderMut.mutate()}>
+                          <Button size="sm" className="gap-1.5" disabled={!(orderName.trim() || orderList.length) || placeOrderMut.isPending} onClick={() => placeOrderMut.mutate()}>
                             {placeOrderMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-                            Place order
+                            {orderList.length + (orderName.trim() ? 1 : 0) > 1 ? `Place ${orderList.length + (orderName.trim() ? 1 : 0)} orders` : "Place order"}
                           </Button>
                           <Button size="sm" variant="ghost" onClick={resetOrder}>Cancel</Button>
                         </div>
@@ -661,7 +675,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                                 onClick={() => { setSelectedPatient(p); setSelectedEncounterId("none"); }}>
                                 <p className="font-medium text-sm">{p.first_name} {p.last_name}</p>
                                 <p className="text-muted-foreground">
-                                  MRN: {p.mrn} · {ageFromDob(p.date_of_birth)} · {p.gender ?? "—"} · {p.phone ?? "—"}
+                                  MRN: <Mrn v={p.mrn} /> · {ageFromDob(p.date_of_birth)} · {p.gender ?? "—"} · {p.phone ?? "—"}
                                 </p>
                               </button>
                             ))}
@@ -676,7 +690,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                         <div className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2 flex items-center justify-between">
                           <div>
                             <p className="text-sm font-medium">{selectedPatient.first_name} {selectedPatient.last_name}</p>
-                            <p className="text-xs text-muted-foreground font-mono">{selectedPatient.mrn}</p>
+                            <p className="text-xs text-muted-foreground font-mono"><Mrn v={selectedPatient.mrn} /></p>
                           </div>
                           <Button variant="ghost" size="sm" onClick={() => { setSelectedPatient(null); setSelectedEncounterId("none"); }}>Change</Button>
                         </div>
@@ -717,7 +731,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
         {canFree && showDischarge && (
           <div className="px-5 py-3 border-t shrink-0 space-y-2 max-h-[55vh] overflow-y-auto">
             <DischargeSummaryEditor encounterId={b.current_encounter_id} value={dischargeSummary} onChange={setDischargeSummary}
-              required={false} rows={8} label="Discharge summary (the doctor's, or drafted from the stay)" />
+              required={false} rows={8} label="Discharge summary (written from the stay)" />
             <div className="flex gap-2">
               <Button size="sm" className="gap-1.5 bg-red-600 hover:bg-red-700 text-white"
                 disabled={freeMut.isPending || summaryUnfinished(dischargeSummary)} onClick={() => freeMut.mutate()}>

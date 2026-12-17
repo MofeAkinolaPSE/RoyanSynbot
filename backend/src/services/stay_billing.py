@@ -49,22 +49,25 @@ def _room(conn, encounter_id: int) -> Optional[Dict[str, Any]]:
 def _room_item(room: Dict[str, Any], nights: int) -> Dict[str, Any]:
     # the key ends in the time it was billed: a voided bill's line never blocks billing the same nights again
     return {"description": f"{room['label']} - {nights} night{'' if nights == 1 else 's'}" + ("" if room["rate"] else " (no nightly rate set)"),
-            "category": "ward", "quantity": nights, "unit_price": float(room["rate"]), "source": ROOM,
+            "tariff_name": room.get("room"), "category": "ward", "quantity": nights, "unit_price": float(room["rate"]), "source": ROOM,
             "source_id": f"{room['key']}:{int(dt.datetime.now().timestamp() * 1000)}", "priced": bool(room["rate"])}
 
 
 def unbilled(conn, encounter_id: int) -> Dict[str, List[Dict[str, Any]]]:
     """What this stay has run up that is on no bill yet, by company (Royan, Scancare)."""
-    from src.services.stage_billing import unbilled_order_items
-    groups = unbilled_order_items(conn, encounter_id)
+    from src.services.stage_billing import _at_visit_prices, unbilled_order_items
+    groups, stay = unbilled_order_items(conn, encounter_id), []
     for l in q(conn, """SELECT l.* FROM royan_inpatient_bill_lines l WHERE l.encounter_id = %s AND l.quantity > 0
                           AND NOT EXISTS (SELECT 1 FROM royan_bill_items i WHERE i.source = %s AND i.source_id = l.id::text)
                         ORDER BY l.charged_at, l.id""", (encounter_id, LINE)):
-        groups["ROYAN"].append({"description": l["description"], "category": l["category"], "quantity": float(l["quantity"]),
+        stay.append({"description": l["description"], "category": l["category"], "quantity": float(l["quantity"]),
                                 "unit_price": float(l["unit_price"]), "source": LINE, "source_id": str(l["id"]), "priced": l["unit_price"] > 0})
     room = _room(conn, encounter_id)
     if room and room["nights"] > room["billed"]:
-        groups["ROYAN"].insert(0, _room_item(room, room["nights"] - room["billed"]))
+        stay.insert(0, _room_item(room, room["nights"] - room["billed"]))
+    if stay:
+        visit = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (encounter_id,)) or {}
+        groups["ROYAN"] = _at_visit_prices(conn, visit, stay) + groups["ROYAN"]
     return groups
 
 
@@ -150,7 +153,10 @@ def open_stays() -> List[Dict[str, Any]]:
                            FROM royan_beds b JOIN royan_encounters e ON e.id = b.current_encounter_id
                            JOIN royan_patients p ON p.id = e.patient_id LEFT JOIN royan_wards w ON w.id = b.ward_id
                            ORDER BY w.name, b.bed_number""")
+        from src.services.hope_inpatients import first_admitted
+        came_in = first_admitted([s["encounter_id"] for s in stays])      # carried over from Hope: when they really came in
         for s in stays:
+            s["hope_admitted_at"] = came_in.get(s["encounter_id"])
             items = [i for g in unbilled(conn, s["encounter_id"]).values() for i in g]
             s["items"] = len(items)
             s["not_billed"] = round(sum(i["quantity"] * i["unit_price"] for i in items), 2)
@@ -191,7 +197,8 @@ def move_bed(bed_id: int, to_bed_id: int, user: Dict[str, Any]) -> Dict[str, Any
             full = int((dt.datetime.now(dt.timezone.utc) - start).total_seconds() // DAY)
             rest = full - room["billed"]
             if rest > 0:
-                item = _room_item(room, rest)
+                visit = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (enc,)) or {}
+                item = _at_visit_prices(conn, visit, [_room_item(room, rest)])[0]
                 ex(conn, """INSERT INTO royan_inpatient_bill_lines (encounter_id, patient_id, description, category, quantity, unit_price, total, charged_at, added_by)
                             VALUES (%s, %s, %s, 'ward', %s, %s, %s, %s, %s)""",
                    (enc, old["current_patient_id"], item["description"], rest, item["unit_price"], rest * item["unit_price"], start, user.get("sub")))

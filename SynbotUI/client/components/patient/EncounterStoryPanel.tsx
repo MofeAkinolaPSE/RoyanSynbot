@@ -6,7 +6,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Badge } from "@/components/ui/badge";
 import { Loader2, DoorOpen, ClipboardCheck, HeartPulse, Stethoscope, FileText,
   FlaskConical, ScanLine, Pill, ReceiptText, Banknote, LogOut, AlertTriangle,
-  ChevronRight, Printer, ExternalLink, HeartHandshake,
+  ChevronRight, Printer, ExternalLink, HeartHandshake, FileImage,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
@@ -14,6 +14,7 @@ import { DATE_SOURCE_HINT, visitDate } from "@/lib/visit-date";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { encounterStatusColor } from "@/lib/encounter-status";
+import { OpenScannedNote, ScannedNoteDialog } from "@/components/patient/ScannedNotes";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { RemoveFromRecordButton, RemovedEntries, type RemovableKind } from "@/components/patient/RemoveFromRecord";
@@ -97,7 +98,7 @@ function mergeVisit(parts: any[], mainId: number): any {
   const ok = parts.filter(Boolean);
   if (ok.length === 0) return undefined;
   const main = ok.find((d) => Number(d?.encounter?.id) === mainId) ?? ok[0];
-  const keys = ["vitals", "notes", "lab_orders", "lab_results", "radiology_orders", "prescriptions", "dispensing", "bills", "payments"];
+  const keys = ["vitals", "notes", "lab_orders", "lab_results", "radiology_orders", "doctor_orders", "prescriptions", "dispensing", "bills", "payments", "scanned_notes"];
   const out: any = { ...main };
   for (const k of keys) {
     const seen = new Set<string>();
@@ -191,6 +192,15 @@ function buildStory(data: any): StoryEvent[] {
     });
   }
 
+  for (const s of data?.scanned_notes ?? []) {
+    events.push({
+      at: s.created_at, icon: FileImage, iconClass: "text-violet-600", group: s.kind === "nursing_note" ? "nursing" : "doctor",
+      title: s.kind_label ?? "Scanned document",
+      meta: [s.written_by && `Written by ${s.written_by}`, s.document_date && `dated ${fmtDateTime(String(s.document_date).slice(0, 10))}`, s.uploaded_by_name && `added by ${s.uploaded_by_name}`].filter(Boolean).join(" · "),
+      detail: <div className="flex flex-wrap items-center gap-2">{s.comment && <p className="min-w-0 flex-1">{s.comment}</p>}<OpenScannedNote id={s.id} /></div>,
+    });
+  }
+
   const resultsByOrder = new Map<number, any>();
   for (const r of data?.lab_results ?? []) resultsByOrder.set(r.lab_order_id, r);
   for (const o of data?.lab_orders ?? []) {
@@ -254,8 +264,18 @@ function buildStory(data: any): StoryEvent[] {
     list.push(d);
     dispensingByRx.set(d.prescription_id, list);
   }
-  for (const rx of data?.prescriptions ?? []) {
+  // Hope: what the doctor ordered that day (its pharmacy sale says only what was handed over)
+  for (const o of data?.doctor_orders ?? []) {
     events.push({
+      at: o.ordered_at, icon: Pill, iconClass: "text-orange-500", group: "drugs",
+      title: `Ordered by the doctor: ${o.drug_name}`,
+      meta: [o.form, o.days ? `${o.days} day${o.days === "1" ? "" : "s"}` : null, o.doctor ? `By ${o.doctor}` : null, o.stopped ? "stopped" : null].filter(Boolean).join(" · "),
+      detail: o.instruction ? <p>{o.instruction}</p> : undefined,
+    });
+  }
+  for (const rx of data?.prescriptions ?? []) {
+    const handedOver = rx.external_source === "hope" && (dispensingByRx.get(rx.id) ?? []).length > 0;   // the lines below say it, drug by drug
+    if (!handedOver && rx.drug_name !== "Imported prescription") events.push({
       at: rx.prescribed_at, icon: Pill, iconClass: "text-orange-500", group: "drugs",
       title: `Prescribed: ${rx.drug_name}`,
       meta: [rx.dosage, rx.frequency, rx.route].filter(Boolean).join(" · "),
@@ -322,6 +342,7 @@ function buildStory(data: any): StoryEvent[] {
 export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onClose, onOpenRecord, claimsForm }: EncounterStoryPanelProps) {
   const [group, setGroup] = useState<StoryGroup | "all">("all");
   const [timeOrder, setTimeOrder] = useState(false);
+  const [adding, setAdding] = useState(false);
   const firstQ = useQuery({
     queryKey: ["encounter-story", encounterId],
     queryFn: () => api.hospital.queue.get(String(encounterId)),
@@ -440,6 +461,9 @@ export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onCl
                   <Printer className="h-3.5 w-3.5" /> Print this visit's notes
                 </Button>
               )}
+              <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => setAdding(true)}>
+                <FileImage className="h-3.5 w-3.5" /> Add scanned physician note
+              </Button>
               {enc.discharge_summary && (
                 <Button size="sm" variant="outline" className="h-8 gap-1.5"
                   onClick={() => { void api.hospital.queue.dischargePdf(enc.id).catch((e: any) => window.alert(e?.message ?? "Could not open the summary")); }}>
@@ -476,6 +500,10 @@ export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onCl
           )}
         </SheetHeader>
 
+        {enc?.patient_id && (
+          <ScannedNoteDialog open={adding} onOpenChange={setAdding} patientId={Number(enc.patient_id)} patientName={patientName} encounterId={mainId}
+            visitLabel={visit ? visitDate(visit) : fmtDateTime(enc.created_at)} />
+        )}
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {enc?.patient_id && <div className="mb-3"><RemovedEntries patientId={enc.patient_id} /></div>}
           {isLoading ? (

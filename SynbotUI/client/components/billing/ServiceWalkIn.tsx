@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -109,7 +110,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
                 <Input autoFocus placeholder="Search name, phone or hospital number" value={q} onChange={(e) => setQ(e.target.value)} />
                 {matches.slice(0, 6).map((p) => (
                   <button key={p.id} className="block w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setClient(p)}>
-                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn} · {p.phone ?? ""}</span></button>
+                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /> · {p.phone ?? ""}</span></button>
                 ))}
                 <Button size="sm" variant="outline" onClick={() => setNewClient({ first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "" })}>
                   <Plus className="mr-1 h-3.5 w-3.5" /> New patient

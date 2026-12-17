@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { Fragment, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -22,6 +23,10 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
+import { Flowsheet } from "@/components/nursing/Flowsheet";
+import { SignatureReminder } from "@/components/staff/SignatureReminder";
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
+import { AddAnother, OrderLines, sendEach } from "@/components/shared/OrderLines";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
 import { useToast } from "@/hooks/use-toast";
 import { AllergyBanner } from "@/components/AllergyBanner";
@@ -158,7 +163,8 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
       content: noteDraft.trim(),
     }),
     onSuccess: () => {
-      toast({ title: "Nursing note saved" });
+      toast({ title: "Note signed and saved" });
+      void qc.invalidateQueries({ queryKey: ["stay-activity"] });
       setNoteDraft("");
       void qc.invalidateQueries({ queryKey: ["nursing-panel-notes", patientId] });
     },
@@ -166,14 +172,6 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
       toast({ title: "Could not save note", description: e?.message, variant: "destructive" }),
   });
 
-  // ── ICU flowsheet (Phase B3) ───────────────────────────────────────────────
-  const { data: flowsheetData, isLoading: flowsheetLoading } = useQuery({
-    queryKey: ["nursing-panel-flowsheet", patientId],
-    queryFn: () => api.hospital.clinical.listFlowsheet(patientId, 200),
-    enabled: tab === "flowsheet",
-    staleTime: 60_000,
-  });
-  const flowsheet: any[] = flowsheetData?.observations ?? [];
   const marSummary: Record<string, number> = marData?.summary ?? {};
 
   const invalidateVitals = () => void qc.invalidateQueries({ queryKey: ["nursing-panel-vitals", patientId] });
@@ -212,19 +210,21 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
+  const [planList, setPlanList] = useState<(typeof emptyPlan)[]>([]);
+  const planCount = planList.length + (planForm.problem.trim() ? 1 : 0);
   const planMut = useMutation({
-    mutationFn: () => api.hospital.nursing.createCarePlan({
-      ...planForm,
-      patient_id: Number(patientId),
-      encounter_id: Number(encounterId),
-    }),
-    onSuccess: () => {
-      toast({ title: "Care plan created" });
+    mutationFn: () => sendEach(planForm.problem.trim() ? [...planList, planForm] : planList, (f) => api.hospital.nursing.createCarePlan({
+      ...f, patient_id: Number(patientId), encounter_id: Number(encounterId),
+    })),
+    onSuccess: (r) => {
+      setPlanList(r.failed);
       setPlanForm({ ...emptyPlan });
-      setPlanFormOpen(false);
+      if (!r.failed.length) setPlanFormOpen(false);
+      if (r.sent.length) toast({ title: r.sent.length === 1 ? "Care plan saved" : `${r.sent.length} care plans saved` });
+      if (r.reasons.length) toast({ title: `${r.reasons.length} not saved, still on the list`, description: r.reasons[0], variant: "destructive" });
       invalidatePlans();
+      void qc.invalidateQueries({ queryKey: ["stay-activity"] });
     },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   const resolvePlanMut = useMutation({
@@ -233,19 +233,25 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
+  const marReady = !!marForm.drug_name.trim() && !(["held", "refused"].includes(marForm.status) && !marForm.override_reason.trim());
+  const [marList, setMarList] = useState<(typeof emptyMar)[]>([]);
+  const marCount = marList.length + (marForm.drug_name.trim() ? 1 : 0);
   const marMut = useMutation({
-    mutationFn: () => api.hospital.nursing.recordMAR({
-      ...Object.fromEntries(Object.entries(marForm).filter(([, v]) => v !== "" && v !== null)),
+    mutationFn: () => sendEach(marReady ? [...marList, marForm] : marList, (f) => api.hospital.nursing.recordMAR({
+      ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== "" && v !== null)),
       encounter_id: Number(encounterId),
       patient_id: Number(patientId),
-    }),
-    onSuccess: () => {
-      toast({ title: "MAR entry recorded" });
+    })),
+    onSuccess: (r) => {
+      setMarList(r.failed);
       setMarForm({ ...emptyMar });
-      setMarFormOpen(false);
+      if (!r.failed.length) setMarFormOpen(false);
+      if (r.sent.length) toast({ title: r.sent.length === 1 ? "Dose recorded" : `${r.sent.length} doses recorded` });
+      if (r.reasons.length) toast({ title: `${r.reasons.length} not recorded, still on the list`, description: r.reasons[0], variant: "destructive" });
       invalidateMar();
+      void qc.invalidateQueries({ queryKey: ["nursing-chart"] });
+      void qc.invalidateQueries({ queryKey: ["stay-activity"] });
     },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   const marUpdateMut = useMutation({
@@ -279,7 +285,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
             <div className="flex-1 min-w-0">
               <SheetTitle className="text-base leading-tight">{initialEncounter.patient_name ?? `Patient ID ${patientId}`}</SheetTitle>
               <div className="flex flex-wrap items-center gap-2 mt-1">
-                {initialEncounter.patient_mrn && <Badge variant="outline" className="text-xs font-mono">{initialEncounter.patient_mrn}</Badge>}
+                {initialEncounter.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={initialEncounter.patient_mrn} /></Badge>}
                 {initialEncounter.department && <Badge variant="outline" className="text-xs">{initialEncounter.department}</Badge>}
                 {initialEncounter.status && <Badge variant="outline" className="text-xs capitalize">{initialEncounter.status.replace(/_/g, " ")}</Badge>}
               </div>
@@ -289,7 +295,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                   {" · "}{initialEncounter.queue_number ?? `Encounter #${encounterId}`}
                   {" · Opened "}{elapsed(initialEncounter.created_at)} ago
                 </p>
-                <ShowMeHow only={["nursing-record", "note-addendum"]} />
+                <ShowMeHow guide="panel:nursing" only={["nursing-record", "note-addendum"]} />
               </div>
             </div>
           </div>
@@ -304,7 +310,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
             </TabsTrigger>
             <TabsTrigger value="vitals" data-tour-id="nursing-vitals-tab">Vitals</TabsTrigger>
             <TabsTrigger value="flowsheet" data-tour-id="nursing-flowsheet-tab">
-              Flowsheet{flowsheet.length > 0 ? ` (${flowsheet.length})` : ""}
+              Flowsheet
             </TabsTrigger>
             <TabsTrigger value="fluid">Fluid Balance</TabsTrigger>
             <TabsTrigger value="plans">Care Plans</TabsTrigger>
@@ -350,6 +356,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
             {/* ── Vitals ── */}
             {/* ── Nursing notes ── */}
             <TabsContent value="notes" className="mt-0 space-y-3">
+              <SignatureReminder />
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
                   <SectionLabel icon={<NotebookPen className="h-3.5 w-3.5" />} label="Add nursing note" />
@@ -370,7 +377,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                   onClick={() => noteMut.mutate()}
                 >
                   {noteMut.isPending && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
-                  Save note
+                  Sign and save
                 </Button>
               </div>
 
@@ -389,6 +396,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                     encounterId={encounterId}
                     onChanged={() => void qc.invalidateQueries({ queryKey: ["nursing-panel-notes", patientId] })}
                     maxHeight="max-h-[26rem]"
+                    signatures={notesData?.signatures}
                     patientMrn={initialEncounter.patient_mrn}
                     printKind="nursing"
                   />
@@ -396,51 +404,9 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
               </div>
             </TabsContent>
 
-            {/* ── ICU observation flowsheet ── */}
-            <TabsContent value="flowsheet" className="mt-0 space-y-3">
-              <SectionLabel
-                icon={<Activity className="h-3.5 w-3.5" />}
-                label={`Observation chart (${flowsheet.length})`}
-              />
-              {flowsheetLoading ? (
-                <p className="text-xs text-muted-foreground">Loading…</p>
-              ) : flowsheet.length === 0 ? (
-                <p className="text-xs italic text-muted-foreground">
-                  No flowsheet observations recorded for this patient.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {Object.entries(
-                    flowsheet.reduce((acc: Record<string, any[]>, f: any) => {
-                      const d = f.observed_date ?? "—";
-                      (acc[d] ??= []).push(f);
-                      return acc;
-                    }, {}),
-                  )
-                    .slice(0, 8)
-                    .map(([date, rows]) => (
-                      <div key={date} className="rounded-md border">
-                        <div className="border-b bg-muted/40 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          {date}
-                        </div>
-                        <table className="w-full text-xs">
-                          <tbody>
-                            {(rows as any[]).slice(0, 12).map((f: any) => (
-                              <tr key={f.id} className="border-b last:border-0">
-                                <td className="px-2 py-1 text-muted-foreground">{f.hour_slot ?? f.actual_time ?? ""}</td>
-                                <td className="px-2 py-1">{f.observation_name}</td>
-                                <td className="px-2 py-1 text-right font-medium">
-                                  {f.value_text}
-                                  {f.unit ? <span className="ml-1 text-muted-foreground">{f.unit}</span> : null}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ))}
-                </div>
-              )}
+            {/* ── Flowsheet: the day on one sheet ── */}
+            <TabsContent value="flowsheet" className="mt-0">
+              <Flowsheet patientId={patientId} encounterId={encounterId} />
             </TabsContent>
 
             <TabsContent value="vitals" className="mt-0 space-y-3">
@@ -614,7 +580,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                       {plan.goal && <p className="text-xs text-muted-foreground">Goal: {plan.goal}</p>}
                       {plan.interventions && <p className="text-xs text-muted-foreground whitespace-pre-wrap">{plan.interventions}</p>}
                       <div className="flex items-center justify-between">
-                        <p className="text-xs text-muted-foreground">{plan.assigned_to ? `Assigned to ${plan.assigned_to}` : ""}</p>
+                        <p className="text-xs text-muted-foreground">{[plan.assigned_to && `Nurse: ${plan.assigned_to}`, plan.created_by_name && `written by ${plan.created_by_name}`, plan.created_at && fmtDate(plan.created_at)].filter(Boolean).join(" · ")}</p>
                         {plan.status === "active" && (
                           <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-green-500 hover:bg-green-500/10"
                             onClick={() => resolvePlanMut.mutate(plan.id)} disabled={resolvePlanMut.isPending}>
@@ -648,13 +614,16 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                         ))}
                       </SelectContent>
                     </Select>
-                    <Input placeholder="Assigned to (optional)" value={planForm.assigned_to}
-                      onChange={e => setPlanForm(f => ({ ...f, assigned_to: e.target.value }))} />
+                    <StaffNameInput kind="nurse" placeholder="Nurse responsible" value={planForm.assigned_to}
+                      onChange={v => setPlanForm(f => ({ ...f, assigned_to: v }))} />
                   </div>
+                  <AddAnother label="Add another care plan" disabled={!planForm.problem.trim()} onClick={() => { setPlanList((l) => [...l, planForm]); setPlanForm((f) => ({ ...emptyPlan, assigned_to: f.assigned_to })); }} />
+                  <OrderLines title="Care plans to save" onRemove={(i) => setPlanList((l) => l.filter((_, x) => x !== i))}
+                    lines={planList.map((f) => [f.problem, f.goal && `goal: ${f.goal}`, f.priority].filter(Boolean).join(" · "))} />
                   <div className="flex gap-2">
-                    <Button size="sm" variant="outline" className="flex-1" onClick={() => { setPlanFormOpen(false); setPlanForm({ ...emptyPlan }); }}>Cancel</Button>
-                    <Button size="sm" className="flex-1 gap-1.5" disabled={!planForm.problem.trim() || planMut.isPending} onClick={() => planMut.mutate()}>
-                      {planMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Create Plan
+                    <Button size="sm" variant="outline" className="flex-1" onClick={() => { setPlanFormOpen(false); setPlanForm({ ...emptyPlan }); setPlanList([]); }}>Cancel</Button>
+                    <Button size="sm" className="flex-1 gap-1.5" disabled={!planCount || planMut.isPending} onClick={() => planMut.mutate()}>
+                      {planMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{planCount > 1 ? `Save ${planCount} care plans` : "Save care plan"}
                     </Button>
                   </div>
                 </section>
@@ -696,7 +665,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                             </TableCell>
                             <TableCell><MarStatusBadge status={m.status} /></TableCell>
                             <TableCell className="text-xs text-muted-foreground">{fmtDate(m.administered_at)}</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">{m.administered_by ?? "—"}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">{m.administered_by_name ?? m.administered_by ?? "—"}</TableCell>
                             <TableCell>
                               {m.status === "scheduled" && (
                                 <Button size="sm" variant="ghost" className="h-6 px-2 text-xs"
@@ -776,12 +745,15 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                   )}
                   <Textarea rows={2} placeholder="Notes (optional)" value={marForm.notes}
                     onChange={e => setMarForm(f => ({ ...f, notes: e.target.value }))} />
+                  <AddAnother label="Add another medicine" disabled={!marReady} onClick={() => { setMarList((l) => [...l, marForm]); setMarForm({ ...emptyMar }); }} />
+                  <OrderLines title="Doses to record" onRemove={(i) => setMarList((l) => l.filter((_, x) => x !== i))}
+                    lines={marList.map((f) => [f.drug_name, f.dose, f.route.toUpperCase(), f.status].filter(Boolean).join(" · "))} />
                   <div className="flex gap-2">
-                    <Button size="sm" variant="outline" className="flex-1" onClick={() => { setMarFormOpen(false); setMarForm({ ...emptyMar }); }}>Cancel</Button>
+                    <Button size="sm" variant="outline" className="flex-1" onClick={() => { setMarFormOpen(false); setMarForm({ ...emptyMar }); setMarList([]); }}>Cancel</Button>
                     <Button size="sm" className="flex-1 gap-1.5"
-                      disabled={!marForm.drug_name.trim() || ((marForm.status === "held" || marForm.status === "refused") && !marForm.override_reason.trim()) || marMut.isPending}
+                      disabled={!marCount || (!!marForm.drug_name.trim() && !marReady) || marMut.isPending}
                       onClick={() => marMut.mutate()}>
-                      {marMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Record
+                      {marMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{marCount > 1 ? `Record ${marCount} doses` : "Record"}
                     </Button>
                   </div>
                 </section>

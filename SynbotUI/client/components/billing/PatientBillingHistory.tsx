@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search, Loader2, Receipt, CreditCard, FileText, Wallet } from "lucide-react";
@@ -148,7 +149,7 @@ export function PatientBillingHistory({
                     <span className="text-sm font-medium">
                       {p.first_name} {p.middle_name} {p.last_name}
                     </span>
-                    <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
+                    <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>
                   </button>
                 </li>
               ))}
@@ -179,7 +180,7 @@ export function PatientBillingHistory({
           <p className="text-sm font-semibold">
             {patient.first_name ? [patient.first_name, patient.middle_name, patient.last_name].filter(Boolean).join(" ") : `Patient ${patient.id}`}
           </p>
-          {patient.mrn && <p className="font-mono text-xs text-muted-foreground">{patient.mrn}</p>}
+          {patient.mrn && <p className="font-mono text-xs text-muted-foreground"><Mrn v={patient.mrn} /></p>}
         </div>
         <Button variant="outline" size="sm" onClick={() => { setPatient(null); setQuery(""); setDebounced(""); }}>
           Change patient

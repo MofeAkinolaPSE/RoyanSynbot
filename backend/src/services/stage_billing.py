@@ -53,6 +53,9 @@ def consultation_quote(conn, encounter: Dict[str, Any], specialty: Optional[str]
     within its follow-up window."""
     doc_fee = q1(conn, "SELECT * FROM royan_doctor_consultation_fees WHERE doctor_id=%s",
                  (str(encounter["doctor_id"]),)) if encounter.get("doctor_id") else None
+    if kind == "other":
+        return {"tariff_id": None, "specialty": specialty, "kind": "other", "service_id": None, "service_code": None,
+                "description": "Other visit (no charge)", "unit_price": 0.0, "doctor_fee": False}
     tariff = None
     if specialty:
         tariff = q1(conn, "SELECT * FROM royan_consultation_tariffs WHERE is_active AND (specialty=%s OR id::text=%s)", (specialty, specialty))
@@ -76,6 +79,11 @@ def consultation_quote(conn, encounter: Dict[str, Any], specialty: Optional[str]
                     (encounter["patient_id"], [x for x in (tariff.get("initial_service_id"), tariff.get("follow_up_service_id")) if x],
                      str(tariff.get("follow_up_days") or 30), str(encounter["id"])))
         kind = "follow_up" if recent else "initial"
+    if kind == "review":
+        doc_fee = None                                  # the doctor's own fee is for a consultation, not for reading a result
+        if not tariff.get("review_service_id"):         # no price of its own: the general result review
+            general = q1(conn, "SELECT review_service_id FROM royan_consultation_tariffs WHERE specialty='General Practice'")
+            tariff = {**tariff, "review_service_id": (general or {}).get("review_service_id")}
     svc = _service(conn, tariff.get({"initial": "initial_service_id", "follow_up": "follow_up_service_id",
                                      "review": "review_service_id"}.get(kind, "initial_service_id"))) or _service(conn, tariff.get("initial_service_id"))
     price = Decimal(str((svc or {}).get("base_price") or 0))
@@ -161,7 +169,8 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
             items.append({"service_id": reg["id"], "service_code": reg["service_code"], "description": reg["name"],
                           "category": "misc", "quantity": 1, "unit_price": float(reg["base_price"]),
                           "source": "registration", "source_id": str(encounter["patient_id"])})
-    if p["charge_consultation"] and not q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='consultation' AND source_id=%s",
+    # "Other visit" (client, 16 Dec 2026): nothing is charged for coming in; what the doctor orders is billed as usual.
+    if p["charge_consultation"] and kind != "other" and not q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='consultation' AND source_id=%s",
                                            (str(encounter["id"]),)):
         c = consultation_quote(conn, encounter, specialty, kind)
         items.append({"service_id": c["service_id"], "service_code": c["service_code"], "description": c["description"],
@@ -194,7 +203,18 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
                       "description": f"{label}: {x['description']}" if label else x["description"],
                       "category": "consultation" if x.get("kind") == "visiting_consultant" else "procedure", "quantity": 1,
                       "unit_price": float(x["amount"]), "source": "front_desk_extra", "source_id": key})
-    return items
+    return _at_visit_prices(conn, encounter, items)
+
+
+def _at_visit_prices(conn, encounter: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The lines at the price agreed with whoever pays for this visit (HMO, staff scheme, company). `payer_hmo` is given
+    before the visit exists (the desk's quote)."""
+    from src.services.coverage import at_payer_prices, insurance_for_visit
+    if not items or not encounter.get("patient_id"):
+        return items
+    hmo_id = encounter["payer_hmo"] if "payer_hmo" in encounter else \
+        (insurance_for_visit(int(encounter["patient_id"]), encounter.get("id")) or {}).get("hmo_id")
+    return at_payer_prices(conn, hmo_id, items)
 
 
 def _drug_price(conn, formulary_id: Any, drug_name: str) -> float:
@@ -233,9 +253,9 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
                      WHERE encounter_id=%s AND source IS NOT NULL""", (encounter_id,))}
     royan: List[Dict[str, Any]] = []
     scancare: List[Dict[str, Any]] = []
-    for o in q(conn, """SELECT o.id, o.test_name, o.test_code, o.catalog_id, c.base_price, c.name AS cat_name
+    for o in q(conn, """SELECT o.id, o.test_name, o.test_code, c.id AS catalog_id, c.base_price, c.name AS cat_name
                         FROM royan_lab_orders o
-                        LEFT JOIN LATERAL (SELECT base_price, name FROM royan_lab_catalog lc
+                        LEFT JOIN LATERAL (SELECT lc.id, base_price, name FROM royan_lab_catalog lc
                                            WHERE lc.is_active AND (lc.id=o.catalog_id OR lc.code=o.test_code
                                                  OR upper(lc.name)=upper(o.test_name) OR upper(lc.abbreviation)=upper(o.test_name))
                                            ORDER BY (lc.id=o.catalog_id) DESC LIMIT 1) c ON TRUE
@@ -244,7 +264,7 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         if ("lab_order", str(o["id"])) in billed:
             continue
         royan.append({"description": o["test_name"] or o["cat_name"] or "Lab test", "category": "lab", "quantity": 1,
-                      "unit_price": float(o["base_price"] or 0), "source": "lab_order", "source_id": str(o["id"]),
+                      "unit_price": float(o["base_price"] or 0), "source": "lab_order", "source_id": str(o["id"]), "lab_catalog_id": o["catalog_id"],
                       "priced": o["base_price"] is not None})
     for o in q(conn, """SELECT o.id, o.test_name, o.modality, c.base_price
                         FROM royan_radiology_orders o
@@ -301,7 +321,8 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
         price = float(l["unit_price"] or 0)
         royan.append({"description": f"{l['item_name']} (ward requisition)", "category": "pharmacy", "quantity": float(l["qty_issued"]),
                       "unit_price": price, "source": "requisition_line", "source_id": str(l["id"]), "priced": price > 0})
-    return {"ROYAN": royan, "SCANCARE": scancare}
+    enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
+    return {"ROYAN": _at_visit_prices(conn, enc or {}, royan), "SCANCARE": scancare}
 
 
 def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optional[str] = None, kind: Optional[str] = None,
@@ -315,10 +336,30 @@ def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optio
             return None
         items = front_desk_items(conn, enc, specialty, kind, include_registration, service_ids, extras)
         label = purpose(conn, enc.get("visit_purpose"))["label"]
+    if kind == "other":
+        from src.db import audit_event
+        audit_event("visit_not_charged", {"why": "Other visit (no charge)"}, actor_id=str(user.get("sub") or ""),
+                    subject_type="encounter", subject_id=str(encounter_id))
     if not items:
         return None
     return create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration",
                                 notes=f"Front desk: {label}")
+
+
+def bill_result_review(encounter_id: int, user: Dict[str, Any], on: str) -> Optional[Dict[str, Any]]:
+    """A patient back on another day for a result pays the result review, once for that day; never a new consultation."""
+    from src.routers.billing_hospital import create_coverage_bill
+    key = f"{encounter_id}:review:{on}"
+    with tx() as conn:
+        enc = q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (encounter_id,))
+        if not enc or q1(conn, "SELECT 1 AS x FROM royan_bill_items WHERE source='consultation' AND source_id=%s", (key,)):
+            return None
+        c = consultation_quote(conn, enc, enc.get("clinic_specialty"), "review")
+        items = _at_visit_prices(conn, enc, [
+            {"service_id": c["service_id"], "service_code": c["service_code"], "description": c["description"], "category": "consultation",
+             "quantity": 1, "unit_price": c["unit_price"], "source": "consultation", "source_id": key}])
+    return create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration",
+        notes="Back for a result")
 
 
 def bill_orders(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]:

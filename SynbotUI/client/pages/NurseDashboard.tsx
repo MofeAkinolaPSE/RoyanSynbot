@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState, useMemo } from "react";
 import { WorkspaceView } from "@/pages/StaffWorkspace";
 import { Link, useNavigate } from "react-router-dom";
@@ -442,7 +443,7 @@ function NursingStation() {
                         >
                           {enc.patient_name ?? <span className="text-muted-foreground italic text-xs">Unknown</span>}
                         </button>
-                        {enc.mrn && <span className="font-mono text-xs text-muted-foreground">{enc.mrn}</span>}
+                        {enc.mrn && <span className="font-mono text-xs text-muted-foreground"><Mrn v={enc.mrn} /></span>}
                       </div>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell text-xs text-muted-foreground max-w-[180px] truncate">

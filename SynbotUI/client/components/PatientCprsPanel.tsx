@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -80,7 +81,7 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
                     {patient.first_name} {patient.middle_name} {patient.last_name}
                   </SheetTitle>
                   <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <Badge variant="outline" className="text-xs font-mono">{patient.mrn}</Badge>
+                    <Badge variant="outline" className="text-xs font-mono"><Mrn v={patient.mrn} /></Badge>
                     <span className="text-xs text-muted-foreground">
                       {ageFromDob(patient.date_of_birth)} · {patient.gender ?? "—"}
                     </span>

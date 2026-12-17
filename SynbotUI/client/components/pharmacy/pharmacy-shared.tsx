@@ -10,6 +10,7 @@ export const RX_STATUS_COLORS: Record<string, string> = {
   dispensed:            "bg-green-500/20 text-green-700 dark:text-green-400 border-green-500/30",
   cancelled:            "bg-slate-500/20 text-slate-700 dark:text-slate-300 border-slate-500/30",
   returned:             "bg-slate-500/20 text-slate-700 dark:text-slate-300 border-slate-500/30",
+  discontinued:         "bg-slate-500/20 text-slate-700 dark:text-slate-300 border-slate-500/30",
 };
 
 export const MED_ADMIN_STATUS_COLORS: Record<string, string> = {
@@ -20,10 +21,15 @@ export const MED_ADMIN_STATUS_COLORS: Record<string, string> = {
   omitted:       "bg-slate-500/20 text-slate-700 dark:text-slate-300 border-slate-500/30",
 };
 
-export function StatusBadge({ status }: { status?: string }) {
+const RX_WORDS: Record<string, string> = { pending: "To give", partially_dispensed: "Given in part", discontinued: "Stopped" };
+
+/** Where a drug stands, in words; given / of say how much when it is given in part. */
+export function StatusBadge({ status, given, of }: { status?: string; given?: number | string | null; of?: number | string | null }) {
   const s = status ?? "pending";
   const cls = RX_STATUS_COLORS[s] ?? RX_STATUS_COLORS.pending;
-  return <Badge variant="outline" className={cn("text-xs capitalize", cls)}>{s.replace(/_/g, " ")}</Badge>;
+  return <Badge variant="outline" className={cn("shrink-0 whitespace-nowrap text-xs", cls)}>
+    {s === "partially_dispensed" && Number(given) > 0 ? `Given ${Number(given)} of ${Number(of ?? 0)}` : RX_WORDS[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ")}
+  </Badge>;
 }
 
 export function MedAdminStatusBadge({ status }: { status?: string }) {
@@ -65,7 +71,7 @@ export function elapsed(ts?: string) {
 // legitimately administered many times against one "Dispensed" state.
 const WORKFLOW_STEPS = [
   { key: "pending",              label: "Prescribed" },
-  { key: "partially_dispensed",  label: "Partially Dispensed" },
+  { key: "partially_dispensed",  label: "Given in part" },
   { key: "dispensed",            label: "Dispensed" },
 ];
 

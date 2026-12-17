@@ -192,7 +192,17 @@ async def calendar_feed(request: Request, start: str = Query(..., alias="from"),
                         sources: Optional[str] = None):
     u = verify_jwt(request)
     return await _call(hospital_calendar.feed, u, _date(start, "from"), _date(end, "to"),
-                       [s for s in (sources or "").split(",") if s] or None)
+                       None if sources is None else [s for s in sources.split(",") if s])
+
+
+@calendar.post("/events")
+async def calendar_add_event(request: Request, payload: Dict[str, Any] = Body(...)):
+    return await _call(hospital_calendar.add_event, verify_jwt(request), payload)
+
+
+@calendar.delete("/events/{event_id}")
+async def calendar_remove_event(event_id: str, request: Request):
+    return await _call(hospital_calendar.remove_event, verify_jwt(request), event_id)
 
 
 @calendar.post("/reschedule")

@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BedDouble, Check, ChevronRight, FlaskConical, HeartPulse, Loader2, Pill, Stethoscope, Undo2 } from "lucide-react";
@@ -268,7 +269,7 @@ export function HopeCarryOver() {
               <button type="button" onClick={() => setOpenId(r.stay_id)}
                 className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-muted/40">
                 <span className="min-w-0">
-                  <span className="block text-sm font-medium">{r.name} <span className="font-mono text-xs text-muted-foreground">{r.mrn}</span></span>
+                  <span className="block text-sm font-medium">{r.name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={r.mrn} /></span></span>
                   <span className="line-clamp-1 break-words text-xs text-muted-foreground">
                     {place(r)} · since {when(r.admitted_at)}{r.fill.diagnosis && ` · ${r.fill.diagnosis}`}
                   </span>
@@ -284,7 +285,7 @@ export function HopeCarryOver() {
             <ul className="mt-1 space-y-1">
               {done.map((r) => (
                 <li key={r.stay_id} className="flex items-center justify-between gap-2">
-                  <span>{r.name} ({r.mrn}): {r.carry_status === "confirmed" ? "confirmed" : `no longer here, ${r.carry_note}`}
+                  <span>{r.name} (<Mrn v={r.mrn} />): {r.carry_status === "confirmed" ? "confirmed" : `no longer here, ${r.carry_note}`}
                     {r.carry_by_name && ` by ${r.carry_by_name}`}, {new Date(r.carry_at).toLocaleString()}</span>
                   <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs" disabled={undoMut.isPending} onClick={() => undoMut.mutate(r.stay_id)}>
                     <Undo2 className="h-3 w-3" /> Undo

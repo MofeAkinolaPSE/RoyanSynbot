@@ -3,6 +3,7 @@
  * counts the drawer and slips against it, and submits the count. Accounts sees every cashier's day for the same date,
  * the hospital's split for reporting, and reviews or queries each count. Opened from Hospital Billing (?tab=day).
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -125,7 +126,7 @@ function Receipts({ entries }: { entries: Dict[] }) {
                     title={e.kind === "payment" && e.bill_id ? "Open the receipt" : undefined} onClick={() => openReceipt(e)}>
             <TableCell className="text-xs">{time(e.at)}</TableCell>
             <TableCell className="font-mono text-xs">{e.kind === "payment" && e.bill_id ? <span className="text-primary underline underline-offset-2">{e.number}</span> : e.number}</TableCell>
-            <TableCell className="text-xs">{e.patient}{e.mrn && <span className="ml-1 text-muted-foreground">{e.mrn}</span>}</TableCell>
+            <TableCell className="text-xs">{e.patient}{e.mrn && <span className="ml-1 text-muted-foreground"><Mrn v={e.mrn} /></span>}</TableCell>
             <TableCell className="text-xs">{e.kind === "deposit" ? "Patient card deposit" : e.kind === "refund" ? `Refund on ${e.bill_number ?? "bill"}` : e.bill_number ?? "—"}
               {e.entity === "SCANCARE" && <Badge variant="outline" className="ml-1 text-[10px]">Scancare</Badge>}</TableCell>
             <TableCell className="text-xs capitalize">{e.kind === "refund" ? "cash out" : e.method === "wallet" ? "patient card" : e.method}{e.void && " (voided)"}</TableCell>

@@ -35,8 +35,8 @@ describe("sidebar grouping", () => {
   });
 
   it("keeps the top level short", () => {
-    // An admin sees every section. 18 with what the client asked to stand on its own: Scancare, Department Stores, Billing & HMO (Dec 2026)
-    expect(menu("admin").length).toBeLessThanOrEqual(18);
-    expect(menu("doctor").length).toBeLessThanOrEqual(11);
+    // An admin sees every section. 18 with what the client asked to stand on its own: Scancare, Department Stores, Billing & HMO, Specialist Clinics (Dec 2026)
+    expect(menu("admin").length).toBeLessThanOrEqual(19);
+    expect(menu("doctor").length).toBeLessThanOrEqual(12);
   });
 });

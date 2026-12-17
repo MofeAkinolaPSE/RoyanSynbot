@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.fin.db import q, q1
+from src.fin.db import ex, q, q1
 
 NEG = ["Negative", "Positive"]
 REACTIVE = ["Non-reactive", "Reactive"]
@@ -456,6 +456,9 @@ SET_LINES: List[Tuple[Any, List[Dict[str, Any]]]] = [
                                                _l("Protein / creatinine ratio", "mg/mg", "< 0.2")]),
     (_R(r"HORMONAL PROFILE MALE"), [_l("Testosterone", "ng/mL", "2.5 - 10.0"), _l("LH", "mIU/mL", "1.0 - 8.0"),
                                     _l("FSH", "mIU/mL", "1.0 - 11.0"), _l("Prolactin", "ng/mL", "3.0 - 25.0")]),
+    # the lab's own ranges from Hope, named and ordered as on the male profile (client, 17 Dec 2026)
+    (_R(r"HORMONAL PROFILE FEMALE"), [_l("FSH", "mIU/mL", "1.0 - 9.0"), _l("LH", "mIU/mL", "0.0 - 15.0"),
+                                      _l("Prolactin", "ng/mL", "5.0 - 35.0"), _l("Progesterone", "nmol/L", "16.4 - 59.02")]),
     (_R(r"MENOPAUSAL"), [_l("FSH", "mIU/mL", "1.0 - 9.0"), _l("LH", "mIU/mL", "0.0 - 15.0"), _l("Oestradiol (E2)", "pmol/L", "49 - 294")]),
     (_R(r"^ (INR|PT INR) $"), _COAG),
     (_R(r"CLOTTING PROFILE"), [_l("Prothrombin time (patient)", "secs", "8.0 - 12.0"), _l("Prothrombin time (control)", "secs", "8.0 - 12.0"),
@@ -577,6 +580,11 @@ def _combined(test_name: str) -> Optional[List[Dict[str, Any]]]:
 
 
 def _rng(a: Dict[str, Any]) -> Optional[str]:
+    r = _rng_raw(a)          # Hope wrote some ranges over several lines, with the letters \\r\\n for the line break
+    return re.sub(r"(?:\s*(?:\\r\\n|[\r\n]))+\s*", "; ", r).strip("; ") if r else r
+
+
+def _rng_raw(a: Dict[str, Any]) -> Optional[str]:
     if a.get("reference_range"):
         return re.sub(r"\s*<\s*/?\s*[a-zA-Z][^<>]*>\s*", " ", a["reference_range"]).strip()      # Hope typed "<br>" into some
     lo, hi = a.get("normal_low"), a.get("normal_high")
@@ -777,10 +785,26 @@ _SAVED = """SELECT t.id, t.test_name, t.catalog_id, t.version, t.analytes, t.cre
 _HOPE: List[Any] = [0.0, {}]      # when, and from_hope_all: what Hope recorded does not change, so it is kept for a day
 
 
-def overview(conn) -> Dict[str, Any]:
+def hope_lines(conn, rebuild: bool = False) -> Dict[int, List[Dict[str, Any]]]:
+    """from_hope_all, kept ready in the database: it reads every Hope result ever recorded (8 seconds), and each worker
+    used to do that for itself after every restart."""
+    import json
     import time
-    if time.time() - _HOPE[0] > 86400 or not _HOPE[1]:
-        _HOPE[:] = [time.time(), from_hope_all(conn)]
+    if not rebuild and _HOPE[1] and time.time() - _HOPE[0] < 86400:
+        return _HOPE[1]
+    r = None if rebuild else q1(conn, "SELECT value FROM royan_page_cache WHERE key='lab_hope_lines' AND built_at > now() - interval '30 days'")
+    if r:
+        lines = {int(k): v for k, v in r["value"].items()}
+    else:
+        lines = from_hope_all(conn)
+        ex(conn, """INSERT INTO royan_page_cache (key, value) VALUES ('lab_hope_lines', %s::jsonb)
+                    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, built_at = now()""", (json.dumps(lines, default=str),))
+    _HOPE[:] = [time.time(), lines]
+    return lines
+
+
+def overview(conn) -> Dict[str, Any]:
+    hope = hope_lines(conn)
     tests = q(conn, "SELECT id, name, category FROM royan_lab_catalog WHERE is_active ORDER BY name")
     saved = q(conn, _SAVED)
     by_name = {s["test_name"].upper(): s for s in saved}
@@ -788,7 +812,7 @@ def overview(conn) -> Dict[str, Any]:
     out = []
     for t in tests:
         s = by_name.get(t["name"].upper()) or by_cat.get(t["id"])
-        lines = resolve(conn, t["name"], t["id"], saved=bool(s), hope=_HOPE[1].get(t["id"], []))["parameters"]
+        lines = resolve(conn, t["name"], t["id"], saved=bool(s), hope=hope.get(t["id"], []))["parameters"]
         out.append({**t, "lines": lines, "saved_by": s and (s["saved_by"] or "the lab"), "saved_at": s and s["created_at"],
                     "check": None if s else _check(t["name"])})
     return {"tests": out, "saved": sum(1 for x in out if x["saved_at"]), "to_check": sum(1 for x in out if x["check"])}

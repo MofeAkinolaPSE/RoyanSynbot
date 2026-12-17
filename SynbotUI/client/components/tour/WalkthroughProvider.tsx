@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { getWalkthroughById, type Walkthrough } from "@/lib/walkthroughs";
+import { getGuideById } from "@/lib/page-guides";
 import { WalkthroughPlayer } from "./WalkthroughPlayer";
 
 /**
@@ -40,7 +41,7 @@ export function WalkthroughProvider({ children }: { children: React.ReactNode })
   const [active, setActive] = useState<WalkthroughState | null>(null);
 
   const start = useCallback((id: string) => {
-    const w = getWalkthroughById(id);
+    const w = getWalkthroughById(id) ?? getGuideById(id);
     if (!w) return;
     setActive({ walkthrough: w, step: 0, minimised: false });
   }, []);

@@ -3,6 +3,7 @@
  * My Schedule and the front desk. Patient, doctor, then a free time from the doctor's clinic hours; once, or repeating.
  * A doctor with no hours yet (or a time outside them) can still be booked by typing the time.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Loader2, Search, X } from "lucide-react";
@@ -118,7 +119,7 @@ export function BookAppointmentDialog({ open, onOpenChange, patient: given, doct
                 <div className="flex items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{name(patient) || patient.mrn}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{patient.mrn}</p>
+                    <p className="font-mono text-xs text-muted-foreground"><Mrn v={patient.mrn} /></p>
                   </div>
                   {!given && <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Change patient" onClick={() => setPatient(null)}><X className="h-3.5 w-3.5" /></Button>}
                 </div>
@@ -138,7 +139,7 @@ export function BookAppointmentDialog({ open, onOpenChange, patient: given, doct
                     <div className="max-h-44 space-y-1 overflow-y-auto">
                       {found.map((p) => (
                         <button key={p.id} type="button" onClick={() => setPatient(p)} className="w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted/40">
-                          {name(p)} <span className="text-xs text-muted-foreground">· {p.mrn} · {p.phone ?? "no phone"}</span>
+                          {name(p)} <span className="text-xs text-muted-foreground">· <Mrn v={p.mrn} /> · {p.phone ?? "no phone"}</span>
                         </button>
                       ))}
                       {!foundQ.isFetching && found.length === 0 && <p className="text-xs text-muted-foreground">No patient found. Register them first.</p>}

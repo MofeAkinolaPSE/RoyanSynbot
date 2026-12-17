@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
@@ -24,6 +25,7 @@ import {
   Syringe, PhoneCall, HeartPulse, BellRing, UserCog, FlaskConical, ScanLine, FileCheck2,
   ReceiptText, Pill, BedDouble
 } from "lucide-react";
+import { ResultsReturns } from "@/components/frontdesk/ResultsReturns";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { PatientCprsPanel } from "@/components/PatientCprsPanel";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
@@ -52,6 +54,9 @@ interface Encounter {
   visit_purpose?: string | null;      // items 2.2 / 2.3: what the patient came for
   visit_services?: number[] | null;   // the items picked at the desk (procedure visits)
   patient_id?: string | number;
+  results_plan?: "waiting" | "returning" | null;   // waiting for a result: stays here, or comes back for it
+  results_called_at?: string | null;               // the doctor has read it and called them in
+  results_returned_at?: string | null;             // back on another day
   status: string;
   department?: string;
   encounter_type?: string;
@@ -540,7 +545,7 @@ export default function ClinicalQueue() {
               <ReceiptText className="h-3.5 w-3.5" /> At cashier
             </Button>
           ) : (
-            <Button size="sm" className={cn(btn, "bg-green-600 text-white hover:bg-green-700")} onClick={() => { setActiveEnc(enc); setDischargeOpen(true); }}
+            <Button size="sm" className={cn(btn, "bg-green-600 text-white hover:bg-green-700")} onClick={() => { setActiveEnc(enc); setDischargeForm({ discharge_summary: "", disposition: "home" }); setDischargeOpen(true); }}
                     title="Results are out and paid: the visit is done">
               <LogOut className="h-3.5 w-3.5" /> Done
             </Button>
@@ -570,8 +575,8 @@ export default function ClinicalQueue() {
           </Button>
         )}
         {!held && enc.status === "awaiting_results" && (
-          <Button size="sm" className={cn(btn, "bg-teal-700 text-white hover:bg-teal-800")} onClick={() => void startDoctor(enc, "results")}
-                  title="Results are back: the doctor sees the patient again">
+          <Button size="sm" className={cn(btn, "bg-teal-700 text-white hover:bg-teal-800")} onClick={() => { setOpdPanelInitialTab("results"); setOpdPanelEnc(enc); }}
+                  title="Read the results, then call the patient in from the same panel. The patient keeps their place until then.">
             <FlaskConical className="h-3.5 w-3.5" /> Review results
           </Button>
         )}
@@ -588,7 +593,7 @@ export default function ClinicalQueue() {
             <Stethoscope className="h-3.5 w-3.5" /> Doctor
           </Button>
         ) : (
-          <Button size="sm" className={cn(btn, "bg-green-600 text-white hover:bg-green-700")} onClick={() => { setActiveEnc(enc); setDischargeOpen(true); }}>
+          <Button size="sm" className={cn(btn, "bg-green-600 text-white hover:bg-green-700")} onClick={() => { setActiveEnc(enc); setDischargeForm({ discharge_summary: "", disposition: "home" }); setDischargeOpen(true); }}>
             <LogOut className="h-3.5 w-3.5" /> Discharge
           </Button>
         ))}
@@ -734,6 +739,8 @@ export default function ClinicalQueue() {
         />
       )}
 
+      {queueKind === "opd" && !earlier && <ResultsReturns />}
+
       {/* Filter tabs */}
       {queueKind === "opd" && (
       <div className="flex flex-wrap gap-2" data-tour-id="queue-stages">
@@ -801,7 +808,7 @@ export default function ClinicalQueue() {
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" />{waitMins(enc.created_at)}
+                          <Clock className="h-3 w-3" />{waitMins(enc.results_returned_at ?? enc.created_at)}
                         </span>
                         {enc.department && <span>· {enc.department}</span>}
                         {enc.consulting_room && <span>· {enc.consulting_room}</span>}
@@ -904,6 +911,11 @@ export default function ClinicalQueue() {
                         <StatusBadge status={enc.status} purpose={enc.visit_purpose} />
                         {enc.paused_at && <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-500 border-amber-500/30">Paused</Badge>}
                       </div>
+                      {enc.status === "awaiting_results" && (
+                        <div className="mt-1 text-xs">{enc.results_called_at
+                          ? <span className="font-semibold text-teal-700 dark:text-teal-300">Called in: the doctor will see them now{enc.consulting_room ? ` · ${enc.consulting_room}` : ""}</span>
+                          : <span className="text-muted-foreground">the doctor reads them, then calls the patient</span>}</div>
+                      )}
                       {/* Waiting for results: say what is still out (walkthrough, 10 Dec 2026: "labs are back but it still
                           says waiting for results" - the visit waits for every lab AND scan before Results ready) */}
                       {enc.status === "lab_ordered" && (() => {
@@ -1002,7 +1014,7 @@ export default function ClinicalQueue() {
                         </Badge>
                       ) : "—"}
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{waitMins(enc.created_at)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{waitMins(enc.results_returned_at ?? enc.created_at)}</TableCell>
                     <TableCell className="sticky right-0 bg-card" onClick={e => e.stopPropagation()}>{renderActions(enc)}</TableCell>
                   </TableRow>
                 ))}
@@ -1047,7 +1059,7 @@ export default function ClinicalQueue() {
                 <div className="flex items-center justify-between rounded-md border border-primary/40 bg-primary/5 px-3 py-2">
                   <div>
                     <p className="text-sm font-medium">{openEncPatient.first_name} {openEncPatient.middle_name} {openEncPatient.last_name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{openEncPatient.mrn}</p>
+                    <p className="font-mono text-xs text-muted-foreground"><Mrn v={openEncPatient.mrn} /></p>
                   </div>
                   <Button variant="ghost" size="sm" onClick={() => { setOpenEncPatient(null); setOpenEncForm(f => ({ ...f, patient_id: "" })); }}>Change</Button>
                 </div>
@@ -1062,7 +1074,7 @@ export default function ClinicalQueue() {
                           className="w-full rounded-md border px-3 py-2 text-left text-xs transition-colors hover:bg-muted/40"
                           onClick={() => selectOpenEncPatient(p)}>
                           <p className="text-sm font-medium">{p.first_name} {p.middle_name} {p.last_name}</p>
-                          <p className="text-muted-foreground">MRN: {p.mrn} · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
+                          <p className="text-muted-foreground">MRN: <Mrn v={p.mrn} /> · {p.gender ?? "—"} · {p.phone ?? "—"}</p>
                         </button>
                       ))}
                     </div>
@@ -1235,7 +1247,7 @@ export default function ClinicalQueue() {
                 </SelectContent>
               </Select>
             </div>
-            <DischargeSummaryEditor encounterId={activeEnc?.id} value={dischargeForm.discharge_summary}
+            <DischargeSummaryEditor encounterId={activeEnc?.id} disposition={dischargeForm.disposition} value={dischargeForm.discharge_summary}
               onChange={(t) => setDischargeForm(f => ({ ...f, discharge_summary: t }))} />
             {dischargeNotesCheck && !dischargeHasNote && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm flex items-center justify-between gap-2">
@@ -1378,6 +1390,7 @@ export default function ClinicalQueue() {
             patient_name: ipdBed.patient_name,
             patient_mrn: ipdBed.mrn,
             admitted_at: ipdBed.admitted_at,
+            hope_admitted_at: ipdBed.hope_admitted_at,
           }}
           role={ipdBed._role}
           onClose={() => setIpdBed(null)}

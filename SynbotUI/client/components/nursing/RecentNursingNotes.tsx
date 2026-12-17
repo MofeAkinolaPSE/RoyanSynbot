@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useQuery } from "@tanstack/react-query";
 import { NotebookPen, Loader2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -87,7 +88,7 @@ export function RecentNursingNotes({
                           {n.patient_name ?? `Patient ${n.patient_id}`}
                         </span>
                         {n.patient_mrn && (
-                          <span className="font-mono text-xs text-muted-foreground">{n.patient_mrn}</span>
+                          <span className="font-mono text-xs text-muted-foreground"><Mrn v={n.patient_mrn} /></span>
                         )}
                       </div>
                       <p className="line-clamp-2 text-xs text-muted-foreground">
