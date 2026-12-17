@@ -926,7 +926,7 @@ export default function PatientProfile() {
     const v = String(patient?.[k] ?? "").trim();
     return ["", "unknown", "not recorded"].includes(v.toLowerCase()) ? "" : k === "date_of_birth" ? v.slice(0, 10) : v;
   };
-  const lockedField = (k: "first_name" | "last_name" | "date_of_birth" | "gender") => !!onFile(k) && !roles.some((r) => ["admin", "management", "ops", "receptionist", "nurse", "doctor", "radiology", "lab", "hmo"].includes(r));
+  const lockedField = (k: "first_name" | "last_name" | "date_of_birth" | "gender") => !!onFile(k) && !roles.some((r) => ["admin", "management", "ops", "receptionist", "nurse", "doctor", "radiology", "lab", "hmo", "cashier"].includes(r));
   const [payerOpen, setPayerOpen] = useState(false);
   const openEditPatient = () => {
     setEditPatientForm({
@@ -2932,7 +2932,7 @@ export default function PatientProfile() {
             </div>
             {(["first_name", "last_name", "date_of_birth", "gender"] as const).some(lockedField) && (
               <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                Name, gender and date of birth are locked once on file. The front desk, a nurse, a doctor or Scancare can correct them.
+                Name, gender and date of birth are locked once on file. The front desk, the cashier, a nurse, a doctor or Scancare can correct them.
               </p>
             )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

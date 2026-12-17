@@ -98,7 +98,7 @@ class PatientCreate(BaseModel):
 # Who the patient is. A wrong edit here puts one person's record under another's name, so once on file it is changed only
 # by the people who deal with patients (client, 17 Dec 2026: Scancare, nurses, the front desk and doctors, not only an
 # administrator), and every change is kept with the old value. A blank one can be filled in by anyone who can edit the patient.
-IDENTITY_EDITORS = {"admin", "management", "ops", "receptionist", "nurse", "doctor", "radiology", "lab", "hmo"}
+IDENTITY_EDITORS = {"admin", "management", "ops", "receptionist", "nurse", "doctor", "radiology", "lab", "hmo", "cashier"}
 IDENTITY_FIELDS = {"first_name": "first name", "last_name": "last name", "gender": "gender", "date_of_birth": "date of birth"}
 
 
@@ -687,7 +687,7 @@ class PayerChange(BaseModel):
     membership_id: Optional[str] = Field(None, max_length=100)
 
 
-@router.put("/{mrn}/payer", dependencies=[Depends(require_role(*IDENTITY_EDITORS, "cashier", "finance"))])
+@router.put("/{mrn}/payer", dependencies=[Depends(require_role(*IDENTITY_EDITORS, "finance"))])
 def change_payer(mrn: str, payload: PayerChange, user=Depends(verify_jwt)):
     """The patient moves to another HMO, to a staff scheme, or to paying privately (client, 17 Dec 2026). The old policy
     is closed, the new one opened, and the visit that is open now follows: what is billed from here uses the new payer's

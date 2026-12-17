@@ -336,7 +336,8 @@ def _section_text(v: Any) -> Optional[str]:
     from src.services.report_columns import tidy
     from src.services.rich_text import is_rich
     t = (v or "").replace("\r\n", "\n").strip()
-    return (t if is_rich(t) else tidy(html.unescape(t))) or None
+    t = re.sub(r"\b(FINDINGS|IMPRESSION|TECHNIQUE|INDICATIONS?)(\s*:(?:\s|&nbsp;|<[^>]+>)*)\1\s*:", r"\1\2", t, flags=re.I)      # a heading typed twice
+    return tidy(t if is_rich(t) else html.unescape(t)) or None
 
 
 def scan_report(order_id: int) -> Dict[str, Any]:

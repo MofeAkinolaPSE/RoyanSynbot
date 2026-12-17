@@ -193,9 +193,11 @@ def stay_bills(encounter_id: int) -> List[Dict[str, Any]]:
     return rows
 
 
-def not_billed(encounter_id: int, entity: str = "ROYAN") -> float:
+def open_items(encounter_id: int, entity: str = "ROYAN") -> List[Dict[str, Any]]:
+    """What the stay has used that is on no bill yet, for the printed invoice."""
     with tx() as conn:
-        return round(sum(i["quantity"] * i["unit_price"] for i in unbilled(conn, encounter_id).get(entity, [])), 2)
+        return [{k: i.get(k) for k in ("description", "category", "quantity", "unit_price", "source", "source_id", "service_code")}
+                for i in unbilled(conn, encounter_id).get(entity, [])]
 
 
 def rest_of_stay(encounter_id: int, bill_id: int) -> Optional[Dict[str, Any]]:

@@ -17,11 +17,13 @@ from typing import List, Optional, Tuple
 
 from src.services.rich_text import is_rich
 
-_BABY = r"(?:TWIN|TRIPLET|QUADRUPLET|BABY|FETUS|FOETUS)\s*[A-D1-4]"
-_HEAD = re.compile(rf"^\s*{_BABY}(?:\s{{3,}}{_BABY}){{1,3}}\s*:?\s*$", re.I)
-_ONE = re.compile(rf"^\s*({_BABY})\s*[:;]?\s*$", re.I)
-_ROW = re.compile(r"^\s*([A-Z][A-Za-z /&()]{0,30}?)\s*(?::|=|-{2,})\s*(.*)$")
-_MEASURES = (r"EFW|PLACENTA|FHR|HRT|FHB|GENDER|SEX|EGA|GA|EDD(?:\s*\((?:LMP|AUA|US|USS)\))?|LIQUOR(?: VOLUME)?|AFI|LMP|AUA|BPD|OFD|HC/AC|HC|AC|FL/AC|FL|CRL|CI"
+_SAC = r"(?:(?:GESTATIONAL|GEST|AMNIOTIC)\s+)?SAC"
+_BABY = rf"(?:TWIN|TRIPLET|QUADRUPLET|BABY|FETUS|FOETUS|{_SAC})\s*[A-D1-4]\b"
+_HEAD = re.compile(rf"^\s*(?:{_BABY}|{_SAC})[.:]?(?:\s{{3,}}{_BABY}[.:]?){{1,3}}\s*$", re.I)      # "SAC    SAC B    SAC C": the first is A
+_ONE = re.compile(rf"^\s*({_BABY})\s*[:;.]?\s*$", re.I)
+_IS = r"(?::|=|[-\u2013\u2014]{2,}|[\u2013\u2014])"
+_ROW = re.compile(rf"^\s*([A-Z][A-Za-z /&()]{{0,30}}?)\s*{_IS}\s*(.*)$")
+_MEASURES = (r"EFW|PLACENTA|FHR|HRT|FHB|GENDER|SEX|EGA|GA|EDD(?:\s*\((?:LMP|AUA|US|USS)\))?|LIQUOR(?: VOLUME)?|AFI|LMP|AUA|GSD|MSD|BPD|OFD|HC/AC|HC|AC|FL/AC|FL|CRL|CI"
              r"|PRESENTATION|LIE|POSITION|WEIGHT")
 _KNOWN = re.compile(rf"^\s*({_MEASURES})(?![A-Za-z])\s*[:=]?\s*(.*)$", re.I)
 
@@ -39,22 +41,37 @@ def _table(heads: List[str], rows: List[Tuple[str, List[str]]]) -> str:
 
 
 def _side_by_side(lines: List[str], i: int) -> Optional[Tuple[str, int]]:
-    heads = [re.sub(r"\s+", " ", h) for h in re.findall(_BABY, lines[i], re.I)]
-    n, rows, j = len(heads), [], i + 1
-    while j < len(lines) and lines[j].strip():
+    heads = [re.sub(r"\s+", " ", h).strip(" .:") for h in re.split(r"\s{3,}|\t+", lines[i].strip())]
+    if not re.search(r"\s[A-D1-4]$", heads[0], re.I):
+        heads[0] += " 1" if heads[1][-1].isdigit() else " A"
+    n, rows, j, end = len(heads), [], i + 1, i + 1
+    while j < len(lines):
+        if not lines[j].strip():            # a gap between two of its lines
+            j += 1
+            continue
         m = _ROW.match(lines[j])
         if not m:
-            break
+            bare = _KNOWN.match(lines[j])   # "GSD     16.7MM     12.2MM"
+            if not (bare and len(re.split(r"\s{3,}|\t+", bare.group(2).strip())) == n):
+                break
+            m = bare
         label, rest = m.group(1), m.group(2).strip()
-        again = re.split(rf"\s+{re.escape(label)}\s*(?::|=|-{{2,}})\s*", rest)      # "GA--20W    GA--21W": the label said each time
+        if j > end and not _KNOWN.match(label + ":"):      # after a gap only a measurement still belongs
+            break
+        again = re.split(rf"\s+{re.escape(label)}\s*{_IS}\s*", rest)      # "GA--20W    GA--21W": the label said each time
         cells = again if len(again) > 1 else re.split(r"\s{3,}|\t+", rest)
         if len(cells) > n or (len(cells) == 1 and not _KNOWN.match(label + ":")):
             break
         if len(cells) == 1 and "___" in cells[0]:      # a blank written once is filled in for each baby
             cells = cells * n
+        other = [_KNOWN.match(c) for c in cells[1:]] if len(again) == 1 else []
+        if any(other):                     # "CRL--10.3MM     GSD--51.9MM": each keeps its own name
+            cells = [f"{label} {cells[0]}"] + [f"{o.group(1)} " + re.sub(rf"^{_IS}\s*", "", o.group(2)) if o else c for o, c in zip(other, cells[1:])]
+            label = " / ".join(dict.fromkeys([label.upper()] + [o.group(1).upper() for o in other if o]))
         rows.append((label, cells))
         j += 1
-    return (_table(heads, rows), j) if rows else None
+        end = j
+    return (_table(heads, rows), end) if rows else None
 
 
 def _one_after_another(lines: List[str], i: int) -> Optional[Tuple[str, int]]:
@@ -91,10 +108,42 @@ def _one_after_another(lines: List[str], i: int) -> Optional[Tuple[str, int]]:
     return _table(heads, [(k, [f.get(k, "") for f in found]) for k in order]), end
 
 
+_BREAK = re.compile(r"(\n|<br\s*/?>|</?(?:div|p)\b[^>]*>)", re.I)
+
+
+def _tidy_typed(text: str) -> str:
+    """The same for a report typed with bold or underline. Only the babies' lines are replaced, and only when the tags
+    around them stay in pairs."""
+    if re.search(r"<(table|ul|ol)\b", text, re.I):
+        return text
+    parts = _BREAK.split(text)
+    words = [html.unescape(re.sub(r"<[^>]+>", "", p)).replace("\xa0", " ") for p in parts[0::2]]
+    i = 0
+    while i < len(words):
+        made = _side_by_side(words, i) if _HEAD.match(words[i]) else _one_after_another(words, i) if _ONE.match(words[i]) else None
+        if made:
+            gone = "".join(parts[2 * i:2 * made[1] - 1])
+            open_, pairs = [], all(len(re.findall(rf"<{t}\b", gone, re.I)) == len(re.findall(rf"</{t}>", gone, re.I)) for t in ("div", "p"))
+            for close, tag in re.findall(r"<(/?)(\w+)[^>]*>", gone):
+                if tag.lower() in ("br", "div", "p"):       # one line ends, the next begins
+                    continue
+                if not close:
+                    open_.append(tag.lower())
+                elif not open_ or open_.pop() != tag.lower():
+                    pairs = False
+                    break
+            if pairs and not open_:
+                return "".join(parts[:2 * i]) + made[0] + "".join(parts[2 * made[1] - 1:])
+        i += 1
+    return text
+
+
 def tidy(text: Optional[str]) -> Optional[str]:
     """The report with its babies in a table. Anything else comes back exactly as it is."""
-    if not text or is_rich(text) or not re.search(_BABY, text, re.I):
+    if not text or not re.search(_BABY, html.unescape(text).replace("\xa0", " "), re.I):
         return text
+    if is_rich(text):
+        return _tidy_typed(text)
     lines = text.replace("\r\n", "\n").split("\n")
     out, i, changed = [], 0, False
     while i < len(lines):

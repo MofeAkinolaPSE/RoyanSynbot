@@ -31,6 +31,7 @@ import { KpiStrip } from "@/components/workspace/KpiStrip";
 import { PharmacyApprovalsCard } from "@/components/frontdesk/PharmacyApprovalsCard";
 import { LogComplaintDialog } from "@/pages/QADashboard";
 import { OwedBanner } from "@/components/billing/OwedBanner";
+import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
 import { BookedToday } from "@/components/appointments/BookedToday";
 import { EmergencyButton } from "@/components/shared/EmergencyButton";
 
@@ -185,6 +186,7 @@ export default function FrontDesk() {
     null;
 
   const [payerOpen, setPayerOpen] = useState(false);
+  const [adding, setAdding] = useState(false);      // one more test or service on the visit they are on
   const schemesQ = useQuery({ queryKey: ["staff-schemes"], queryFn: () => api.hospital.queue.staffSchemes(), staleTime: 600_000 });
   const staffSchemes = schemesQ.data?.schemes ?? [];
   const policyIsStaffScheme = !!primaryPolicy && staffSchemes.some((s) => String(s.id) === String(primaryPolicy.hmo_id));
@@ -292,6 +294,7 @@ export default function FrontDesk() {
 
   return (
     <motion.div className="flex flex-col gap-6" {...motionTransitions.fadeInUp}>
+      {adding && selectedPatient && <ServiceWalkIn open initialClient={selectedPatient} onClose={() => setAdding(false)} />}
       {payerOpen && selectedPatient && <ChangePayerDialog mrn={selectedPatient.mrn} name={`${selectedPatient.first_name ?? ""} ${selectedPatient.last_name ?? ""}`.trim()}
         current={primaryPolicy?.hmo_name} onClose={(ok) => { setPayerOpen(false); if (ok && !primaryPolicy) setPayerType("hmo"); }} />}
       <PageHeader icon={ConciergeBell} title="Front Desk"
@@ -428,9 +431,10 @@ export default function FrontDesk() {
                   </div>
                 )}
                 {activeEncounter && (
-                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-600">
-                    This patient already has an active encounter — <strong>{activeEncounter.queue_number ?? `#${activeEncounter.id}`}</strong>{" "}
-                    ({String(activeEncounter.status).replace(/_/g, " ")}). They must be discharged before a new one can be registered.
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1">This patient is already on a visit: <strong>{activeEncounter.queue_number ?? `#${activeEncounter.id}`}</strong>{" "}
+                      ({String(activeEncounter.status).replace(/_/g, " ")}). Another test or service goes on the same visit, paid by the patient or by the HMO.</span>
+                    <Button size="sm" onClick={() => setAdding(true)}>Add a test or service</Button>
                   </div>
                 )}
                 {/* What the patient came for - decides the bill (items 2.2 / 2.3). */}

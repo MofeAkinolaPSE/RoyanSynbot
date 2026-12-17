@@ -1330,6 +1330,41 @@ def _signatories(bill: dict, payments: list, people: dict) -> dict:
             "authorised": named("signatory_authorised") or billing}
 
 
+# where each kind of bill line came from: its table, when it was used, and (drugs) how it is taken and its unit
+_LINE_FROM = {
+    "lab_order": "SELECT id, ordered_at AS at FROM royan_lab_orders WHERE id = ANY(%s)",
+    "radiology_order": "SELECT id, ordered_at AS at FROM royan_radiology_orders WHERE id = ANY(%s)",
+    "inpatient_line": "SELECT id, charged_at AS at FROM royan_inpatient_bill_lines WHERE id = ANY(%s)",
+    "prescription": "SELECT id, COALESCE(dispensed_at, prescribed_at) AS at, unit, dosage, frequency FROM royan_prescriptions WHERE id = ANY(%s)",
+    "rx_issue": """SELECT d.id, d.dispensed_at AS at, COALESCE(d.unit, p.unit) AS unit, p.dosage, p.frequency
+                   FROM royan_dispensing d LEFT JOIN royan_prescriptions p ON p.id = d.prescription_id WHERE d.id = ANY(%s)""",
+}
+
+
+def _explain_lines(items: list[dict]) -> list[dict]:
+    """Each line of the invoice with when it was used and, for a drug, its unit and how it is taken: the patient checks
+    what they are charged for (client, 17 Dec 2026)."""
+    from src.fin.db import q as _q, tx as _tx
+    keys: dict[str, list[int]] = {}
+    for i in items:
+        if i.get("source") in _LINE_FROM and str(i.get("source_id") or "").isdigit():
+            keys.setdefault(i["source"], []).append(int(i["source_id"]))
+    found: dict[tuple, dict] = {}
+    if keys:
+        with _tx() as conn:
+            for source, ids in keys.items():
+                found.update({(source, str(r["id"])): r for r in _q(conn, _LINE_FROM[source], (ids,))})
+    out = []
+    for i in items:
+        r = found.get((i.get("source"), str(i.get("source_id")))) or {}
+        at, room = r.get("at") or i.get("created_at"), str(i.get("source_id") or "").split(":")
+        if i.get("source") == "room_nights" and len(room) > 2 and room[2].isdigit():
+            at = dt.datetime.fromtimestamp(int(room[2]), dt.timezone.utc)      # the night they came into the bed
+        how = [x for x in (r.get("dosage"), r.get("frequency")) if x and str(x).strip().lower() not in ("as directed", "-", "n/a")]
+        out.append({**i, "used_at": at.isoformat() if hasattr(at, "isoformat") else at, "unit": r.get("unit"), "how": ", ".join(dict.fromkeys(how)) or None})
+    return out
+
+
 @router.get("/bills/{bill_id}/invoice")
 def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
     """Single-call aggregate powering the printable invoice view — everything
@@ -1343,7 +1378,7 @@ def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
 
     encounter_row: dict = {}
     admitted = False
-    not_billed = 0.0
+    open_items: list[dict] = []
     if bill.get("encounter_id"):
         encounter = db.table(TABLE_ENCOUNTERS).select("*").eq("id", bill["encounter_id"]).limit(1).execute()
         if encounter.data:
@@ -1359,18 +1394,19 @@ def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
                     **{k: round(sum(_num(b.get(k)) for b in all_of), 2)
                        for k in ("total_amount", "discount", "hmo_covered", "patient_balance", "patient_due", "amount_paid", "outstanding")}}
         from src.services import stay_billing
-        not_billed = stay_billing.not_billed(int(bill["encounter_id"]), bill.get("entity") or "ROYAN")
+        open_items = _explain_lines(stay_billing.open_items(int(bill["encounter_id"]), bill.get("entity") or "ROYAN"))
     items = db.table(TABLE_BILL_ITEMS).select("*").in_("billing_id", ids).order("id").execute()
     payments = db.table(TABLE_PAYMENTS).select("*").in_("billing_id", ids).order("received_at").execute()
 
     people = _people([bill.get("billed_by")] + [p.get("received_by") for p in (payments.data or [])])
     return {
         "bill": bill,
-        "items": items.data or [],
+        "items": _explain_lines(items.data or []),
         "payments": payments.data or [],
         "patient": patient_row,
         "encounter": {**encounter_row, "admitted": admitted} if encounter_row else None,
-        "not_billed": not_billed,
+        "open_items": open_items,        # used since, on no bill yet
+        "not_billed": round(sum(float(i["quantity"]) * float(i["unit_price"]) for i in open_items), 2),
         "amount_in_words": naira_in_words(bill.get("patient_due") or 0.0),
         # Royan's printed invoice / receipt: who the patient saw, which company the bill belongs to (Royan or
         # Scancare), and each receipt's amount in words ("Received with thanks from ... the sum of ...").
