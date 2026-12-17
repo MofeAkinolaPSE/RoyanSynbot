@@ -1,3 +1,4 @@
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, Loader2, PackageCheck, Plus } from "lucide-react";
@@ -146,7 +147,7 @@ function IssuePanel({ id, onDone }: { id: number; onDone: () => void }) {
       {openReq ? (
         <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1"><Label className="text-xs">Collected by</Label>
-            <Input className="h-9 w-56" placeholder="Nurse's name" value={collector} onChange={(e) => setCollector(e.target.value)} /></div>
+            <StaffNameInput kind="nurse" className="w-60" value={collector} onChange={setCollector} /></div>
           <Button size="sm" className="gap-1.5" disabled={collector.trim().length < 2 || issue.isPending} onClick={() => issue.mutate()}>
             {issue.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PackageCheck className="h-3.5 w-3.5" />} Issue
           </Button>

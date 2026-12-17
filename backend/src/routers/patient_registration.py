@@ -56,6 +56,7 @@ class PatientCreate(BaseModel):
     allergies: Optional[list[str]] = None
     hmo_provider: Optional[str] = None
     hmo_id: Optional[str] = None
+    card_number: Optional[str] = Field(None, max_length=40)   # on the paper folder; not the MRN (client, 17 Dec 2026)
     # Who pays (registration, Dec 2026): private | hmo | staff (RHS, Royan Hospital Staff scheme). Defaults from
     # hmo_provider when omitted (legacy callers). With hmo/staff, payer_scheme_id is the HMO or staff scheme
     # (royan_hmos) and hmo_id the membership / staff number: a policy is opened so the front desk bills it.
@@ -114,6 +115,7 @@ class PatientUpdate(BaseModel):
     place_of_birth: Optional[str] = Field(None, max_length=200)
     hmo_provider: Optional[str] = Field(None, max_length=200)
     hmo_id: Optional[str] = Field(None, max_length=100)
+    card_number: Optional[str] = Field(None, max_length=40)
     patient_type: Optional[str] = Field(None, max_length=20)
     allergies: Optional[list[str]] = None
     blood_group: Optional[str] = Field(None, max_length=10)
@@ -170,6 +172,20 @@ def _fetch_patient_by_mrn(mrn: str) -> dict:
     if not result.data:
         raise HTTPException(status_code=404, detail=f"Patient with MRN '{mrn}' not found")
     return result.data[0]
+
+
+def tidy_card(card: Optional[str]) -> Optional[str]:
+    return " ".join((card or "").upper().split()) or None
+
+
+def _card_also_on(card: Optional[str], patient_id) -> Optional[str]:
+    """Another patient with the same card number: said, not refused (a family can share one folder)."""
+    if not card:
+        return None
+    from src.fin.db import q1, tx
+    with tx() as conn:
+        r = q1(conn, "SELECT mrn, first_name, last_name FROM royan_patients WHERE lower(card_number) = lower(%s) AND id <> %s LIMIT 1", (card, patient_id or 0))
+    return f"{r['first_name']} {r['last_name']} ({r['mrn']})" if r else None
 
 
 def _generate_mrn() -> str:
@@ -342,8 +358,8 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
     word_args: list = []
     for w in words:
         word_args += [_like(w)] * 3
-    id_conds = "mrn ILIKE %s OR phone ILIKE %s OR hmo_id ILIKE %s"
-    id_args = [_like(safe)] * 3
+    id_conds = "mrn ILIKE %s OR phone ILIKE %s OR hmo_id ILIKE %s OR card_number ILIKE %s"
+    id_args = [_like(safe)] * 4
     intl = ""
     if len(digits) >= 6:            # 0708..., +234 708..., (070) 8... all find the same phone
         local = digits[3:] if digits.startswith("234") else digits.lstrip("0")
@@ -353,11 +369,11 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
     prefix_re = "".join(f"(?=.*\\m{re.escape(w)})" for w in words)   # each word starts a word in the name
     sql = f"""
         SELECT id, mrn, first_name, middle_name, last_name, date_of_birth, gender, phone, email, address, next_of_kin_name,
-               next_of_kin_phone, father_name, place_of_birth, hmo_provider, hmo_id, is_active, blood_group, genotype,
+               next_of_kin_phone, father_name, place_of_birth, hmo_provider, hmo_id, card_number, is_active, blood_group, genotype,
                allergies, registered_at, registered_entity, patient_type, staff_scheme_id
         FROM (
             SELECT c.*,
-                   CASE WHEN lower(mrn) = %s OR lower(coalesce(hmo_id, '')) = %s
+                   CASE WHEN lower(mrn) = %s OR lower(coalesce(hmo_id, '')) = %s OR lower(coalesce(card_number, '')) = %s
                              OR (%s <> '' AND phone_intl = %s) THEN 0
                         WHEN _name = %s OR _short = %s OR _rname = %s THEN 1
                         WHEN _name ~ %s THEN 2
@@ -370,7 +386,7 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
         ORDER BY _rank, upper(first_name), upper(last_name), id
         LIMIT %s"""
     low = safe.lower()
-    args = [low, low, intl, intl, low, low, low, prefix_re, _like(low)[1:]] + word_args + word_args + id_args + [limit]
+    args = [low, low, low, intl, intl, low, low, low, prefix_re, _like(low)[1:]] + word_args + word_args + id_args + [limit]
     with _tx() as conn:
         return _q(conn, sql, args)
 
@@ -443,6 +459,7 @@ def register(payload: PatientCreate, force: bool, user: dict, mrn: Optional[str]
     for k in ("first_name", "middle_name", "last_name"):
         if k in data:
             data[k] = " ".join(data[k].split())
+    data["card_number"] = tidy_card(data.get("card_number"))
     if not data.get("middle_name"):
         data.pop("middle_name", None)
     if "blood_type" in data and "blood_group" not in data:
@@ -497,7 +514,20 @@ def register(payload: PatientCreate, force: bool, user: dict, mrn: Optional[str]
     )
     logger.info("New patient registered: MRN=%s by %s", mrn, user.get("sub"))
     invalidate_cache_tags("hospital", "patient_flow", "encounters", "executive")
-    return {"ok": True, "mrn": mrn, "patient": _patient_card(patient)}
+    return {"ok": True, "mrn": mrn, "patient": _patient_card(patient), "card_also_on": _card_also_on(data.get("card_number"), patient.get("id"))}
+
+
+class CardNumbers(BaseModel):
+    mrns: list[str] = Field(max_length=500)
+
+
+@router.post("/card-numbers")
+def card_numbers(payload: CardNumbers, user=Depends(verify_jwt)):
+    """The card numbers of the patients on a screen, in one call. Those without one are left out."""
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        rows = _q(conn, "SELECT mrn, card_number FROM royan_patients WHERE mrn = ANY(%s) AND card_number IS NOT NULL", (payload.mrns,))
+    return {"cards": {r["mrn"]: r["card_number"] for r in rows}}
 
 
 @router.get("/by-id/{patient_id}")
@@ -514,7 +544,7 @@ def get_patient_by_id(patient_id: int, user=Depends(verify_jwt)):
     """
     try:
         rows = db.table(TABLE_PATIENTS).select(
-            "id,mrn,first_name,middle_name,last_name,gender,date_of_birth,phone,patient_type"
+            "id,mrn,card_number,first_name,middle_name,last_name,gender,date_of_birth,phone,patient_type"
         ).eq("id", patient_id).limit(1).execute().data
     except Exception as exc:
         logger.warning("Patient id lookup failed for %s: %s", patient_id, exc)
@@ -639,6 +669,8 @@ def update_patient(mrn: str, payload: PatientUpdate, user=Depends(verify_jwt)):
     if "blood_type" in updates and "blood_group" not in updates:
         updates["blood_group"] = updates.pop("blood_type")
     updates.pop("blood_type", None)
+    if "card_number" in updates:
+        updates["card_number"] = tidy_card(updates["card_number"])
     changed = identity_changes(patient, updates)
     locked = [IDENTITY_FIELDS[f] for f, (old, _) in changed.items() if old]
     if locked and "admin" not in (user.get("roles") or []):
@@ -667,4 +699,5 @@ def update_patient(mrn: str, payload: PatientUpdate, user=Depends(verify_jwt)):
         subject_type="patient",
         subject_id=str(patient["id"]),
     )
-    return {"ok": True, "mrn": mrn, "updated_fields": list(updates.keys())}
+    return {"ok": True, "mrn": mrn, "updated_fields": list(updates.keys()),
+            **({"card_number": updates["card_number"], "card_also_on": _card_also_on(updates["card_number"], patient["id"])} if "card_number" in updates else {})}

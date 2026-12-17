@@ -1296,7 +1296,7 @@ def list_patient_notes(
         query = (
             db.table(TABLE_ENCOUNTER_NOTES)
             .select("id,encounter_id,note_type,note_title,content,subjective,objective,"
-                    "assessment,plan,icd10_codes,author_id,author_name,signed_by,signed_at,created_at")
+                    "assessment,plan,icd10_codes,author_id,author_name,signed_by,signed_at,created_at,corrected_at,corrected_by,correction_reason")
             .eq("patient_id", patient_id)
         )
         if note_type:
@@ -1307,7 +1307,7 @@ def list_patient_notes(
             try:
                 addenda = (
                     db.table(TABLE_NOTE_ADDENDA)
-                    .select("id,note_id,content,reason,author_name,created_at")
+                    .select("id,note_id,content,reason,author_name,created_at,kind")
                     .in_("note_id", [n["id"] for n in notes])
                     .order("created_at")
                     .execute()
@@ -1324,7 +1324,8 @@ def list_patient_notes(
                 for n in notes:
                     n.setdefault("addenda", [])
 
-        return {"notes": notes, "count": len(notes), "signatures": attach_signatures(notes)}
+        from src.routers.queue_clinical import mark_mine
+        return {"notes": mark_mine(notes, user), "count": len(notes), "signatures": attach_signatures(notes)}
     except Exception as exc:
         logger.error("Patient note listing failed: %s", exc)
         return {"notes": [], "count": 0}
@@ -1419,13 +1420,16 @@ def list_patient_documents_index(patient_id: int, user=Depends(verify_jwt)):
         rows = (
             db.table(TABLE_PATIENT_DOCUMENTS_IDX)
             .select("id,filename,mime_type,size_bytes,description,comment,"
-                    "document_date,is_migrated")
+                    "document_date,is_migrated,encounter_id,kind,written_by,uploaded_by_name,created_at,file_path")
             .eq("patient_id", patient_id)
+            .is_("removed_at", "null")
             .order("document_date", desc=True)
             .execute()
             .data
             or []
         )
+        for r in rows:
+            r["has_file"] = bool(r.pop("file_path", None))
         return {"documents": rows, "count": len(rows)}
     except Exception as exc:
         logger.error("Patient document index lookup failed: %s", exc)

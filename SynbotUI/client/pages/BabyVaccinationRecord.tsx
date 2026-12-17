@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { showPaymentNeeded } from "@/lib/pay-first";
 import { useState, useMemo } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
@@ -217,7 +218,7 @@ export default function BabyVaccinationRecord() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-foreground">Vaccination Record</h1>
-            <p className="text-sm text-muted-foreground">{baby.first_name} {baby.middle_name} {baby.last_name} · MRN {baby.mrn}</p>
+            <p className="text-sm text-muted-foreground">{baby.first_name} {baby.middle_name} {baby.last_name} · MRN <Mrn v={baby.mrn} /></p>
           </div>
         </div>
         <Button size="sm" className="bg-blue-700 hover:bg-blue-800" onClick={openDoseDialog} disabled={scheduleLoading}>

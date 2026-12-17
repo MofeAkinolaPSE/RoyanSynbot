@@ -341,15 +341,18 @@ def queue_display(department: Optional[str] = Query(None)):
             # department is bound as a parameter: this endpoint is public (the waiting-room screen), and the
             # value used to be pasted into the SQL, which let anyone run their own query.
             cur.execute("""
-                SELECT status, queue_number, consulting_room, called_at, consultation_at
+                SELECT status, queue_number, consulting_room, results_called_at,
+                       COALESCE(visit_purpose, '') IN ('lab', 'scan', 'investigation', 'pharmacy') AS service_only
                 FROM public.royan_encounters
                 WHERE external_source IS NULL
-                  AND created_at::date = %s
-                  AND status IN ('called', 'consulting', 'patient_registered', 'triaged', 'nurse_assessment')
+                  AND (created_at::date = %s OR results_returned_at::date = %s)
+                  AND results_plan IS DISTINCT FROM 'returning' AND COALESCE(encounter_type, '') <> 'inpatient'
+                  AND status IN ('called', 'consulting', 'patient_registered', 'triaged', 'nurse_assessment', 'awaiting_results', 'lab_ordered')
                   AND (%s::text IS NULL OR department = %s)
-                ORDER BY COALESCE(called_at, consultation_at, created_at) ASC
-                LIMIT 60
-            """, (today, department, department))
+                ORDER BY CASE WHEN status = 'called' THEN called_at WHEN results_called_at IS NOT NULL THEN results_called_at
+                              WHEN status = 'consulting' THEN consultation_at ELSE created_at END ASC
+                LIMIT 200
+            """, (today, today, department, department))
             rows = cur.fetchall()
         finally:
             db.pool.putconn(conn)
@@ -357,19 +360,24 @@ def queue_display(department: Optional[str] = Query(None)):
         logger.warning("queue_display raw SQL failed: %s", exc)
         rows = []
 
-    called, now_serving, waiting_next = [], [], []
-    for status, queue_number, room, called_at, consult_at in rows:
+    called, now_serving, waiting_next, results = [], [], [], []
+    for status, queue_number, room, results_called, service_only in rows:
         entry = {"queue_number": queue_number or "—", "room": room}
-        if status == "called":
-            called.append(entry)
+        if status == "called" or (results_called and status in ("awaiting_results", "lab_ordered")):
+            called.append({**entry, "for_results": status != "called"})
+        elif status in ("awaiting_results", "lab_ordered"):
+            if not service_only:      # waiting for a result to go back to the doctor; a lab-only visit is at the lab
+                results.append({"queue_number": queue_number or "—", "ready": status == "awaiting_results"})
         elif status == "consulting":
             now_serving.append(entry)
         else:
             waiting_next.append({"queue_number": queue_number or "—"})
 
     return {
-        "called":       called[:6],
+        "called":       called[::-1][:6],      # the latest call on top
         "now_serving":  now_serving[:6],
         "waiting_next": waiting_next[:10],
+        "waiting_count": len(waiting_next),
+        "results":      sorted(results, key=lambda r: not r["ready"])[:10],
         "as_of":        _now(),
     }

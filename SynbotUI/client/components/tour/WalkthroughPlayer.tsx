@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { WalkthroughStep } from "@/lib/walkthroughs";
 import { useWalkthrough } from "./WalkthroughProvider";
 
 type Rect = { top: number; left: number; width: number; height: number };
@@ -34,6 +35,65 @@ function speak(text: string) {
 function findAnchor(id?: string): HTMLElement | null {
   if (!id) return null;
   return document.querySelector<HTMLElement>(`[data-tour-id="${id}"]`);
+}
+
+const words = (e: Element) => (e.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+const seen = (e: HTMLElement) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+
+/** A label on its own is lit together with the box it belongs to, so the card never covers what is to be filled. */
+function withItsField(e: HTMLElement): HTMLElement {
+  if (e.closest('button,a,[role="tab"]') || /^H\d$/.test(e.tagName)) return e;
+  let box = e.parentElement;
+  for (let up = 0; box && up < 3; up++, box = box.parentElement) {
+    if (box.getBoundingClientRect().height > 240) break;
+    if (box.querySelector('input,select,textarea,[role="combobox"]')) return box;
+  }
+  return e;
+}
+
+/** In full view: on the screen, and not scrolled away under the header or footer of the panel it sits in. */
+function inView(e: HTMLElement): boolean {
+  const r = e.getBoundingClientRect();
+  if (r.top < 80 || r.bottom > window.innerHeight - 80) return false;
+  for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (!/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowY)) continue;
+    const c = p.getBoundingClientRect();
+    if (r.top < c.top - 1 || r.bottom > c.bottom + 1) return false;
+  }
+  return true;
+}
+
+/** The part of the page a step talks about: its mark, else the control, heading or table with its words. An open side
+ *  panel or pop-up is searched first, then the page (never this card or the side menu). */
+function locate(step?: WalkthroughStep): HTMLElement | null {
+  const marked = findAnchor(step?.anchor);
+  if (marked || !step?.find) return marked;
+  const table = step.find.startsWith("table:");
+  const want = step.find.replace(/^table:/, "").toLowerCase();
+  const panels = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).reverse();
+  for (const root of [...panels, document.querySelector<HTMLElement>("main") ?? document.body]) {
+    for (const kind of table ? ["th"] : ['[role="tab"],button,a', "h1,h2,h3,h4,summary,label,th", "p,span,div"]) {
+      const hit = Array.from(root.querySelectorAll<HTMLElement>(kind)).find((e) =>
+        !e.closest("[data-walkthrough]") && words(e).startsWith(want) && words(e).length < want.length + 60 && seen(e));
+      if (hit) return table ? hit.closest("table") : withItsField(hit);
+    }
+  }
+  return null;
+}
+
+/** Opens the tab a step is about. Radix tabs answer to the press, plain ones to the click. */
+function openTab(name: string) {
+  const want = name.toLowerCase();
+  const panels = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).reverse();
+  for (const root of [...panels, document.querySelector<HTMLElement>("main") ?? document.body]) {
+    const tab = Array.from(root.querySelectorAll<HTMLElement>('[role="tab"]')).find((e) => words(e).startsWith(want) && seen(e));
+    if (!tab) continue;
+    if (tab.getAttribute("aria-selected") !== "true") {
+      tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      tab.click();
+    }
+    return;
+  }
 }
 
 /**
@@ -78,7 +138,7 @@ export function WalkthroughPlayer() {
   const i = active?.step ?? 0;
   const step = walkthrough?.steps[i];
   const isLast = walkthrough ? i === walkthrough.steps.length - 1 : false;
-  const wantsClick = step?.action === "click" && !!step.anchor;
+  const wantsClick = step?.action === "click" && !!(step.anchor || step.find);
 
   // read the step aloud when it opens (and whenever read-aloud is switched on); silence when it ends or is minimised
   useEffect(() => {
@@ -106,6 +166,12 @@ export function WalkthroughPlayer() {
     navigate(step.navigateTo);
   }, [step, i, navigate]);
 
+  useEffect(() => {
+    if (!step?.reveal || active?.minimised) return;
+    const t = setTimeout(() => openTab(step.reveal!), 60);
+    return () => clearTimeout(t);
+  }, [step, active?.minimised]);
+
   // Measure after paint, and keep tracking: the target moves when the page
   // scrolls, a tab opens, or a dialog pushes layout around.
   useLayoutEffect(() => {
@@ -114,7 +180,7 @@ export function WalkthroughPlayer() {
     let settled = false;
 
     const measure = (scrollIntoView = false) => {
-      const el = findAnchor(step?.anchor);
+      const el = locate(step);
       if (!el) {
         setRect(null);
         return;
@@ -127,8 +193,7 @@ export function WalkthroughPlayer() {
       setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
       if (scrollIntoView && !settled) {
         settled = true;
-        const fullyVisible = r.top >= 80 && r.bottom <= window.innerHeight - 80;
-        if (!fullyVisible) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (!inView(el)) el.scrollIntoView({ behavior: "smooth", block: "center" });
       }
     };
 
@@ -159,7 +224,7 @@ export function WalkthroughPlayer() {
   // Learn by doing: a "click" step completes when the real control is pressed.
   useEffect(() => {
     if (!wantsClick || !active || active.minimised) return;
-    const el = findAnchor(step?.anchor);
+    const el = locate(step);
     if (!el) return;
     const onClick = () => setTimeout(next, 260); // let the UI react first
     el.addEventListener("click", onClick);
@@ -182,7 +247,7 @@ export function WalkthroughPlayer() {
   // ── Minimised: a resumable pill, so closing does not throw away progress ──
   if (active.minimised) {
     return createPortal(
-      <div className="fixed bottom-4 right-4 z-[120] flex items-center gap-2 rounded-full border bg-background/95 py-1.5 pl-3 pr-1.5 shadow-lg backdrop-blur animate-in slide-in-from-bottom-2">
+      <div data-walkthrough="" className="pointer-events-auto fixed bottom-4 right-4 z-[120] flex items-center gap-2 rounded-full border bg-background/95 py-1.5 pl-3 pr-1.5 shadow-lg backdrop-blur animate-in slide-in-from-bottom-2">
         <GraduationCap className="h-4 w-4 text-primary" />
         <div className="text-xs">
           <span className="font-medium">{walkthrough.title}</span>
@@ -280,6 +345,7 @@ export function WalkthroughPlayer() {
       {/* ── Card ── */}
       <div
         ref={cardRef}
+        data-walkthrough=""
         style={cardStyle}
         className={cn(
           "pointer-events-auto absolute w-[min(420px,calc(100vw-2rem))] overflow-x-hidden rounded-xl border bg-background shadow-2xl",
@@ -377,7 +443,7 @@ export function WalkthroughPlayer() {
           {/* The cue: what to physically do, separated from the explanation. */}
           {wantsClick && (
             <button
-              onClick={() => { setNudge((n) => n + 1); findAnchor(step.anchor)?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
+              onClick={() => { setNudge((n) => n + 1); locate(step)?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
               className="mt-3 flex w-full items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-primary/15"
             >
               <MousePointerClick className="h-4 w-4 shrink-0 motion-safe:animate-pulse" />
@@ -402,10 +468,9 @@ export function WalkthroughPlayer() {
             </div>
           )}
 
-          {!rect && step.anchor && (
+          {!rect && (step.anchor || step.find) && (
             <p className="mt-2 text-xs italic text-muted-foreground">
-              That control is not on screen right now — open the tab or screen it lives on and it
-              will light up.
+              Not on your screen right now: there is nothing of it today, or your role does not have it. It lights up when it appears.
             </p>
           )}
 

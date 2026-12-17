@@ -5,7 +5,7 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
@@ -98,7 +98,7 @@ class EncounterCreate(BaseModel):
     # Stage billing: the front desk bills registration (new patients) and the consultation before the patient
     # sees the doctor. The specialty / first visit vs follow-up are pre-filled (front-desk-quote) and can be changed.
     consultation_specialty: Optional[str] = None
-    visit_kind: Optional[str] = None            # initial | follow_up | review
+    visit_kind: Optional[str] = None            # initial | follow_up | review | other (nothing charged)
     # What the patient came for (royan_visit_purposes: consultation, specialist, antenatal, immunisation, procedure,
     # dressing, investigation) and the services picked for a service visit (vaccines, dressing, procedure).
     visit_purpose: Optional[str] = None
@@ -114,15 +114,23 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
     active-encounter lookup endpoint so the two can never drift apart."""
     existing = (
         db.table(TABLE_ENCOUNTERS)
-        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at")
+        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan")
         .eq("patient_id", patient_id)
         .neq("status", "discharged")
         .is_("external_source", None)
         .order("created_at", desc=True)
-        .limit(1)
+        .limit(5)
         .execute()
-    )
-    return existing.data[0] if existing.data else None
+    ).data or []
+    # One who went home to come back for a result is not on the queue: they can be seen for something else meanwhile.
+    return next((e for e in existing if e.get("results_plan") != "returning"), None)
+
+
+def _results_visit(patient_id: int | str) -> Optional[dict]:
+    """The visit a patient is to come back to for a result, if any (the desk offers it when they arrive)."""
+    rows = (db.table(TABLE_ENCOUNTERS).select("id,queue_number,status,created_at,consulting_doctor").eq("patient_id", patient_id)
+            .eq("results_plan", "returning").neq("status", "discharged").order("created_at", desc=True).limit(1).execute().data or [])
+    return rows[0] if rows else None
 
 
 class TriageRequest(BaseModel):
@@ -177,6 +185,9 @@ class EndConsultationRequest(BaseModel):
     # True: "see the patient again when the results are back" (the visit returns for review when the last result
     # arrives). False: "end consultation" (results arriving move the visit on to pharmacy / payment).
     review_results: bool = False
+    # With review_results: "waiting" - the patient stays in the hospital and keeps their place; "returning" - they go
+    # home and come back for the result another day.
+    results_plan: Optional[Literal["waiting", "returning"]] = None
 
 
 class EncounterNoteCreate(BaseModel):
@@ -244,6 +255,19 @@ def _resolve_author_name(user: dict) -> str:
         except Exception:
             logger.debug("Staff name lookup failed for %s", sub, exc_info=True)
     return user.get("email") or str(sub or "unknown")
+
+
+def mark_mine(notes: list, user: dict) -> list:
+    """Each note says whether the person reading it wrote it: only the writer can amend a note (client, 17 Dec 2026)."""
+    sub, staff = user.get("sub"), _resolve_staff_id_for_user(user)
+    for n in notes:
+        n["mine"] = bool((sub and str(n.get("author_id") or "") == str(sub)) or (staff and str(n.get("signed_by") or "") == str(staff)))
+    return notes
+
+
+def _only_the_writer(note: dict, user: dict) -> None:
+    if not mark_mine([note], user)[0]["mine"]:
+        raise HTTPException(status_code=403, detail=f"Only {note.get('author_name') or 'the person who wrote it'} can amend this note. Write your own note instead.")
 
 
 def _assert_transition(current: str, target: str) -> None:
@@ -941,6 +965,8 @@ def front_desk_walk_ins(purpose: str = Query(..., pattern="^(lab|scan)$"), user=
             r["patient_name"] = f"{r.pop('first_name') or ''} {r.pop('last_name') or ''}".strip()
             r["orders"] = _q(conn, orders_sql, (r["encounter_id"],))
             r["unbilled"] = sum(1 for o in r["orders"] if not o["billed"])
+    # once a test is added it is billed and waits in the order queue; the patient leaves this card (client, 17 Dec 2026)
+    rows = [r for r in rows if not r["orders"]]
     return {"walk_ins": rows, "count": len(rows)}
 
 
@@ -1133,7 +1159,7 @@ def get_active_encounter(patient_id: str, user=Depends(verify_jwt)):
     only after the fact. Accepts either a numeric patient id or an MRN, same
     as open_encounter above, since the Queue page's dialog collects a raw MRN."""
     resolved_id = _resolve_patient_id(patient_id)
-    return {"active_encounter": _find_active_encounter(resolved_id)}
+    return {"active_encounter": _find_active_encounter(resolved_id), "results_visit": _results_visit(resolved_id)}
 
 
 @router.get("/encounters")
@@ -1202,10 +1228,17 @@ def list_encounters(
     if within_hours:
         from datetime import timedelta as _td
         since = (datetime.now(timezone.utc) - _td(hours=within_hours)).isoformat()
-        query = query.gte("created_at", since)
+        # back today for a result from an earlier visit: on today's queue again
+        query = query.or_(f"created_at.gte.{since},results_returned_at.gte.{since}")
     if older_than_hours:
         from datetime import timedelta as _td
-        query = query.lt("created_at", (datetime.now(timezone.utc) - _td(hours=older_than_hours)).isoformat())
+        before = (datetime.now(timezone.utc) - _td(hours=older_than_hours)).isoformat()
+        query = query.lt("created_at", before).or_(f"results_returned_at.is.null,results_returned_at.lt.{before}")
+    if (within_hours or older_than_hours) and not status:
+        # gone home until the result is out: under "Coming back for results", not on the queue (30 days, then left open)
+        from datetime import timedelta as _td
+        month = (datetime.now(timezone.utc) - _td(days=30)).isoformat()
+        query = query.or_(f"results_plan.is.null,results_plan.neq.returning,created_at.lt.{month}")
     result = query.execute()
     encounters = _enrich_encounters(result.data or [])
 
@@ -1236,8 +1269,9 @@ def list_encounters(
         # Royan's flow (training, 2 Dec 2026): vitals -> pay the consultation -> doctor -> pay for what was ordered
         # -> services. Flag a patient who still owes before the doctor, so the queue shows "Pay first".
         e["pay_first"] = None
-        if e["amount_owed"] > 0 and e.get("status") in PRE_DOCTOR_STATUSES:
-            c = stage_billing.visit_clearance(e["id"])
+        back = e.get("status") == "awaiting_results" and bool(e.get("results_returned_at"))
+        if e["amount_owed"] > 0 and (e.get("status") in PRE_DOCTOR_STATUSES or back):
+            c = stage_billing.visit_clearance(e["id"], desk_only=back)
             if not c["ok"]:
                 e["pay_first"] = {"owed": c.get("owed", e["amount_owed"]), "bills": c.get("bills", []), "reason": c["reason"]}
     return {"encounters": encounters, "count": len(encounters)}
@@ -1255,6 +1289,110 @@ def _hold_until_paid(encounter: dict) -> None:
     if encounter.get("status") in PRE_DOCTOR_STATUSES:
         from src.services import stage_billing
         stage_billing.require_visit_clearance(encounter["id"])
+    elif encounter.get("status") == "awaiting_results" and encounter.get("results_returned_at"):
+        from src.services import stage_billing      # back on another day: the result review is paid first
+        stage_billing.require_visit_clearance(encounter["id"], desk_only=True)
+
+
+# ── Waiting for a result (client, 17 Dec 2026) ──────────────────────────────────────────────────────────────────────
+# The patient keeps the same visit and the same number. Waiting in the hospital: they stay on the queue, the doctor reads
+# the result and calls them in (the board shows it), nothing more is charged. Gone home: the visit waits under "Coming
+# back for results"; when they arrive the desk presses one button and they are on the queue again. Another day, the
+# result review is charged; the same day, nothing.
+
+@router.post("/encounters/{encounter_id}/results-call")
+def call_for_results(encounter_id: int, payload: CallPatientRequest, user=Depends(verify_jwt)):
+    """The doctor has read the result and will see the patient now: it shows on the queue and on the waiting-room board."""
+    enc = _get_encounter(encounter_id)
+    if enc["status"] not in ("awaiting_results", "lab_ordered"):
+        raise HTTPException(status_code=409, detail="This patient is not waiting for a result")
+    if enc.get("results_plan") == "returning":
+        raise HTTPException(status_code=409, detail="This patient went home and has not come back yet - the front desk marks them as back when they arrive")
+    _hold_until_paid(enc)
+    up = {"results_called_at": datetime.now(timezone.utc).isoformat(), "results_called_by": user.get("sub")}
+    if payload.room:
+        up["consulting_room"] = payload.room
+    db.table(TABLE_ENCOUNTERS).update(up).eq("id", encounter_id).execute()
+    invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
+    audit_event("patient_called_for_results", {"room": payload.room}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    name = _enrich_encounters([enc])[0].get("patient_name")
+    realtime_hub.publish("encounter_updates", {
+        "event": "results_called", "encounter_id": encounter_id, "queue_number": enc.get("queue_number"), "patient_name": name,
+        "room": payload.room or enc.get("consulting_room"), "doctor": enc.get("consulting_doctor"),
+    })
+    return {"ok": True, "encounter_id": encounter_id, "room": payload.room or enc.get("consulting_room")}
+
+
+class ResultsPlan(BaseModel):
+    plan: Literal["waiting", "returning"]
+
+
+@router.post("/encounters/{encounter_id}/results-plan")
+def set_results_plan(encounter_id: int, payload: ResultsPlan, user=Depends(verify_jwt)):
+    """A patient waiting for a result decides to go home and come back for it (or to wait after all)."""
+    enc = _get_encounter(encounter_id)
+    if enc["status"] not in ("lab_ordered", "awaiting_results"):
+        raise HTTPException(status_code=409, detail="This patient is not waiting for a result")
+    if payload.plan == "waiting" and enc.get("results_plan") == "returning":
+        return results_return(encounter_id, user)
+    db.table(TABLE_ENCOUNTERS).update({"results_plan": payload.plan, "review_after_results": True, "results_called_at": None}).eq("id", encounter_id).execute()
+    invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
+    audit_event("results_plan_set", {"plan": payload.plan}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    realtime_hub.publish("encounter_updates", {"event": "results_plan", "encounter_id": encounter_id, "queue_number": enc.get("queue_number")})
+    return {"ok": True, "encounter_id": encounter_id, "plan": payload.plan}
+
+
+@router.get("/results-returns")
+def list_results_returns(user=Depends(verify_jwt)):
+    """Patients who went home to come back for a result: is it out yet, and their phone number to tell them."""
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        rows = _q(conn, """
+            SELECT e.id, e.queue_number, e.status, e.created_at, e.consulting_doctor, p.id AS patient_id, p.mrn, p.phone,
+                   trim(concat_ws(' ', p.first_name, p.last_name)) AS patient_name,
+                   (e.created_at AT TIME ZONE 'Africa/Lagos')::date = (now() AT TIME ZONE 'Africa/Lagos')::date AS same_day,
+                   (SELECT string_agg(o.test_name, ', ' ORDER BY o.id) FROM royan_lab_orders o WHERE o.encounter_id = e.id
+                     AND o.status NOT IN ('resulted','sent_out','cancelled')) AS labs_out,
+                   (SELECT string_agg(o.test_name, ', ' ORDER BY o.id) FROM royan_radiology_orders o WHERE o.encounter_id = e.id
+                     AND o.status NOT IN ('reported','completed','cancelled')) AS scans_out
+            FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
+            WHERE e.results_plan = 'returning' AND e.status <> 'discharged' AND e.external_source IS NULL
+            ORDER BY (e.status = 'awaiting_results') DESC, e.created_at DESC LIMIT 200""")
+    for r in rows:
+        r["still_out"] = ", ".join(x for x in (r.pop("labs_out"), r.pop("scans_out")) if x) or None
+        r["ready"] = not r["still_out"]
+    return {"visits": rows, "count": len(rows), "ready": sum(1 for r in rows if r["ready"])}
+
+
+@router.post("/encounters/{encounter_id}/results-return")
+def results_return(encounter_id: int, user=Depends(verify_jwt)):
+    """The patient is back for the result: the same visit goes on, on today's queue. On another day than the visit the
+    result review is billed (never a new consultation); the same day nothing is charged."""
+    from zoneinfo import ZoneInfo
+    enc = _get_encounter(encounter_id)
+    if enc.get("results_plan") != "returning" or enc["status"] == "discharged":
+        raise HTTPException(status_code=409, detail="This visit is not waiting for the patient to come back")
+    lagos = ZoneInfo("Africa/Lagos")
+    today = datetime.now(lagos).date()
+    other_day = datetime.fromisoformat(str(enc["created_at"]).replace("Z", "+00:00")).astimezone(lagos).date() != today
+    number = enc.get("queue_number") or ""
+    up = {"results_plan": "waiting", "review_after_results": True, "results_called_at": None, "results_returned_at": datetime.now(timezone.utc).isoformat()}
+    if other_day and number and not number.endswith("R"):
+        up["queue_number"] = number = f"{number}R"        # today has its own OPD-003: the returning one reads OPD-003R
+    db.table(TABLE_ENCOUNTERS).update(up).eq("id", encounter_id).execute()
+    bill = None
+    if other_day:
+        from src.services import stage_billing
+        try:
+            bill = (stage_billing.bill_result_review(encounter_id, user, today.isoformat()) or {}).get("bill")
+        except Exception as exc:
+            logger.exception("Result review bill failed for encounter %s: %s", encounter_id, exc)
+            bill = {"error": "The result review could not be billed - the cashier can raise it from the visit."}
+    invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
+    audit_event("patient_back_for_results", {"other_day": other_day, "bill": (bill or {}).get("bill_number")}, actor_id=user.get("sub"),
+                subject_type="encounter", subject_id=str(encounter_id))
+    realtime_hub.publish("encounter_updates", {"event": "back_for_results", "encounter_id": encounter_id, "queue_number": number})
+    return {"ok": True, "encounter_id": encounter_id, "queue_number": number, "other_day": other_day, "bill": bill}
 
 
 @router.get("/encounters/{encounter_id}")
@@ -1282,7 +1420,7 @@ def get_encounter(encounter_id: int, user=Depends(verify_jwt)):
     prescriptions = db.table(TABLE_PRESCRIPTIONS).select("*").eq("encounter_id", encounter_id).order("prescribed_at", desc=True).execute().data or []
     rx_ids = [row["id"] for row in prescriptions if row.get("id") is not None]
     dispensing = (
-        db.table(TABLE_DISPENSING).select("*").in_("prescription_id", rx_ids).execute().data or []
+        db.table(TABLE_DISPENSING).select("*").in_("prescription_id", rx_ids).gt("quantity_dispensed", 0).execute().data or []
         if rx_ids else []
     )
 
@@ -1293,7 +1431,23 @@ def get_encounter(encounter_id: int, user=Depends(verify_jwt)):
         if bill_ids else []
     )
 
+    # what Hope's doctor ordered that day (the pharmacy's sale says only what was handed over)
+    doctor_orders: list = []
+    if encounter.get("external_source") == "hope" and encounter.get("patient_id") and encounter.get("created_at"):
+        try:
+            from src.routers.dept_history import orders_of_day
+            doctor_orders = orders_of_day(encounter["patient_id"], datetime.fromisoformat(str(encounter["created_at"]).replace("Z", "+00:00")).date())
+        except Exception as exc:
+            logger.warning("doctor orders of visit %s: %s", encounter_id, exc)
+
+    from src.fin.db import tx as _tx
+    from src.routers.scanned_notes import for_encounter
+    with _tx() as conn:
+        scanned = for_encounter(conn, encounter_id)
+
     return {
+        "doctor_orders": doctor_orders,
+        "scanned_notes": scanned,
         "encounter": _enrich_encounters([encounter])[0],
         "vitals": vitals,
         "notes": notes,
@@ -1439,7 +1593,13 @@ def record_consultation(encounter_id: int, payload: ConsultRequest, user=Depends
         "diagnosis_codes": payload.diagnosis_codes or [],
         "diagnosis_notes": payload.diagnosis_notes,
         "consultation_at": datetime.now(timezone.utc).isoformat(),
+        "results_plan": None, "results_called_at": None,
     }
+    if encounter["status"] == "awaiting_results":      # the same consultation goes on: its time and the doctor's diagnosis stay
+        updates.pop("consultation_at")
+        for k in ("diagnosis_codes", "diagnosis_notes"):
+            if not updates[k]:
+                updates.pop(k)
     db.table(TABLE_ENCOUNTERS).update(updates).eq("id", encounter_id).execute()
     invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
     audit_event("encounter_consulting", {"doctor": doctor_name, "doctor_id": doctor_id}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
@@ -1510,23 +1670,29 @@ def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=De
         db.table(TABLE_RADIOLOGY_ORDERS).select("id").eq("encounter_id", encounter_id)
         .not_in("status", ["reported", "completed", "cancelled"]).execute().data or []
     )
-    pending_rx = (
-        db.table(TABLE_PRESCRIPTIONS).select("id").eq("encounter_id", encounter_id)
+    pending_rx = [r for r in (
+        db.table(TABLE_PRESCRIPTIONS).select("id,status,is_open").eq("encounter_id", encounter_id)
         .in_("status", ["pending", "partially_dispensed"]).execute().data or []
-    )
+    ) if not (r.get("is_open") and r["status"] == "partially_dispensed")]     # a ward drug already being given holds nobody
 
     if payload.force_status:
         target, reason = payload.force_status, "clinician override"
     elif pending_labs:
         target, reason = "lab_ordered", (f"{len(pending_labs)} lab order(s) awaiting result - "
-                                         + ("the doctor sees the patient again when they are back" if payload.review_results
+                                         + ("the patient comes back for them another day" if payload.results_plan == "returning"
+                                            else "the doctor sees the patient again when they are back" if payload.review_results or payload.results_plan
                                             else "the visit moves on when they are back"))
     elif pending_rx:
         target, reason = "pharmacy_dispensing", f"{len(pending_rx)} prescription(s) pending dispensing"
     else:
         target, reason = "billing_pending", "no pending labs or prescriptions"
 
+    review = bool(payload.review_results or payload.results_plan)
+    plan = {"review_after_results": review, "results_called_at": None,
+            "results_plan": (payload.results_plan or "waiting") if review and pending_labs else None}
     if target == encounter["status"]:
+        db.table(TABLE_ENCOUNTERS).update(plan).eq("id", encounter_id).execute()     # the doctor may only be changing the plan
+        realtime_hub.publish("encounter_updates", {"event": "results_plan", "encounter_id": encounter_id, "queue_number": encounter.get("queue_number")})
         # Already exactly where the evidence says it should be (e.g. doctor
         # re-clicks End Consultation on an encounter still awaiting a lab
         # result) — no transition needed; most statuses have no self-loop in
@@ -1545,7 +1711,7 @@ def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=De
         "status": target,
         "paused_at": None,
         "paused_reason": None,
-        "review_after_results": bool(payload.review_results),
+        **plan,
     }).eq("id", encounter_id).execute()
     invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
     invalidate_patient_context(encounter["patient_id"])
@@ -1606,11 +1772,11 @@ def advance_encounter(encounter_id: int, payload: AdvanceRequest, user=Depends(v
 
 
 @router.get("/encounters/{encounter_id}/discharge-summary/draft")
-def discharge_summary_draft(encounter_id: int, user=Depends(verify_jwt)):
+def discharge_summary_draft(encounter_id: int, disposition: Optional[str] = None, user=Depends(verify_jwt)):
     """Item 4.4: the discharge summary written out from the visit, for the doctor to edit (or ignore)."""
     from src.services import discharge_summary as ds
     try:
-        return ds.draft(encounter_id)
+        return ds.draft(encounter_id, disposition)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 
@@ -1639,7 +1805,9 @@ def assert_summary_finished(text: Optional[str]) -> None:
 @router.post("/encounters/{encounter_id}/discharge")
 def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depends(verify_jwt)):
     encounter = _get_encounter(encounter_id)
-    _assert_transition(encounter["status"], "discharged")
+    # A patient in a bed can go home from any step: the ward moves back and forth between them all stay (client, 17 Dec 2026)
+    if not encounter.get("bed_id") or encounter["status"] == "discharged":
+        _assert_transition(encounter["status"], "discharged")
     assert_summary_finished(payload.discharge_summary)
 
     has_note = db.table(TABLE_ENCOUNTER_NOTES).select("id").eq("encounter_id", encounter_id).limit(1).execute().data
@@ -1662,6 +1830,15 @@ def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depen
         "discharge_at": now,
     }
     db.table(TABLE_ENCOUNTERS).update(updates).eq("id", encounter_id).execute()
+    if encounter.get("bed_id"):      # the bed goes with them, as it does when the ward discharges
+        db.table("royan_beds").update({"status": "available", "current_patient_id": None, "current_encounter_id": None,
+                                       "admitted_at": None}).eq("current_encounter_id", encounter_id).execute()
+        try:
+            from src.services.hope_inpatients import close_stay
+            close_stay(encounter_id)
+        except Exception as exc:
+            logger.warning("Closing the Hope stay of encounter %s failed: %s", encounter_id, exc)
+        invalidate_cache_tags("hospital", "wards", "queue")
     audit_event("encounter_discharged", {"summary_len": len(payload.discharge_summary)}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
     realtime_hub.publish("encounter_updates", {
         "event": "encounter_discharged",
@@ -1725,7 +1902,7 @@ def add_encounter_note(encounter_id: int, payload: EncounterNoteCreate, user=Dep
     if not content:
         raise HTTPException(status_code=422, detail="Note must have content or at least one SOAP field")
 
-    signed_by = payload.signed_by or _resolve_staff_id_for_user(user)
+    signed_by = _resolve_staff_id_for_user(user)   # whoever writes it signs it, never another name
 
     data = {
         "encounter_id": encounter_id,
@@ -1802,7 +1979,7 @@ def list_encounter_notes(encounter_id: int, user=Depends(verify_jwt)):
             for n in notes:
                 n.setdefault("addenda", [])
 
-    return {"notes": notes, "count": len(notes), "signatures": attach_signatures(notes)}
+    return {"notes": mark_mine(notes, user), "count": len(notes), "signatures": attach_signatures(notes)}
 
 
 class NoteAddendumCreate(BaseModel):
@@ -1832,7 +2009,7 @@ def add_note_addendum(
 
     note = (
         db.table(TABLE_ENCOUNTER_NOTES)
-        .select("id,encounter_id")
+        .select("id,encounter_id,author_id,author_name,signed_by")
         .eq("id", note_id)
         .execute()
         .data
@@ -1841,6 +2018,7 @@ def add_note_addendum(
         raise HTTPException(status_code=404, detail=f"Note {note_id} not found")
     if note[0]["encounter_id"] != encounter_id:
         raise HTTPException(status_code=400, detail="Note does not belong to this encounter")
+    _only_the_writer(note[0], user)
 
     row = {
         "note_id": note_id,
@@ -1893,6 +2071,7 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
     note = rows[0]
     if note["encounter_id"] != encounter_id:
         raise HTTPException(status_code=400, detail="Note does not belong to this encounter")
+    _only_the_writer(note, user)
     fields = ("subjective", "objective", "assessment", "plan", "content")
     changes = {k: getattr(payload, k) for k in fields if getattr(payload, k) is not None and getattr(payload, k) != note.get(k)}
     if not changes:
@@ -2361,6 +2540,11 @@ def list_inpatients(user=Depends(verify_jwt)):
 
     now = datetime.now(timezone.utc)
     emergencies = _open_emergencies(eids)
+    try:      # carried over from Hope: the bed's own time is when they were confirmed here
+        from src.services.hope_inpatients import first_admitted
+        came_in = first_admitted([int(i) for i in eids if i])
+    except Exception:
+        came_in = {}
     out = []
     for b in beds:
         pt = patient_map.get(b.get("current_patient_id")) or {}
@@ -2400,6 +2584,9 @@ def list_inpatients(user=Depends(verify_jwt)):
             "room_name": room.get("name"),
             "bed_number": b.get("bed_number"),
             "admitted_at": b.get("admitted_at"),
+            "hope_admitted_at": came_in.get(b.get("current_encounter_id")),
+            "stay_nights": max(nights, (now.date() - datetime.fromisoformat(came_in[b["current_encounter_id"]]).date()).days)
+                           if came_in.get(b.get("current_encounter_id")) else nights,
             "nights": nights,
             "daily_rate": rate,
             "room_charges": room_total,
@@ -2494,7 +2681,12 @@ def encounter_activity(encounter_id: int, limit: int = Query(300, ge=1, le=1000)
             nt = (n.get("note_type") or "note").replace("_", " ")
             title = ("Nursing note" if nt == "nursing" else f"{nt.capitalize()} note") + (f" · {n['note_title']}" if n.get("note_title") else "")
             add("nursing_note" if nt == "nursing" else "note", n.get("created_at"), title, _note_text(n),
-                n.get("author_name") or n.get("author_id"), "signed" if n.get("signed_at") else None, id=n["id"])
+                n.get("author_name") or n.get("author_id"),
+                " · ".join(x for x in (n.get("signed_at") and "signed", n.get("corrected_at") and "modified") if x) or None, id=n["id"])
+        for s in _q(conn, "SELECT * FROM royan_patient_documents WHERE encounter_id = %s AND removed_at IS NULL AND file_path IS NOT NULL", E):
+            add("nursing_note" if s["kind"] == "nursing_note" else "note", s["created_at"], s["description"] or "Scanned document",
+                "\n".join(x for x in (s.get("written_by") and f"Written by {s['written_by']}", s.get("comment")) if x),
+                s.get("uploaded_by_name"), None, id=f"doc{s['id']}", document_id=s["id"])
         for n in _q(conn, "SELECT * FROM royan_specialist_notes WHERE encounter_id = %s", E):
             add("note", n.get("noted_at"), f"{(n.get('specialty') or 'Specialist').capitalize()} note",
                 "\n".join(x for x in (n.get("assessment") and f"A: {n['assessment']}", n.get("plan") and f"P: {n['plan']}") if x),
@@ -2511,7 +2703,7 @@ def encounter_activity(encounter_id: int, limit: int = Query(300, ge=1, le=1000)
                 + (f"\n{p['special_instructions']}" if p.get("special_instructions") else ""),
                 p.get("asked_by_name") or p.get("prescribed_by_id") or p.get("prescribed_by"), p.get("status"), id=p["id"])
         if rx:
-            for d in _q(conn, "SELECT * FROM royan_dispensing WHERE prescription_id = ANY(%s)", ([p["id"] for p in rx],)):
+            for d in _q(conn, "SELECT * FROM royan_dispensing WHERE prescription_id = ANY(%s) AND quantity_dispensed > 0", ([p["id"] for p in rx],)):
                 add("dispensed", d.get("dispensed_at"), f"Dispensed {d.get('drug_name') or ''}".strip(),
                     f"{_qty(d.get('quantity_dispensed'))} {d.get('unit') or ''}".strip(), d.get("dispensed_by"), id=d["id"])
         for l in _q(conn, """SELECT l.*, r.requested_at, r.requested_by_name, r.requested_by, r.issued_at, r.collected_by, r.cancelled_reason,

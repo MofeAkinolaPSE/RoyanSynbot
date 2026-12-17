@@ -318,10 +318,10 @@ def _advance_encounter_after_result(encounter_id: Optional[int]) -> None:
         # Otherwise the consultation is over: on to the pharmacy if drugs are waiting, else to payment / discharge.
         target = "awaiting_results"
         if enc[0].get("review_after_results") is False:
-            rx_pending = (
-                db.table(TABLE_PRESCRIPTIONS).select("id").eq("encounter_id", encounter_id)
-                .in_("status", ["pending", "partially_dispensed"]).limit(1).execute().data
-            )
+            rx_pending = [r for r in (
+                db.table(TABLE_PRESCRIPTIONS).select("id,status,is_open").eq("encounter_id", encounter_id)
+                .in_("status", ["pending", "partially_dispensed"]).execute().data or []
+            ) if not (r.get("is_open") and r["status"] == "partially_dispensed")]
             target = "pharmacy_dispensing" if rx_pending else "billing_pending"
         db.table(TABLE_ENCOUNTERS).update({
             "status": target,

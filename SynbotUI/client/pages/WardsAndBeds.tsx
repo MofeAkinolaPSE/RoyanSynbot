@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -302,14 +303,14 @@ export default function WardsAndBeds() {
                           {bed.patient_name ? (
                             <div className="flex flex-col">
                               <span className="font-medium">{bed.patient_name}</span>
-                              {bed.patient_mrn && <span className="font-mono text-xs text-muted-foreground">{bed.patient_mrn}</span>}
+                              {bed.patient_mrn && <span className="font-mono text-xs text-muted-foreground"><Mrn v={bed.patient_mrn} /></span>}
                             </div>
                           ) : bed.current_patient_id ? (
                             <span className="text-muted-foreground/50 italic">Empty</span>
                           ) : "—"}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">
-                          {bed.admitted_at ? new Date(bed.admitted_at).toLocaleDateString() : "—"}
+                          {bed.admitted_at ? new Date((bed as any).hope_admitted_at ?? bed.admitted_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—"}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground max-w-[120px] truncate">{bed.notes ?? "—"}</TableCell>
                       </TableRow>

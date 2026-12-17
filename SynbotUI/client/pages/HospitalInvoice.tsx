@@ -49,15 +49,14 @@ const plain = (v: any) => num(v).toLocaleString("en-NG", { maximumFractionDigits
 const method = (m?: string) => ({ pos: "Debit Card", card: "Debit Card", transfer: "Bank Transfer", cash: "Cash" } as Record<string, string>)[String(m ?? "").toLowerCase()]
   ?? String(m ?? "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
-export function Letterhead({ company }: { company: string }) {
+export function Letterhead({ company, compact }: { company: string; compact?: boolean }) {
   const c = companyOf(company);
   return (
-    <div className="flex items-start justify-between gap-6 border-b-2 border-gray-800 pb-3 mb-4">
+    <div className={`flex items-center justify-between gap-4 border-b-2 border-gray-800 ${compact ? "mb-2 pb-1.5" : "mb-4 pb-3"}`}>
       <div className="flex items-center gap-3 min-w-0">
-        {/* the logo carries the brand; the name is kept for screen readers and as a fallback */}
-        <img src={c.logo} alt={c.short} className="h-16 w-auto max-w-[220px] object-contain" />
+        <img src={c.logo} alt={c.short} className={`${compact ? "h-11 max-w-[130px]" : "h-16 max-w-[200px]"} w-auto shrink-0 object-contain`} />
         <div className="min-w-0">
-          <h1 className="sr-only">{c.name}</h1>
+          <h1 className={`${compact ? "text-base" : "text-xl"} font-bold uppercase leading-tight`}>{c.name}</h1>
           <p className="text-xs text-gray-600">{c.address}</p>
         </div>
       </div>
@@ -68,7 +67,7 @@ export function Letterhead({ company }: { company: string }) {
   );
 }
 
-export function Toolbar({ label, brand, onBrand }: { label: string; brand?: Brand; onBrand?: (b: Brand) => void }) {
+export function Toolbar({ label, brand, onBrand, children }: { label: string; brand?: Brand; onBrand?: (b: Brand) => void; children?: ReactNode }) {
   const navigate = useNavigate();
   return (
     <div className="print:hidden sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-2.5">
@@ -76,6 +75,7 @@ export function Toolbar({ label, brand, onBrand }: { label: string; brand?: Bran
         <ArrowLeft className="h-3.5 w-3.5" /> Back
       </Button>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {children}
         {brand && onBrand && <LetterheadSwitch value={brand} onChange={onBrand} />}
         <Button size="sm" className="gap-1.5" onClick={() => window.print()}>
           <Printer className="h-3.5 w-3.5" /> {label}
@@ -361,21 +361,22 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
         </div>
       </div>
       <Toolbar label="Print receipt" brand={brand} onBrand={setBrand} />
-      <div className={`${slip ? "max-w-[302px] p-3 text-[11px]" : "max-w-[720px] p-8 text-sm"} mx-auto my-6 rounded-md border bg-white text-black shadow-lg print:my-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none`}>
+      <div className={`${slip ? "max-w-[302px] p-3 text-[11px]" : "max-w-[720px] p-5 text-[12.5px] leading-snug"} mx-auto my-6 rounded-md border bg-white text-black shadow-lg print:my-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none`}>
         {slip ? (
           <div className="mb-2 border-b border-dashed border-gray-500 pb-2 text-center">
             <img src={c.logo} alt={c.short} className="mx-auto h-10 w-auto object-contain" />
+            <p className="mt-0.5 text-xs font-bold uppercase leading-tight">{c.name}</p>
             <p className="mt-1 leading-tight">{c.address}</p>
             <p className="leading-tight">{c.contacts[0]}</p>
           </div>
-        ) : <Letterhead company={brand} />}
+        ) : <Letterhead company={brand} compact />}
 
-        <div className={`flex items-center justify-between ${slip ? "mb-2" : "mb-4"}`}>
-          <h2 className={`${slip ? "text-sm" : "text-xl"} font-bold tracking-[0.25em]`}>RECEIPT</h2>
+        <div className="mb-1.5 flex items-center justify-between">
+          <h2 className={`${slip ? "text-sm" : "text-base"} font-bold tracking-[0.25em]`}>RECEIPT</h2>
           <span className="font-mono font-semibold">{r.receipt_number ?? `#${r.id}`}</span>
         </div>
 
-        <div className={`grid ${slip ? "grid-cols-1 gap-0.5" : "grid-cols-2 gap-x-8 gap-y-1"} mb-3`}>
+        <div className={`grid ${slip ? "grid-cols-1 gap-0.5" : "grid-cols-2 gap-x-8 gap-y-0"} mb-1.5`}>
           {row("Date", when)}
           {row("Bill no.", bill.bill_number)}
           {row("Patient", <span className="uppercase">{patientName}</span>)}
@@ -385,57 +386,57 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
         <table className="w-full border-collapse">
           <thead>
             <tr className="border-y border-gray-700 text-left">
-              <th className="py-1 font-semibold">Item</th>
-              {!slip && <th className="py-1 text-right font-semibold">Unit price</th>}
-              <th className="py-1 text-right font-semibold">Qty</th>
-              <th className="py-1 text-right font-semibold">Amount</th>
+              <th className="py-0.5 font-semibold">Item</th>
+              {!slip && <th className="py-0.5 text-right font-semibold">Unit price</th>}
+              <th className="py-0.5 text-right font-semibold">Qty</th>
+              <th className="py-0.5 text-right font-semibold">Amount</th>
             </tr>
           </thead>
           <tbody>
             {items.map((it: any) => (
               <tr key={it.id} className="border-b border-gray-200 align-top">
-                <td className="py-1 pr-2">{it.description}</td>
-                {!slip && <td className="py-1 text-right">{plain(it.unit_price)}</td>}
-                <td className="py-1 text-right">{plain(it.quantity)}</td>
-                <td className="py-1 text-right">{plain(it.gross_amount ?? num(it.quantity) * num(it.unit_price))}</td>
+                <td className="py-px pr-2">{it.description}</td>
+                {!slip && <td className="py-px text-right">{plain(it.unit_price)}</td>}
+                <td className="py-px text-right">{plain(it.quantity)}</td>
+                <td className="py-px text-right">{plain(it.gross_amount ?? num(it.quantity) * num(it.unit_price))}</td>
               </tr>
             ))}
           </tbody>
         </table>
 
-        <div className={`ml-auto mt-2 space-y-0.5 ${slip ? "w-full" : "w-64"}`}>
+        <div className={`ml-auto mt-1 ${slip ? "w-full space-y-0.5" : "w-64"}`}>
           {num(bill.discount) > 0 && row("Discount", `- ${plain(bill.discount)}`)}
           {num(bill.hmo_covered) > 0 && row("HMO covered", `- ${plain(bill.hmo_covered)}`)}
           {row("Total bill", naira(totalBill), true)}
           {previous > 0 && row("Paid before", naira(previous))}
-          <div className="my-1 border-t border-gray-700" />
+          <div className="my-0.5 border-t border-gray-700" />
           {row(`Paid now (${method(r.payment_method)})`, naira(r.amount), true)}
           {r.reference && row("Reference", r.reference)}
           {row("Balance", naira(balance), true)}
         </div>
 
         {r.amount_in_words && (
-          <p className="mt-3 rounded border border-gray-400 px-2 py-1 text-center">
+          <p className={`${slip ? "mt-3" : "mt-1.5"} rounded border border-gray-400 px-2 py-0.5 text-center`}>
             Received with thanks from <span className="font-semibold uppercase">{patientName}</span> the sum of <span className="font-semibold">{r.amount_in_words}</span>.
           </p>
         )}
 
-        <div className={`mt-8 grid ${slip || !r.patient_signature ? "grid-cols-1" : "grid-cols-2 gap-10"} ${!slip && !r.patient_signature ? "ml-auto w-56" : ""} gap-4 text-xs`}>
+        <div className={`${slip ? "mt-6" : "mt-2"} grid ${slip || !r.patient_signature ? "grid-cols-1" : "grid-cols-2 gap-10"} ${!slip && !r.patient_signature ? "ml-auto w-56" : ""} gap-4 text-xs`}>
           <Signatory label="Cashier" person={r.received_by_person} hideName={!showName} />
           {/* the patient's signature, when taken (signing tablet or the cashier's screen, after paying); no empty line otherwise */}
           {r.patient_signature && <Signatory label="Patient" person={{ signature: r.patient_signature, name: patientName }} />}
         </div>
         {voided && <p className="mt-6 text-center text-lg font-bold text-red-600">VOID — {r.void_reason}</p>}
-        <p className="mt-4 text-center text-[10px] text-gray-500">Thank you. Please keep this receipt.</p>
+        <p className="mt-1 text-center text-[10px] text-gray-500">Thank you. Please keep this receipt.</p>
       </div>
     </div>
   );
 }
 
 /** Royan's HMO claims form, filled from the visit; the patient's signature is the one taken on the pharmacy tablet. */
-export function ClaimsForm({ f, embedded = false, onSign, onShowSigned }: {
+export function ClaimsForm({ f, embedded = false, compact = false, onShowSigned }: {
   f: any; embedded?: boolean;
-  onSign?: () => void;                          // the signing tablet: the patient's line can be tapped
+  compact?: boolean;                            // on a screen: no empty medication lines
   onShowSigned?: (signed: boolean) => void;     // the full page: switch to the copy the patient signed
 }) {
   const [brand, setBrand] = useState<Brand>(normaliseBrand(f.company));
@@ -443,7 +444,7 @@ export function ClaimsForm({ f, embedded = false, onSign, onShowSigned }: {
   const sum = (rows: any[]) => rows.reduce((n, r) => n + num(r.cost), 0);
   const names = (rows: any[]) => rows.map((r) => r.description).join(", ");
   const medications: any[] = f.medications ?? [];
-  const blanks = Math.max(0, 12 - medications.length);
+  const blanks = compact ? 0 : Math.max(0, 12 - medications.length);
   const line = "border-b border-dotted border-gray-500 flex-1 px-1 max-sm:min-w-[6rem]";   // on a phone the answer goes under its label
   const field = (label: string, value: any) => (
     <div className="flex min-w-0 flex-1 items-end gap-1 max-sm:basis-full max-sm:flex-wrap"><span className="whitespace-nowrap">{label}:</span><span className={line}>{value ?? ""}</span></div>
@@ -514,38 +515,13 @@ export function ClaimsForm({ f, embedded = false, onSign, onShowSigned }: {
             </dl>
           </div>
         ) : <div className="mt-4 text-sm">{field("Clinical Summary", f.clinical_summary)}</div>}
-        <div className="mt-12 grid grid-cols-3 gap-5 text-sm">
-          <div className="text-center">
-            <div className="flex h-12 items-end justify-center border-b border-dotted border-gray-600">
-              {f.officer_signature_url && <img src={f.officer_signature_url} alt="HMO officer's signature" className="max-h-12 object-contain" />}
-            </div>
-            <p className="italic">Authorized HMO Officer's Signature</p>
-            {f.verified_by && (
-              <p className="text-xs"><span className="font-semibold">{f.officer_name ?? f.verified_by}</span>{f.officer_title ? `, ${f.officer_title}` : ""} · {fmtDate(f.verified_at)}</p>
-            )}
+        {/* only the patient signs (client, 17 Dec 2026); the pharmacist and the HMO officer confirm on screen, for the record */}
+        <div className="mt-12 ml-auto w-64 text-center text-sm">
+          <div className="flex h-12 items-end justify-center border-b border-dotted border-gray-600">
+            {f.patient_signature_url && <img src={f.patient_signature_url} alt="Patient's signature" className="max-h-12 object-contain" />}
           </div>
-          <div className="text-center">
-            <div className="flex h-12 items-end justify-center border-b border-dotted border-gray-600">
-              {f.pharmacist_signature_url && <img src={f.pharmacist_signature_url} alt="Pharmacist's signature" className="max-h-12 object-contain" />}
-            </div>
-            <p className="italic">Pharmacist's Signature</p>
-            {f.pharmacist_signed_at && (
-              <p className="text-xs"><span className="font-semibold">{f.pharmacist_name}</span> · {fmtDate(f.pharmacist_signed_at)}</p>
-            )}
-          </div>
-          <div className="text-center">
-            {onSign ? (
-              <button type="button" onClick={onSign} className="flex h-12 w-full items-center justify-center rounded-md border-2 border-dashed border-primary bg-primary/10 font-semibold text-primary">
-                Tap here to sign
-              </button>
-            ) : (
-              <div className="flex h-12 items-end justify-center border-b border-dotted border-gray-600">
-                {f.patient_signature_url && <img src={f.patient_signature_url} alt="Patient's signature" className="max-h-12 object-contain" />}
-              </div>
-            )}
-            <p className="italic">Patient's Signature</p>
-            {f.patient_signature_url && f.signed_at && <p className="text-xs">{fmtDate(f.signed_at)}</p>}
-          </div>
+          <p className="italic">Patient's Signature</p>
+          {f.patient_signature_url && f.signed_at && <p className="text-xs">{fmtDate(f.signed_at)}</p>}
         </div>
         {f.dispensed_by && <p className="mt-3 text-xs">Drugs dispensed by: <span className="font-semibold">{f.dispensed_by}</span> (Pharmacy)</p>}
         <p className="mt-6 text-xs text-gray-500">Bill {f.bill_number} · Hospital No. {f.mrn ?? "—"}</p>

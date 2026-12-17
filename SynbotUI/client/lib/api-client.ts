@@ -649,6 +649,7 @@ export const api = {
       unit?: string;
       job_title?: string;
       hidden_pages?: string[];
+      books_companies?: string[];
     }) => sendJson<any>("/users", "POST", payload),
     resetPassword: (
       userId: string,
@@ -679,6 +680,8 @@ export const api = {
         attestation_text: string;
       },
     ) => sendJson<any>(`/users/${userId}/status`, "PATCH", payload),
+    /** Whose books they may open: RHL (Roy Books), SCN (Scancare Books). */
+    setBooks: (userId: string, companies: string[], reason: string) => sendJson<any>(`/users/${userId}/books`, "PATCH", { companies, reason }),
     setRoles: (userId: string, roles: string[], reason: string, hidden_pages?: string[]) =>
       sendJson<any>(`/users/${userId}/roles`, "PATCH", { roles, reason, hidden_pages }),
   },
@@ -1521,7 +1524,10 @@ export const api = {
   // The calendar over the records (reportGUide.md s10)
   hospitalCalendar: {
     feed: (from: string, to: string, sources?: string[]) =>
-      fetchRaw<any>(`/calendar/hospital?${new URLSearchParams({ from, to, ...(sources?.length ? { sources: sources.join(",") } : {}) })}`),
+      fetchRaw<any>(`/calendar/hospital?${new URLSearchParams({ from, to, ...(sources ? { sources: sources.join(",") } : {}) })}`),
+    addEvent: (p: { title: string; date: string; end_date?: string; time?: string; place?: string; note?: string; holiday?: boolean }) =>
+      sendJson<{ id: string }>("/calendar/hospital/events", "POST", p),
+    removeEvent: (id: string) => sendDelete<any>(`/calendar/hospital/events/${id}`),
     reschedule: (source: string, id: string, date: string) =>
       sendJson<any>("/calendar/hospital/reschedule", "POST", { source, id, date }),
   },
@@ -1531,11 +1537,12 @@ export const api = {
   // -------------------------------------------------------------------------
   hospital: {
     patients: {
-      register: (payload: Record<string, any>) =>
-        sendJson<any>('/patients/register', 'POST', {
+      register: (payload: Record<string, any>, force = false) =>
+        sendJson<any>('/patients/register' + (force ? '?force=true' : ''), 'POST', {
           ...payload,
           blood_group: payload.blood_group ?? payload.blood_type,
         }),
+      cardNumbers: (mrns: string[]) => sendJson<any>('/patients/card-numbers', 'POST', { mrns }),
       search: (q: string) =>
         fetchRaw<any>('/patients/search?q=' + encodeURIComponent(q)),
       /** The patient list A-Z (first name, then surname), a page at a time. */
@@ -1603,7 +1610,7 @@ export const api = {
       clearRoomAssignment: (id: number | string) =>
         sendJson<any>('/queue/room-assignments/' + id, 'DELETE', {}),
       getActiveEncounter: (patientId: string | number) =>
-        fetchRaw<{ active_encounter: any | null }>('/queue/patients/' + patientId + '/active-encounter'),
+        fetchRaw<{ active_encounter: any | null; results_visit?: any | null }>('/queue/patients/' + patientId + '/active-encounter'),
       list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number; within_hours?: number; older_than_hours?: number }) => {
         const qs = new URLSearchParams();
         if (params?.status)      qs.set('status', params.status);
@@ -1628,7 +1635,7 @@ export const api = {
       consult:      (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/consult', 'POST', p),
       advance:      (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/advance', 'POST', p),
       discharge:    (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/discharge', 'POST', p),
-      dischargeDraft: (id: string | number) => fetchRaw<{ text: string; pending: string[]; existing?: string | null; to_fill: string }>('/queue/encounters/' + id + '/discharge-summary/draft'),
+      dischargeDraft: (id: string | number, disposition?: string) => fetchRaw<{ text: string; pending: string[]; existing?: string | null }>('/queue/encounters/' + id + '/discharge-summary/draft' + (disposition ? '?disposition=' + disposition : '')),
       dischargePdf:   (id: string | number) => openPdfGet('/queue/encounters/' + id + '/discharge-summary/pdf'),
       nursingDone:  (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/nurse-done', 'POST', {}),
       callPatient:  (id: string | number, room?: string) => sendJson<any>('/queue/encounters/' + id + '/call', 'POST', { room }),
@@ -1644,6 +1651,10 @@ export const api = {
       addNote:      (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/notes', 'POST', p),
       pauseConsultation:  (id: string | number, reason?: string) => sendJson<any>('/queue/encounters/' + id + '/pause', 'POST', { reason }),
       resumeConsultation: (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/resume', 'POST', {}),
+      resultsCall:        (id: string | number, room?: string) => sendJson<any>('/queue/encounters/' + id + '/results-call', 'POST', { room }),
+      resultsPlan:        (id: string | number, plan: "waiting" | "returning") => sendJson<any>('/queue/encounters/' + id + '/results-plan', 'POST', { plan }),
+      resultsReturn:      (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/results-return', 'POST', {}),
+      resultsReturns:     () => fetchRaw<any>('/queue/results-returns'),
       endConsultation:    (id: string | number, p?: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/end-consultation', 'POST', p ?? {}),
     },
     display: {
@@ -1810,7 +1821,7 @@ export const api = {
       frontDeskQuote: (encounterId: number | string) =>
         fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/front-desk-quote'),
       consultationQuote: (p: { patient_id: number | string; department?: string; doctor_id?: string; specialty?: string; kind?: string;
-                           purpose?: string; service_ids?: string; lab_test_ids?: string; scan_ids?: string }) => {
+                           purpose?: string; service_ids?: string; payer_type?: string; payer_hmo_id?: number | string; lab_test_ids?: string; scan_ids?: string }) => {
         const qs = new URLSearchParams();
         Object.entries(p).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') qs.set(k, String(v)); });
         return fetchRaw<any>('/billing_hospital/consultation-quote?' + qs.toString());
@@ -1873,6 +1884,7 @@ export const api = {
       close: (id: number | string, outcome: string, text?: string) => sendJson<any>(`/emergency/${id}/close`, 'POST', { outcome, text: text || undefined }),
     },
     appointments: {
+      one: (id: number | string) => fetchRaw<{ appointment: any }>('/appointments/' + id),
       // The doctors' rota: who works which day or night
       rota: (month: string) => fetchRaw<any>('/appointments/rota?month=' + month),
       myDuties: () => fetchRaw<{ duties: { date: string; label: string; starts: string; ends: string }[] }>('/appointments/rota/mine'),
@@ -1974,8 +1986,23 @@ export const api = {
         return fetchRaw<any>('/coverage/services' + (s ? '?' + s : ''));
       },
       /** Every HMO's negotiated price for one service (migration 198). */
-      servicePayerPrices: (serviceId: number | string) =>
-        fetchRaw<any>('/coverage/services/' + serviceId + '/payer-prices'),
+      servicePayerPrices: (serviceId: number | string, kind = 'service') =>
+        fetchRaw<any>('/coverage/services/' + serviceId + '/payer-prices?kind=' + kind),
+      /** One HMO's own prices, names and codes for our services and lab tests. */
+      hmoTerms: (hmoId: number | string, params?: { q?: string; own_only?: boolean }) => {
+        const qs = new URLSearchParams();
+        if (params?.q) qs.set('q', params.q);
+        if (params?.own_only) qs.set('own_only', 'true');
+        return fetchRaw<any>('/coverage/hmos/' + hmoId + '/terms' + (qs.toString() ? '?' + qs : ''));
+      },
+      saveHmoTerm: (hmoId: number | string, p: { kind: string; id: number | string; price: number; payer_name?: string; payer_code?: string; covered?: boolean }) =>
+        sendJson<any>('/coverage/hmos/' + hmoId + '/terms', 'PUT', p),
+      dropHmoTerm: (hmoId: number | string, kind: string, id: number | string) =>
+        sendJson<any>('/coverage/hmos/' + hmoId + '/terms?kind=' + kind + '&id=' + id, 'DELETE', {}),
+      /** What the patient's HMO or staff scheme covers, and its price: everything marked not covered, and what `q` finds. */
+      patientHmoTerms: (patientId: number | string, p: { encounter_id?: number | string; q?: string } = {}) =>
+        fetchRaw<{ hmo: any; rows: any[]; not_covered: any[] }>('/coverage/patients/' + patientId + '/hmo-terms?'
+          + new URLSearchParams(Object.entries(p).filter(([, v]) => v).map(([k, v]) => [k, String(v)]))),
       createService: (p: Record<string, any>) => sendJson<any>('/coverage/services', 'POST', p),
       updateService: (id: string | number, p: Record<string, any>) => sendJson<any>('/coverage/services/' + id, 'PATCH', p),
       listRules: (hmo_id?: string) => fetchRaw<any>('/coverage/rules' + (hmo_id ? '?hmo_id=' + encodeURIComponent(hmo_id) : '')),
@@ -2060,6 +2087,15 @@ export const api = {
         sendJson<any>('/hope/sync/' + entity + '?limit=' + String(limit), 'POST', {}),
     },
     clinical: {
+      /** What a department has done, newest first, Hope's years included (pharmacy, lab, radiology, theatre, immunisation, clinics). */
+      /** Staff names to pick instead of type. */
+      people: (kind: string) => fetchRaw<{ people: any[] }>('/clinical/people?kind=' + kind),
+      deptHistory: (dept: string, p?: { search?: string; patient_id?: number; specialty?: string; date_from?: string; date_to?: string; limit?: number; offset?: number }) => {
+        const qs = new URLSearchParams();
+        for (const [k, v] of Object.entries(p ?? {})) if (v != null && v !== "") qs.set(k, String(v));
+        return fetchRaw<any>('/clinical/history/' + dept + (qs.size ? '?' + qs : ''));
+      },
+      hopeDoctorOrders: (patientId: number | string) => fetchRaw<any>('/clinical/history/patient/' + patientId + '/orders'),
       searchIcd10: (q: string) => fetchRaw<any>('/clinical/icd10?q=' + encodeURIComponent(q)),
       /** ICD-10 diagnoses suggested from what the doctor has written (complaint, history, examination, assessment). */
       suggestIcd10: (text: string) => fetchRaw<any>('/clinical/icd10/suggest?text=' + encodeURIComponent(text.slice(0, 1500))),
@@ -2163,6 +2199,14 @@ export const api = {
         fetchRaw<any>('/clinical/patients/' + patientId + '/ward-stays'),
       listPatientDocuments: (patientId: number | string) =>
         fetchRaw<any>('/clinical/patients/' + patientId + '/documents'),
+      addScannedNote: (p: { patient_id: number; encounter_id?: number; kind: string; written_by?: string; written_on?: string; comment?: string }, file: File) => {
+        const fd = new FormData();
+        for (const [k, v] of Object.entries(p)) if (v != null && v !== "") fd.append(k, String(v));
+        fd.append("file", file);
+        return sendFormData<any>('/clinical/scanned-notes', 'POST', fd);
+      },
+      scannedNoteFile: (id: number) => fetchBlob('/clinical/scanned-notes/' + id + '/file'),
+      removeScannedNote: (id: number, reason: string) => sendJson<any>('/clinical/scanned-notes/' + id + '/remove', 'POST', { reason }),
       listMedicationAdministration: (patientId: number | string) =>
         fetchRaw<any>('/clinical/patients/' + patientId + '/medication-administration'),
       listPatientEncounters: (patientId: number | string, limit = 100) =>
@@ -2236,7 +2280,7 @@ export const api = {
       decideApproval: (rxId: number | string, approved: boolean, note?: string) =>
         sendJson<any>('/pharmacy/prescriptions/' + rxId + '/approval-decision', 'POST', { approved, note }),
       createRx: (p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions', 'POST', p),
-      listRx: (params?: { status?: string; encounter_id?: string | number; patient_id?: string | number; view?: "active" | "done" }) => {
+      listRx: (params?: { status?: string; encounter_id?: string | number; patient_id?: string | number; view?: "active" | "done" | "ward" }) => {
         // Real backend status values only (pending|partially_dispensed|
         // dispensed|cancelled|returned) — the old active/partial alias-remap
         // shim is gone now that the panel replaces the pill-filtered page.
@@ -2255,6 +2299,7 @@ export const api = {
       notGiven: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/not-given', 'POST', { reason }),
       // open (inpatient) prescriptions: only the doctor stops one; open / one-off before anything is given
       discontinue: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/discontinue', 'POST', { reason }),
+      finishDrugs: (encounterId: string | number) => sendJson<any>('/pharmacy/encounters/' + encounterId + '/finish-drugs', 'POST', {}),
       setOpen: (id: string | number, is_open: boolean) => sendJson<any>('/pharmacy/prescriptions/' + id + '/open', 'POST', { is_open }),
       // ward requisitions, consumables in use, stock vs what is owed (pharmacy meeting, Dec 2026)
       requisitions: {
@@ -2416,6 +2461,9 @@ export const api = {
         sendJson<any>('/pharmacy/replenishment-requests/' + id + '/status?status=' + encodeURIComponent(status), 'PATCH', {}),
     },
     nursing: {
+      /** One day of the flowsheet: a row per observation, a column per time. */
+      chart: (patientId: number | string, day?: string) => fetchRaw<any>('/nursing/chart/' + patientId + (day ? '?day=' + day : '')),
+      addToChart: (p: Record<string, any>) => sendJson<any>('/nursing/chart', 'POST', p),
       recordVitals: (p: Record<string, any>) => sendJson<any>('/nursing/vitals', 'POST', p),
       listVitals: (patientId: number | string, encounterId?: number | string) => {
         const qs = encounterId ? '?encounter_id=' + encounterId : '';

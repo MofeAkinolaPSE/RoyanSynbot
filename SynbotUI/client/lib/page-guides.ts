@@ -1,0 +1,415 @@
+import type { Walkthrough, WalkthroughStep } from "./walkthroughs";
+
+/**
+ * The guide of each page (client, 17 Dec 2026): press Show me how and the page you are on is explained part by part,
+ * each part lit up, in the order a person works. The task walkthroughs (walkthroughs.ts) teach one job across pages;
+ * these answer "what is everything on this screen?".
+ *
+ * A step lights up its part by the words on it (`find`), so a guide covers a page without marking up every control:
+ *   "Refresh"            a tab, button, link, heading or label starting with those words
+ *   "table:Queue #"      the table holding that column
+ * `reveal` opens a tab first (looking only, nothing is saved). page-guides.spec.ts fails when the words leave the app.
+ * Keep the wording in step with backend/src/knowledge/roy_feature_guide.md.
+ */
+type Opt = Pick<WalkthroughStep, "anchor" | "find" | "reveal" | "action" | "caution" | "cue">;
+const s = (title: string, body: string, find?: string | Opt, more?: Opt): WalkthroughStep =>
+  ({ title, body, ...(typeof find === "string" ? { find } : find), ...more });
+/** Opens the tab and lights it up. */
+const tab = (name: string, body: string, title = name): WalkthroughStep => ({ title, body, find: name, reveal: name });
+const LOOK: Opt = { caution: true, action: "observe" };
+
+type PageGuide = { title: string; summary: string; steps: WalkthroughStep[] };
+
+// What an admitted patient's panel holds: part of the IPD guide, and the panel's own guide.
+const BED_PANEL: WalkthroughStep[] = [
+  s("The patient and the bed", "The top shows the bed, the ward and who is in it, with their latest vitals. Check the allergies before you write or give anything.", "Occupant"),
+  s("Doctor's work", "Ward round note writes today's note with the earlier ones under it. Prescribe, Order lab, Order scan, Results and Surgery are beside it, so a round is done from here without opening another page.", "Ward round note"),
+  s("Prescribe for an admitted patient", "The drug goes to the pharmacy at once as a ward drug. The nurse collects it shift by shift and each issue goes on the patient's bill by itself. Write the full quantity for the course, so the pharmacy knows when it is complete.", "Prescribe"),
+  s("Nurse's work", "Record vitals, Nursing note and Nursing record (flowsheet, fluid balance, care plans, medicines given) are written against this stay.", "Record vitals"),
+  s("Need the doctor?", "Prompt doctor puts a pop-up on the doctor's screen: patient waiting, urgent result, needs attention.", "Prompt doctor"),
+  s("Need something from the pharmacy?", "Ask the pharmacy sends it with your name. A medicine goes on this patient's prescriptions; gloves, gauze and other items go as a requisition. Ask here, not on paper, so the stock and the bill follow.", "Ask the pharmacy"),
+  s("Prescribed drugs", "Every drug of this stay, in a list below the buttons: who wrote it, how much has been given, and whether it is still running. A doctor presses Change to correct it or Stop to end it; the pharmacy is told at once.", "Drugs on this stay"),
+  s("What is running and what is finished", "Running means the pharmacy is still giving it, with how much so far. Dispensed means the full quantity has been given. Neither stops the bill or the discharge.", "Drugs on this stay"),
+  s("Everything done on this stay", "Activity on this stay shows the vitals, notes, drugs, tests and charges together, latest first.", "Activity on this stay"),
+  s("The bill so far", "The bed, drugs given, tests, scans and procedures add up here by themselves. Asked from the pharmacy, not given yet is listed apart: it is charged only when it is given.", "Bill for this stay so far"),
+  s("Generate the bill", "Puts everything not billed yet on one bill for the cashier (or the HMO). Use it at the end of the stay, or earlier for a part payment.", "Generate bill", LOOK),
+  s("Move the patient", "Move to another bed keeps the same visit, notes and drugs. The nights so far are charged at the old bed's rate.", "Move to another bed"),
+  s("Discharge", "Discharge patient writes the summary from the stay for you to check, bills whatever is left, and frees the bed. If money is owed it says how much: the patient pays at the cashier, then press it again. Drugs still running are stopped by the discharge.", "Discharge patient", LOOK),
+];
+
+const PHARMACY_PANEL: WalkthroughStep[] = [
+  s("The drug you are on", "The name at the top is the drug you are giving now, with the patient, the MRN and how much has been given so far.", { anchor: "pharmacy-panel-title" }),
+  s("All the drugs on this visit", "One line says how many are to give, given in part, given or cancelled. Press it to open the list and press a drug to move to it. Press again to fold it away, so the form below has room.", { anchor: "pharmacy-visit-drugs" }),
+  s("The patient is going home", "Nothing more to give closes the ward drugs given in part. What was issued stays on the bill and nothing is added. Press it when the ward says the patient is being discharged.", { anchor: "pharmacy-finish-drugs", ...LOOK }),
+  tab("Detail", "The patient, the most recent vitals with the weight, what the doctor wrote, the full-course quantity, who prescribed it and every change made since. Check the dose against the weight here."),
+  tab("Dispense", "Opens ready to use: the selling price is filled in, and the quantity too unless it is a ward drug taken shift by shift."),
+  s("A ward patient's drug", "Choose the nurse collecting it and the quantity for this shift, then Issue. The name is kept for the next drug. When the full quantity is issued the drug is done; you can still issue more if the doctor keeps it going.", "Collected by"),
+  s("Emergency, given first", "Tick this when the drug was given before it was written down, and say when it was given. You can post it up to three days later.", "Emergency - it was given first"),
+  s("Quantity, price and batch", "Type what you are giving. The price comes from the price list; only a pharmacist changes it. Leave the batch on FIFO, the oldest first, unless you hold another pack.", { anchor: "pharmacy-dispense-form" }),
+  s("Change what is given, or not given", "Change what is given swaps the product or the quantity, keeps the doctor's order on record and corrects the bill. Not given (out of stock) takes the drug off. Every drug must be given or marked not given before an HMO patient can sign.", "Change what is given"),
+  s("Give it", "Takes the stock off the shelf, puts it on the bill and moves to the next drug on the visit.", { anchor: "pharmacy-dispense-button", ...LOOK }),
+  s("What has been given", "Each time it was given is listed with who collected it, the batch and the person. Record Return takes it back; a discount is asked for there and an administrator decides. To correct a drug already given, use Change what was given.", "Record Return"),
+  tab("Administer", "Records that the patient has taken the dose: how much, the route, the time and a witness. Giving a drug out and the patient taking it are two different records."),
+  tab("History", "Every medicine this patient has been given, whichever visit it was."),
+  tab("Patient's signature", "For an HMO patient: the claims form goes to the signing tablet by itself. Only the patient signs. Then press Confirm the drugs were given as listed."),
+];
+
+const GUIDES: Record<string, PageGuide> = {
+  "/": { title: "ROY Workstation", summary: "Your home page: what is happening in the hospital now, and the way to every page.", steps: [
+    s("This is your home page", "It shows the hospital now. The menu on the left holds only the pages your role opens.", "ROY Workstation"),
+    s("Quick Access", "One press to the pages you use most.", "Quick Access"),
+    s("Patient Flow Today", "How many patients are at each step, from registration to discharge. Live Queue opens the list itself.", "Patient Flow Today"),
+    s("Queue by Department", "Where patients are waiting, department by department.", "Queue by Department"),
+    s("System Notifications", "What Roy wants you to know: overdue work, alerts and messages.", "System Notifications"),
+    s("Clinical Summary", "Today's appointments, tests and prescriptions in numbers.", "Clinical Summary"),
+  ] },
+  "/workspace": { title: "My Workspace", summary: "Your own day: tasks, messages, leave, hours and your details.", steps: [
+    tab("My Day", "What needs you today: your work, reminders and the clock. Start work, Break and End work are here."),
+    tab("My Work", "Your tasks. Work for your role (patients waiting, results to read, stock to act on) can be taken with Take it and closes by itself when it is done."),
+    tab("Inbox", "Requests from colleagues and messages from the system. The number in the top bar is what you have not read."),
+    tab("Messages", "Talk to one colleague or a team."),
+    tab("Team", "Who you work with and who is on now."),
+    tab("Staff roster", "The month's duties, department by department."),
+    tab("Progress", "The hours you have worked and what you have completed."),
+    tab("My Account", "Your phone, email, address and next of kin. Keep them up to date: they go straight to your HR record."),
+    s("Add something", "Task, Reminder and Note are for you. Ask sends a request to a colleague, Message starts a conversation and Leave asks for time off.", "Reminder"),
+  ] },
+  "/hospital/admin-dashboard": { title: "Admin Dashboard", summary: "The whole hospital at a glance.", steps: [
+    s("The hospital at a glance", "The cards count patients waiting, beds in use, tests and prescriptions outstanding.", "Admin Dashboard"),
+    s("Department Queue", "Where patients are waiting now.", "Department Queue"),
+    s("Quality & Safety", "Open incidents and what is overdue.", "Quality & Safety"),
+    s("Staff On Duty Today", "Who is rostered or clocked in.", "Staff On Duty Today"),
+    s("Lab TAT", "How long results are taking.", "Lab TAT"),
+    s("Pending HMO Claims", "Claims sent and not yet answered.", "Pending HMO Claims"),
+  ] },
+  "/hospital/doctor": { title: "My Dashboard (doctors)", summary: "Your patients, results and appointments on one page.", steps: [
+    tab("My patients", "The clinical side of your day. The other tabs are your tasks, inbox and messages."),
+    s("Patients waiting for you", "Patients the front desk or the queue gave you. Call brings their number up; Begin opens the consultation. A private outpatient must pay the consultation first.", "table:Complaint"),
+    s("Today's appointments", "Everyone booked to see you today, with the time. Set your clinic hours so patients can be booked into them.", "Today's Appointments"),
+    s("Active encounters", "Patients you have started and not finished. Workspace goes back to the same consultation.", "Active Encounters"),
+    s("Results back", "Tests and scans you ordered that are ready to read, critical ones first. All seen clears the list once you have read them.", "Results back to read"),
+    s("Requested today", "Everything you ordered today and where each one is.", "Requested today"),
+    s("Results not yet back", "Investigations you ordered that are still out, so none is forgotten.", "Investigations Outstanding"),
+    s("Critical results find you", "When the lab saves a critical value a red pop-up appears on whatever page you are. Open it and press that you have seen it: the lab is told."),
+  ] },
+  "/hospital/nurse": { title: "Nursing Station", summary: "Admissions to place, vitals to take, your ward and what is urgent.", steps: [
+    s("Ward today", "The numbers count patients waiting for a nurse, patients in beds, free beds and critical flags.", "Ward today"),
+    s("Admission requests", "A doctor has asked for a bed. Press Choose ward & bed, pick a free one and confirm. The patient then appears on the IPD list.", "Choose ward & bed"),
+    s("Patients waiting for vitals", "Press Vitals on the row, type them in, then Save & Confirm Vitals. The patient goes on to the doctor, or to the cashier if the consultation is not paid.", "table:Chief Complaint"),
+    s("On the ward in Hope", "Patients who were in a bed before the change to Roy. Open each, choose the bed they are in and press Confirm.", "On the ward in Hope"),
+    s("Your inpatients", "Press a patient to open the nursing record: notes, vitals, flowsheet, fluid balance, care plans and medicines given.", "Inpatients"),
+    s("Critical flags", "Results beyond the critical limits for patients on the wards. Open, act and acknowledge.", "Critical Flags"),
+    s("Where to work on an admitted patient", "Queue & Flow, then IPD, is the list of everyone in a bed: their drugs, bill and discharge are there."),
+  ] },
+  "/hospital/front-desk": { title: "Front Desk", summary: "Find the patient, check them in, and answer the pharmacy.", steps: [
+    s("The numbers", "Patients waiting, with a doctor, the average wait and the doctors on seat.", "Waiting now"),
+    s("Find the patient first", "Type a name, phone, MRN or card number. Try another spelling before you decide they are new: about 60,000 patients are already here.", { anchor: "frontdesk-search" }),
+    s("New patient", "Only when the search finds nobody. Fill in the form and the card number; they then come back here for the visit.", "New patient"),
+    s("Why they have come", "General consultation, Specialist clinic, Antenatal, Immunisation, Procedure, Lab test only, Scan only, or Other visit (no charge). The fee follows what you choose and shows before the ticket is issued.", { anchor: "frontdesk-visit-type" }),
+    s("Who pays", "Private, HMO / Insurance or RHS (Staff). For an HMO patient the fee becomes that HMO's agreed price, and What the HMO covers tells you if a service is not covered, so the patient knows before they go in.", "Payer"),
+    s("Doctor and room", "Doctors on seat, their room and how many are waiting. Leave it empty if any doctor will do.", { anchor: "frontdesk-doctor" }),
+    s("Complaint and priority", "What the patient says is wrong, in a few words, and Normal, Urgent or Emergency.", { anchor: "frontdesk-complaint" }),
+    s("Issue the ticket", "Opens the visit, bills the consultation and gives the queue number. If it says Already on the queue, they have an open visit: do not register them again.", { anchor: "frontdesk-register", ...LOOK }),
+    s("Back for the results", "A patient who went home to wait for a result goes on with the same visit. Press this instead of opening a new one.", "Back for the results"),
+    s("Booked today", "Patients with an appointment who have not arrived. Check in opens the visit with their doctor.", { anchor: "frontdesk-booked" }),
+    s("Sent for tests or scans only", "Lab and scan walk-ins still in the building, and where each one is.", { anchor: "frontdesk-walkins" }),
+    s("Pharmacy approvals", "Drugs the pharmacy needs you to agree to. Tick to approve or cross to reject: the pharmacy cannot give them until you do.", { anchor: "frontdesk-approvals" }),
+    s("Consulting rooms", "As each doctor arrives, put them in their room. The cross frees it.", { anchor: "frontdesk-rooms" }),
+    s("Emergency", "Calls every doctor and team at once. The patient does not have to be registered, or even known.", { anchor: "desk-emergency", ...LOOK }),
+  ] },
+  "/hospital/patients": { title: "Patient Registry", summary: "Find any patient, or register a new one.", steps: [
+    s("Search", "Name, phone, MRN or card number. Press a patient to open the chart.", "Patient Registry"),
+    s("Register Patient", "For someone the search does not find. Registering does not put them on the queue: check them in at the Front Desk.", "Register Patient"),
+    s("The list", "MRN, age, HMO, phone and when they were registered. Previous and Next move through it.", "table:Full Name"),
+  ] },
+  "/hospital/patients/:mrn": { title: "The patient's chart", summary: "Everything about one patient since 2016.", steps: [
+    s("Clinical and contact", "Allergies, problems, last vitals, HMO and contact details. No allergy listed means none was recorded, not that there is none: ask.", "Clinical"),
+    tab("Cover Sheet", "The patient's story in order: visits, results, notes and drugs, latest first. Story opens a whole visit on one page."),
+    tab("Visits", "Every visit, with what was done on it."),
+    tab("Notes", "All clinical and nursing notes, old ones included. Print this note prints one; a signed note is corrected with an addendum, never overwritten."),
+    tab("Labs", "Every result with its trend. View report opens the printed sheet."),
+    s("Meds, Orders, Surgery and Consent", "Past and present medicines; tests and scans ordered; operations; and consent forms to print and sign.", "Orders"),
+    s("Actions", "Order a test, prescribe, book an appointment, write a letter, upload a document or scan a paper note. Anything you order goes to that department at once.", "Actions: order, prescribe, book"),
+    s("Print and send", "Print record prints the chart, Print notes the notes only. Notify sends the patient a message.", "Print record"),
+  ] },
+  "/hospital/queue": { title: "Queue & Flow: outpatients", summary: "Today's outpatients in order: vitals, doctor, cashier, services, discharge.", steps: [
+    s("OPD or IPD", "OPD is today's outpatients. IPD is everyone in a bed. Each has its own guide: press IPD, then Show me how again.", "IPD"),
+    s("List or Board", "List is one row for each patient. Board shows the same patients in columns, one for each step.", "Board"),
+    s("The numbers", "On the queue, waiting before the doctor, with the doctor, and at the lab, Scancare, pharmacy or cashier.", "On the queue"),
+    s("The steps", "Press a step to see only those patients. Waiting means before the doctor.", { anchor: "queue-stages" }),
+    s("One row, one patient", "Number, payer, what they came for, where they are, tests and drugs outstanding, how ill they are and how long they have waited. Press the row to open their record.", "table:Queue #"),
+    s("The coloured button is the next step", "Vitals, then Doctor, then Review results, then Discharge. Do what the button says: it changes by itself as the patient moves on.", { anchor: "queue-vitals" }),
+    s("Pay first at cashier", "A private patient who has not paid the consultation. The doctor cannot call them in until it is paid. HMO, staff, admitted and emergency patients are never held.", "Pay first at cashier"),
+    s("Nurse and Prompt", "Nurse opens the nursing record. Prompt puts a pop-up on the doctor's screen.", { anchor: "queue-prompt" }),
+    s("Results and returns", "Patients waiting for a result keep their place. Those who went home to wait go on with the same visit when they come back."),
+    s("Discharge", "The button appears when everything is done and paid. At cashier means money is still owed. Patients sent home today are listed at the bottom.", "Discharged today"),
+    s("Visits left open", "A yellow line at the top counts visits from earlier days that nobody finished. Open them, then discharge or carry on with each one."),
+    s("Open Encounter", "Starts a visit for a patient already in the hospital who is not on the queue. New arrivals go through the Front Desk.", "Open Encounter"),
+  ] },
+  "/hospital/queue?kind=ipd": { title: "Queue & Flow: inpatients (IPD)", summary: "Everyone in a bed: their drugs, care, bill and discharge, step by step.", steps: [
+    s("This is the inpatient list", "Everyone in a bed now. A patient joins when a nurse confirms the bed, and leaves when they are discharged.", "IPD Workspace"),
+    s("Admission requests", "Patients a doctor wants admitted. Choose the ward and bed and confirm; the patient then opens here.", "Choose ward & bed"),
+    s("On the ward in Hope", "Patients who were in a bed before the change to Roy. Open each, choose their bed and press Confirm. They then join this list.", "On the ward in Hope"),
+    s("The list", "Where they are, who pays, when they came in, how many nights, the running bill and where they stand.", "table:Running bill"),
+    s("Running bill", "The bed, drugs given, tests and procedures, adding up by themselves. Bed not priced means the ward has no nightly rate: tell Finance before the patient goes home.", "Running bill"),
+    s("Open a patient", "Press the row. Everything for this patient is in the panel that opens, and the next steps of this guide walk through it.", { anchor: "ipd-row", action: "click", cue: "Press the first patient's row." }),
+    ...BED_PANEL,
+    s("Discharging, in order", "1. The doctor says the patient can go. 2. The pharmacy gives the drugs to take home. 3. Press Discharge patient: the bill is made. 4. The patient pays at the cashier. 5. Press Discharge patient again: the bed is free."),
+    s("If it will not discharge", "The message says why. Almost always money is still owed. A drug given in part does not stop a discharge."),
+  ] },
+  "/hospital/wards": { title: "Wards & Beds", summary: "Every bed, who is in it, and admitting, moving or discharging.", steps: [
+    s("Beds in numbers", "All beds, occupied and free.", "Total Beds"),
+    tab("Ward Overview", "Each ward with its beds. Press a ward to see its beds."),
+    tab("Bed Detail", "Every bed in the ward with its room, rate for a night, and patient. Press a bed to open it."),
+    s("An empty bed", "Press it, find the patient and admit them. Mark Reserved holds it; Mark Maintenance takes it out of use.", "table:Bed No."),
+    s("An occupied bed", "Opens the patient's whole stay: notes, drugs, tests, bill, move and discharge. It is the same panel as Queue & Flow, IPD, and has its own Show me how.", "table:Bed No."),
+    s("Add Ward and Add Bed", "Give each its nightly rate, or the stay will charge nothing for the bed.", "Add Ward"),
+  ] },
+  "/hospital/lab": { title: "Laboratory", summary: "From the order to the verified result, the templates and the lab's stock.", steps: [
+    tab("Order Queue", "Every test ordered, urgent ones first. Press a row to open it."),
+    s("Read a row", "Patient, who pays, the test, who asked, how urgent, the sample and how long it has waited. Awaiting payment means a private patient has not paid: no sample until they do.", "table:Order #"),
+    s("Working a test", "Open it, then: Collect Specimen, Record Result, and Verify. The result's lines, units and ranges are already there; type only the values. The doctor sees nothing until it is verified.", "table:Order #"),
+    s("Order a test", "For a patient who comes straight to the lab. It opens the visit and bills the test, so they can pay at the cashier.", "Order a test"),
+    tab("History", "Every test done before, with search and dates."),
+    tab("Turnaround & Critical", "How long tests take, and each critical result with who was alerted and who has seen it. After 15 minutes unseen it turns red: phone the ward."),
+    tab("Test Catalogue", "Every test, its sample and its price."),
+    tab("Result templates", "The lines, units and ranges each test opens with. Change a range here and every later result uses it; results already given stay as they were."),
+    tab("Tests and items", "What each test uses from the lab store. Once agreed, saving a result takes the items off the shelf."),
+    tab("Critical limits", "Values that raise the red alarm to the doctor and the ward."),
+    s("Lab stock", "The lab's own store: reagents, strips and consumables, with expiry dates.", { anchor: "lab-stock-button" }),
+  ] },
+  "/hospital/pharmacy": { title: "Pharmacy: dispensing", summary: "The prescriptions waiting, ward drugs, paper prescriptions, requisitions and returns.", steps: [
+    s("The numbers", "Prescriptions to act on, not given yet, given, and returned.", "Active Rx"),
+    s("Prescriptions", "One row for each patient's visit, with all their drugs. They arrive by themselves when the doctor prescribes.", { anchor: "pharmacy-queue", reveal: "Prescriptions" }),
+    s("Choose what to see", "To dispense is the work waiting. On the ward shows every drug of the patients in a bed, so the next shift's drugs are found quickly. The others show one kind only.", { anchor: "pharmacy-filters" }),
+    s("Read a row", "Who pays (HMO, Staff, Admitted), the drugs, the HMO's answer on each one, and where they stand: to give, given in part, given.", "table:Prescribed drugs"),
+    s("Open a patient", "Press the row. The panel has all the drugs of the visit; the next steps explain it.", { anchor: "pharmacy-row", action: "click", cue: "Press the first patient's row." }),
+    ...PHARMACY_PANEL,
+    s("Paper prescription", "Close the panel to see this button. For a doctor who wrote on paper: choose the patient, the doctor, then each drug with its quantity. If the patient is in a bed, the drugs join their stay and are charged as you issue them.", { anchor: "pharmacy-paper" }),
+    tab("Ward requisitions", "What the wards asked for: items for a patient go on the patient's bill, items for the ward do not. Issue what you have."),
+    tab("Returns", "Drugs brought back, why, and whether they went back on the shelf."),
+    s("Inventory Workspace", "The pharmacy's stock, deliveries, expiry dates and prices.", { anchor: "pharmacy-inventory-link" }),
+  ] },
+  "/hospital/pharmacy/inventory": { title: "Pharmacy Inventory", summary: "What is on the shelf, what is running out or expiring, and what it costs.", steps: [
+    s("The cards are shortcuts", "Critical, expiring soon and pending orders open the list they count.", { anchor: "inventory-kpis" }),
+    tab("Stock", "Every drug with its quantity, batches and expiry. Press one to receive a delivery, correct a batch or see its price."),
+    s("Add Drug", "Only for a drug that is not on the list. Search first: a second entry splits its stock.", { anchor: "inventory-add-drug" }),
+    tab("Consumables", "Gloves, syringes and the like, including those that have run out."),
+    tab("Trending", "What is being used most."),
+    tab("Stock orders", "What was asked for and where it has got to. Press Record arrival when it comes."),
+    tab("Expired & expiring", "Batches past their date and those going in the next 30 days. Dispose takes expired stock off the shelf with the reason."),
+    tab("Unit costs", "What each batch cost beside what we sell it for, with the margin."),
+    tab("Free stock", "Donations and trial stock, kept apart because they cost nothing."),
+    tab("Brands by payer", "Which brand private patients get and which each HMO gets. The dispense form warns when the wrong one is chosen."),
+    tab("Stock vs owed", "What the shelf holds against what patients are still owed."),
+    tab("Report", "The whole shelf with values, to print or download."),
+  ] },
+  "/hospital/billing": { title: "Billing & Cashier", summary: "Take payments, gather an inpatient's bill, correct, claim and close the day.", steps: [
+    s("The numbers", "What is owed, and bills pending, part paid or in dispute.", "Total Outstanding"),
+    tab("Bills", "Every bill. Search by name, MRN or bill number. Outpatient and Inpatient separate the two."),
+    s("Take a payment", "Receive opens the bill with the amount filled in. Choose Cash, POS or Transfer. A patient may pay part: the balance stays on the account.", "table:Patient Due"),
+    s("Two visits to the cashier", "A private patient pays the consultation before the doctor, then pays for what the doctor ordered. HMO patients pay only what their HMO does not cover.", "table:Patient Due"),
+    tab("Awaiting Generation", "Work done and not billed yet. This is also where a patient on admission is found."),
+    s("On admission now", "Everyone in a bed with what their stay has run up. Press See the bill to check it, then Generate bill at the end of the stay. Discharge does the same by itself.", "On admission now"),
+    s("A drug given in part", "It does not hold the bill. What the pharmacy issued is on the bill; what was asked for and not given is listed apart and charged to nobody.", "On admission now"),
+    tab("HMO Claims", "Claims sent to each HMO, what was approved and what was refused."),
+    tab("Patient Account", "One patient's bills, payments and balance together."),
+    tab("End of day", "Your takings split into Cash, POS and Transfer. Count the drawer, type the figures and Submit my count. Accounts then review it."),
+  ] },
+  "/hospital/hmo": { title: "HMO Desk & Coverage", summary: "Today's HMO patients, claims forms, approvals, and each HMO's prices.", steps: [
+    tab("HMO Desk", "Today's HMO patients: what is waiting on the pharmacy, forms to sign, claims to check and approvals pending. Press a patient to see services, bills, drugs and the form."),
+    s("Checking a claim", "Open the patient and press I have checked this claim when it is right. Your name and the time are kept on record and nothing of yours prints on the form: only the patient signs it.", "HMO Desk"),
+    s("Claims history", "Any patient's older visits, by name, card number or date.", "Claims history"),
+    tab("Claims forms", "Every form for a day, by HMO, with who has signed. Tick the ones you want and print them together."),
+    tab("Patients", "Everyone under cover, or only those attended to between two dates."),
+    tab("HMOs", "The HMOs we work with, their contacts and whether they are active. Add HMO adds one."),
+    tab("Coverage Rules", "General rules for a plan: what needs approval and the limits."),
+    tab("Service Catalog", "What each service costs. Choose an HMO under Whose terms to see and change what that HMO pays, its own name and code for the service, and whether it covers it at all."),
+    s("What an HMO does not cover", "Mark it not covered in that HMO's terms. The front desk, the doctor and the cashier then see it, the patient pays, and it stays off the claim.", "Service Catalog"),
+    tab("Approvals", "Services waiting for an HMO's answer. Resolve records the approval code, or that it was refused."),
+  ] },
+  "/hospital/radiology": { title: "Scancare", summary: "Scans from request to report, Scancare's cashier, prices and referring doctors.", steps: [
+    s("The numbers", "Scans waiting, in progress, reported and urgent.", "Pending / Scheduled"),
+    s("Walk-in registration", "For a client who comes straight to Scancare: the scans or lab tests, and the doctor who sent them. The referring doctor earns the rebate only if you enter them.", "Walk-in registration"),
+    tab("Dashboard", "Scancare's day: clients, money and what is waiting."),
+    tab("Billing & cashier", "Scancare's own bills and receipts, apart from the hospital's."),
+    tab("Prices", "Scancare's price list for scans and lab tests. A change applies from the next bill."),
+    tab("Worklist", "Every scan to do. Open one: Schedule, Start Scan, write the report, then Verify & Finalize. A private client's scan is held until it is paid."),
+    tab("History", "Every study done, with its images and report."),
+    tab("Not yet billed", "Scans done or ordered that are on no bill."),
+    tab("Patients referred", "Each client with the doctor who sent them."),
+    tab("Referring doctors", "What each doctor's clients were charged and paid for scans and lab tests, the total rebate, what is to pay now and what comes when clients pay. Press a doctor to see every client behind the figure."),
+    tab("TAT & Volume", "How many of each scan, and how long reports take."),
+  ] },
+  "/hospital/theatre": { title: "Surgical Theatre", summary: "Today's list from waiting to recovery, and every case.", steps: [
+    s("Today's theatre queue", "Five columns: Waiting, Pre-op, In theatre, Recovery and Done today. Emergencies are first. One button on each card moves the patient on.", { anchor: "theatre-queue" }),
+    s("The records it asks for", "The pre-op checklist before theatre, the operative notes before recovery, the post-op record before completion. The button opens the one that is missing.", { anchor: "theatre-queue" }),
+    tab("All Cases", "Every operation booked or done. Press one to open its records."),
+    tab("Daily Schedule", "One day's list in order of time."),
+    s("Booking", "Operations are booked from the consultation or the patient's bed (Surgery). A procedure checked in at the front desk appears here by itself."),
+  ] },
+  "/hospital/mch": { title: "MCH / OB-GYN", summary: "Antenatal visits, deliveries and newborns.", steps: [
+    s("Today's antenatal queue", "Every mother checked in for Antenatal, with her weeks, due date, risks and last visit. Book ANC registers a new pregnancy; Open ANC record records today's visit.", { anchor: "antenatal-queue" }),
+    tab("ANC Register", "Every pregnancy on record. Press one for her visits, delivery and baby."),
+    s("Register a pregnancy", "Type the last period and the due date is worked out. The booking fee is charged once for the pregnancy.", "table:G/P"),
+    s("Delivery and the baby", "Record Delivery on her record, then the newborn assessment. Registering the baby opens the child's own record, joined to the mother's.", "table:G/P"),
+    tab("Delivery Stats", "Deliveries by type, and the figures."),
+  ] },
+  "/hospital/immunisation": { title: "Immunisation", summary: "Today's children, the doses due, and the vaccine prices.", steps: [
+    s("Today's immunisation queue", "Everyone checked in for a vaccine: the last dose, the one due next and what is owed. Open record opens the child's card.", { anchor: "immunisation-queue" }),
+    s("Giving a dose", "Tick what you are giving and record it. It goes on the bill and comes off the vaccine store. A private patient pays first, then you record it again.", { anchor: "immunisation-queue" }),
+    s("Find children who are behind", "Overdue and Due Soon list them, so they can be called.", "Overdue"),
+    s("All children", "Each child's age, mother, and next dose. View Record opens the card.", "table:Baby"),
+    s("New Baby", "For a child with no record. Join them to the mother if she is our patient.", "New Baby"),
+    s("Vaccine prices", "What each vaccine is billed as and its price. Those with no price are first: set them here.", "Vaccine prices"),
+  ] },
+  "/hospital/specialist": { title: "Specialist Clinics", summary: "One clinic's queue, with the notes for that specialty.", steps: [
+    s("Clinic dashboard & queue", "Choose the clinic. Each patient has the next step as a button, like the main queue.", "Clinic dashboard & queue"),
+    s("Note templates", "The questions each specialty's note asks. Change them to suit the clinic.", "Note templates"),
+    s("Clinic notes", "Notes written in these clinics.", "Clinic notes"),
+    s("How patients get here", "The front desk chooses Specialist clinic and the clinic's name at check-in, so the clinic's own fee applies."),
+  ] },
+  "/hospital/appointments": { title: "Appointments", summary: "Booking, checking in, the doctors' rota and clinic hours.", steps: [
+    s("The numbers", "Booked, arrived, completed and did not come.", "Scheduled"),
+    tab("Appointments", "One day as a list, or the week and month as a calendar. Press an appointment to change it."),
+    s("Book", "Choose the patient, the doctor and a free time. How often repeats it. The doctor is told.", { anchor: "appointments-book" }),
+    s("Check in", "When the patient comes. It opens the visit with their doctor and bills the consultation. Do not register them again at the front desk.", "Check in"),
+    tab("Doctors' rota", "Who is on duty each day. In a month with a rota, patients are booked only on a doctor's own days."),
+    s("Clinic hours", "The days and times each doctor sees patients, and their days off. Set once, then free times show by themselves.", { anchor: "appointments-hours" }),
+  ] },
+  "/calendar": { title: "Hospital Calendar", summary: "Everything happening in the hospital, by day.", steps: [
+    s("The month or the week", "Theatre, admissions, babies due, audits, servicing, deliveries, leave and who is on duty. Press a day to see all of it.", "Hospital calendar"),
+    s("Choose what to see", "Press a kind to hide or show it. Appointments are hidden at first because there are so many.", "Show the appointments"),
+    s("Add an event", "A meeting, drill or public holiday that all staff see.", "Add an event"),
+    s("Open the record", "Press an entry for its details; from there you reach the case, the audit or the patient. Drag it to another day to move it."),
+  ] },
+  "/calendar/tasks": { title: "My Schedule", summary: "Your own diary, nobody else's.", steps: [
+    s("What is here", "Appointments booked to see you, tasks given to you or made by you, and events you are invited to."),
+    s("Add to it", "A task you make without choosing someone is yours. The whole hospital's diary is the Hospital Calendar."),
+  ] },
+  "/hospital/emergency": { title: "Emergencies", summary: "Call the team, and follow each emergency to its end.", steps: [
+    s("The red button", "Opens the call. Press Call the team now: nothing else has to be filled in.", { anchor: "desk-emergency", ...LOOK }),
+    s("Open emergencies", "The ones going on are first. Open one for its board: who is coming, what is needed, the drugs given and what is still missing.", "Emergencies"),
+    s("Past emergencies", "The last thirty, with how each one ended.", "Past emergencies"),
+    s("Payment", "An emergency is never held for payment. The bill is made when the patient is known."),
+  ] },
+  "/hospital/audits-maintenance": { title: "Audits & Maintenance", summary: "Facility audits, and equipment to service.", steps: [
+    tab("Audits", "Audits planned and done. Start begins one; Complete closes it with what was found."),
+    s("Schedule Audit", "Plan one: the area, the date and who does it.", "Schedule Audit"),
+    tab("Maintenance", "Equipment to service or repair, and what is late."),
+    s("Add Maintenance Task", "The equipment, the work, the date and who does it.", "Add Maintenance Task"),
+  ] },
+  "/hospital/quality": { title: "Quality & Safety", summary: "Incidents, infections and the HEFAMAA checklist.", steps: [
+    tab("Incidents", "Everything reported, with where it stands. Reporting protects the patient and you."),
+    s("Report Incident", "What happened, where and when. Near misses count too.", "Report Incident"),
+    tab("Infection Control", "Infections by type and by ward. Log Infection adds one."),
+    s("HEFAMAA", "The inspection checklist and its score.", "HEFAMAA"),
+  ] },
+  "/hospital/reports": { title: "Reports & Analytics", summary: "Charts of visits, money, patients and tests.", steps: [
+    s("Reports & Analytics", "Choose the subject and the dates; the charts follow. To write a report in words use Write a report.", "Reports & Analytics"),
+    s("Download CSV", "The figures, to open in Excel.", "Download CSV"),
+  ] },
+  "/reports/library": { title: "Report library", summary: "Every report already written.", steps: [
+    s("Report library", "Reports written about a patient, an incident, an HMO or a month. Open one to read it, or download it for Word.", "Report library"),
+  ] },
+  "/compliance": { title: "Compliance", summary: "Where the hospital stands, and what is pulling it down.", steps: [
+    s("Compliance score", "100, less something for each thing overdue or open today.", "Compliance"),
+    s("What is pulling the score down", "Each one, with the page that puts it right.", "What is pulling the score down"),
+    s("Audit trail", "Every action is recorded. This says whether that record is complete.", "Audit trail"),
+  ] },
+  "/relations": { title: "Patient Relations", summary: "Each HMO and company: what they owe, and the calls made.", steps: [
+    s("HMOs and companies", "Each with what was billed, what is owed and how late it is. Press one to open it.", "Patient Relations"),
+    s("Keep a record of calls", "Write what was said and when to follow up. The follow-up then shows on your day."),
+  ] },
+  "/operations/suppliers": { title: "Suppliers", summary: "Who supplies us and how well they do.", steps: [
+    s("The numbers", "How many suppliers, how reliable they are and what we owe them.", "Total Suppliers"),
+    s("Each supplier", "Press one for its deliveries, delays and contacts.", "Avg Reliability"),
+  ] },
+  "/finance/ar": { title: "Credit Control & Alerts", summary: "Who owes the hospital, how late, and what to do.", steps: [
+    tab("AR Aging", "What each HMO and company owes, by how late it is. Statement, Record receipt and HMO bill are on each line."),
+    s("Triggered Alert Rules", "Debts that have passed a limit you set.", "Triggered Alert Rules"),
+    tab("Invoice Match", "Puts a payment received against the bills it paid."),
+    tab("Cash Flow", "What is expected in and out."),
+    tab("Credit Risk", "Payers that are slipping."),
+  ] },
+  "/admin/registrations": { title: "Staff Registrations", summary: "Approve new staff, and see who has a login.", steps: [
+    s("Waiting for you", "People who signed up. Approve gives them a login; Reject refuses it. Below them is everyone who has a login.", "Staff Registrations"),
+  ] },
+  "/admin/audit-log": { title: "Audit Log", summary: "Who did what, and when.", steps: [
+    s("Audit Log", "Every action in Roy, latest first. Nothing here can be changed or deleted.", "Audit Log"),
+  ] },
+  "/admin/payments": { title: "Payment Gateway", summary: "Online payments and whether they came through.", steps: [
+    s("Payments", "Each online payment and where it stands. Verify checks it again.", "Payment Gateway"),
+    s("Initiate Payment", "Starts an online payment for a bill.", "Initiate Payment", LOOK),
+  ] },
+  "/settings": { title: "Settings", summary: "Your profile, preferences and notifications.", steps: [
+    s("Settings", "Your profile and preferences. Roles and pages are set on User Access.", "Settings"),
+  ] },
+  // side panels: opened from the panel's own Show me how
+  "panel:pharmacy": { title: "Giving out a patient's drugs", summary: "Every part of this panel.", steps: PHARMACY_PANEL },
+  "panel:bed": { title: "An admitted patient", summary: "Every part of this panel: care, drugs, bill and discharge.", steps: BED_PANEL },
+  "panel:opd": { title: "The doctor's panel", summary: "Every tab of the consultation, and how it ends.", steps: [
+    tab("Summary", "Latest vitals, recent notes and everything on this visit. Read it before you start."),
+    tab("Past visits", "Earlier visits with their notes and results."),
+    tab("Vitals", "Today's vitals. You can add your own."),
+    tab("Results", "Tests and scans that are back, with images. Earlier ones too."),
+    tab("Notes", "Write the note: the complaint, what you found, the diagnosis and the plan. A whole template fills it for you to edit. Sign at the end: a signed note is corrected with an addendum."),
+    tab("Orders", "Order lab tests, scans, medicines or surgery. Add another makes a list. For an HMO patient, what the HMO covers is shown here."),
+    tab("Prescribe", "The drug, the dose, how often and for how long. It reaches the pharmacy at once."),
+    tab("Referral", "Writes the letter from the visit; check it and print."),
+    s("End consultation", "Sends the patient on: to the cashier, the pharmacy or home. Waits for results keeps their place; Returns for results lets them come back on the same visit.", { anchor: "consult-end", ...LOOK }),
+    s("Request Admission", "Tells the nurses to find a bed.", "Request Admission", LOOK),
+    s("Discharge", "Shows when the visit is at billing, and at any time for a patient in a bed. The summary is written from the visit for you to check. Money still owed is paid first.", "Discharge", LOOK),
+  ] },
+  "panel:nursing": { title: "The nursing record", summary: "Every tab of this panel.", steps: [
+    tab("Detail", "The patient and the visit."),
+    tab("Notes", "Nursing notes in your own words. The time is kept with each one."),
+    tab("Vitals", "Every set taken, and where to add a new one."),
+    tab("Flowsheet", "The day on one sheet: vitals, fluids, medicines and observations, each with the time and the person. Add entry writes a line."),
+    tab("Fluid Balance", "Fluids in and out, with the balance worked out."),
+    tab("Care Plans", "The problem and what is to be done about it. Close it when it is resolved."),
+    tab("MAR", "Medicines given: the drug, the time and who gave it, or why it was missed."),
+    tab("Charges", "The running bill. Add what the ward used if it is not already there."),
+  ] },
+  "panel:lab": { title: "Working a lab test", summary: "From the sample to the verified result.", steps: [
+    tab("Detail", "The patient, the test, who ordered it and how far it has got."),
+    tab("Specimen", "Collect Specimen records who took it and when. Reject Specimen asks for another, with the reason. Send Out is for an outside lab."),
+    tab("Result", "The lines, units and ranges are ready: type the values. Those outside the range turn red. Edit lines changes them for this result; Change this test's template changes them for every one after."),
+    s("Critical", "Alerts the doctor and the ward now. Values beyond the critical limits do it by themselves.", { anchor: "lab-critical-button", ...LOOK }),
+    s("Verify", "Releases the result to the doctor. Check the patient's name and the values first. A wrong one is corrected with Amend Result, and the first is kept.", { anchor: "lab-verify-button", ...LOOK }),
+    tab("History", "This patient's other results, and any changes to this one."),
+  ] },
+  "panel:billing": { title: "One bill", summary: "The charges, payments, claim and corrections.", steps: [
+    tab("Detail", "Every charge, the HMO's share, any discount and what the patient owes."),
+    tab("Payments", "Receive payment: the amount, then Cash, POS or Transfer. Each payment has its receipt to print."),
+    tab("Claims", "The HMO claim: submit it, then record the answer."),
+    tab("Patient account", "All this patient owes and has paid, on every bill."),
+    tab("Corrections", "What was changed on the bill."),
+    s("Release services", "Lets the lab, Scancare and the pharmacy go ahead before the bill is fully paid.", "Release services", LOOK),
+    s("Void bill", "For a wrong bill. It asks why, and the bill stays on record.", "Void bill", LOOK),
+  ] },
+  "panel:radiology": { title: "Working a scan", summary: "From the request to the final report.", steps: [
+    tab("Detail", "The client, the scan and the images."),
+    tab("Report", "Opens with the standard report for this scan. Fill in each ___ and change what differs. Save, verify later keeps a draft."),
+    s("Verify", "Finalises the report and shows it to the doctor. Afterwards it is changed with Amend Report.", { anchor: "radiology-verify-button", ...LOOK }),
+    tab("History", "The client's other scans, and changes to this report."),
+  ] },
+};
+
+export const PAGE_GUIDES: Walkthrough[] = Object.entries(GUIDES).map(([key, g]) => ({
+  id: `guide:${key}`, title: g.title, summary: g.summary, steps: g.steps, estMinutes: Math.max(1, Math.round(g.steps.length / 4)),
+}));
+const BY_ID = new Map(PAGE_GUIDES.map((w) => [w.id, w]));
+
+export function getGuideById(id: string): Walkthrough | undefined {
+  return BY_ID.get(id);
+}
+
+/** The guide of the page on screen: its own view first (?kind=ipd), then the page, then a page with a parameter. */
+export function getGuideForPage(pathname: string, search = ""): Walkthrough | undefined {
+  const kind = new URLSearchParams(search).get("kind");
+  const one = (k: string) => BY_ID.get(`guide:${k}`);
+  return (kind && one(`${pathname}?kind=${kind}`)) || one(pathname)
+    || (/^\/hospital\/patients\/[^/]+$/.test(pathname) ? one("/hospital/patients/:mrn") : undefined)
+    || (pathname.startsWith("/hospital/emergency/") ? one("/hospital/emergency") : undefined);
+}

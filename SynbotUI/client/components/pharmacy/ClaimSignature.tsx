@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, PenLine, Tablet } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Tablet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
 import { SignaturePad } from "@/components/pharmacy/SignaturePad";
@@ -8,17 +8,11 @@ import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { ClaimsForm } from "@/pages/HospitalInvoice";
 
-const toDataUrl = (f: File) => new Promise<string>((res, rej) => {
-  const r = new FileReader();
-  r.onload = () => res(String(r.result));
-  r.onerror = rej;
-  r.readAsDataURL(f);
-});
-
 /**
- * The claims form's signatures at the pharmacy (walkthrough, 9 Dec 2026; made one flow by the client, 16 Dec 2026).
- * Opening this sends the form to the signing tablet by itself. The patient signs there, the signature appears on the
- * form here, and the pharmacist signs with one press. The form is then complete, and the HMO Desk has it.
+ * The claims form's signature at the pharmacy (walkthrough, 9 Dec 2026; made one flow by the client, 16 Dec 2026).
+ * Opening this sends the form to the signing tablet by itself. The patient signs there and the form is complete: the
+ * HMO Desk has it (client, 17 Dec 2026). Only the patient's signature is on the form; the pharmacist confirms with one
+ * click, kept on record with their name and the time.
  * Fallback: the patient signs on this screen. A private patient has no claims form, so nothing is sent.
  */
 export function ClaimSignature({ encounterId, onClose }: { encounterId: number | string; onClose?: () => void }) {
@@ -27,8 +21,6 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
   const { roles } = useAuth();
   const [here, setHere] = useState(false);          // signing on this screen instead
   const [file, setFile] = useState<File | null>(null);
-  const [mine, setMine] = useState(false);          // the pharmacist has no signature on file yet: draw it once
-  const [myFile, setMyFile] = useState<File | null>(null);
   const [again, setAgain] = useState(false);        // the patient signs again on purpose
   const autoSent = useRef(false);
   const key = ["claim-signing", String(encounterId)];
@@ -42,7 +34,7 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
   const pending = s?.request?.status === "pending" && !s.request.lapsed;
   const signed = !!s?.signed_at && !again;
   const form = useQuery({
-    queryKey: ["hospital-claims-form", `enc-${encounterId}`, s?.signed_at ?? null, s?.pharmacist_signed_at ?? null],
+    queryKey: ["hospital-claims-form", `enc-${encounterId}`, s?.signed_at ?? null],
     queryFn: () => api.hospital.billing.claimsFormByEncounter(encounterId),
     enabled: !!s?.is_hmo && !s.drugs_to_post.length,
     placeholderData: (p: any) => p,
@@ -70,12 +62,9 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
     onError: fail("Signature not saved"),
   });
   const pharmacist = useMutation({
-    mutationFn: async (image: string | null) => {
-      if (image) await api.staff.putMySignature(image);
-      return api.hospital.coverage.signAsPharmacist(encounterId);
-    },
-    onSuccess: () => { setMine(false); setMyFile(null); toast({ title: "Claims form complete", description: "Both signatures are on it. The HMO Desk has it." }); reload(); },
-    onError: fail("Not signed"),
+    mutationFn: () => api.hospital.coverage.signAsPharmacist(encounterId),
+    onSuccess: () => { toast({ title: "Confirmed", description: "Your name and the time are on record." }); reload(); },
+    onError: fail("Not confirmed"),
   });
 
   // Opening the signature is the one click: the form goes to the tablet now.
@@ -90,10 +79,6 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
     if (again && s?.signed_at && s.signed_at !== signedAt.current) setAgain(false);
   }, [s?.signed_at, again]);
 
-  const signAsPharmacist = async () => {
-    const r = await api.staff.getMySignature().catch(() => null);
-    if (r?.signature) pharmacist.mutate(null); else setMine(true);
-  };
   const canSignAsPharmacist = roles.includes("pharmacist") || roles.includes("admin");
 
   if (isLoading) return <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Opening…</p>;
@@ -168,32 +153,18 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
             </div>
           </div>
         ))}
-        {step(2, signed && !!s.pharmacist_signed_at, s.pharmacist_signed_at && signed ? "The pharmacist has signed" : "The pharmacist signs", !signed ? (
-          <p className="text-muted-foreground">After the patient.</p>
+        {step(2, signed && !!s.pharmacist_signed_at, "The pharmacist confirms", !signed ? (
+          <p className="text-muted-foreground">After the patient signs. Nothing to sign here: it is one click, kept on record.</p>
         ) : s.pharmacist_signed_at ? (
-          <div className="flex flex-wrap items-center gap-3">
-            {s.pharmacist_signature && <img src={s.pharmacist_signature} alt="Pharmacist's signature" className="h-12 max-w-[200px] rounded border bg-white object-contain p-1" />}
-            <span className="text-muted-foreground">{s.pharmacist_name} · {time(s.pharmacist_signed_at)}</span>
-          </div>
-        ) : mine ? (
-          <div className="space-y-2">
-            <p className="text-muted-foreground">Draw your signature. It is kept as your own, so next time it is one press.</p>
-            <SignaturePad label="Your signature" onChange={setMyFile} />
-            <div className="flex gap-2">
-              <Button variant="outline" className="flex-1" onClick={() => setMine(false)}>Back</Button>
-              <Button className="flex-1" disabled={!myFile || pharmacist.isPending} onClick={async () => pharmacist.mutate(await toDataUrl(myFile!))}>
-                {pharmacist.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />} Save and sign
-              </Button>
-            </div>
-          </div>
+          <p className="text-muted-foreground">Confirmed by {s.pharmacist_name} · {time(s.pharmacist_signed_at)}</p>
         ) : canSignAsPharmacist ? (
-          <Button className="w-full gap-1.5" disabled={pharmacist.isPending} onClick={() => void signAsPharmacist()}>
-            {pharmacist.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />} Sign as pharmacist
+          <Button className="w-full gap-1.5" disabled={pharmacist.isPending} onClick={() => pharmacist.mutate()}>
+            {pharmacist.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} Confirm the drugs were given as listed
           </Button>
-        ) : <p className="text-muted-foreground">Waiting for the pharmacist.</p>)}
+        ) : <p className="text-muted-foreground">A pharmacist confirms this here.</p>)}
       </ol>
 
-      {signed && s.pharmacist_signed_at && (
+      {signed && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-green-600/40 bg-green-50 p-3 text-green-900 dark:bg-green-950/30 dark:text-green-200">
           <span className="font-medium">Claims form complete. The HMO Desk has it.</span>
           {onClose && <Button size="sm" onClick={onClose}>Done</Button>}
@@ -208,7 +179,7 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
           </Button>
         </div>
         <div className="overflow-x-auto rounded-md border bg-slate-100 p-1">
-          {form.data ? <div><ClaimsForm f={form.data} embedded /></div>
+          {form.data ? <div><ClaimsForm f={form.data} embedded compact /></div>
             : <p className="p-6 text-center text-muted-foreground">{form.error ? "The form could not be shown." : "Loading the form…"}</p>}
         </div>
       </div>

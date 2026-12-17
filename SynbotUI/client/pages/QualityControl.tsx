@@ -7,6 +7,7 @@
  * Replaces a page from the pharma product (NAFDAC batch release, temperature logs) that called /qc/*
  * routes this hospital never had.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -124,7 +125,7 @@ export default function QualityControl() {
                       <div>{x.description}</div>
                       <div className="text-[11px] text-muted-foreground">{[MED_ERROR_TYPES[x.med_error_type], x.med_stage && `at ${MED_STAGES[x.med_stage]?.toLowerCase()}`, x.reached_patient === true ? "reached the patient" : x.reached_patient === false ? "did not reach the patient" : null, x.ward].filter(Boolean).join(" · ")}</div>
                     </TableCell>
-                    <TableCell className="text-xs">{x.patient ? <>{x.patient}<div className="font-mono text-[11px] text-muted-foreground">{x.mrn}</div></> : "—"}</TableCell>
+                    <TableCell className="text-xs">{x.patient ? <>{x.patient}<div className="font-mono text-[11px] text-muted-foreground"><Mrn v={x.mrn} /></div></> : "—"}</TableCell>
                     <TableCell className="text-xs capitalize">{String(x.severity).replace(/_/g, " ")}</TableCell>
                     <TableCell><Badge variant="outline" className="capitalize">{String(x.status).replace(/_/g, " ")}</Badge></TableCell>
                     <TableCell className="text-xs" onClick={(e) => e.stopPropagation()}>

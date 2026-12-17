@@ -16,6 +16,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from src import roles as role_catalog
+from src.fin.company_access import default_for
 from src.fin.db import ex, q, q1, tx
 from src.services.staff_workspace import DEPARTMENTS, DEPT_ROLES, dept_for_roles, ensure_profile
 
@@ -46,8 +47,10 @@ def hidden_pages(user_id: str) -> List[str]:
     """For the sign-in response: the pages this person's roles open but the admin unticked."""
     try:
         with tx() as conn:
-            r = q1(conn, "SELECT hidden_pages FROM royan_users WHERE id::text=%s", (str(user_id),))
-        return list((r or {}).get("hidden_pages") or [])
+            r = q1(conn, "SELECT hidden_pages, roles FROM royan_users WHERE id::text=%s", (str(user_id),)) or {}
+            from src.fin import company_access
+            books = company_access.allowed(conn, str(user_id), r.get("roles") or [])
+        return company_access.menu(list(r.get("hidden_pages") or []), books)
     except Exception as exc:          # before migration 291, or a DB blip: show the full role template
         log.warning("user_access: hidden_pages unavailable for %s: %s", user_id, exc)
         return []
@@ -71,7 +74,7 @@ def users(limit: int = 500) -> List[Dict[str, Any]]:
         rows = q(conn, """SELECT u.id::text AS id, u.email, u.roles, u.is_active, u.created_at, u.updated_at,
                                  s.id::text AS staff_id, s.full_name, s.department AS unit, s.designation AS job_title,
                                  s.role AS staff_role, s.personal_email, s.phone, u.must_change_password, u.credentials_sent_at,
-                                 u.hidden_pages,
+                                 u.hidden_pages, u.books_companies,
                                  u.credentials_sent_to, u.password_changed_at, u.temp_password_expires_at,
                                  (u.must_change_password AND u.temp_password_expires_at < now()) AS temp_password_expired
                           FROM royan_users u
@@ -80,6 +83,7 @@ def users(limit: int = 500) -> List[Dict[str, Any]]:
     for r in rows:
         r["roles"] = list(r["roles"] or [])
         r["hidden_pages"] = list(r["hidden_pages"] or [])
+        r["books_companies"] = default_for(r["roles"]) if r["books_companies"] is None else list(r["books_companies"])
         r["team"] = dept_for_roles([r["staff_role"]] if r["staff_role"] else r["roles"])
         r["has_profile"] = r["staff_id"] is not None
     return rows

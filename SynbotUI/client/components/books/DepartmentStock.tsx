@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -192,8 +192,21 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
   const { data, isLoading, error } = useStore<Dict[]>(["dept-items", dept], `/inventory/departments/${dept}`);
   const rows = (data ?? []).filter((r) => (!search || `${r.item_name} ${r.item_code ?? ""} ${r.batch_number ?? ""}`.toLowerCase().includes(search.toLowerCase()))
     && (expired === "all" || (expired === "expired" ? r.expired : !r.expired)));
+  // One line for an item, its deliveries inside: a line per delivery read as the stock doubled (client, 17 Dec 2026).
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const groups = useMemo(() => {
+    const m = new Map<string, { name: string; rows: Dict[]; qty: number; value: number; expired: number; next?: string }>();
+    for (const r of rows) {
+      const g: { name: string; rows: Dict[]; qty: number; value: number; expired: number; next?: string } = m.get(r.item_name) ?? { name: r.item_name, rows: [], qty: 0, value: 0, expired: 0 };
+      g.rows.push(r); g.qty += Number(r.quantity ?? 0); g.value += Number(r.value ?? 0);
+      if (r.expired) g.expired += Number(r.quantity ?? 0);
+      else if (r.expiry_date && (!g.next || r.expiry_date < g.next)) g.next = r.expiry_date;
+      m.set(r.item_name, g);
+    }
+    return [...m.values()];
+  }, [data, search, expired]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Section title={`${DEPT_LABEL[dept] ?? dept} stock (${rows.length})`} actions={<CsvButton filename={`${dept.toLowerCase()}-stock.csv`} rows={rows} />}>
+    <Section title={`${DEPT_LABEL[dept] ?? dept} stock (${groups.length} items, ${rows.length} batches)`} actions={<CsvButton filename={`${dept.toLowerCase()}-stock.csv`} rows={rows} />}>
       <div className="mb-3 flex flex-wrap gap-2">
         <Input className="h-9 max-w-xs" placeholder="Search item or batch" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select className="h-9 rounded-md border bg-background px-2 text-sm" value={expired} onChange={(e) => setExpired(e.target.value)}>
@@ -208,19 +221,41 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
             <TableHead className="text-right">Unit cost</TableHead><TableHead className="text-right">Selling price</TableHead>
             <TableHead className="text-right">Margin each</TableHead><TableHead className="text-right">Value</TableHead><TableHead />
           </TableRow></TableHeader>
-          <TableBody>{rows.map((r) => (
-            <TableRow key={r.id} className={`cursor-pointer hover:bg-muted/50 ${r.expired ? "text-red-600" : ""}`} onClick={() => onAdjust(r)}>
-              <TableCell className="max-w-[280px] truncate">{r.item_name}{r.item_code && <span className="block font-mono text-xs text-muted-foreground">{r.item_code}</span>}</TableCell>
-              <TableCell className="font-mono text-xs">{r.batch_number ?? "—"}</TableCell>
-              <TableCell>{r.expiry_date ? fmtDate(r.expiry_date) : "—"}</TableCell>
-              <TableCell className="text-right">{num(r.quantity)}</TableCell>
-              <TableCell className="text-right">{r.unit_cost ? <Amount value={r.unit_cost} /> : <span className="text-xs text-amber-600">no cost</span>}</TableCell>
-              <TableCell className="text-right">{Number(r.sale_price) ? <Amount value={r.sale_price} /> : <span className="text-xs text-muted-foreground">-</span>}</TableCell>
-              <TableCell className="text-right"><Margin cost={r.unit_cost} price={r.sale_price} /></TableCell>
-              <TableCell className="text-right"><Amount value={r.value} blankZero /></TableCell>
-              <TableCell><Button size="sm" variant="outline" className="h-7 text-xs" data-tour-id="stock-adjust" onClick={() => onAdjust(r)}>Adjust</Button></TableCell>
-            </TableRow>
-          ))}</TableBody>
+          <TableBody>{groups.map((g) => {
+            const one = g.rows.length === 1;
+            const show = one || !!open[g.name] || !!search;
+            const r0 = g.rows[0];
+            return (
+              <Fragment key={g.name}>
+                <TableRow className={`cursor-pointer hover:bg-muted/50 ${one && r0.expired ? "text-red-600" : ""}`} aria-expanded={one ? undefined : show}
+                          onClick={() => (one ? onAdjust(r0) : setOpen((o) => ({ ...o, [g.name]: !o[g.name] })))}>
+                  <TableCell className="max-w-[280px] font-medium">{g.name}{r0.item_code && <span className="block font-mono text-xs font-normal text-muted-foreground">{r0.item_code}</span>}</TableCell>
+                  <TableCell className="text-xs">{one ? <span className="font-mono">{r0.batch_number ?? "—"}</span>
+                    : <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-primary"><ChevronRight className={`h-3.5 w-3.5 transition-transform ${show ? "rotate-90" : ""}`} />{g.rows.length} batches</span>}</TableCell>
+                  <TableCell>{one ? (r0.expiry_date ? fmtDate(r0.expiry_date) : "—") : <>{g.next ? <>first {fmtDate(g.next)}</> : "—"}{g.expired > 0 && <span className="block text-xs text-red-600">{num(g.expired)} expired</span>}</>}</TableCell>
+                  <TableCell className="text-right font-semibold">{num(g.qty)}</TableCell>
+                  <TableCell className="text-right">{one ? (r0.unit_cost ? <Amount value={r0.unit_cost} /> : <span className="text-xs text-amber-600">no cost</span>) : ""}</TableCell>
+                  <TableCell className="text-right">{one ? (Number(r0.sale_price) ? <Amount value={r0.sale_price} /> : <span className="text-xs text-muted-foreground">-</span>) : ""}</TableCell>
+                  <TableCell className="text-right">{one ? <Margin cost={r0.unit_cost} price={r0.sale_price} /> : ""}</TableCell>
+                  <TableCell className="text-right"><Amount value={g.value} blankZero /></TableCell>
+                  <TableCell>{one && <Button size="sm" variant="outline" className="h-7 text-xs" data-tour-id="stock-adjust" onClick={() => onAdjust(r0)}>Adjust</Button>}</TableCell>
+                </TableRow>
+                {!one && show && g.rows.map((r) => (
+                  <TableRow key={r.id} className={`cursor-pointer bg-muted/20 hover:bg-muted/50 ${r.expired ? "text-red-600" : ""}`} onClick={() => onAdjust(r)}>
+                    <TableCell className="pl-8 text-xs text-muted-foreground">Batch</TableCell>
+                    <TableCell className="font-mono text-xs">{r.batch_number ?? "—"}</TableCell>
+                    <TableCell>{r.expiry_date ? fmtDate(r.expiry_date) : "—"}</TableCell>
+                    <TableCell className="text-right">{num(r.quantity)}</TableCell>
+                    <TableCell className="text-right">{r.unit_cost ? <Amount value={r.unit_cost} /> : <span className="text-xs text-amber-600">no cost</span>}</TableCell>
+                    <TableCell className="text-right">{Number(r.sale_price) ? <Amount value={r.sale_price} /> : <span className="text-xs text-muted-foreground">-</span>}</TableCell>
+                    <TableCell className="text-right"><Margin cost={r.unit_cost} price={r.sale_price} /></TableCell>
+                    <TableCell className="text-right"><Amount value={r.value} blankZero /></TableCell>
+                    <TableCell><Button size="sm" variant="outline" className="h-7 text-xs" data-tour-id="stock-adjust">Adjust</Button></TableCell>
+                  </TableRow>
+                ))}
+              </Fragment>
+            );
+          })}</TableBody>
         </Table>
       ))}
     </Section>

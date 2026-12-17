@@ -134,7 +134,7 @@ const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) =>
       {/* Sidebar panel */}
       <div
         className={cn(
-          "fixed left-0 top-0 z-30 flex h-[100dvh] w-64 max-w-[85vw] flex-col border-r border-sidebar-border/70 bg-sidebar text-sidebar-foreground backdrop-blur-lg transition-transform duration-300",
+          "fixed left-0 top-0 z-30 flex h-screen supports-[height:100dvh]:h-[100dvh] w-64 max-w-[85vw] flex-col border-r border-sidebar-border/70 bg-sidebar text-sidebar-foreground backdrop-blur-lg transition-transform duration-300",
           mobileOpen ? "translate-x-0" : "-translate-x-full",
           hidden ? "xl:-translate-x-full" : "xl:translate-x-0",
         )}

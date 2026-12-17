@@ -7,6 +7,7 @@
  * not exist) are kept apart so the patient's email can be corrected, and automatic mail (newsletters, Google notices) is
  * filed away under "Other".
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Archive, CheckCircle2, Inbox, Loader2, Mail, RefreshCw, RotateCcw, Search, Send, User } from "lucide-react";
@@ -133,7 +134,7 @@ export function RepliesInbox() {
                 <div className="flex items-center gap-2">
                   {x.status === "new" && <span className="h-2 w-2 shrink-0 rounded-full bg-blue-500" />}
                   <span className={cn("truncate text-sm", x.status === "new" && "font-semibold")}>{x.patient_name || x.name || x.address}</span>
-                  {x.mrn && <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{x.mrn}</span>}
+                  {x.mrn && <span className="shrink-0 font-mono text-[10px] text-muted-foreground"><Mrn v={x.mrn} /></span>}
                   <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{when(x.at)}</span>
                 </div>
                 <p className="truncate text-xs font-medium">{x.subject || "(no subject)"}</p>
@@ -159,7 +160,7 @@ export function RepliesInbox() {
                   <span>{m.name ? `${m.name} <${m.address}>` : m.address}</span>
                   {th.data.patient ? (
                     <Link to={`/hospital/patients/${th.data.patient.mrn}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-                      <User className="h-3 w-3" />{th.data.patient.first_name} {th.data.patient.middle_name} {th.data.patient.last_name} · {th.data.patient.mrn}
+                      <User className="h-3 w-3" />{th.data.patient.first_name} {th.data.patient.middle_name} {th.data.patient.last_name} · <Mrn v={th.data.patient.mrn} />
                     </Link>
                   ) : <span className="italic">No patient has this email on file</span>}
                 </div>

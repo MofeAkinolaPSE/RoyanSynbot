@@ -1,5 +1,8 @@
+import { HistoryButton } from "@/components/shared/DepartmentHistory";
 import { TheatreQueue } from "@/components/theatre/TheatreQueue";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -56,6 +59,18 @@ export default function SurgicalTheatre() {
 
   const [panelCase, setPanelCase] = useState<TheatreCase | null>(null);
   const [panelInitialTab, setPanelInitialTab] = useState<string | undefined>(undefined);
+
+  // ?case= opens that very case (from the hospital calendar)
+  const [params, setParams] = useSearchParams();
+  const wantedCase = params.get("case");
+  useEffect(() => {
+    if (!wantedCase) return;
+    api.hospital.theatre.getCase(wantedCase)
+      .then((r: any) => setPanelCase(r.case))
+      .catch((e: any) => toast.error(e?.message || "That case did not open"))
+      .finally(() => { const p = new URLSearchParams(params); p.delete("case"); setParams(p, { replace: true }); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedCase]);
 
   // All cases (for list tab)
   const { data: casesData, isLoading: casesLoading, refetch: refetchCases } = useQuery({
@@ -143,6 +158,7 @@ export default function SurgicalTheatre() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <HistoryButton dept="theatre" title="Past operations" />
           <Button variant="outline" size="sm" className="border-border"
             onClick={() => { refetchCases(); refetchSchedule(); refetchStats(); refetchQueue(); }}>
             <RefreshCw className="w-4 h-4 mr-1" /> Refresh

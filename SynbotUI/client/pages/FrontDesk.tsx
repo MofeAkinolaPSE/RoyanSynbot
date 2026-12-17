@@ -1,3 +1,5 @@
+import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
+import { HmoCover } from "@/components/hmo/HmoCover";
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
@@ -18,6 +20,7 @@ import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { useNavigate, useLocation } from "react-router-dom";
+import { ResultsReturns, useResultsReturn } from "@/components/frontdesk/ResultsReturns";
 import { ResultsWaitingQueue } from "@/components/frontdesk/ResultsWaitingQueue";
 import { CONSULTING_ROOMS } from "@/components/frontdesk/ConsultingRoomBoard";
 import { DoctorPicker, RoomBoard, useDoctorsToday } from "@/components/frontdesk/DoctorsToday";
@@ -162,6 +165,8 @@ export default function FrontDesk() {
     enabled: !!selectedPatient?.id && showForm,
   });
   const activeEncounter = activeEncCheck?.active_encounter;
+  const resultsVisit = activeEncCheck?.results_visit;
+  const backForResults = useResultsReturn(() => { setSelectedPatient(null); setShowForm(false); });
 
   // Insurance on file. royan_patient_insurance was empty until the Phase D load
   // and now covers 18,124 patients, so this is the first time the desk can see
@@ -214,12 +219,13 @@ export default function FrontDesk() {
                       encounter_type: f.encounter_type === "emergency" || f.encounter_type === "inpatient" ? f.encounter_type : setting }));
   };
   const quoteQ = useQuery({
-    queryKey: ["fd-consult-quote", selectedPatient?.id, form.department, doctorId, specialty, visitKind, purposeCode, deskServiceIds.join(",")],
+    queryKey: ["fd-consult-quote", selectedPatient?.id, form.department, doctorId, specialty, visitKind, purposeCode, deskServiceIds.join(","), payerType, staffSchemeId],
     queryFn: () => api.hospital.billing.consultationQuote({
       patient_id: selectedPatient!.id, department: form.department, doctor_id: doctorId || undefined,
       specialty: specialty === "auto" ? undefined : specialty, kind: visitKind === "auto" ? undefined : visitKind,
       purpose: purposeCode,
       service_ids: deskServiceIds.length ? deskServiceIds.join(",") : undefined,
+      payer_type: payerType, payer_hmo_id: payerType === "staff" ? staffSchemeId || staffSchemes[0]?.id || undefined : undefined,
     }),
     enabled: !!selectedPatient?.id && showForm,
   });
@@ -354,7 +360,7 @@ export default function FrontDesk() {
                         <div>
                           <p className="font-medium text-sm">{p.first_name} {p.middle_name} {p.last_name}</p>
                           <p className="text-xs text-muted-foreground">
-                            MRN: {p.mrn} · {ageFromDob(p.date_of_birth)} · {p.gender ?? "—"} · {p.phone ?? "—"}
+                            MRN: <Mrn v={p.mrn} /> · {ageFromDob(p.date_of_birth)} · {p.gender ?? "—"} · {p.phone ?? "—"}
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
@@ -382,8 +388,9 @@ export default function FrontDesk() {
                       {selectedPatient.first_name} {selectedPatient.middle_name} {selectedPatient.last_name}
                     </CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      MRN: {selectedPatient.mrn} · {ageFromDob(selectedPatient.date_of_birth)} · {selectedPatient.gender ?? "—"}
+                      MRN: <Mrn v={selectedPatient.mrn} /> · {ageFromDob(selectedPatient.date_of_birth)} · {selectedPatient.gender ?? "—"}
                     </p>
+                    <CardNumberPrompt patient={selectedPatient} className="mt-2" />
                     {(primaryPolicy || selectedPatient.hmo_provider) && (
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <Badge variant="outline" className="text-xs">
@@ -408,6 +415,13 @@ export default function FrontDesk() {
               <CardContent className="space-y-4">
                 {/* part payment: what is still owed from earlier visits, shown when the patient comes back */}
                 <OwedBanner patientId={selectedPatient?.id} label="Balance owed from earlier visits - collect at the cashier" />
+                {resultsVisit && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-teal-500/40 bg-teal-500/10 px-3 py-2 text-sm">
+                    <span>This patient was to come back for results from {new Date(resultsVisit.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}
+                      {resultsVisit.consulting_doctor ? ` (${resultsVisit.consulting_doctor})` : ""}: {resultsVisit.status === "awaiting_results" ? "they are ready" : "not all are out yet"}.</span>
+                    <Button size="sm" disabled={backForResults.isPending} onClick={() => backForResults.mutate(resultsVisit.id)}>Back for the results</Button>
+                  </div>
+                )}
                 {activeEncounter && (
                   <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-600">
                     This patient already has an active encounter — <strong>{activeEncounter.queue_number ?? `#${activeEncounter.id}`}</strong>{" "}
@@ -547,6 +561,7 @@ export default function FrontDesk() {
                           <p className="text-xs text-muted-foreground">
                             Filled from the patient record. Correct it here if the card differs.
                           </p>
+                          <HmoCover patientId={selectedPatient!.id} className="bg-background" />
                         </>
                       ) : (
                         <>
@@ -629,6 +644,7 @@ export default function FrontDesk() {
                           <SelectItem value="initial">First visit</SelectItem>
                           <SelectItem value="follow_up">Follow-up</SelectItem>
                           <SelectItem value="review">Review</SelectItem>
+                          <SelectItem value="other">Other visit (no charge)</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
@@ -640,7 +656,7 @@ export default function FrontDesk() {
                     <div className="space-y-0.5 text-xs">
                       {(quote.lines ?? []).map((l: any, i: number) => (
                         <div key={i} className="flex justify-between">
-                          <span>{l.description}{l.source === "registration" ? " (new patient)" : ""}{l.entity === "SCANCARE" ? " · ScanCare bill" : ""}</span>
+                          <span>{l.description}{l.source === "registration" ? " (new patient)" : ""}{l.entity === "SCANCARE" ? " · ScanCare bill" : ""}{l.not_covered ? " · not covered, the patient pays" : ""}</span>
                           <span>₦{Number(l.amount).toLocaleString()}</span>
                         </div>
                       ))}
@@ -658,9 +674,9 @@ export default function FrontDesk() {
                             : "Nothing to pay at the desk yet."}
                         </p>
                       )}
-                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>To pay at the cashier</span><span>₦{(Number(quote.total ?? 0) + extrasTotal).toLocaleString()}</span></div>
+                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>{payerType === "private" ? "To pay at the cashier" : "Bill for this visit"}</span><span>₦{(Number(quote.total ?? 0) + extrasTotal).toLocaleString()}</span></div>
                       {payerType === "hmo" && <p className="text-muted-foreground">HMO patient: the bill goes to the HMO for what the plan covers.</p>}
-                      {payerType === "staff" && <p className="text-muted-foreground">RHS (staff): the bill goes to the staff scheme at its own prices - the amount above is the list price.</p>}
+                      {payerType === "staff" && <p className="text-muted-foreground">RHS (staff): the bill goes to the staff scheme at its own prices.</p>}
                       {quote.consultation?.doctor_fee && <p className="text-muted-foreground">The doctor's own consultation fee.</p>}
                     </div>
                   )}
@@ -798,6 +814,7 @@ export default function FrontDesk() {
       {/* Patients waiting only on a result — kept out of the main queue so it
           reflects genuinely-new arrivals. Full width: front desk reads this as
           a worklist, not a sidebar statistic. */}
+      <ResultsReturns />
       <ResultsWaitingQueue onOpenPatient={(enc) => enc.mrn && navigate(`/hospital/patients/${enc.mrn}`)} />
     </motion.div>
   );

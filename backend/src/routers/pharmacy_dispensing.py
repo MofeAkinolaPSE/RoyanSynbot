@@ -131,14 +131,18 @@ def create_prescription(payload: PrescriptionCreate, user=Depends(verify_jwt)):
             .eq("patient_id", payload.patient_id)
             .ilike("drug_name", payload.drug_name.strip())
             .not_.in_("status", ["cancelled", "returned"])
+            # lately only: years of past prescriptions are on file now, and they are not what the patient is taking
+            .gte("prescribed_at", (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)).isoformat())
+            .order("prescribed_at", desc=True)
             .execute()
         )
         if existing.data:
+            last = existing.data[0]
             return {
                 "ok": False,
                 "duplicate_alert": True,
                 "existing_prescriptions": existing.data,
-                "message": f"Patient already has an active prescription for '{payload.drug_name}'. Set override_duplicate=true to proceed anyway.",
+                "message": f"{payload.drug_name} was already prescribed on {str(last['prescribed_at'])[:10]} ({str(last['status']).replace('_', ' ')}).",
             }
 
     data = payload.model_dump(exclude_none=True)
@@ -187,8 +191,8 @@ def list_prescriptions(
     encounter_id: Optional[int] = Query(None),
     patient_id: Optional[int] = Query(None),
     status: Optional[str] = Query(None),
-    view: Optional[str] = Query(None, pattern="^(active|done)$", description="active: still to dispense (any day); done: dispensed today"),
-    limit: int = Query(50, ge=1, le=200),
+    view: Optional[str] = Query(None, pattern="^(active|done|ward)$", description="active: still to dispense (any day); done: dispensed today; ward: every drug of the patients in a bed now"),
+    limit: int = Query(200, ge=1, le=200),
     user=Depends(verify_jwt),
 ):
     # Exclude Hope-imported placeholder rows (drug_name "Imported prescription",
@@ -205,6 +209,10 @@ def list_prescriptions(
     )
     from src.services.worklist import apply_view
     query = apply_view(query, view, {"pending", "partially_dispensed"}, {"dispensed"}, "dispensed_at")
+    if view == "ward":      # the nurse coming back for the next shift's drugs: given or not, until the patient goes home
+        beds = db.table("royan_beds").select("current_encounter_id").execute().data or []
+        inside = [b["current_encounter_id"] for b in beds if b.get("current_encounter_id")]
+        query = query.in_("encounter_id", inside or [-1]).in_("status", ["pending", "partially_dispensed", "dispensed"])
     if encounter_id:
         query = query.eq("encounter_id", encounter_id)
     if patient_id:
@@ -250,6 +258,7 @@ def _attach_hmo_state(rxs: list) -> None:
         with _tx() as conn:
             rows = _q(conn, """
                 SELECT p.id, e.payer_type, e.encounter_type, e.bed_id IS NOT NULL AS in_bed,
+                       (SELECT COALESCE(SUM(d.quantity_dispensed), 0) FROM royan_dispensing d WHERE d.prescription_id = p.id) AS given,
                        i.hmo_decision, i.hmo_approval_status, i.hmo_approval_code, b.bill_number,
                        (SELECT c.authorisation_code FROM royan_insurance_claims c WHERE c.billing_id = b.id
                          ORDER BY c.id DESC LIMIT 1) AS authorisation_code
@@ -264,6 +273,7 @@ def _attach_hmo_state(rxs: list) -> None:
         for rx in rxs:
             s = by.get(int(rx["id"])) or {}
             payer = (s.get("payer_type") or "").lower()
+            rx["given"] = float(s.get("given") or 0)
             rx["payer"] = "hmo" if payer == "hmo" else "staff" if payer == "staff" else "private"
             rx["inpatient"] = (s.get("encounter_type") or "outpatient") != "outpatient" or bool(s.get("in_bed"))
             if rx["payer"] != "hmo":
@@ -396,6 +406,8 @@ class PrescriptionModify(BaseModel):
     unit: Optional[str] = Field(None, max_length=40)
     special_instructions: Optional[str] = Field(None, max_length=500)
     reason: str = Field(..., min_length=3, max_length=500)
+    # after it was given: what came back can be given to someone else (back on the shelf), or not
+    restock: bool = True
 
     model_config = {"extra": "ignore"}
 
@@ -418,11 +430,11 @@ def _only_prescribers(user: dict, *also: str) -> None:
 @router.post("/prescriptions/{prescription_id}/modify",
              dependencies=[Depends(require_role("pharmacist", "doctor", "management", "admin"))])
 def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=Depends(verify_jwt)):
-    """The pharmacist changes what is given (product, strength, quantity, dose...) before dispensing, or a doctor or the
+    """The pharmacist changes what is given (product, strength, quantity, dose...) before or after dispensing, or a doctor or the
     medical director corrects the order; the original is kept and the bill follows. See services/prescription_changes."""
     _only_prescribers(user, "pharmacist")
     rx = _get_prescription(prescription_id)
-    out = prescription_changes.modify(rx, payload.model_dump(exclude={"reason"}), payload.reason.strip(), user)
+    out = prescription_changes.modify(rx, payload.model_dump(exclude={"reason", "restock"}), payload.reason.strip(), user, payload.restock)
     if "pharmacist" not in (user.get("roles") or []):
         names = {"drug_name": "now", "dosage": "dose", "frequency": "frequency", "duration": "duration", "route": "route", "quantity": "quantity",
                  "special_instructions": "instructions"}
@@ -435,7 +447,9 @@ def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=
         if rx.get("encounter_id"):
             from src.services.emergency import drug_changed
             drug_changed(rx["encounter_id"], user, f"{line}. {payload.reason.strip()}")
-    invalidate_cache_tags("pharmacy", "billing", "hospital")
+    if rx.get("encounter_id"):
+        _advance_after_pharmacy(rx["encounter_id"])      # the quantity cut to what was given: nothing is left to give
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
     return out
 
 
@@ -514,6 +528,30 @@ def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, 
             bill_note = "The bill could not be changed - the cashier takes it off."
     invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
     return {"ok": True, "status": "discontinued", "bill_note": bill_note}
+
+
+@router.post("/encounters/{encounter_id}/finish-drugs",
+             dependencies=[Depends(require_role("pharmacist", "pharm_tech", "doctor", "nurse", "management", "admin"))])
+def finish_drugs(encounter_id: int, prescription_id: Optional[int] = Query(None), user=Depends(verify_jwt)):
+    """The patient is going home: what was given is all they get (client, 17 Dec 2026). Ward drugs given in part are closed
+    as dispensed - every issue is already billed as it went out, so the bill does not change. Returns what still needs
+    the pharmacy: drugs nobody has given (give them, or record them not given), and one-offs given in part."""
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        closed = _q(conn, """UPDATE royan_prescriptions p SET status = 'dispensed', modified_at = now()
+                             WHERE p.encounter_id = %s AND p.is_open AND p.external_source IS NULL AND p.status = 'partially_dispensed'
+                               AND (%s::bigint IS NULL OR p.id = %s)
+                               AND EXISTS (SELECT 1 FROM royan_dispensing d WHERE d.prescription_id = p.id AND d.quantity_dispensed > 0)
+                             RETURNING p.id, p.drug_name""", (encounter_id, prescription_id, prescription_id))
+        waiting = _q(conn, """SELECT id, drug_name, status FROM royan_prescriptions WHERE encounter_id = %s AND external_source IS NULL
+                              AND status IN ('pending', 'partially_dispensed') ORDER BY id""", (encounter_id,))
+    if closed:
+        audit_event("ward_drugs_finished", {"drugs": [c["drug_name"] for c in closed], "prescription_ids": [c["id"] for c in closed]},
+                    actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+        realtime_hub.publish("encounter_updates", {"event": "prescription_dispensed", "encounter_id": encounter_id})
+    _advance_after_pharmacy(encounter_id)
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+    return {"ok": True, "closed": closed, "waiting": waiting}
 
 
 @router.post("/prescriptions/{prescription_id}/open",
@@ -674,8 +712,8 @@ def dispense_prescription(prescription_id: int, payload: DispenseRequest, user=D
     dispensed_qty = payload.quantity_dispensed
     cumulative_dispensed = already_dispensed + dispensed_qty
     new_status = "dispensed" if cumulative_dispensed >= ordered_qty else "partially_dispensed"
-    if is_open:
-        new_status = "partially_dispensed"   # stays live until the doctor discontinues it
+    # A ward drug is the same (client, 17 Dec 2026): kept "partially dispensed" for ever, it held the visit at the pharmacy
+    # and the patient could not go home. Given in full it is dispensed; more can still be issued while they are in.
 
     # FEFO batch deduction against the new catalog/batch model. Falls back to
     # today's exact free-text/no-op behavior when the drug isn't catalogued
@@ -781,9 +819,8 @@ def dispense_prescription(prescription_id: int, payload: DispenseRequest, user=D
             "drug_name": rx["drug_name"],
             "status": new_status,
         })
-        if not is_open:
-            _advance_after_pharmacy(rx["encounter_id"])
-    invalidate_cache_tags("pharmacy", "billing", "hospital")
+        _advance_after_pharmacy(rx["encounter_id"])
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
 
     return {
         "ok": True,
@@ -1657,7 +1694,7 @@ def patient_medication_history(
             .select("id,prescription_id,drug_name,quantity_dispensed,unit,batch_number,"
                     "dispensed_at,dispensed_by,total_cost,discount,discount_status,"
                     "external_source")
-            .eq("patient_id", patient_id)
+            .eq("patient_id", patient_id).gt("quantity_dispensed", 0)
             .order("dispensed_at", desc=True)
             .limit(limit).execute().data or []
         )

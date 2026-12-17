@@ -675,6 +675,12 @@ app.include_router(scancare_referrals_router)
 app.include_router(radiology_router)
 from src.routers.department_stores import router as department_stores_router
 app.include_router(department_stores_router)
+from src.routers.dept_history import router as dept_history_router
+from src.routers.scanned_notes import router as scanned_notes_router
+app.include_router(scanned_notes_router)   # /clinical/scanned-notes: paper notes scanned onto the record
+app.include_router(dept_history_router)   # /clinical/history/*: what each department has done, patient by patient
+from src.routers.people import router as people_router
+app.include_router(people_router)   # /clinical/people: staff names to pick instead of type
 app.include_router(theatre_router)
 app.include_router(mch_router)
 app.include_router(notifications_router)
@@ -783,6 +789,30 @@ async def _start_realtime_fanout():
     """Every worker: receive the other workers' live-update broadcasts (services/realtime.py)."""
     from src.services.realtime import realtime_hub
     await realtime_hub.start_fanout()
+
+
+@app.on_event("startup")
+async def _keep_slow_lists_ready():
+    """Work out the slow lists once after a start, so the first person to open the page does not wait for them."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    def _build():
+        try:
+            from src.fin.db import tx
+            from src.services.lab_templates import hope_lines
+            with tx() as conn:
+                hope_lines(conn)
+        except Exception:
+            logging.getLogger(__name__).exception("could not prepare the lab result lines")
+
+    async def _later():
+        await asyncio.sleep(10)
+        await asyncio.to_thread(_build)
+
+    asyncio.get_event_loop().create_task(_later())
 
 
 @app.on_event("startup")
@@ -6407,6 +6437,11 @@ class UserStatusUpdate(BaseModel):
     attestation_text: str | None = None
 
 
+class UserBooksUpdate(BaseModel):
+    companies: list[str]
+    reason: str = Field(..., max_length=500)
+
+
 class UserRolesUpdate(BaseModel):
     roles: list[str]
     hidden_pages: list[str] | None = None   # pages unticked from the roles' template; None leaves them unchanged
@@ -6642,6 +6677,26 @@ async def change_own_password(request: Request, payload: OwnPasswordChange):
     audit_event("user_password_changed", {"user_id": user.get("sub")}, actor_id=user.get("sub"),
                 action="self_change_password", outcome="success", subject_type="user", subject_id=str(user.get("sub")))
     return {"ok": True}
+@app.patch("/users/{user_id}/books")
+async def set_user_books(request: Request, user_id: str, payload: UserBooksUpdate):
+    """Whose books this person may open: Roy Books (RHL), Scancare Books (SCN), both or neither. Admin only, with a reason."""
+    require_role(request, "admin")
+    from src.fin import company_access
+    if not payload.reason.strip():
+        raise HTTPException(status_code=400, detail="Give a reason for the change - it is kept in the audit log")
+    try:
+        out = await run_in_threadpool(company_access.save, user_id, payload.companies)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    current_sub = request.state.user.get("sub")
+    audit_event("user_books_updated", {"admin": current_sub, "target_user_id": user_id, **out, "reason": payload.reason},
+                actor_id=current_sub, action="admin_update_user_books", outcome="success", reason_code="access_change",
+                subject_type="user", subject_id=user_id, approval_reason=payload.reason)
+    return {"ok": True, "user_id": user_id, "books_companies": out["after"]}
+
+
 @app.patch("/users/{user_id}/roles")
 async def set_user_roles(request: Request, user_id: str, payload: UserRolesUpdate):
     """Change what a person can open. Admin only, reason required, cannot remove your own admin.

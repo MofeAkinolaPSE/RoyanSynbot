@@ -6,6 +6,7 @@
  * one-time and expires after 30 days; the public page is rate-limited so it cannot be used to flood the system.
  * A 1- or 2-star answer alerts Quality & Safety straight away.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Loader2, MessageSquareHeart, Pencil, Plus, Send, Star, Trash2 } from "lucide-react";
@@ -225,7 +226,7 @@ function ResponseDialog({ r, onClose, onSave, saving }: { r: any; onClose: () =>
           <DialogTitle>{r.form}</DialogTitle>
           <DialogDescription>
             {r.mrn ? (
-              <Link to={`/hospital/patients/${r.mrn}`} className="text-primary hover:underline">{r.patient_name} · {r.mrn}</Link>
+              <Link to={`/hospital/patients/${r.mrn}`} className="text-primary hover:underline">{r.patient_name} · <Mrn v={r.mrn} /></Link>
             ) : "Patient not linked"} · {new Date(r.submitted_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
           </DialogDescription>
         </DialogHeader>
@@ -344,7 +345,7 @@ function SendDialog({ form, onClose }: { form: any; onClose: () => void }) {
         <div className="space-y-3">
           {patient ? (
             <div className="flex items-center justify-between rounded-md border p-2 text-sm">
-              <span>{patient.first_name} {patient.middle_name} {patient.last_name} <span className="font-mono text-xs text-muted-foreground">{patient.mrn}</span></span>
+              <span>{patient.first_name} {patient.middle_name} {patient.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={patient.mrn} /></span></span>
               <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setPatient(null)}>Change</Button>
             </div>
           ) : (
@@ -352,7 +353,7 @@ function SendDialog({ form, onClose }: { form: any; onClose: () => void }) {
               <Input autoFocus placeholder="Patient name, MRN or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
               {results.map((p) => (
                 <button key={p.id} onClick={() => setPatient(p)} className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-muted">
-                  {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
+                  {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>
                   <span className="ml-2 text-xs text-muted-foreground">{[p.phone, p.email].filter(Boolean).join(" · ") || "no contact on file"}</span>
                 </button>
               ))}
@@ -450,7 +451,7 @@ function DischargeQueue({ forms, linksOn }: { forms: any[]; linksOn: boolean }) 
             <tbody>
               {rows.map((r) => (
                 <tr key={r.patient_id} className="border-t">
-                  <td className="p-2"><p className="font-medium">{r.name}</p><p className="font-mono text-xs text-muted-foreground">{r.mrn}</p></td>
+                  <td className="p-2"><p className="font-medium">{r.name}</p><p className="font-mono text-xs text-muted-foreground"><Mrn v={r.mrn} /></p></td>
                   <td className="hidden p-2 text-xs md:table-cell">{r.department || r.encounter_type || "-"}</td>
                   <td className="p-2 text-xs">{when(r.discharge_at)}</td>
                   <td className="p-2 text-xs">

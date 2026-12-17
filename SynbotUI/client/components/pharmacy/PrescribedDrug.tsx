@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
+import { StatusBadge } from "./pharmacy-shared";
 import { changedFields, RxChangeDialog } from "./RxChangeDialog";
 
 export function PrescribedDrug({ rx, canDirect, onDone }: { rx: Record<string, any>; canDirect: boolean; onDone: () => void }) {
@@ -32,11 +33,11 @@ export function PrescribedDrug({ rx, canDirect, onDone }: { rx: Record<string, a
         {rx.status === "discontinued" && <p className="text-xs text-red-700 dark:text-red-400">Stopped{rx.discontinued_by_name ? ` by ${rx.discontinued_by_name}` : ""}: {rx.discontinue_reason}</p>}
       </div>
       {rx.status === "discontinued" ? <Badge variant="secondary">Stopped</Badge>
-        : rx.is_open && live ? <Badge className="bg-sky-600 text-white hover:bg-sky-600">Running</Badge>
-        : <Badge variant="outline" className="capitalize">{String(rx.status ?? "").replace(/_/g, " ")}</Badge>}
-      {canDirect && live && (
+        : rx.is_open && live ? <Badge className="bg-sky-600 text-white hover:bg-sky-600">Running{Number(rx.given) > 0 ? ` · ${Number(rx.given)} of ${Number(rx.quantity ?? 0)} given` : ""}</Badge>
+        : <StatusBadge status={rx.status} given={rx.given} of={rx.quantity} />}
+      {canDirect && (live || (rx.is_open && rx.status === "dispensed")) && (
         <>
-          <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setEdit(true)}><Pencil className="h-3 w-3" />Change</Button>
+          {live && <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setEdit(true)}><Pencil className="h-3 w-3" />Change</Button>}
           <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs text-red-600" disabled={stop.isPending} onClick={() => {
             const reason = window.prompt(`Stop ${rx.drug_name}? Why (the pharmacy and nurses see this)`)?.trim();
             if (reason && reason.length >= 3) stop.mutate(reason);

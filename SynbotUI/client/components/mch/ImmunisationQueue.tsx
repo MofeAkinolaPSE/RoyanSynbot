@@ -6,6 +6,7 @@
  * for this visit: the nurse ticks the doses given, each is billed on the visit and comes off the immunisation store.
  * Once paid, "Finish" closes the visit.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { CheckCircle2, Loader2, Syringe } from "lucide-react";
@@ -59,7 +60,7 @@ export function ImmunisationQueue() {
               <span className="font-mono text-xs text-muted-foreground">{r.queue_number}</span>
               <div className="min-w-[10rem]">
                 <p className="text-sm font-medium">{r.patient_name}</p>
-                <p className="text-xs text-muted-foreground">{r.mrn}{r.date_of_birth ? ` · ${age(r.date_of_birth)}` : ""}{r.payer_type && r.payer_type !== "private" ? ` · ${r.payer_type === "staff" ? "RHS" : "HMO"}` : ""}</p>
+                <p className="text-xs text-muted-foreground"><Mrn v={r.mrn} />{r.date_of_birth ? ` · ${age(r.date_of_birth)}` : ""}{r.payer_type && r.payer_type !== "private" ? ` · ${r.payer_type === "staff" ? "RHS" : "HMO"}` : ""}</p>
               </div>
               <div className="text-xs">
                 <p className="text-muted-foreground">Last dose</p>

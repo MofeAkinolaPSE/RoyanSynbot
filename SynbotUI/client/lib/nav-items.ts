@@ -209,7 +209,7 @@ const PAGES: NavItem[] = [
     label: "Hospital Calendar",
     icon: CalendarCheck,
     href: "/calendar",
-    tourDescription: "Appointments, theatre, audits, equipment servicing, drugs expiring, staff leave, deliveries and HMO follow-ups on one calendar. Each entry is the real record - move it here and it moves on its own page too.",
+    tourDescription: "The whole hospital on one calendar: events, who is on duty, theatre, admissions, discharges, audits, servicing, expiries, leave and deliveries. Click a day for everything on it; Show appointments adds the bookings.",
   },
   {
     label: "Lab & Diagnostics",
@@ -610,8 +610,13 @@ const SECTIONS: NavItem[] = [
     [child("Front Desk"), child("PCE / Patients", { label: "Patients (PCE)" }), child("Queue & Flow"), child("Emergencies"), child("Wards & Beds")]),
 
   folder("Clinical Services", Stethoscope,
-    "The departments a patient is sent to: lab, imaging, theatre, specialist clinics, maternity and immunisation.",
-    [child("Lab & Diagnostics"), child("Surgical Theatre"), child("Specialist Clinics"), child("MCH / OB-GYN"), child("Immunisation")]),
+    "The departments a patient is sent to: lab, imaging and theatre.",
+    [child("Lab & Diagnostics"), child("Surgical Theatre")]),
+
+  // OB-GYN and immunisation are clinics too (client, 17 Dec 2026): all of them in one folder, each with its own queue.
+  folder("Specialist Clinics", Stethoscope,
+    "Every clinic in one place, each with its own queue, stages and history: the visiting specialists, OB-GYN and antenatal, and immunisation.",
+    [child("Specialist Clinics", { label: "All clinics & queues" }), child("MCH / OB-GYN", { label: "OB-GYN & antenatal" }), child("Immunisation")]),
 
   folder("Pharmacy", pharmacy.icon, pharmacy.tourDescription as string,
     [...(pharmacy.children ?? []).map((c) => ({ ...c, roles: c.roles ?? pharmacy.roles })),

@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,6 +19,7 @@ import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
 import { HmoVisitList } from "@/components/hmo/HmoVisitList";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
+import { HmoCover } from "@/components/hmo/HmoCover";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import { encounterStatusLabel } from "@/lib/encounter-status";
 import { motionTransitions } from "@/lib/motion";
@@ -65,7 +67,7 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
     { label: "HMO patients on the queue", value: s.on_queue ?? 0, icon: <Users className="h-4 w-4" /> },
     { label: "Waiting on pharmacy", value: s.awaiting_pharmacy ?? 0, icon: <Pill className="h-4 w-4" /> },
     { label: "Claims form to sign", value: s.to_sign ?? 0, icon: <FileSignature className="h-4 w-4" /> },
-    { label: "Claims to verify", value: s.to_verify ?? 0, icon: <BadgeCheck className="h-4 w-4" /> },
+    { label: "Claims to confirm", value: s.to_verify ?? 0, icon: <BadgeCheck className="h-4 w-4" /> },
     { label: "Services to check", value: s.services_to_check ?? 0, icon: <ShieldCheck className="h-4 w-4" /> },
     { label: "Approvals pending", value: s.approvals_pending ?? 0, icon: <KeyRound className="h-4 w-4" /> },
     { label: "HMO share (on this list)", value: naira(s.hmo_share ?? 0), icon: <ShieldCheck className="h-4 w-4" /> },
@@ -88,7 +90,7 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
           return (
             <TableRow key={r.encounter_id} className="cursor-pointer hover:bg-muted/60" onClick={() => setOpenId(r.encounter_id)}>
               <TableCell className="font-mono text-sm font-semibold">{r.queue_number ?? "—"}</TableCell>
-              <TableCell><div className="font-semibold">{r.patient_name}</div><div className="font-mono text-xs text-foreground/70">{r.mrn}</div></TableCell>
+              <TableCell><div className="font-semibold">{r.patient_name}</div><div className="font-mono text-xs text-foreground/70"><Mrn v={r.mrn} /></div></TableCell>
               <TableCell><div className="font-medium">{r.hmo_name ?? "—"}</div><div className="font-mono text-xs text-foreground/70">{r.membership_id ?? "no card no."}</div></TableCell>
               <TableCell><Badge variant="outline" className="whitespace-nowrap text-xs">{encounterStatusLabel(r.status)}</Badge>
                 {r.approvals_pending > 0 && <div className="mt-1 text-xs font-semibold text-orange-700">{r.approvals_pending} approval{r.approvals_pending > 1 ? "s" : ""} pending</div>}</TableCell>
@@ -102,8 +104,8 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
               <TableCell className="text-xs">
                 {!r.bills.length ? <span className="text-foreground/70">No bill yet</span> : (
                   <div className="space-y-0.5">
-                    <div className={r.signed ? "text-green-700" : "text-amber-700"}>{r.signed ? "✓ Signed" : "Not signed"}</div>
-                    <div className={r.verified_at ? "text-green-700" : "text-foreground/70"}>{r.verified_at ? "✓ Verified" : "Not verified"}</div>
+                    <div className={r.signed ? "font-medium text-green-700" : "text-amber-700"}>{r.signed ? "✓ Complete" : "Patient to sign"}</div>
+                    <div className={r.verified_at ? "text-green-700" : "text-foreground/70"}>{r.verified_at ? "✓ Confirmed" : r.signed ? "To confirm" : ""}</div>
                   </div>
                 )}
               </TableCell>
@@ -184,7 +186,7 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
   });
   const verifyMut = useMutation({
     mutationFn: (v: boolean) => api.hospital.coverage.hmoDeskVerify(r.encounter_id, v),
-    onSuccess: (_d, v) => { toast({ title: v ? "Claim verified" : "Verification withdrawn" }); refresh(); },
+    onSuccess: (_d, v) => { toast({ title: v ? "Claim confirmed" : "Confirmation withdrawn" }); refresh(); },
     onError: fail,
   });
   const claimsForm = () => r.claim_bill_id && window.open(`#/hospital/billing/${r.claim_bill_id}/invoice?claims=1`, "_blank");
@@ -192,7 +194,7 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
   return (
     <div className="space-y-5 text-sm">
       <SheetHeader>
-        <SheetTitle className="text-lg">{r.patient_name} <span className="font-mono text-sm font-normal text-foreground/70">{r.mrn}</span></SheetTitle>
+        <SheetTitle className="text-lg">{r.patient_name} <span className="font-mono text-sm font-normal text-foreground/70"><Mrn v={r.mrn} /></span></SheetTitle>
         <p className="text-sm">
           <span className="font-semibold">{r.hmo_name ?? "HMO"}</span> · card <span className="font-mono">{r.membership_id ?? "—"}</span> · {r.queue_number ?? ""} · {encounterStatusLabel(r.status)}
           {r.doctor ? ` · Dr ${r.doctor.replace(/^Dr\.?\s*/i, "")}` : ""}
@@ -234,6 +236,7 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
       </section>
 
       <HmoServicesCheck encounterId={r.encounter_id} title="Services - what the HMO covers (check before the claims form)" />
+      <HmoCover patientId={r.patient_id} encounterId={r.encounter_id} />
 
       <section>
         <SectionLabel icon={<ReceiptText className="h-3.5 w-3.5" />} label="Bills" />
@@ -282,16 +285,16 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
         <SectionLabel icon={<BadgeCheck className="h-3.5 w-3.5" />} label="HMO officer's check" />
         {r.verified_at ? (
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-green-700"><CheckCircle2 className="mr-1 inline h-4 w-4" />Signed {when(r.verified_at)}{r.verified_by ? ` by ${r.verified_by}` : ""}</span>
+            <span className="text-green-700"><CheckCircle2 className="mr-1 inline h-4 w-4" />Confirmed {when(r.verified_at)}{r.verified_by ? ` by ${r.verified_by}` : ""}</span>
             <Button size="sm" variant="ghost" onClick={() => verifyMut.mutate(false)}>Undo</Button>
           </div>
         ) : (
           <Button size="sm" variant="outline" className="gap-1.5" disabled={!r.claim_bill_id || verifyMut.isPending} onClick={() => verifyMut.mutate(true)}>
-            <BadgeCheck className="h-4 w-4" /> Sign as HMO officer
+            <BadgeCheck className="h-4 w-4" /> I have checked this claim
           </Button>
         )}
         <p className="mt-1 text-xs text-muted-foreground">
-          Signing puts your saved signature (My workspace › My signature) on the claims form, beside the patient's.
+          The claims form is complete once the patient has signed. Your check is kept on record with your name and the time; it does not print on the form.
         </p>
       </section>
     </div>
@@ -341,7 +344,7 @@ function ClaimsHistorySheet({ open, onOpenChange }: { open: boolean; onOpenChang
           {patients.map((p) => (
             <div key={p.id} className="space-y-2">
               <div>
-                <p className="text-sm font-semibold">{p.name} <span className="font-mono font-normal text-muted-foreground">{p.mrn}</span></p>
+                <p className="text-sm font-semibold">{p.name} <span className="font-mono font-normal text-muted-foreground"><Mrn v={p.mrn} /></span></p>
                 <p className="text-xs text-muted-foreground">{[p.hmo ? `${p.hmo}${p.card ? ` (${p.card})` : ""}` : "No HMO on record", born(p.date_of_birth) && `born ${born(p.date_of_birth)}`].filter(Boolean).join(" · ")}</p>
               </div>
               {(p.visits ?? []).length === 0 ? <p className="text-xs text-muted-foreground">No visits {asked?.date_from || asked?.date_to ? "in these dates" : "recorded"}.</p>

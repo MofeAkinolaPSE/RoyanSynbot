@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,6 +34,8 @@ import { HMO, Service, CoverageRule } from "@/components/hmo/hmo-shared";
 import { AddCoverageRuleDialog } from "@/components/hmo/AddCoverageRuleDialog";
 import { HMOWorkspacePanel } from "@/components/hmo/HMOWorkspacePanel";
 import { PatientHMOWorkspacePanel } from "@/components/hmo/PatientHMOWorkspacePanel";
+import { HmoTerms } from "@/components/hmo/HmoTerms";
+import { SearchSelect } from "@/components/shared/SearchSelect";
 import { ServicePayerPricesPanel } from "@/components/hmo/ServicePayerPricesPanel";
 import HMODesk from "@/pages/HMODesk";
 import { ClaimsFormsByDay } from "@/components/hmo/ClaimsFormsByDay";
@@ -114,6 +117,7 @@ export default function HMOAdmin() {
   // An unpriced service quotes to ₦0 through calculate_coverage, so this is a
   // functional gap worth counting, not a cosmetic one.
   const unpricedCount = services.filter((s: any) => !Number(s.base_price)).length;
+  const [termsHmo, setTermsHmo] = useState("");      // the catalogue as one HMO sees it
   const [pricesService, setPricesService] = useState<any | null>(null);
 
   const serviceMut = useMutation({
@@ -345,7 +349,7 @@ export default function HMOAdmin() {
                           {dated && p.visits > 1 && <div>{p.visits} visits</div>}
                         </TableCell>
                         <TableCell className="text-sm font-medium">{p.patient_name ?? `#${p.patient_id}`}</TableCell>
-                        <TableCell className="font-mono text-xs">{p.mrn ?? "—"}</TableCell>
+                        <TableCell className="font-mono text-xs"><Mrn v={p.mrn} /></TableCell>
                         <TableCell className="text-xs">{p.membership_id ?? "—"}</TableCell>
                         <TableCell className="text-xs text-muted-foreground capitalize">
                           {ageFromDob(p.date_of_birth)} / {p.gender ?? "—"}
@@ -511,6 +515,12 @@ export default function HMOAdmin() {
 
         {/* ── Service Catalog Tab ────────────────────────────────────────────── */}
         <TabsContent value="services" className="space-y-4">
+          <div className="max-w-md space-y-1">
+            <Label className="text-xs">Whose terms</Label>
+            <SearchSelect label="Whose terms" value={termsHmo} onChange={setTermsHmo} searchPlaceholder="Search an HMO"
+              options={[{ value: "", label: "Our own list (all HMOs)" }, ...hmos.map((h: any) => ({ value: String(h.id), label: h.name, also: h.code ?? "" }))]} />
+          </div>
+          {termsHmo ? <HmoTerms hmoId={termsHmo} hmoName={hmos.find((h: any) => String(h.id) === termsHmo)?.name ?? "The HMO"} /> : <>
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm text-muted-foreground">
@@ -570,16 +580,9 @@ export default function HMOAdmin() {
                           {/* Hope priced per payer; migration 188 flattened it.
                               Migration 198 rebuilt the grid, so a service can
                               now carry many rates behind one list price. */}
-                          {Number((s as any).payer_rate_count ?? 0) > 0 ? (
-                            <button
-                              onClick={() => setPricesService(s)}
-                              className="text-xs text-primary hover:underline"
-                            >
-                              {(s as any).payer_rate_count} payer rates
-                            </button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">list price only</span>
-                          )}
+                          <button onClick={() => setPricesService(s)} className="text-sm text-primary hover:underline">
+                            {Number((s as any).payer_rate_count ?? 0) > 0 ? `${(s as any).payer_rate_count} HMO rates` : "Add an HMO rate"}
+                          </button>
                         </TableCell>
                         <TableCell className="text-sm">
                           {editingServiceId === s.id ? (
@@ -616,6 +619,7 @@ export default function HMOAdmin() {
               </CardContent>
             </Card>
           )}
+          </>}
         </TabsContent>
 
         {/* ── Approvals Tab ─────────────────────────────────────────────────── */}
@@ -663,7 +667,7 @@ export default function HMOAdmin() {
                       <TableRow key={auth.id}>
                         <TableCell className="text-sm">
                           {auth.patient_name ?? `#${auth.patient_id}`}
-                          {auth.mrn && <span className="text-xs text-muted-foreground font-mono ml-2">{auth.mrn}</span>}
+                          {auth.mrn && <span className="text-xs text-muted-foreground font-mono ml-2"><Mrn v={auth.mrn} /></span>}
                         </TableCell>
                         <TableCell className="text-sm">{auth.service_name ?? `Service #${auth.service_id}`}</TableCell>
                         <TableCell className="text-sm">{auth.hmo_name ?? "—"}</TableCell>

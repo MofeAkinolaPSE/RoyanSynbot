@@ -218,7 +218,7 @@ def issue(conn, ctx, *, sku: str, quantity: Any, txn_type: str, txn_date: dt.dat
 
 def restore(conn, ctx, *, original_txn_id: str, quantity: Any, txn_type: str, txn_date: dt.date,
             batch_id: Optional[str] = None, source_type: str, source_id: Any, reference: Optional[str] = None,
-            reason: Optional[str] = None, customer_id: Any = None) -> Dict[str, Any]:
+            reason: Optional[str] = None, customer_id: Any = None, mirror: bool = True) -> Dict[str, Any]:
     """Bring stock back at the cost it left with (returns, loan returns)."""
     orig = q1(conn, "SELECT * FROM fin_inventory_transactions WHERE id=%s AND legal_entity_id=%s",
               (original_txn_id, ctx.entity_id))
@@ -228,7 +228,7 @@ def restore(conn, ctx, *, original_txn_id: str, quantity: Any, txn_type: str, tx
     return receive(conn, ctx, sku=orig["sku"], quantity=quantity, unit_cost=unit, txn_type=txn_type,
                    txn_date=txn_date, batch_id=batch_id or (str(orig["batch_id"]) if orig["batch_id"] else None),
                    source_type=source_type, source_id=source_id, reference=reference, reason=reason,
-                   customer_id=customer_id)
+                   customer_id=customer_id, mirror=mirror)
 
 
 def _batch_no(conn, batch_id: Optional[str]) -> str:

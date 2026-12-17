@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -65,7 +66,7 @@ export function ScancareBilling() {
               {bills.map((b) => (
                 <TableRow key={b.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setPanel({ bill: b, receive: false })}>
                   <TableCell className="font-mono text-xs">{b.bill_number}</TableCell>
-                  <TableCell className="text-sm">{b.patient_name ?? `#${b.patient_id}`}{b.patient_mrn && <span className="block font-mono text-xs text-muted-foreground">{b.patient_mrn}</span>}</TableCell>
+                  <TableCell className="text-sm">{b.patient_name ?? `#${b.patient_id}`}{b.patient_mrn && <span className="block font-mono text-xs text-muted-foreground"><Mrn v={b.patient_mrn} /></span>}</TableCell>
                   <TableCell className="text-xs">{/walk-in/i.test(b.notes ?? "") || !b.encounter_id ? "Walk-in" : "Referred by Royan"}{Number(b.lab_charges) > 0 && <span className="block text-muted-foreground">{Number(b.procedure_charges) > 0 ? "Scans and lab" : "Lab tests"}</span>}</TableCell>
                   <TableCell className="text-right">{naira(b.subtotal)}</TableCell>
                   <TableCell className={cn("text-right font-semibold", Number(b.outstanding) > 0 ? "text-red-600" : "text-green-600")}>{naira(b.outstanding)}</TableCell>
@@ -202,7 +203,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
             <Label className="text-xs">Client</Label>
             {client ? (
               <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-                <span>{client.first_name} {client.middle_name} {client.last_name} <span className="font-mono text-xs text-muted-foreground">{client.mrn}</span>{client.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</span>
+                <span>{client.first_name} {client.middle_name} {client.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={client.mrn} /></span>{client.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</span>
                 <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { setClient(null); setPayer(SCANCARE_PAYER); }}><X className="h-3.5 w-3.5" /></Button>
               </div>
             ) : newClient ? (
@@ -222,7 +223,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
                 <Input placeholder="Search name, phone or hospital number" value={q} onChange={(e) => setQ(e.target.value)} />
                 {matches.slice(0, 6).map((p) => (
                   <button key={p.id} className="block w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setClient(p)}>
-                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground">{p.mrn} · {p.phone ?? ""}</span>{p.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</button>
+                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /> · {p.phone ?? ""}</span>{p.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</button>
                 ))}
                 <Button size="sm" variant="outline" onClick={() => setNewClient(NEW_CLIENT)}>
                   <Plus className="mr-1 h-3.5 w-3.5" /> New client

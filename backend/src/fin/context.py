@@ -117,7 +117,14 @@ def build_context(request: Request, conn) -> FinContext:
         raise FinError("PERMISSION_DENIED", "Your role has no access to Roy Books")
     actor = str(payload.get("sub") or "unknown")
     name = payload.get("name") or payload.get("email") or actor
-    entity = resolve_entity(conn, request.headers.get("X-Legal-Entity"))
+    # Whose books: Royan's and Scancare's are given person by person on User Access (client, 17 Dec 2026).
+    from src.fin import company_access
+    mine = company_access.allowed(conn, actor, roles)
+    entity = resolve_entity(conn, request.headers.get("X-Legal-Entity") or (None if "RHL" in mine or not mine else mine[0]))
+    code = (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity,)) or {}).get("code")
+    if code in company_access.COMPANIES and code not in mine:
+        raise FinError("PERMISSION_DENIED", f"{'Scancare' if code == 'SCN' else 'Royan Hospital'}'s books are not open to your account. "
+                                            "An admin can open them on User Access.", {"entity": code, "allowed": mine})
     # The Clinical Follow-up company (CLF) is a gated module: its books are only visible to users who hold the
     # per-user clinical grant — admin is NOT exempt, exactly as in the module itself. Without the grant, requesting
     # CLF's books is denied here, so hiding the company in the UI can't be bypassed by setting the header directly.

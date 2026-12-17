@@ -53,7 +53,7 @@ _NOTES_SECTION_LIMIT = 300  # notes need real full-history headroom, not the def
 _SECTIONS: List[tuple] = [
     ("encounters",       "royan_encounters",              _ENC_COLS,   "created_at",   "encounter",       None),
     ("lab_orders",       "royan_lab_orders",              _LAB_COLS,   "ordered_at",   "lab_order",       None),
-    ("prescriptions",    "royan_prescriptions",           _RX_COLS,    "prescribed_at","prescription",    None),
+    ("prescriptions",    "royan_prescriptions",           _RX_COLS,    "prescribed_at","prescription",    _NOTES_SECTION_LIMIT),
     ("bills",            "royan_billing",                 _BILL_COLS,  "billed_at",    "bill",            None),
     ("radiology",        "royan_radiology_orders",        _RAD_COLS,   "ordered_at",   "radiology_order", None),
     ("vitals",           "royan_vitals",                  _VITAL_COLS, "recorded_at",  "vitals",          None),
@@ -192,7 +192,7 @@ def build_patient_context(patient_id: int) -> Dict[str, Any]:
             disp_rows = (
                 db.table("royan_dispensing")
                 .select("id,prescription_id,quantity_dispensed,unit,batch_number,expiry_date,dispensed_by,dispensed_at,unit_cost,total_cost,counselling_given,notes")
-                .in_("prescription_id", rx_ids)
+                .in_("prescription_id", rx_ids).gt("quantity_dispensed", 0)
                 .execute()
             ).data or []
         disp_by_rx: Dict[Any, List[Dict[str, Any]]] = {}

@@ -64,7 +64,7 @@ keywords: menu, sidebar, navigate, navigation, lost, can't find, cannot find, mi
   - **Reports**: Write a report, Report library, Hospital activity, Analytics.
   - **Users & Access** (User Access, Staff Registrations, Audit Log) and **System**.
 - Your sidebar only shows what your role opens. If a page a colleague mentions is missing, your role does not include it. Ask an administrator to change your access in **Users & Access > User Access**.
-- **Show me how** is in the top bar of every page. It lists the step-by-step guides for the page you are on first, then every other guide for your role. A guide opens the right page and highlights each button; some steps ask you to click, and steps that would change a real record only point at the button.
+- **Show me how** is on every page, and inside the patient panels that slide in from the right (pharmacy, bed, consultation, nursing, lab, cashier, imaging). One press explains the page or panel you are on, part by part, opening each tab as it goes. The arrow beside it lists the step-by-step guides for each task. Steps that would change a real record only point at the button; a guide never saves anything.
 - To replay the introduction tour of your day: click the **⋮** button next to "Roy" at the bottom of the sidebar, then **Take the tour again**.
 - The same **⋮** menu has **Settings** (admins), **Light mode / Dark mode** and **Sign out**.
 
@@ -126,7 +126,7 @@ id: nursing-station
 menu: My Workspace > Nursing Station
 route: /hospital/nurse, /hospital/nursing
 roles: nurse, admin, ops, doctor, management, physiotherapist
-keywords: nursing station, nurse station, nurse dashboard, ward round, handover, admission requests, critical flags, inpatients, waiting for nurse, bedside, vitals, nursing notes, flowsheet, observation chart, fluid balance, care plan, mar, medication administration, choose ward, choose bed, critical result, critical alert, prompt the doctor
+keywords: nursing station, nurse station, nurse dashboard, ward round, handover, admission requests, critical flags, inpatients, waiting for nurse, bedside, vitals, nursing notes, flowsheet, observation chart, fluid balance, care plan, mar, medication administration, choose ward, choose bed, critical result, critical alert, prompt the doctor, day sheet, add entry
 
 The Nursing Station is a nurse's whole day on one page. The first tab, **Nursing station**, is the ward; the other tabs are your workspace (**My Day**, **My Work**, **Inbox**, **Messages**, **Team**, **Progress**).
 - The ward tab shows admission requests waiting on you, **Waiting for Nurse**, **Inpatients**, **Beds Available** and **Critical Flags**.
@@ -137,13 +137,15 @@ The Nursing Station is a nurse's whole day on one page. The first tab, **Nursing
 - Need something from the pharmacy? Open the patient's bed and press **Ask the pharmacy**. A medicine goes on that patient's prescriptions and onto their bill; gloves, gauze and other ward items go to the pharmacy as a requisition with your name on it.
 - Open a patient for their nursing record: **Detail**, **Notes**, **Vitals**, **Flowsheet**, **Fluid Balance**, **Care Plans**, **MAR** and **Charges**. Nursing notes are free text; you are never forced through a diagnosis.
 - Guided walkthrough: **Show me how** in the top bar.
+- **Flowsheet**: one sheet for the day with vitals, fluids in and out, medicines given and other observations, each with its time and who recorded it. **Add entry** writes a new line.
+- Patients who were on the ward before the switch from Hope are listed under **On the ward in Hope**, here and on **Queue & Flow > IPD**. Open each one, choose the bed and press **Confirm**: they then join the IPD list.
 
 ## Front Desk: checking a patient in
 id: front-desk
 menu: Patients & Ward > Front Desk
 route: /hospital/front-desk, /hospital/display
 roles: admin, ops, receptionist, management, nurse
-keywords: front desk, reception, check in, check-in, checkin, register visit, register encounter, issue ticket, ticket, queue number, walk-in, walk in, arrival, arrived, new visit, display board, queue display, tv screen, doctor on seat, which doctor, assign room, consulting room, room board, pharmacy approval, approve drug, priority, assign a doctor, doctor to a room, doctors today, on seat, visit type, purpose of visit, specialist clinic, antenatal, immunisation visit, procedure, circumcision, lab test only, scan only, rhs, staff patient, royan staff, staff scheme, consultation fee, how much, registration fee, complaint, log a complaint, patient complaint, unhappy patient, emergency, emergency button, accident patient, booked today, appointment patient arrived
+keywords: front desk, reception, check in, check-in, checkin, register visit, register encounter, issue ticket, ticket, queue number, walk-in, walk in, arrival, arrived, new visit, display board, queue display, tv screen, doctor on seat, which doctor, assign room, consulting room, room board, pharmacy approval, approve drug, priority, assign a doctor, doctor to a room, doctors today, on seat, visit type, purpose of visit, specialist clinic, antenatal, immunisation visit, procedure, circumcision, lab test only, scan only, rhs, staff patient, royan staff, staff scheme, consultation fee, how much, registration fee, complaint, log a complaint, patient complaint, unhappy patient, emergency, emergency button, accident patient, booked today, appointment patient arrived, other visit, no charge, free visit, card number, back for result, results returning
 
 1. Search for the patient by name, phone or MRN. Try more than one spelling before deciding they are new; **New patient** at the top opens registration.
 2. Pick the patient, then the **visit type**: General consultation, **Specialist clinic** (choose the clinic, so its own fee applies), **Antenatal**, **Immunisation**, **Procedure** (e.g. circumcision - booked on today's theatre list, already billed), **Lab test only** or **Scan only**. The fee for that visit is shown before you issue the ticket; new patients also pay registration where the visit type says so (set by Finance on the Fee Schedule).
@@ -163,6 +165,9 @@ keywords: front desk, reception, check in, check-in, checkin, register visit, re
 - If the button says **Already on the queue**, the patient already has an open visit. Do not register them twice.
 - **Display board** opens the waiting-room screen.
 - Guided walkthroughs: **Show me how** in the top bar (Find or register a patient, A patient's journey).
+- **Other visit (no charge)**: under **Visit**, for a patient who comes in for something with no consultation fee. Nothing is charged for coming in; tests and medicines the doctor orders are billed as usual.
+- **Card number**: the number on the patient's hospital card. Type it when registering or on **Edit Patient Info**. If it is missing, Roy asks for it when the patient arrives. It shows beside the MRN everywhere, and you can search by it.
+- **Back for a result**: a patient who went home to wait for a result and comes back goes on with the same visit, not a new one, and pays the result review fee.
 
 ## PCE / Patients: finding or registering a patient
 id: patients
@@ -180,7 +185,7 @@ id: patient-chart
 menu: PCE / Patients > click a patient
 route: /hospital/patients/:mrn
 roles: admin, ops, nurse, doctor, receptionist, management, physiotherapist
-keywords: patient chart, chart, patient record, full record, history, past visits, previous visits, old results, old lab results, previous results, past results, lab history, result history, trend, cover sheet, problems, problem list, meds, medications list, orders, notes, old notes, previous notes, labs, surgery, consent, specialist, allergy, add allergy, upload document, documents, referral letter, letter, follow-up, edit patient, patient details, demographics, immunisation record, new encounter
+keywords: patient chart, chart, patient record, full record, history, past visits, previous visits, old results, old lab results, previous results, past results, lab history, result history, trend, cover sheet, problems, problem list, meds, medications list, orders, notes, old notes, previous notes, labs, surgery, consent, specialist, allergy, add allergy, upload document, documents, referral letter, letter, follow-up, edit patient, patient details, demographics, immunisation record, new encounter, card number, scanned note, upload note, paper note, past medicines
 
 Open it from **PCE / Patients** (search, then click the patient), or **PCE** / **Open Full Chart** from the queue or consultation.
 Tabs across the top: **Cover Sheet**, **Problems**, **Meds**, **Orders**, **Notes**, **Labs**, **Surgery**, **Consent**, **Specialist**.
@@ -190,7 +195,7 @@ Tabs across the top: **Cover Sheet**, **Problems**, **Meds**, **Orders**, **Note
 - Prescribe: **Write Prescription** / **Prescribe**. Order a lab: **Add Lab Order**.
 - Start a visit from the chart: **New Encounter**.
 - Letters: **Referral Letter** or **Generate Letter**. Follow-up: **Book Follow-up**.
-- Consent: **New consent form**. Choose what it is for (surgery, biopsy, minor procedure, endoscopy, anaesthesia, transfusion, HIV test...; **Other** gives a box to type), name the exact procedure and the site, write the risks, benefits and alternatives explained, say who explained it and who signs (the patient, a parent, a guardian...), choose **Agrees** or **Refuses**, and have them sign on the screen. **Save and print** prints the form (with an empty line to sign on paper if nobody signed on the screen). One form for each procedure; **Form** on a row prints it again. Choosing the patient's booked theatre case links the consent to it, and theatre sees it on the pre-op tab.
+- Consent: **New consent form**, then print it for signing.
 - **Edit Patient Info** corrects phone, email, address, genotype and the rest. First name, last name, gender and date of birth lock once they are filled in: only an administrator can change them. If one is empty, anyone who edits patients can fill it in.
 - On a laptop, tablet or phone the summary folds into one line (**Contact and more** opens it). **Menu** at the top hides or shows the side menu for a wider page.
 - Documents: **Upload Document**.
@@ -198,6 +203,9 @@ Tabs across the top: **Cover Sheet**, **Problems**, **Meds**, **Orders**, **Note
 - Change phone, address or other details: **Edit Patient Info**, then **Save Changes**. A wrong name, gender or date of birth: ask an administrator.
 - Bills for this patient: **View Billing**.
 - Uploaded files (scans, PDFs) migrated from the old system are listed but cannot be opened. Only the list came across. This applies to document files only. Migrated notes, lab results and imaging reports open normally.
+- **Scanned notes**: photograph or scan a paper note and add it to the visit (picture or PDF, up to 5 MB). It opens from the visit story, the stay and **Documents**. Only the person who added it, or an admin, can remove it.
+- **Several at once**: when prescribing or ordering tests, press **Add another** to make a list, then send them together.
+- **Consent form**: choose the type, the procedure and the witness, say who signed the paper form and whether they agreed or refused, and save. Risks and alternatives are optional.
 
 ## Queue & Flow: moving a patient through the visit
 id: queue
@@ -213,7 +221,7 @@ Each patient row shows the next action for their current stage:
 - **Nurse assessment**: click **Call**, pick the room, then **Call into [room]**.
 - **Called**: click **Start**. In the **Start Consultation** dialog, pick the doctor.
 - **Consulting, lab or pharmacy**: click **Workspace** to reopen the consultation.
-- **Billing pending**: click **Generate Bill**, or **Discharge** to choose the destination and **Confirm Discharge**.
+- **Billing pending**: click **Generate Bill**, or **Discharge** to choose the destination and **Confirm Discharge**. A patient in a bed can be discharged from any step once nothing is owed, and the bed is freed at the same time.
 - **Prompt** (bell) alerts the patient's doctor: patient waiting, urgent result, needs attention. It pops up on the doctor's screen.
 - Open a visit for someone not yet on the queue: **Open Encounter** at the top.
 - When the patient pays: a private outpatient pays the **consultation after vitals, before the doctor**, then pays for what was ordered after the doctor; lab, Scancare and pharmacy wait for that payment before they take the sample, start the scan or dispense. HMO, RHS (staff), admitted and emergency patients are not held at the till.
@@ -285,6 +293,7 @@ Signed notes cannot be edited or deleted by anyone, including administrators. Yo
 3. Click **Sign addendum**.
 - The addendum shows directly under the original, with your name and the time. You can add more than one.
 - Guided walkthrough: **Show me how** > "Correcting a signed note".
+- **Only the person who wrote a note can correct it.** Others can read it but have no **Amend** button. A corrected note is marked **modified** and shows what it said before.
 
 ## Creating your own note templates
 id: personal-templates
@@ -338,12 +347,16 @@ Add a task or event from the page; a task you create without choosing someone is
 
 ## Hospital Calendar
 id: hospital-calendar
-menu: Hospital Calendar (standalone, for management and operations)
+menu: Hospital Calendar
 route: /calendar
 roles: admin, management, ops, quality_assurance, hr, finance
-keywords: hospital calendar, calendar, theatre calendar, audits calendar, equipment servicing, expiring drugs, staff leave calendar, deliveries, hmo follow-ups, move event, reschedule
+keywords: hospital calendar, calendar, theatre calendar, audits calendar, equipment servicing, expiring drugs, staff leave calendar, deliveries, hmo follow-ups, move event, reschedule, add event, public holiday, who is on duty, on duty, admissions today, babies due, due dates, week view, show appointments
 
-Everything happening across the hospital on one calendar: every doctor's appointments, theatre, audits, equipment servicing, maintenance, drugs expiring, staff leave, stock deliveries and HMO follow-ups. Each entry is the real record - drag an audit, service, maintenance job, delivery or follow-up to another day and the record moves with it. For your own day use **My Workspace > My Schedule**.
+What is happening across the hospital, by **Month** or **Week**: hospital events, who is **on duty**, theatre, admissions, discharges, babies due, audits, equipment servicing, maintenance, drugs expiring, stock deliveries, staff leave and HMO follow-ups. You see the kinds your role opens; click a kind to show or hide it, and your choice is remembered.
+- **Appointments are hidden at first** (there can be over a hundred a day): press **Show appointments**. They are bookings, not visits: a patient who has come is marked as arrived on the Appointments page.
+- **Click a day** for everything on it. Click an entry for its details, then use the arrows to go to the next one. **Open the record** opens that exact appointment, theatre case, audit or stay; **Patient's record** opens the patient.
+- **Add an event** (HR, operations, quality, management, admin): a meeting, inspection, drill or public holiday that all staff see.
+- Drag an event, audit, service, maintenance job, delivery or follow-up to another day and the record moves with it. For your own day use **My Workspace > My Schedule**.
 
 ## Lab & Diagnostics
 id: lab
@@ -374,17 +387,21 @@ id: pharmacy-dispensing
 menu: Pharmacy > Dispensing
 route: /hospital/pharmacy
 roles: admin, ops, nurse, doctor, pharmacist, management
-keywords: pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs
+keywords: pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, given in part, nothing more to give, ward drugs, paper prescription, cannot discharge, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs, change what was given, wrong medicine given, amend dispensed, correct dispensing, patient vitals, weight
 
 Tabs: **Prescriptions** and **Returns**.
 - Prescriptions arrive automatically when a doctor signs the note or prescribes. Open one: it opens on **Dispense** with the quantity the doctor prescribed and the drug's unit price filled in.
-- **All drugs on this visit** lists every line the doctor prescribed - drug, dose, frequency, duration, quantity and status. Click a line to switch to that drug.
+- **Drugs on this visit** is one folded line at the top: how many to give, given in part, given and cancelled. **Show all** opens the list with the dose, quantity and status of each; click a line to switch to that drug. **Next drug** goes to the next one waiting, and giving a drug moves on by itself.
+- **Admitted patients**: a drug written on the ward, or entered from a paper prescription, joins the same stay. Each issue names the nurse collecting it and goes on the bill. When the full quantity is issued the drug shows as given; more can still be issued if the doctor continues it. The **On the ward** filter lists every drug of the patients in beds.
+- **The patient is going home and some drugs were only given in part**: press **Nothing more to give**. What was issued stays on the bill and nothing is added. A drug never given is given or marked **Not given**. "Given in part" does not stop the bill or the discharge; only money owed does.
 - Check, choose the batch (Auto FEFO is recommended), tick **Counselling given**, and click **Dispense**. Change the quantity for a part supply. A batch under recall is never offered.
 - If an allergy or interaction warning appears, **Override & Dispense** records your reason.
 - Return: **Record Return**. Price reduction: **Request Discount** (sent for approval). **Capture Signature** records the collector's signature.
 - Allergy lists start empty for migrated patients. Empty means never recorded, not "no allergies". Ask the patient.
 - **Inventory Workspace** opens stock.
 - Guided walkthrough: **Show me how** in the top bar.
+- **Vitals**: the patient's most recent vitals, with weight, are on the prescription's **Detail** tab.
+- **A mistake after it was given**: open the prescription and press **Change what was given**. Choose the right medicine or quantity and give the reason. Say whether what came back goes on the shelf. The bill follows, and what was given first is kept on record.
 
 ## Pharmacy: inventory and stock
 id: pharmacy-inventory
@@ -442,6 +459,7 @@ Tabs: **Dashboard**, **Billing & cashier**, **Prices**, **Worklist**, **Not yet 
 - Change a finalized report: **Amend Report**.
 - **View report (print)** shows Scancare's printed report with **Print**; **Email to patient** sends it as a PDF once verified.
 - Guided walkthrough: **Show me how** in the top bar.
+- **Referral rebates** (Referring doctors): each doctor's line shows the clients they sent, what those clients were charged and paid for scans and lab tests, the **Total rebate**, what is **To pay now** (the client's bill is settled) and what comes **When clients pay**. Press the doctor to see every client behind the figure. Five clients at ₦40,000 each at 5% make ₦10,000. **Mark paid** (finance, management) pays only what is to pay now.
 
 ## Surgical Theatre
 id: theatre
@@ -545,14 +563,14 @@ id: hmo
 menu: Roy Books > HMO & Coverage
 route: /hospital/hmo
 roles: admin, auditor, finance, hmo, management
-keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, pre-authorisation, preauthorization, approval, hmo rules, nhis, hmo desk, not covered, covered, hmo approval, request approval, authorisation code, authorization code, claims form, claim form, services check, hmo declined, hmo approved
+keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, pre-authorisation, preauthorization, approval, hmo rules, nhis, hmo desk, not covered, covered, hmo approval, request approval, authorisation code, authorization code, claims form, claim form, services check, hmo declined, hmo approved, hmo price, hmo terms, hmo code, what does the hmo pay, hmo own name
 
-- **HMO Desk** (first tab): today's HMO patients. Open one to see their services, bills, drugs, the claims form, the patient's signature and **I have checked the claims form**.
+- **HMO Desk** (first tab): today's HMO patients. Open one to see their services, bills, drugs, the claims form, the patient's signature and **I have checked this claim**.
 - **Patients** tab: pick dates in **Attended from** to list the HMO patients attended to in that period, latest first; leave them empty for everyone under cover. A patient who came privately that day is not listed as an HMO visit.
 - Open a patient on the HMO Desk: one row for each visit, whatever was done (consultation, tests, scans, drugs). Click a visit to see everything, with **one claims form for the whole visit**. What the patient paid privately is kept off it.
 - **Claims history** on the HMO Desk searches by name, MRN or card number, by date of birth, and by visit date (**Visit from**, **Visit to**).
-- **Claims forms** tab: every HMO visit's claims form for **Today**, **Yesterday** or any dates, by HMO, with who has signed (patient, pharmacist, HMO officer). **Print** prints all those ticked, one to a page; **Open** shows one. One patient's older visits: HMO Desk > **Claims history**.
-- **Signing the claims form (pharmacy)**: after the last drug is given, or on the prescription's **Patient's signature** tab, the claims form goes to the signing tablet by itself. The patient reads it, taps **Tap to sign**, signs and presses **Save**. The signature appears on the form in the pharmacy, then the pharmacist presses **Sign as pharmacist**. The HMO Desk has it at once. No tablet: **Sign on this screen instead**. If the bill changes after the patient signed, the form says so and can still show what the patient signed.
+- **Claims forms** tab: every HMO visit's claims form for **Today**, **Yesterday** or any dates, by HMO, with whether the patient has signed, the pharmacist has confirmed and the HMO team has checked it. **Print** prints all those ticked, one to a page; **Open** shows one. One patient's older visits: HMO Desk > **Claims history**.
+- **Signing the claims form (pharmacy)**: after the last drug is given, or on the prescription's **Patient's signature** tab, the claims form goes to the signing tablet by itself. The patient reads it, taps **Tap to sign**, signs and presses **Save**. The signature appears on the form in the pharmacy, then the pharmacist presses **Confirm the drugs were given as listed**. The HMO Desk has it at once. No tablet: **Sign on this screen instead**. If the bill changes after the patient signed, the form says so and can still show what the patient signed.
 - **The signing tablet**: give it its own account on User Access with the role **Signing tablet (device)** only. Signed in with it, the tablet opens the signing page and nothing else, stays signed in, and waits for the next form; choose **Pharmacy** or **Cashier** at the bottom. On an iPad set Auto-Lock to Never.
 - **Services - what the HMO covers**: before the claims form goes out, the HMO team marks each billed service **Covered** or **Not covered**. Not covered moves it to the patient: they pay for it at the cashier before it is given (lab, scan and pharmacy hold it), and it stays off the claims form. Unless marked, the HMO pays in full.
 - A needed service the HMO does not cover: the doctor, cashier or HMO team clicks **Request HMO approval** and gives the reason; the service is held. The HMO team asks the HMO, then records **HMO approved** (with the HMO's authorisation code - it goes back on the HMO's bill and the claims form) or **HMO declined** (the patient pays). The patient can pay instead of waiting.
@@ -560,6 +578,11 @@ keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, p
 - Set up HMO plans: **Add Plan**, then **Create Plan**. Coverage rules: **Add Rule**. Prices per HMO: **Tariff**.
 - Filter by HMO and see its patients, admissions, appointments, billing, lab results and pharmacy.
 - To check one patient's cover, look on their chart.
+- **One HMO's terms**: HMO administration > **Service Catalog** > **Whose terms**, then choose the HMO. You see what it pays for each service and test beside our list price, the name and code it uses, and whether it covers it. The pencil changes them; the arrow puts our list price back; **Add a service** puts a new service on the list with this HMO's charge (admin, finance, HMO, management).
+- **One service, HMO by HMO**: on the Service Catalog press **HMO rates** (or the service's name). **Add an HMO** with its charge, change one, or take one off.
+- **HMO bills use the HMO's agreed price** for consultations, procedures, lab tests and rooms; with no agreed price, our list price. Drugs are at the pharmacy's price and scans at Scancare's. **Not covered** in the terms: the patient pays, at our list price, and it stays off the claim.
+- **What the HMO covers** for one patient: the front desk form (HMO / Insurance), the doctor's **Orders** tab, the HMO Desk and the patient's HMO page. It lists what is not covered; type a service to see its price.
+- **Only the patient signs the claims form.** The pharmacist's confirmation and the HMO team's check are clicks: who and when is kept on record, and nothing of theirs prints on the form.
 
 ## Quality & Safety
 id: quality-safety
@@ -738,7 +761,7 @@ id: admin-users
 menu: Users & Access > User Access / Staff Registrations / Audit Log
 route: /admin/users, /admin/registrations
 roles: admin
-keywords: user access, new user, create account, add user, staff account, role, change role, permissions, access, pages, page access, which pages, role template, untick page, hide page, give a page, reset password, forgot password, password, staff registration, approve registration, approve staff, reject registration, sign up, register account, duplicate staff, hr record, link login, already in hr, approve, registered, registration, approve doctor, new staff, onboarding staff, send sign-in details, send login details, email password, login details
+keywords: user access, new user, create account, add user, staff account, role, change role, permissions, access, pages, page access, which pages, role template, untick page, hide page, give a page, reset password, forgot password, password, staff registration, approve registration, approve staff, reject registration, sign up, register account, duplicate staff, hr record, link login, already in hr, approve, registered, registration, approve doctor, new staff, onboarding staff, send sign-in details, send login details, email password, login details, scancare books access, roy books access, who can see the books
 
 - New staff account: **User Access**, then **New user**. Tick their role (e.g. Doctor): every page that role opens is ticked for you under **Pages they can open**. Untick a page to keep it out of their menu, or tick another page to give it to them as well (that adds the role that opens it, and only that page is ticked). **Reset to the role template** puts the role's pages back. Someone who does two jobs gets both roles. A reason is required.
 - **Send sign-in details** emails the person their sign-in address and their password - to their personal email from HR, or the work email. The app's address is not in the email: staff open the app from the shortcut IT set up. IT types the password; it is saved only if the email was accepted, so a failed send never locks anyone out. Sending signs them out everywhere else. Use it again to reset a forgotten password.
@@ -750,6 +773,7 @@ keywords: user access, new user, create account, add user, staff account, role, 
 - The QA officer needs the **quality_assurance** role for the Quality pages; the stores team needs **store**.
 - Forgotten password (non-admins): ask an administrator.
 - **Automatic sign-out**: after 20 minutes without use Roy asks **Are you still there?**, then signs the person out. Change the time, or choose **Never**, at **Sign people out when nobody has used Roy for** on User Access. The signing tablet stays signed in.
+- **Finance books**: User Access > **Edit** > **Finance books** has a switch for **Roy Books** and one for **Scancare Books**. A person sees and can switch to only the books that are on. Until you change it, admin and management have both and everyone else has Roy Books only.
 
 ## Administration: system tools
 id: admin-tools

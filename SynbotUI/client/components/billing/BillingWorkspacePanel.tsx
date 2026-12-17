@@ -1,7 +1,9 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { Fragment, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -268,9 +270,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 </div>
                 <div className="flex-1 min-w-0">
                   <SheetTitle className="text-base leading-tight">{bill.bill_number ?? `Bill #${bill.id}`}</SheetTitle>
+                  <ShowMeHow guide="panel:billing" className="-ml-2 h-6 gap-1 px-2 text-xs text-primary" />
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className="text-xs text-muted-foreground">{bill.patient_name ?? `Patient ID ${bill.patient_id}`}</span>
-                    {bill.patient_mrn && <Badge variant="outline" className="text-xs font-mono">{bill.patient_mrn}</Badge>}
+                    {bill.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={bill.patient_mrn} /></Badge>}
                     <BillBadge status={status} />
                     {bill.entity === "SCANCARE" && <Badge variant="outline" className="text-xs">Scancare</Badge>}
                     {bill.stage && <Badge variant="outline" className="text-xs capitalize">{bill.stage}</Badge>}

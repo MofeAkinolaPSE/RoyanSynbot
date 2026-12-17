@@ -55,11 +55,14 @@ def _parse_minutes(interval_str: Optional[str]) -> float:
 # and not an admitted patient (registered as inpatient, or in a bed). Visits older than that are counted apart as
 # "left open from earlier days" - they are not on anyone's queue, so they must not inflate it.
 LIVE_QUEUE_HOURS = 24
-_NATIVE_OPEN = "e.external_source IS NULL AND e.status <> 'discharged'"
+# A patient who went home until a result is out is on nobody's queue; when they come back their place counts from then.
+_NATIVE_OPEN = """e.external_source IS NULL AND e.status <> 'discharged'
+    AND (e.results_plan IS DISTINCT FROM 'returning' OR e.created_at < now() - interval '30 days')"""
+_SINCE = "COALESCE(e.results_returned_at, e.created_at)"
 _NOT_INPATIENT = """COALESCE(e.encounter_type, '') <> 'inpatient'
     AND NOT EXISTS (SELECT 1 FROM public.royan_beds b WHERE b.current_patient_id = e.patient_id)"""
-LIVE_QUEUE_SQL = f"""{_NATIVE_OPEN} AND e.created_at > now() - interval '{LIVE_QUEUE_HOURS} hours' AND {_NOT_INPATIENT}"""
-LEFT_OPEN_SQL = f"""{_NATIVE_OPEN} AND e.created_at <= now() - interval '{LIVE_QUEUE_HOURS} hours' AND {_NOT_INPATIENT}"""
+LIVE_QUEUE_SQL = f"""{_NATIVE_OPEN} AND {_SINCE} > now() - interval '{LIVE_QUEUE_HOURS} hours' AND {_NOT_INPATIENT}"""
+LEFT_OPEN_SQL = f"""{_NATIVE_OPEN} AND {_SINCE} <= now() - interval '{LIVE_QUEUE_HOURS} hours' AND {_NOT_INPATIENT}"""
 
 WAITING_STATUSES = ("patient_registered", "triaged", "nurse_assessment", "called")      # before the doctor
 SERVICE_STATUSES = ("lab_ordered", "awaiting_results", "pharmacy_dispensing", "billing_pending")  # after the doctor

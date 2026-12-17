@@ -61,10 +61,12 @@ class HMOPlanCreate(BaseModel):
 
 
 class ServiceCreate(BaseModel):
-    service_code: str = Field(..., min_length=1)
-    name: str = Field(..., min_length=1)
+    service_code: Optional[str] = None      # left empty: numbered by the system
+    name: str = Field(..., min_length=2)
     category: str = "misc"
     base_price: float = Field(0.0, ge=0)
+    hmo_id: Optional[int] = None            # an HMO's charge for it, saved with it
+    hmo_price: Optional[float] = Field(None, ge=0)
 
 
 class ServiceUpdate(BaseModel):
@@ -281,59 +283,136 @@ def list_services(
     return {"services": services, "count": len(services)}
 
 
-@router.get("/services/{service_id}/payer-prices")
-def list_service_payer_prices(service_id: int, user=Depends(verify_jwt)):
-    """Every HMO's negotiated price for one service, highest first.
+class HmoTerm(BaseModel):
+    kind: str = Field(..., pattern="^(service|lab)$")
+    id: int
+    price: float = Field(..., ge=0)
+    payer_name: Optional[str] = Field(None, max_length=200)
+    payer_code: Optional[str] = Field(None, max_length=60)
+    covered: bool = True                    # False: the patient pays for it, at our list price
 
-    This is the view that was impossible before migration 198: Hope priced per
-    payer, migration 188 flattened it to a single charge, and the catalogue
-    could only ever show one number.
-    """
-    try:
-        rows = (
-            db.table(TABLE_PAYER_SERVICE_PRICES)
-            .select("id,hmo_id,price,source,updated_at")
-            .eq("service_id", service_id)
-            .execute()
-            .data
-            or []
-        )
-        if rows:
-            hmos = (
-                db.table(TABLE_HMOS)
-                .select("id,name,code")
-                .in_("id", [r["hmo_id"] for r in rows])
-                .execute()
-                .data
-                or []
-            )
-            by_id = {h["id"]: h for h in hmos}
-            for r in rows:
-                h = by_id.get(r["hmo_id"]) or {}
-                r["hmo_name"] = h.get("name")
-                r["hmo_code"] = h.get("code")
-        rows.sort(key=lambda r: float(r.get("price") or 0), reverse=True)
-        return {"prices": rows, "count": len(rows)}
-    except Exception as exc:
-        logger.error("payer price listing failed for service %s: %s", service_id, exc)
-        return {"prices": [], "count": 0}
+
+_TERMS = """SELECT 'service' AS kind, s.id, s.service_code AS code, s.name, s.category, s.base_price AS list_price, p.price, p.payer_name, p.payer_code, p.covered
+            FROM royan_service_catalog s LEFT JOIN royan_payer_service_prices p ON p.service_id = s.id AND p.hmo_id = %(h)s
+            WHERE s.is_active
+            UNION ALL
+            SELECT 'lab', c.id, c.code, c.name, 'lab test', c.base_price, p.price, p.payer_name, p.payer_code, p.covered
+            FROM royan_lab_catalog c LEFT JOIN royan_payer_service_prices p ON p.lab_catalog_id = c.id AND p.hmo_id = %(h)s
+            WHERE c.is_active"""
+_TERMS_EDIT = ("admin", "finance", "hmo", "management")
+
+
+@router.get("/hmos/{hmo_id}/terms")
+def hmo_terms(hmo_id: int, q: Optional[str] = None, own_only: bool = False, limit: int = Query(200, ge=1, le=500), user=Depends(verify_jwt)):
+    """What one HMO pays for each service and lab test, and the HMO's own name and code for it (client, 17 Dec 2026)."""
+    from src.fin.db import plain, q as _q, q1 as _q1, tx
+    args = {"h": hmo_id, "q": f"%{(q or '').strip()}%", "n": limit}
+    where = "(x.name ILIKE %(q)s OR x.code ILIKE %(q)s OR x.payer_name ILIKE %(q)s OR x.payer_code ILIKE %(q)s)" if (q or "").strip() else "true"
+    if own_only:
+        where += " AND x.price IS NOT NULL"
+    with tx() as conn:
+        rows = _q(conn, f"SELECT x.*, COUNT(*) OVER () AS total FROM ({_TERMS}) x WHERE {where} ORDER BY (x.price IS NULL), x.name LIMIT %(n)s", args)
+        own = _q1(conn, f"SELECT COUNT(*) AS n FROM ({_TERMS}) x WHERE x.price IS NOT NULL", args)["n"]
+    total = rows[0]["total"] if rows else 0
+    roles = {str(r).lower() for r in user.get("roles") or []}
+    return plain({"rows": [{k: v for k, v in r.items() if k != "total"} for r in rows], "total": total, "own": own,
+                  "can_edit": bool(roles & set(_TERMS_EDIT))})
+
+
+@router.put("/hmos/{hmo_id}/terms")
+def save_hmo_term(hmo_id: int, payload: HmoTerm, user=Depends(require_role(*_TERMS_EDIT))):
+    """This HMO's price, name and code for one service or test. New bills use it; bills already made do not change."""
+    from src.fin.db import plain, q1 as _q1, tx
+    col, table = ("service_id", "royan_service_catalog") if payload.kind == "service" else ("lab_catalog_id", "royan_lab_catalog")
+    tidy = lambda v: (v or "").strip() or None
+    with tx() as conn:
+        item = _q1(conn, f"SELECT name FROM {table} WHERE id = %s", (payload.id,))
+        if not item or not _q1(conn, "SELECT 1 FROM royan_hmos WHERE id = %s", (hmo_id,)):
+            raise HTTPException(status_code=404, detail="That service or HMO is not on record")
+        old = _q1(conn, f"SELECT id, price FROM royan_payer_service_prices WHERE hmo_id = %s AND {col} = %s FOR UPDATE", (hmo_id, payload.id))
+        if old:
+            row = _q1(conn, """UPDATE royan_payer_service_prices SET price = %s, previous_price = CASE WHEN price <> %s THEN price ELSE previous_price END,
+                                   payer_name = %s, payer_code = %s, covered = %s, updated_by = %s, updated_at = now() WHERE id = %s RETURNING *""",
+                      (payload.price, payload.price, tidy(payload.payer_name), tidy(payload.payer_code), payload.covered, user.get("sub"), old["id"]))
+        else:
+            row = _q1(conn, f"""INSERT INTO royan_payer_service_prices (hmo_id, {col}, price, payer_name, payer_code, covered, source, updated_by)
+                                VALUES (%s, %s, %s, %s, %s, %s, 'manual', %s) RETURNING *""",
+                      (hmo_id, payload.id, payload.price, tidy(payload.payer_name), tidy(payload.payer_code), payload.covered, user.get("sub")))
+    audit_event("hmo_terms_saved", {"hmo_id": hmo_id, "item": item["name"], "price_before": float(old["price"]) if old else None, **payload.model_dump()},
+                actor_id=user.get("sub"), subject_type="hmo", subject_id=str(hmo_id))
+    return plain({"ok": True, "term": row})
+
+
+@router.delete("/hmos/{hmo_id}/terms")
+def drop_hmo_term(hmo_id: int, kind: str = Query(..., pattern="^(service|lab)$"), id: int = Query(...), user=Depends(require_role(*_TERMS_EDIT))):
+    """This HMO no longer has terms of its own for the service: it is charged at our list price again."""
+    from src.fin.db import q1 as _q1, tx
+    col = "service_id" if kind == "service" else "lab_catalog_id"
+    with tx() as conn:
+        old = _q1(conn, f"DELETE FROM royan_payer_service_prices WHERE hmo_id = %s AND {col} = %s RETURNING price, payer_name, payer_code", (hmo_id, id))
+    if not old:
+        raise HTTPException(status_code=404, detail="This HMO has no terms of its own for it")
+    audit_event("hmo_terms_removed", {"hmo_id": hmo_id, "kind": kind, "id": id, "price_before": float(old["price"])}, actor_id=user.get("sub"),
+                subject_type="hmo", subject_id=str(hmo_id))
+    return {"ok": True}
+
+
+@router.get("/patients/{patient_id}/hmo-terms")
+def patient_hmo_terms(patient_id: int, encounter_id: Optional[int] = None, q: Optional[str] = None, user=Depends(verify_jwt)):
+    """What this patient's HMO (or staff scheme) pays for, at its price: for the desk, the doctor and the HMO team."""
+    from src.services.coverage import insurance_for_visit
+    ins = insurance_for_visit(patient_id, encounter_id)
+    if not ins or not ins.get("hmo_id"):
+        return {"hmo": None, "rows": [], "not_covered": []}
+    from src.fin.db import plain, q as _q, tx
+    args = {"h": int(ins["hmo_id"]), "q": f"%{(q or '').strip()}%"}
+    with tx() as conn:
+        rows = _q(conn, f"""SELECT * FROM ({_TERMS}) x WHERE x.name ILIKE %(q)s OR x.code ILIKE %(q)s OR x.payer_name ILIKE %(q)s OR x.payer_code ILIKE %(q)s
+                            ORDER BY x.name LIMIT 30""", args) if (q or "").strip() else []
+        out = _q(conn, f"SELECT * FROM ({_TERMS}) x WHERE x.covered IS FALSE ORDER BY x.name", args)
+    return plain({"hmo": {"id": ins["hmo_id"], "name": ins.get("hmo_name"), "plan": ins.get("plan_name"), "card": ins.get("membership_id")},
+                  "rows": rows, "not_covered": out})
+
+
+@router.get("/services/{service_id}/payer-prices")
+def list_service_payer_prices(service_id: int, kind: str = Query("service", pattern="^(service|lab)$"), user=Depends(verify_jwt)):
+    """Every HMO's agreed price for one service or lab test, with the HMO's own name and code for it."""
+    from src.fin.db import plain, q as _q, tx
+    col = "service_id" if kind == "service" else "lab_catalog_id"
+    with tx() as conn:
+        rows = _q(conn, f"""SELECT p.id, p.hmo_id, p.price, p.source, p.updated_at, p.payer_name, p.payer_code, p.covered, h.name AS hmo_name, h.code AS hmo_code
+                              FROM royan_payer_service_prices p JOIN royan_hmos h ON h.id = p.hmo_id
+                             WHERE p.{col} = %s ORDER BY h.name""", (service_id,))
+    roles = {str(r).lower() for r in user.get("roles") or []}
+    return plain({"prices": rows, "count": len(rows), "can_edit": bool(roles & set(_TERMS_EDIT))})
 
 
 @router.post("/services", status_code=201)
-def create_service(payload: ServiceCreate, user=Depends(require_role("admin"))):
-    data = payload.model_dump()
-    try:
-        result = db.table(TABLE_SERVICE_CATALOG).insert(data).execute()
-    except Exception as exc:
-        logger.error("Service create failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to create service")
-    service = (result.data or [data])[0]
-    audit_event("service_catalog_created", {"service_id": service.get("id"), "code": payload.service_code}, actor_id=user.get("sub"), subject_type="service", subject_id=str(service.get("id") or ""))
-    return {"ok": True, "service": service}
+def create_service(payload: ServiceCreate, user=Depends(require_role(*_TERMS_EDIT))):
+    """A service the hospital starts to offer. With `hmo_id`, that HMO's charge for it is saved at the same time."""
+    from src.fin.db import plain, q1 as _q1, tx
+    name = " ".join(payload.name.split())
+    code = (payload.service_code or "").strip().upper()
+    with tx() as conn:
+        same = _q1(conn, "SELECT name FROM royan_service_catalog WHERE is_active AND (upper(trim(name)) = upper(%s) OR upper(service_code) = %s)", (name, code))
+        if same:
+            raise HTTPException(status_code=409, detail=f"{same['name']} is already on the list. Change its price there.")
+        if not code:
+            code = "SVC-" + str(_q1(conn, "SELECT coalesce(max(id), 0) + 1 AS n FROM royan_service_catalog")["n"])
+        service = _q1(conn, "INSERT INTO royan_service_catalog (service_code, name, category, base_price) VALUES (%s, %s, %s, %s) RETURNING *",
+                      (code, name, payload.category, payload.base_price))
+        if payload.hmo_id:
+            if not _q1(conn, "SELECT 1 AS x FROM royan_hmos WHERE id = %s", (payload.hmo_id,)):
+                raise HTTPException(status_code=404, detail="That HMO is not on record")
+            _q1(conn, """INSERT INTO royan_payer_service_prices (hmo_id, service_id, price, source, updated_by) VALUES (%s, %s, %s, 'manual', %s) RETURNING id""",
+                (payload.hmo_id, service["id"], payload.hmo_price if payload.hmo_price is not None else payload.base_price, user.get("sub")))
+    audit_event("service_catalog_created", {"service_id": service["id"], "code": code, "hmo_id": payload.hmo_id, "hmo_price": payload.hmo_price},
+                actor_id=user.get("sub"), subject_type="service", subject_id=str(service["id"]))
+    return plain({"ok": True, "service": service})
 
 
 @router.patch("/services/{service_id}")
-def update_service(service_id: int, payload: ServiceUpdate, user=Depends(require_role("admin"))):
+def update_service(service_id: int, payload: ServiceUpdate, user=Depends(require_role("admin", "finance", "management"))):
     """Price/edit an existing catalog row — the seeded rows (CONSULT-GEN etc.)
     ship with base_price=0, and there was previously no way to fix that
     short of deleting and re-adding under a now-conflicting service_code."""
@@ -1247,7 +1326,8 @@ def hmo_desk_signature(encounter_id: int, file: UploadFile = File(...), user=Dep
     if len(contents) > MAX_SIGNATURE_BYTES:
         raise HTTPException(status_code=413, detail="Signature image too large (max 5 MB)")
     url = save_signature(contents, f"claim{encounter_id}", file.filename, file.content_type)
-    _claim_signed(encounter_id, url, by=user.get("email") or user.get("sub"), via="staff screen")
+    me = user.get("email") or user.get("sub")
+    _claim_signed(encounter_id, url, by=me, via="staff screen")
     audit_event("claim_signature_captured", {"encounter_id": encounter_id}, actor_id=user.get("sub"),
                 subject_type="encounter", subject_id=str(encounter_id))
     return {"ok": True, "signature_url": url}
@@ -1394,15 +1474,15 @@ _WAITING = "status = 'pending' AND created_at > now() - interval '30 minutes'"
 
 
 def _claim_signed(encounter_id: int, url: str, *, by: Optional[str], via: str) -> None:
-    """The patient has signed: put it on the visit and keep the form exactly as they signed it. A pharmacist's signature
-    from before is taken off - it was for the form as it stood then."""
+    """The patient has signed, which completes the form: put it on the visit, and keep the form exactly as the patient
+    signed it. The pharmacist confirms again after a new signature."""
     from fastapi.encoders import jsonable_encoder
     from src.fin.db import ex, tx
     from src.routers.billing_hospital import get_claims_form_for_encounter
     with tx() as conn:
         ex(conn, """UPDATE royan_encounters SET claim_signature_url = %s, claim_signed_at = now(), claim_signed_by = %s,
-                           claim_pharmacist_signed_at = NULL, claim_pharmacist_signed_by = NULL WHERE id = %s""",
-           (url, by, encounter_id))
+                           claim_pharmacist_signed_at = NULL, claim_pharmacist_signed_by = NULL
+                    WHERE id = %s""", (url, by, encounter_id))
     try:
         form = jsonable_encoder(get_claims_form_for_encounter(encounter_id, False, {}))
         form.pop("signed_copy", None)
@@ -1450,7 +1530,6 @@ def visit_signing_state(encounter_id: int, user=Depends(verify_jwt)):
         "drugs_to_post": _drugs_to_post(encounter_id),
         "signed_at": e["claim_signed_at"] if e["claim_signature_url"] else None, "signature": image,
         "pharmacist_signed_at": e["claim_pharmacist_signed_at"], "pharmacist_name": ph.get("officer_name"),
-        "pharmacist_signature": ph.get("officer_signature_url"),
         "request": req,
         "tablet_on": _tablet_on((req or {}).get("station") or "pharmacy"),
     }
@@ -1466,16 +1545,16 @@ class PharmacistSign(BaseModel):
 
 @router.post("/signing/visits/{encounter_id}/pharmacist")
 def pharmacist_sign(encounter_id: int, payload: PharmacistSign, user=Depends(require_role("pharmacist"))):
-    """The pharmacist signs the claims form, after the patient. It prints with the signature they keep on file."""
+    """The pharmacist confirms the drugs on the claims form, after the patient signs: who and when, for the record only."""
     e = _sign_q("SELECT claim_signature_url FROM royan_encounters WHERE id = %s", (encounter_id,))
     if not e:
         raise HTTPException(status_code=404, detail="Visit not found")
     if payload.signed and not e[0]["claim_signature_url"]:
-        raise HTTPException(status_code=409, detail="The patient signs first, then the pharmacist")
+        raise HTTPException(status_code=409, detail="The patient signs first, then the pharmacist confirms")
     who = (user.get("email") or user.get("sub")) if payload.signed else None
     _sign_x("UPDATE royan_encounters SET claim_pharmacist_signed_at = CASE WHEN %s THEN now() END, claim_pharmacist_signed_by = %s WHERE id = %s",
             (payload.signed, who, encounter_id))
-    audit_event("claim_pharmacist_signed" if payload.signed else "claim_pharmacist_signature_withdrawn", {"encounter_id": encounter_id},
+    audit_event("claim_pharmacist_confirmed" if payload.signed else "claim_pharmacist_confirmation_withdrawn", {"encounter_id": encounter_id},
                 actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
     return {"ok": True}
 

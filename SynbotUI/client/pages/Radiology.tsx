@@ -1,3 +1,5 @@
+import { Mrn } from "@/components/shared/Mrn";
+import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
 import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -211,12 +213,13 @@ export default function Radiology() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
           <TabsTrigger value="billing">Billing & cashier</TabsTrigger>
           <TabsTrigger value="prices">Prices</TabsTrigger>
           <TabsTrigger value="worklist" data-tour-id="radiology-worklist-tab">Worklist</TabsTrigger>
           {recent.data && <TabsTrigger value="recent">Recent studies</TabsTrigger>}
+          <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="tobill">Not yet billed</TabsTrigger>
           <TabsTrigger value="referrals">Patients referred</TabsTrigger>
           <TabsTrigger value="doctors">Referring doctors</TabsTrigger>
@@ -232,6 +235,7 @@ export default function Radiology() {
             <RecentStudies onOpenOrder={(o, t, m) => openPanel({ id: String(o.id), patient_name: o.patient_name, patient_mrn: o.patient_mrn }, t, m)} />
           )}
         </TabsContent>
+        <TabsContent value="history" className="mt-4"><DepartmentHistory dept="radiology" /></TabsContent>
         <TabsContent value="referrals" className="mt-4"><ReferredPatients /></TabsContent>
         <TabsContent value="doctors" className="mt-4"><ReferringDoctors /></TabsContent>
         <TabsContent value="billing" className="mt-4"><ScancareBilling /></TabsContent>
@@ -308,7 +312,7 @@ export default function Radiology() {
                               {order.patient_name ?? <span className="text-muted-foreground italic text-xs">ID {order.patient_id}</span>}
                             </span>
                             {order.patient_mrn && (
-                              <span className="font-mono text-xs text-muted-foreground">{order.patient_mrn}</span>
+                              <span className="font-mono text-xs text-muted-foreground"><Mrn v={order.patient_mrn} /></span>
                             )}
                           </div>
                         </TableCell>

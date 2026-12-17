@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -139,7 +140,7 @@ export function GenerateBillPanel({ encounter, onClose }: GenerateBillPanelProps
               <SheetTitle className="text-base leading-tight">Generate Bill</SheetTitle>
               <div className="flex flex-wrap items-center gap-2 mt-1">
                 <span className="text-sm text-muted-foreground">{encounter.patient_name ?? `Patient ID ${encounter.patient_id}`}</span>
-                {encounter.patient_mrn && <Badge variant="outline" className="text-xs font-mono">{encounter.patient_mrn}</Badge>}
+                {encounter.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={encounter.patient_mrn} /></Badge>}
                 {patient && (
                   <Badge variant="outline" className={cn(
                     "text-xs gap-1",

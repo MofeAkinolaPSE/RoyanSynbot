@@ -164,7 +164,7 @@ function Controls() {
 const SOURCE_LABEL: Record<string, string> = {
   BILL: "Hospital bill", BILL_DISCOUNT: "Bill discount", PAYMENT: "Cashier payment", BILL_WAIVER: "Bill waiver",
   BILL_WRITEOFF: "Bill write-off", BILL_ADJUSTMENT: "Bill correction", DISPENSING: "Drug dispensed",
-  DISPENSE_RETURN: "Drug returned", PHARMACY_RECEIPT: "Pharmacy stock received", PHARMACY_ADJUST: "Pharmacy adjustment",
+  DISPENSE_RETURN: "Drug returned", DISPENSE_CHANGE: "Drug changed after it was given", PHARMACY_RECEIPT: "Pharmacy stock received", PHARMACY_ADJUST: "Pharmacy adjustment",
 };
 
 /** Hospital operations -> Roy Books: what reached the books, what failed, what never tried. */

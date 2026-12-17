@@ -478,6 +478,9 @@ class TableQuery:
                         elif op_upper == 'NEQ':
                             or_parts.append(f"{col_name} != %s")
                             params.append(value)
+                        elif op_upper in ('GTE', 'LT'):
+                            or_parts.append(f"{col_name} {'>=' if op_upper == 'GTE' else '<'} %s")
+                            params.append(value)
                         elif op_upper in ('IS', 'IS_NULL'):
                             or_parts.append(f"{col_name} IS NULL")
                     if or_parts:

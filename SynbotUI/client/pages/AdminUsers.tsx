@@ -34,6 +34,7 @@ type UserRecord = {
   // items 5.1 / 5.2
   personal_email?: string | null; must_change_password?: boolean; credentials_sent_at?: string | null;
   credentials_sent_to?: string | null; password_changed_at?: string | null; temp_password_expired?: boolean;
+  books_companies?: string[];   // whose books they may open: RHL, SCN (17 Dec 2026)
   hidden_pages?: string[];   // pages unticked from their roles' template (7 Dec 2026)
   phone?: string | null;
 };
@@ -312,9 +313,10 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
   const [reason, setReason] = useState("");
   const [forId, setForId] = useState<string | null>(null);
   const [cfWanted, setCfWanted] = useState<boolean | null>(null);
+  const [booksWanted, setBooksWanted] = useState<string[] | null>(null);
   const [det, setDet] = useState<Record<DetailKey, string>>(detailsOf(null));
   const original: Access = useMemo(() => ({ roles: user?.roles ?? [], hidden: user?.hidden_pages ?? [], auto: [] }), [user]);
-  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); setDet(detailsOf(user)); }
+  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); setBooksWanted(null); setDet(detailsOf(user)); }
   const origDet = detailsOf(user);
   const norm = (k: DetailKey, v: string) => (k === "email" || k === "personal_email" ? v.trim().toLowerCase() : v.trim());
   const detChanges = DETAIL_FIELDS.map(([k]) => k).filter((k) => norm(k, det[k]) !== norm(k, origDet[k]));
@@ -347,7 +349,11 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
   const cfChanged = cfWanted !== null && cfWanted !== cfCurrent;
   const pagesChanged = hiddenToSave(access).join("|") !== hiddenToSave(original).join("|");
   const rolesChanged = added.length + removed.length > 0 || pagesChanged;
-  const changed = rolesChanged || cfChanged;
+  const booksNow = (user?.books_companies ?? []).slice().sort();
+  const books = (booksWanted ?? booksNow).slice().sort();
+  const booksChanged = books.join() !== booksNow.join();
+  const opensBooks = roles.some((r) => ["admin", "finance", "management", "auditor"].includes(r));
+  const changed = rolesChanged || cfChanged || booksChanged;
   // Detail changes on their own need no reason; role and module changes still do.
   const canSave = (changed || detailsChanged) && detailsOk && roles.length > 0 && (!changed || !!reason.trim());
 
@@ -355,6 +361,7 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
     mutationFn: async () => {
       if (detailsChanged) await saveDetails();
       if (rolesChanged) await api.users.setRoles(user!.id, roles, reason.trim(), hiddenToSave(access));
+      if (booksChanged) await api.users.setBooks(user!.id, books, reason.trim());
       if (cfChanged) {
         if (cfValue) await api.clinicalFollowup.admin.grant(user!.id, reason.trim());
         else await api.clinicalFollowup.admin.revoke(user!.id, reason.trim());
@@ -414,6 +421,27 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
         </div>
       )}
       <PageAccess catalog={catalog} value={access} onChange={setAccess} original={original} />
+
+      {/* Whose books: given company by company, checked by the server on every request. */}
+      <div className="space-y-1.5">
+        <Label>Finance books</Label>
+        <div className="divide-y rounded-lg border">
+          {[["RHL", "Roy Books", "Royan Hospital's accounts"], ["SCN", "Scancare Books", "Scancare's accounts"]].map(([code, name, about]) => {
+            const on = books.includes(code);
+            return (
+              <div key={code} className="flex items-start justify-between gap-3 p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">{name}</p>
+                  <p className="text-xs text-muted-foreground">{about}. {on ? "They can open these books." : "They cannot see these books."}
+                    {on !== booksNow.includes(code) && <span className={cn("ml-1 font-medium", on ? "text-emerald-600" : "text-red-600")}>{on ? "Will turn ON" : "Will turn OFF"}</span>}</p>
+                </div>
+                <Switch aria-label={name} checked={on} onCheckedChange={(v) => setBooksWanted(v ? [...books, code] : books.filter((c) => c !== code))} />
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-xs text-muted-foreground">{opensBooks ? "The menu and the company switch show only what is on here." : "None of their roles opens the finance books, so these switches only matter once they have the Finance, Auditor or Management role."}</p>
+      </div>
 
       {/* Module entitlement: gated separately from roles, enforced server-side. */}
       <div className="space-y-1.5">

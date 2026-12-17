@@ -4,6 +4,7 @@
  * record it is for that patient; on the front desk and the nursing station it is for whoever just came in, known or not.
  * Nothing in the window has to be filled: Enter is enough.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Siren, X } from "lucide-react";
@@ -78,7 +79,7 @@ export function EmergencyButton({ patient, className }: { patient?: Who; classNa
             </Button>
             {!patient && (found ? (
               <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-                <span><b>{nameOf(found)}</b> <span className="text-muted-foreground">{found.mrn}</span></span>
+                <span><b>{nameOf(found)}</b> <span className="text-muted-foreground"><Mrn v={found.mrn} /></span></span>
                 <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label="Choose someone else" onClick={() => setFound(null)}><X className="h-4 w-4" /></Button>
               </div>
             ) : (
@@ -90,7 +91,7 @@ export function EmergencyButton({ patient, className }: { patient?: Who; classNa
                     {matches.slice(0, 8).map((p) => (
                       <li key={p.id}>
                         <button type="button" className="flex w-full justify-between gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setFound(p)}>
-                          <span>{nameOf(p)}</span><span className="text-xs text-muted-foreground">{p.mrn}</span>
+                          <span>{nameOf(p)}</span><span className="text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>
                         </button>
                       </li>
                     ))}

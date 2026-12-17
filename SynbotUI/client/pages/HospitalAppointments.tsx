@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { useAuth } from "@/components/AuthProvider";
 import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
@@ -32,7 +32,7 @@ import {
   ChevronLeft, ChevronRight, Stethoscope, MapPin,
   Phone, Mail, ExternalLink, ShieldCheck, History, Receipt,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
@@ -280,6 +280,21 @@ export default function HospitalAppointments() {
     setActiveApt(apt);
     setDetailOpen(true);
   };
+
+  // ?id= opens that very appointment (from the hospital calendar)
+  const [params, setParams] = useSearchParams();
+  const wantedId = params.get("id");
+  useEffect(() => {
+    if (!wantedId) return;
+    api.hospital.appointments.one(wantedId)
+      .then((r) => {
+        openDetail(r.appointment);
+        if (r.appointment?.slot_date) { setDateFilter(String(r.appointment.slot_date).slice(0, 10)); setDayView(String(r.appointment.slot_date).slice(0, 10)); }
+      })
+      .catch((e: any) => toast({ title: "That appointment did not open", description: e?.message, variant: "destructive" }))
+      .finally(() => { const p = new URLSearchParams(params); p.delete("id"); setParams(p, { replace: true }); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedId]);
 
   const handleRefresh = () => {
     void refetchApts();

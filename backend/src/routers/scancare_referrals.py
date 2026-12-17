@@ -1,12 +1,12 @@
 """Scancare referrals (Scancare meeting, 11 Dec 2026).
 
 Outside doctors send clients to Scancare and earn a rebate: a share (setting `scancare_rebate_percent`, 5 to start)
-of what the client actually paid for the study, due once the Scancare bill is settled. Clients sent by Royan
+of what the client actually paid for each scan and lab test, due once the Scancare bill is settled. Clients sent by Royan
 Hospital and clients who walked in on their own earn nobody a rebate, but they are on the referrals report too.
 
     /radiology/scancare/referrers           the referring doctors (marketers / the funders add them, with bank details)
-    /radiology/scancare/referrals           every Scancare study in a period, who referred it, billed / paid / rebate
-    /radiology/scancare/dues                each doctor's rebate for a period: due, already paid, to pay
+    /radiology/scancare/referrals           every Scancare scan and lab test in a period, who referred it, price / paid / rebate
+    /radiology/scancare/dues                each doctor's rebate for a period, client by client: to pay now, waiting on the client, paid
     /radiology/scancare/referrers/{id}/pay  finance pays a doctor's dues: the studies are marked, and a draft journal
                                             (Referral Rebates / Bank or Cash) goes to Scancare Books to be posted
     /radiology/scancare/rebate-settings     the rebate percentage
@@ -54,54 +54,92 @@ def _period(date_from: Optional[str], date_to: Optional[str]) -> tuple[dt.date, 
 
 def _rows(conn, f: dt.date, t: dt.date, referrer_id: Optional[int] = None, source: Optional[str] = None,
           unpaid_only: bool = False) -> List[Dict[str, Any]]:
-    """One row per Scancare study in the period: who referred it, what it was billed, what was paid on it, and the
-    rebate. Paid = the study's share of the money received on its bill (waivers are not money)."""
+    """One row per Scancare scan or lab test in the period: who referred it, its price (the bill's; the list's while it
+    is not billed), what was paid on it, and the rebate.
+      paid     = its share of the money received on its bill (waivers are not money)
+      rebate   = the rate on what was paid, once the bill is settled
+      expected = the rate on what is still to be paid: earned when the client settles"""
     from src.fin.db import q
+    from src.services.coverage import scancare_price_list
     where = ["o.external_source IS NULL", "coalesce(o.status, '') <> 'cancelled'",
-             "(coalesce(o.ordered_at, o.created_at) AT TIME ZONE 'Africa/Lagos')::date BETWEEN %(f)s AND %(t)s"]
+             "(coalesce(o.ordered_at, {made}) AT TIME ZONE 'Africa/Lagos')::date BETWEEN %(f)s AND %(t)s"]
     if referrer_id:
         where.append("o.referrer_id = %(rid)s")
     if source:
         where.append("o.referral_source = %(src)s")
     if unpaid_only:
         where.append("o.rebate_payment_id IS NULL")
+    cond = " AND ".join(where)
+    # a lab test is Scancare's when it was booked at Scancare's counter (it then carries who sent the client)
     rows = q(conn, f"""
-        WITH o AS (SELECT o.* FROM royan_radiology_orders o WHERE {' AND '.join(where)}),
+        WITH o AS (
+            SELECT 'scan' AS kind, 'radiology_order' AS src, o.id::bigint AS id, o.patient_id, o.test_name, o.modality,
+                   coalesce(o.ordered_at, o.created_at) AS ordered_at, o.referrer_id, o.rebate_payment_id,
+                   coalesce(o.referral_source, CASE WHEN o.encounter_id IS NOT NULL THEN 'royan' ELSE 'self' END) AS referral_source,
+                   coalesce(nullif((SELECT max(p.price) FROM royan_payer_service_prices p WHERE p.hmo_id = %(list)s
+                                      AND p.radiology_catalog_id::text = o.radiology_catalog_id), 0),
+                            (SELECT c.base_price FROM royan_radiology_catalog c WHERE c.id::text = o.radiology_catalog_id)) AS list_price
+              FROM royan_radiology_orders o WHERE {cond.format(made='o.created_at')}
+            UNION ALL
+            SELECT 'lab', 'lab_order', o.id, o.patient_id, o.test_name, 'lab', o.ordered_at, o.referrer_id, o.rebate_payment_id, o.referral_source,
+                   coalesce(nullif((SELECT max(p.price) FROM royan_payer_service_prices p WHERE p.hmo_id = %(list)s
+                                      AND p.lab_catalog_id = o.catalog_id), 0),
+                            (SELECT c.base_price FROM royan_lab_catalog c WHERE c.id = o.catalog_id))
+              FROM royan_lab_orders o WHERE o.referral_source IS NOT NULL AND {cond.format(made='o.ordered_at')}),
         items AS (
-            SELECT DISTINCT ON (bi.source_id) bi.source_id::bigint AS order_id, b.id AS bill_id, b.bill_number,
+            SELECT DISTINCT ON (bi.source, bi.source_id) bi.source AS src, bi.source_id, b.id AS bill_id, b.bill_number,
                    b.status AS bill_status, bi.gross_amount AS amount
               FROM royan_bill_items bi JOIN royan_billing b ON b.id = bi.billing_id
-             WHERE bi.source = 'radiology_order' AND b.status <> 'void'
+             WHERE bi.source IN ('radiology_order', 'lab_order') AND b.status <> 'void'
                AND bi.source_id IN (SELECT id::text FROM o)
-             ORDER BY bi.source_id, b.id DESC),
+             ORDER BY bi.source, bi.source_id, b.id DESC),
         bp AS (
             SELECT b.id AS bill_id,
-                   (SELECT coalesce(sum(x.gross_amount), 0) FROM royan_bill_items x WHERE x.billing_id = b.id)
-                       - coalesce(b.discount, 0) AS total,
+                   (SELECT coalesce(sum(x.gross_amount), 0) FROM royan_bill_items x WHERE x.billing_id = b.id) AS gross,
+                   coalesce(b.discount, 0) AS discount,
                    (SELECT coalesce(sum(p.amount), 0) FROM royan_payments p WHERE p.billing_id = b.id
                        AND coalesce(p.status, 'posted') <> 'void' AND p.payment_method <> 'waiver') AS received
               FROM royan_billing b WHERE b.id IN (SELECT bill_id FROM items))
-        SELECT o.id AS order_id, o.patient_id, pt.mrn, trim(coalesce(pt.first_name, '') || ' ' || coalesce(pt.last_name, '')) AS patient_name,
-               pt.registered_entity, o.test_name, o.modality, coalesce(o.ordered_at, o.created_at) AS ordered_at,
-               coalesce(o.referral_source, CASE WHEN o.encounter_id IS NOT NULL THEN 'royan' ELSE 'self' END) AS referral_source,
-               o.referrer_id, r.name AS referrer_name, r.facility AS referrer_facility, o.rebate_payment_id,
-               i.bill_id, i.bill_number, i.bill_status, coalesce(i.amount, 0) AS amount,
-               CASE WHEN bp.total > 0 THEN round(i.amount * least(1, bp.received / bp.total), 2) ELSE 0 END AS paid
+        SELECT o.kind, o.id AS order_id, o.patient_id, pt.mrn, trim(coalesce(pt.first_name, '') || ' ' || coalesce(pt.last_name, '')) AS patient_name,
+               pt.registered_entity, o.test_name, o.modality, o.ordered_at, o.referral_source,
+               o.referrer_id, r.name AS referrer_name, r.facility AS referrer_facility, o.rebate_payment_id, rp.rate_percent AS paid_rate,
+               i.bill_id, i.bill_number, i.bill_status, coalesce(i.amount, o.list_price, 0) AS amount,
+               CASE WHEN bp.gross > 0 THEN round(i.amount * greatest(0, bp.gross - bp.discount) / bp.gross, 2) ELSE coalesce(i.amount, o.list_price, 0) END AS net,
+               CASE WHEN bp.gross > bp.discount THEN round(i.amount * (bp.gross - bp.discount) / bp.gross
+                                                           * least(1, bp.received / (bp.gross - bp.discount)), 2) ELSE 0 END AS paid
           FROM o
           JOIN royan_patients pt ON pt.id = o.patient_id
           LEFT JOIN scancare_referrers r ON r.id = o.referrer_id
-          LEFT JOIN items i ON i.order_id = o.id
+          LEFT JOIN scancare_rebate_payments rp ON rp.id = o.rebate_payment_id
+          LEFT JOIN items i ON i.src = o.src AND i.source_id = o.id::text
           LEFT JOIN bp ON bp.bill_id = i.bill_id
-         ORDER BY coalesce(o.ordered_at, o.created_at) DESC""", {"f": f, "t": t, "rid": referrer_id, "src": source})
+         ORDER BY o.ordered_at DESC, o.id DESC""",
+             {"f": f, "t": t, "rid": referrer_id, "src": source, "list": (scancare_price_list() or {}).get("id")})
     rate = _rate(conn)
+    share = lambda v, pct: float((Decimal(str(v or 0)) * Decimal(str(pct)) / 100).quantize(Decimal("0.01")))
     for r in rows:
-        r["lab_amount"], r["lab_paid"] = 0, 0          # Scancare lab tests: filled once they are billed in Synbot
         earns = r["referral_source"] == "doctor" and r["referrer_id"]
         settled = r["bill_status"] == "paid"
-        r["rebate"] = float((Decimal(str(r["paid"] or 0)) * rate / 100).quantize(Decimal("0.01"))) if earns and settled else 0.0
+        r["rebate"] = share(r["paid"], r["paid_rate"] if r["rebate_payment_id"] else rate) if earns and settled else 0.0
+        waiting = earns and not settled and not r["rebate_payment_id"] and r["bill_status"] != "written_off"
+        r["expected"] = share(r["net"], rate) if waiting else 0.0
         r["rebate_status"] = ("paid" if r["rebate_payment_id"] else "due" if r["rebate"] > 0
-                              else "awaiting payment" if earns and r["bill_id"] else "not billed" if earns else "none")
+                              else "awaiting payment" if waiting and r["bill_id"] else "not billed" if waiting else "none")
     return rows
+
+
+def _totals(rows: List[Dict[str, Any]]) -> Dict[str, float]:
+    """The same sums on both pages, so "Patients referred" and "Referring doctors" always agree."""
+    add = lambda k, of=rows: round(sum(float(r[k] or 0) for r in of), 2)
+    scans, labs = [r for r in rows if r["kind"] == "scan"], [r for r in rows if r["kind"] == "lab"]
+    return {"amount": add("amount"), "paid": add("paid"), "scan_amount": add("amount", scans), "scan_paid": add("paid", scans),
+            "lab_amount": add("amount", labs), "lab_paid": add("paid", labs),
+            "rebate": add("rebate"), "expected": add("expected"), "total_rebate": round(add("rebate") + add("expected"), 2),
+            "rebate_paid": add("rebate", [r for r in rows if r["rebate_payment_id"]]),
+            "rebate_to_pay": add("rebate", [r for r in rows if not r["rebate_payment_id"]]),
+            "rebate_on": add("paid", [r for r in rows if r["rebate"] and not r["rebate_payment_id"]]),
+            "clients": len({r["patient_id"] for r in rows}), "services": len(rows),
+            "clients_settled": len({r["patient_id"] for r in rows if r["rebate"] and not r["rebate_payment_id"]})}
 
 
 # ── Referring doctors ────────────────────────────────────────────────────────
@@ -132,7 +170,8 @@ def list_referrers(search: Optional[str] = None, include_inactive: bool = False,
         where.append("(r.name ILIKE %s OR coalesce(r.facility, '') ILIKE %s OR coalesce(r.phone, '') ILIKE %s)")
         args += [f"%{search.strip()}%"] * 3
     with tx() as conn:
-        rows = q(conn, f"""SELECT r.*, (SELECT count(*) FROM royan_radiology_orders o WHERE o.referrer_id = r.id) AS referrals,
+        rows = q(conn, f"""SELECT r.*, (SELECT count(DISTINCT x.patient_id) FROM (SELECT o.patient_id FROM royan_radiology_orders o WHERE o.referrer_id = r.id
+                                                     UNION ALL SELECT o.patient_id FROM royan_lab_orders o WHERE o.referral_source IS NOT NULL AND o.referrer_id = r.id) x) AS referrals,
                                   (SELECT max(coalesce(o.ordered_at, o.created_at)) FROM royan_radiology_orders o WHERE o.referrer_id = r.id) AS last_referral,
                                   (SELECT coalesce(sum(p.amount), 0) FROM scancare_rebate_payments p WHERE p.referrer_id = r.id) AS rebates_paid
                              FROM scancare_referrers r WHERE {' AND '.join(where)}
@@ -179,52 +218,38 @@ def update_referrer(referrer_id: int, payload: ReferrerPatch, user=Depends(verif
 @router.get("/referrals")
 def referrals(date_from: Optional[str] = None, date_to: Optional[str] = None, referrer_id: Optional[int] = None,
               source: Optional[str] = Query(None, pattern="^(self|royan|doctor)$"), user=Depends(verify_jwt)):
-    """Patients referred (old system: "Scancare Patient Referred By Doctor"): every study in the period."""
+    """Patients referred (old system: "Scancare Patient Referred By Doctor"): every scan and lab test in the period."""
     from src.fin.db import tx
     f, t = _period(date_from, date_to)
     with tx() as conn:
         rows = _rows(conn, f, t, referrer_id, source)
         rate = float(_rate(conn))
-    tot = lambda k: round(sum(float(r[k] or 0) for r in rows), 2)
     by = {s: sum(1 for r in rows if r["referral_source"] == s) for s in ("self", "royan", "doctor")}
-    return {"rows": rows, "rate_percent": rate, "date_from": f, "date_to": t, "by_source": by,
-            "totals": {"amount": tot("amount"), "paid": tot("paid"), "lab_amount": 0, "lab_paid": 0, "rebate": tot("rebate")}}
+    return {"rows": rows, "rate_percent": rate, "date_from": f, "date_to": t, "by_source": by, "totals": _totals(rows)}
 
 
 @router.get("/dues")
 def dues(date_from: Optional[str] = None, date_to: Optional[str] = None, user=Depends(verify_jwt)):
-    """Referring doctor dues (old system: "Scancare Referring Doctor Dues"): one row per doctor, with bank details."""
+    """Referring doctor dues (old system: "Scancare Referring Doctor Dues"): one line per doctor with bank details, and
+    under it every scan and test of every client they sent, so the sum can be checked."""
     from src.fin.db import q, tx
     f, t = _period(date_from, date_to)
     with tx() as conn:
-        rows = _rows(conn, f, t, source="doctor")
+        rows = [r for r in _rows(conn, f, t, source="doctor") if r["referrer_id"]]
+        # settled before this period and never paid out: nobody's rebate is lost because the month turned
+        earlier = [r for r in _rows(conn, dt.date(2026, 1, 1), f - dt.timedelta(days=1), source="doctor", unpaid_only=True)
+                   if r["referrer_id"] and r["rebate"] > 0]
         refs = {r["id"]: r for r in q(conn, "SELECT * FROM scancare_referrers WHERE id = ANY(%s)",
-                                       (list({r["referrer_id"] for r in rows if r["referrer_id"]}),))}
+                                       (list({r["referrer_id"] for r in rows + earlier}),))}
         rate = float(_rate(conn))
-    out: Dict[int, Dict[str, Any]] = {}
-    for r in rows:
-        if not r["referrer_id"]:
-            continue
-        d = out.setdefault(r["referrer_id"], {**refs.get(r["referrer_id"], {}), "referrer_id": r["referrer_id"], "clients": 0,
-                                              "amount": 0.0, "paid": 0.0, "lab_amount": 0.0, "lab_paid": 0.0,
-                                              "rebate": 0.0, "rebate_paid": 0.0, "rebate_to_pay": 0.0, "awaiting": 0})
-        d["clients"] += 1
-        d["amount"] += float(r["amount"] or 0)
-        d["paid"] += float(r["paid"] or 0)
-        d["rebate"] += r["rebate"]
-        if r["rebate_payment_id"]:
-            d["rebate_paid"] += r["rebate"]
-        else:
-            d["rebate_to_pay"] += r["rebate"]
-        if r["rebate_status"] in ("awaiting payment", "not billed"):
-            d["awaiting"] += 1
-    doctors = sorted(out.values(), key=lambda d: (-d["rebate_to_pay"], str(d.get("name") or "")))
-    for d in doctors:
-        for k in ("amount", "paid", "rebate", "rebate_paid", "rebate_to_pay"):
-            d[k] = round(d[k], 2)
-    tot = lambda k: round(sum(d[k] for d in doctors), 2)
+    doctors = []
+    for rid in {r["referrer_id"] for r in rows + earlier}:
+        mine, old = [r for r in rows if r["referrer_id"] == rid], [r for r in earlier if r["referrer_id"] == rid]
+        doctors.append({**refs.get(rid, {}), "referrer_id": rid, **_totals(mine), "lines": mine,
+                        "earlier": round(sum(r["rebate"] for r in old), 2), "earlier_from": min((r["ordered_at"] for r in old), default=None)})
+    doctors.sort(key=lambda d: (-d["rebate_to_pay"], -d["expected"], str(d.get("name") or "")))
     return {"doctors": doctors, "rate_percent": rate, "date_from": f, "date_to": t,
-            "totals": {k: tot(k) for k in ("amount", "paid", "rebate", "rebate_paid", "rebate_to_pay")}}
+            "totals": {**_totals(rows), "earlier": round(sum(d["earlier"] for d in doctors), 2)}}
 
 
 class PayIn(BaseModel):
@@ -248,7 +273,7 @@ def pay_dues(referrer_id: int, payload: PayIn, user=Depends(verify_jwt)):
     f, t = _period(payload.date_from, payload.date_to)
     paid_on = dt.date.fromisoformat(payload.paid_on[:10]) if payload.paid_on else dt.date.today()
     with tx() as conn:
-        ref = q1(conn, "SELECT * FROM scancare_referrers WHERE id = %s", (referrer_id,))
+        ref = q1(conn, "SELECT * FROM scancare_referrers WHERE id = %s FOR UPDATE", (referrer_id,))   # one payment at a time
         if not ref:
             raise HTTPException(status_code=404, detail="Referring doctor not found")
         rows = [r for r in _rows(conn, f, t, referrer_id, "doctor", unpaid_only=True) if r["rebate"] > 0]
@@ -264,7 +289,7 @@ def pay_dues(referrer_id: int, payload: PayIn, user=Depends(verify_jwt)):
                 ctx = system_context(conn, entity_id=str(ent["id"]), actor=str(user.get("email") or user.get("sub") or "finance"))
                 who = ref["name"] + (f" ({ref['facility']})" if ref.get("facility") else "")
                 j = posting.create_manual(conn, ctx, journal_date=paid_on,
-                                          description=f"Referral rebate to {who}: {len(rows)} client(s), {f:%d %b %Y} - {t:%d %b %Y}"
+                                          description=f"Referral rebate to {who}: {len({r['patient_id'] for r in rows})} client(s), {f:%d %b %Y} - {t:%d %b %Y}"
                                                       + (f", ref {payload.reference}" if payload.reference else ""),
                                           lines=[{"account_code": REBATE_ACCOUNT, "debit": amount, "credit": 0, "description": who},
                                                  {"account_code": PAID_FROM[payload.paid_from], "debit": 0, "credit": amount,
@@ -275,10 +300,11 @@ def pay_dues(referrer_id: int, payload: PayIn, user=Depends(verify_jwt)):
         pay = q1(conn, """INSERT INTO scancare_rebate_payments (referrer_id, date_from, date_to, rate_percent, base_amount, amount, orders,
                                                                 paid_on, paid_from, reference, journal_number, paid_by)
                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
-                 (referrer_id, f, t, rate, base, amount, len(rows), paid_on, payload.paid_from, payload.reference,
+                 (referrer_id, f, t, rate, base, amount, len({r['patient_id'] for r in rows}), paid_on, payload.paid_from, payload.reference,
                   journal_number, user.get("email") or user.get("sub")))
-        ex(conn, "UPDATE royan_radiology_orders SET rebate_payment_id = %s WHERE id = ANY(%s)", (pay["id"], [r["order_id"] for r in rows]))
-    audit_event("scancare_rebate_paid", {"referrer": ref["name"], "amount": amount, "clients": len(rows), "journal": journal_number},
+        for kind, table in (("scan", "royan_radiology_orders"), ("lab", "royan_lab_orders")):
+            ex(conn, f"UPDATE {table} SET rebate_payment_id = %s WHERE id = ANY(%s)", (pay["id"], [r["order_id"] for r in rows if r["kind"] == kind]))
+    audit_event("scancare_rebate_paid", {"referrer": ref["name"], "amount": amount, "clients": len({r["patient_id"] for r in rows}), "journal": journal_number},
                 actor_id=user.get("sub"), subject_type="scancare_referrer", subject_id=str(referrer_id))
     return {"ok": True, "payment": pay, "journal_number": journal_number}
 

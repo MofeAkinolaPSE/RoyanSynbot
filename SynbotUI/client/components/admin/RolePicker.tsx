@@ -145,7 +145,7 @@ export function PageAccess({ catalog, value, onChange, original }: {
   const tpl = new Set(templatePages(value.roles));
   const sections = useMemo(() => {
     const m = new Map<string, PageOption[]>();
-    for (const p of allPages()) m.set(p.section, [...(m.get(p.section) ?? []), p]);
+    for (const p of allPages().filter((x) => !x.href.startsWith("/finance/books?company="))) m.set(p.section, [...(m.get(p.section) ?? []), p]);
     return Array.from(m.entries());
   }, []);
   const isAdmin = value.roles.includes("admin");

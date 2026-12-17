@@ -1,3 +1,4 @@
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, PackageOpen } from "lucide-react";
@@ -186,7 +187,7 @@ function OpenContainerForm({ departments, onDone }: { departments: { code: strin
         <div className="space-y-1"><Label className="text-xs">How many</Label>
           <Input className="h-9 w-20" type="number" min="1" value={n} onChange={(e) => setN(e.target.value)} /></div>
         <div className="space-y-1"><Label className="text-xs">Collected by</Label>
-          <Input className="h-9 w-44" value={who} placeholder="optional" onChange={(e) => setWho(e.target.value)} /></div>
+          <StaffNameInput kind="nurse" className="w-52" value={who} onChange={setWho} /></div>
         <Button size="sm" className="h-9" disabled={!item || !(Number(n) > 0) || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Open for use
         </Button>

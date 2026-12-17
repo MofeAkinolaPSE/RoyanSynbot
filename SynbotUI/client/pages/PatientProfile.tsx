@@ -1,4 +1,8 @@
+import { CardNumberPrompt, Mrn, setCardNumber } from "@/components/shared/Mrn";
+import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { showPaymentNeeded } from "@/lib/pay-first";
+import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/shared/OrderLines";
+import { openScannedNote, ScannedNoteDialog } from "@/components/patient/ScannedNotes";
 import { ConsentDialog, consentPrintUrl, consentTitle } from "@/components/patient/ConsentDialog";
 import { useState, useMemo, useEffect } from "react";
 import { plainPreview } from "@/components/shared/RichTextEditor";
@@ -35,6 +39,7 @@ import {
 import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
 import { BackButton } from "@/components/BackButton";
 import { useAuth } from "@/components/AuthProvider";
+import { PatientHistoryList } from "@/components/shared/DepartmentHistory";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
 import { VisitsTab } from "@/components/patient/VisitsTab";
 import { api } from "@/lib/api-client";
@@ -78,6 +83,7 @@ interface Patient {
   allergies?: string[];
   next_of_kin_name?: string;
   next_of_kin_phone?: string;
+  card_number?: string | null;
   hmo_provider?: string;
   hmo_id?: string;
   registered_at?: string;
@@ -354,7 +360,6 @@ export default function PatientProfile() {
   const [encounterOpen, setEncounterOpen] = useState(false);
   const [labOpen, setLabOpen] = useState(false);
   const [rxOpen, setRxOpen] = useState(false);
-  const [duplicateRxAlert, setDuplicateRxAlert] = useState<{ existing: any[]; message: string } | null>(null);
   const [mainTab, setMainTab] = useState<"timeline" | "visits" | "problems" | "meds" | "orders" | "notes" | "labs" | "surgery" | "consent" | "specialist">("timeline");
   const [vitalsDialogOpen, setVitalsDialogOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
@@ -475,7 +480,7 @@ export default function PatientProfile() {
     first_name: "", last_name: "", date_of_birth: "", gender: "",
     middle_name: "", phone: "", email: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
     blood_group: "", genotype: "", allergies: "",
-    father_name: "", place_of_birth: "",
+    father_name: "", place_of_birth: "", card_number: "",
   });
   const [noteOpen, setNoteOpen] = useState(false);
   const [problemOpen, setProblemOpen] = useState(false);
@@ -498,7 +503,6 @@ export default function PatientProfile() {
   const [followUpOpen, setFollowUpOpen] = useState(false);
   const [docUploadOpen, setDocUploadOpen]   = useState(false);
   const [referralOpen, setReferralOpen]     = useState(false);
-  const [uploadedFile, setUploadedFile]     = useState<File | null>(null);
   const [referralForm, setReferralForm]     = useState({
     referring_to: "", reason: "", urgency: "routine", additional_notes: "", referring_doctor: "",
   });
@@ -543,48 +547,48 @@ export default function PatientProfile() {
   });
 
   // Lab order mutation
+  const [labList, setLabList] = useState<string[]>([]);
+  const labNames = labForm.test_name.trim() ? [...labList, labForm.test_name.trim()] : labList;
+  const billOrders = () => {   // to the cashier at once (the server leaves an admitted patient's orders on the running bill)
+    const eid = data?.active_encounter?.id;
+    if (eid) void api.hospital.billing.sendToCashier(eid)
+      .then((r: any) => { if (r?.bills?.length) toast({ title: "Sent to the cashier", description: r.bills.map((b: any) => b?.bill_number).filter(Boolean).join(", ") }); })
+      .catch(() => toast({ title: "Ordered, but not billed yet", description: "The cashier will see it under Awaiting Generation.", variant: "destructive" }));
+  };
+  const ordersSent = (what: string, r: { sent: any[]; reasons: string[] }) => {
+    if (r.sent.length) { toast({ title: `${r.sent.length} ${what}${r.sent.length === 1 ? "" : "s"} sent` }); billOrders(); }
+    if (r.reasons.length) toast({ title: `${r.reasons.length} not sent, still on the list`, description: Array.from(new Set(r.reasons)).join("; "), variant: "destructive" });
+    void qc.invalidateQueries({ queryKey: ["patient-profile", mrn] });
+  };
   const labMut = useMutation({
-    mutationFn: () => api.hospital.lab.placeOrder({
-      patient_id: Number(patient?.id),
-      encounter_id: data?.active_encounter?.id,
-      ...labForm,
-    }),
-    onSuccess: () => {
-      toast({ title: "Lab order placed" });
-      setLabOpen(false);
+    mutationFn: () => sendEach(labNames, (test_name) => api.hospital.lab.placeOrder({
+      patient_id: Number(patient?.id), encounter_id: data?.active_encounter?.id, ...labForm, test_name,
+    })),
+    onSuccess: (r) => {
+      setLabList(r.failed);
       setLabForm({ test_name: "", urgency: "routine", notes: "" });
-      void qc.invalidateQueries({ queryKey: ["patient-profile", mrn] });
+      if (!r.failed.length) setLabOpen(false);
+      ordersSent("lab test", r);
     },
-    onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
   });
 
   // Prescription mutation
+  const [rxList, setRxList] = useState<(typeof rxForm)[]>([]);
+  const rxCount = rxList.length + (rxForm.drug_name.trim() ? 1 : 0);
+  const blankRx = () => setRxForm({ drug_name: "", frequency: "twice daily", dosage: "", duration: "5 days", route: "oral" });
   const rxMut = useMutation({
-    mutationFn: (overrideDuplicate: boolean = false) => api.hospital.pharmacy.createRx({
+    mutationFn: () => sendEach(rxForm.drug_name.trim() ? [...rxList, rxForm] : rxList, (f) => prescribeAsking((override) => api.hospital.pharmacy.createRx({
       patient_id: Number(patient?.id),
       encounter_id: Number(data?.active_encounter?.id),
-      ...rxForm,
-      ...(overrideDuplicate ? { override_duplicate: true } : {}),
-    }),
-    onSuccess: (res: any) => {
-      if (res?.ok === false && res.duplicate_alert) {
-        setDuplicateRxAlert({ existing: res.existing_prescriptions ?? [], message: res.message ?? "" });
-        return;
-      }
-      toast({ title: "Prescription written" });
-      // to the cashier at once (the server leaves an admitted patient's orders on the running bill)
-      const eid = data?.active_encounter?.id;
-      if (eid) {
-        void api.hospital.billing.sendToCashier(eid)
-          .then((r: any) => { if (r?.bills?.length) toast({ title: "Sent to the cashier", description: r.bills.map((b: any) => b?.bill_number).filter(Boolean).join(", ") }); })
-          .catch(() => toast({ title: "Prescribed, but not billed yet", description: "The cashier will see it under Awaiting Generation.", variant: "destructive" }));
-      }
-      setRxOpen(false);
-      setDuplicateRxAlert(null);
-      setRxForm({ drug_name: "", frequency: "twice daily", dosage: "", duration: "5 days", route: "oral" });
-      void qc.invalidateQueries({ queryKey: ["patient-profile", mrn] });
+      ...f,
+      ...(override ? { override_duplicate: true } : {}),
+    }))),
+    onSuccess: (r) => {
+      setRxList(r.failed);
+      blankRx();
+      if (!r.failed.length) setRxOpen(false);
+      ordersSent("prescription", r);
     },
-    onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
   });
 
   // Discharge mutation
@@ -602,30 +606,6 @@ export default function PatientProfile() {
       void qc.invalidateQueries({ queryKey: ["patient-profile", mrn] });
     },
     onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
-  });
-
-  // Document upload mutation
-  const docUploadMut = useMutation({
-    mutationFn: async () => {
-      if (!uploadedFile) throw new Error("No file selected");
-      // Create document record first, then upload file
-      const docRes = await api.medicalRecords.createDocument({
-        title: uploadedFile.name,
-        document_type: "patient_file",
-        patient_id: patient?.id,
-        encounter_id: data?.active_encounter?.id ?? null,
-        tags: ["patient_upload"],
-      });
-      const docId = docRes?.document?.id ?? docRes?.id;
-      if (!docId) throw new Error("Document creation failed");
-      return api.medicalRecords.uploadFile(String(docId), uploadedFile);
-    },
-    onSuccess: () => {
-      toast({ title: "Document uploaded" });
-      setDocUploadOpen(false);
-      setUploadedFile(null);
-    },
-    onError: (e: any) => toast({ title: "Upload failed", description: e.message, variant: "destructive" }),
   });
 
   // Referral letter mutation
@@ -782,12 +762,8 @@ export default function PatientProfile() {
 
   // ── Computed CPRS summary values ──────────────────────────────────────────────
   const activeMeds = useMemo(() =>
-    (data?.prescriptions ?? []).filter((rx: any) => ["pending", "partially_dispensed"].includes(rx.status)),
-    [data?.prescriptions]
-  );
-  // The complement of activeMeds — was filtered inline twice in the Meds tab.
-  const pastMeds = useMemo(() =>
-    (data?.prescriptions ?? []).filter((rx: any) => !["pending", "partially_dispensed"].includes(rx.status)),
+    // Hope's are always in the past: it never closed a prescription, so its "pending" says nothing about today
+    (data?.prescriptions ?? []).filter((rx: any) => rx.external_source !== "hope" && ["pending", "partially_dispensed"].includes(rx.status)),
     [data?.prescriptions]
   );
   const pendingOrders = useMemo(() =>
@@ -965,6 +941,7 @@ export default function PatientProfile() {
       allergies: (patient.allergies ?? []).join(", "),
       father_name: patient.father_name ?? "",
       place_of_birth: patient.place_of_birth ?? "",
+      card_number: patient.card_number ?? "",
     });
     setEditPatientOpen(true);
   };
@@ -993,9 +970,11 @@ export default function PatientProfile() {
         : null,
       father_name: editPatientForm.father_name || null,
       place_of_birth: editPatientForm.place_of_birth || null,
-    }),
-    onSuccess: () => {
-      toast({ title: "Patient information updated" });
+      card_number: editPatientForm.card_number.trim() || null,
+    } as any),
+    onSuccess: (r: any) => {
+      toast({ title: "Patient information updated", description: r?.card_also_on ? `The same card number is also on ${r.card_also_on}. Check the folder.` : undefined });
+      setCardNumber(patient.mrn, r?.card_number ?? null);
       setEditPatientOpen(false);
       void qc.invalidateQueries({ queryKey: ["patient-profile", mrn] });
     },
@@ -1072,12 +1051,13 @@ export default function PatientProfile() {
     <motion.div className="pce-readable flex h-full min-h-0 flex-col gap-0" {...motionTransitions.fadeInUp}>
       <AlertBanner className="mb-2" />
       <AllergyBanner allergies={patient.allergies} className="mb-2" />
+      <CardNumberPrompt patient={patient} className="mb-2" />
       {/* Page header */}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <BackButton fallback="/hospital/patients" />
         <ChevronRight className="h-4 w-4 text-muted-foreground" />
         <span className="font-semibold">{fullName}</span>
-        <Badge variant="outline" className="font-mono text-xs">{patient.mrn}</Badge>
+        <Badge variant="outline" className="font-mono text-xs"><Mrn v={patient.mrn} /></Badge>
         {!patient.is_active && (
           <Badge variant="outline" className="bg-destructive/10 text-destructive text-xs">Inactive</Badge>
         )}
@@ -1229,6 +1209,7 @@ export default function PatientProfile() {
               <CardTitle className="text-xs uppercase tracking-wider text-muted-foreground">Contact</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 px-4 pb-4">
+              <InfoRow label="Card number" value={patient.card_number} icon={FileText} />
               <InfoRow label="Phone" value={patient.phone} icon={Phone} />
               <InfoRow label="Email" value={patient.email} icon={Mail} />
               <InfoRow label="Address" value={patient.address} icon={MapPin} />
@@ -1870,7 +1851,7 @@ export default function PatientProfile() {
                   {patientDocs.slice(0, 6).map((d: any) => (
                     <button
                       key={d.id}
-                      onClick={() => setRecordDetail({
+                      onClick={() => d.has_file ? void openScannedNote(d.id) : setRecordDetail({
                         title: "Document",
                         subtitle: d.description || d.filename,
                         rows: [
@@ -1880,12 +1861,12 @@ export default function PatientProfile() {
                           ["Size", d.size_bytes ? `${Math.round(d.size_bytes / 1024)} KB` : null],
                           ["Date", d.document_date ? fmtDate(d.document_date) : null],
                           ["Comment", d.comment],
-                          ["File available", d.is_migrated ? "Yes" : "No — archived in the legacy system"],
+                          ["File", "Kept in the old system, not here"],
                         ],
                       })}
                       className="flex w-full items-center justify-between gap-2 text-left"
                     >
-                      <span className="min-w-0 truncate">{d.description || d.filename}</span>
+                      <span className={cn("min-w-0 truncate", d.has_file && "font-medium text-primary")}>{d.description || d.filename}{d.written_by ? ` · ${d.written_by}` : ""}</span>
                       <span className="shrink-0 text-muted-foreground">{fmtDate(d.document_date)}</span>
                     </button>
                   ))}
@@ -2072,7 +2053,7 @@ export default function PatientProfile() {
                     ["Site / side", c.procedure_site],
                     ["Explained by", c.explained_by],
                     ["Signed by", c.signed_by_name ? `${c.signed_by_name}${c.signer_relationship ? ` (${c.signer_relationship})` : ""}` : null],
-                    ["Signature", c.signature_url ? "Signed on the screen" : "Not on the screen (paper)"],
+                    ["Signature", c.signature_url ? "Signed on the screen" : c.consented ? "Agreed, recorded by staff" : "Refused, recorded by staff"],
                     ["Witness", c.witness_name],
                   ],
                   blocks: [{ label: "Risks explained", text: c.risks_explained }, { label: "Benefits", text: c.benefits },
@@ -2204,18 +2185,12 @@ export default function PatientProfile() {
                 />
               </div>
 
-              {pastMeds.length > 0 && (
-                <div>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Past Medications</h3>
-                  <RecordTable
-                    rows={pastMeds}
-                    rowKey={(rx: any) => rx.id}
-                    emptyLabel="No past medications"
-                    onRowClick={(rx: any) => setRecordDetail(rxRecordDetail(rx, isPlaceholderRecord(rx.drug_name, rx.external_source)))}
-                    columns={MED_COLUMNS}
-                  />
-                </div>
-              )}
+              {/* every prescription, Hope's ten years included, newest first; each opens the visit around it (17 Dec 2026) */}
+              <div>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">All prescriptions</h3>
+                {patient?.id && <PatientHistoryList dept="pharmacy" patientId={patient.id} patientName={`${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()}
+                  onStory={(id) => setStoryEncounterId(id)} />}
+              </div>
             </div>
           )}
 
@@ -2623,7 +2598,7 @@ export default function PatientProfile() {
             onClick={() => setDocUploadOpen(true)}
           >
             <Upload className="h-3.5 w-3.5" />
-            Upload Document
+            Add scanned note or document
           </Button>
 
           <Button
@@ -2645,7 +2620,7 @@ export default function PatientProfile() {
                 size="sm"
                 className="w-full justify-start gap-2 border-green-500/30 text-green-700 dark:text-green-400 hover:bg-green-500/10"
                 disabled={dischargeMut.isPending}
-                onClick={() => setDischargeOpen(true)}
+                onClick={() => { setDischargeForm({ disposition: "home", discharge_summary: "" }); setDischargeOpen(true); }}
               >
                 <UserCheck className="h-3.5 w-3.5" />
                 Discharge
@@ -3024,6 +2999,11 @@ export default function PatientProfile() {
               />
             </div>
             <div className="space-y-1">
+              <Label htmlFor="edit-card">Card number</Label>
+              <Input id="edit-card" maxLength={40} value={editPatientForm.card_number}
+                onChange={e => setEditPatientForm(f => ({ ...f, card_number: e.target.value }))} placeholder="The number on their paper folder" />
+            </div>
+            <div className="space-y-1">
               <Label>Address</Label>
               <Textarea
                 value={editPatientForm.address}
@@ -3274,7 +3254,7 @@ export default function PatientProfile() {
                 </SelectContent>
               </Select>
             </div>
-            <DischargeSummaryEditor encounterId={data?.active_encounter?.id} value={dischargeForm.discharge_summary}
+            <DischargeSummaryEditor encounterId={data?.active_encounter?.id} disposition={dischargeForm.disposition} value={dischargeForm.discharge_summary}
               onChange={(t) => setDischargeForm(f => ({ ...f, discharge_summary: t }))} />
           </div>
           <DialogFooter>
@@ -3308,6 +3288,8 @@ export default function PatientProfile() {
                 onChange={e => setLabForm(f => ({ ...f, test_name: e.target.value }))}
                 placeholder="e.g. FBC, Malaria RDT, LFT"
               />
+              <AddAnother label="Add another test" disabled={!labForm.test_name.trim()} onClick={() => { setLabList((l) => [...l, labForm.test_name.trim()]); setLabForm((f) => ({ ...f, test_name: "" })); }} />
+              <OrderLines title="Tests to order" lines={labList} onRemove={(i) => setLabList((l) => l.filter((_, x) => x !== i))} />
             </div>
             <div className="space-y-1">
               <Label>Urgency</Label>
@@ -3339,9 +3321,9 @@ export default function PatientProfile() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setLabOpen(false)}>Cancel</Button>
-            <Button disabled={!labForm.test_name.trim() || labMut.isPending} onClick={() => labMut.mutate()}>
+            <Button disabled={!labNames.length || labMut.isPending} onClick={() => labMut.mutate()}>
               {labMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Place Order
+              {labNames.length > 1 ? `Order ${labNames.length} tests` : "Place order"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -3421,84 +3403,27 @@ export default function PatientProfile() {
                 category="pharmacy"
               />
             )}
+            <AddAnother label="Add another medicine" disabled={!rxForm.drug_name.trim() || !rxForm.frequency.trim()} onClick={() => { setRxList((l) => [...l, rxForm]); blankRx(); }} />
+            <OrderLines title="Medicines to prescribe" onRemove={(i) => setRxList((l) => l.filter((_, x) => x !== i))}
+              lines={rxList.map((f) => [f.drug_name, f.dosage, f.frequency, f.duration, f.route].filter(Boolean).join(" · "))} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRxOpen(false)}>Cancel</Button>
             <Button
-              disabled={!rxForm.drug_name.trim() || !rxForm.frequency.trim() || rxMut.isPending}
-              onClick={() => rxMut.mutate(false)}
+              disabled={!rxCount || rxMut.isPending}
+              onClick={() => rxMut.mutate()}
             >
               {rxMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Write Prescription
+              {rxCount > 1 ? `Write ${rxCount} prescriptions` : "Write prescription"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* ── Duplicate Prescription Alert Dialog ──────────────────────────── */}
-      <Dialog open={!!duplicateRxAlert} onOpenChange={o => { if (!o) setDuplicateRxAlert(null); }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-red-700 dark:text-red-400">
-              <ShieldAlert className="h-5 w-5" />
-              Duplicate Prescription
-            </DialogTitle>
-            <DialogDescription>{duplicateRxAlert?.message}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 py-2">
-            {(duplicateRxAlert?.existing ?? []).map((rx: any, i: number) => (
-              <div key={i} className="rounded-lg border border-red-500/30 bg-red-500/5 p-3 text-sm">
-                <p className="font-semibold">{rx.drug_name}</p>
-                <p className="text-xs text-muted-foreground capitalize">
-                  Status: {rx.status} — prescribed {rx.prescribed_at ? new Date(rx.prescribed_at).toLocaleDateString() : "—"}
-                </p>
-              </div>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDuplicateRxAlert(null)}>Cancel</Button>
-            <Button
-              variant="destructive"
-              disabled={rxMut.isPending}
-              onClick={() => rxMut.mutate(true)}
-            >
-              {rxMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <AlertTriangle className="mr-2 h-4 w-4" />}
-              Prescribe Anyway
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Upload Document Dialog ────────────────────────────────────────── */}
-      <Dialog open={docUploadOpen} onOpenChange={setDocUploadOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Upload Document</DialogTitle>
-            <DialogDescription>Attach a file to {fullName}'s record</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label>File (PDF, image)</Label>
-              <input
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-                className="w-full text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-foreground"
-                onChange={e => setUploadedFile(e.target.files?.[0] ?? null)}
-              />
-            </div>
-            {uploadedFile && (
-              <p className="text-xs text-muted-foreground">Selected: {uploadedFile.name} ({(uploadedFile.size / 1024).toFixed(1)} KB)</p>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDocUploadOpen(false)}>Cancel</Button>
-            <Button disabled={!uploadedFile || docUploadMut.isPending} onClick={() => docUploadMut.mutate()}>
-              {docUploadMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              <Upload className="mr-2 h-3.5 w-3.5" />Upload
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {patient?.id && (
+        <ScannedNoteDialog open={docUploadOpen} onOpenChange={setDocUploadOpen} patientId={Number(patient.id)} patientName={fullName}
+          encounterId={data?.active_encounter?.id ?? null} visitLabel={data?.active_encounter?.id ? "On today's visit" : "On the patient's record"} />
+      )}
 
       {/* ── Referral Letter Dialog ────────────────────────────────────────── */}
       <Dialog open={referralOpen} onOpenChange={(v) => { setReferralOpen(v); if (!v) setGeneratedLetter(null); }}>
@@ -3548,7 +3473,7 @@ export default function PatientProfile() {
                 </div>
                 <div className="space-y-1">
                   <Label>Referring Doctor</Label>
-                  <Input value={referralForm.referring_doctor} onChange={e => setReferralForm(f => ({ ...f, referring_doctor: e.target.value }))} placeholder="Dr. Name" />
+                  <StaffNameInput kind="doctor" prefillMe value={referralForm.referring_doctor} onChange={v => setReferralForm(f => ({ ...f, referring_doctor: v }))} />
                 </div>
               </div>
               <div className="space-y-1">

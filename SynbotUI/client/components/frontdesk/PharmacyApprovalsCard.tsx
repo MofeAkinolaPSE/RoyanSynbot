@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pill, Loader2, Check, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -74,7 +75,7 @@ export function PharmacyApprovalsCard() {
                   <p className="mt-0.5 text-xs">
                     {rx.patient_name ?? "Patient"}
                     {rx.patient_mrn && (
-                      <span className="ml-1.5 font-mono text-muted-foreground">{rx.patient_mrn}</span>
+                      <span className="ml-1.5 font-mono text-muted-foreground"><Mrn v={rx.patient_mrn} /></span>
                     )}
                   </p>
                   {rx.approval_note && (

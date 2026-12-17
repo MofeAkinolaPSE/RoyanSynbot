@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -382,7 +383,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                           {b.patient_name ? (
                             <div className="flex flex-col">
                               <span className="font-medium">{b.patient_name}</span>
-                              {b.patient_mrn && <span className="font-mono text-xs text-muted-foreground">{b.patient_mrn}</span>}
+                              {b.patient_mrn && <span className="font-mono text-xs text-muted-foreground"><Mrn v={b.patient_mrn} /></span>}
                               {(b as any).payer_type === "hmo" ? (
                                 <span className="mt-0.5 inline-flex w-fit items-center rounded border border-violet-400 bg-violet-50 px-1.5 py-0.5 text-xs font-semibold text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">
                                   HMO · {(b as any).hmo_name ?? "insured"}{(b as any).membership_id ? ` · ${(b as any).membership_id}` : ""}
@@ -558,7 +559,7 @@ export default function HospitalBilling({ inBooks = false }: { inBooks?: boolean
                       <TableCell className="font-mono text-xs text-primary font-semibold">{e.queue_number ?? String(e.id).slice(0, 6)}</TableCell>
                       <TableCell>
                         <div className="text-sm font-medium">{e.patient_name ?? "Unknown"}</div>
-                        {e.patient_mrn && <div className="text-xs font-mono text-muted-foreground">{e.patient_mrn}</div>}
+                        {e.patient_mrn && <div className="text-xs font-mono text-muted-foreground"><Mrn v={e.patient_mrn} /></div>}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">{e.department ?? "—"}</TableCell>
                       <TableCell className="text-xs text-muted-foreground max-w-[180px] truncate">{e.chief_complaint ?? "—"}</TableCell>

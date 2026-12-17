@@ -50,7 +50,8 @@ export function useCompanySwitch() {
   };
 }
 
-function CompanySwitch() {
+/** Only the companies whose books were given to this person (User Access); with one company there is nothing to switch. */
+function CompanySwitch({ open }: { open?: string[] }) {
   const [params, setParams] = useSearchParams();
   const switchTo = useCompanySwitch();
   const wanted = params.get("company");
@@ -63,7 +64,7 @@ function CompanySwitch() {
     staleTime: 300_000,
   });
   const clfAllowed = !!cf?.granted;
-  const companies = clfAllowed ? COMPANIES : COMPANIES.filter((c) => c.code !== "CLF");
+  const companies = COMPANIES.filter((c) => (c.code === "CLF" ? clfAllowed : !open || open.includes(c.code)));
   useEffect(() => {
     if (wanted && wanted !== currentCompany()) switchTo(wanted);
     if (wanted) { params.delete("company"); setParams(params, { replace: true }); }
@@ -75,6 +76,7 @@ function CompanySwitch() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSuccess, clfAllowed]);
   const cur = (wanted ?? currentCompany()) === "CLF" && !clfAllowed ? "RHL" : (wanted ?? currentCompany());
+  if (!open || companies.length < 2) return null;
   return (
     <span className="inline-flex rounded-full border p-0.5 text-xs">
       {companies.map((c) => (
@@ -99,7 +101,7 @@ export function BooksShell({ title, subtitle, actions, children }: { title: stri
                   subtitle={subtitle ? `${company.books} · ${subtitle}` : (ctx?.entity ? `${ctx.entity.name} · ${company.books}` : company.books)}
                   actions={<>
                     <ShowMeHow only={["roy-books-tour", "dept-stock"]} />
-                    <CompanySwitch />
+                    <CompanySwitch open={ctx?.entities?.map((e: any) => e.code)} />
                     {period && (
                       <span className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs">
                         <CalendarRange className="h-3.5 w-3.5" />

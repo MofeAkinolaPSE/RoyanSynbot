@@ -1,3 +1,5 @@
+import { Mrn } from "@/components/shared/Mrn";
+import { HmoCover } from "@/components/hmo/HmoCover";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -154,7 +156,7 @@ export function PatientHMOWorkspacePanel({ patient, hmos, onClose, onViewProvide
             </div>
             <div className="flex-1 min-w-0">
               <SheetTitle className="text-base leading-tight">{patient.patient_name ?? `Patient #${patient.patient_id}`}</SheetTitle>
-              {patient.mrn && <span className="text-xs text-muted-foreground font-mono">{patient.mrn}</span>}
+              {patient.mrn && <span className="text-xs text-muted-foreground font-mono"><Mrn v={patient.mrn} /></span>}
             </div>
           </div>
         </SheetHeader>
@@ -233,6 +235,7 @@ export function PatientHMOWorkspacePanel({ patient, hmos, onClose, onViewProvide
                 ))}
               </div>
             )}
+            <HmoCover patientId={patient.patient_id} className="mt-3" />
           </section>
 
           <Separator />

@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -192,7 +193,7 @@ export default function ClinicalFollowup() {
                 <button key={e.episode_id} onClick={() => setOpenId(e.episode_id)}
                   className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{e.patient_name} <span className="font-mono text-xs text-muted-foreground">{e.mrn}</span></p>
+                    <p className="truncate text-sm font-medium">{e.patient_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={e.mrn} /></span></p>
                     <p className="truncate text-xs text-muted-foreground">{e.title || "Follow-up"}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
@@ -299,7 +300,7 @@ function EpisodePanel({ episodeId, onClose }: { episodeId: number; onClose: () =
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent side="right" className="w-full overflow-y-auto p-0 sm:max-w-2xl lg:max-w-[52vw]">
         <SheetHeader className="border-b px-5 py-4">
-          <SheetTitle className="text-base">{patient?.name ?? "Episode"} <span className="font-mono text-xs text-muted-foreground">{patient?.mrn}</span></SheetTitle>
+          <SheetTitle className="text-base">{patient?.name ?? "Episode"} <span className="font-mono text-xs text-muted-foreground"><Mrn v={patient?.mrn} /></span></SheetTitle>
           {e && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Badge variant="outline" className={cn("text-xs capitalize", EP_STATUS[e.status])}>{pretty(e.status)}</Badge>
@@ -412,7 +413,7 @@ function EpisodePanel({ episodeId, onClose }: { episodeId: number; onClose: () =
               <section>
                 <h3 className="mb-1.5 text-sm font-semibold">Patient</h3>
                 <div className="rounded-md border px-3 py-2 text-xs text-muted-foreground">
-                  <div>MRN {patient.mrn} · {patient.gender ?? "—"}{patient.date_of_birth ? ` · DOB ${new Date(patient.date_of_birth).toLocaleDateString()}` : ""}</div>
+                  <div>MRN <Mrn v={patient.mrn} /> · {patient.gender ?? "—"}{patient.date_of_birth ? ` · DOB ${new Date(patient.date_of_birth).toLocaleDateString()}` : ""}</div>
                   {patient.hmo_provider && <div>HMO: {patient.hmo_provider}</div>}
                 </div>
               </section>
@@ -1016,7 +1017,7 @@ function StentRegistry() {
               {stents.map((s) => (
                 <button key={s.stent_id} onClick={() => setOpenId(s.stent_id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{s.patient_name} <span className="font-mono text-xs text-muted-foreground">{s.mrn}</span></p>
+                    <p className="truncate text-sm font-medium">{s.patient_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={s.mrn} /></span></p>
                     <p className="truncate text-xs text-muted-foreground capitalize">{s.side} · {s.stent_type || "stent"}{s.size_fr ? ` · ${s.size_fr}Fr` : ""} · removal {s.planned_removal_at ? new Date(s.planned_removal_at).toLocaleDateString() : "—"}</p>
                   </div>
                   <Badge variant="outline" className={cn("shrink-0 text-xs capitalize", DUE_BADGE[s.due_state])}>{pretty(s.due_state)}</Badge>
@@ -1042,7 +1043,7 @@ function StentPanel({ stentId, onClose }: { stentId: number; onClose: () => void
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent side="right" className="w-full overflow-y-auto p-0 sm:max-w-lg">
         <SheetHeader className="border-b px-5 py-4">
-          <SheetTitle className="text-base">{s?.patient_name} <span className="font-mono text-xs text-muted-foreground">{s?.mrn}</span></SheetTitle>
+          <SheetTitle className="text-base">{s?.patient_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={s?.mrn} /></span></SheetTitle>
           {s && <div className="flex items-center gap-2 pt-1"><Badge variant="outline" className={cn("text-xs capitalize", DUE_BADGE[s.due_state])}>{pretty(s.due_state)}</Badge><span className="text-xs capitalize text-muted-foreground">{s.side} ureteral stent</span></div>}
         </SheetHeader>
         {q.isLoading ? <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : s && (
@@ -1157,12 +1158,12 @@ function NewStent({ onClose, onDone }: { onClose: () => void; onDone: (id: numbe
             <Label className="text-xs">Find the patient</Label>
             <div className="relative"><Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" /><Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, MRN or phone…" className="pl-8" /></div>
             {results.length > 0 && <ul className="divide-y rounded-md border">{results.slice(0, 10).map((p) => (
-              <li key={p.patient_id}><button onClick={() => setPatient(p)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50"><span className="truncate">{p.name}</span><span className="font-mono text-xs text-muted-foreground">{p.mrn}</span></button></li>
+              <li key={p.patient_id}><button onClick={() => setPatient(p)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50"><span className="truncate">{p.name}</span><span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span></button></li>
             ))}</ul>}
           </div>
         ) : (
           <div className="space-y-2 py-1">
-            <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm"><span>{patient.name} <span className="font-mono text-xs text-muted-foreground">{patient.mrn}</span></span><Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setPatient(null)}><X className="h-3.5 w-3.5" /></Button></div>
+            <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm"><span>{patient.name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={patient.mrn} /></span></span><Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setPatient(null)}><X className="h-3.5 w-3.5" /></Button></div>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1"><Label className="text-xs">Side</Label>
                 <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={f.side} onChange={(e) => setF({ ...f, side: e.target.value })}><option value="left">Left</option><option value="right">Right</option><option value="bilateral">Bilateral</option></select></div>
@@ -1275,7 +1276,7 @@ function NewFollowup({ onClose, onCreated }: { onClose: () => void; onCreated: (
               <ul className="divide-y rounded-md border">
                 {results.slice(0, 12).map((p) => (
                   <li key={p.patient_id}><button onClick={() => setPicked(p)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50">
-                    <span className="truncate">{p.name}</span><span className="font-mono text-xs text-muted-foreground">{p.mrn}</span>
+                    <span className="truncate">{p.name}</span><span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>
                   </button></li>
                 ))}
               </ul>
@@ -1290,7 +1291,7 @@ function NewFollowup({ onClose, onCreated }: { onClose: () => void; onCreated: (
         ) : (
           <div className="space-y-3 py-1">
             <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-              <span>{picked.name} <span className="font-mono text-xs text-muted-foreground">{picked.mrn}</span></span>
+              <span>{picked.name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={picked.mrn} /></span></span>
               <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setPicked(null)}><X className="h-3.5 w-3.5" /></Button>
             </div>
             <div className="space-y-1"><Label className="text-xs">Title (optional)</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Urology follow-up" /></div>

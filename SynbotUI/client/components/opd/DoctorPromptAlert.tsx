@@ -5,6 +5,7 @@
  *
  * It is a card, not a blocking pop-up, so a doctor in the middle of a consultation is not interrupted mid-typing.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BedDouble, BellRing, Loader2 } from "lucide-react";
@@ -68,7 +69,7 @@ export function DoctorPromptAlert({ enabled }: { enabled: boolean }) {
           </p>
           <p className="mt-1 text-sm font-medium">{p.patient_name}</p>
           <p className="text-xs text-muted-foreground">
-            {p.patient_mrn}
+            <Mrn v={p.patient_mrn} />
             {p.ward
               ? <span className="ml-1.5 inline-flex items-center gap-1"><BedDouble className="h-3 w-3" />{p.ward}</span>
               : [p.department, p.consulting_room, p.queue_number].filter(Boolean).length > 0 && ` · ${[p.department, p.consulting_room, p.queue_number].filter(Boolean).join(" · ")}`}

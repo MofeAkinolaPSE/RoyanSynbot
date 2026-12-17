@@ -246,7 +246,7 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
         category = service.get("category") or item.get("category") or "misc"
         ins = quote.get("insurance") or {}
         # staff (RHS) lines are claimed against the staff scheme like an HMO's, but reported as staff
-        payer_type = item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") else "private")
+        payer_type = item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") and not item.get("not_covered") else "private")
         rows.append({
             "billing_id": bill_id,
             "encounter_id": encounter_id,
@@ -261,6 +261,8 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
             "unit_price": item.get("unit_price") if item.get("unit_price") is not None else (quote.get("service") or {}).get("unit_price", 0),
             "covered_amount": quote.get("covered_amount") or 0,
             "patient_amount": quote.get("patient_amount") or 0,
+            "hmo_decision": "not_covered" if item.get("not_covered") else None,
+            "hmo_decision_note": "Not covered in this HMO's terms" if item.get("not_covered") else None,
             "requires_approval": bool(quote.get("requires_approval")),
             "approval_required_reason": quote.get("approval_required_reason"),
             "coverage_rule_id": quote.get("coverage_rule_id"),
@@ -280,6 +282,9 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
     cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice.
     `payer` ({"insurance": policy or None}) is who pays when that was decided at the counter for this sale (Scancare)."""
     quotes = _quote_items(encounter_id, patient_id, items, payer)
+    for item, quote in zip(items, quotes):
+        if item.get("not_covered"):      # the HMO's terms say it does not cover this service: the patient pays it
+            quote.update(covered_amount=0.0, patient_amount=quote["gross_amount"], coverage_type="none", coverage_value=0.0)
     breakdown = billing_breakdown_from_quotes(quotes)
     bill_number = _generate_bill_number(entity)
     bill_data = {
@@ -330,7 +335,11 @@ def create_bill_from_encounter(payload: BillFromEncounterRequest, user=Depends(v
         raise HTTPException(status_code=422, detail="patient_id is required")
     if not payload.items:
         raise HTTPException(status_code=422, detail="At least one bill item is required")
-    return create_coverage_bill(payload.encounter_id, int(patient_id), [i.model_dump() for i in payload.items], user,
+    from src.fin.db import tx as _tx
+    from src.services.stage_billing import _at_visit_prices
+    with _tx() as conn:                      # a line left at our list price takes the HMO's agreed price
+        items = _at_visit_prices(conn, {"id": payload.encounter_id, "patient_id": patient_id}, [i.model_dump() for i in payload.items])
+    return create_coverage_bill(payload.encounter_id, int(patient_id), items, user,
                                 discount=payload.discount, notes=payload.notes)
 
 
@@ -1235,7 +1244,7 @@ def suggested_bill_items(encounter_id: int, user=Depends(verify_jwt)):
         dispensed = (
             db.table(TABLE_DISPENSING)
             .select("id,drug_name,quantity_dispensed,unit_cost,total_cost,prescription_id")
-            .in_("prescription_id", prescription_ids)
+            .in_("prescription_id", prescription_ids).gt("quantity_dispensed", 0)
             .execute()
         )
         dispensed_rows = dispensed.data or []
@@ -1665,11 +1674,11 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
                             ORDER BY (COALESCE(subjective, assessment, plan) IS NULL), (signed_at IS NULL), created_at DESC LIMIT 1""", (ids,)) if enc else None
         # An imported prescription holds every drug of that pharmacy bill as its own dispensing row: all are listed
         # (only the last one used to be). In Synbot each drug is its own prescription and the latest issue is the one shown.
-        meds = _q(conn, """SELECT p.id, p.drug_name, p.dosage, p.frequency, p.duration, p.quantity,
+        meds = _q(conn, """SELECT p.id, p.external_source, p.drug_name, p.dosage, p.frequency, p.duration, p.quantity,
                                   d.drug_name AS dispensed_name, d.quantity_dispensed, d.total_cost, d.signature_url, d.dispensed_at,
                                   d.dispensed_by, p.status
                            FROM royan_prescriptions p LEFT JOIN LATERAL (
-                               SELECT * FROM royan_dispensing x WHERE x.prescription_id=p.id ORDER BY x.dispensed_at DESC, x.id
+                               SELECT * FROM royan_dispensing x WHERE x.prescription_id=p.id AND x.quantity_dispensed > 0 ORDER BY x.dispensed_at DESC, x.id
                                LIMIT CASE WHEN p.external_source IS NULL THEN 1 END) d ON true
                            WHERE p.encounter_id = ANY(%s) ORDER BY p.prescribed_at, d.id""", (ids,)) if enc else []
         claim = _q1(conn, """SELECT * FROM royan_insurance_claims WHERE billing_id = ANY(%s) ORDER BY id DESC LIMIT 1""", (bill_ids,))
@@ -1679,7 +1688,7 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
     # drug when it dispensed it — use that so the claim reads CALAMINE LOTION, PARACETAMOL 500MG TAB, not a placeholder.
     def _drug_name(m):
         n = (m.get("drug_name") or "").strip()
-        return m.get("dispensed_name") if (not n or n.lower() in _GENERIC_RX) and m.get("dispensed_name") else (n or "Medication")
+        return m.get("dispensed_name") if (not n or n.lower() in _GENERIC_RX or m.get("external_source")) and m.get("dispensed_name") else (n or "Medication")
     def _dosage(m):
         parts = [x for x in (m.get("dosage"), m.get("frequency")) if x and str(x).strip()]
         return " ".join(dict.fromkeys(str(p).strip() for p in parts))  # "as directed" + "as directed" -> "as directed"
@@ -1799,11 +1808,11 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
 
 
 def _pharmacist_signature(enc: dict) -> dict:
-    """The pharmacist who signed the claims form after the patient (client, 16 Dec 2026)."""
+    """The pharmacist who confirmed the claim, for the record: only the patient signs the form (client, 17 Dec 2026)."""
     p = _hmo_officer(enc.get("claim_pharmacist_signed_by"))
     title = p.get("officer_title")
     return {"pharmacist_signed_at": enc.get("claim_pharmacist_signed_at"), "pharmacist_name": p.get("officer_name"),
-            "pharmacist_title": "Pharmacist" if title == "HMO Officer" else title, "pharmacist_signature_url": p.get("officer_signature_url")}
+            "pharmacist_title": "Pharmacist" if title == "HMO Officer" else title}
 
 
 _SERVICE_GROUPS = ("procedures", "investigations", "admission", "consultation", "other")
@@ -1819,7 +1828,7 @@ def _claimed_lines(f: dict) -> list:
 
 def _with_signed_copy(conn, form: dict, as_signed: bool) -> dict:
     """Add what the patient signed: when, for how much, and whether the form changed since. as_signed returns that copy
-    itself (with the pharmacist's and HMO officer's signatures, which come after the patient's)."""
+    itself (with the pharmacist's and HMO officer's confirmations, which come after the patient's signature)."""
     from src.fin.db import q1 as _q1
     c = _q1(conn, "SELECT form, total, signed_at, signed_via FROM royan_claim_form_copies WHERE encounter_id=%s ORDER BY id DESC LIMIT 1",
             (form.get("encounter_id"),)) if form.get("encounter_id") else None
@@ -1831,26 +1840,23 @@ def _with_signed_copy(conn, form: dict, as_signed: bool) -> dict:
             "changed": _claimed_lines(c["form"]) != _claimed_lines(form), "shown": as_signed}
     if as_signed:
         later = {k: v for k, v in form.items() if k.startswith(("pharmacist_", "officer_", "verified_"))}
-        form = {**c["form"], **later}
+        form = {**{k: v for k, v in c["form"].items() if k not in ("officer_signature_url", "pharmacist_signature_url")}, **later}
     return {**form, "signed_copy": info}
 
 
 def _hmo_officer(who: Optional[str]) -> dict:
-    """The HMO officer who signed the claim (HMO Desk > Sign as HMO officer): their name, title and the signature they
-    keep on file (My signature), printed beside the patient's (walkthrough, 8 Dec 2026)."""
+    """Who confirmed the claim (HMO officer or pharmacist): their name and title, for the record. Nothing of theirs prints
+    on the claims form (client, 17 Dec 2026)."""
     if not who:
         return {}
     try:
-        from src.services.signatures import SIG_TABLE
         col = "email" if "@" in str(who) else "user_id"
         st = (db.table("royan_staff").select("id,full_name,designation,role").eq(col, who).limit(1).execute().data or [None])[0]
         if not st:
             return {"officer_name": who}
-        sig = db.table(SIG_TABLE).select("image_data").eq("staff_id", st["id"]).limit(1).execute().data or []
-        return {"officer_name": st.get("full_name") or who, "officer_title": st.get("designation") or "HMO Officer",
-                "officer_signature_url": (sig[0] or {}).get("image_data") if sig else None}
+        return {"officer_name": st.get("full_name") or who, "officer_title": st.get("designation") or "HMO Officer"}
     except Exception as exc:
-        logger.warning("HMO officer signature lookup failed: %s", exc)
+        logger.warning("claim confirmer lookup failed: %s", exc)
         return {"officer_name": who}
 
 
@@ -2552,23 +2558,27 @@ def update_visit_purpose(code: str, payload: VisitPurposeUpdate, user=Depends(re
 def consultation_quote_for(patient_id: int, department: Optional[str] = None, doctor_id: Optional[str] = None,
                            specialty: Optional[str] = None, kind: Optional[str] = None, purpose: Optional[str] = None,
                            service_ids: Optional[str] = Query(None, description="comma-separated catalogue ids"),
-                           user=Depends(verify_jwt)):
+                           payer_type: Optional[str] = None, payer_hmo_id: Optional[int] = None, user=Depends(verify_jwt)):
     """Before the encounter exists: what the front desk will bill for this patient and visit type - registration
     (new patients), the consultation (doctor / specialist visits), the ANC booking or follow-up and each service
     picked - line by line."""
     from src.fin.db import tx as _tx
     from src.services import stage_billing as sb
+    from src.services.coverage import counter_insurance
     def _ids(s):
         return [int(x) for x in (s or "").split(",") if x.strip().isdigit()]
     ids = _ids(service_ids)
     with _tx() as conn:
         p = sb.purpose(conn, purpose)
         fake = {"id": 0, "patient_id": patient_id, "department": department, "doctor_id": doctor_id, "visit_purpose": p["code"]}
+        payer = counter_insurance(patient_id, payer_type, payer_hmo_id, None) if payer_type else None
+        fake["payer_hmo"] = (payer or {}).get("hmo_id")          # the price agreed with whoever pays this visit
         c = sb.consultation_quote(conn, fake, specialty, kind) if p["charge_consultation"] else None
         new = sb.is_new_patient(conn, patient_id, 0)
         lines = sb.front_desk_items(conn, fake, specialty, kind, None, ids)
         reg = next(({"name": i["description"], "base_price": i["unit_price"]} for i in lines if i["source"] == "registration"), None)
         out = [{"description": i["description"], "amount": float(i["unit_price"]) * float(i["quantity"]), "source": i["source"],
+                "list_price": i.get("list_price"), "not_covered": bool(i.get("not_covered")),
                 "entity": "ROYAN"} for i in lines]
         total = round(sum(l["amount"] for l in out), 2)
         return {"purpose": {"code": p["code"], "label": p["label"]}, "consultation": c, "new_patient": new,

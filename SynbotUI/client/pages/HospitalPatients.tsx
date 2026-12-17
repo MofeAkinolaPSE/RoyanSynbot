@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -81,7 +82,7 @@ function displayName(p: { first_name: string; middle_name?: string | null; last_
 const emptyForm = {
   first_name: "", middle_name: "", last_name: "", date_of_birth: "", gender: "",
   phone: "", email: "", blood_group: "", address: "", next_of_kin_name: "", next_of_kin_phone: "",
-  hmo_provider: "", hmo_id: "",
+  hmo_provider: "", hmo_id: "", card_number: "",
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -147,9 +148,17 @@ export default function HospitalPatients() {
   const fromFrontDesk = !!(location.state as any)?.fromFrontDesk;
   useEffect(() => { if (fromFrontDesk) setDialogOpen(true); }, [fromFrontDesk]);
   const registerMut = useMutation({
-    mutationFn: () => api.hospital.patients.register({ ...form, ...payerFields(payer) } as any),
+    mutationFn: async () => {
+      const body = { ...form, ...payerFields(payer) } as any;
+      const r: any = await api.hospital.patients.register(body);
+      if (!r?.duplicate) return r;   // someone like them is on file: say who, and register only when told to
+      const who = (r.matches ?? []).map((m: any) => `${m.name} (${m.mrn})${m.date_of_birth ? `, born ${m.date_of_birth}` : ""}`).join("\n");
+      return window.confirm(`Already on file with the same name and date of birth, or the same phone:\n\n${who}\n\nRegister a new patient anyway?`)
+        ? api.hospital.patients.register(body, true) : null;
+    },
     onSuccess: (res: any) => {
-      toast({ title: "Patient registered", description: `${form.first_name} ${form.last_name} added to registry${res?.mrn ? ` (${res.mrn})` : ""}.` });
+      if (!res) return;
+      toast({ title: "Patient registered", description: `${form.first_name} ${form.last_name} added to registry${res?.mrn ? ` (${res.mrn})` : ""}.${res?.card_also_on ? ` The same card number is also on ${res.card_also_on}: check the folder.` : ""}` });
       setDialogOpen(false);
       setForm({ ...emptyForm });
       setPayer(EMPTY_PAYER);
@@ -207,7 +216,7 @@ export default function HospitalPatients() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
               className="pl-9"
-              placeholder="Search by name, MRN, phone, or HMO ID..."
+              placeholder="Search by name, MRN, card number, phone, or HMO ID..."
               value={search}
               onChange={e => handleSearchChange(e.target.value)}
             />
@@ -257,7 +266,7 @@ export default function HospitalPatients() {
                     className="cursor-pointer hover:bg-muted/50"
                     onClick={() => setCprsMrn(p.mrn)}
                   >
-                    <TableCell className="font-mono text-xs font-semibold text-primary">{p.mrn}</TableCell>
+                    <TableCell className="font-mono text-xs font-semibold text-primary"><Mrn v={p.mrn} /></TableCell>
                     <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}</TableCell>
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
@@ -322,7 +331,7 @@ export default function HospitalPatients() {
                     className="cursor-pointer hover:bg-muted/50"
                     onClick={() => setCprsMrn(p.mrn)}
                   >
-                    <TableCell className="font-mono text-xs font-semibold text-primary">{p.mrn}</TableCell>
+                    <TableCell className="font-mono text-xs font-semibold text-primary"><Mrn v={p.mrn} /></TableCell>
                     <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}</TableCell>
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
@@ -396,6 +405,10 @@ export default function HospitalPatients() {
                   <SelectItem value="other">Other</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-1">
+              <Label>Card number</Label>
+              <Input value={form.card_number} maxLength={40} onChange={e => field("card_number", e.target.value)} placeholder="On their paper folder, if any" />
             </div>
             <div className="space-y-1">
               <Label>Phone</Label>

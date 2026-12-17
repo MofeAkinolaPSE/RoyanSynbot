@@ -40,8 +40,10 @@ export function changedFields(before: Record<string, any> | null | undefined, af
  * (the doctor wrote one the pharmacy does not stock, or the generic is given as a brand), the quantity, the dose.
  * The doctor's order is kept and shown; the bill follows (an unpaid bill is revised, a paid one gets the difference).
  */
-export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bill, currentPrice, initialDrug }: {
+export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, givenQty = 0, bill, currentPrice, initialDrug }: {
   rx: Record<string, any>; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void; partlyGiven: boolean;
+  /** How much the patient already has: above zero, this corrects something given (stock comes back, a reason is kept). */
+  givenQty?: number;
   /** The drug's line on the bill (prescription_changes.bill_state): paid or not, for how much. */
   bill?: { bill_number?: string; amount?: number; paid?: boolean } | null;
   /** What one costs now (as billed, else the price list). */
@@ -55,10 +57,11 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bi
   const [drug, setDrug] = useState<any | null>(null);
   const [f, setF] = useState({ dosage: "", frequency: "", duration: "", route: "", quantity: "", unit: "", special_instructions: "", reason: "" });
   const [busy, setBusy] = useState(false);
+  const [restock, setRestock] = useState(true);
 
   useEffect(() => {
     if (!open) return;
-    setQ(""); setDrug(initialDrug ?? null); setTold(false);
+    setQ(""); setDrug(initialDrug ?? null); setTold(false); setRestock(true);
     setF({
       dosage: rx.dosage ?? "", frequency: rx.frequency ?? "", duration: rx.duration ?? "", route: rx.route ?? "",
       quantity: rx.quantity != null ? String(Number(rx.quantity)) : "", unit: rx.unit ?? "",
@@ -87,6 +90,7 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bi
     }
     if (Object.keys(body).length === 1) { toast({ title: "Nothing changed", description: "Pick another drug or change a field." }); return; }
     if (more > 0 && !told) { toast({ title: "Tell the patient first", description: "Tick the box once the patient knows they pay the difference.", variant: "destructive" }); return; }
+    if (comesBack) body.restock = restock;
     setBusy(true);
     try {
       const res = await api.hospital.pharmacy.modifyRx(rx.id, body);
@@ -107,12 +111,16 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bi
   const more = bill?.paid && newTotal != null && bill.amount != null ? Math.max(0, newTotal - bill.amount) : 0;
   const less = bill?.paid && newTotal != null && bill.amount != null ? Math.max(0, bill.amount - newTotal) : 0;
 
+  const given = rx.status === "dispensed" || givenQty > 0;
+  // something the patient holds comes back: another drug is given instead, or less of the same one
+  const comesBack = given && (!!drug || (qty > 0 && qty < givenQty));
+
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((s) => ({ ...s, [k]: e.target.value }));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle>Change what is given</DialogTitle></DialogHeader>
+      <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
+        <DialogHeader><DialogTitle>{rx.status === "dispensed" ? "Change what was given" : "Change what is given"}</DialogTitle></DialogHeader>
         <p className="rounded-md bg-muted px-3 py-2 text-sm">
           <span className="text-muted-foreground">{rx.original_order ? "Doctor wrote: " : "Prescribed: "}</span>
           <span className="font-medium">{orderLine(rx.original_order ?? rx)}</span>
@@ -170,6 +178,13 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bi
           <Textarea rows={2} value={f.reason} onChange={set("reason")}
                     placeholder="e.g. 500mg not in stock, 1g given; quantity was for 3 days, course is 5 days; brand on the HMO list" />
         </div>
+        {comesBack && (
+          <label className="flex cursor-pointer items-start gap-2 rounded-md border p-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={restock} onChange={(e) => setRestock(e.target.checked)} />
+            <span><span className="font-medium">Put back on the shelf: {drug ? `${givenQty} ${rx.drug_name ?? ""}` : `${givenQty - qty} ${rx.unit ?? ""} ${rx.drug_name ?? ""}`}</span>
+              <span className="block text-xs text-muted-foreground">Untick if it was opened, used or cannot be given to someone else: it then stays out of the stock.</span></span>
+          </label>
+        )}
         {/* Paid already? Changing the price now sends the patient back to the cashier: say so before saving (client, 11 Dec 2026) */}
         {newTotal != null && (
           <div className={cn("rounded-md border p-2 text-sm",
@@ -192,7 +207,7 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, bi
             {less > 0 && <p className="mt-1 text-sky-800 dark:text-sky-300">{naira(less)} less than paid: the cashier refunds it or keeps it as credit.</p>}
           </div>
         )}
-        <p className="text-xs text-muted-foreground">The doctor's order is kept on the prescription. The bill follows: an unpaid bill is revised; if it is paid, the difference is billed or refunded.</p>
+        <p className="text-xs text-muted-foreground">{given ? "What was given first, who changed it, when and why are all kept. " : ""}The doctor's order is kept on the prescription. The bill follows: an unpaid bill is revised; if it is paid, the difference is billed or refunded.</p>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button disabled={busy} onClick={() => void save()}>{busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Save the change</Button>

@@ -17,6 +17,10 @@ export type WalkthroughStep = {
   body: string;
   /** `data-tour-id` of the element to highlight. Omit for a plain step. */
   anchor?: string;
+  /** Instead of an anchor: the words on the control ("Refresh"), or "table:Queue #" for the table with that column. */
+  find?: string;
+  /** A tab to open before showing this step, by its words. Only ever a tab: looking, never saving. */
+  reveal?: string;
   /** Optional route to move to before showing this step. */
   navigateTo?: string;
   /**
@@ -269,7 +273,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Patients on the ward",
-        body: "On Wards & Beds click a bed for the patient's panel: the nursing record (vitals, notes, flowsheet, fluid balance, care plans, MAR), Doctor's notes, Prescribe, Prompt doctor, orders and discharge.",
+        body: "On Wards & Beds click a bed for the patient's panel: the nursing record (vitals, notes, the day's flowsheet, care plans, MAR), Doctor's notes, Prescribe, Prompt doctor, orders and discharge.",
       },
       {
         title: "The nursing record",
@@ -625,7 +629,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Click Amend on the note",
         body:
-          "Find the signed note and click Amend. This opens the addendum. The original note is not changed.",
+          "Find the note you wrote and click Amend (only its writer can). This opens the addendum. The original note is not changed.",
         anchor: "note-amend-button",
         action: "click",
         cue: "Click Amend",
@@ -737,7 +741,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "The claims form",
-        body: "Open Royan claims form shows the visit's claim with the patient's and the pharmacist's signatures, taken at the pharmacy. Sign as HMO officer once you have checked it.",
+        body: "Open Royan claims form shows the visit's claim with the patient's signature, taken at the pharmacy. Press I have checked this claim once you have: your name and the time are kept on record and do not print.",
       },
       {
         title: "A day's claims forms",
@@ -1115,7 +1119,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Use the Flowsheet for hourly observations",
         body:
-          "Click Flowsheet for the hourly observation chart, grouped by day. Fluid Balance, Care Plans and MAR each have their own tab.",
+          "Click Flowsheet for the day on one sheet: vitals, fluids, medicines given and other observations. Add entry writes a new line with the time and your name.",
         anchor: "nursing-flowsheet-tab",
         action: "click",
         cue: "Click Flowsheet",

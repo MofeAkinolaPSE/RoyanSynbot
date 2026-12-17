@@ -2,6 +2,7 @@
  * Claims forms by day (client, 16 Dec 2026): every HMO visit's claims form for a day or a range of days, who has signed
  * it, and one button to print them all - or the ones ticked. One patient's older forms are under Claims history.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, FileText, Loader2, Minus, Printer } from "lucide-react";
@@ -39,7 +40,10 @@ export function ClaimsFormsByDay() {
   const picked = shown.filter(isOn);
   const toggle = (ids: number[], on: boolean) => setTicks((s) => ({ ...s, ...Object.fromEntries(ids.map((i) => [i, on])) }));
   const day = (back: number) => { setFrom(lagosDay(back)); setTo(lagosDay(back)); };
-  const mark = (v: any) => (v ? <Check className="h-4 w-4 text-green-700" aria-label="Signed" /> : <Minus className="h-4 w-4 text-muted-foreground" aria-label="Not signed" />);
+  const status = (f: any) => (f.hmo_verified_at ? <span className="whitespace-nowrap rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-950/40 dark:text-green-300">Confirmed</span>
+    : f.claim_signed_at ? <span className="whitespace-nowrap rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-950/40 dark:text-blue-300">Complete, to confirm</span>
+      : <span className="whitespace-nowrap text-xs text-amber-700">{f.to_post > 0 ? "At the pharmacy" : "Patient to sign"}</span>);
+  const mark = (v: any) => (v ? <Check className="h-4 w-4 text-green-700" aria-label="Yes" /> : <Minus className="h-4 w-4 text-muted-foreground" aria-label="Not yet" />);
 
   return (
     <div className="space-y-4">
@@ -75,7 +79,7 @@ export function ClaimsFormsByDay() {
               <TableHead className="w-10"><input type="checkbox" aria-label="Tick all" checked={shown.length > 0 && picked.length === shown.length}
                 onChange={(e) => toggle(shown.map((f) => f.encounter_id), e.target.checked)} /></TableHead>
               <TableHead>Attended</TableHead><TableHead>Patient</TableHead><TableHead>HMO · card</TableHead><TableHead>Bill</TableHead>
-              <TableHead className="text-right">HMO share</TableHead><TableHead>Patient</TableHead><TableHead>Pharmacist</TableHead><TableHead>HMO officer</TableHead><TableHead />
+              <TableHead className="text-right">HMO share</TableHead><TableHead>Claims form</TableHead><TableHead>Pharmacist confirmed</TableHead><TableHead>HMO checked</TableHead><TableHead />
             </TableRow></TableHeader>
             <TableBody>
               {shown.length === 0 && <TableRow><TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
@@ -84,11 +88,11 @@ export function ClaimsFormsByDay() {
                 <TableRow key={f.encounter_id}>
                   <TableCell><input type="checkbox" aria-label={`Print ${f.patient_name}'s form`} checked={isOn(f)} onChange={(e) => toggle([f.encounter_id], e.target.checked)} /></TableCell>
                   <TableCell className="whitespace-nowrap text-sm">{new Date(f.created_at).toLocaleString("en-GB", { timeZone: "Africa/Lagos", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</TableCell>
-                  <TableCell><div className="font-semibold">{f.patient_name}</div><div className="font-mono text-xs text-muted-foreground">{f.mrn}</div></TableCell>
+                  <TableCell><div className="font-semibold">{f.patient_name}</div><div className="font-mono text-xs text-muted-foreground"><Mrn v={f.mrn} /></div></TableCell>
                   <TableCell><div>{f.hmo_name}</div><div className="font-mono text-xs text-muted-foreground">{f.card ?? "no card no."}</div></TableCell>
                   <TableCell className="font-mono text-xs">{f.bills ?? "no bill yet"}</TableCell>
                   <TableCell className="text-right font-semibold">{naira(f.hmo_share)}</TableCell>
-                  <TableCell>{mark(f.claim_signed_at)}{!f.claim_signed_at && f.to_post > 0 && <span className="text-xs text-amber-700">at pharmacy</span>}</TableCell>
+                  <TableCell>{status(f)}</TableCell>
                   <TableCell>{mark(f.claim_pharmacist_signed_at)}</TableCell>
                   <TableCell>{mark(f.hmo_verified_at)}</TableCell>
                   <TableCell><Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => window.open(`#/hospital/encounter/${f.encounter_id}/claims-form`, "_blank")}>

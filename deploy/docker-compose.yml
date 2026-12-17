@@ -47,6 +47,8 @@ services:
       - ${BACKUP_DIR:-./backups}:/backups/main
       - ${BACKUP_COPY_DIR:-backup_copy}:/backups/copy
       - ${PACS_BACKUP_DIR:-pacs_backup}:/backups/pacs
+      # Scanned physician notes (backend/src/routers/scanned_notes.py): one folder, <year>/<MRN>/; copied by the nightly backup
+      - ${SCANNED_NOTES_DIR:-./scanned-notes}:/app/scanned-notes
       - orthanc_storage:/pacs/index:ro
       - ${PACS_IMAGES_DIR:-orthanc_images}:/pacs/images:ro
     networks:

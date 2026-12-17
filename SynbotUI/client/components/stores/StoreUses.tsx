@@ -1,3 +1,4 @@
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -57,7 +58,7 @@ export function UsedForPicker({ dept, item, picked, onChange }: { dept: string; 
           <label key={keyOf(r)} className={cn("flex cursor-pointer items-start gap-2 px-3 py-2 text-sm hover:bg-muted/50", r.used && "opacity-60")}>
             <input type="checkbox" className="mt-1" checked={on.has(keyOf(r))} disabled={!!r.used} onChange={() => toggle(r)} />
             <span className="min-w-0 flex-1">
-              <span className="font-medium">{r.patient_name}</span> <span className="text-xs text-muted-foreground">{r.mrn}</span>
+              <span className="font-medium">{r.patient_name}</span> <span className="text-xs text-muted-foreground"><Mrn v={r.mrn} /></span>
               <span className="block text-xs text-muted-foreground">{[r.service, r.at ? fmtDate(r.at) : null, r.used ? "already recorded" : null].filter(Boolean).join(", ")}</span>
             </span>
           </label>
@@ -184,7 +185,7 @@ export function StoreUsesReport({ dept, label }: { dept: string; label: string }
                     <TableCell className="whitespace-nowrap text-xs">{fmtDate(r.at)}</TableCell>
                     <TableCell className="text-sm">{r.item_name}{r.batch_number && <span className="block text-xs text-muted-foreground">batch {r.batch_number}</span>}</TableCell>
                     <TableCell className="text-right">{qty(r.quantity)}</TableCell>
-                    <TableCell className="text-sm"><PatientCell r={r} />{r.mrn && <span className="block text-xs text-muted-foreground">{r.mrn}</span>}</TableCell>
+                    <TableCell className="text-sm"><PatientCell r={r} />{r.mrn && <span className="block text-xs text-muted-foreground"><Mrn v={r.mrn} /></span>}</TableCell>
                     <TableCell className="text-sm"><ServiceCell r={r} /></TableCell>
                     <TableCell className="text-right"><Amount value={r.cost} blankZero /></TableCell>
                     <TableCell className="text-right">{r.charged != null ? <><Amount value={r.charged} />{r.bill_number && <span className="block text-xs text-muted-foreground">{r.bill_number}</span>}</> : "-"}</TableCell>

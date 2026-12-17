@@ -5,12 +5,13 @@
  * paid, due once the bill is settled. Clients sent by Royan Hospital, and those who walked in, earn no rebate.
  *
  *   ReferrerPicker     choose the referring doctor on a walk-in registration (or add a new one there)
- *   ReferredPatients   "Patients referred": every study in a period, who referred it, billed / paid / rebate
+ *   ReferredPatients   "Patients referred": every scan and lab test in a period, who referred it, price / paid / rebate
  *   ReferringDoctors   the doctors (with bank details), each doctor's dues for a period, Mark paid, the rate
  */
-import { useMemo, useState } from "react";
+import { Mrn } from "@/components/shared/Mrn";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Loader2, Pencil, Plus, Search, Stethoscope, UserPlus, X } from "lucide-react";
+import { Banknote, ChevronDown, ChevronRight, Loader2, Pencil, Plus, Search, Stethoscope, UserPlus, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,6 +29,34 @@ const naira = (v: unknown) => `₦${Number(v ?? 0).toLocaleString("en-NG", { max
 const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const monthStart = () => { const d = new Date(); return iso(new Date(d.getFullYear(), d.getMonth(), 1)); };
+
+const REBATE_LABEL: Record<string, string> = { due: "to pay now", paid: "paid to the doctor", "awaiting payment": "when the client pays", "not billed": "not billed yet" };
+
+/** The doctor's share on one scan or test, and where it stands. */
+function Rebate({ r }: { r: any }) {
+  if (r.referral_source !== "doctor" || r.rebate_status === "none") return <>—</>;
+  const sure = r.rebate_status === "due" || r.rebate_status === "paid";
+  return (
+    <>
+      <span className={cn("tabular-nums", sure ? "font-semibold" : "text-muted-foreground")}>{naira(sure ? r.rebate : r.expected)}</span>
+      <div className={cn("text-xs", r.rebate_status === "paid" ? "text-emerald-700 dark:text-emerald-300" : r.rebate_status === "due" ? "text-primary" : "text-amber-700 dark:text-amber-300")}>{REBATE_LABEL[r.rebate_status]}</div>
+    </>
+  );
+}
+
+function Figures({ items }: { items: [string, string, string?][] }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {items.map(([label, value, note]) => (
+        <Card key={label}><CardContent className="p-3">
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
+          <p className="mt-1 text-xl font-bold tabular-nums">{value}</p>
+          {note && <p className="text-xs text-muted-foreground">{note}</p>}
+        </CardContent></Card>
+      ))}
+    </div>
+  );
+}
 
 export const SOURCE_LABEL: Record<string, string> = { self: "Walk-in (self)", royan: "Royan Hospital", doctor: "Referring doctor" };
 
@@ -139,7 +168,7 @@ export function ReferrerPicker({ value, onChange }: { value: any | null; onChang
           : rows.map((r) => (
             <button key={r.id} type="button" onClick={() => onChange(r)} className="flex w-full items-center justify-between px-3 py-1.5 text-left text-sm hover:bg-primary/[0.07]">
               <span>Dr {r.name}{r.facility && <span className="text-muted-foreground"> · {r.facility}</span>}</span>
-              <span className="text-[11px] text-muted-foreground">{r.referrals} referral{r.referrals === 1 ? "" : "s"}</span>
+              <span className="text-[11px] text-muted-foreground">{r.referrals} client{r.referrals === 1 ? "" : "s"} sent</span>
             </button>
           ))}
       </div>
@@ -177,46 +206,40 @@ export function ReferredPatients() {
           <Badge variant="outline" className="h-9 gap-1.5 px-3 text-sm">Dr {doctor.name}<button onClick={() => setDoctor(null)}><X className="h-3.5 w-3.5" /></button></Badge>
         ) : <Button variant="outline" size="sm" className="h-9" onClick={() => setPick(true)}>One doctor…</Button>}
         <div className="ml-auto"><CsvButton filename={`scancare-referrals-${from}-to-${to}`} rows={rows} columns={[
-          { key: "patient_name", label: "Patient" }, { key: "mrn", label: "Patient ID" }, { key: "test_name", label: "Study" },
+          { key: "ordered_at", label: "Date" }, { key: "patient_name", label: "Patient" }, { key: "mrn", label: "Patient ID" }, { key: "test_name", label: "Scan or test" }, { key: "kind", label: "Type" },
           { key: "referral_source", label: "Referred by" }, { key: "referrer_name", label: "Referring doctor" }, { key: "referrer_facility", label: "Facility" },
-          { key: "amount", label: "Radiology amount" }, { key: "paid", label: "Radiology paid" }, { key: "lab_amount", label: "Laboratory amount" },
-          { key: "lab_paid", label: "Laboratory paid" }, { key: "rebate", label: "Rebate due" }, { key: "rebate_status", label: "Rebate" }]} /></div>
+          { key: "amount", label: "Price" }, { key: "paid", label: "Paid" }, { key: "rebate", label: "Rebate earned" }, { key: "expected", label: "Rebate when the client pays" }, { key: "rebate_status", label: "Rebate" }]} /></div>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Every Scancare study in the period and who sent the client. A referring doctor earns <b>{data?.rate_percent ?? 5}%</b> of what the client paid, once the bill is settled.
+      <p className="text-sm text-muted-foreground">
+        Every Scancare scan and lab test in the period and who sent the client. A referring doctor earns <b>{data?.rate_percent ?? 5}%</b> of what the client pays, once the bill is settled.
         Royan Hospital referrals and walk-ins earn no rebate.
         {!source && rows.length > 0 && <> This period: {by.doctor ?? 0} from referring doctors, {by.royan ?? 0} from Royan Hospital, {by.self ?? 0} walk-ins.</>}
       </p>
+      {data && <Figures items={[["Clients", String(t.clients ?? 0), `${t.services ?? 0} scans and tests`], ["Charged", naira(t.amount), `${naira(t.paid)} paid`],
+        ["Doctors' rebate earned", naira(t.rebate), t.rebate_paid ? `${naira(t.rebate_paid)} already paid out` : undefined], ["More when clients pay", naira(t.expected)]]} />}
       <Card><CardContent className="p-0">
         {isLoading ? <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
           <Table>
             <TableHeader><TableRow>
-              <TableHead>Patient</TableHead><TableHead>Study</TableHead><TableHead>Referred by</TableHead>
-              <TableHead className="text-right">Radiology</TableHead><TableHead className="text-right">Paid</TableHead>
-              <TableHead className="text-right">Laboratory</TableHead><TableHead className="text-right">Lab paid</TableHead>
-              <TableHead className="text-right">Rebate due</TableHead>
+              <TableHead>Patient</TableHead><TableHead>Scan or test</TableHead><TableHead>Referred by</TableHead>
+              <TableHead className="text-right">Price</TableHead><TableHead className="text-right">Paid</TableHead><TableHead className="text-right">Rebate</TableHead>
             </TableRow></TableHeader>
             <TableBody>
               {rows.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="py-10 text-center text-muted-foreground">No Scancare studies in this period.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">No Scancare scans or tests in this period.</TableCell></TableRow>
               ) : rows.map((r) => (
-                <TableRow key={r.order_id}>
+                <TableRow key={`${r.kind}-${r.order_id}`}>
                   <TableCell>
                     <div className="text-sm font-medium">{r.patient_name || "—"}</div>
-                    <div className="font-mono text-xs text-muted-foreground">{r.mrn}{r.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 font-sans text-[10px] text-primary">Scancare reg.</span>}</div>
+                    <div className="font-mono text-xs text-muted-foreground"><Mrn v={r.mrn} />{r.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 font-sans text-[10px] text-primary">Scancare reg.</span>}</div>
                   </TableCell>
                   <TableCell className="text-xs">{r.test_name || r.modality}<div className="text-muted-foreground">{fmtDate(r.ordered_at)}</div></TableCell>
                   <TableCell className="text-xs">
                     {r.referral_source === "doctor" ? <>Dr {r.referrer_name}{r.referrer_facility && <div className="text-muted-foreground">{r.referrer_facility}</div>}</> : SOURCE_LABEL[r.referral_source]}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{naira(r.amount)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(r.amount)}{!r.bill_id && <div className="text-xs text-amber-700 dark:text-amber-300">not billed yet</div>}</TableCell>
                   <TableCell className="text-right tabular-nums">{naira(r.paid)}</TableCell>
-                  <TableCell className="text-right tabular-nums text-muted-foreground">{naira(r.lab_amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums text-muted-foreground">{naira(r.lab_paid)}</TableCell>
-                  <TableCell className="text-right">
-                    <span className="tabular-nums font-semibold">{r.rebate ? naira(r.rebate) : "—"}</span>
-                    {r.referral_source === "doctor" && <div className={cn("text-[11px]", r.rebate_status === "paid" ? "text-emerald-700 dark:text-emerald-300" : r.rebate_status === "due" ? "text-primary" : "text-muted-foreground")}>{r.rebate_status}</div>}
-                  </TableCell>
+                  <TableCell className="text-right"><Rebate r={r} /></TableCell>
                 </TableRow>
               ))}
               {rows.length > 0 && (
@@ -224,9 +247,7 @@ export function ReferredPatients() {
                   <TableCell colSpan={3}>Total ({rows.length})</TableCell>
                   <TableCell className="text-right tabular-nums">{naira(t.amount)}</TableCell>
                   <TableCell className="text-right tabular-nums">{naira(t.paid)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{naira(t.lab_amount)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{naira(t.lab_paid)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{naira(t.rebate)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{naira(t.total_rebate)}</TableCell>
                 </TableRow>
               )}
             </TableBody>
@@ -286,10 +307,12 @@ export function ReferringDoctors() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["scancare-referrers"] }),
   });
 
-  const totalOwed = useMemo(() => dueRows.reduce((n, d) => n + Number(d.rebate_to_pay || 0), 0), [dueRows]);
+  const [open, setOpen] = useState<number | null>(null);      // the doctor whose clients are listed
 
   return (
     <div className="space-y-5">
+      {dues.data && <Figures items={[["Clients referred", String(t.clients ?? 0), `${t.services ?? 0} scans and tests`], ["Total rebate", naira(t.total_rebate), `${rate}% of what they are charged`],
+        ["To pay now", naira(t.rebate_to_pay), "their clients have paid"], ["When clients pay", naira(t.expected), "bills still open"]]} />}
       {/* Dues for the period */}
       <Card>
         <CardHeader className="pb-3">
@@ -298,23 +321,24 @@ export function ReferringDoctors() {
               <CardTitle className="flex items-center gap-2 text-base"><Banknote className="h-4 w-4 text-primary" /> Referring doctor dues</CardTitle>
               <p className="mt-1 text-xs text-muted-foreground">
                 Each doctor earns {rateEdit === null ? (
-                  <><b>{rate}%</b> of what their clients paid{canPay && <button className="ml-1 text-primary hover:underline" onClick={() => setRateEdit(String(rate))}>change</button>}</>
+                  <><b>{rate}%</b> of what their clients pay{canPay && <button className="ml-1 text-primary hover:underline" onClick={() => setRateEdit(String(rate))}>change</button>}</>
                 ) : (
                   <span className="inline-flex items-center gap-1">
                     <Input className="inline h-7 w-16 px-2" type="number" value={rateEdit} onChange={(e) => setRateEdit(e.target.value)} />%
                     <Button size="sm" className="h-7 px-2" disabled={setRate.isPending} onClick={() => setRate.mutate(Number(rateEdit))}>Save</Button>
                     <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setRateEdit(null)}>Cancel</Button>
                   </span>
-                )}, counted once the bill is settled. {totalOwed > 0 && <>To pay for the period: <b>{naira(totalOwed)}</b>.</>}
+                )}for scans and lab tests at Scancare, once each bill is settled. Press a doctor to see every client behind the figure.
               </p>
             </div>
             <div className="flex items-end gap-2">
               <Period from={from} to={to} onFrom={setFrom} onTo={setTo} />
               <CsvButton filename={`scancare-doctor-dues-${from}-to-${to}`} rows={dueRows} columns={[
                 { key: "name", label: "Doctor" }, { key: "facility", label: "Facility" }, { key: "bank_name", label: "Bank" },
-                { key: "account_name", label: "Account name" }, { key: "account_number", label: "Account number" }, { key: "clients", label: "Clients" },
-                { key: "amount", label: "Radiology amount" }, { key: "paid", label: "Radiology paid" }, { key: "lab_amount", label: "Laboratory amount" },
-                { key: "lab_paid", label: "Laboratory paid" }, { key: "rebate", label: "Rebate" }, { key: "rebate_paid", label: "Rebate paid" }, { key: "rebate_to_pay", label: "To pay" }]} />
+                { key: "account_name", label: "Account name" }, { key: "account_number", label: "Account number" }, { key: "clients", label: "Clients" }, { key: "services", label: "Scans and tests" },
+                { key: "scan_amount", label: "Radiology amount" }, { key: "scan_paid", label: "Radiology paid" }, { key: "lab_amount", label: "Laboratory amount" },
+                { key: "lab_paid", label: "Laboratory paid" }, { key: "total_rebate", label: "Total rebate" }, { key: "rebate_paid", label: "Paid to the doctor" }, { key: "rebate_to_pay", label: "To pay now" },
+                { key: "expected", label: "When clients pay" }, { key: "earlier", label: "Unpaid from before" }]} />
             </div>
           </div>
         </CardHeader>
@@ -322,39 +346,65 @@ export function ReferringDoctors() {
           {dues.isLoading ? <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Doctor</TableHead><TableHead>Bank</TableHead><TableHead className="text-right">Clients</TableHead>
-                <TableHead className="text-right">Radiology</TableHead><TableHead className="text-right">Paid</TableHead>
-                <TableHead className="text-right">Rebate</TableHead><TableHead className="text-right">To pay</TableHead><TableHead />
+                <TableHead>Doctor</TableHead><TableHead className="text-right">Clients</TableHead><TableHead className="text-right">Charged</TableHead>
+                <TableHead className="text-right">Clients paid</TableHead><TableHead className="text-right">Total rebate</TableHead>
+                <TableHead className="text-right">To pay now</TableHead><TableHead className="text-right">When clients pay</TableHead><TableHead />
               </TableRow></TableHeader>
               <TableBody>
                 {dueRows.length === 0 ? (
                   <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">No referrals from outside doctors in this period.</TableCell></TableRow>
                 ) : dueRows.map((d) => (
-                  <TableRow key={d.referrer_id}>
-                    <TableCell><div className="text-sm font-medium">Dr {d.name}</div><div className="text-xs text-muted-foreground">{d.facility}</div></TableCell>
-                    <TableCell className="text-xs">{d.bank_name || <span className="text-amber-700 dark:text-amber-300">no bank details</span>}
-                      {d.account_number && <div className="font-mono text-muted-foreground">{d.account_number}{d.account_name ? ` · ${d.account_name}` : ""}</div>}</TableCell>
-                    <TableCell className="text-right tabular-nums">{d.clients}{d.awaiting > 0 && <div className="text-[11px] text-muted-foreground">{d.awaiting} not settled</div>}</TableCell>
-                    <TableCell className="text-right tabular-nums">{naira(d.amount)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{naira(d.paid)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{naira(d.rebate)}{d.rebate_paid > 0 && <div className="text-[11px] text-emerald-700 dark:text-emerald-300">{naira(d.rebate_paid)} paid</div>}</TableCell>
-                    <TableCell className="text-right font-semibold tabular-nums">{naira(d.rebate_to_pay)}</TableCell>
-                    <TableCell className="w-[1%] text-right">
-                      {canPay && d.rebate_to_pay > 0 && (
-                        <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => { setPayForm({ paid_on: iso(new Date()), paid_from: "bank", reference: "" }); setPaying(d); }}>
-                          <Banknote className="h-3.5 w-3.5" /> Mark paid
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
+                  <Fragment key={d.referrer_id}>
+                    <TableRow>
+                      <TableCell>
+                        <button type="button" className="flex items-start gap-1.5 text-left" aria-expanded={open === d.referrer_id} onClick={() => setOpen(open === d.referrer_id ? null : d.referrer_id)}>
+                          {open === d.referrer_id ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />}
+                          <span><span className="text-sm font-medium hover:underline">Dr {d.name}</span><span className="block text-xs text-muted-foreground">{d.facility}</span>
+                            <span className="block text-xs">{d.bank_name ? <span className="text-muted-foreground">{d.bank_name} · {d.account_number}</span> : <span className="text-amber-700 dark:text-amber-300">no bank details</span>}</span></span>
+                        </button>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{d.clients}<div className="text-xs text-muted-foreground">{d.services} scan{d.services === 1 ? "" : "s"} and tests</div></TableCell>
+                      <TableCell className="text-right tabular-nums">{naira(d.amount)}{d.lab_amount > 0 && <div className="text-xs text-muted-foreground">lab {naira(d.lab_amount)}</div>}</TableCell>
+                      <TableCell className="text-right tabular-nums">{naira(d.paid)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{naira(d.total_rebate)}{d.rebate_paid > 0 && <div className="text-xs text-emerald-700 dark:text-emerald-300">{naira(d.rebate_paid)} paid out</div>}</TableCell>
+                      <TableCell className="text-right font-semibold tabular-nums">{naira(d.rebate_to_pay)}
+                        {d.rebate_to_pay > 0 && <div className="text-xs font-normal text-muted-foreground">{rate}% of {naira(d.rebate_on)}, {d.clients_settled} client{d.clients_settled === 1 ? "" : "s"}</div>}
+                        {d.earlier > 0 && <button type="button" className="block w-full text-right text-xs font-normal text-amber-700 hover:underline dark:text-amber-300" onClick={() => setFrom(String(d.earlier_from).slice(0, 10))}>and {naira(d.earlier)} from before</button>}</TableCell>
+                      <TableCell className="text-right tabular-nums text-muted-foreground">{d.expected ? naira(d.expected) : "—"}</TableCell>
+                      <TableCell className="w-[1%] text-right">
+                        {canPay && d.rebate_to_pay > 0 && (
+                          <Button size="sm" className="h-8 gap-1 px-2 text-xs" onClick={() => { setPayForm({ paid_on: iso(new Date()), paid_from: "bank", reference: "" }); setPaying(d); }}>
+                            <Banknote className="h-3.5 w-3.5" /> Mark paid
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                    {open === d.referrer_id && (
+                      <TableRow className="hover:bg-transparent"><TableCell colSpan={8} className="bg-muted/30 p-3">
+                        {(d.lines ?? []).length === 0 ? <p className="text-sm text-muted-foreground">No clients in these dates. The unpaid amount is from before.</p> : (
+                          <table className="w-full text-sm">
+                            <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1 font-medium">Client</th><th className="font-medium">Scan or test</th><th className="font-medium">Date</th><th className="text-right font-medium">Price</th><th className="text-right font-medium">Paid</th><th className="text-right font-medium">Rebate</th></tr></thead>
+                            <tbody>{d.lines.map((l: any) => (
+                              <tr key={`${l.kind}-${l.order_id}`} className="border-t align-top">
+                                <td className="py-1.5 font-medium">{l.patient_name || "—"}</td><td>{l.test_name || l.modality}</td><td className="whitespace-nowrap">{fmtDate(l.ordered_at)}</td>
+                                <td className="text-right tabular-nums">{naira(l.amount)}</td><td className="text-right tabular-nums">{naira(l.paid)}</td><td className="text-right"><Rebate r={l} /></td>
+                              </tr>
+                            ))}</tbody>
+                          </table>
+                        )}
+                      </TableCell></TableRow>
+                    )}
+                  </Fragment>
                 ))}
-                {dueRows.length > 0 && (
+                {dueRows.length > 1 && (
                   <TableRow className="bg-muted/40 font-semibold">
-                    <TableCell colSpan={3}>Total</TableCell>
+                    <TableCell>Total</TableCell>
+                    <TableCell className="text-right tabular-nums">{t.clients}</TableCell>
                     <TableCell className="text-right tabular-nums">{naira(t.amount)}</TableCell>
                     <TableCell className="text-right tabular-nums">{naira(t.paid)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{naira(t.rebate)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(t.total_rebate)}</TableCell>
                     <TableCell className="text-right tabular-nums">{naira(t.rebate_to_pay)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{naira(t.expected)}</TableCell>
                     <TableCell />
                   </TableRow>
                 )}
@@ -382,7 +432,7 @@ export function ReferringDoctors() {
           <Table>
             <TableHeader><TableRow>
               <TableHead>Doctor</TableHead><TableHead>Phone</TableHead><TableHead>Bank details</TableHead>
-              <TableHead className="text-right">Referrals</TableHead><TableHead className="text-right">Rebates paid</TableHead><TableHead />
+              <TableHead className="text-right">Clients sent</TableHead><TableHead className="text-right">Rebates paid</TableHead><TableHead />
             </TableRow></TableHeader>
             <TableBody>
               {list.length === 0 ? (
@@ -437,7 +487,7 @@ export function ReferringDoctors() {
           <DialogHeader>
             <DialogTitle>Pay Dr {paying?.name}</DialogTitle>
             <DialogDescription>
-              {naira(paying?.rebate_to_pay)} for {paying?.clients} client{paying?.clients === 1 ? "" : "s"}, {fmtDate(from)} – {fmtDate(to)}.
+              {naira(paying?.rebate_to_pay)} for {paying?.clients_settled} client{paying?.clients_settled === 1 ? "" : "s"} who have paid, {fmtDate(from)} – {fmtDate(to)}.
               Those referrals are marked paid, and a draft journal (Referral Rebates / {payForm.paid_from === "bank" ? "Bank" : "Cash"}) goes to Scancare Books to post.
             </DialogDescription>
           </DialogHeader>

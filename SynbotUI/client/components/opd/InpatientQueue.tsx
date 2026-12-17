@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
+import { HopeCarryOver } from "@/components/wards/HopeCarryOver";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BedDouble, Loader2, AlertTriangle, Receipt, LogOut, BellRing } from "lucide-react";
 import { useEmergencyPanel } from "@/components/emergency/EmergencyPanel";
@@ -83,6 +84,8 @@ export function InpatientQueue({
   return (
     <div className="space-y-3">
       <AdmissionRequestsCard onAdmitted={(r) => setOpenAfterAdmit(Number(r.encounter_id))} />
+      {/* on the ward since before the switch: they join the list below once confirmed into their bed (client, 16 Dec 2026) */}
+      <HopeCarryOver />
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline" className="gap-1.5">
           <BedDouble className="h-3 w-3" /> {rows.length} admitted
@@ -134,9 +137,10 @@ export function InpatientQueue({
                   </TableCell>
                 </TableRow>
               ) : (
-                rows.map((r) => (
+                rows.map((r, i) => (
                   <TableRow
                     key={r.bed_id}
+                    data-tour-id={i === 0 ? "ipd-row" : undefined}
                     onClick={() => onOpen(r)}
                     className={cn(
                       "cursor-pointer border-l-2 hover:bg-muted/50",
@@ -174,11 +178,12 @@ export function InpatientQueue({
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                      {r.admitted_at ? new Date(r.admitted_at).toLocaleDateString() : "—"}
+                      {r.admitted_at ? new Date(r.hope_admitted_at ?? r.admitted_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—"}
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap text-xs">
-                      {r.nights} night{r.nights === 1 ? "" : "s"}
+                      {r.stay_nights ?? r.nights} night{(r.stay_nights ?? r.nights) === 1 ? "" : "s"}
+                      {r.stay_nights > r.nights && <div className="text-muted-foreground">{r.nights} charged here</div>}
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap">

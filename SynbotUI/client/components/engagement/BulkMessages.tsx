@@ -9,6 +9,7 @@
  * overload the system or the email account; it can be paused or cancelled half way. Families sharing a phone get one
  * message, and people on the opt-out list are left out.
  */
+import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -263,7 +264,7 @@ export function BulkMessages({ setup, templates }: { setup: any; templates: any[
                   {rows.map((r) => (
                     <tr key={r.id} className={cn("cursor-pointer border-t hover:bg-muted/40", !isChecked(r.id) && "opacity-50")} onClick={() => toggle(r.id)}>
                       <td className="p-2" onClick={(e) => e.stopPropagation()}><Checkbox checked={isChecked(r.id)} onCheckedChange={() => toggle(r.id)} /></td>
-                      <td className="p-2"><p className="font-medium">{r.first_name} {r.middle_name} {r.last_name}</p><p className="font-mono text-xs text-muted-foreground">{r.mrn}</p></td>
+                      <td className="p-2"><p className="font-medium">{r.first_name} {r.middle_name} {r.last_name}</p><p className="font-mono text-xs text-muted-foreground"><Mrn v={r.mrn} /></p></td>
                       <td className="p-2 font-mono text-xs">
                         {r.via === "email" && <Mail className="mr-1 inline h-3 w-3 text-purple-600" />}
                         {r.via === "sms" && <MessageSquare className="mr-1 inline h-3 w-3 text-blue-600" />}
