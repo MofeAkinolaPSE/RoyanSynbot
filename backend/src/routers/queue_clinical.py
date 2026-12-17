@@ -106,6 +106,8 @@ class EncounterCreate(BaseModel):
     service_ids: Optional[list[int]] = None
     extra_charges: Optional[list[ExtraCharge]] = None
     bill_now: bool = True
+    # "Monthly billing" or "Private" pressed at check-in (client, 17 Dec 2026): puts the patient on the running tab, or takes them off
+    monthly_billing: Optional[bool] = None
 
 
 def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
@@ -443,6 +445,16 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
         except Exception:
             pass
 
+    on_tab: set = set()
+    if patient_ids:
+        try:
+            from src.fin.db import tx
+            from src.services.monthly_billing import members
+            with tx() as conn:
+                on_tab = members(conn, patient_ids)
+        except Exception as exc:
+            logger.warning("queue monthly billing lookup failed: %s", exc)
+
     enriched: list[dict] = []
     for row in rows:
         patient = patient_map.get(row.get("patient_id")) or {}
@@ -466,6 +478,7 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
             # The choice made at registration wins. Only fall back to "does this
             # patient hold a policy" for historical rows, where nobody was asked.
             "payer_type": row.get("payer_type") or ("hmo" if insurance_map.get(row.get("patient_id")) else "private"),
+            "monthly_billing": row.get("patient_id") in on_tab and row.get("payer_type") not in ("hmo", "staff"),
             "insurance": (
                 {**(insurance_map.get(row.get("patient_id")) or {}), "membership_id": row["membership_id"]}
                 if row.get("membership_id")
@@ -728,6 +741,17 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
     )
     if not already_active and encounter.get("id"):
         _arrive_todays_appointment(patient_id, encounter, user.get("sub"))
+    if payload.monthly_billing is not None and payload.payer_type == "private" and not already_active and encounter.get("id"):
+        from src.fin.db import tx
+        from src.services.monthly_billing import on_account, switch
+        pid = int(encounter["patient_id"])
+        with tx() as conn:
+            changed = on_account(conn, pid) != payload.monthly_billing
+            if changed:
+                switch(conn, pid, payload.monthly_billing, user.get("sub"))
+        if changed:
+            audit_event("patient_payer_changed", {"from": "private" if payload.monthly_billing else "monthly billing", "to": "monthly billing" if payload.monthly_billing else "private",
+                                                  "visits": [encounter["id"]]}, actor_id=user.get("sub"), subject_type="patient", subject_id=str(pid))
     bill = None
     if payload.bill_now and not already_active and encounter.get("id"):
         try:

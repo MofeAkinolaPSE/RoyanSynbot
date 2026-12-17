@@ -97,6 +97,7 @@ export default function FrontDesk() {
   // patient with cover can still elect to pay privately.
   // private | HMO | RHS (Royan Hospital Staff - a staff scheme, claimed, never paid at the till; training 2 Dec 2026)
   const [payerType, setPayerType]           = useState<"private" | "hmo" | "staff">("private");
+  const [onTab, setOnTab]                   = useState(false);      // private, billed once a month
   const [staffSchemeId, setStaffSchemeId]   = useState<string>("");
   const [membershipId, setMembershipId]     = useState("");
   // Where the patient is going: the doctor (royan_staff.id) and room, chosen from doctors on seat today.
@@ -188,6 +189,7 @@ export default function FrontDesk() {
 
   const [payerOpen, setPayerOpen] = useState(false);
   const monthly = !!selectedPatient?.monthly_billing;
+  const thisOnTab = payerType === "private" && onTab;
   const [adding, setAdding] = useState(false);      // one more test or service on the visit they are on
   const schemesQ = useQuery({ queryKey: ["staff-schemes"], queryFn: () => api.hospital.queue.staffSchemes(), staleTime: 600_000 });
   const staffSchemes = schemesQ.data?.schemes ?? [];
@@ -196,7 +198,11 @@ export default function FrontDesk() {
   // Default the payer to what the record says, once, when the policy arrives: a staff-scheme member is RHS.
   useEffect(() => {
     if (!selectedPatient) return;
-    if (primaryPolicy && policyIsStaffScheme) {
+    setOnTab(monthly);
+    if (monthly) {
+      setPayerType("private");
+      setMembershipId("");
+    } else if (primaryPolicy && policyIsStaffScheme) {
       setPayerType("staff");
       setStaffSchemeId(String(primaryPolicy.hmo_id));
       setMembershipId(primaryPolicy.membership_id ?? "");
@@ -207,7 +213,7 @@ export default function FrontDesk() {
       setPayerType("private");
       setMembershipId("");
     }
-  }, [primaryPolicy?.id, selectedPatient?.id, policyIsStaffScheme]);
+  }, [primaryPolicy?.id, selectedPatient?.id, policyIsStaffScheme, monthly]);
 
   const tariffsQ = useQuery({ queryKey: ["consultation-tariffs"], queryFn: () => api.hospital.billing.consultationTariffs(), staleTime: 300_000 });
   const purposesQ = useQuery({ queryKey: ["visit-purposes"], queryFn: () => api.hospital.billing.visitPurposes(), staleTime: 600_000 });
@@ -246,6 +252,7 @@ export default function FrontDesk() {
         encounter_type: form.encounter_type,
         chief_complaint: form.chief_complaint || undefined,
         payer_type: payerType,
+        monthly_billing: payerType === "private" ? onTab : undefined,
         membership_id: payerType !== "private" ? (membershipId.trim() || undefined) : undefined,
         payer_hmo_id: payerType === "staff" && (staffSchemeId || staffSchemes[0]?.id) ? Number(staffSchemeId || staffSchemes[0]?.id) : undefined,
         priority,
@@ -271,6 +278,10 @@ export default function FrontDesk() {
         return;
       }
       setIssuedTicket({ queue_number: enc?.queue_number, encounter: enc, bill: data?.bill });
+      if (payerType === "private" && onTab !== monthly) {
+        setSelectedPatient({ ...selectedPatient, monthly_billing: onTab });
+        void qc.invalidateQueries({ queryKey: ["monthly-accounts"] });
+      }
       void qc.invalidateQueries({ queryKey: ["doctors-today"] });
       toast({ title: "Encounter registered", description: `Ticket ${enc?.queue_number ?? enc?.id} issued` });
     },
@@ -514,24 +525,32 @@ export default function FrontDesk() {
                     bill and the coverage check all agree from the start. */}
                 <div className="space-y-1.5">
                   <Label>Payer</Label>
-                  <div className="flex gap-2">
-                    {(["private", "hmo", "staff"] as const).map((t) => (
+                  <div className="flex flex-wrap gap-2">
+                    {(["private", "monthly", "hmo", "staff"] as const).map((t) => (
                       <button
                         key={t}
                         type="button"
-                        onClick={() => setPayerType(t)}
-                        title={t === "staff" ? "Royan, Placeware or Scancare staff - billed to the staff scheme, not paid at the till" : undefined}
+                        aria-pressed={(thisOnTab ? "monthly" : payerType) === t}
+                        onClick={() => { setPayerType(t === "monthly" ? "private" : t); setOnTab(t === "monthly"); }}
+                        title={t === "monthly" ? "Nothing is paid today: the visit goes on a running tab, billed once at the end of the month" : t === "staff" ? "Royan, Placeware or Scancare staff - billed to the staff scheme, not paid at the till" : undefined}
                         className={cn(
-                          "flex-1 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
-                          payerType === t
+                          "flex-1 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
+                          (thisOnTab ? "monthly" : payerType) === t
                             ? "border-primary bg-primary text-primary-foreground shadow-sm"
                             : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
                         )}
                       >
-                        {t === "hmo" ? "HMO / Insurance" : t === "staff" ? "Company staff (RHS)" : "Private"}
+                        {t === "monthly" ? "Monthly billing" : t === "hmo" ? "HMO / Insurance" : t === "staff" ? "Company staff (RHS)" : "Private"}
                       </button>
                     ))}
                   </div>
+
+                  {thisOnTab && !monthly && (
+                    <p className="text-xs text-muted-foreground">Nothing is paid today. Registering this visit puts the patient on monthly billing: every visit goes on their tab, and the cashier makes one bill at the end of the month.</p>
+                  )}
+                  {payerType === "private" && !onTab && monthly && (
+                    <p className="text-xs font-medium text-amber-800 dark:text-amber-300">Registering this visit as Private takes the patient off monthly billing. What is on their tab goes to the cashier to collect.</p>
+                  )}
 
                   {payerType === "staff" && (
                     <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2.5">
@@ -688,10 +707,10 @@ export default function FrontDesk() {
                             : "Nothing to pay at the desk yet."}
                         </p>
                       )}
-                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>{payerType !== "private" ? "Bill for this visit" : monthly ? "Goes on the monthly bill" : "To pay at the cashier"}</span><span>₦{(Number(quote.total ?? 0) + extrasTotal).toLocaleString()}</span></div>
+                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>{payerType !== "private" ? "Bill for this visit" : onTab ? "Goes on the monthly bill" : "To pay at the cashier"}</span><span>₦{(Number(quote.total ?? 0) + extrasTotal).toLocaleString()}</span></div>
                       {payerType === "hmo" && <p className="text-muted-foreground">HMO patient: the bill goes to the HMO for what the plan covers.</p>}
                       {payerType === "staff" && <p className="text-muted-foreground">RHS (staff): the bill goes to the staff scheme at its own prices.</p>}
-                      {purposeCode === "immunisation" && (quote.lines ?? []).some((l: any) => l.source === "vaccine_due") && <p className="text-muted-foreground">These are the vaccines due now. {payerType === "private" && !monthly ? "The patient pays at the cashier, then goes to the nurse." : "The patient goes straight to the nurse."} If they came for another vaccine, they tell the cashier, who changes the bill.</p>}
+                      {purposeCode === "immunisation" && (quote.lines ?? []).some((l: any) => l.source === "vaccine_due") && <p className="text-muted-foreground">These are the vaccines due now. {payerType === "private" && !onTab ? "The patient pays at the cashier, then goes to the nurse." : "The patient goes straight to the nurse."} If they came for another vaccine, they tell the cashier, who changes the bill.</p>}
                       {quote.consultation?.doctor_fee && <p className="text-muted-foreground">The doctor's own consultation fee.</p>}
                     </div>
                   )}
@@ -765,8 +784,8 @@ export default function FrontDesk() {
                 </p>
                 {issuedTicket.bill?.bill && (
                   <div className="rounded-md border bg-background px-3 py-2 text-left text-sm">
-                    <p className="font-medium">Bill {issuedTicket.bill.bill.bill_number} · ₦{Number(issuedTicket.bill.bill.patient_balance ?? 0).toLocaleString()} {monthly ? "on the monthly tab" : "to pay"}</p>
-                    <p className="text-xs text-muted-foreground">{monthly ? "Monthly billing: nothing to pay today. The patient goes straight in." : issuedTicket.encounter?.encounter_type === "emergency" ? "Emergency: the doctor sees the patient first. Pay when they can." : "Send the patient to the cashier before the doctor."}</p>
+                    <p className="font-medium">Bill {issuedTicket.bill.bill.bill_number} · ₦{Number(issuedTicket.bill.bill.patient_balance ?? 0).toLocaleString()} {thisOnTab ? "on the monthly tab" : "to pay"}</p>
+                    <p className="text-xs text-muted-foreground">{thisOnTab ? "Monthly billing: nothing to pay today. The patient goes straight in." : issuedTicket.encounter?.encounter_type === "emergency" ? "Emergency: the doctor sees the patient first. Pay when they can." : "Send the patient to the cashier before the doctor."}</p>
                     <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs"
                       onClick={() => window.open(`#/hospital/billing/${issuedTicket.bill.bill.id}/invoice`, "_blank")}>Print invoice</Button>
                   </div>
