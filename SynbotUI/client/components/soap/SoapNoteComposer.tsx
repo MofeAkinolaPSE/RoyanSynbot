@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CornerUpRight, FileSignature, FileStack, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useSoapDraft } from "@/hooks/use-soap-draft";
-import { signBlockedReason, isFreeTextDx, FREE_TEXT_DX, type DiagnosisEntry } from "@/lib/soap-gate";
+import { isFreeTextDx, FREE_TEXT_DX, type DiagnosisEntry } from "@/lib/soap-gate";
 import { composeNotePayload } from "@/lib/soap-format";
 import { SOAP_SECTIONS, FieldLabel } from "./soap-shared";
 import { SoapProgressStepper } from "./SoapProgressStepper";
@@ -41,6 +40,8 @@ import { prescribeAsking } from "@/components/shared/OrderLines";
  * + sign. The per-section template pickers, diagnosis search and the six Plan
  * order dialogs arrive in Wave 3; the seams for them are marked below.
  */
+const SECTION_ORDER = ["s", "o", "a", "p"] as const;
+
 export interface SoapNoteComposerProps {
   encounterId: string | number;
   patientId?: string | number;
@@ -79,6 +80,7 @@ export function SoapNoteComposer({
   className,
 }: SoapNoteComposerProps) {
   const { toast } = useToast();
+  const qc = useQueryClient();
   const {
     draft,
     dispatch,
@@ -104,7 +106,11 @@ export function SoapNoteComposer({
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
-  const blockedReason = useMemo(() => signBlockedReason(draft), [draft]);
+  // everything still needed to sign, all of it at once, and where the first one is
+  const missing = useMemo(() => SECTION_ORDER.filter((k) => gate[k].status !== "complete" && gate[k].blockedReason), [gate]);
+  const blockedReason = gate.canSign ? null : `To sign: ${missing.map((k) => gate[k].blockedReason!.toLowerCase()).join(", ")}`;
+
+  const toSend = draft.plan.orders.filter((o) => !o.sent).length;
 
   // Auto-advance: when the doctor finishes a section and moves on to the next part of the note, open the next section
   // so they flow S -> O -> A -> P without reaching for the Continue button. Deliberately conservative:
@@ -114,7 +120,6 @@ export function SoapNoteComposer({
   //  • never on a keystroke (this runs on focus leaving, not on input) — the keystroke version used to collapse the
   //    section after the first character typed.
   const composerRef = useRef<HTMLDivElement>(null);
-  const SECTION_ORDER = ["s", "o", "a", "p"] as const;
   const advanceIfDone = (sec: "s" | "o" | "a" | "p", next: Node | null) => {
     if (expanded !== sec || gate[sec].status !== "complete") return;
     if (!next || !composerRef.current?.contains(next) || !(next as Element).closest?.("[data-soap-section]")) return;
@@ -136,7 +141,7 @@ export function SoapNoteComposer({
     setTimeout(() => {
       const box = boxesOf(sec)[0];
       box?.focus({ preventScroll: true });
-      box?.closest("[data-soap-section]")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      box?.closest("[data-soap-section]")?.scrollIntoView({ block: "start", behavior: "smooth" }); // the sign bar covers the foot of the panel
     }, 30);
   };
   // A form or a template window closed: the cursor goes back into the note, so the keys go on working.
@@ -176,8 +181,7 @@ export function SoapNoteComposer({
     const following = SECTION_ORDER[SECTION_ORDER.indexOf(sec) + 1];
     if (following) { goTo(following); return; }
     if (!gate.canSign) {   // something needed is still empty: go there instead of to a button that cannot be pressed
-      const missing = SECTION_ORDER.find((k) => gate[k].status !== "complete" && gate[k].blockedReason);
-      if (missing && missing !== sec) goTo(missing);
+      if (missing[0] && missing[0] !== sec) goTo(missing[0]);
       return;
     }
     signRef.current?.focus();
@@ -185,17 +189,18 @@ export function SoapNoteComposer({
   };
 
   /**
-   * Submit staged orders AFTER the note is safely stored. Each is independent;
+   * Submit the plan's orders: at once from "Send now", or after the note is safely stored. Each is independent;
    * one failure must not abort the rest, and none of them can cost the
    * clinician their note. Returns the labels that failed so the user is told
    * exactly what did not go through rather than getting a generic error.
    */
-  const submitOrders = async (): Promise<string[]> => {
+  const submitOrders = async (): Promise<{ failed: string[]; sent: string[] }> => {
     const failed: string[] = [];
+    const sent: string[] = [];
     const pid = patientId != null ? Number(patientId) : undefined;
     const eid = Number(encounterId);
 
-    for (const o of draft.plan.orders) {
+    for (const o of draft.plan.orders.filter((x) => !x.sent)) {
       const p: any = o.payload ?? {};
       try {
         switch (o.kind) {
@@ -218,11 +223,11 @@ export function SoapNoteComposer({
             if (await prescribeAsking((override) => api.hospital.pharmacy.createRx({
               patient_id: pid, encounter_id: eid,
               drug_name: p.name, dosage: p.dosage,
-              route: p.route || undefined, frequency: p.frequency || undefined,
+              route: p.route || undefined, frequency: p.frequency || "as directed",
               duration: p.duration || undefined,
               quantity: p.quantity ? Number(p.quantity) : undefined,
               ...(override ? { override_duplicate: true } : {}),
-            })) === null) failed.push(`${o.label} (prescribed lately, not repeated)`);
+            })) === null) { failed.push(`${o.label} (prescribed lately, not repeated)`); continue; }
             break;
           case "allergy":
             if (pid != null) {
@@ -251,13 +256,31 @@ export function SoapNoteComposer({
             });
             break;
         }
+        sent.push(o.tempId);
       } catch (e: any) {
-        // a vaccine waits for payment (its bill is raised): say so, the nurse records it once it is paid
-        failed.push(e?.status === 402 ? `${o.label} (${e.message})` : o.label);
+        // say why: a vaccine waits for payment (its bill is raised), a field is missing...
+        failed.push(e?.message ? `${o.label} (${e.message})` : o.label);
       }
     }
-    return failed;
+    // Billed at once, as on the Orders tab: an order nobody billed was held at the lab and the pharmacy. (The server skips
+    // an admitted patient: those stay on the running bill. If it fails, the cashier has it under Awaiting Generation.)
+    if (sent.length) {
+      await api.hospital.billing.sendToCashier(eid).catch(() => null);
+      void qc.invalidateQueries();
+    }
+    return { failed, sent };
   };
+
+  const sendMut = useMutation({
+    mutationFn: submitOrders,
+    onSuccess: ({ failed, sent }) => {
+      if (sent.length) {
+        dispatch({ type: "ordersSent", tempIds: sent });
+        toast({ title: `${sent.length} order${sent.length === 1 ? "" : "s"} sent`, description: "Your note is kept here. Sign it when you are ready." });
+      }
+      if (failed.length) toast({ title: `${failed.length} not sent, still on the plan`, description: failed.join("; "), variant: "destructive" });
+    },
+  });
 
   const signMut = useMutation({
     mutationFn: async () => {
@@ -268,7 +291,7 @@ export function SoapNoteComposer({
         ...payload,
         vitals_id: latestVitalsId ?? undefined,
       });
-      const failedOrders = await submitOrders();
+      const { failed: failedOrders } = await submitOrders();
       return { ...(res as any), failedOrders };
     },
     onSuccess: (res: any) => {
@@ -300,7 +323,7 @@ export function SoapNoteComposer({
           variant: "destructive",
         });
       } else {
-        toast({ title: "Note signed", description: "Saved and locked to the patient record." });
+        toast({ title: "Note signed", description: "Saved on the patient's record. To change it, open Notes and press Modify this note." });
       }
       onSigned?.(res);
     },
@@ -664,6 +687,8 @@ export function SoapNoteComposer({
           onRemove={(id) => dispatch({ type: "removeOrder", tempId: id })}
           patientSex={patientSex}
           allergies={allergies}
+          onSend={() => sendMut.mutate()}
+          sending={sendMut.isPending || signMut.isPending}
           openKind={orderKind}
           onOpenKind={setOrderKind}
         />
@@ -680,28 +705,37 @@ export function SoapNoteComposer({
       </SoapSectionShell>
       </div>
 
-      <Separator />
-
-      <div className="flex items-center gap-2">
+      {/* Always in sight, however long the note is (client, 17 Dec 2026) */}
+      <div className="sticky -bottom-4 z-20 -mx-1 flex items-center gap-2 rounded-lg border-2 border-primary/40 bg-card px-3 py-2.5 shadow-lg">
         <div className="min-w-0 flex-1">
           {blockedReason ? (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-              <span className="truncate">{blockedReason}</span>
-            </p>
+            <button type="button" className="flex items-start gap-1.5 text-left text-xs font-medium text-amber-900 hover:underline dark:text-amber-300" onClick={() => missing[0] && goTo(missing[0])}>
+              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600" />
+              <span>{blockedReason}</span>
+            </button>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Signing locks this note. Corrections are added as a separate addendum.
+              Ready to sign. You can still modify it afterwards.
             </p>
           )}
         </div>
         <HelpHint id="note-signed-lock" className="mr-1.5" side="top" align="end" />
+        {toSend > 0 && (
+          <Button type="button" className="h-10 shrink-0 bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800" disabled={sendMut.isPending || signMut.isPending} onClick={() => sendMut.mutate()}
+            title="Send what is on the plan to the pharmacy, lab or Scancare now. The note can be signed later.">
+            {sendMut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}Send {toSend} order{toSend === 1 ? "" : "s"}
+          </Button>
+        )}
         <Button
           ref={signRef}
           data-tour-id="soap-sign-button"
-          onClick={() => signMut.mutate()}
-          disabled={!gate.canSign || signMut.isPending}
-          size="sm"
+          onClick={() => {
+            if (gate.canSign) { signMut.mutate(); return; }
+            toast({ title: "Not signed yet", description: blockedReason ?? undefined });
+            if (missing[0]) goTo(missing[0]);
+          }}
+          disabled={signMut.isPending || sendMut.isPending}
+          className={cn("h-10 shrink-0 px-5 text-sm font-semibold", !gate.canSign && "opacity-60")}
         >
           {signMut.isPending ? (
             <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />

@@ -148,7 +148,9 @@ export function OrderDialog({
     }
   }, [picked, form, kind]);
 
-  const canStage = !!picked && (kind !== "medication" || (!!form.dosage && !!form.route));
+  const canStage = !!picked && (kind !== "medication" || (!!form.dosage && !!form.route && !!form.frequency));
+  const stillNeeded = !picked || kind !== "medication" ? null
+    : [!form.dosage && "the dose", !form.route && "the route", !form.frequency && "how often"].filter(Boolean).join(", ") || null;
 
   const stage = () => {
     if (!picked) return;
@@ -269,7 +271,7 @@ export function OrderDialog({
                   />
                 </div>
                 <div>
-                  <FieldLabel>Frequency</FieldLabel>
+                  <FieldLabel required>How often</FieldLabel>
                   <PickOne value={form.frequency} onChange={(v) => set("frequency", v)} options={FREQUENCY_OPTIONS} />
                 </div>
                 <div>
@@ -369,6 +371,7 @@ export function OrderDialog({
             </ol>
           </div>
         )}
+        {stillNeeded && <p className="shrink-0 text-right text-xs font-medium text-amber-800 dark:text-amber-300">Still needed: {stillNeeded}</p>}
         <DialogFooter className="shrink-0">
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>{added.length ? "Done" : "Cancel"}</Button>
           <Button size="sm" onClick={stage} disabled={!canStage}>{added.length ? "Add another to plan" : "Add to plan"}</Button>

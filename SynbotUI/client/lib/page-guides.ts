@@ -128,7 +128,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Clinical and contact", "Allergies, problems, last vitals, HMO and contact details. No allergy listed means none was recorded, not that there is none: ask.", "Clinical"),
     tab("Cover Sheet", "The patient's story in order: visits, results, notes and drugs, latest first. Story opens a whole visit on one page."),
     tab("Visits", "Every visit, with what was done on it."),
-    tab("Notes", "All clinical and nursing notes, old ones included. Print this note prints one; a signed note is corrected with an addendum, never overwritten."),
+    tab("Notes", "All clinical and nursing notes, old ones included. Print this note prints one; the writer can modify a signed note, and the first version is kept."),
     tab("Labs", "Every result with its trend. View report opens the printed sheet."),
     s("Meds, Orders, Surgery and Consent", "Past and present medicines; tests and scans ordered; operations; and consent forms to print and sign.", "Orders"),
     s("Actions", "Order a test, prescribe, book an appointment, write a letter, upload a document or scan a paper note. Anything you order goes to that department at once.", "Actions: order, prescribe, book"),
@@ -246,18 +246,21 @@ const GUIDES: Record<string, PageGuide> = {
     s("What an HMO does not cover", "Mark it not covered in that HMO's terms. The front desk, the doctor and the cashier then see it, the patient pays, and it stays off the claim.", "Service Catalog"),
     tab("Approvals", "Services waiting for an HMO's answer. Resolve records the approval code, or that it was refused."),
   ] },
-  "/hospital/radiology": { title: "Scancare", summary: "Scans from request to report, Scancare's cashier, prices and referring doctors.", steps: [
+  "/hospital/radiology": { title: "Scancare", summary: "Scans from request to report, and Scancare's prices.", steps: [
     s("The numbers", "Scans waiting, in progress, reported and urgent.", "Pending / Scheduled"),
     s("Walk-in registration", "For a client who comes straight to Scancare: the scans or lab tests, and the doctor who sent them. The referring doctor earns the rebate only if you enter them.", "Walk-in registration"),
     tab("Dashboard", "Scancare's day: clients, money and what is waiting."),
-    tab("Billing & cashier", "Scancare's own bills and receipts, the same page as the hospital's cashier: search, receive, see what was done, count the day."),
     tab("Prices", "Scancare's price list for scans and lab tests. A change applies from the next bill."),
     tab("Worklist", "Every scan to do. Open one: Schedule, Start Scan, write the report, then Verify & Finalize. A private client's scan is held until it is paid."),
     tab("History", "Every study done, with its images and report."),
     tab("Not yet billed", "Scans done or ordered that are on no bill."),
-    tab("Patients referred", "Each client with the doctor who sent them."),
-    tab("Referring doctors", "What each doctor's clients were charged and paid for scans and lab tests, the total rebate, what is to pay now and what comes when clients pay. Press a doctor to see every client behind the figure."),
     tab("TAT & Volume", "How many of each scan, and how long reports take."),
+  ] },
+  "/hospital/scancare/referrals": { title: "Patients referred", summary: "The clients sent to Scancare, and by whom.", steps: [
+    s("The clients", "Each client with the doctor who sent them. The doctor earns the rebate only when they are entered here or at registration."),
+  ] },
+  "/hospital/scancare/doctors": { title: "Referring doctors & rebates", summary: "The doctors who send clients, and what each is owed.", steps: [
+    s("The doctors", "What each doctor's clients were charged and paid for scans and lab tests, the total rebate, what is to pay now and what comes when clients pay. Press a doctor to see every client behind the figure."),
   ] },
   "/hospital/theatre": { title: "Surgical Theatre", summary: "Today's list from waiting to recovery, and every case.", steps: [
     s("Today's theatre queue", "Five columns: Waiting, Pre-op, In theatre, Recovery and Done today. Emergencies are first. One button on each card moves the patient on.", { anchor: "theatre-queue" }),
@@ -375,7 +378,7 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Past visits", "Earlier visits with their notes and results."),
     tab("Vitals", "Today's vitals. You can add your own."),
     tab("Results", "Tests and scans that are back, with images. Earlier ones too."),
-    tab("Notes", "Write the note: the complaint, what you found, the diagnosis and the plan. A whole template fills it for you to edit. Sign at the end: a signed note is corrected with an addendum."),
+    tab("Notes", "Write the note: the complaint, what you found, the diagnosis and the plan. A whole template fills it for you to edit. Send orders sends them at once. Sign at the end: you can still modify your note afterwards."),
     tab("Orders", "Order lab tests, scans, medicines or surgery. Add another makes a list. For an HMO patient, what the HMO covers is shown here."),
     tab("Prescribe", "The drug, the dose, how often and for how long. It reaches the pharmacy at once."),
     tab("Referral", "Writes the letter from the visit; check it and print."),

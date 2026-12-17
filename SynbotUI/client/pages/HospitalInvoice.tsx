@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Loader2, Printer, ArrowLeft } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { books } from "@/lib/books-api";
 import { naira, fmtDate } from "@/components/billing/billing-shared";
 import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/reports/LetterheadSwitch";
 
@@ -319,6 +320,65 @@ export default function HospitalInvoice() {
         </div>
         {bill.status === "void" && <p className="mt-6 text-center text-lg font-bold text-red-600">VOID — {bill.void_reason}</p>}
       </Sheet>
+    </div>
+  );
+}
+
+/** The receipt for money paid into the patient's card (client, 17 Dec 2026): #/hospital/patient-card/:patientId/receipt/:receiptId */
+export function PatientCardReceipt() {
+  const { patientId, receiptId } = useParams<{ patientId: string; receiptId: string }>();
+  const { data: r, isLoading, error } = useQuery({
+    queryKey: ["patient-card-receipt", patientId, receiptId],
+    queryFn: () => books.get<any>(`/patients/${patientId}/wallet/receipts/${receiptId}`),
+  });
+  const [slip, setSlip] = useState(() => localStorage.getItem("receipt-paper") === "slip");
+  if (isLoading) return <Loading />;
+  if (error || !r) return <Message text="Couldn't load this receipt." />;
+  const c = companyOf("ROYAN");
+  const paidAt = new Date(r.created_at).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const row = (label: string, value: ReactNode, strong = false) => (
+    <div className={`flex justify-between gap-3 py-0.5 ${strong ? "text-[1.15em] font-bold" : ""}`}><span className={strong ? "" : "text-gray-600"}>{label}</span><span className="text-right">{value}</span></div>
+  );
+  return (
+    <div className="min-h-screen bg-slate-100 print:bg-white">
+      {slip && <style>{`@page { size: 80mm auto; margin: 3mm; }`}</style>}
+      <Toolbar label="Print receipt">
+        <div className="flex overflow-hidden rounded-md border text-xs">
+          {[["a4", "A4 / A5"], ["slip", "80 mm slip"]].map(([k, l]) => (
+            <button key={k} type="button" aria-pressed={slip === (k === "slip")} className={`px-2.5 py-1 ${slip === (k === "slip") ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+              onClick={() => { setSlip(k === "slip"); localStorage.setItem("receipt-paper", k); }}>{l}</button>
+          ))}
+        </div>
+      </Toolbar>
+      <div className={`${slip ? "max-w-[302px] p-3 text-[11px]" : "max-w-[720px] p-6 text-sm"} mx-auto my-6 rounded-md border bg-white text-black shadow-lg print:my-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none`}>
+        {slip ? (
+          <div className="mb-2 border-b border-dashed border-gray-500 pb-2 text-center">
+            <img src={c.logo} alt={c.short} className="mx-auto h-10 w-auto object-contain" />
+            <p className="mt-0.5 text-xs font-bold uppercase leading-tight">{c.name}</p>
+            <p className="mt-1 leading-tight">{c.address}</p><p className="leading-tight">{c.contacts[0]}</p>
+          </div>
+        ) : <Letterhead company="ROYAN" compact />}
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className={`${slip ? "text-sm" : "text-base"} font-bold tracking-[0.25em]`}>RECEIPT</h2>
+          <span className="font-mono font-semibold">{r.receipt_number}</span>
+        </div>
+        {row("Date", paidAt)}
+        {row("Patient", <span className="uppercase">{r.patient_name}</span>)}
+        {row("MRN", r.mrn)}
+        {r.card_number && row("Card number", r.card_number)}
+        {row("For", "Payment into the patient card")}
+        {row("Paid by", method(r.method))}
+        {r.reference && row("Reference", r.reference)}
+        <div className="my-1.5 border-t border-gray-700" />
+        {row("Amount paid", naira(num(r.amount)), true)}
+        {row("Card balance now", naira(num(r.balance)))}
+        <p className="mt-2 rounded border border-gray-400 px-2 py-1 text-center">
+          Received with thanks from <span className="font-semibold uppercase">{r.patient_name}</span> the sum of <span className="font-semibold">{r.amount_in_words}</span>.
+        </p>
+        <div className={`${slip ? "mt-6" : "ml-auto mt-4 w-56"} text-xs`}><Signatory label="Cashier" person={r.received_by_person} /></div>
+        {r.status !== "POSTED" && <p className="mt-6 text-center text-lg font-bold text-red-600">VOID{r.void_reason ? `: ${r.void_reason}` : ""}</p>}
+        <p className="mt-2 text-center text-[10px] text-gray-500">Thank you. Please keep this receipt. The money on the card pays your bills at Royan Hospital.</p>
+      </div>
     </div>
   );
 }

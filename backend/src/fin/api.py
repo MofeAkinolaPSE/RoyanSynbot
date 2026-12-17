@@ -748,6 +748,12 @@ def patient_wallet(patient_id: int, request: Request, limit: int = Query(50, ge=
     return _run(request, lambda c, x: wallet.statement(c, _anchor_hospital(c, x).entity_id, patient_id, limit), "receivables.view")
 
 
+@router.get("/patients/{patient_id}/wallet/receipts/{receipt_id}")
+def patient_wallet_receipt(patient_id: int, receipt_id: str, request: Request):
+    """One payment into the card, as its receipt."""
+    return _run(request, lambda c, x: wallet.load_receipt(c, _anchor_hospital(c, x).entity_id, patient_id, receipt_id), "receivables.view")
+
+
 @router.post("/patients/{patient_id}/wallet/topup")
 def patient_wallet_topup(patient_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
     """Load money onto the patient's card (books an on-account receipt). The acting

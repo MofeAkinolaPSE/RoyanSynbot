@@ -603,11 +603,11 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Sign the note",
         body:
-          "Click Sign note. The note saves first, then the orders are sent. After signing, nobody can edit the note, including administrators. Corrections are made with an addendum.",
+          "Click Sign note, always at the foot of the panel. The note saves first, then any order not sent yet goes out. Send orders sends them before you sign. You can modify your own note afterwards.",
         anchor: "soap-sign-button",
         action: "observe",
         caution: true,
-        cue: "Signing locks the note permanently and sends the orders.",
+        cue: "Signing saves the note and sends the orders.",
       },
     ],
   },
@@ -615,37 +615,37 @@ export const WALKTHROUGHS: Walkthrough[] = [
   // ───────────────────────────────────────────────────────────────────────────
   {
     id: "note-addendum",
-    title: "Correcting a signed note",
-    summary: "Add an addendum: click Amend, write the correction and a reason, sign it.",
+    title: "Modifying a signed note",
+    summary: "Press Modify this note, change the text, give a reason and save.",
     roles: ["doctor", "nurse", "admin", "management"],
     homeRoute: "/hospital/queue",
     estMinutes: 2,
     steps: [
       {
-        title: "Signed notes cannot be edited",
+        title: "You can modify your own signed note",
         body:
-          "Nobody can edit or delete a signed note, including administrators and IT. To correct one, you add an addendum beneath it.",
+          "Only the person who wrote a note can change it. Nothing is lost: the first version is kept on the record. Nobody can delete a signed note.",
       },
       {
-        title: "Click Amend on the note",
+        title: "Press Modify on the note",
         body:
-          "Find the note you wrote and click Amend (only its writer can). This opens the addendum. The original note is not changed.",
+          "Your last note is at the top of Notes, with Modify this note. Other notes you wrote have Modify beside them.",
         anchor: "note-amend-button",
         action: "click",
-        cue: "Click Amend",
+        cue: "Press Modify",
       },
       {
         title: "Write the correction and a short reason",
         body:
-          "Write the correction, then a one-line reason, for example 'wrong dose recorded' or 'result received after signing'. Click Sign addendum.",
+          "Change the text, then a one-line reason, for example 'wrong dose recorded' or 'result received after signing'. Then save.",
         anchor: "addendum-reason",
         action: "observe",
         cue: "One line is enough.",
       },
       {
-        title: "The addendum appears under the original",
+        title: "The note shows the new text",
         body:
-          "Both show together, with your name and the time on the addendum. You can add more than one addendum to the same note.",
+          "It says when it was modified, and the first version can still be read. You can modify the same note again.",
       },
     ],
   },
@@ -1169,9 +1169,9 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Flowsheet",
       },
       {
-        title: "Correct a signed note with an addendum",
+        title: "Modify a signed note",
         body:
-          "A signed nursing note cannot be edited. Click Amend on it and add a correction. Both versions stay visible, each with a name on it.",
+          "Press Modify on a note you wrote, change it and give the reason. The first version is kept on the record.",
       },
     ],
   },

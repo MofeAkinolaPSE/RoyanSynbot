@@ -1,5 +1,5 @@
 import {
-  FlaskConical, Pill, Scan, ShieldAlert, Syringe, Stethoscope, X, AlertTriangle,
+  FlaskConical, Pill, Scan, ShieldAlert, Syringe, Stethoscope, X, AlertTriangle, Loader2, Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,8 +33,9 @@ const KIND_COLORS: Record<OrderKind, string> = {
  * arrangement: Medication / Allergy / Add Immunization on the first row,
  * Lab Orders / Radiology Orders / Procedure on the second.
  *
- * Orders are STAGED, not fired on click. They submit only when the note is
- * signed, and the note POSTs first — it is the legal record, and a failed lab
+ * Orders are STAGED, not fired on click. "Send now" sends them at once, before the
+ * note is signed (client, 17 Dec 2026); whatever is left goes when it is signed,
+ * and then the note POSTs first — it is the legal record, and a failed lab
  * POST must never cost the clinician their documentation. Staged orders are
  * also serialised into the plan text (lib/soap-format.ts) because
  * royan_encounter_notes has no order-linkage column and the note has to stand
@@ -47,6 +48,8 @@ export function PlanOrderBar({
   patientSex,
   allergies,
   disabled,
+  onSend,
+  sending,
   openKind,
   onOpenKind: setOpenKind,
 }: {
@@ -56,6 +59,9 @@ export function PlanOrderBar({
   patientSex?: string | null;
   allergies?: string[] | null;
   disabled?: boolean;
+  /** Send what is on the list now, without signing the note first. */
+  onSend?: () => void;
+  sending?: boolean;
   /** Which order form is open: held by the note, so its shortcuts can open one. */
   openKind: OrderKind | null;
   onOpenKind: (kind: OrderKind | null) => void;
@@ -83,7 +89,7 @@ export function PlanOrderBar({
       {orders.length > 0 && (
         <div className="space-y-1 rounded-md border bg-muted/20 p-1.5">
           <div className="px-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Staged orders ({orders.length}) — submitted when you sign
+            On the plan ({orders.length})
           </div>
           {orders.map((o) => (
             <div key={o.tempId} className="flex items-center gap-1.5 rounded border bg-background px-1.5 py-1 text-xs">
@@ -91,16 +97,24 @@ export function PlanOrderBar({
                 {o.kind}
               </Badge>
               <span className="min-w-0 flex-1 truncate">{o.label}</span>
-              <button
+              {o.sent ? <span className="shrink-0 font-semibold text-green-700 dark:text-green-400">Sent</span> : <button
                 type="button"
                 aria-label={`Remove ${o.label}`}
                 onClick={() => onRemove(o.tempId)}
                 className="shrink-0 text-muted-foreground hover:text-destructive"
               >
                 <X className="h-3 w-3" />
-              </button>
+              </button>}
             </div>
           ))}
+          {onSend && orders.some((o) => !o.sent) && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button type="button" size="sm" className="h-8 gap-1.5 bg-teal-700 text-white hover:bg-teal-800" disabled={sending} onClick={onSend}>
+                {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Send now ({orders.filter((o) => !o.sent).length})
+              </Button>
+              <span className="text-xs text-muted-foreground">Goes to the pharmacy, lab or Scancare straight away. You can sign the note later.</span>
+            </div>
+          )}
         </div>
       )}
 

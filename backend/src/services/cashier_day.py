@@ -78,7 +78,7 @@ def _payments(conn, day: dt.date, cashier: Optional[str]) -> List[Dict[str, Any]
 
 def _topups(conn, day: dt.date, cashier: Optional[str]) -> List[Dict[str, Any]]:
     return q(conn, """SELECT r.id::text AS id, r.created_by AS cashier, r.created_at AS received_at, r.amount, lower(r.method) AS method,
-                             r.reference, r.receipt_number, r.status, c.name AS patient
+                             r.reference, r.receipt_number, r.status, c.name AS patient, c.patient_id
                       FROM fin_customer_receipts r LEFT JOIN fin_customers c ON c.id = r.customer_id
                       WHERE r.source_type = 'WALLET_TOPUP' AND r.receipt_date = %s
                         AND (%s::text IS NULL OR r.created_by = %s)
@@ -151,7 +151,7 @@ def _build(conn, day: dt.date, cashier: Optional[str], entries: bool) -> Dict[st
         if entries:
             s["entries"].append({"kind": "deposit", "id": r["id"], "at": r["received_at"], "amount": amt, "method": r["method"],
                                  "group": grp, "void": void, "reference": r["reference"], "number": r["receipt_number"],
-                                 "entity": "ROYAN", "patient": r["patient"]})
+                                 "entity": "ROYAN", "patient": r["patient"], "patient_id": r["patient_id"]})
     for a in _refunds(conn, day, cashier):
         s, amt = at(a["cashier"]), _d(a["amount"])
         s["refunds"] += amt

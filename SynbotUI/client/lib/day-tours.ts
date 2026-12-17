@@ -371,7 +371,7 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "Scancare's day",
       href: "/hospital/radiology",
-      body: "Dashboard, Billing & cashier, Worklist, Not yet billed and TAT & Volume. Studies ordered by doctors and walk-ins are on Worklist.",
+      body: "Dashboard, Worklist, Not yet billed and TAT & Volume. Billing & cashier, Patients referred and Referring doctors are beside it in the Scancare folder of the menu. Studies ordered by doctors and walk-ins are on Worklist.",
       points: ["Walk-in study registers a patient who comes straight to Scancare.", "Sent from the front desk: Scan only patients - add their scans and Send to cashier."],
     },
     {

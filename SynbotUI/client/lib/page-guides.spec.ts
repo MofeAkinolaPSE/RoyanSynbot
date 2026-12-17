@@ -30,7 +30,7 @@ describe("page guides", () => {
     const app = fs.readFileSync(path.join(CLIENT, "App.tsx"), "utf8");
     const pages = Array.from(app.matchAll(/<Route\s+path="([^"]+)"\s+element=\{(.+)/g)).filter(([, , el]) => !el.includes("<Navigate")).map((m) => m[1]);
     // no menu bar (print sheets, sign-in, the tablet and the waiting-room screen), or tools for administrators only
-    const without = /print|invoice|claims-form|login|register$|display|signing-tablet|\*|^\/agents|^\/workflow|reliability|explorer|synbot|:bucket/;
+    const without = /print|invoice|claims-form|patient-card|login|register$|display|signing-tablet|\*|^\/agents|^\/workflow|reliability|explorer|synbot|:bucket/;
     const missing = pages.filter((p) => !without.test(p) && !getGuideForPage(p.replace(/:\w+/, "1"))
       && !WALKTHROUGHS.some((w) => w.homeRoute && p.startsWith(w.homeRoute)));
     expect(missing, missing.join("\n")).toEqual([]);

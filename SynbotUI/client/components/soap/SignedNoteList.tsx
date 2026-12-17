@@ -108,7 +108,7 @@ export function SignedNoteList({
                       data-tour-id="note-amend-button"
                       onClick={() => setAmending(n)}
                     >
-                      <PenLine className="h-3 w-3" /> Amend
+                      <PenLine className="h-3 w-3" /> Modify
                     </Button>
                   )}
                   {patientMrn && (

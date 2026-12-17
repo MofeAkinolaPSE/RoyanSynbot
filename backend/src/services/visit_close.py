@@ -34,7 +34,7 @@ SELECT e.id, e.patient_id, e.status, e.queue_number, e.department, e.visit_purpo
        EXISTS (SELECT 1 FROM royan_theatre_cases t WHERE t.encounter_id = e.id AND COALESCE(t.status, '') NOT IN ('cancelled', 'completed')) AS theatre
 FROM royan_encounters e
 LEFT JOIN LATERAL (SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE p.status = 'pending' OR (p.status = 'partially_dispensed' AND NOT COALESCE(p.is_open, false))) AS waiting,
-                          bool_or(d.signature_url IS NOT NULL) AS signed, max(d.dispensed_at) AS last_at
+                          bool_or(d.signature_url IS NOT NULL AND COALESCE(trim(d.collected_by), '') = '') AS signed, max(d.dispensed_at) AS last_at
                    FROM royan_prescriptions p LEFT JOIN royan_dispensing d ON d.prescription_id = p.id
                    WHERE p.encounter_id = e.id AND p.status NOT IN ('cancelled', 'returned')) rx ON true
 LEFT JOIN LATERAL (SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE COALESCE(o.status, '') NOT IN ('resulted', 'sent_out')) AS waiting, max(o.ordered_at) AS last_at

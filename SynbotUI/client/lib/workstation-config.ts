@@ -61,7 +61,7 @@ export const WORKSTATION_FEATURED: Record<RoleKey, string[]> = {
     "/hospital/wards", "/hospital/nurse",
   ],
   lab: ["/hospital/lab", "/hospital/patients", "/hospital/queue"],
-  radiology: ["/hospital/radiology", "/hospital/scancare-billing", "/hospital/patients", "/hospital/queue"],
+  radiology: ["/hospital/radiology", "/hospital/scancare/referrals", "/hospital/scancare-billing", "/hospital/patients", "/hospital/queue"],
   pharmacist: ["/hospital/pharmacy", "/hospital/pharmacy/inventory", "/procurement", "/finance/books/stock", "/hospital/patients"],
   // Roy Books is finance's home; the overview and credit control are the daily starting points
   finance: ["/finance/books", "/executive", "/relations", "/hospital/billing", "/finance/ar", "/hospital/hmo", "/finance/books/reports"],

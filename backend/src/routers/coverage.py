@@ -1092,7 +1092,9 @@ _HMO_DESK_ENCOUNTERS = """
     LEFT JOIN royan_hmos sh ON sh.id = e.payer_hmo_id AND e.payer_type = 'staff'   -- RHS: the staff scheme pays
     WHERE e.external_source IS NULL   -- the live queue only, never Hope's imported visits
       AND (e.payer_type IN ('hmo', 'staff') OR (e.payer_type IS NULL AND (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL)))
-      AND (e.status <> 'discharged' OR e.discharge_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') - make_interval(days => %s)) AT TIME ZONE 'Africa/Lagos')
+      AND (e.status <> 'discharged' OR e.discharge_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') - make_interval(days => %s)) AT TIME ZONE 'Africa/Lagos'
+           -- signed and not confirmed yet: stays on the desk, however long ago they went home (client, 17 Dec 2026)
+           OR (e.claim_signed_at IS NOT NULL AND e.hmo_verified_at IS NULL))
       AND (%s::int IS NULL OR e.id = %s::int)
     ORDER BY (e.status = 'discharged'), e.created_at DESC
     LIMIT 800
@@ -1108,7 +1110,7 @@ def _hmo_desk_rows(days: int, encounter_id: Optional[int] = None) -> list[dict]:
             return []
         rx = _q(conn, """SELECT p.encounter_id, p.id, p.drug_name, p.dosage, p.frequency, p.duration, p.quantity, p.status,
                                 p.approval_status, d.quantity_dispensed, d.total_cost, d.dispensed_at, d.dispensed_by,
-                                d.signature_url
+                                CASE WHEN COALESCE(trim(d.collected_by), '') = '' THEN d.signature_url END AS signature_url   -- the patient's own
                          FROM royan_prescriptions p
                          LEFT JOIN LATERAL (SELECT * FROM royan_dispensing x WHERE x.prescription_id = p.id
                                             ORDER BY x.dispensed_at DESC LIMIT 1) d ON true
@@ -1215,8 +1217,8 @@ def hmo_desk(days: int = Query(0, ge=0, le=92, description="also show HMO patien
             "on_queue": len(live),
             "open_from_earlier_days": len(active) - len(live),
             "awaiting_pharmacy": sum(1 for r in active if any(not d["dispensed"] for d in r["drugs"])),
-            "to_sign": sum(1 for r in rows if r["bills"] and not r["signed"]),
-            "to_verify": sum(1 for r in rows if r["bills"] and not r["verified_at"]),
+            "to_sign": sum(1 for r in rows if r["bills"] and not r["signed"] and not r["verified_at"]),
+            "to_verify": sum(1 for r in rows if r["bills"] and r["signed"] and not r["verified_at"]),
             "approvals_pending": sum(r["approvals_pending"] for r in rows),
             "services_to_check": sum(r["services_check"]["unchecked"] for r in rows),
             "hmo_share": round(sum(r["hmo_share"] for r in rows), 2),

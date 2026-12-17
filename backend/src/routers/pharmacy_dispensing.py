@@ -1517,8 +1517,9 @@ def upload_dispensing_signature(
     user=Depends(verify_jwt),
 ):
     """Attach a captured signature image to a dispensing record. For an HMO visit the same signature goes on the
-    visit's claims form, unless the patient has already signed one at the HMO desk."""
-    dispensing = db.table(TABLE_DISPENSING).select("id,prescription_id").eq("id", dispensing_id).execute()
+    visit's claims form, unless the patient has already signed one at the HMO desk, or somebody else (a nurse, for the
+    ward) collected the drugs: that is not the patient's signature."""
+    dispensing = db.table(TABLE_DISPENSING).select("id,prescription_id,collected_by").eq("id", dispensing_id).execute()
     if not dispensing.data:
         raise HTTPException(status_code=404, detail=f"Dispensing record {dispensing_id} not found")
 
@@ -1533,7 +1534,7 @@ def upload_dispensing_signature(
     db.table(TABLE_DISPENSING).update({"signature_url": signature_url}).eq("id", dispensing_id).execute()
 
     rx_id = dispensing.data[0].get("prescription_id")
-    if rx_id:
+    if rx_id and not (dispensing.data[0].get("collected_by") or "").strip():
         rx = db.table(TABLE_PRESCRIPTIONS).select("encounter_id").eq("id", rx_id).limit(1).execute().data
         enc_id = (rx or [{}])[0].get("encounter_id")
         if enc_id:

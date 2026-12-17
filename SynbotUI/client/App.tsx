@@ -53,13 +53,14 @@ import PharmacyDispensing    from "./pages/PharmacyDispensing";
 import Inventory             from "./pages/Inventory";
 import HospitalBilling       from "./pages/HospitalBilling";
 import ConsentPrint from "./pages/ConsentPrint";
-import HospitalInvoice, { ClaimsFormsPrint } from "./pages/HospitalInvoice";
+import HospitalInvoice, { ClaimsFormsPrint, PatientCardReceipt } from "./pages/HospitalInvoice";
 import HospitalAppointments  from "./pages/HospitalAppointments";
 import HMOAdmin              from "./pages/HMOAdmin";
 import DoctorDashboard       from "./pages/DoctorDashboard";
 import FeeSchedule           from "./pages/FeeSchedule";
 import AuditLog              from "./pages/AuditLog";
 import Radiology             from "./pages/Radiology";
+import ScancareReferralsPage from "./pages/ScancareReferralsPage";
 import SurgicalTheatre       from "./pages/SurgicalTheatre";
 import MCHObGyn              from "./pages/MCHObGyn";
 import Immunisation          from "./pages/Immunisation";
@@ -213,6 +214,8 @@ const App = () => (
                     redirect so existing bookmarks and shared links still land. */}
                 <Route path="/hospital/nursing"          element={<Navigate to="/hospital/nurse" replace />} />
                 <Route path="/hospital/radiology"       element={<Radiology />} />
+                <Route path="/hospital/scancare/referrals" element={<ScancareReferralsPage view="referrals" />} />
+                <Route path="/hospital/scancare/doctors"   element={<ScancareReferralsPage view="doctors" />} />
                 <Route path="/hospital/theatre"         element={<SurgicalTheatre />} />
                 <Route path="/hospital/mch"             element={<MCHObGyn />} />
                 <Route path="/hospital/immunisation"    element={<Immunisation />} />
@@ -248,6 +251,7 @@ const App = () => (
               {/* Printable invoice — dedicated full page, no sidebar chrome, so
                   browser print isn't fighting a scroll-clipped Sheet layout. */}
               <Route path="/hospital/billing/:billId/invoice" element={<ProtectedRoute><HospitalInvoice /></ProtectedRoute>} />
+              <Route path="/hospital/patient-card/:patientId/receipt/:receiptId" element={<ProtectedRoute><PatientCardReceipt /></ProtectedRoute>} />
               <Route path="/hospital/encounter/:encounterId/claims-form" element={<ProtectedRoute><HospitalInvoice /></ProtectedRoute>} />
               <Route path="*" element={<NotFound />} />
             </Routes>

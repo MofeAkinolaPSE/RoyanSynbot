@@ -74,9 +74,32 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
     if (v) setDays((d) => Math.min(92, Math.max(d, Math.ceil((Date.now() - new Date(`${v}T00:00`).getTime()) / 86_400_000))));
   };
   const filtered = Object.values(f).some(Boolean);
-  const active = kept.filter((r) => r.status !== "discharged");
-  const done = kept.filter((r) => r.status === "discharged");
+  // signed = they have had everything and agree: only the officer's confirmation is left (client, 17 Dec 2026)
+  const waiting = (r: Row) => r.bills.length > 0 && r.signed && !r.verified_at;
+  const toConfirm = kept.filter(waiting);
+  const active = kept.filter((r) => r.status !== "discharged" && !waiting(r));
+  const done = kept.filter((r) => r.status === "discharged" && !waiting(r));
   const open = rows.find((r) => r.encounter_id === openId) ?? null;
+
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  // what would make an officer look before confirming
+  const look = (r: Row) => [r.patient_owes > 0 && `patient still owes ${naira(r.patient_owes)}`, r.approvals_pending > 0 && "an approval is pending",
+    r.drugs.some((d: any) => !d.dispensed && !["cancelled", "returned"].includes(d.status)) && "a drug is not given yet"].filter(Boolean).join(", ");
+  const clear = toConfirm.filter((r) => !look(r));
+  const confirmMut = useMutation({
+    mutationFn: async (list: Row[]) => {
+      let ok = 0; const bad: string[] = [];
+      for (const r of list) { try { await api.hospital.coverage.hmoDeskVerify(r.encounter_id, true); ok += 1; } catch (e: any) { bad.push(`${r.patient_name}: ${e?.message ?? "not saved"}`); } }
+      return { ok, bad };
+    },
+    onSuccess: ({ ok, bad }) => {
+      if (ok) toast({ title: `${ok} claim${ok === 1 ? "" : "s"} confirmed` });
+      if (bad.length) toast({ title: `${bad.length} not confirmed`, description: bad.join("; "), variant: "destructive" });
+      void qc.invalidateQueries({ queryKey: ["hmo-desk"] });
+      void qc.invalidateQueries({ queryKey: ["hospital-billing-stats"] });
+    },
+  });
 
   const kpis = [
     { label: "HMO patients on the queue", value: s.on_queue ?? 0, icon: <Users className="h-4 w-4" /> },
@@ -146,7 +169,7 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/billing?payer=hmo")}><ReceiptText className="h-4 w-4" /> HMO bills</Button>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/billing?payer=hmo&status=all")}><ReceiptText className="h-4 w-4" /> HMO bills</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setHistoryOpen(true)}><FileText className="h-4 w-4" /> Claims history</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void refetch()}>
             <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} /> Refresh
@@ -173,6 +196,35 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
         <label className="text-xs font-medium text-foreground/75">Date of birth<Input type="date" className="mt-1 h-9 w-[150px]" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} /></label>
         {filtered && <Button size="sm" variant="ghost" className="h-9" onClick={() => setF(none)}>Clear</Button>}
       </div>
+      <Card className={toConfirm.length ? "border-green-600/40" : undefined} data-tour-id="hmo-to-confirm"><CardContent className="p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+          <div><p className="text-sm font-semibold">Signed, to confirm ({toConfirm.length})</p>
+            <p className="text-xs text-foreground/70">The patient has signed the claims form. Check it and confirm. They stay here until you do, also after they go home.</p></div>
+          {clear.length > 1 && <Button size="sm" disabled={confirmMut.isPending} onClick={() => { if (window.confirm(`Confirm ${clear.length} signed claims with nothing outstanding?`)) confirmMut.mutate(clear); }}>
+            {confirmMut.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <BadgeCheck className="mr-1.5 h-4 w-4" />}Confirm all {clear.length}</Button>}
+        </div>
+        {toConfirm.length === 0 ? <p className="py-6 text-center text-sm text-foreground/70">{isLoading ? "Loading…" : find.term || filtered ? "No signed claim matches." : "Nothing waiting. A claim comes here as soon as the patient signs."}</p> : (
+          <Table>
+            <TableHeader><TableRow><TableHead>Patient</TableHead><TableHead>HMO · card</TableHead><TableHead>Signed</TableHead><TableHead className="text-right">HMO share</TableHead><TableHead /></TableRow></TableHeader>
+            <TableBody>
+              {toConfirm.map((r) => (
+                <TableRow key={r.encounter_id} className="cursor-pointer hover:bg-muted/60" onClick={() => setOpenId(r.encounter_id)}>
+                  <TableCell><div className="font-semibold">{r.patient_name}</div><div className="font-mono text-xs text-foreground/70"><Mrn v={r.mrn} />{r.queue_number ? ` · ${r.queue_number}` : ""}</div>
+                    {look(r) && <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">Check first: {look(r)}</div>}</TableCell>
+                  <TableCell><div className="font-medium">{r.hmo_name ?? "—"}</div><div className="font-mono text-xs text-foreground/70">{r.membership_id ?? "no card no."}</div></TableCell>
+                  <TableCell className="whitespace-nowrap text-xs">{when(r.signed_at) || "At the pharmacy"}</TableCell>
+                  <TableCell className="text-right font-semibold">{naira(r.hmo_share)}</TableCell>
+                  <TableCell className="w-[1%] whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                    <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => window.open(`#/hospital/encounter/${r.encounter_id}/claims-form`, "_blank")}>Claims form</Button>
+                    <Button size="sm" variant={look(r) ? "outline" : "default"} className="h-8 text-xs" disabled={confirmMut.isPending} onClick={() => confirmMut.mutate([r])}>Confirm</Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent></Card>
+
       <Card><CardContent className="p-0">
         <div className="border-b px-4 py-2.5 text-sm font-semibold">On the queue now ({active.length})</div>
         {isLoading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>

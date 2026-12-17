@@ -110,7 +110,9 @@ function HowCountingWorks({ open: start = false }: { open?: boolean }) {
 const openReceipt = (e: Dict) => {
   // the printed receipt (or the bill, for a refund); a patient-card deposit opens from the patient's card
   if (e.kind === "payment" && e.bill_id) window.open(`#/hospital/billing/${e.bill_id}/invoice?receipt=${e.id}`, "_blank");
+  else if (e.kind === "deposit" && e.patient_id) window.open(`#/hospital/patient-card/${e.patient_id}/receipt/${e.id}`, "_blank");
 };
+const hasReceipt = (e: Dict) => (e.kind === "payment" && e.bill_id) || (e.kind === "deposit" && e.patient_id);
 
 function Receipts({ entries }: { entries: Dict[] }) {
   if (!entries?.length) return <p className="py-6 text-center text-sm text-muted-foreground">No money received on this day.</p>;
@@ -122,10 +124,10 @@ function Receipts({ entries }: { entries: Dict[] }) {
       </TableRow></TableHeader>
       <TableBody>
         {entries.map((e) => (
-          <TableRow key={`${e.kind}-${e.id}`} className={cn(e.void && "text-muted-foreground line-through", e.kind === "payment" && e.bill_id && "cursor-pointer hover:bg-muted/50")}
-                    title={e.kind === "payment" && e.bill_id ? "Open the receipt" : undefined} onClick={() => openReceipt(e)}>
+          <TableRow key={`${e.kind}-${e.id}`} className={cn(e.void && "text-muted-foreground line-through", hasReceipt(e) && "cursor-pointer hover:bg-muted/50")}
+                    title={hasReceipt(e) ? "Open the receipt" : undefined} onClick={() => openReceipt(e)}>
             <TableCell className="text-xs">{time(e.at)}</TableCell>
-            <TableCell className="font-mono text-xs">{e.kind === "payment" && e.bill_id ? <span className="text-primary underline underline-offset-2">{e.number}</span> : e.number}</TableCell>
+            <TableCell className="font-mono text-xs">{hasReceipt(e) ? <span className="text-primary underline underline-offset-2">{e.number}</span> : e.number}</TableCell>
             <TableCell className="text-xs">{e.patient}{e.mrn && <span className="ml-1 text-muted-foreground"><Mrn v={e.mrn} /></span>}</TableCell>
             <TableCell className="text-xs">{e.kind === "deposit" ? "Patient card deposit" : e.kind === "refund" ? `Refund on ${e.bill_number ?? "bill"}` : e.bill_number ?? "—"}
               {e.entity === "SCANCARE" && <Badge variant="outline" className="ml-1 text-[10px]">Scancare</Badge>}</TableCell>
