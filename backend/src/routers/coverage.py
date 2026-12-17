@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/coverage", tags=["Coverage"])
 
+# who keeps the HMOs, their plans, cover and prices: the HMO desk does it every day (client, 17 Dec 2026)
+_HMO_TEAM = ("admin", "hmo", "finance", "management")
+
 
 class HMOCreate(BaseModel):
     name: str = Field(..., min_length=1)
@@ -176,7 +179,7 @@ def list_hmos(active_only: bool = True, user=Depends(verify_jwt)):
 
 
 @router.post("/hmos", status_code=201)
-def create_hmo(payload: HMOCreate, user=Depends(require_role("admin"))):
+def create_hmo(payload: HMOCreate, user=Depends(require_role(*_HMO_TEAM))):
     data = payload.model_dump(exclude_none=True)
     try:
         result = db.table(TABLE_HMOS).insert(data).execute()
@@ -189,7 +192,7 @@ def create_hmo(payload: HMOCreate, user=Depends(require_role("admin"))):
 
 
 @router.patch("/hmos/{hmo_id}")
-def update_hmo(hmo_id: int, payload: HMOUpdate, user=Depends(require_role("admin"))):
+def update_hmo(hmo_id: int, payload: HMOUpdate, user=Depends(require_role(*_HMO_TEAM))):
     existing = db.table(TABLE_HMOS).select("id").eq("id", hmo_id).limit(1).execute()
     if not existing.data:
         raise HTTPException(status_code=404, detail=f"HMO {hmo_id} not found")
@@ -216,7 +219,7 @@ def list_hmo_plans(hmo_id: int, active_only: bool = True, user=Depends(verify_jw
 
 
 @router.post("/hmos/{hmo_id}/plans", status_code=201)
-def create_hmo_plan(hmo_id: int, payload: HMOPlanCreate, user=Depends(require_role("admin"))):
+def create_hmo_plan(hmo_id: int, payload: HMOPlanCreate, user=Depends(require_role(*_HMO_TEAM))):
     hmo = db.table(TABLE_HMOS).select("id").eq("id", hmo_id).limit(1).execute()
     if not hmo.data:
         raise HTTPException(status_code=404, detail=f"HMO {hmo_id} not found")
@@ -491,7 +494,7 @@ def update_patient_insurance(policy_id: int, payload: PatientInsuranceUpdate, us
 
 
 @router.post("/rules", status_code=201)
-def create_coverage_rule(payload: CoverageRuleCreate, user=Depends(require_role("admin"))):
+def create_coverage_rule(payload: CoverageRuleCreate, user=Depends(require_role(*_HMO_TEAM))):
     if payload.coverage_type not in COVERAGE_TYPES_ALLOWED:
         raise HTTPException(status_code=422, detail=f"coverage_type must be one of {sorted(COVERAGE_TYPES_ALLOWED)}")
     if payload.limit_type not in LIMIT_TYPES_ALLOWED:
@@ -519,7 +522,7 @@ def list_coverage_rules(hmo_id: Optional[int] = None, service_id: Optional[int] 
 
 
 @router.patch("/rules/{rule_id}")
-def update_coverage_rule(rule_id: int, payload: CoverageRuleUpdate, user=Depends(require_role("admin"))):
+def update_coverage_rule(rule_id: int, payload: CoverageRuleUpdate, user=Depends(require_role(*_HMO_TEAM))):
     if payload.coverage_type and payload.coverage_type not in COVERAGE_TYPES_ALLOWED:
         raise HTTPException(status_code=422, detail=f"coverage_type must be one of {sorted(COVERAGE_TYPES_ALLOWED)}")
     if payload.limit_type and payload.limit_type not in LIMIT_TYPES_ALLOWED:
@@ -977,7 +980,7 @@ def _match_tariff_rows(rows: List[Dict]) -> List[Dict]:
 def preview_tariff_import(
     hmo_id: int,
     file: UploadFile = File(...),
-    user=Depends(require_role("admin")),
+    user=Depends(require_role(*_HMO_TEAM)),
 ):
     """Read a tariff spreadsheet and show what WOULD change. Writes nothing."""
     hmo = db.table(TABLE_HMOS).select("id,name").eq("id", hmo_id).limit(1).execute()
@@ -1041,7 +1044,7 @@ class TariffCommit(BaseModel):
 def commit_tariff_import(
     hmo_id: int,
     payload: TariffCommit,
-    user=Depends(require_role("admin")),
+    user=Depends(require_role(*_HMO_TEAM)),
 ):
     """Write the rows the user reviewed. Only the three catalogue columns are
     accepted, so a crafted payload cannot write to an arbitrary column."""
@@ -1418,15 +1421,7 @@ def visit_services(encounter_id: int, user=Depends(verify_jwt)):
     """The visit's billed services with who pays each and where the HMO check stands."""
     from src.services import hmo_review
     out = hmo_review.visit_services(encounter_id)
-    out["off_price"] = hmo_review.off_price(encounter_id) if out["is_hmo"] else []
     return out
-
-
-@router.post("/visits/{encounter_id}/hmo-prices")
-def use_hmo_prices(encounter_id: int, user=Depends(require_role("admin", "finance", "hmo", "management", "cashier"))):
-    """The visit's open bills go to the HMO's own prices."""
-    from src.services import hmo_review
-    return hmo_review.put_at_hmo_prices(encounter_id, user)
 
 
 @router.post("/bill-items/{item_id}/decision")

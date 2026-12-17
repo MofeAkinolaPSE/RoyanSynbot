@@ -564,7 +564,7 @@ class CardImport(BaseModel):
     rows: list[CardRow] = Field(..., min_length=1, max_length=5000)
 
 
-@router.post("/card-numbers/import", dependencies=[Depends(require_role("admin", "management"))])
+@router.post("/card-numbers/import", dependencies=[Depends(require_role("admin", "management", "receptionist", "ops"))])
 def import_card_numbers(payload: CardImport, user=Depends(verify_jwt)):
     """Card numbers from a file (the old system's). Only patients without one get it: what the staff typed is never changed."""
     from src.fin.db import q as _q, tx as _tx

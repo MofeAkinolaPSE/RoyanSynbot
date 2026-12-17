@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { ClaimBadge, naira, fmtDate, BILL_STATUSES, CLAIM_STATUSES, OPEN_BILL_STATUSES } from "@/components/billing/billing-shared";
 import { DoneTodayCard, doneToday, type DoneRow } from "@/components/shared/DoneTodayCard";
 import { PatientBillingHistory } from "@/components/billing/PatientBillingHistory";
+import { PricesToSet, useCanSetPrices, useMissingPrices } from "@/components/billing/PricesToSet";
 import { WardRatesCard } from "@/components/billing/WardRatesCard";
 import { RoomRatesCard } from "@/components/billing/RoomRatesCard";
 import { DiscountApprovalsCard } from "@/components/billing/DiscountApprovalsCard";
@@ -202,13 +203,15 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   const waitingTests = unbilled.filter((e) => isServiceOnly(e) && !e.unbilled_orders);
   const chooseTests = (e: UnbilledEncounter) =>
     setServiceWalkIn({ vaccine: e.visit_purpose === "immunisation", id: e.patient_id, patient_name: e.patient_name, patient_mrn: e.patient_mrn });
+  const canSetPrices = useCanSetPrices();
+  const missing = useMissingPrices(canSetPrices && !patientIdFilter);
   // Bill a visit's waiting orders with their prices and links (the same as the doctor's send-to-cashier).
   const billOrdersMut = useMutation({
     mutationFn: (encounterId: number) => api.hospital.billing.sendToCashier(encounterId),
     onSuccess: (r: any) => {
       const bills: any[] = r?.bills ?? [];
       toast({ title: bills.length ? `Billed: ${bills.map((b: any) => b?.bill_number).filter(Boolean).join(", ")}` : "Nothing left to bill",
-        description: r?.unpriced?.length ? `No price on file for ${r.unpriced.join(", ")}: set it on the bill.` : undefined });
+        description: r?.unpriced?.length ? `No price on file for ${r.unpriced.join(", ")}: set it under Prices to set.` : undefined });
       void refetchUnbilled();
       void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
     },
@@ -373,6 +376,9 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           </TabsTrigger>
           {scancare && <TabsTrigger value="report" data-tour-id="scancare-report-tab">Daily sales report</TabsTrigger>}
           {!patientIdFilter && <TabsTrigger value="day" data-tour-id="billing-day-tab">End of day</TabsTrigger>}
+          {!patientIdFilter && canSetPrices && <TabsTrigger value="prices" className="gap-1.5">
+            Prices to set{(missing.data?.count ?? 0) > 0 && <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">{missing.data!.count}</span>}
+          </TabsTrigger>}
         </TabsList>
 
         {/* Bills tab */}
@@ -571,6 +577,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
         <TabsContent value="day" className="space-y-4">
           <CashierDayPanel />
         </TabsContent>
+        {canSetPrices && <TabsContent value="prices"><PricesToSet /></TabsContent>}
       </Tabs>
 
       {scancare && <WalkInBill open={!!scancareWalkIn} initialClient={scancareWalkIn === true ? null : scancareWalkIn}

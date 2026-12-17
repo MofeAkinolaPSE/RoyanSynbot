@@ -90,14 +90,7 @@ export function HmoServicesCheck({ encounterId, title = "What the HMO covers", c
     onSuccess: (_d, p) => done(p.approved ? "Approved by the HMO - back on the claim" : "Declined by the HMO - the patient pays"),
     onError: fail,
   });
-  const reprice = useMutation({
-    mutationFn: () => api.hospital.coverage.useHmoPrices(encounterId),
-    onSuccess: (r) => done(`${r.lines} line${r.lines === 1 ? "" : "s"} now at the HMO's own price`),
-    onError: fail,
-  });
-  const off: any[] = (data?.off_price ?? []).flatMap((b: any) => b.lines);
-  const canReprice = canDecide || (roles ?? []).some((r) => ["cashier", "management"].includes(String(r).toLowerCase()));
-  const busy = decide.isPending || request.isPending || answer.isPending || reprice.isPending;
+  const busy = decide.isPending || request.isPending || answer.isPending;
 
   if (isLoading) return null;
   if (!data?.is_hmo || services.length === 0) return null;
@@ -126,15 +119,6 @@ export function HmoServicesCheck({ encounterId, title = "What the HMO covers", c
         {sm.unchecked ? ` · ${sm.unchecked} not checked yet` : ""}{sm.approval_requested ? ` · ${sm.approval_requested} awaiting the HMO` : ""}.
         {canDecide ? " Mark anything the plan does not cover before the claims form goes out." : atCounter ? " If the patient wants to pay for one of these themselves, press Patient pays on it: the HMO is charged for the rest." : " The HMO team marks what the plan covers; you can ask for approval of a needed service it does not."}
       </p>
-      {off.length > 0 && (
-        <div className="space-y-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span><b>{off.length} line{off.length === 1 ? " is" : "s are"} not at {data.hmo_name ?? "the HMO"}'s price.</b></span>
-            {canReprice && <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => reprice.mutate()}>{reprice.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Use the HMO's prices</Button>}
-          </div>
-          <ul className="text-xs text-foreground/80">{off.slice(0, 6).map((l, i) => <li key={i}>{l.description}: {naira(l.now)} on the bill, {naira(l.hmo_price)} agreed</li>)}{off.length > 6 && <li>and {off.length - 6} more</li>}</ul>
-        </div>
-      )}
       <div className="divide-y rounded-md border">
         {services.map((s) => (
           <div key={s.id} className={cn("space-y-2 p-2.5", s.hmo_decision === "not_covered" && "bg-red-50/60 dark:bg-red-500/5")}>

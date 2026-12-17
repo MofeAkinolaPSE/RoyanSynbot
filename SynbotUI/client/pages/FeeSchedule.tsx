@@ -23,6 +23,7 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { ConsultationFees } from "@/components/billing/ConsultationFees";
+import { PricesToSet } from "@/components/billing/PricesToSet";
 import { VisitTypeRules } from "@/components/billing/VisitTypeRules";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 
@@ -125,6 +126,8 @@ export default function FeeSchedule() {
           </Button>
         </div>
       </div>
+
+      <PricesToSet />
 
       <ConsultationFees />
 

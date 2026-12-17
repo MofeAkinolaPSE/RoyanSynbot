@@ -236,15 +236,15 @@ def visit_services(encounter_id: int) -> Dict[str, Any]:
 
 
 def off_price(encounter_id: int) -> List[Dict[str, Any]]:
-    """The visit's bills whose HMO lines are not at the HMO's own price, and can still be corrected (nothing paid, no
-    claim sent): [{billing_id, bill_number, lines: [{description, now, hmo_price}]}]."""
+    """The visit's bills with lines not at the HMO's own price, whoever pays them, that can still be corrected (nothing
+    paid, no claim sent): [{billing_id, bill_number, lines: [{description, now, hmo_price}]}]."""
     from src.services.stage_billing import _at_visit_prices
     from src.services.stay_billing import _joinable
     out = []
     with tx() as conn:
         enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
         for bid in _joinable(conn, encounter_id, "ROYAN") if enc else []:
-            rows = q(conn, "SELECT * FROM royan_bill_items WHERE billing_id=%s AND covered_amount > 0 AND hmo_decision IS NULL ORDER BY id", (bid,))
+            rows = q(conn, "SELECT * FROM royan_bill_items WHERE billing_id=%s ORDER BY id", (bid,))
             was = [_f(r["unit_price"]) for r in rows]
             lines = [{"description": r["description"], "now": w, "hmo_price": _f(r["unit_price"])}
                      for r, w in zip(_at_visit_prices(conn, enc, rows), was) if abs(_f(r["unit_price"]) - w) > 0.009]
@@ -264,6 +264,34 @@ def put_at_hmo_prices(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]
         revise_bill(b["billing_id"], BillReviseRequest(keep=keep, reason="put at the HMO's own prices"), user)
         changed += len(b["lines"])
     return {"ok": True, "lines": changed}
+
+
+_LEFT_ALONE: set = set()       # bills that did not settle at the HMO's price: not tried again and again
+
+
+def price_sweep() -> int:
+    """An HMO's patient is always charged the HMO's price (client, 17 Dec 2026), without anybody pressing anything: open
+    bills raised before a price was agreed, or before the HMO was put on the visit, are raised again at it."""
+    import logging
+    with tx() as conn:
+        visits = [int(r["encounter_id"]) for r in q(conn, """
+            SELECT DISTINCT b.encounter_id FROM royan_billing b JOIN royan_encounters e ON e.id = b.encounter_id
+            WHERE b.external_source IS NULL AND b.entity = 'ROYAN' AND b.status IN ('pending', 'disputed') AND b.billed_at > now() - interval '60 days'
+              AND b.billed_at < now() - interval '2 minutes' AND e.external_source IS NULL
+              AND (e.payer_type IN ('hmo', 'staff') OR EXISTS (SELECT 1 FROM royan_patient_insurance i WHERE i.patient_id = e.patient_id AND i.is_primary AND i.status = 'active'))
+              AND NOT EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void')""")]
+    n = 0
+    for eid in visits:
+        try:
+            off = [b for b in off_price(eid) if b["billing_id"] not in _LEFT_ALONE]
+            if not off:
+                continue
+            n += put_at_hmo_prices(eid, {"sub": "system", "roles": ["admin"]})["lines"]
+            _LEFT_ALONE.update(b["billing_id"] for b in off_price(eid))
+        except Exception:
+            _LEFT_ALONE.update(b["billing_id"] for b in off)
+            logging.getLogger(__name__).exception("HMO prices on visit %s", eid)
+    return n
 
 
 def open_requests() -> List[Dict[str, Any]]:

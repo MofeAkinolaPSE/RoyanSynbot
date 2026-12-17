@@ -40,6 +40,7 @@ import { MyRequisitionsCard } from "@/components/pharmacy/Requisitions";
 import { RecentNursingNotes } from "@/components/nursing/RecentNursingNotes";
 import { NursingWorklist } from "@/components/nursing/NursingWorklist";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
+import { MedicationRound } from "@/components/wards/DrugChart";
 import { BedWorkspacePanel } from "@/components/wards/BedWorkspacePanel";
 
 function fmtDate(ts?: string) {
@@ -266,14 +267,6 @@ function NursingStation() {
     staleTime: 30_000,
   });
   const critFlags: any[] = Array.isArray(critLabData?.critical_results) ? critLabData.critical_results : [];
-
-  const { data: medQueueData, isLoading: medQueueLoading } = useQuery({
-    queryKey: ["nurse-med-queue"],
-    queryFn: () => api.hospital.pharmacy.administrationQueue(),
-    refetchInterval: 30_000,
-    staleTime: 30_000,
-  });
-  const medQueue: any[] = Array.isArray(medQueueData?.queue) ? medQueueData.queue : [];
 
   const { data: theatreInTheatreData, isLoading: theatreInTheatreLoading } = useQuery({
     queryKey: ["nurse-theatre-in-theatre"],
@@ -540,49 +533,7 @@ function NursingStation() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <Pill className="h-4 w-4 text-purple-500" />
-              Medications to Administer
-            </CardTitle>
-            <Button variant="ghost" size="sm" asChild className="h-7 text-xs gap-1">
-              <Link to="/hospital/pharmacy"><ArrowRight className="h-3 w-3" /> Pharmacy</Link>
-            </Button>
-          </CardHeader>
-          <CardContent className="p-0">
-            {medQueueLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-              </div>
-            ) : medQueue.length === 0 ? (
-              <p className="px-4 py-6 text-sm text-center text-muted-foreground">No medications pending administration</p>
-            ) : (
-              <>
-                <ul className="divide-y divide-border">
-                  {medQueue.slice(0, 8).map((m: any) => (
-                    <li key={m.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
-                      <div>
-                        <p className="text-xs font-medium">{m.drug_name} {m.dosage ? `· ${m.dosage}` : ""}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {m.patient_name ?? `Patient #${m.patient_id}`} · {m.route ?? "—"}
-                        </p>
-                      </div>
-                      {m.patient_mrn && (
-                        <Button variant="outline" size="sm" asChild className="h-6 px-2 text-xs border-primary/40 text-primary shrink-0">
-                          <Link to={`/hospital/patients/${m.patient_mrn}`}>PCE</Link>
-                        </Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <p className="px-4 py-2 text-xs text-muted-foreground border-t">
-                  Shows first dose not yet given only — doesn't track later scheduled doses.
-                </p>
-              </>
-            )}
-          </CardContent>
-        </Card>
+        <MedicationRound onOpenBed={setStationBed} />
 
         <Card>
           <CardHeader className="pb-2 flex flex-row items-center justify-between">
@@ -757,7 +708,7 @@ function NursingStation() {
           nursing record — so a nurse configures the bed and charts the patient
           without leaving the station. */}
       {stationBed && (
-        <BedWorkspacePanel bed={stationBed} onClose={() => setStationBed(null)} />
+        <BedWorkspacePanel key={`${stationBed.id}${stationBed.page ?? ""}`} bed={stationBed} initialPage={stationBed.page} role="nurse" onClose={() => setStationBed(null)} />
       )}
 
       {/* ── Nursing Workspace panel (inline active-inpatient charting) ───── */}

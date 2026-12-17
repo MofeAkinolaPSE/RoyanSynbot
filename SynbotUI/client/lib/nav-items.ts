@@ -645,8 +645,6 @@ const SECTIONS: NavItem[] = [
   folder("Billing, Cashier & HMO", Receipt,
     "Patient bills and cashier payments, the HMO desk (cover checks, approvals and claims) and Patient Relations, the HMO and corporate payer accounts. Its own home, apart from the books (user, 6 Dec).",
     [...billingHmo.map((c) => ({ ...c, roles: c.roles ?? page("Finance").roles })),
-     // Scancare's own cashier, the same page for its own bills (client, 17 Dec 2026)
-     child("Scancare Billing & Cashier"),
      // The HMO and corporate payer accounts (what each owes, follow-ups) - user, 6 Dec.
      child("Patient Relations")]),
 
@@ -661,7 +659,10 @@ const SECTIONS: NavItem[] = [
 
   // A dedicated, entitlement-gated module (not a role folder) — only users granted it on User Access see it.
   page("Clinical Follow-up"),
-  page("Scancare (Radiology)"),
+  // Scancare in one place: its imaging work and its own cashier (client, 17 Dec 2026)
+  folder("Scancare", ScanLine,
+    "Everything Scancare: the imaging worklist, reports, referring doctors and their rebates, and Scancare's own billing and cashier.",
+    [child("Scancare (Radiology)", { label: "Imaging & referrals" }), child("Scancare Billing & Cashier", { label: "Billing & cashier" })], { tourEssential: true }),
   { ...page("Finance"), children: financeChildren.filter((c) => !FRONT_OF_HOUSE_MONEY.includes(c.href)) },
   page("HR"),
 

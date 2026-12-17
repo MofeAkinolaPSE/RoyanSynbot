@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { InvestigationList } from "@/components/doctor/MyInvestigationsCard";
-import { useMyInvestigations } from "@/components/doctor/use-my-investigations";
+import { useMyInvestigations, type Investigation } from "@/components/doctor/use-my-investigations";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -124,8 +124,15 @@ function DoctorPatients() {
     refetchInterval: 30_000,
     staleTime: 10_000,
   });
+  // Called in but not begun yet: they stay on this list, so the doctor begins from here and never has to open the queue.
+  const { data: calledData } = useQuery({
+    queryKey: ["doctor-ready-queue", "called"],
+    queryFn: () => api.hospital.queue.list({ status: "called", within_hours: 24 } as any),
+    refetchInterval: 30_000,
+    staleTime: 10_000,
+  });
   const isEmergency = (e: any) => e.arrival_priority === "emergency" || e.triage_level === "immediate";
-  const readyForDoctor: any[] = [...(emergencyData?.encounters ?? []).filter(isEmergency), ...(readyData?.encounters ?? [])]
+  const readyForDoctor: any[] = [...(emergencyData?.encounters ?? []).filter(isEmergency), ...(calledData?.encounters ?? []), ...(readyData?.encounters ?? [])]
     .sort((a: any, b: any) => Number(isEmergency(b)) - Number(isEmergency(a)));
 
   // Real-time: re-fetch queue on any encounter event
@@ -163,6 +170,22 @@ function DoctorPatients() {
     },
   });
 
+  // A result is back and the doctor wants the patient: called in if they are waiting, else the front desk rings them.
+  const readyMut = useMutation({
+    mutationFn: (r: Investigation) => api.hospital.queue.resultsReady(r.encounterId!, { test: r.label }),
+    onSuccess: (d, r) => {
+      toast({ title: d.called_in ? `${r.patient} is called in` : `The front desk is asked to ring ${r.patient}`,
+        description: d.called_in ? "It shows on the waiting-room board, and the front desk is told." : d.phone ? `Their number is ${d.phone}.` : "There is no phone number on their record." });
+      void qc.invalidateQueries({ queryKey: ["doctor-encounters", doctorStaffId] });
+    },
+    onError: async (e: any) => {
+      if (await showVisitHold(e)) return;
+      toast({ title: "Could not call the patient", description: e.message, variant: "destructive" });
+    },
+  });
+  const openResult = (r: Investigation) =>
+    setOpdPanelEnc({ id: r.encounterId, mrn: r.mrn, patient_id: r.patientId, patient_name: r.patient, status: "awaiting_results", tab: "results" });
+
   // My investigations: the same lists and counts as the Workstation card (results I have not opened,
   // what is still out, what I requested today).
   const inv = useMyInvestigations();
@@ -188,7 +211,7 @@ function DoctorPatients() {
   const activeEncounters = useMemo(() => {
     const list = Array.isArray(encData?.encounters) ? encData.encounters : [];
     return list.filter((e: any) =>
-      ["consulting", "lab_ordered", "pharmacy_dispensing"].includes(e.status),
+      ["consulting", "lab_ordered", "awaiting_results", "pharmacy_dispensing"].includes(e.status),
     );
   }, [encData]);
 
@@ -286,7 +309,7 @@ function DoctorPatients() {
                     <TableHead>Patient</TableHead>
                     <TableHead className="hidden md:table-cell">Complaint</TableHead>
                     <TableHead className="w-14">Wait</TableHead>
-                    <TableHead className="w-44">Actions</TableHead>
+                    <TableHead className="w-56">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -297,7 +320,7 @@ function DoctorPatients() {
                       return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
                     })();
                     return (
-                      <TableRow key={enc.id} className="hover:bg-muted/30">
+                      <TableRow key={enc.id} className="cursor-pointer hover:bg-muted/50" title="Open this patient's workspace" onClick={() => setOpdPanelEnc(enc)}>
                         <TableCell className="font-mono text-xs font-bold text-primary">
                           {enc.queue_number ?? String(enc.id).slice(0, 6)}
                         </TableCell>
@@ -307,6 +330,7 @@ function DoctorPatients() {
                               {enc.patient_name ?? <span className="text-muted-foreground italic text-xs">Unknown</span>}
                             </span>
                             {enc.mrn && <span className="font-mono text-xs text-muted-foreground"><Mrn v={enc.mrn} /></span>}
+                            {enc.status === "called" && <span className="w-fit rounded bg-cyan-600 px-1.5 text-xs font-semibold text-white">Called in</span>}
                             {isEmergency(enc) && <span className="w-fit rounded bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground">Emergency</span>}
                           </div>
                         </TableCell>
@@ -317,8 +341,8 @@ function DoctorPatients() {
                           <Clock className="inline h-3 w-3 mr-1" />{wait}
                         </TableCell>
                         <TableCell>
-                          <div className="flex gap-1.5">
-                            {enc.status !== "triaged" && <Button size="sm" variant="outline"
+                          <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            {!["triaged", "called"].includes(enc.status) && <Button size="sm" variant="outline"
                               className="h-7 px-2 text-xs gap-1 border-cyan-500/40 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10"
                               onClick={() => callMut.mutate(enc)}
                               disabled={callMut.isPending}>
@@ -328,10 +352,10 @@ function DoctorPatients() {
                               className="h-7 px-2 text-xs gap-1 bg-blue-600 hover:bg-blue-700"
                               onClick={() => consultMut.mutate(enc)}
                               disabled={consultMut.isPending}>
-                              {consultMut.isPending
+                              {consultMut.isPending && consultMut.variables?.id === enc.id
                                 ? <Loader2 className="h-3 w-3 animate-spin" />
                                 : <Play className="h-3 w-3" />}
-                              Begin
+                              Begin consultation
                             </Button>
                           </div>
                         </TableCell>
@@ -456,7 +480,7 @@ function DoctorPatients() {
                 </TableHeader>
                 <TableBody>
                   {activeEncounters.map((enc: any) => (
-                    <TableRow key={enc.id}>
+                    <TableRow key={enc.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setOpdPanelEnc(enc)}>
                       <TableCell>
                         <div className="flex items-center gap-2">
                           <User className="h-3.5 w-3.5 text-muted-foreground" />
@@ -474,7 +498,7 @@ function DoctorPatients() {
                       <TableCell>
                         {enc.mrn && (
                           <Button variant="outline" size="sm" className="h-6 px-2 text-xs border-primary/40 text-primary hover:bg-primary/10"
-                            onClick={() => setOpdPanelEnc(enc)}>
+                            onClick={(e) => { e.stopPropagation(); setOpdPanelEnc(enc); }}>
                             Workspace
                           </Button>
                         )}
@@ -505,13 +529,22 @@ function DoctorPatients() {
             )}
           </CardHeader>
           <CardContent className="p-0">
-            <p className="border-b px-4 pb-2 text-xs text-muted-foreground">A result leaves this list once you open it or press Seen.</p>
+            <p className="border-b px-4 pb-2 text-xs text-muted-foreground">Call patient tells the front desk and the waiting room you are ready to review it. A result leaves this list once you open it or press Seen.</p>
             <InvestigationList rows={inv.back} mode="back" limit={8} loading={inv.loading} empty="Nothing new to read."
               onSeen={(r) => inv.markSeen.mutate([r])} actions={(r) => (
-                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-primary" title="Text / email the patient that this result is ready"
-                  onClick={(e) => { e.stopPropagation(); if (r.patientId) setNotifyTarget({ patientId: r.patientId, name: r.patient, test: r.label }); }}>
-                  Notify
-                </Button>
+                <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                  {r.encounterId && r.mrn && <>
+                    <Button variant="outline" size="sm" className="h-7 px-2 text-xs" title="Open the visit: results, notes and prescriptions" onClick={() => openResult(r)}>Workspace</Button>
+                    <Button size="sm" className="h-7 gap-1 bg-teal-700 px-2 text-xs text-white hover:bg-teal-800" disabled={readyMut.isPending}
+                      title="You are ready to review this result: the patient is called in, or the front desk rings them" onClick={() => readyMut.mutate(r)}>
+                      {readyMut.isPending && readyMut.variables?.key === r.key ? <Loader2 className="h-3 w-3 animate-spin" /> : <PhoneCall className="h-3 w-3" />} Call patient
+                    </Button>
+                  </>}
+                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-primary" title="Text or email the patient that this result is ready"
+                    onClick={() => { if (r.patientId) setNotifyTarget({ patientId: r.patientId, name: r.patient, test: r.label }); }}>
+                    Text
+                  </Button>
+                </span>
               )} />
           </CardContent>
         </Card>
@@ -624,6 +657,7 @@ function DoctorPatients() {
             queue_number: opdPanelEnc.queue_number,
             status: opdPanelEnc.status,
           }}
+          initialTab={opdPanelEnc.tab}
           onClose={() => setOpdPanelEnc(null)}
         />
       )}

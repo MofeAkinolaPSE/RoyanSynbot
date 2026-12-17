@@ -553,6 +553,23 @@ def lab_stats(user=Depends(verify_jwt)):
     }
 
 
+def _find_orders(text: str, limit: int) -> list:
+    """The lab's search box looks through every order, not only those on the screen (client, 17 Dec 2026)."""
+    from src.fin.db import q as _q, tx as _tx
+    from src.routers.dept_history import _patients_like
+    text = " ".join(text.split())
+    words = text.split()[:6]
+    with _tx() as conn:
+        people = _patients_like(conn, text)
+        tight = "".join(ch for ch in text if ch.isdigit())
+        if len(tight) >= 7:
+            people += [r["id"] for r in _q(conn, "SELECT id FROM royan_patients WHERE regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') LIKE %s LIMIT 50", (f"%{tight[-10:]}",))]
+        return [r["id"] for r in _q(conn, f"""
+            SELECT id FROM royan_lab_orders WHERE external_source IS NULL
+               AND (patient_id = ANY(%s) OR id::text = %s OR ({' AND '.join(['test_name ILIKE %s'] * len(words))}))
+            ORDER BY ordered_at DESC LIMIT %s""", (people, text.lstrip('#'), *[f"%{w}%" for w in words], limit))]
+
+
 @router.get("/orders")
 def list_lab_orders(
     status: Optional[str] = Query(None),
@@ -561,11 +578,15 @@ def list_lab_orders(
     urgency: Optional[str] = Query(None),
     ordered_by: Optional[str] = Query(None, description="Filter to orders placed by this user (JWT sub)"),
     view: Optional[str] = Query(None, pattern="^(active|done)$", description="active: still to do (any day); done: resulted today"),
+    search: Optional[str] = Query(None, max_length=80, description="patient name, MRN, card number or phone, the test, or the order number: any day, any status"),
     limit: int = Query(50, ge=1, le=200),
     user=Depends(verify_jwt),
 ):
+    found = _find_orders(search, limit) if (search or "").strip() else None
     query = db.table(TABLE_LAB_ORDERS).select("*").is_("external_source", None).order("ordered_at", desc=True).limit(limit)
     from src.services.worklist import apply_view
+    if found is not None:
+        query, view = query.in_("id", found or [0]), None      # whatever its state: the box finds it
     query = apply_view(query, view, {"ordered", "sample_collected", "processing", "sent_out"}, {"resulted"}, "updated_at")
     if status:
         query = query.eq("status", status)

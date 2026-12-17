@@ -179,8 +179,9 @@ def at_payer_prices(conn, hmo_id: Any, items: list[dict]) -> list[dict]:
       - an order or a desk service takes the agreed price;
       - a price somebody typed stays as typed: only a typed line still at our list price is changed;
       - a drug takes the payer's price for that product;
-      - a service the payer does not cover keeps our list price and is the patient's to pay (`not_covered`);
-      - a line whose cover was already decided by hand stays as it was decided."""
+      - whoever pays, an HMO's patient is charged the HMO's price (client, 17 Dec 2026): a line the patient pays for
+        themselves, or the HMO does not cover, takes it too. Only what the HMO has no price for stays at our list price;
+      - who pays stays as it was decided: this sets the price only, and marks what the payer's terms do not cover."""
     from src.fin.db import q
     if not hmo_id or not items:
         return items
@@ -197,13 +198,14 @@ def at_payer_prices(conn, hmo_id: Any, items: list[dict]) -> list[dict]:
     for r in rows:
         by_name.setdefault((r["kind"], squash(r["name"])), r)
     for i in items:
-        if i.get("patient_pays") or i.get("not_covered") or i.get("hmo_review") or i.get("category") == "imaging" or i.get("source") == "front_desk_extra":
+        if i.get("category") == "imaging" or i.get("source") == "front_desk_extra":
             continue
+        settled = bool(i.get("patient_pays") or i.get("not_covered") or i.get("hmo_review") or i.get("hmo_decision"))     # who pays is already said
         if (i.get("source"), str(i.get("source_id") or "").split(":")[0]) in drugs:
             d = drugs[(i["source"], str(i["source_id"]).split(":")[0])]
-            if not d["covered"]:
+            if not d["covered"] and not settled:
                 i["not_covered"] = True
-            elif float(d["price"] or 0) > 0:
+            if float(d["price"] or 0) > 0:
                 i["list_price"], i["unit_price"] = float(i.get("unit_price") or 0), float(d["price"])
                 if "priced" in i:
                     i["priced"] = True
@@ -218,8 +220,9 @@ def at_payer_prices(conn, hmo_id: Any, items: list[dict]) -> list[dict]:
         typed = i.get("source") in (None, "", "manual", "inpatient_line")
         if typed and round(listed, 2) != round(float(t["base_price"] or 0), 2):
             continue
-        if not t["covered"]:
+        if not t["covered"] and not settled:
             i["not_covered"] = True
+        if float(t["price"] or 0) <= 0:
             continue
         i["list_price"], i["unit_price"] = listed, float(t["price"])
         if "priced" in i:
@@ -267,6 +270,16 @@ def _drug_lines(conn, hmo_id: int, items: list[dict]) -> dict[tuple, dict]:
 def visit_payer_id(encounter_id: Any, patient_id: Any) -> Any:
     """The HMO or staff scheme whose prices this visit is charged at; None when the patient pays privately."""
     return (insurance_for_visit(int(patient_id), int(encounter_id) if encounter_id else None) or {}).get("hmo_id") if patient_id else None
+
+
+def price_payer_id(encounter_id: Any, patient_id: Any) -> Any:
+    """Whose prices this patient is charged at: the visit's payer, and for an HMO member paying this visit themselves,
+    their HMO all the same (client, 17 Dec 2026). None: our own list."""
+    payer = visit_payer_id(encounter_id, patient_id)
+    if payer or not patient_id:
+        return payer
+    own = (get_active_patient_insurance(int(patient_id)) or {}).get("hmo_id")
+    return None if not own or int(own) in {int(s["id"]) for s in staff_schemes()} else own
 
 
 def insurance_for_visit(patient_id: int, encounter_id: int | None) -> dict[str, Any] | None:

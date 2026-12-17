@@ -317,9 +317,9 @@ def _rx_unit_price(prescription_id: int, rx: dict, formulary_id) -> float:
     """The price per unit for this prescription, so the pharmacist does not type it: what the patient's bill charges
     for it (cashier stage), else the pharmacy price list (stage_billing._drug_price - item rates, formulary, catalogue)."""
     from src.fin.db import q1 as _q1, tx as _tx
-    from src.services.coverage import drug_terms, visit_payer_id
+    from src.services.coverage import drug_terms, price_payer_id
     from src.services.stage_billing import _drug_price
-    payer = None if rx.get("patient_pays") else visit_payer_id(rx.get("encounter_id"), rx.get("patient_id"))
+    payer = price_payer_id(rx.get("encounter_id"), rx.get("patient_id"))      # the HMO's price, whoever pays for this one
     with _tx() as conn:
         billed = _q1(conn, """SELECT unit_price FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
                               WHERE i.source = 'prescription' AND i.source_id = %s AND b.status <> 'void'
@@ -327,7 +327,7 @@ def _rx_unit_price(prescription_id: int, rx: dict, formulary_id) -> float:
         if billed and float(billed["unit_price"] or 0) > 0:
             return round(float(billed["unit_price"]), 2)
         theirs = drug_terms(conn, payer, formulary_id or rx.get("formulary_id"))      # the HMO's own price
-        if theirs["covered"] and theirs["price"]:
+        if theirs["price"]:
             return round(theirs["price"], 2)
         return round(_drug_price(conn, formulary_id or rx.get("formulary_id"), rx.get("drug_name") or ""), 2)
 
@@ -425,7 +425,7 @@ class WhoPays(BaseModel):
 
 @router.post("/prescriptions/{prescription_id}/who-pays", dependencies=[Depends(require_role("pharmacist", "admin", "hmo", "cashier"))])
 def prescription_who_pays(prescription_id: int, payload: WhoPays, user=Depends(verify_jwt)):
-    """A drug the HMO does not cover: the patient pays for it (it goes to the cashier at our price), or the HMO desk asks
+    """A drug the HMO does not cover: the patient pays for it (it goes to the cashier at the HMO's price), or the HMO desk asks
     the HMO. Either way it is held until it is paid or approved."""
     from src.fin.db import q1 as _q1, tx as _tx
     from src.routers.coverage import _books, _review_call
