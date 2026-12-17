@@ -30,6 +30,8 @@ export interface DraftOrder {
   kind: "medication" | "allergy" | "immunization" | "lab" | "radiology" | "procedure";
   label: string;
   payload: Record<string, unknown>;
+  /** Sent from the plan before the note was signed: signing does not send it again. */
+  sent?: boolean;
 }
 
 export interface SoapDraft {

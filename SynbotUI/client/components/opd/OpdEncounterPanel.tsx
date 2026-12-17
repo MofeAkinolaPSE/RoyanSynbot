@@ -34,6 +34,7 @@ import { EncounterResults } from "@/components/opd/EncounterResults";
 import { CalendarPlus, Printer } from "lucide-react";
 import { SignatureReminder } from "@/components/staff/SignatureReminder";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
+import { LastNoteCard, lastNoteOf } from "@/components/soap/LastNoteCard";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { PastVisits, usePastVisits } from "@/components/opd/PastVisits";
 import { visitDate } from "@/lib/visit-date";
@@ -187,6 +188,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     queryFn: () => api.hospital.queue.listNotes(encounterId),
   });
   const notes: any[] = notesData?.notes ?? [];
+  const lastNote = lastNoteOf(notes, pastVisits.flatMap((v: any) => v.notes ?? []));
 
   const { data: problemsData } = useQuery({
     queryKey: ["opd-panel-problems", initialEncounter.patient_id],
@@ -841,9 +843,11 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       </p>
                     </div>
                   )}
+                  {lastNote && <LastNoteCard key={lastNote.id} note={lastNote} thisVisit={String(lastNote.encounter_id) === String(encounterId)} encounterId={encounterId}
+                    signatures={notesData?.signatures} patientMrn={initialEncounter.mrn} onChanged={() => { invalidateAll(); void qc.invalidateQueries({ queryKey: ["past-visits-notes"] }); }} />}
                   <div className={cn(admitted && "order-last")}>
                   <SignedNoteList
-                    notes={notes}
+                    notes={notes.filter((n: any) => n.id !== lastNote?.id)}
                     encounterId={encounterId}
                     onChanged={invalidateAll}
                     maxHeight="max-h-[28rem]"

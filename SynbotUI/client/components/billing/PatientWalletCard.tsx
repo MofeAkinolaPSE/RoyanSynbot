@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CreditCard, Loader2, Plus, ArrowDownCircle, ArrowUpCircle } from "lucide-react";
+import { CreditCard, Loader2, Plus, ArrowDownCircle, ArrowUpCircle, Printer } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +19,7 @@ const LOAD_METHODS: [string, string][] = [
 
 interface WalletData {
   balance: string;
-  entries: { on: string; kind: "load" | "spend"; amount: string; method?: string; reference?: string; note?: string; document?: string }[];
+  entries: { on: string; kind: "load" | "spend"; amount: string; method?: string; reference?: string; note?: string; document?: string; receipt_id?: string }[];
 }
 
 /**
@@ -36,16 +36,20 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
   const [method, setMethod] = useState("cash");
   const [reference, setReference] = useState("");
 
+  const [justPaid, setJustPaid] = useState<{ id: string; amount: string } | null>(null);
+  const printReceipt = (id: string) => window.open(`#/hospital/patient-card/${patientId}/receipt/${id}`, "_blank");
+
   const { data, isLoading } = useQuery({
     queryKey: ["patient-wallet", patientId],
     queryFn: () => books.get<WalletData>(`/patients/${patientId}/wallet`),
   });
 
   const topup = useMutation({
-    mutationFn: () => books.post(`/patients/${patientId}/wallet/topup`, {
+    mutationFn: () => books.post<any>(`/patients/${patientId}/wallet/topup`, {
       amount: Number(amount), method, reference: reference.trim() || undefined,
     }),
-    onSuccess: () => {
+    onSuccess: (r: any) => {
+      if (r?.receipt?.id) setJustPaid({ id: String(r.receipt.id), amount });
       toast({ title: "Card loaded", description: `${naira(amount)} added to the patient's card.` });
       setOpen(false); setAmount(""); setReference(""); setMethod("cash");
       qc.invalidateQueries({ queryKey: ["patient-wallet", patientId] });
@@ -75,6 +79,13 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
           <p className="text-2xl font-bold">{isLoading ? "…" : naira(balance)}</p>
           <p className="text-xs text-muted-foreground">Use it at the till with the "Patient card" payment method.</p>
         </div>
+
+        {justPaid && !open && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-green-600/40 bg-green-500/10 px-3 py-2 text-sm">
+            <span className="font-medium">{naira(justPaid.amount)} paid into the card.</span>
+            <Button size="sm" className="h-8 gap-1.5" onClick={() => printReceipt(justPaid.id)}><Printer className="h-3.5 w-3.5" /> Print receipt</Button>
+          </div>
+        )}
 
         {open && (
           <div className="space-y-2 rounded-md border p-3">
@@ -128,6 +139,9 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
                     <span className={cn("shrink-0 font-medium", e.kind === "load" ? "text-green-600" : "text-blue-600")}>
                       {e.kind === "load" ? "+" : "−"}{naira(e.amount)}
                     </span>
+                    {e.kind === "load" && e.receipt_id && (
+                      <Button size="sm" variant="ghost" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => printReceipt(e.receipt_id!)}><Printer className="h-3 w-3" /> Receipt</Button>
+                    )}
                   </li>
                 ))}
               </ul>

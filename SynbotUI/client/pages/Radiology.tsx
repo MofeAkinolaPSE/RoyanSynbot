@@ -42,8 +42,6 @@ import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/Scanc
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { ScancareDashboard, ScancareToBill } from "@/components/radiology/ScancareDashboard";
 import { ScancarePrices } from "@/components/radiology/ScancarePrices";
-import HospitalBilling from "@/pages/HospitalBilling";
-import { ReferredPatients, ReferringDoctors } from "@/components/radiology/ScancareReferrals";
 import {
   StageBadge, UrgencyBadge, ModalityBadge, elapsed, MODALITY_COLORS, URGENCY_LEFT_BORDER,
 } from "@/components/radiology/radiology-shared";
@@ -71,11 +69,17 @@ export default function Radiology() {
   const [walkInOpen, setWalkInOpen] = useState<boolean | any>(false);   // true, or a just-registered client
   const [registerOpen, setRegisterOpen] = useState(false);
   const [walkInBill, setWalkInBill] = useState<any | null>(null);
-  // ?tab=billing opens Scancare's own Billing & cashier (Scancare Books links here)
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(searchParams.get("tab") ?? "dashboard");
   // a link to ?tab=... from inside the page switches the tab too
-  useEffect(() => { const t = searchParams.get("tab"); if (t) setTab(t); }, [searchParams]);
+  const go = useNavigate();
+  useEffect(() => {
+    const t = searchParams.get("tab");
+    // these have their own pages in the Scancare folder (client, 17 Dec 2026); older links still land on them
+    const page = ({ billing: "/hospital/scancare-billing", referrals: "/hospital/scancare/referrals", doctors: "/hospital/scancare/doctors" } as Record<string, string>)[t ?? ""];
+    if (page) go(page, { replace: true });
+    else if (t) setTab(t);
+  }, [searchParams, go]);
   // "active" = still to do, any day; reported scans move to "Reported today" (starts empty each morning)
   const [statusFilter, setStatusFilter]     = useState("active");
   const [modalityFilter, setModalityFilter] = useState("all");
@@ -215,14 +219,11 @@ export default function Radiology() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
-          <TabsTrigger value="billing">Billing & cashier</TabsTrigger>
           <TabsTrigger value="prices">Prices</TabsTrigger>
           <TabsTrigger value="worklist" data-tour-id="radiology-worklist-tab">Worklist</TabsTrigger>
           {recent.data && <TabsTrigger value="recent">Recent studies</TabsTrigger>}
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="tobill">Not yet billed</TabsTrigger>
-          <TabsTrigger value="referrals">Patients referred</TabsTrigger>
-          <TabsTrigger value="doctors">Referring doctors</TabsTrigger>
           <TabsTrigger value="stats">TAT & Volume</TabsTrigger>
           {canManageImages && <TabsTrigger value="images" data-tour-id="radiology-image-server-tab">Image server</TabsTrigger>}
         </TabsList>
@@ -236,9 +237,6 @@ export default function Radiology() {
           )}
         </TabsContent>
         <TabsContent value="history" className="mt-4"><DepartmentHistory dept="radiology" /></TabsContent>
-        <TabsContent value="referrals" className="mt-4"><ReferredPatients /></TabsContent>
-        <TabsContent value="doctors" className="mt-4"><ReferringDoctors /></TabsContent>
-        <TabsContent value="billing" className="mt-4"><HospitalBilling scancare embedded /></TabsContent>
         <TabsContent value="prices" className="mt-4"><ScancarePrices /></TabsContent>
         <TabsContent value="tobill" className="mt-4"><ScancareToBill /></TabsContent>
         <TabsContent value="recent" className="mt-4">
@@ -337,7 +335,7 @@ export default function Radiology() {
                         {/* Actions (walkthrough, 10 Dec 2026): the next step as the main button, images beside it, the
                             rest under More - each opens exactly what it says */}
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                          <WorklistActions group={group} order={order} onOpen={(o, t, m) => openPanel(o, t, m, group)} onBill={() => setTab("billing")} />
+                          <WorklistActions group={group} order={order} onOpen={(o, t, m) => openPanel(o, t, m, group)} onBill={() => go("/hospital/scancare-billing")} />
                         </TableCell>
                       </TableRow>
                       );

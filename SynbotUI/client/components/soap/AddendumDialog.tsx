@@ -69,7 +69,7 @@ export function AddendumDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Amend note</DialogTitle>
+          <DialogTitle>Modify note</DialogTitle>
           <DialogDescription>
             Edit the note below. It will show as modified, with your name, the time and the reason.
           </DialogDescription>

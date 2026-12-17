@@ -52,10 +52,10 @@ export const HELP_HINTS: HelpHint[] = [
   },
   {
     id: "note-signed-lock",
-    title: "Signing is permanent",
+    title: "You can modify a signed note",
     safetyCritical: true,
     body:
-      "Once signed, the text cannot be edited by anyone, including you. This is what makes the note usable as a legal record years later. If you need to correct it, add an addendum — the correction sits with the note and both versions stay readable.",
+      "You can still change your note after signing: open Notes, press Modify this note, change the text and give a short reason. Only the person who wrote a note can modify it, and the first version is kept on the record with the time of the change.",
   },
   {
     id: "note-unsigned",

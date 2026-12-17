@@ -34,6 +34,7 @@ export type SoapAction =
   | { type: "setPlanText"; value: string }
   | { type: "addOrder"; order: DraftOrder }
   | { type: "removeOrder"; tempId: string }
+  | { type: "ordersSent"; tempIds: string[] }
   | { type: "appendTo"; field: "hpc" | "ros" | "general" | "assessmentText" | "planText"; text: string }
   // Merge a whole set of sections into the draft at once — the primitive behind
   // both "apply a full template" and "copy a previous note forward". Every field
@@ -134,6 +135,9 @@ export function soapReducer(state: SoapDraft, action: SoapAction): SoapDraft {
         ...state,
         plan: { ...state.plan, orders: state.plan.orders.filter((o) => o.tempId !== action.tempId) },
       };
+
+    case "ordersSent":
+      return { ...state, plan: { ...state.plan, orders: state.plan.orders.map((o) => (action.tempIds.includes(o.tempId) ? { ...o, sent: true } : o)) } };
 
     case "appendTo": {
       const join = (existing: string) => (existing.trim() ? `${existing.replace(/\s+$/, "")}\n${action.text}` : action.text);

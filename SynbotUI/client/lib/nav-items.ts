@@ -263,6 +263,20 @@ const PAGES: NavItem[] = [
     tourEssential: true,
   },
   {
+    label: "Scancare patients referred",
+    icon: ScanLine,
+    href: "/hospital/scancare/referrals",
+    roles: ["admin", "ops", "nurse", "doctor", "radiology", "management"],
+    tourDescription: "Every client sent to Scancare, with the doctor who sent them and what they came for.",
+  },
+  {
+    label: "Scancare referring doctors",
+    icon: ScanLine,
+    href: "/hospital/scancare/doctors",
+    roles: ["admin", "ops", "nurse", "doctor", "radiology", "management"],
+    tourDescription: "The doctors who send clients to Scancare: their details, the rebate percentage, and what each is owed.",
+  },
+  {
     label: "Scancare Billing & Cashier",
     icon: Receipt,
     href: "/hospital/scancare-billing",
@@ -662,7 +676,8 @@ const SECTIONS: NavItem[] = [
   // Scancare in one place: its imaging work and its own cashier (client, 17 Dec 2026)
   folder("Scancare", ScanLine,
     "Everything Scancare: the imaging worklist, reports, referring doctors and their rebates, and Scancare's own billing and cashier.",
-    [child("Scancare (Radiology)", { label: "Imaging & referrals" }), child("Scancare Billing & Cashier", { label: "Billing & cashier" })], { tourEssential: true }),
+    [child("Scancare (Radiology)", { label: "Scans & worklist" }), child("Scancare patients referred", { label: "Patients referred" }),
+     child("Scancare referring doctors", { label: "Referring doctors & rebates" }), child("Scancare Billing & Cashier", { label: "Billing & cashier" })], { tourEssential: true }),
   { ...page("Finance"), children: financeChildren.filter((c) => !FRONT_OF_HOUSE_MONEY.includes(c.href)) },
   page("HR"),
 

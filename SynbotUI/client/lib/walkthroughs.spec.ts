@@ -148,10 +148,11 @@ describe("content accuracy", () => {
     expect(text).toContain("does not mean the patient has none");
   });
 
-  it("the addendum walkthrough states that notes cannot be edited", () => {
+  it("the modify walkthrough says only the writer can change a note and the first version is kept", () => {
     const w = getWalkthroughById("note-addendum")!;
     const text = w.steps.map((s) => `${s.title} ${s.body}`).join(" ").toLowerCase();
-    expect(text).toContain("cannot be edited");
+    expect(text).toContain("only the person who wrote");
+    expect(text).toContain("first version is kept");
   });
 
   it("the lab walkthrough explains the verify gate", () => {

@@ -40,7 +40,7 @@ def statement(conn, entity_id: str, patient_id: Any, limit: int = 50) -> Dict[st
     """Card balance plus a combined list of loads (receipts) and spends (allocations to bills)."""
     cid = customer_id_for(conn, patient_id)
     loads = q(conn, """SELECT r.receipt_date AS on, r.amount, r.method, r.reference, r.notes,
-                              r.receipt_number, (r.amount + r.wht_amount - r.amount_allocated) AS unapplied
+                              r.id AS receipt_id, r.receipt_number, (r.amount + r.wht_amount - r.amount_allocated) AS unapplied
                        FROM fin_customer_receipts r
                        WHERE r.legal_entity_id=%s AND r.customer_id=%s AND r.status='POSTED'
                        ORDER BY r.receipt_date DESC, r.id DESC LIMIT %s""", (entity_id, cid, limit))
@@ -54,12 +54,29 @@ def statement(conn, entity_id: str, patient_id: Any, limit: int = 50) -> Dict[st
     for r in loads:
         entries.append({"on": str(r["on"]), "kind": "load", "amount": str(money(r["amount"])),
                         "method": r.get("method"), "reference": r.get("reference"),
-                        "note": r.get("notes"), "document": r.get("receipt_number")})
+                        "note": r.get("notes"), "document": r.get("receipt_number"), "receipt_id": str(r["receipt_id"])})
     for sp in spends:
         entries.append({"on": str(sp["on"]), "kind": "spend", "amount": str(money(sp["amount"])),
                         "document": sp.get("invoice_number"), "bill_id": sp.get("bill_id")})
     entries.sort(key=lambda e: e["on"], reverse=True)
     return {"balance": str(balance(conn, entity_id, patient_id)), "entries": entries[:limit]}
+
+
+def load_receipt(conn, entity_id: str, patient_id: Any, receipt_id: str) -> Dict[str, Any]:
+    """The receipt for money paid into the patient's card, to print (client, 17 Dec 2026)."""
+    from src.routers.billing_hospital import _people
+    from src.services.amount_in_words import naira_in_words
+    r = q1(conn, """SELECT r.id, r.receipt_number, r.receipt_date, r.created_at, r.amount, r.method, r.reference, r.status, r.void_reason, r.created_by,
+                           (SELECT COALESCE(SUM(x.amount + x.wht_amount - x.amount_allocated), 0) FROM fin_customer_receipts x
+                             WHERE x.legal_entity_id = r.legal_entity_id AND x.customer_id = r.customer_id AND x.status = 'POSTED') AS balance
+                    FROM fin_customer_receipts r WHERE r.legal_entity_id = %s AND r.customer_id = %s AND r.id::text = %s""",
+           (entity_id, customer_id_for(conn, patient_id), receipt_id))
+    p = q1(conn, "SELECT mrn, card_number, trim(concat_ws(' ', first_name, middle_name, last_name)) AS name FROM royan_patients WHERE id = %s", (patient_id,))
+    if not r or not p:
+        raise FinError("NOT_FOUND", "No payment into this patient's card matches that receipt", status=404)
+    by = str(r.pop("created_by") or "")
+    return {**r, "id": str(r["id"]), "amount": str(money(r["amount"])), "balance": str(money(r["balance"])), "patient_name": p["name"], "mrn": p["mrn"],
+            "card_number": p["card_number"], "amount_in_words": naira_in_words(float(r["amount"])), "received_by_person": _people([by]).get(by)}
 
 
 def _bank_account_for_method(conn, entity_id: str, method: str) -> str:

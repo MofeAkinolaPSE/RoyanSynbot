@@ -373,16 +373,17 @@ def list_bills(
     # status=open: every bill still to collect (pending, partial, disputed), however old. The cashier's "To collect"
     # used to take the newest 50 bills of any status and keep the open ones, so an unpaid bill from a day earlier
     # dropped off the list while the clinic still showed the patient owing (walkthrough, 9 Dec 2026).
+    # status=hmo_to_sign: HMO bills with nothing for the patient to pay, until they sign the claims form.
     # Roy's own bills only: Hope's import (259k+ rows) must never crowd out or pass for a bill to act on.
-    if status and status != "open" and status not in BILL_STATUS_ALLOWED:
+    if status and status not in ("open", "hmo_to_sign") and status not in BILL_STATUS_ALLOWED:
         raise HTTPException(status_code=422, detail=f"Unknown status '{status}'")
     from src.fin.db import q as _q, tx as _tx
     from src.services import cashier_list
     with _tx() as conn:
         # payer and care are worked out from the visit after the rows are read, so more are read when one is set
         ids = cashier_list.find_bills(conn, term=q, clinic=clinic, entity=entity.upper() if entity else None, patient_id=patient_id,
-                                      statuses=["pending", "partial", "disputed"] if status == "open" else [status] if status else None,
-                                      limit=min(limit * 4, 500) if (payer or care) else limit, to_collect=status == "open")
+                                      statuses=["pending", "partial", "disputed"] if status == "open" else None if status == "hmo_to_sign" else [status] if status else None,
+                                      limit=min(limit * 4, 500) if (payer or care) else limit, to_collect=status == "open", hmo_to_sign=status == "hmo_to_sign")
         paid: dict = {}
         for p in _q(conn, "SELECT billing_id, amount, status FROM royan_payments WHERE billing_id = ANY(%s)", (ids or [-1],)):
             paid.setdefault(p["billing_id"], []).append(p)
@@ -1095,46 +1096,10 @@ def billing_stats(
     defaulted to ROYAN-only — so a cashier saw "₦40,000 outstanding" with no
     matching bill in the list, and after a write-off it looked like the bill
     had vanished. Same scope in, same scope out."""
-    bills_q = (
-        db.table(TABLE_BILLING)
-        .select("id,status,patient_balance,consultation_fee,lab_charges,pharmacy_charges,"
-                "ward_charges,procedure_charges,miscellaneous,discount,hmo_covered,subtotal")
-        .is_("external_source", None)
-        .in_("status", ["pending", "partial", "disputed"])
-    )
-    if entity:
-        bills_q = bills_q.eq("entity", entity.upper())
-    open_bills = bills_q.execute().data or []
-    pending_count  = sum(1 for b in open_bills if b["status"] == "pending")
-    partial_count  = sum(1 for b in open_bills if b["status"] == "partial")
-    disputed_count = sum(1 for b in open_bills if b["status"] == "disputed")
-
-    # record_payment always flips status to "paid"/"partial" the instant any
-    # payment is recorded — a "pending" or "disputed" bill is therefore
-    # guaranteed to have zero payments, so only "partial" bills need a
-    # payments lookup. One batched query, not N+1.
-    partial_ids = [b["id"] for b in open_bills if b["status"] == "partial"]
-    paid_by_bill: dict[int, float] = {}
-    if partial_ids:
-        for p in (db.table(TABLE_PAYMENTS).select("billing_id,amount").in_("billing_id", partial_ids).execute().data or []):
-            paid_by_bill[p["billing_id"]] = paid_by_bill.get(p["billing_id"], 0.0) + _num(p.get("amount"))
-
-    total_outstanding = 0.0
-    for b in open_bills:
-        balance = _num(b.get("patient_balance"), _total_from_bill(b) - _num(b.get("discount")) - _num(b.get("hmo_covered")))
-        total_outstanding += max(balance - paid_by_bill.get(b["id"], 0.0), 0.0)
-
-    hmo_pending_count = (
-        db.table(TABLE_INSURANCE_CLAIMS).select("id", count="exact")
-        .in_("status", ["submitted", "pre_authorised"]).execute().count
-    )
-    return {
-        "pending_count": pending_count,
-        "partial_count": partial_count,
-        "disputed_count": disputed_count,
-        "total_outstanding": round(total_outstanding, 2),
-        "hmo_pending_count": hmo_pending_count,
-    }
+    from src.fin.db import tx as _tx
+    from src.services import cashier_list
+    with _tx() as conn:
+        return cashier_list.stats(conn, entity.upper() if entity else None)
 
 
 @router.post("/bills/{bill_id}/write-off")
@@ -1296,8 +1261,10 @@ def _people(ids: list) -> dict:
                    (ids, ids, ids + [u["email"] for u in users.values() if u.get("email")]))
     for i in ids:
         u = users.get(i) or next((x for x in users.values() if x.get("email") == i), None)
-        st = next((x for x in staff if str(x["id"]) == i or str(x.get("user_id") or "") == (str(u["id"]) if u else i)
-                   or (u and x.get("email") and x["email"] == u.get("email"))), None)
+        # their own record: by staff id or login first, by email only when no record carries the login, so that two people
+        # on one email never print with each other's signature (client, 17 Dec 2026)
+        st = next((x for x in staff if str(x["id"]) == i or str(x.get("user_id") or "") == (str(u["id"]) if u else i)), None) \
+            or next((x for x in staff if u and not x.get("user_id") and x.get("email") and x["email"] == u.get("email")), None)
         if not st and not u:
             out[i] = {"name": i, "title": None, "staff_number": None}
             continue
@@ -1625,7 +1592,7 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
         # An imported prescription holds every drug of that pharmacy bill as its own dispensing row: all are listed
         # (only the last one used to be). In Synbot each drug is its own prescription and the latest issue is the one shown.
         meds = _q(conn, """SELECT p.id, p.external_source, p.drug_name, p.dosage, p.frequency, p.duration, p.quantity,
-                                  d.drug_name AS dispensed_name, d.quantity_dispensed, d.total_cost, d.signature_url, d.dispensed_at,
+                                  d.drug_name AS dispensed_name, d.quantity_dispensed, d.total_cost, CASE WHEN COALESCE(trim(d.collected_by), '') = '' THEN d.signature_url END AS signature_url, d.dispensed_at,
                                   d.dispensed_by, p.status
                            FROM royan_prescriptions p LEFT JOIN LATERAL (
                                SELECT * FROM royan_dispensing x WHERE x.prescription_id=p.id AND x.quantity_dispensed > 0 ORDER BY x.dispensed_at DESC, x.id
@@ -1658,7 +1625,7 @@ def _claims_form_core(conn, *, patient_id, enc, company, bill_ids, bill_number, 
     except Exception:
         dispensers = []
     # the patient signs once for the visit (HMO desk or pharmacy pad); an older visit falls back to the drug-collection
-    # signature. Embedded inline: the image route needs a token an <img> tag cannot send.
+    # signature, when the patient collected them (a nurse collecting for the ward signs for the drugs only). Embedded inline: the image route needs a token an <img> tag cannot send.
     from src.signatures import signature_data_url
     raw_signature = (enc or {}).get("claim_signature_url") or next((m["signature_url"] for m in meds if m.get("signature_url")), None)
     try:
