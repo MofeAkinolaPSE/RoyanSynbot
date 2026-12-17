@@ -95,8 +95,10 @@ class PatientCreate(BaseModel):
         return v
 
 
-# Who the patient is. Once on file, only an administrator changes it (client, 16 Dec 2026): a wrong edit here puts one
-# person's record under another's name. A blank one can be filled in by anyone who can edit the patient.
+# Who the patient is. A wrong edit here puts one person's record under another's name, so once on file it is changed only
+# by the people who deal with patients (client, 17 Dec 2026: Scancare, nurses, the front desk and doctors, not only an
+# administrator), and every change is kept with the old value. A blank one can be filled in by anyone who can edit the patient.
+IDENTITY_EDITORS = {"admin", "management", "ops", "receptionist", "nurse", "doctor", "radiology", "lab", "hmo"}
 IDENTITY_FIELDS = {"first_name": "first name", "last_name": "last name", "gender": "gender", "date_of_birth": "date of birth"}
 
 
@@ -459,7 +461,8 @@ def register(payload: PatientCreate, force: bool, user: dict, mrn: Optional[str]
                 ],
             }
     mrn = mrn or _generate_mrn()
-    data = payload.model_dump(exclude_none=True)
+    # what is left blank is not known yet (the blood group usually comes after a test): it never stops a registration
+    data = {k: v for k, v in payload.model_dump(exclude_none=True).items() if not (isinstance(v, str) and not v.strip())}
     for k in ("first_name", "middle_name", "last_name"):
         if k in data:
             data[k] = " ".join(data[k].split())
@@ -678,6 +681,52 @@ def get_patient(mrn: str, user=Depends(verify_jwt)):
     return _patient_card(patient)
 
 
+class PayerChange(BaseModel):
+    patient_type: str = Field(..., pattern="^(private|hmo|staff)$")
+    payer_scheme_id: Optional[int] = None
+    membership_id: Optional[str] = Field(None, max_length=100)
+
+
+@router.put("/{mrn}/payer", dependencies=[Depends(require_role(*IDENTITY_EDITORS, "cashier", "finance"))])
+def change_payer(mrn: str, payload: PayerChange, user=Depends(verify_jwt)):
+    """The patient moves to another HMO, to a staff scheme, or to paying privately (client, 17 Dec 2026). The old policy
+    is closed, the new one opened, and the visit that is open now follows: what is billed from here uses the new payer's
+    prices and cover. Bills already made keep who was to pay them."""
+    from datetime import date as _date
+    from src.fin.db import ex, q, q1, tx
+    patient = _fetch_patient_by_mrn(mrn)
+    pid, member = int(patient["id"]), (payload.membership_id or "").strip()
+    with tx() as conn:
+        scheme = None
+        if payload.patient_type != "private":
+            scheme = q1(conn, """SELECT h.id, h.name, COALESCE(f.payer_type, 'HMO') AS kind FROM royan_hmos h
+                                 LEFT JOIN fin_hope_payers f ON f.hmo_id = h.id WHERE h.id = %s""", (payload.payer_scheme_id,))
+            if not scheme or scheme["kind"] == "PRIVATE" or (payload.patient_type == "staff") != (scheme["kind"] == "STAFF"):
+                raise HTTPException(status_code=422, detail="Choose the HMO or staff scheme from the list")
+        was = q1(conn, """SELECT i.id, i.hmo_id, i.membership_id, h.name FROM royan_patient_insurance i JOIN royan_hmos h ON h.id = i.hmo_id
+                          WHERE i.patient_id = %s AND i.is_primary AND i.status = 'active'""", (pid,))
+        same = bool(was and scheme and was["hmo_id"] == scheme["id"])
+        if same:
+            ex(conn, "UPDATE royan_patient_insurance SET membership_id = %s, updated_at = now() WHERE id = %s", (member or was["membership_id"], was["id"]))
+        else:
+            ex(conn, """UPDATE royan_patient_insurance SET status = 'expired', is_primary = false, valid_to = %s, updated_at = now()
+                        WHERE patient_id = %s AND status = 'active'""", (_date.today(), pid))
+            if scheme:
+                ex(conn, """INSERT INTO royan_patient_insurance (patient_id, hmo_id, membership_id, status, is_primary, source, valid_from)
+                            VALUES (%s, %s, %s, 'active', true, 'changed', %s)""", (pid, scheme["id"], member or patient["mrn"], _date.today()))
+        ex(conn, "UPDATE royan_patients SET patient_type = %s, hmo_provider = %s, hmo_id = %s, staff_scheme_id = %s, updated_at = now() WHERE id = %s",
+           (payload.patient_type, scheme["name"] if scheme else None, member or (was["membership_id"] if same else None),
+            scheme["id"] if payload.patient_type == "staff" else None, pid))
+        visits = [r["id"] for r in q(conn, """UPDATE royan_encounters SET payer_type = %s, payer_hmo_id = %s, membership_id = %s
+                        WHERE patient_id = %s AND external_source IS NULL AND status NOT IN ('discharged', 'cancelled') RETURNING id""",
+                        (payload.patient_type, scheme["id"] if payload.patient_type == "staff" else None, member or None, pid))]
+        left = q(conn, "SELECT bill_number FROM royan_billing WHERE encounter_id = ANY(%s) AND status IN ('pending', 'disputed') ORDER BY id", (visits,)) if visits else []
+    audit_event("patient_payer_changed", {"from": was["name"] if was else patient.get("hmo_provider") or "private", "to": scheme["name"] if scheme else "private",
+                                          "membership_id": member or None, "visits": visits}, actor_id=user.get("sub"), subject_type="patient", subject_id=str(pid))
+    invalidate_cache_tags("hospital", "patient_flow", "encounters", "billing")
+    return {"ok": True, "payer": scheme["name"] if scheme else "Private", "visits": len(visits), "bills_before": [b["bill_number"] for b in left]}
+
+
 @router.patch("/{mrn}")
 def update_patient(mrn: str, payload: PatientUpdate, user=Depends(verify_jwt)):
     """Update mutable patient demographics.
@@ -701,8 +750,8 @@ def update_patient(mrn: str, payload: PatientUpdate, user=Depends(verify_jwt)):
         updates["card_number"] = tidy_card(updates["card_number"])
     changed = identity_changes(patient, updates)
     locked = [IDENTITY_FIELDS[f] for f, (old, _) in changed.items() if old]
-    if locked and "admin" not in (user.get("roles") or []):
-        raise HTTPException(status_code=403, detail=f"Only an administrator can change a patient's {' and '.join(locked)} once it is on file. Ask an administrator to correct it.")
+    if locked and not IDENTITY_EDITORS & set(user.get("roles") or []):
+        raise HTTPException(status_code=403, detail=f"Your account cannot change a patient's {' and '.join(locked)} once it is on file. Ask the front desk, a nurse or Scancare to correct it.")
     for f in IDENTITY_FIELDS:   # unchanged ones are not rewritten
         if f in updates and f not in changed:
             updates.pop(f)

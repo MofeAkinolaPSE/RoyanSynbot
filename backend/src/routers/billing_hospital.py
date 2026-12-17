@@ -614,8 +614,12 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
                                                                AND status = 'pending' AND modified_at IS NULL""", (rx_ids,))]
         except Exception:
             unchecked = []
+    stay = None
+    if bill.get("encounter_id") and bill.get("status") in ("pending", "partial", "disputed", "paid"):
+        from src.services import stay_billing
+        stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)
     return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
-            "pharmacy_unchecked": unchecked}
+            "pharmacy_unchecked": unchecked, "stay": stay}
 
 
 @router.post("/bills/{bill_id}/payment")
@@ -768,6 +772,17 @@ class BillReviseRequest(BaseModel):
     reason: Optional[str] = None
 
 
+def _lines_moved(old_ids: list[int], new_bill_id: int) -> None:
+    """Lines raised again on another bill, in the same order: vaccines already given stay tied to the line that pays for
+    them, and the HMO desk's decisions follow the line they were made on."""
+    from src.fin.db import ex as _ex, tx as _tx
+    new_lines = db.table(TABLE_BILL_ITEMS).select("id").eq("billing_id", new_bill_id).order("id").execute().data or []
+    with _tx() as conn:
+        for old_id, line in zip(old_ids, new_lines):
+            _ex(conn, "UPDATE royan_immunisation SET bill_item_id = %s WHERE bill_item_id = %s", (line["id"], old_id))
+            _ex(conn, "UPDATE royan_hmo_service_reviews SET bill_item_id = %s, billing_id = %s WHERE bill_item_id = %s", (line["id"], new_bill_id, old_id))
+
+
 @router.post("/bills/{bill_id}/revise", status_code=201)
 def revise_bill(bill_id: int, payload: BillReviseRequest,
                 user=Depends(require_role("admin", "finance", "management", "cashier"))):
@@ -807,7 +822,7 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
                           "source": it.get("source"), "source_id": it.get("source_id"),
                           # who pays was already decided on this line: a corrected bill keeps it
                           "not_covered": it.get("hmo_decision") == "not_covered",
-                          "hmo_review": {k: it.get(k) for k in HMO_REVIEW_FIELDS} if it.get("hmo_decision") else None})
+                          "hmo_review": {k: it.get(k) for k in HMO_REVIEW_FIELDS} if it.get("hmo_decision") or it.get("hmo_approval_status") else None})
         for a in payload.add:
             d = a.model_dump()
             if d.get("source") == "prescription" and not d.get("unit_price"):
@@ -827,12 +842,8 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
     out = create_coverage_bill(bill.get("encounter_id"), int(bill["patient_id"]), items, user,
                                discount=0.0, notes=bill.get("notes"), entity=bill.get("entity") or "ROYAN", stage=bill.get("stage"))
     new_id = out["bill"].get("id")
-    if new_id and kept:      # vaccines already given stay tied to the line that pays for them
-        new_lines = db.table(TABLE_BILL_ITEMS).select("id").eq("billing_id", new_id).order("id").execute().data or []
-        from src.fin.db import ex as _ex
-        with _tx() as conn:
-            for old_id, line in zip(kept, new_lines):
-                _ex(conn, "UPDATE royan_immunisation SET bill_item_id = %s WHERE bill_item_id = %s", (line["id"], old_id))
+    if new_id and kept:
+        _lines_moved(kept, new_id)
     if new_id and discount > 0 and discount <= _num(out["bill"].get("subtotal")):
         db.table(TABLE_BILLING).update({k: bill.get(k) for k in ("discount", "discount_status", "discount_reason",
                                         "discount_requested_by", "discount_decided_by", "discount_decided_at",
@@ -1325,31 +1336,32 @@ def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
     the print layout needs in one request rather than the frontend stitching
     together bill + patient + encounter + payments itself."""
     bill = _bill_with_amounts(_get_bill(bill_id))
-    items = db.table(TABLE_BILL_ITEMS).select("*").eq("billing_id", bill_id).order("id").execute()
-    payments = db.table(TABLE_PAYMENTS).select("*").eq("billing_id", bill_id).order("received_at").execute()
+    ids = [bill_id]
 
     patient = db.table(TABLE_PATIENTS).select("*").eq("id", bill.get("patient_id")).limit(1).execute()
     patient_row = patient.data[0] if patient.data else {}
 
     encounter_row: dict = {}
     admitted = False
-    inpatient_lines: list[dict] = []
+    not_billed = 0.0
     if bill.get("encounter_id"):
         encounter = db.table(TABLE_ENCOUNTERS).select("*").eq("id", bill["encounter_id"]).limit(1).execute()
         if encounter.data:
             encounter_row = encounter.data[0]
             admitted = _encounter_admitted(encounter_row)
-            if admitted:
-                lines = (
-                    db.table(TABLE_INPATIENT_BILL_LINES)
-                    .select("*")
-                    .eq("encounter_id", bill["encounter_id"])
-                    .order("charged_at")
-                    .execute()
-                )
-                inpatient_lines = (lines.data or []) + _derive_room_charges(
-                    bill["encounter_id"], bill.get("patient_id"),
-                )
+    # A stay prints whole: every bill of this company on it, not only the one that was opened (client, 17 Dec 2026)
+    if admitted and bill.get("status") != "void":
+        all_of = [_bill_with_amounts(b) for b in db.table(TABLE_BILLING).select("*").eq("encounter_id", bill["encounter_id"])
+                  .eq("entity", bill.get("entity") or "ROYAN").order("id").execute().data or [] if b.get("status") != "void"]
+        if len(all_of) > 1:
+            ids = [b["id"] for b in all_of]
+            bill = {**bill, "bill_number": ", ".join(b["bill_number"] for b in all_of),
+                    **{k: round(sum(_num(b.get(k)) for b in all_of), 2)
+                       for k in ("total_amount", "discount", "hmo_covered", "patient_balance", "patient_due", "amount_paid", "outstanding")}}
+        from src.services import stay_billing
+        not_billed = stay_billing.not_billed(int(bill["encounter_id"]), bill.get("entity") or "ROYAN")
+    items = db.table(TABLE_BILL_ITEMS).select("*").in_("billing_id", ids).order("id").execute()
+    payments = db.table(TABLE_PAYMENTS).select("*").in_("billing_id", ids).order("received_at").execute()
 
     people = _people([bill.get("billed_by")] + [p.get("received_by") for p in (payments.data or [])])
     return {
@@ -1358,7 +1370,7 @@ def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
         "payments": payments.data or [],
         "patient": patient_row,
         "encounter": {**encounter_row, "admitted": admitted} if encounter_row else None,
-        "inpatient_lines": inpatient_lines,
+        "not_billed": not_billed,
         "amount_in_words": naira_in_words(bill.get("patient_due") or 0.0),
         # Royan's printed invoice / receipt: who the patient saw, which company the bill belongs to (Royan or
         # Scancare), and each receipt's amount in words ("Received with thanks from ... the sum of ...").
@@ -2070,16 +2082,18 @@ def list_open_stays(user=Depends(verify_jwt)):
 
 @router.post("/encounters/{encounter_id}/bill-stay", status_code=201)
 def bill_the_stay(encounter_id: int, user=Depends(verify_jwt)):
-    """Put everything the stay has run up so far on a bill; the next one only holds what came after."""
+    """Put everything the stay has run up so far on one bill: what is new joins the bill not paid yet."""
     from src.services.stay_billing import bill_stay
     try:
         out = bill_stay(encounter_id, user)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    if not out["bills"]:
-        raise HTTPException(status_code=409, detail="Everything on this stay is already billed.")
+    from src.services.stay_billing import stay_bills
+    bills = stay_bills(encounter_id)
+    if not bills:
+        raise HTTPException(status_code=409, detail="Nothing has been charged on this stay yet.")
     invalidate_cache_tags("billing", "hospital")
-    return {"ok": True, **out}
+    return {"ok": True, **out, "stay_bills": bills}
 
 
 @router.post("/encounters/{encounter_id}/charges", status_code=201)

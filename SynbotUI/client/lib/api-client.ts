@@ -1557,6 +1557,9 @@ export const api = {
         fetchRaw<any>('/patients/' + encodeURIComponent(mrn) + '/profile'),
       relationshipTree: (mrn: string) =>
         fetchRaw<any>('/patients/' + encodeURIComponent(mrn) + '/relationship-tree'),
+      /** Another HMO, a staff scheme, or private: the open visit and what is billed from now follow. */
+      changePayer: (mrn: string, p: { patient_type: string; payer_scheme_id?: number; membership_id?: string }) =>
+        sendJson<any>('/patients/' + encodeURIComponent(mrn) + '/payer', 'PUT', p),
       update: (mrn: string, payload: Record<string, any>) => {
         const body = { ...payload };
         // Only fall back to the legacy blood_type name when blood_group is
@@ -2625,6 +2628,8 @@ export const api = {
         if (p.include_history) qs.set('include_history', 'true');
         return fetchRaw<any>('/radiology/scancare/overview' + (qs.toString() ? '?' + qs : ''));
       },
+      /** Everything Scancare sold and received on a day. */
+      scancareDaily: (from: string, to: string) => fetchRaw<any>(`/radiology/scancare/daily-report?date_from=${from}&date_to=${to}`),
       billStudy: (orderId: number | string) => sendJson<any>('/radiology/orders/' + orderId + '/bill', 'POST', {}),
       /** Scancare's own price list by catalogue id, for everyone who comes through Scancare, whoever pays. */
       scancarePrices: () =>

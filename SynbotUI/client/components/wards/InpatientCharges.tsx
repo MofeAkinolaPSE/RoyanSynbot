@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Receipt, Loader2, Plus, X, AlertTriangle, FileText, ChevronRight } from "lucide-react";
+import { Receipt, Loader2, Plus, X, AlertTriangle, FileText, ChevronRight, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,9 +37,11 @@ const CATEGORIES = [
 ];
 
 export function InpatientCharges({
-  encounterId,
+  encounterId, onOpenBill,
 }: {
   encounterId: number | string;
+  /** At the cashier: open a bill to take the payment. The ward sees the bills and can print them. */
+  onOpenBill?: (bill: any, receive: boolean) => void;
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -56,6 +58,10 @@ export function InpatientCharges({
   const groups: any[] = b?.groups ?? [];
   const asked: any[] = b?.asked ?? [];
   const unbilled: any[] = data?.unbilled ?? [];
+  const bills: any[] = b?.bills ?? [];
+  const toPay = Number(b?.not_billed ?? 0) + bills.reduce((n, x) => n + Number(x.outstanding), 0);
+  const several = bills.filter((x) => ["pending", "disputed"].includes(x.status)).length > 1;
+  const printBill = (id: number) => window.open(`#/hospital/billing/${id}/invoice`, "_blank");
 
   const reset = () => setForm({ description: "", category: "misc", quantity: "1", unit_price: "" });
 
@@ -92,9 +98,12 @@ export function InpatientCharges({
     onSuccess: (r: any) => {
       void qc.invalidateQueries({ queryKey: ["encounter-charges", encounterId] });
       for (const k of ["open-stays", "hospital-bills", "hospital-billing-stats"]) void qc.invalidateQueries({ queryKey: [k] });
-      const due = (r?.bills ?? []).reduce((n: number, b: any) => n + Number(b.outstanding ?? b.patient_due ?? 0), 0);
+      const standing: any[] = r?.stay_bills ?? [];
+      const due = standing.reduce((n: number, b: any) => n + Number(b.outstanding ?? 0), 0);
+      const first = standing.find((x) => x.outstanding > 0);
+      if (onOpenBill && first) onOpenBill(first, true);
       toast({
-        title: `Billed ${naira(r?.total)} (${(r?.bills ?? []).map((b: any) => b.bill_number).join(", ")})`,
+        title: `The stay is on ${standing.length === 1 ? "bill" : "bills"} ${standing.map((b: any) => b.bill_number).join(", ")}`,
         description: [
           due > 0 ? `${naira(due)} for the patient to pay at the cashier.` : "Nothing for the patient to pay.",
           r?.unpriced?.length ? `No price yet: ${r.unpriced.join(", ")}.` : "",
@@ -111,7 +120,7 @@ export function InpatientCharges({
         <span className="ml-auto text-lg font-bold tabular-nums">{naira(b?.total)}</span>
       </div>
       <p className="-mt-1 text-xs text-muted-foreground">
-        Everything this patient has used since admission: the bed, drugs, tests, scans and procedures. It adds up by itself and goes on one bill at discharge.
+        Everything this patient has used since admission: the bed, drugs, tests, scans and procedures. It adds up by itself and goes on one bill.
       </p>
 
       {b?.no_room_rate && (
@@ -187,13 +196,31 @@ export function InpatientCharges({
         </dl>
       )}
 
+      {bills.length > 0 && (
+        <ul className="divide-y rounded-md border bg-card text-sm" data-tour-id="stay-bills">
+          {bills.map((x) => (
+            <li key={x.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="font-mono text-xs">{x.bill_number}</span>{x.entity === "SCANCARE" && <span className="text-xs text-muted-foreground"> · Scancare</span>}
+                <span className={x.outstanding > 0 ? "block font-semibold" : "block text-muted-foreground"}>
+                  {x.outstanding > 0 ? `${naira(x.outstanding)} to pay${x.amount_paid > 0 ? ` (${naira(x.amount_paid)} paid)` : ""}` : "Nothing left to pay"}
+                </span>
+              </span>
+              <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => printBill(x.id)}><Printer className="h-3.5 w-3.5" /> Print</Button>
+              {onOpenBill && <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => onOpenBill(x, false)}>Open</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
+
       {!adding ? (
         <div className="flex gap-2">
           <Button size="sm" variant="outline" className="flex-1 gap-1.5" onClick={() => setAdding(true)}>
             <Plus className="h-3.5 w-3.5" /> Add charge
           </Button>
-          <Button size="sm" className="flex-1 gap-1.5" disabled={!unbilled.length || bill.isPending} onClick={() => bill.mutate()}>
-            {bill.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />} Generate bill
+          <Button size="sm" className="flex-1 gap-1.5" data-tour-id="stay-generate-bill" disabled={bill.isPending || (onOpenBill ? !(unbilled.length || toPay > 0) : !(unbilled.length || several))} onClick={() => bill.mutate()}>
+            {bill.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+            {onOpenBill && toPay > 0 ? `Take payment for the stay: ${naira(toPay)}` : several && !unbilled.length ? "Put it all on one bill" : "Generate bill"}
           </Button>
         </div>
       ) : (

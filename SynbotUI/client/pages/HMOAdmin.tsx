@@ -36,6 +36,7 @@ import { HMOWorkspacePanel } from "@/components/hmo/HMOWorkspacePanel";
 import { PatientHMOWorkspacePanel } from "@/components/hmo/PatientHMOWorkspacePanel";
 import { HmoTerms } from "@/components/hmo/HmoTerms";
 import { SearchSelect } from "@/components/shared/SearchSelect";
+import { useFind } from "@/components/shared/FindBox";
 import { ServicePayerPricesPanel } from "@/components/hmo/ServicePayerPricesPanel";
 import HMODesk from "@/pages/HMODesk";
 import { ClaimsFormsByDay } from "@/components/hmo/ClaimsFormsByDay";
@@ -92,6 +93,11 @@ export default function HMOAdmin() {
     staleTime: 60_000,
   });
   const hmos: HMO[] = hmosData?.hmos ?? hmosData ?? [];
+  // an HMO opens on its terms: what it pays for each service, and what it does not cover (client, 17 Dec 2026)
+  const [tab, setTab] = useState(() => new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab") ?? "desk");
+  const [inBook, setInBook] = useState<string>("");
+  const findHmo = useFind("Search the HMOs by name or code");
+  const openTerms = (id: number | string) => { setInBook(String(id)); setSelectedHmoId(String(id)); setTab("rules"); };
 
   const hmoMut = useMutation({
     mutationFn: () => api.hospital.coverage.createHmo(hmoForm),
@@ -244,7 +250,7 @@ export default function HMOAdmin() {
         </p>
       </div>
 
-      <Tabs defaultValue={new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab") ?? "desk"}>
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-4 h-auto flex-wrap">
           <TabsTrigger value="desk" className="gap-2" data-tour-id="hmo-desk-tab">
             <ClipboardList className="h-4 w-4" /> HMO Desk
@@ -259,7 +265,7 @@ export default function HMOAdmin() {
             <Building2 className="h-4 w-4" /> HMOs
           </TabsTrigger>
           <TabsTrigger value="rules" className="gap-2">
-            <ListChecks className="h-4 w-4" /> Coverage Rules
+            <ListChecks className="h-4 w-4" /> HMO terms and cover
           </TabsTrigger>
           <TabsTrigger value="services" className="gap-2">
             <Tag className="h-4 w-4" /> Service Catalog
@@ -372,8 +378,9 @@ export default function HMOAdmin() {
 
         {/* ── HMOs Tab ───────────────────────────────────────────────────────── */}
         <TabsContent value="hmos" className="space-y-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">{hmos.length} registered HMO{hmos.length !== 1 ? "s" : ""}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-60 flex-1" data-tour-id="hmo-search">{findHmo.box}</div>
+            <p className="text-sm text-muted-foreground">{hmos.length} registered HMO{hmos.length !== 1 ? "s" : ""}. Click one to see what it pays for each service.</p>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={() => void refetchHmos()} className="gap-2">
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -402,11 +409,13 @@ export default function HMOAdmin() {
                       <TableHead>Phone</TableHead>
                       <TableHead>Email</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {hmos.map(h => (
-                      <TableRow key={h.id} className="cursor-pointer hover:bg-muted/30" onClick={() => setSelectedHmo(h)}>
+                    {findHmo.only(hmos).length === 0 && <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No HMO matches.</TableCell></TableRow>}
+                    {findHmo.only(hmos).map(h => (
+                      <TableRow key={h.id} className="cursor-pointer hover:bg-muted/30" onClick={() => openTerms(h.id)}>
                         <TableCell className="font-medium">{h.name}</TableCell>
                         <TableCell className="font-mono text-xs">{h.code ?? "—"}</TableCell>
                         <TableCell className="text-sm">{h.contact_phone ?? "—"}</TableCell>
@@ -422,6 +431,8 @@ export default function HMOAdmin() {
                             </Badge>
                           )}
                         </TableCell>
+                        <TableCell className="text-right"><Button size="sm" variant="outline" className="h-8 text-xs"
+                          onClick={(e) => { e.stopPropagation(); setSelectedHmo(h); }}>Details</Button></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -431,21 +442,43 @@ export default function HMOAdmin() {
           )}
         </TabsContent>
 
-        {/* ── Coverage Rules Tab ─────────────────────────────────────────────── */}
+        {/* ── HMO terms and cover ─────────────────────────────────────────────── */}
         <TabsContent value="rules" className="space-y-4">
-          <div className="flex items-center gap-3">
-            {/* Radix Select throws on an empty-string item value, which took the
-                whole page down rather than just this filter. Same "__all"
-                sentinel the Patients tab already uses above. */}
-            <Select value={selectedHmoId || "__all"} onValueChange={v => setSelectedHmoId(v === "__all" ? "" : v)}>
-              <SelectTrigger className="w-56">
-                <SelectValue placeholder="Filter by HMO…" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all">All HMOs</SelectItem>
-                {hmos.map(h => <SelectItem key={h.id} value={String(h.id)}>{h.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
+          <div className="grid items-start gap-4 lg:grid-cols-[260px_1fr]" data-tour-id="hmo-terms">
+            <div className="space-y-2">
+              {findHmo.box}
+              <ul className="max-h-[65vh] divide-y overflow-y-auto rounded-md border bg-card">
+                {findHmo.only(hmos).map((h) => (
+                  <li key={h.id}>
+                    <button type="button" className={cn("w-full px-3 py-2 text-left text-sm hover:bg-muted/60", String(h.id) === inBook && "bg-primary/10 font-semibold")}
+                      onClick={() => openTerms(h.id)}>{h.name}{h.code && <span className="block font-mono text-xs font-normal text-muted-foreground">{h.code}</span>}</button>
+                  </li>
+                ))}
+                {findHmo.only(hmos).length === 0 && <li className="px-3 py-6 text-center text-sm text-muted-foreground">No HMO matches.</li>}
+              </ul>
+            </div>
+            <div className="min-w-0 space-y-3">
+              {(() => {
+                const h = hmos.find((x) => String(x.id) === inBook);
+                return h ? (<>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h3 className="text-lg font-semibold">{h.name}</h3>
+                    <Button size="sm" variant="outline" className="ml-auto h-8 text-xs" onClick={() => setSelectedHmo(h)}>Contacts, plans and price list</Button>
+                  </div>
+                  <HmoTerms key={inBook} hmoId={inBook} hmoName={h.name} />
+                </>) : (
+                  <div className="rounded-xl border border-dashed border-border py-16 text-center text-sm text-muted-foreground">
+                    <ListChecks className="mx-auto mb-3 h-8 w-8 opacity-30" />
+                    Choose an HMO on the left to see every service, what that HMO pays for it, and what it does not cover.
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+          <div className="flex items-center gap-3 border-t pt-4">
+            <p className="text-sm"><span className="font-semibold">Special cover rules{selectedHmoId ? ` for ${hmos.find((h) => String(h.id) === selectedHmoId)?.name ?? "this HMO"}` : ""}</span>
+              <span className="text-muted-foreground"> (part payment, limits, approval needed). Most HMOs need none.</span></p>
+            {selectedHmoId && <Button size="sm" variant="ghost" onClick={() => setSelectedHmoId("")}>Show all HMOs</Button>}
             <Button variant="outline" size="sm" onClick={() => void refetchRules()}>
               <RefreshCw className="h-3.5 w-3.5" />
             </Button>
@@ -458,8 +491,7 @@ export default function HMOAdmin() {
             <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
           ) : rules.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border py-16 text-center text-sm text-muted-foreground">
-              <ListChecks className="mx-auto mb-3 h-8 w-8 opacity-30" />
-              No coverage rules configured
+              No special rules: the terms above apply as they are
             </div>
           ) : (
             <Card>

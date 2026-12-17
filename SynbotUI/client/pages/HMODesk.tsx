@@ -1,5 +1,6 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
+import { useFind } from "@/components/shared/FindBox";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
@@ -59,8 +60,9 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
   });
   const rows: Row[] = data?.patients ?? [];
   const s = data?.summary ?? {};
-  const active = rows.filter((r) => r.status !== "discharged");
-  const done = rows.filter((r) => r.status === "discharged");
+  const find = useFind("Find a patient: name, MRN, card, HMO or membership number");
+  const active = find.only(rows).filter((r) => r.status !== "discharged");
+  const done = find.only(rows).filter((r) => r.status === "discharged");
   const open = rows.find((r) => r.encounter_id === openId) ?? null;
 
   const kpis = [
@@ -146,10 +148,11 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
         ))}
       </div>
 
+      <div data-tour-id="hmo-desk-search">{find.box}</div>
       <Card><CardContent className="p-0">
         <div className="border-b px-4 py-2.5 text-sm font-semibold">On the queue now ({active.length})</div>
         {isLoading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
-          : table(active, "No HMO patients on the queue right now.")}
+          : table(active, find.term ? "Nobody on the queue matches." : "No HMO patients on the queue right now.")}
       </CardContent></Card>
 
       <Card><CardContent className="p-0">

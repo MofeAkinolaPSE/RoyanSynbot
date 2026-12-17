@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useFind } from "@/components/shared/FindBox";
 import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
 import { HopeCarryOver } from "@/components/wards/HopeCarryOver";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -54,6 +55,8 @@ export function InpatientQueue({
   });
 
   const rows: any[] = data?.inpatients ?? [];
+  const find = useFind("Find a patient: name, MRN, card, ward or bed");
+  const shown = find.only(rows);
 
   // Front desk admission (5 Dec): patients waiting for a bed sit at the top of the IPD queue. Once the nurse picks a
   // bed, that patient's IPD panel opens as soon as their row arrives.
@@ -107,6 +110,7 @@ export function InpatientQueue({
         )}
       </div>
 
+      {find.box}
       <Card className="border-border bg-muted/20">
         <div className="overflow-x-auto">
           <Table>
@@ -129,15 +133,15 @@ export function InpatientQueue({
                     <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />Loading…
                   </TableCell>
                 </TableRow>
-              ) : rows.length === 0 ? (
+              ) : shown.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                    Nobody is currently admitted. Patients appear here as soon as a nurse
+                    {find.term ? "Nobody on the wards matches. " : "Nobody is currently admitted. "} Patients appear here as soon as a nurse
                     places them in a bed.
                   </TableCell>
                 </TableRow>
               ) : (
-                rows.map((r, i) => (
+                shown.map((r, i) => (
                   <TableRow
                     key={r.bed_id}
                     data-tour-id={i === 0 ? "ipd-row" : undefined}

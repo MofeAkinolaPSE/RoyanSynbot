@@ -1,5 +1,7 @@
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
 import { HmoCover } from "@/components/hmo/HmoCover";
+import { ChangePayerDialog } from "@/components/shared/ChangePayer";
+import { Segmented } from "@/components/shared/Segmented";
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
@@ -182,6 +184,7 @@ export default function FrontDesk() {
     policies.find((x: any) => x.status === "active") ??
     null;
 
+  const [payerOpen, setPayerOpen] = useState(false);
   const schemesQ = useQuery({ queryKey: ["staff-schemes"], queryFn: () => api.hospital.queue.staffSchemes(), staleTime: 600_000 });
   const staffSchemes = schemesQ.data?.schemes ?? [];
   const policyIsStaffScheme = !!primaryPolicy && staffSchemes.some((s) => String(s.id) === String(primaryPolicy.hmo_id));
@@ -289,6 +292,8 @@ export default function FrontDesk() {
 
   return (
     <motion.div className="flex flex-col gap-6" {...motionTransitions.fadeInUp}>
+      {payerOpen && selectedPatient && <ChangePayerDialog mrn={selectedPatient.mrn} name={`${selectedPatient.first_name ?? ""} ${selectedPatient.last_name ?? ""}`.trim()}
+        current={primaryPolicy?.hmo_name} onClose={(ok) => { setPayerOpen(false); if (ok && !primaryPolicy) setPayerType("hmo"); }} />}
       <PageHeader icon={ConciergeBell} title="Front Desk"
         subtitle="Find the patient, check them in to the right doctor and room, and answer pharmacy's approval requests"
         actions={<>
@@ -502,7 +507,7 @@ export default function FrontDesk() {
                         key={t}
                         type="button"
                         onClick={() => setPayerType(t)}
-                        title={t === "staff" ? "Royan Hospital Staff - billed to the staff scheme, not paid at the till" : undefined}
+                        title={t === "staff" ? "Royan, Placeware or Scancare staff - billed to the staff scheme, not paid at the till" : undefined}
                         className={cn(
                           "flex-1 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
                           payerType === t
@@ -510,21 +515,16 @@ export default function FrontDesk() {
                             : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
                         )}
                       >
-                        {t === "hmo" ? "HMO / Insurance" : t === "staff" ? "RHS (Staff)" : "Private"}
+                        {t === "hmo" ? "HMO / Insurance" : t === "staff" ? "Company staff (RHS)" : "Private"}
                       </button>
                     ))}
                   </div>
 
                   {payerType === "staff" && (
                     <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2.5">
-                      <Label className="text-xs">Staff scheme</Label>
-                      <select
-                        className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-                        value={staffSchemeId || String(staffSchemes[0]?.id ?? "")}
-                        onChange={(e) => setStaffSchemeId(e.target.value)}
-                      >
-                        {staffSchemes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                      </select>
+                      <Label className="text-xs">Which staff?</Label>
+                      <Segmented label="Which staff" value={staffSchemeId || String(staffSchemes[0]?.id ?? "")} onChange={setStaffSchemeId}
+                        options={staffSchemes.map((s) => ({ value: String(s.id), label: s.name.charAt(0) + s.name.slice(1).toLowerCase() }))} />
                       <Label className="text-xs">Staff / membership number (optional)</Label>
                       <Input
                         value={membershipId}
@@ -548,6 +548,7 @@ export default function FrontDesk() {
                             <Badge variant="outline" className="text-xs">
                               {primaryPolicy.hmo_name ?? "HMO"}
                             </Badge>
+                            <Button type="button" size="sm" variant="outline" className="ml-auto h-7 text-xs" onClick={() => setPayerOpen(true)}>Change HMO</Button>
                             {primaryPolicy.plan_name && (
                               <span className="text-xs text-muted-foreground">{primaryPolicy.plan_name}</span>
                             )}
@@ -573,9 +574,9 @@ export default function FrontDesk() {
                             className="h-8 font-mono text-xs"
                           />
                           <p className="text-xs text-amber-600 dark:text-amber-500">
-                            No insurance on file for this patient. Anything entered here applies
-                            to this visit; add the policy on their chart to keep it.
+                            No HMO on file for this patient. Choose it so the visit is billed at that HMO's prices.
                           </p>
+                          <Button type="button" size="sm" className="h-8 text-xs" onClick={() => setPayerOpen(true)}>Choose the HMO</Button>
                         </>
                       )}
                     </div>

@@ -14,6 +14,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SearchSelect } from "@/components/shared/SearchSelect";
 import { Segmented } from "@/components/shared/Segmented";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -47,7 +48,7 @@ export function PayerChooser({ value, onChange, allowStaff = true, scancare = fa
     : ((hmos.data?.hmos ?? []) as any[]).filter((h) => !staffIds.has(String(h.id)) && !h.self_pay);
   const types: [PayerType, string][] = [
     ...(scancare ? [["scancare", "Scancare Radiology & Lab"] as [PayerType, string]] : []),
-    ["private", "Private"], ["hmo", "HMO"], ...(allowStaff ? [["staff", "Staff (RHS)"] as [PayerType, string]] : [])];
+    ["private", "Private"], ["hmo", "HMO"], ...(allowStaff ? [["staff", "Company staff (RHS)"] as [PayerType, string]] : [])];
   return (
     <div className={cn("space-y-2", className)}>
       <Segmented label="Who pays" value={value.type} options={types.map(([v, label]) => ({ value: v, label }))}
@@ -64,11 +65,8 @@ export function PayerChooser({ value, onChange, allowStaff = true, scancare = fa
                   options={options.map((o) => ({ value: String(o.id), label: staffLabel(o.name) }))} />
               </div>
             ) : (
-            <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={value.scheme_id}
-              onChange={(e) => onChange({ ...value, scheme_id: e.target.value })}>
-              <option value="">{hmos.isLoading ? "Loading…" : "Choose…"}</option>
-              {options.map((o) => <option key={o.id} value={String(o.id)}>{o.name}</option>)}
-            </select>)}
+              <SearchSelect label="HMO" value={value.scheme_id} onChange={(v: string) => onChange({ ...value, scheme_id: v })} searchPlaceholder="Search an HMO"
+                options={[{ value: "", label: hmos.isLoading ? "Loading…" : "Choose…" }, ...options.map((o) => ({ value: String(o.id), label: o.name }))]} />)}
           </div>
           <div className="space-y-1">
             <Label className="text-xs">{value.type === "staff" ? "Staff number" : "Membership number"}</Label>

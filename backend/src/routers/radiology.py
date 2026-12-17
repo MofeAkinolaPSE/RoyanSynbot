@@ -582,6 +582,9 @@ def list_report_templates(
                       (%(s)s::text IS NOT NULL AND replace(variant_name, '-', '') ILIKE %(s)s) DESC,
                       (source_file LIKE 'standard:%%') DESC, variant_name
              LIMIT %(lim)s""", {"mod": modality.lower() if modality else None, "s": norm, "lim": limit, "test": test_name})
+    from src.services.report_columns import tidy
+    for r in rows:
+        r["template_text"] = tidy(r["template_text"])
     return {"templates": rows, "count": len(rows)}
 
 
@@ -592,7 +595,8 @@ def get_report_template(template_id: int, user=Depends(verify_jwt)):
     r = db.table(TABLE_REPORT_TEMPLATES).select("*").eq("id", template_id).execute()
     if not r.data:
         raise HTTPException(status_code=404, detail=f"Report template {template_id} not found")
-    return {"template": r.data[0]}
+    from src.services.report_columns import tidy
+    return {"template": {**r.data[0], "template_text": tidy(r.data[0].get("template_text"))}}
 
 
 # ─── Royan's own section templates (migrated from Hope, migration 184) ───────
@@ -922,6 +926,22 @@ def scancare_overview(date_from: Optional[str] = None, date_to: Optional[str] = 
             "top_studies": top, "payers": payers, "unbilled": unbilled,
             # the books' own figures only for somebody who was given Scancare's books (client, 17 Dec 2026)
             "books": {"live": bool(books), **(ledger or {})} if _opens_scancare_books(user) else None}
+
+
+@router.get("/scancare/daily-report")
+def scancare_daily_report(date_from: Optional[str] = None, date_to: Optional[str] = None,
+                          user=Depends(require_role("admin", "management", "ops", "finance", "auditor", "radiology", "cashier", "receptionist"))):
+    """Everything Scancare sold and received on a day (or between two), for its front desk to print or send."""
+    import datetime as _dt
+    from src.services.scancare_day import report
+    try:
+        first = _dt.date.fromisoformat(date_from) if date_from else (_dt.datetime.utcnow() + _dt.timedelta(hours=1)).date()
+        last = _dt.date.fromisoformat(date_to) if date_to else first
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Choose a date")
+    if last < first or (last - first).days > 92:
+        raise HTTPException(status_code=422, detail="Choose up to three months, the first day before the last")
+    return report(first, last)
 
 
 @router.post("/orders/{order_id}/bill")

@@ -54,7 +54,6 @@ export function ConsultationFees() {
   const [edits, setEdits] = useState<Record<string, Record<string, string>>>({});
   const [docEdits, setDocEdits] = useState<Record<string, Record<string, string>>>({});
   const [regPrice, setRegPrice] = useState<string | null>(null);
-  const [signers, setSigners] = useState<Record<string, string>>({});
   const refresh = () => void qc.invalidateQueries({ queryKey: ["consultation-tariffs"] });
   const fail = (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" });
 
@@ -134,23 +133,6 @@ export function ConsultationFees() {
               <SelectContent>{PAY_FIRST.map((p) => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-        </div>
-
-        {/* printed on every invoice and receipt until staff signatures are on file; the cashier is whoever took the payment */}
-        <div className="space-y-1.5 rounded-md border p-3">
-          <Label className="text-xs font-semibold">Signatories on invoices and receipts ("Name, title")</Label>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {([["signatory_bill_manager", "Bill Manager (blank = whoever raised the bill)"], ["signatory_med_supdt", "Medical Superintendent"],
-               ["signatory_authorised", "Authorised Signatory"]] as const).map(([k, label]) => (
-              <div key={k} className="space-y-1">
-                <span className="text-xs text-foreground/75">{label}</span>
-                <Input className="h-8 text-xs" placeholder="e.g. Dr A. Bello, Medical Superintendent"
-                  value={signers[k] ?? data?.signatories?.[k] ?? ""} onChange={(e) => setSigners((x) => ({ ...x, [k]: e.target.value }))} />
-              </div>
-            ))}
-          </div>
-          <Button size="sm" className="h-8" disabled={!Object.keys(signers).length || saveSettings.isPending}
-            onClick={() => saveSettings.mutate(signers, { onSuccess: () => setSigners({}) })}>Save signatories</Button>
         </div>
 
         <div data-tour-id="fee-specialty-table" className="rounded-md border overflow-x-auto">

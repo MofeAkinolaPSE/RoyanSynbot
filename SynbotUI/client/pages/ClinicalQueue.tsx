@@ -1,5 +1,6 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { useState, useEffect } from "react";
+import { useFind } from "@/components/shared/FindBox";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -298,8 +299,10 @@ export default function ClinicalQueue() {
     ? data
     : [];
 
-  const encounters: Encounter[] =
-    filter === WAITING_FILTER ? allEncounters.filter((e) => WAITING_STATUSES.includes(e.status))
+  // a search looks through every stage, whichever one is chosen
+  const find = useFind("Find a patient: name, MRN, card or queue number");
+  const encounters: Encounter[] = find.term ? find.only(allEncounters)
+    : filter === WAITING_FILTER ? allEncounters.filter((e) => WAITING_STATUSES.includes(e.status))
       : filter === "all" ? allEncounters
       : allEncounters.filter((e) => e.status === filter);
   // the hospital-wide counts (the same numbers the Workstation and the register show): how many were left open earlier
@@ -742,6 +745,7 @@ export default function ClinicalQueue() {
       {queueKind === "opd" && !earlier && <ResultsReturns />}
 
       {/* Filter tabs */}
+      {queueKind === "opd" && <div data-tour-id="queue-search">{find.box}</div>}
       {queueKind === "opd" && (
       <div className="flex flex-wrap gap-2" data-tour-id="queue-stages">
         {statuses.map(s => (

@@ -16,6 +16,7 @@ import {
   User, FilePlus2, AlertTriangle,
 } from "lucide-react";
 import { OpenStays } from "@/components/billing/OpenStays";
+import { ScancareDayReport } from "@/components/billing/ScancareDayReport";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { motion } from "framer-motion";
@@ -362,6 +363,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{awaiting}</span>
             )}
           </TabsTrigger>
+          {scancare && <TabsTrigger value="report" data-tour-id="scancare-report-tab">Daily sales report</TabsTrigger>}
           {!patientIdFilter && <TabsTrigger value="day" data-tour-id="billing-day-tab">End of day</TabsTrigger>}
         </TabsList>
 
@@ -551,6 +553,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
         </TabsContent>
 
         {/* Cashier end of day: cash / POS / transfer taken, counted against the drawer (6.4) */}
+        {scancare && <TabsContent value="report" className="space-y-4"><ScancareDayReport /></TabsContent>}
         <TabsContent value="day" className="space-y-4">
           <CashierDayPanel />
         </TabsContent>

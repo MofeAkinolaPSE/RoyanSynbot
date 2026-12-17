@@ -47,12 +47,41 @@ def _para(text: Any, style: str = "body") -> Paragraph:
 _ALIGN = {"left": TA_LEFT, "center": TA_CENTER, "right": TA_RIGHT, "justify": TA_JUSTIFY}
 
 
+def _rich_table(rows: List[Any]) -> List[Any]:
+    from src.services import rich_text
+    n = max((sum(span for _, span in r) for r in rows), default=0)
+    if not n:
+        return []
+    data, style = [], [("GRID", (0, 0), (-1, -1), 0.4, colors.grey), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                       ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F2F4F7")), ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
+    for y, row in enumerate(rows):
+        line: List[Any] = []
+        for x, (cell, span) in enumerate(row):
+            if span > 1:
+                style.append(("SPAN", (len(line), y), (len(line) + span - 1, y)))
+            line += [_para(rich_text.to_plain(cell), "cellb" if not y or not x else "cell")] + [""] * (span - 1)
+        data.append(line + [""] * (n - len(line)))
+    first = 40 * mm
+    t = Table(data, colWidths=[first] + [(180 * mm - first) / (n - 1)] * (n - 1) if n > 1 else [180 * mm])
+    t.setStyle(TableStyle(style))
+    return [Spacer(1, 1.5 * mm), t, Spacer(1, 1.5 * mm)]
+
+
 def _rich_paras(text: Any) -> List[Any]:
     """Report text as written: bold / italic / underline / alignment / lists from the report editor kept; plain text as before."""
     from src.services import rich_text
     if not rich_text.is_rich(str(text or "")):
         return [_para(text)]
     out: List[Any] = []
+    tables = rich_text.TABLE.findall(str(text))
+    if tables:      # twins, triplets: a column for each baby
+        parts = rich_text.TABLE.split(str(text))
+        for i, part in enumerate(parts):
+            if rich_text.to_plain(part).strip():
+                out += _rich_paras(part.strip("\n"))
+            if i < len(tables):
+                out += _rich_table(rich_text.table_rows(rich_text.sanitize(tables[i]) or ""))
+        return out
     for markup, align in rich_text.to_reportlab(str(text)):
         style = ParagraphStyle(f"rich-{align}", parent=S["body"], alignment=_ALIGN.get(align, TA_LEFT))
         try:

@@ -430,9 +430,9 @@ export default function HospitalPatients() {
               <Input type="email" value={form.email} onChange={e => field("email", e.target.value)} placeholder="name@example.com — for result reminders" />
             </div>
             <div className="space-y-1">
-              <Label>Blood Group</Label>
+              <Label>Blood Group <span className="font-normal text-muted-foreground">(if known)</span></Label>
               <Select value={form.blood_group} onValueChange={v => field("blood_group", v)}>
-                <SelectTrigger><SelectValue placeholder="Select blood group" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Not known yet" /></SelectTrigger>
                 <SelectContent>
                   {BLOOD_TYPES.map(bt => <SelectItem key={bt} value={bt}>{bt}</SelectItem>)}
                 </SelectContent>

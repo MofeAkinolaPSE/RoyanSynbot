@@ -333,9 +333,10 @@ def lab_report(order_ids: List[int], show_names: bool = False) -> Dict[str, Any]
 
 def _section_text(v: Any) -> Optional[str]:
     """A report section: plain text with Hope's &amp; entities decoded; formatted text (report editor) as saved."""
+    from src.services.report_columns import tidy
     from src.services.rich_text import is_rich
     t = (v or "").replace("\r\n", "\n").strip()
-    return (t if is_rich(t) else html.unescape(t)) or None
+    return (t if is_rich(t) else tidy(html.unescape(t))) or None
 
 
 def scan_report(order_id: int) -> Dict[str, Any]:
