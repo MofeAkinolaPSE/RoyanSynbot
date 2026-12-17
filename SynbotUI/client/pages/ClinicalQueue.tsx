@@ -1,3 +1,4 @@
+import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { Mrn } from "@/components/shared/Mrn";
 import { useState, useEffect } from "react";
 import { useFind } from "@/components/shared/FindBox";
@@ -83,6 +84,7 @@ interface Encounter {
   amount_owed?: number;
   /** "hmo" when a live policy exists, else "private". Derived server-side. */
   payer_type?: "hmo" | "private" | "staff";
+  monthly_billing?: boolean;
   /** Set when a private outpatient must pay at the cashier before the next service. */
   pay_first?: { owed: number; bills: string[] } | null;
   insurance?: { membership_id?: string; plan_name?: string; hmo_name?: string } | null;
@@ -898,7 +900,7 @@ export default function ClinicalQueue() {
                         </Badge>
                       )}
                       {/* the payer chosen at the front desk wins (the backend falls back to the policy for old visits) */}
-                      {enc.payer_type === "staff" ? (
+                      {enc.monthly_billing ? <MonthlyTag /> : enc.payer_type === "staff" ? (
                         <Badge variant="outline" className="text-xs whitespace-nowrap border-sky-400 text-sky-800 dark:text-sky-300"
                           title="Royan Hospital Staff - billed to the staff scheme">RHS · Staff</Badge>
                       ) : enc.payer_type === "hmo" || (!enc.payer_type && enc.hmo_provider) ? (
