@@ -1,4 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -43,6 +44,7 @@ interface Patient {
   phone?: string;
   blood_group?: string;
   hmo_provider?: string;
+  monthly_billing?: boolean;
   hmo_id?: string;
   current_status?: string;
   insurance?: { active?: boolean; hmo_name?: string; plan_name?: string; membership_id?: string };
@@ -289,7 +291,7 @@ export default function HospitalPatients() {
                       ) : "—"}
                     </TableCell>
                     <TableCell className="text-sm">
-                      {(p.hmo_provider || p.insurance?.hmo_name) ? (
+                      {p.monthly_billing ? <MonthlyTag /> : (p.hmo_provider || p.insurance?.hmo_name) ? (
                         <Badge variant="outline" className="text-xs">{p.hmo_provider ?? p.insurance?.hmo_name}</Badge>
                       ) : "—"}
                     </TableCell>
@@ -347,7 +349,7 @@ export default function HospitalPatients() {
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
                     <TableCell className="text-sm">{p.phone || "—"}</TableCell>
-                    <TableCell className="text-sm">{p.hmo_provider || p.insurance?.hmo_name || "—"}</TableCell>
+                    <TableCell className="text-sm">{p.monthly_billing ? <MonthlyTag /> : p.hmo_provider || p.insurance?.hmo_name || "—"}</TableCell>
                     <TableCell className="text-sm">
                       {p.blood_group ? (
                         <span className="flex items-center gap-1">
@@ -444,7 +446,7 @@ export default function HospitalPatients() {
             </div>
             <div className="col-span-2 space-y-1">
               <Label>Who pays</Label>
-              <PayerChooser value={payer} onChange={setPayer} />
+              <PayerChooser value={payer} onChange={setPayer} monthly />
             </div>
             <div className="space-y-1">
               <Label>Next of Kin Name</Label>

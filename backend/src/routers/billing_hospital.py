@@ -252,7 +252,7 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
         payer_type = "private" if item.get("not_covered") else item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") else "private")
         rows.append({
             "billing_id": bill_id,
-            "encounter_id": encounter_id,
+            "encounter_id": item.get("encounter_id") or encounter_id,      # a monthly bill holds lines from several visits
             "patient_id": patient_id,
             "service_id": service.get("id"),
             "service_code": service.get("service_code") or item.get("service_code"),
@@ -382,7 +382,7 @@ def list_bills(
         # payer and care are worked out from the visit after the rows are read, so more are read when one is set
         ids = cashier_list.find_bills(conn, term=q, clinic=clinic, entity=entity.upper() if entity else None, patient_id=patient_id,
                                       statuses=["pending", "partial", "disputed"] if status == "open" else [status] if status else None,
-                                      limit=min(limit * 4, 500) if (payer or care) else limit)
+                                      limit=min(limit * 4, 500) if (payer or care) else limit, to_collect=status == "open")
         paid: dict = {}
         for p in _q(conn, "SELECT billing_id, amount, status FROM royan_payments WHERE billing_id = ANY(%s)", (ids or [-1],)):
             paid.setdefault(p["billing_id"], []).append(p)
@@ -778,6 +778,16 @@ class BillReviseRequest(BaseModel):
     reason: Optional[str] = None
 
 
+def line_again(i: dict) -> dict:
+    """A bill line as it is raised again on another bill: the same order, price, visit and decision on who pays."""
+    return {"service_id": i["service_id"], "service_code": i["service_code"], "description": i["description"], "category": i["category"] or "misc",
+            "quantity": float(i["quantity"]),
+            "unit_price": None if not float(i["unit_price"]) and i["service_id"] and i["payer_type"] != "staff" else float(i["unit_price"]),
+            "payer_type": "staff" if i["payer_type"] == "staff" else None, "source": i["source"], "source_id": i["source_id"],
+            "encounter_id": i.get("encounter_id"), "not_covered": i["hmo_decision"] == "not_covered",
+            "hmo_review": {k: i.get(k) for k in HMO_REVIEW_FIELDS} if i.get("hmo_decision") or i.get("hmo_approval_status") else None}
+
+
 def _lines_moved(old_ids: list[int], new_bill_id: int) -> None:
     """Lines raised again on another bill, in the same order: vaccines already given stay tied to the line that pays for
     them, and the HMO desk's decisions follow the line they were made on."""
@@ -825,7 +835,7 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             items.append({"service_id": it.get("service_id"), "service_code": it.get("service_code"), "description": it["description"],
                           "category": it.get("category") or "misc", "quantity": qty, "unit_price": price,
                           "payer_type": it.get("payer_type") if it.get("payer_type") == "staff" else None,
-                          "source": it.get("source"), "source_id": it.get("source_id"),
+                          "source": it.get("source"), "source_id": it.get("source_id"), "encounter_id": it.get("encounter_id"),
                           # who pays was already decided on this line: a corrected bill keeps it
                           "not_covered": it.get("hmo_decision") == "not_covered",
                           "hmo_review": {k: it.get(k) for k in HMO_REVIEW_FIELDS} if it.get("hmo_decision") or it.get("hmo_approval_status") else None})
@@ -854,6 +864,8 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
     new_id = out["bill"].get("id")
     if new_id and kept:
         _lines_moved(kept, new_id)
+    if new_id and bill.get("monthly_bill_at"):
+        db.table(TABLE_BILLING).update({"monthly_bill_at": str(bill["monthly_bill_at"])}).eq("id", new_id).execute()
     if new_id and discount > 0 and discount <= _num(out["bill"].get("subtotal")):
         db.table(TABLE_BILLING).update({k: bill.get(k) for k in ("discount", "discount_status", "discount_reason",
                                         "discount_requested_by", "discount_decided_by", "discount_decided_at",
@@ -2135,6 +2147,43 @@ def list_encounter_charges(encounter_id: int, user=Depends(verify_jwt)):
     }
 
 
+@router.get("/monthly")
+def monthly_accounts(patient_id: Optional[int] = None, user=Depends(verify_jwt)):
+    """Patients on monthly billing and what is on each one's tab (Billing > Awaiting Generation, and the front desk)."""
+    from src.services import monthly_billing
+    rows = monthly_billing.accounts(patient_id)
+    return {"accounts": rows, "count": len(rows), "total": round(sum(r["total"] for r in rows), 2)}
+
+
+@router.get("/monthly/{patient_id}")
+def monthly_account(patient_id: int, user=Depends(verify_jwt)):
+    from src.services import monthly_billing
+    try:
+        return monthly_billing.detail(patient_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+class MonthlyBillRequest(BaseModel):
+    upto: Optional[dt.date] = Field(None, description="only visits up to and including this day; empty: everything so far")
+
+
+@router.post("/monthly/{patient_id}/bill", status_code=201)
+def generate_monthly_bill(patient_id: int, payload: MonthlyBillRequest, user=Depends(verify_jwt)):
+    """End of the month: the whole tab on one bill, ready to pay."""
+    from src.services import monthly_billing
+    try:
+        out = monthly_billing.generate(patient_id, user, payload.upto)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    if not out["bills"]:
+        raise HTTPException(status_code=409, detail="There is nothing on this patient's tab to bill.")
+    _audit("monthly_bill_generated", {"patient_id": patient_id, "upto": str(payload.upto or ""), "bills": [b["bill_number"] for b in out["bills"]]},
+           user, "bill", out["bills"][0]["id"])
+    invalidate_cache_tags("billing", "hospital")
+    return {"ok": True, **out}
+
+
 @router.get("/open-stays")
 def list_open_stays(user=Depends(verify_jwt)):
     """Patients in a bed now and what is waiting to go on their bill (Billing > Awaiting Generation)."""
@@ -2570,6 +2619,8 @@ def consultation_quote_for(patient_id: int, department: Optional[str] = None, do
         fake = {"id": 0, "patient_id": patient_id, "department": department, "doctor_id": doctor_id, "visit_purpose": p["code"]}
         payer = counter_insurance(patient_id, payer_type, payer_hmo_id, None) if payer_type else None
         fake["payer_hmo"] = (payer or {}).get("hmo_id")          # the price agreed with whoever pays this visit
+        from src.services.monthly_billing import on_account
+        monthly = on_account(conn, patient_id)
         c = sb.consultation_quote(conn, fake, specialty, kind) if p["charge_consultation"] else None
         new = sb.is_new_patient(conn, patient_id, 0)
         lines = sb.front_desk_items(conn, fake, specialty, kind, None, ids)
@@ -2579,7 +2630,7 @@ def consultation_quote_for(patient_id: int, department: Optional[str] = None, do
                 "entity": "ROYAN"} for i in lines]
         total = round(sum(l["amount"] for l in out), 2)
         return {"purpose": {"code": p["code"], "label": p["label"]}, "consultation": c, "new_patient": new,
-                "registration": reg, "lines": out,
+                "registration": reg, "lines": out, "monthly_billing": monthly,
                 "total": total}
 
 

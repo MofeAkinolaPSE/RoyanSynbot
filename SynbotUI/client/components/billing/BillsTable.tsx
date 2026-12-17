@@ -1,3 +1,4 @@
+import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { CheckCircle2, CircleDashed, CircleDot, FileSignature, ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -74,6 +75,7 @@ export function BillsTable({ bills, onOpen, empty }: { bills: any[]; onOpen: (bi
                 {b.patient_mrn && <p className="font-mono text-muted-foreground"><Mrn v={b.patient_mrn} /></p>}
                 <p><span className={cn("font-semibold", b.payer_type === "hmo" ? "text-violet-700 dark:text-violet-300" : b.payer_type === "staff" ? "text-sky-700 dark:text-sky-300" : "text-foreground/70")}>
                   {PAYER[b.payer_type] ?? "Private"}</span>{hmo && b.hmo_name ? ` · ${b.hmo_name}` : ""}{b.payer_type === "hmo" && b.membership_id ? ` · ${b.membership_id}` : ""}</p>
+                {b.monthly && <p><MonthlyTag />{b.monthly === "tab" && ["pending", "disputed"].includes(b.status) && <span className="ml-1 text-muted-foreground">on the tab</span>}</p>}
                 {seen && <p className="font-medium text-teal-700 dark:text-teal-300">{seen}</p>}
                 <p className="text-muted-foreground">{b.bill_number ?? `#${b.id}`}{b.billed_at ? ` · ${new Date(b.billed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}</p>
                 <div className="mt-1 space-y-1 md:hidden"><OnBill bill={b} /></div>

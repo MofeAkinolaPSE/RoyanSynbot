@@ -145,7 +145,8 @@ def open_stays() -> List[Dict[str, Any]]:
     """Everyone in a bed now with what their stay has run up and not been billed: the cashier's running list."""
     with tx() as conn:
         stays = q(conn, """SELECT b.current_encounter_id AS encounter_id, b.current_patient_id AS patient_id, b.bed_number, b.admitted_at,
-                                  w.name AS ward, p.mrn AS patient_mrn, p.first_name || ' ' || p.last_name AS patient_name, e.payer_type
+                                  w.name AS ward, p.mrn AS patient_mrn, p.first_name || ' ' || p.last_name AS patient_name, e.payer_type,
+                                  EXISTS (SELECT 1 FROM royan_monthly_accounts m WHERE m.patient_id = p.id AND m.active) AS monthly
                            FROM royan_beds b JOIN royan_encounters e ON e.id = b.current_encounter_id
                            JOIN royan_patients p ON p.id = e.patient_id LEFT JOIN royan_wards w ON w.id = b.ward_id
                            ORDER BY upper(p.first_name), upper(p.last_name), b.id""")
@@ -220,13 +221,7 @@ def _join(encounter_id: int, entity: str, bill_ids: List[int], new: List[Dict[st
     with tx() as conn:
         old = q(conn, "SELECT * FROM royan_bill_items WHERE billing_id = ANY(%s) ORDER BY billing_id, id", (bill_ids,))
         first = q1(conn, "SELECT patient_id, stage FROM royan_billing WHERE id = %s", (bill_ids[0],))
-    items = [{"service_id": i["service_id"], "service_code": i["service_code"], "description": i["description"], "category": i["category"] or "misc",
-              "quantity": float(i["quantity"]),
-              "unit_price": None if not float(i["unit_price"]) and i["service_id"] and i["payer_type"] != "staff" else float(i["unit_price"]),
-              "payer_type": "staff" if i["payer_type"] == "staff" else None, "source": i["source"], "source_id": i["source_id"],
-              "not_covered": i["hmo_decision"] == "not_covered",
-              "hmo_review": {k: i.get(k) for k in bh.HMO_REVIEW_FIELDS} if i.get("hmo_decision") or i.get("hmo_approval_status") else None}
-             for i in old]
+    items = [bh.line_again(i) for i in old]
     for b in bill_ids:
         bh.void_bill(b, bh.VoidRequest(reason="Joined into one bill for the stay"), user)
     out = bh.create_coverage_bill(encounter_id, int(first["patient_id"]), items + new, user, entity=entity, stage=first["stage"] or "services", notes=notes)

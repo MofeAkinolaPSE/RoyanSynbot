@@ -9,7 +9,7 @@ A visit is finished when nothing ordered is still to be done, nothing is owed, a
   - the visit was left open from an earlier day with nothing outstanding.
 An HMO patient's visit also waits, on the day, for the signature on the claims form. Never closed here: a patient in a
 bed, an emergency in its first three days, one who is coming back for a result, one whose results the doctor has not
-read yet (for three days), and anybody who owes.
+read yet (for three days), and anybody who owes (except a patient on monthly billing, who pays at the end of the month).
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ SELECT e.id, e.patient_id, e.status, e.queue_number, e.department, e.visit_purpo
        COALESCE(lab.waiting, 0) + COALESCE(scan.waiting, 0) AS tests_waiting,
        COALESCE(bill.n, 0) AS bills, COALESCE(bill.owed, 0) AS owed, COALESCE(bill.hmo, 0) AS hmo,
        (SELECT string_agg(DISTINCT i.vaccine_name, ', ') FROM royan_immunisation i WHERE i.encounter_id = e.id) AS vaccines,
+       EXISTS (SELECT 1 FROM royan_monthly_accounts m WHERE m.patient_id = e.patient_id AND m.active) AS monthly,
        EXISTS (SELECT 1 FROM royan_anc_visits a WHERE a.encounter_id = e.id) AS anc,
        EXISTS (SELECT 1 FROM royan_theatre_cases t WHERE t.encounter_id = e.id AND COALESCE(t.status, '') NOT IN ('cancelled', 'completed')) AS theatre
 FROM royan_encounters e
@@ -59,7 +60,7 @@ _SERVICE = {"lab": "Lab test", "scan": "Scan", "investigation": "Lab and scan", 
 def why_finished(v: Dict[str, Any]) -> Optional[str]:
     """The sentence the visit closes with, or None while it is still going on."""
     hours, quiet = v["age"].total_seconds() / 3600, v["quiet"].total_seconds() / 60
-    if float(v["owed"]) > 0.009 or v["tests_waiting"] or v["theatre"]:
+    if (float(v["owed"]) > 0.009 and not v["monthly"]) or v["tests_waiting"] or v["theatre"]:
         return None
     status, purpose = v["status"], v["visit_purpose"] or "consultation"
     if hours >= 24:            # from an earlier day, and nothing is owed or still to be done
@@ -102,7 +103,7 @@ def sweep(encounter_id: Optional[int] = None) -> List[int]:
             continue
         try:
             with tx() as conn:
-                if _not_billed(conn, v["id"]):
+                if not v["monthly"] and _not_billed(conn, v["id"]):      # monthly billing: it is on the tab
                     continue
                 done = q(conn, """UPDATE royan_encounters SET status = 'discharged', discharge_at = now(), discharge_by = 'system', updated_at = now(),
                                          discharge_summary = COALESCE(NULLIF(discharge_summary, ''), %s)

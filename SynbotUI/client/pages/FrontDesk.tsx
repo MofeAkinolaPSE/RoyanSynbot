@@ -1,5 +1,6 @@
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
 import { HmoCover } from "@/components/hmo/HmoCover";
+import { MonthlyStrip, MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { ChangePayerDialog } from "@/components/shared/ChangePayer";
 import { Segmented } from "@/components/shared/Segmented";
 import { useState, useRef, useEffect } from "react";
@@ -186,6 +187,7 @@ export default function FrontDesk() {
     null;
 
   const [payerOpen, setPayerOpen] = useState(false);
+  const monthly = !!selectedPatient?.monthly_billing;
   const [adding, setAdding] = useState(false);      // one more test or service on the visit they are on
   const schemesQ = useQuery({ queryKey: ["staff-schemes"], queryFn: () => api.hospital.queue.staffSchemes(), staleTime: 600_000 });
   const staffSchemes = schemesQ.data?.schemes ?? [];
@@ -296,7 +298,9 @@ export default function FrontDesk() {
     <motion.div className="flex flex-col gap-6" {...motionTransitions.fadeInUp}>
       {adding && selectedPatient && <ServiceWalkIn open initialClient={selectedPatient} onClose={() => setAdding(false)} />}
       {payerOpen && selectedPatient && <ChangePayerDialog mrn={selectedPatient.mrn} name={`${selectedPatient.first_name ?? ""} ${selectedPatient.last_name ?? ""}`.trim()}
-        current={primaryPolicy?.hmo_name} onClose={(ok) => { setPayerOpen(false); if (ok && !primaryPolicy) setPayerType("hmo"); }} />}
+        current={monthly ? "Monthly billing" : primaryPolicy?.hmo_name} start={monthly || primaryPolicy ? "hmo" : "monthly"}
+        onClose={(_ok, r) => { setPayerOpen(false); if (r) { setSelectedPatient({ ...selectedPatient, monthly_billing: !!r.monthly_billing, hmo_provider: null });
+          setPayerType(r.payer === "Private" || r.monthly_billing ? "private" : "hmo"); } }} />}
       <PageHeader icon={ConciergeBell} title="Front Desk"
         subtitle="Find the patient, check them in to the right doctor and room, and answer pharmacy's approval requests"
         actions={<>
@@ -372,6 +376,7 @@ export default function FrontDesk() {
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
+                          {p.monthly_billing && <MonthlyTag />}
                           {p.hmo_provider && (
                             <Badge variant="outline" className="text-xs">{p.hmo_provider}</Badge>
                           )}
@@ -399,6 +404,10 @@ export default function FrontDesk() {
                       MRN: <Mrn v={selectedPatient.mrn} /> · {ageFromDob(selectedPatient.date_of_birth)} · {selectedPatient.gender ?? "—"}
                     </p>
                     <CardNumberPrompt patient={selectedPatient} className="mt-2" />
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      {monthly && <MonthlyTag />}
+                      <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setPayerOpen(true)}>{monthly ? "Change who pays" : "Change who pays, or put on monthly billing"}</button>
+                    </div>
                     {(primaryPolicy || selectedPatient.hmo_provider) && (
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <Badge variant="outline" className="text-xs">
@@ -422,7 +431,7 @@ export default function FrontDesk() {
               </CardHeader>
               <CardContent className="space-y-4">
                 {/* part payment: what is still owed from earlier visits, shown when the patient comes back */}
-                <OwedBanner patientId={selectedPatient?.id} label="Balance owed from earlier visits - collect at the cashier" />
+                {monthly ? <MonthlyStrip patientId={selectedPatient.id} /> : <OwedBanner patientId={selectedPatient?.id} label="Balance owed from earlier visits - collect at the cashier" />}
                 {resultsVisit && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-teal-500/40 bg-teal-500/10 px-3 py-2 text-sm">
                     <span>This patient was to come back for results from {new Date(resultsVisit.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}
@@ -675,13 +684,14 @@ export default function FrontDesk() {
                         <p className="text-muted-foreground">
                           {purposeCode === "lab" ? "Nothing to pay at the desk - the lab adds the tests and the patient pays for those."
                             : purposeCode === "scan" ? "Nothing to pay at the desk - ScanCare adds the scans and bills them."
-                            : purposeCode === "immunisation" ? "The nurse adds each vaccine given at the immunisation desk."
+                            : purposeCode === "immunisation" ? "No vaccine is due by the schedule. The patient tells the cashier which vaccine they came for and pays there."
                             : "Nothing to pay at the desk yet."}
                         </p>
                       )}
-                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>{payerType === "private" ? "To pay at the cashier" : "Bill for this visit"}</span><span>₦{(Number(quote.total ?? 0) + extrasTotal).toLocaleString()}</span></div>
+                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>{payerType !== "private" ? "Bill for this visit" : monthly ? "Goes on the monthly bill" : "To pay at the cashier"}</span><span>₦{(Number(quote.total ?? 0) + extrasTotal).toLocaleString()}</span></div>
                       {payerType === "hmo" && <p className="text-muted-foreground">HMO patient: the bill goes to the HMO for what the plan covers.</p>}
                       {payerType === "staff" && <p className="text-muted-foreground">RHS (staff): the bill goes to the staff scheme at its own prices.</p>}
+                      {purposeCode === "immunisation" && (quote.lines ?? []).some((l: any) => l.source === "vaccine_due") && <p className="text-muted-foreground">These are the vaccines due now. {payerType === "private" && !monthly ? "The patient pays at the cashier, then goes to the nurse." : "The patient goes straight to the nurse."} If they came for another vaccine, they tell the cashier, who changes the bill.</p>}
                       {quote.consultation?.doctor_fee && <p className="text-muted-foreground">The doctor's own consultation fee.</p>}
                     </div>
                   )}
@@ -755,8 +765,8 @@ export default function FrontDesk() {
                 </p>
                 {issuedTicket.bill?.bill && (
                   <div className="rounded-md border bg-background px-3 py-2 text-left text-sm">
-                    <p className="font-medium">Bill {issuedTicket.bill.bill.bill_number} · ₦{Number(issuedTicket.bill.bill.patient_balance ?? 0).toLocaleString()} to pay</p>
-                    <p className="text-xs text-muted-foreground">{issuedTicket.encounter?.encounter_type === "emergency" ? "Emergency: the doctor sees the patient first. Pay when they can." : "Send the patient to the cashier before the doctor."}</p>
+                    <p className="font-medium">Bill {issuedTicket.bill.bill.bill_number} · ₦{Number(issuedTicket.bill.bill.patient_balance ?? 0).toLocaleString()} {monthly ? "on the monthly tab" : "to pay"}</p>
+                    <p className="text-xs text-muted-foreground">{monthly ? "Monthly billing: nothing to pay today. The patient goes straight in." : issuedTicket.encounter?.encounter_type === "emergency" ? "Emergency: the doctor sees the patient first. Pay when they can." : "Send the patient to the cashier before the doctor."}</p>
                     <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs"
                       onClick={() => window.open(`#/hospital/billing/${issuedTicket.bill.bill.id}/invoice`, "_blank")}>Print invoice</Button>
                   </div>

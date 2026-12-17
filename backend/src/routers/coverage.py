@@ -167,8 +167,9 @@ def list_hmos(active_only: bool = True, user=Depends(verify_jwt)):
     # price lists for patients who pay themselves, not insurers (Private, Scancare Radiology and Lab): marked so they are
     # not offered as an HMO to bill
     from src.fin.db import q as _q, tx as _tx
+    from src.services.coverage import SELF_PAY
     with _tx() as conn:
-        own = {r["hmo_id"] for r in _q(conn, "SELECT hmo_id FROM fin_hope_payers WHERE payer_type = 'PRIVATE' AND hmo_id IS NOT NULL")}
+        own = {r["hmo_id"] for r in _q(conn, f"SELECT hmo_id FROM fin_hope_payers WHERE {SELF_PAY} AND hmo_id IS NOT NULL", ())}
     for h in hmos:
         h["self_pay"] = h["id"] in own
     return {"hmos": hmos, "count": len(hmos)}

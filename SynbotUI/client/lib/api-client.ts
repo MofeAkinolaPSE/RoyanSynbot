@@ -1558,7 +1558,7 @@ export const api = {
       relationshipTree: (mrn: string) =>
         fetchRaw<any>('/patients/' + encodeURIComponent(mrn) + '/relationship-tree'),
       /** Another HMO, a staff scheme, or private: the open visit and what is billed from now follow. */
-      changePayer: (mrn: string, p: { patient_type: string; payer_scheme_id?: number; membership_id?: string }) =>
+      changePayer: (mrn: string, p: { patient_type: string; monthly_billing?: boolean; payer_scheme_id?: number; membership_id?: string }) =>
         sendJson<any>('/patients/' + encodeURIComponent(mrn) + '/payer', 'PUT', p),
       update: (mrn: string, payload: Record<string, any>) => {
         const body = { ...payload };
@@ -1779,6 +1779,10 @@ export const api = {
       writeOffBill: (id: string, p: Record<string, any> = {}) =>
         sendJson<any>('/billing_hospital/bills/' + id + '/write-off', 'POST', p),
       openStays: () => fetchRaw<any>('/billing_hospital/open-stays'),
+      /** Patients billed once a month, with what is on each one's tab. */
+      monthlyAccounts: (patientId?: number) => fetchRaw<any>('/billing_hospital/monthly' + (patientId ? '?patient_id=' + patientId : '')),
+      monthlyAccount: (patientId: number) => fetchRaw<any>('/billing_hospital/monthly/' + patientId),
+      generateMonthlyBill: (patientId: number, upto?: string) => sendJson<any>('/billing_hospital/monthly/' + patientId + '/bill', 'POST', { upto }),
       listUnbilledEncounters: (params?: { q?: string; clinic?: string }) => {
         const qs = new URLSearchParams();
         if (params?.q) qs.set('q', params.q);

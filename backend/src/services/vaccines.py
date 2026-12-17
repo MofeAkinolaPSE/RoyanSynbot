@@ -46,6 +46,30 @@ def due_for(conn, patient_id: int, dob: Any = None) -> List[Dict[str, Any]]:
     return out
 
 
+def due_items(conn, encounter: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The vaccines due for this child as bill lines, leaving out any already paid for, on a bill, or without a price."""
+    enc, pid, today, out = encounter["id"], encounter["patient_id"], dt.date.today(), []
+    taken: Dict[int, int] = {}
+    hope: set = set()
+    if enc and q1(conn, "SELECT 1 AS x FROM royan_bill_items WHERE source = 'vaccine_due' AND source_id LIKE %s LIMIT 1", (f"{enc}:%",)):
+        return []
+    for n, d in enumerate(due_for(conn, pid)):
+        s = service(conn, d["service_id"])
+        if not s or not float(s["base_price"] or 0):
+            continue
+        line = line_for(conn, pid, s["id"], today, enc, taken)
+        if line:
+            taken[line["id"]] = taken.get(line["id"], 0) + 1
+            continue
+        paid = hope_payment(conn, pid, s["name"], today, hope)
+        if paid:
+            hope.add(paid["id"])
+            continue
+        out.append({"service_id": s["id"], "service_code": s["service_code"], "description": _label(s, d), "category": "immunisation", "quantity": 1,
+                    "unit_price": float(s["base_price"]), "source": "vaccine_due", "source_id": f"{enc}:{s['id']}:{dt.datetime.now().timestamp():.3f}:{n}"})
+    return out
+
+
 def service_for(conn, vaccine_name: str) -> Optional[Dict[str, Any]]:
     """The price-list item a vaccine is: the one the team linked, else the item of the same name."""
     name = (vaccine_name or "").strip()

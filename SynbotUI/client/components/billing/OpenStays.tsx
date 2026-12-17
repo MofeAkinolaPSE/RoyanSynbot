@@ -1,4 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BedDouble, Loader2, ReceiptText } from "lucide-react";
@@ -61,7 +62,7 @@ export function OpenStays({ term = "" }: { term?: string }) {
               <TableBody>
                 {stays.map((s) => (
                   <TableRow key={s.encounter_id} className="cursor-pointer" onClick={() => setOpen(s)}>
-                    <TableCell><div className="text-sm font-medium">{s.patient_name}</div><div className="font-mono text-xs text-muted-foreground"><Mrn v={s.patient_mrn} /></div></TableCell>
+                    <TableCell><div className="text-sm font-medium">{s.patient_name} {s.monthly && <MonthlyTag />}</div><div className="font-mono text-xs text-muted-foreground"><Mrn v={s.patient_mrn} /></div></TableCell>
                     <TableCell className="text-sm">{s.ward} · bed {s.bed_number}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{s.admitted_at ? new Date(s.hope_admitted_at ?? s.admitted_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}</TableCell>
                     <TableCell className="text-sm uppercase">{s.payer_type ?? "—"}</TableCell>

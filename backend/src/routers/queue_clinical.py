@@ -496,6 +496,8 @@ def _outstanding_by_encounter(encounter_ids: list) -> dict:
                                               WHERE billing_id=b.id AND COALESCE(status,'posted') <> 'void') p ON true
                            WHERE b.encounter_id = ANY(%s) AND b.status NOT IN ('void','waived','written_off')
                              AND b.released_at IS NULL
+                             -- monthly billing: paid at the end of the month, so nothing waits for it
+                             AND NOT EXISTS (SELECT 1 FROM royan_monthly_accounts m WHERE m.patient_id = b.patient_id AND m.active)
                            GROUP BY 1""", (list(encounter_ids),))
     return {int(r["encounter_id"]): float(r["owed"] or 0) for r in rows}
 

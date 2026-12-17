@@ -62,6 +62,8 @@ class PatientCreate(BaseModel):
     # (royan_hmos) and hmo_id the membership / staff number: a policy is opened so the front desk bills it.
     patient_type: Optional[str] = None
     payer_scheme_id: Optional[int] = None
+    # Pays privately, once a month: everything goes on a running tab (services/monthly_billing)
+    monthly_billing: bool = False
     # Where the patient was registered: ROYAN (hospital) or SCANCARE (its own walk-in registration). One shared
     # record and MRN either way, so scans and images link to the same person.
     registered_entity: Optional[str] = Field(None, pattern="^(ROYAN|SCANCARE)$")
@@ -276,7 +278,15 @@ def _patient_card(patient: dict) -> dict:
             "membership_id": patient.get("hmo_id"),
             "legacy_only": True,
         }
+    card["monthly_billing"] = bool(patient_id and _monthly_members([patient_id]))
     return card
+
+
+def _monthly_members(patient_ids: list) -> set:
+    from src.fin.db import tx as _tx
+    from src.services.monthly_billing import members
+    with _tx() as conn:
+        return members(conn, patient_ids)
 
 
 def _batch_patient_cards(patients: list[dict]) -> list[dict]:
@@ -310,9 +320,11 @@ def _batch_patient_cards(patients: list[dict]) -> list[dict]:
         except Exception:
             pass
 
+    monthly = _monthly_members(patient_ids)
     cards = []
     for patient in patients:
         card = dict(patient)
+        card["monthly_billing"] = patient.get("id") in monthly
         patient_id = patient.get("id")
         current = enc_map.get(patient_id)
         card["current_encounter"] = current
@@ -477,6 +489,7 @@ def register(payload: PatientCreate, force: bool, user: dict, mrn: Optional[str]
     if "patient_type" not in data:
         data["patient_type"] = "hmo" if (payload.hmo_provider or payload.hmo_id or payload.payer_scheme_id) else "cash"
     scheme_id = data.pop("payer_scheme_id", None)
+    monthly = data.pop("monthly_billing", False) and data["patient_type"] in ("private", "cash")
     scheme = None
     if scheme_id and data["patient_type"] in ("hmo", "staff"):
         scheme = (db.table(TABLE_HMOS).select("id,name").eq("id", scheme_id).limit(1).execute().data or [None])[0]
@@ -495,6 +508,11 @@ def register(payload: PatientCreate, force: bool, user: dict, mrn: Optional[str]
         raise HTTPException(status_code=500, detail="Registration failed")
 
     patient = result.data[0] if result.data else {"mrn": mrn}
+    if monthly and patient.get("id"):
+        from src.fin.db import tx as _tx
+        from src.services.monthly_billing import switch
+        with _tx() as conn:
+            switch(conn, int(patient["id"]), True, user.get("sub"))
     if scheme and patient.get("id"):
         # the payer chosen at registration becomes the patient's policy, which the front desk defaults the visit to
         try:
@@ -587,6 +605,7 @@ def get_patient_by_id(patient_id: int, user=Depends(verify_jwt)):
     p["full_name"] = " ".join(
         x for x in [(p.get(k) or "").strip() for k in ("first_name", "middle_name", "last_name")] if x
     ) or None
+    p["monthly_billing"] = bool(_monthly_members([p["id"]]))
     return {"patient": p}
 
 
@@ -683,6 +702,7 @@ def get_patient(mrn: str, user=Depends(verify_jwt)):
 
 class PayerChange(BaseModel):
     patient_type: str = Field(..., pattern="^(private|hmo|staff)$")
+    monthly_billing: bool = False          # private, on a running tab billed once a month
     payer_scheme_id: Optional[int] = None
     membership_id: Optional[str] = Field(None, max_length=100)
 
@@ -717,14 +737,18 @@ def change_payer(mrn: str, payload: PayerChange, user=Depends(verify_jwt)):
         ex(conn, "UPDATE royan_patients SET patient_type = %s, hmo_provider = %s, hmo_id = %s, staff_scheme_id = %s, updated_at = now() WHERE id = %s",
            (payload.patient_type, scheme["name"] if scheme else None, member or (was["membership_id"] if same else None),
             scheme["id"] if payload.patient_type == "staff" else None, pid))
+        from src.services.monthly_billing import on_account, switch
+        monthly, was_monthly = payload.monthly_billing and payload.patient_type == "private", on_account(conn, pid)
+        if monthly != was_monthly:
+            switch(conn, pid, monthly, user.get("sub"))
         visits = [r["id"] for r in q(conn, """UPDATE royan_encounters SET payer_type = %s, payer_hmo_id = %s, membership_id = %s
                         WHERE patient_id = %s AND external_source IS NULL AND status NOT IN ('discharged', 'cancelled') RETURNING id""",
                         (payload.patient_type, scheme["id"] if payload.patient_type == "staff" else None, member or None, pid))]
         left = q(conn, "SELECT bill_number FROM royan_billing WHERE encounter_id = ANY(%s) AND status IN ('pending', 'disputed') ORDER BY id", (visits,)) if visits else []
-    audit_event("patient_payer_changed", {"from": was["name"] if was else patient.get("hmo_provider") or "private", "to": scheme["name"] if scheme else "private",
+    audit_event("patient_payer_changed", {"from": was["name"] if was else patient.get("hmo_provider") or ("monthly billing" if was_monthly else "private"), "to": scheme["name"] if scheme else "monthly billing" if monthly else "private",
                                           "membership_id": member or None, "visits": visits}, actor_id=user.get("sub"), subject_type="patient", subject_id=str(pid))
     invalidate_cache_tags("hospital", "patient_flow", "encounters", "billing")
-    return {"ok": True, "payer": scheme["name"] if scheme else "Private", "visits": len(visits), "bills_before": [b["bill_number"] for b in left]}
+    return {"ok": True, "payer": scheme["name"] if scheme else "Monthly billing" if monthly else "Private", "monthly_billing": monthly, "visits": len(visits), "bills_before": [b["bill_number"] for b in left]}
 
 
 @router.patch("/{mrn}")

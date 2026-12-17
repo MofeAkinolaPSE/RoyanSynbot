@@ -15,6 +15,8 @@ import {
   DollarSign, RefreshCw, Loader2, ReceiptText, Building, AlertCircle,
   User, FilePlus2, AlertTriangle,
 } from "lucide-react";
+import { MonthlyBilling, useMonthlyAccounts } from "@/components/billing/MonthlyBilling";
+import { Segmented } from "@/components/shared/Segmented";
 import { OpenStays } from "@/components/billing/OpenStays";
 import { ScancareDayReport } from "@/components/billing/ScancareDayReport";
 import { api } from "@/lib/api-client";
@@ -190,6 +192,11 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   const { data: staysData } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000, enabled: !scancare });
   const { data: scansData } = useQuery({ queryKey: ["scancare-overview", "unbilled"], queryFn: () => api.hospital.radiology.scancareOverview(), refetchInterval: 60_000, enabled: scancare });
   const stayCount: number = (staysData?.stays ?? []).filter((s: any) => s.items > 0).length;
+  const { data: monthlyData } = useMonthlyAccounts(!scancare);
+  const monthlyCount: number = (monthlyData?.accounts ?? []).filter((a: any) => a.items > 0).length;
+  const [waitingKind, setWaitingKind] = useState<"all" | "inpatient" | "monthly" | "outpatient">("all");
+  const shows = (k: string) => waitingKind === "all" || waitingKind === k;
+  // a monthly tab is not waiting for anything until the month ends, so it is not counted in red
   const awaiting = scancare ? (scansData?.unbilled ?? []).length : unbilled.length + stayCount;
   const isServiceOnly = (e: UnbilledEncounter) => ["lab", "scan", "investigation", "pharmacy", "immunisation"].includes(e.visit_purpose ?? "");
   const waitingTests = unbilled.filter((e) => isServiceOnly(e) && !e.unbilled_orders);
@@ -487,7 +494,12 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               <ScancareToBill term={term} />
             </div>
           ) : <>
-          {!clinic && <OpenStays term={term} />}
+          <Segmented className="mt-4" label="Which bills" value={waitingKind} onChange={setWaitingKind} options={[
+            { value: "all", label: "All" }, { value: "inpatient", label: "Inpatients", count: stayCount },
+            { value: "monthly", label: "Monthly billing", count: monthlyCount }, { value: "outpatient", label: "Outpatients", count: unbilled.length }]} />
+          {shows("inpatient") && !clinic && <OpenStays term={term} />}
+          {shows("monthly") && !clinic && <MonthlyBilling term={term} />}
+          {shows("outpatient") && <>
           <h3 className="pt-2 text-sm font-semibold">Outpatients</h3>
           <p className="text-xs text-muted-foreground">
             Visits with something not billed yet: drugs, tests, scans or procedures ordered but not on a bill, or a visit routed to billing with no bill.
@@ -545,6 +557,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               </Table>
             </CardContent>
           </Card>
+          </>}
           </>}
         </TabsContent>
         {/* Search any patient and read their whole account, including bills

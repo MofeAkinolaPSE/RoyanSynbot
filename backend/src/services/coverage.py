@@ -73,6 +73,10 @@ def _plan_by_id(plan_id: int | None) -> dict[str, Any] | None:
     return _first(db.table(TABLE_HMO_PLANS).select("*").eq("id", plan_id).limit(1).execute())
 
 
+# price lists kept in Hope as if they were insurers; with monthly billing the patient pays too, at the end of the month
+SELF_PAY = "(payer_type = 'PRIVATE' OR name ILIKE '%%MONTHLY BILLING PATIENT')"
+
+
 def is_self_pay_payer(hmo_id: Any) -> bool:
     """Hope kept two price lists as if they were insurers: Private, and SCANCARE RADIOLOGY AND LAB (Scancare clients
     paying at the till). Finance classes them PRIVATE: the patient pays, nobody is claimed from."""
@@ -80,7 +84,7 @@ def is_self_pay_payer(hmo_id: Any) -> bool:
     if not hmo_id:
         return False
     with tx() as conn:
-        return bool(q1(conn, "SELECT 1 AS x FROM fin_hope_payers WHERE hmo_id = %s AND payer_type = 'PRIVATE'", (hmo_id,)))
+        return bool(q1(conn, f"SELECT 1 AS x FROM fin_hope_payers WHERE hmo_id = %s AND {SELF_PAY}", (hmo_id,)))
 
 
 def get_active_patient_insurance(patient_id: int) -> dict[str, Any] | None:

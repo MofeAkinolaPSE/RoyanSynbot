@@ -203,7 +203,9 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [sig, setSig] = useState<File | null>(null);
-  const [signing, setSigning] = useState(!r.signed);
+  // signed at the pharmacy while this is open: it shows as signed here too, with no second signature (client, 17 Dec 2026)
+  const [again, setSigning] = useState(false);
+  const signing = !r.signed || again;
   const refresh = () => void qc.invalidateQueries({ queryKey: ["hmo-desk"] });
   const fail = (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" });
   const signMut = useMutation({
