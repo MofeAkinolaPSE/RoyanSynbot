@@ -132,6 +132,14 @@ function waitMins(ts?: string): string {
   return `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }
 
+/** When they came in, as the clock says it; the day too when it was not today. */
+function cameIn(ts?: string): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time}`;
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 // ─── Kanban column config ─────────────────────────────────────────────────────
 const KANBAN_COLUMNS = [
@@ -812,7 +820,7 @@ export default function ClinicalQueue() {
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" />{waitMins(enc.results_returned_at ?? enc.created_at)}
+                          <Clock className="h-3 w-3" />{cameIn(enc.results_returned_at ?? enc.created_at)} · {waitMins(enc.results_returned_at ?? enc.created_at)}
                         </span>
                         {enc.department && <span>· {enc.department}</span>}
                         {enc.consulting_room && <span>· {enc.consulting_room}</span>}
@@ -1018,7 +1026,7 @@ export default function ClinicalQueue() {
                         </Badge>
                       ) : "—"}
                     </TableCell>
-                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{waitMins(enc.results_returned_at ?? enc.created_at)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap"><span className="font-medium text-foreground">{cameIn(enc.results_returned_at ?? enc.created_at)}</span><span className="block">{waitMins(enc.results_returned_at ?? enc.created_at)} ago</span></TableCell>
                     <TableCell className="sticky right-0 bg-card" onClick={e => e.stopPropagation()}>{renderActions(enc)}</TableCell>
                   </TableRow>
                 ))}

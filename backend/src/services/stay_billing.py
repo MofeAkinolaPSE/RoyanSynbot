@@ -148,7 +148,7 @@ def open_stays() -> List[Dict[str, Any]]:
                                   w.name AS ward, p.mrn AS patient_mrn, p.first_name || ' ' || p.last_name AS patient_name, e.payer_type
                            FROM royan_beds b JOIN royan_encounters e ON e.id = b.current_encounter_id
                            JOIN royan_patients p ON p.id = e.patient_id LEFT JOIN royan_wards w ON w.id = b.ward_id
-                           ORDER BY w.name, b.bed_number""")
+                           ORDER BY upper(p.first_name), upper(p.last_name), b.id""")
         from src.services.hope_inpatients import first_admitted
         came_in = first_admitted([s["encounter_id"] for s in stays])      # carried over from Hope: when they really came in
         for s in stays:

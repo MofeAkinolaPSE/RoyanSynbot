@@ -155,6 +155,9 @@ def waiting(conn, *, term: Optional[str] = None, clinic: Optional[str] = None, l
          ORDER BY c.created_at DESC LIMIT %(n)s""", params)
     for r in rows:
         r["seen_at"] = where_seen(r)
+        if r["visit_purpose"] == "immunisation" and not r["unbilled_orders"]:       # what the baby is due, for the cashier to start from
+            from src.services.vaccines import due_for
+            r["vaccines_due"] = due_for(conn, r["patient_id"])
         r["waiting_for"] = [x for x in (r["waiting_for"] or []) if x]
     return rows
 

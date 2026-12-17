@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PrescriptionDetail } from "@/components/pharmacy/PrescriptionDetail";
+import { ViewReportButton } from "@/components/reports/ResultReport";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { useToast } from "@/hooks/use-toast";
@@ -173,6 +175,7 @@ export function PatientHistoryList({ dept, patientId, patientName, highlight, on
   dept: HistoryDept; patientId: number | string; patientName?: string; highlight?: string; onStory: (encounterId: number) => void;
 }) {
   const w = WORDS[dept];
+  const [rx, setRx] = useState<string | null>(null);        // a prescription opened in full
   const { data, isLoading, error } = useQuery({
     queryKey: ["dept-history", dept, "patient", String(patientId)],
     queryFn: () => api.hospital.clinical.deptHistory(dept, { patient_id: Number(patientId), limit: 300 }),
@@ -190,7 +193,8 @@ export function PatientHistoryList({ dept, patientId, patientName, highlight, on
       </div>
       <ol className="space-y-2">
         {rows.map((r) => (
-          <li key={r.id} className={cn("rounded-md border bg-card p-3", r.id === highlight && "border-primary bg-primary/5")}>
+          <li key={r.id} className={cn("rounded-md border bg-card p-3", r.id === highlight && "border-primary bg-primary/5", dept === "pharmacy" && "cursor-pointer transition-colors hover:border-primary/60 hover:bg-primary/5")}
+            onClick={dept === "pharmacy" ? () => setRx(r.id) : undefined}>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="text-sm font-semibold">{historyDate(r.at)}</span>
               <span className="text-xs capitalize text-muted-foreground">{String(r.status ?? "").replace(/_/g, " ")}</span>
@@ -200,14 +204,18 @@ export function PatientHistoryList({ dept, patientId, patientName, highlight, on
               : <p className="mt-1 text-sm">{r.item}</p>}
             {r.detail && <p className="mt-0.5 whitespace-pre-line text-xs text-muted-foreground">{r.detail}</p>}
             {r.who_name && <p className="mt-0.5 text-xs text-muted-foreground">{w.who} {r.who_name}</p>}
+            {dept === "lab" && !String(r.id).startsWith("h") && <ViewReportButton kind="lab" orderIds={[r.id]} className="mr-3 mt-2 h-7 text-xs" />}
+            {dept === "radiology" && <ViewReportButton kind="scan" orderIds={[r.id]} className="mr-3 mt-2 h-7 text-xs" />}
+            {dept === "pharmacy" && <button type="button" onClick={(e) => { e.stopPropagation(); setRx(r.id); }} className="mr-4 mt-2 text-xs font-medium text-primary hover:underline">Open the details</button>}
             {r.encounter_id && (
-              <button type="button" onClick={() => onStory(Number(r.encounter_id))} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+              <button type="button" onClick={(e) => { e.stopPropagation(); onStory(Number(r.encounter_id)); }} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                 What happened on this visit <ChevronRight className="h-3 w-3" />
               </button>
             )}
           </li>
         ))}
       </ol>
+      {dept === "pharmacy" && <PrescriptionDetail id={rx} patientName={patientName} onClose={() => setRx(null)} onStory={(id) => { setRx(null); onStory(id); }} />}
     </div>
   );
 }

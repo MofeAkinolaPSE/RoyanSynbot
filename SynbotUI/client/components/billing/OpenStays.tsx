@@ -1,7 +1,7 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { BedDouble, Loader2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BedDouble, Loader2, ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +9,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { DischargeSteps } from "@/components/wards/DischargeSteps";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
+import { cardOf } from "@/components/shared/Mrn";
+import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString()}`;
@@ -17,21 +19,40 @@ const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString()}`;
  * Patients on admission: their bill grows here through the stay and is generated once, at the end - not one bill per
  * drug or test (client, 14 Dec 2026). Discharge generates what is left by itself.
  */
-export function OpenStays() {
+export function OpenStays({ term = "" }: { term?: string }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
   const { data, isLoading } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000 });
-  const stays: any[] = data?.stays ?? [];
+  const words = term.toLowerCase().split(/\s+/).filter(Boolean);
+  const all: any[] = (data?.stays ?? []).filter((s: any) => { const t = `${s.patient_name} ${s.patient_mrn} ${cardOf(s.patient_mrn) ?? ""} ${s.ward} ${s.bed_number}`.toLowerCase(); return words.every((w) => t.includes(w)); });
+  const [everyone, setEveryone] = useState(false);
+  // once the bill is made the patient is in Bills; they come back here only when something new is used
+  const stays = everyone || words.length ? all : all.filter((s) => s.items > 0);
+  const quiet = all.length - stays.length;
   const [open, setOpen] = useState<any | null>(null);
   const [bill, setBill] = useState<{ bill: any; receive: boolean } | null>(null);
+  const make = useMutation({
+    mutationFn: (s: any) => api.hospital.billing.billStay(s.encounter_id),
+    onSuccess: (r: any, s) => {
+      for (const k of ["open-stays", "hospital-bills", "hospital-billing-stats", "encounter-charges"]) void qc.invalidateQueries({ queryKey: [k] });
+      const made: any[] = r?.stay_bills ?? [];
+      const first = made.find((b) => b.outstanding > 0) ?? made[made.length - 1];
+      toast({ title: `${s.patient_name}: the whole stay is on ${made.length === 1 ? "bill" : "bills"} ${made.map((b) => b.bill_number).join(", ")}`,
+        description: r?.unpriced?.length ? `No price yet: ${r.unpriced.join(", ")}.` : "It is in Bills now." });
+      if (first) setBill({ bill: { ...first, patient_name: s.patient_name, patient_mrn: s.patient_mrn, payer_type: s.payer_type }, receive: first.outstanding > 0 });
+    },
+    onError: (e: any) => toast({ title: "Could not generate the bill", description: e?.message, variant: "destructive" }),
+  });
   return (
     <div className="mt-4 space-y-2">
       <h3 className="flex items-center gap-2 text-sm font-semibold"><BedDouble className="h-4 w-4" /> On admission now
         <span className="ml-auto font-normal text-muted-foreground">Not billed yet: <b className="text-foreground tabular-nums">{naira(data?.total)}</b></span>
       </h3>
-      <p className="text-xs text-muted-foreground">Everything used during the stay adds up here on one bill. Open the bill to see every item, print it or take the payment. What is used after a payment goes on the next bill.</p>
+      <p className="text-xs text-muted-foreground">Everything from the stay is on one bill: the bed, drugs, tests, scans and procedures. Press <b>Generate the bill</b> when the patient is going home; it moves to Bills, ready to pay. Press the row to read every item first.</p>
       <Card>
         <CardContent className="p-0">
           {isLoading ? <div className="flex justify-center py-6"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
-            : stays.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Nobody is in a bed.</p> : (
+            : stays.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{words.length ? `Nobody in a bed matches “${term}”.` : quiet ? "Every inpatient’s bill is made." : "Nobody is in a bed."}</p> : (
             <Table>
               <TableHeader><TableRow>
                 <TableHead>Patient</TableHead><TableHead>Ward and bed</TableHead><TableHead>Admitted</TableHead>
@@ -47,7 +68,10 @@ export function OpenStays() {
                     <TableCell className="text-right"><div className="text-sm font-semibold tabular-nums">{naira(s.not_billed)}</div>
                       <div className="text-xs text-muted-foreground">{s.items} item{s.items === 1 ? "" : "s"}{s.unpriced ? `, ${s.unpriced} without a price` : ""}</div></TableCell>
                     <TableCell className="text-right text-sm font-semibold tabular-nums">{naira(Number(s.not_billed ?? 0) + Number(s.to_pay ?? 0))}</TableCell>
-                    <TableCell className="w-[1%] text-right"><Button size="sm">See the bill</Button></TableCell>
+                    <TableCell className="w-[1%] whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                      {s.items > 0 ? <Button size="sm" className="gap-1.5" disabled={make.isPending} onClick={() => make.mutate(s)}>
+                        {make.isPending && make.variables?.encounter_id === s.encounter_id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ReceiptText className="h-3.5 w-3.5" />} Generate the bill</Button>
+                        : <Button size="sm" variant="outline" onClick={() => setOpen(s)}>See the bill</Button>}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -55,6 +79,10 @@ export function OpenStays() {
           )}
         </CardContent>
       </Card>
+      {(quiet > 0 || everyone) && !words.length && (
+        <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setEveryone((v) => !v)}>
+          {everyone ? "Show only those with something to bill" : `${quiet} more in a bed, with nothing new to bill. Show them`}</button>
+      )}
       <Dialog open={!!open} onOpenChange={(o) => { if (!o) setOpen(null); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{open?.patient_name}</DialogTitle>

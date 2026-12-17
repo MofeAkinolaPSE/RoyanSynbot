@@ -902,12 +902,22 @@ def get_vaccine_schedule(
     return {"schedule": rows, "count": len(rows)}
 
 
+@router.get("/vaccines-due/{patient_id}")
+def vaccines_due(patient_id: int, user=Depends(verify_jwt)):
+    """The next vaccines on this child's schedule, priced: the cashier's list opens with them chosen, to keep or change."""
+    from src.fin.db import tx as _tx
+    from src.services.vaccines import due_for
+    with _tx() as conn:
+        return {"due": due_for(conn, patient_id)}
+
+
 @router.get("/immunisation-queue")
 def immunisation_queue(user=Depends(verify_jwt)):
     """Item 3.1: today's immunisation queue - everyone the front desk checked in for "Immunisation" who is still in
     the building (baby or mother), with the last dose on record, the next dose due (or the oldest one missed) and
     what was given and billed on this visit."""
     from src.fin.db import q as _q, tx as _tx
+    from src.services.vaccines import due_for
     with _tx() as conn:
         rows = _q(conn, """
             SELECT e.id AS encounter_id, e.queue_number, e.status, e.payer_type, e.created_at,
@@ -925,6 +935,7 @@ def immunisation_queue(user=Depends(verify_jwt)):
             r["given_today"] = [g["vaccine_name"] for g in given if g.get("encounter_id") == r["encounter_id"]]
             _, summary = _compute_immunisation_status(_as_date(r["date_of_birth"]), given, schedule)
             r["next_due"] = summary.get("next_due")
+            r["due_now"] = due_for(conn, r["patient_id"], r["date_of_birth"]) if not r["given_today"] else []
             r["oldest_overdue"] = summary.get("oldest_overdue")
             r["overall_status"] = summary.get("overall_status")
             r["owed"] = _visit_owed(conn, r["encounter_id"])

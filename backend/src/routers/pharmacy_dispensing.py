@@ -88,6 +88,7 @@ class DispenseRequest(BaseModel):
     override_allergy: bool = False      # pharmacist must explicitly acknowledge allergy
     acknowledge_ddi: bool = False       # pharmacist acknowledges DDI warnings
     brand_override: bool = False        # give a product not on the payer's brand list anyway (pharmacy meeting, Dec 2026)
+    cover_ok: bool = False              # the pharmacist has the HMO's word that it pays for this drug (client, 17 Dec 2026)
     # open (inpatient) prescriptions: the nurse who collected this shift's issue, and an emergency posted after
     collected_by: Optional[str] = None
     given_at: Optional[str] = None      # when it was actually given, for an emergency posted after
@@ -316,13 +317,18 @@ def _rx_unit_price(prescription_id: int, rx: dict, formulary_id) -> float:
     """The price per unit for this prescription, so the pharmacist does not type it: what the patient's bill charges
     for it (cashier stage), else the pharmacy price list (stage_billing._drug_price - item rates, formulary, catalogue)."""
     from src.fin.db import q1 as _q1, tx as _tx
+    from src.services.coverage import drug_terms, visit_payer_id
     from src.services.stage_billing import _drug_price
+    payer = None if rx.get("patient_pays") else visit_payer_id(rx.get("encounter_id"), rx.get("patient_id"))
     with _tx() as conn:
         billed = _q1(conn, """SELECT unit_price FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
                               WHERE i.source = 'prescription' AND i.source_id = %s AND b.status <> 'void'
                               ORDER BY i.id DESC LIMIT 1""", (str(prescription_id),))
         if billed and float(billed["unit_price"] or 0) > 0:
             return round(float(billed["unit_price"]), 2)
+        theirs = drug_terms(conn, payer, formulary_id or rx.get("formulary_id"))      # the HMO's own price
+        if theirs["covered"] and theirs["price"]:
+            return round(theirs["price"], 2)
         return round(_drug_price(conn, formulary_id or rx.get("formulary_id"), rx.get("drug_name") or ""), 2)
 
 
@@ -349,6 +355,7 @@ def get_prescription(prescription_id: int, user=Depends(verify_jwt)):
         p = pt.data[0]
         fn = (p.get("first_name") or "").strip()
         ln = (p.get("last_name") or "").strip()
+        attach_staff_names(disp_rows, {"dispensed_by": "dispensed_by_name"})
         rx = {
             **rx,
             "patient_name": f"{fn} {ln}".strip() or None,
@@ -378,7 +385,77 @@ def get_prescription(prescription_id: int, user=Depends(verify_jwt)):
         # billed / paid / any difference still to pay - shown before the pharmacist changes anything
         "bill": prescription_changes.bill_state(prescription_id),
         **_brand_view(rx, resolved_formulary_id),
+        "cover": _cover(rx, resolved_formulary_id),
     }
+
+
+def _cover(rx: dict, formulary_id) -> dict:
+    """Does this patient's HMO pay for this drug (client, 17 Dec 2026)? {ok} or {ok: False, why, waiting} when it is marked
+    not covered, or is not on the HMO's drug list, and nobody has said yet who pays."""
+    try:
+        from src.fin.db import q1 as _q1, tx as _tx
+        from src.services import payer_brands
+        from src.services.coverage import drug_terms
+        payer = payer_brands.payer_of(rx.get("encounter_id"), rx.get("patient_id"))
+        if payer["kind"] != "hmo" or rx.get("patient_pays") or not payer.get("hmo_id"):
+            return {"ok": True}
+        with _tx() as conn:
+            line = _q1(conn, """SELECT i.id, i.hmo_decision, i.hmo_approval_status FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                                 WHERE i.source = 'prescription' AND i.source_id = %s AND b.status <> 'void' ORDER BY i.id DESC LIMIT 1""", (str(rx["id"]),)) or {}
+            if line.get("hmo_decision") == "covered" or line.get("hmo_approval_status") == "approved":
+                return {"ok": True}
+            if line.get("hmo_approval_status") == "requested":
+                return {"ok": False, "waiting": True, "hmo_name": payer["hmo_name"], "why": f"The HMO desk is asking {payer['hmo_name']} about it."}
+            if line.get("hmo_decision") == "not_covered" and line.get("id"):       # the patient pays; the bill holds it until they do
+                return {"ok": True, "patient_pays": True}
+            t = drug_terms(conn, payer["hmo_id"], rx.get("formulary_id") or formulary_id)
+        if t["covered"] and (t["listed"] or not t["has_list"]):
+            return {"ok": True}
+        return {"ok": False, "hmo_name": payer["hmo_name"],
+                "why": f"{payer['hmo_name']} does not cover this drug." if not t["covered"] else f"This drug is not on {payer['hmo_name']}'s list."}
+    except Exception:
+        logger.exception("drug cover check failed")
+        return {"ok": True}
+
+
+class WhoPays(BaseModel):
+    choice: str = Field(..., pattern="^(patient|ask_hmo)$")
+    reason: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/prescriptions/{prescription_id}/who-pays", dependencies=[Depends(require_role("pharmacist", "admin", "hmo", "cashier"))])
+def prescription_who_pays(prescription_id: int, payload: WhoPays, user=Depends(verify_jwt)):
+    """A drug the HMO does not cover: the patient pays for it (it goes to the cashier at our price), or the HMO desk asks
+    the HMO. Either way it is held until it is paid or approved."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    from src.routers.coverage import _books, _review_call
+    from src.services import hmo_review, stage_billing
+    rx = _get_prescription(prescription_id)
+    if not rx.get("encounter_id"):
+        raise HTTPException(status_code=409, detail="This prescription is not on a visit - sell it at the counter instead.")
+
+    def line():
+        with _tx() as conn:
+            return _q1(conn, """SELECT i.id, i.hmo_decision, i.hmo_approval_status, b.bill_number FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                                 WHERE i.source = 'prescription' AND i.source_id = %s AND b.status <> 'void' ORDER BY i.id DESC LIMIT 1""", (str(prescription_id),))
+    db.table(TABLE_PRESCRIPTIONS).update({"patient_pays": payload.choice == "patient"}).eq("id", prescription_id).execute()
+    it = line()
+    if not it and not rx.get("is_open"):
+        out = stage_billing.bill_one("prescription", prescription_id, user)
+        if out.get("unpriced"):
+            raise HTTPException(status_code=409, detail=f"{out['unpriced']} has no price yet. Set its price first.")
+        it = line()
+    if it and it["hmo_decision"] != "not_covered":
+        _books(_review_call(hmo_review.decide, it["id"], "not_covered", payload.reason, user), user)
+    if payload.choice == "ask_hmo":
+        if not it:
+            raise HTTPException(status_code=409, detail="A ward drug is billed as it is issued. Ask the HMO desk, then issue it.")
+        if it["hmo_approval_status"] != "requested":
+            _review_call(hmo_review.request_approval, it["id"], (payload.reason or "").strip() or f"{rx['drug_name']} is not on the HMO's list", user)
+    audit_event("prescription_who_pays", {"choice": payload.choice, "reason": payload.reason}, actor_id=user.get("sub"),
+                subject_type="prescription", subject_id=str(prescription_id))
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue", "coverage")
+    return {"ok": True, "choice": payload.choice, "bill_number": (it or {}).get("bill_number")}
 
 
 def _brand_view(rx: dict, formulary_id) -> dict:
@@ -643,6 +720,8 @@ def issue_drugs(encounter_id: int, payload: IssueDrugsRequest, user=Depends(veri
             why = out.get("message") or "Needs a check"
             if out.get("allergy_alert"):
                 why = "The patient is allergic to " + ", ".join(str(a.get("allergen") or "") for a in out.get("allergies") or [])
+            elif out.get("cover_alert"):
+                why = f"{why} Open the drug to say who pays."
             elif out.get("ddi_alert"):
                 why = "Must not be given with " + ", ".join(str(i.get("drug") or "") for i in out.get("interactions") or [])
         except HTTPException as exc:
@@ -722,6 +801,11 @@ def dispense_prescription(prescription_id: int, payload: DispenseRequest, user=D
             status_code=409,
             detail=f"Front desk rejected this prescription{f': {note}' if note else ''}.",
         )
+
+    if not payload.cover_ok:
+        cover = _cover(rx, inv.resolve_formulary_id(rx.get("drug_name"), rx.get("formulary_id")))
+        if not cover["ok"]:
+            return {"ok": False, "cover_alert": True, "message": cover["why"], "cover": cover}
 
     from src.services.stage_billing import require_clearance   # pay before drugs leave the shelf (private outpatients)
     require_clearance("prescription", prescription_id)

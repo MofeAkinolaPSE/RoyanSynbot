@@ -176,7 +176,8 @@ class ReferrerPatch(ReferrerIn):
 
 
 @router.get("/referrers")
-def list_referrers(search: Optional[str] = None, include_inactive: bool = False, limit: int = Query(100, ge=1, le=5000),
+def list_referrers(search: Optional[str] = None, include_inactive: bool = False,
+                   show: Optional[str] = Query(None, pattern="^(active|never|paid|unpaid)$"), limit: int = Query(100, ge=1, le=5000),
                    user=Depends(verify_jwt)):
     from src.fin.db import q, tx
     where, args = ["true"], []
@@ -185,6 +186,12 @@ def list_referrers(search: Optional[str] = None, include_inactive: bool = False,
     if search and search.strip():
         where.append("(r.name ILIKE %s OR coalesce(r.facility, '') ILIKE %s OR coalesce(r.phone, '') ILIKE %s)")
         args += [f"%{search.strip()}%"] * 3
+    # active: sent somebody in the last 12 months; never: on the list only (Hope's old directory); paid / unpaid: a rebate
+    # has or has not been paid to them (client, 17 Dec 2026)
+    pick = {"active": "s.last_referral > now() - interval '12 months'", "never": "s.referrer_id IS NULL",
+            "paid": "coalesce(o.rebates_paid, 0) > 0", "unpaid": "s.referrer_id IS NOT NULL AND coalesce(o.rebates_paid, 0) = 0"}.get(show or "")
+    if pick:
+        where.append(pick)
     with tx() as conn:
         rows = q(conn, f"""WITH sent AS (
                                 SELECT referrer_id, count(DISTINCT patient_id) AS referrals, max(at) AS last_referral FROM (

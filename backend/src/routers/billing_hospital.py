@@ -285,6 +285,12 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
     (registration + consultation), when the doctor sends the patient to the cashier (what was ordered), and by the
     cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice.
     `payer` ({"insurance": policy or None}) is who pays when that was decided at the counter for this sale (Scancare)."""
+    for item in items:          # every line says what was provided (client, 17 Dec 2026)
+        if str(item.get("description") or "").strip().lower() in ("", "undefined", "null", "none", "undisclosed", "-"):
+            svc = db.table("royan_service_catalog").select("name").eq("id", item["service_id"]).limit(1).execute().data if item.get("service_id") else None
+            if not svc:
+                raise HTTPException(status_code=422, detail="One line does not say what it is for. Name the test, drug or service, then bill it.")
+            item["description"] = svc[0]["name"]
     quotes = _quote_items(encounter_id, patient_id, items, payer)
     for item, quote in zip(items, quotes):
         if item.get("patient_pays") and (quote.get("insurance") or {}).get("active"):
@@ -831,6 +837,10 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             items.append(d)
     if not items:
         raise HTTPException(status_code=422, detail="A bill needs at least one line. To cancel it entirely, void it.")
+    if (bill.get("entity") or "ROYAN") == "ROYAN" and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
+        from src.services.stage_billing import _at_visit_prices
+        with _tx() as conn:
+            _at_visit_prices(conn, {"id": bill["encounter_id"], "patient_id": bill["patient_id"]}, items)
     reason = (payload.reason or "").strip() or "lines changed at the cashier"
     void_bill(bill_id, VoidRequest(reason=f"Revised: {reason}"), user)
     # the kept lines charge the same orders as before: undo the void's ':void:' tag on the new lines
@@ -1433,8 +1443,9 @@ def visit_diagnoses(conn, encounter_id: int) -> list[dict]:
         for c in n["icd10_codes"] or []:
             if c and c not in codes:
                 codes.append(c)
-    if not codes:
-        return []
+    if not codes:      # no code chosen: what the doctor wrote as the diagnosis (client, 17 Dec 2026)
+        said = _written_diagnosis(conn, encounter_id)
+        return [{"icd_code": "", "description": said, "diagnosis_type": "primary"}] if said else []
     named = {r["code"]: r["description"] for r in _q(conn, """
         SELECT DISTINCT ON (code) code, description FROM (
             SELECT icd_code AS code, description, 0 AS pref FROM royan_diagnosis_catalog WHERE icd_code = ANY(%s)
@@ -1444,15 +1455,31 @@ def visit_diagnoses(conn, encounter_id: int) -> list[dict]:
             for i, c in enumerate(codes)]
 
 
+def _written_diagnosis(conn, encounter_id: int) -> str:
+    """The diagnosis as the doctor typed it: the visit's diagnosis box, else the assessment of the latest note."""
+    import re as _re
+    from src.fin.db import q1 as _q1
+    row = _q1(conn, """SELECT COALESCE(NULLIF(trim(e.diagnosis_notes), ''), n.assessment) AS said FROM royan_encounters e
+                        LEFT JOIN LATERAL (SELECT assessment FROM royan_encounter_notes WHERE encounter_id = e.id
+                                           AND length(trim(COALESCE(assessment, ''))) > 2 ORDER BY created_at DESC LIMIT 1) n ON true
+                        WHERE e.id = %s""", (encounter_id,)) or {}
+    text = _re.sub(r"\b(Primary|Assessment|Diagnosis)\s*:\s*", "", _clean_text(row.get("said")), flags=_re.I).strip(" ,;")
+    if text.lower() in ("same", "nil", "none", "no", "n/a"):
+        return ""
+    return text if len(text) <= 240 else text[:240].rsplit(" ", 1)[0] + "…"
+
+
 def _clean_text(s) -> str:
     """Flatten the stored line-break escapes Hope left in free text ("\\r\\n", real CR/LF) to commas so a
     complaint or note reads on one line on the printed form instead of showing raw \\r\\n."""
-    s = str(s or "")
+    import re as _re
+    s = _re.sub(r"<\s*/?\s*[a-zA-Z][^<>]{0,80}>", "\n", str(s or "")).replace("&nbsp;", " ").replace("&amp;", "&")      # notes typed in an editor
     for sep in ("\\r\\n", "\\n", "\\r", "\r\n", "\n", "\r"):
         s = s.replace(sep, ", ")
     while ", ," in s:
         s = s.replace(", ,", ",")
-    return " ".join(s.split()).strip(" ,")
+    s = " ".join(s.split())
+    return _re.sub(r"(\s*,)+", ",", s).replace(".,", ".").strip(" ,")
 
 
 def _clinical_summary(enc: dict, note: dict) -> Optional[str]:

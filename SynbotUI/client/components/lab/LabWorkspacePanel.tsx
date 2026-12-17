@@ -22,6 +22,8 @@ import {
   History, Upload, Eye, ExternalLink, Loader2, XCircle, CheckCircle2, Plus, Trash2, AlertTriangle, ChevronDown, ChevronRight,
 } from "lucide-react";
 import { ViewReportButton } from "@/components/reports/ResultReport";
+import { historyDate } from "@/components/shared/DepartmentHistory";
+import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
 import { RemoveFromRecordButton } from "@/components/patient/RemoveFromRecord";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -97,6 +99,8 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
   const { toast } = useToast();
   const qc = useQueryClient();
   const [tab, setTabNow] = useState(initialTab ?? "detail");
+  const [pastVisit, setPastVisit] = useState<number | null>(null);     // an earlier visit opened from the History tab
+  const [allPast, setAllPast] = useState(false);
 
   const [collectForm, setCollectForm] = useState({ ...emptyCollect });
   const [sendOutForm, setSendOutForm] = useState({ ...emptySendOut });
@@ -390,6 +394,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
   const canAmend     = !!result && !!result.verified_at;
   const resultFormValid = params.some((p) => p.name.trim() && p.value.trim());
 
+  if (pastVisit) return <EncounterStoryPanel encounterId={pastVisit} patientName={order.patient_name} patientMrn={order.patient_mrn} onClose={() => setPastVisit(null)} />;
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
       <SheetContent className={cn(PANEL_WIDTH.default, "overflow-y-auto p-0 flex flex-col")} side="right">
@@ -892,17 +897,21 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                   </section>
                   <Separator />
                   <section className="space-y-2">
-                    <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="Patient's Other Lab Results" />
+                    <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="Earlier lab results" />
                     {patientHistory.length === 0 ? (
                       <p className="text-xs text-muted-foreground">No other resulted lab tests for this patient.</p>
                     ) : (
-                      <ul className="text-xs text-muted-foreground space-y-1">
-                        {patientHistory.slice(0, 8).map((h: any) => (
-                          <li key={h.id} className="flex justify-between">
-                            <span>{h.test_name}</span>
-                            <span>{h.result_summary ?? "—"}</span>
+                      <ul className="divide-y rounded-md border">
+                        {(allPast ? patientHistory : patientHistory.slice(0, 12)).map((h: any) => (
+                          <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                            <span className="w-28 shrink-0 font-semibold">{historyDate(h.ordered_at).split(",")[0]}</span>
+                            <span className="min-w-0 flex-1">{h.test_name || "Lab test"}{h.is_critical && <Badge variant="outline" className="ml-1.5 border-red-500/40 text-xs text-red-700 dark:text-red-400">critical</Badge>}</span>
+                            {h.has_result === false ? <span className="text-xs text-muted-foreground">No result was written{h.external_source ? " in Hope" : ""}</span>
+                              : <ViewReportButton kind="lab" orderIds={[h.id]} className="h-7 text-xs" />}
+                            {h.encounter_id && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setPastVisit(Number(h.encounter_id))}>Whole visit</Button>}
                           </li>
                         ))}
+                        {patientHistory.length > 12 && <li className="px-3 py-1.5 text-center"><Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setAllPast((v) => !v)}>{allPast ? "Show fewer" : `Show all ${patientHistory.length}`}</Button></li>}
                       </ul>
                     )}
                   </section>

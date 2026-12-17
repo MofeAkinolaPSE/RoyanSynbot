@@ -184,7 +184,8 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
     refetchInterval: 30_000,
     enabled: !scancare,
   });
-  const unbilled: UnbilledEncounter[] = Array.isArray(unbilledData?.encounters) ? unbilledData.encounters : [];
+  const unbilled: UnbilledEncounter[] = (Array.isArray(unbilledData?.encounters) ? unbilledData.encounters as UnbilledEncounter[] : [])
+    .slice().sort((a, b) => String(a.patient_name ?? "").localeCompare(String(b.patient_name ?? "")));     // by name, as they are looked for
   // Came only for a test and nothing chosen yet (registered at the front desk as lab / scan only)
   const { data: staysData } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000, enabled: !scancare });
   const { data: scansData } = useQuery({ queryKey: ["scancare-overview", "unbilled"], queryFn: () => api.hospital.radiology.scancareOverview(), refetchInterval: 60_000, enabled: scancare });
@@ -486,7 +487,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               <ScancareToBill term={term} />
             </div>
           ) : <>
-          {!term && !clinic && <OpenStays />}
+          {!clinic && <OpenStays term={term} />}
           <h3 className="pt-2 text-sm font-semibold">Outpatients</h3>
           <p className="text-xs text-muted-foreground">
             Visits with something not billed yet: drugs, tests, scans or procedures ordered but not on a bill, or a visit routed to billing with no bill.
@@ -522,7 +523,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
                       <TableCell className="text-xs">{e.seen_at ?? e.department ?? "—"}{e.chief_complaint && e.chief_complaint !== e.seen_at && <span className="block max-w-[180px] truncate text-muted-foreground">{e.chief_complaint}</span>}</TableCell>
                       <TableCell className="max-w-[280px] text-xs">{e.unbilled_orders ? <>{(e.waiting_for ?? []).slice(0, 3).map((w, i) => <span key={i} className="line-clamp-1">{w}</span>)}
                           {e.unbilled_orders > 3 && <span className="text-muted-foreground">and {e.unbilled_orders - 3} more</span>}</>
-                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">{e.visit_purpose === "immunisation" ? "came for a vaccine: choose it" : "came for a test or medicines: choose them"}</span>
+                        : isServiceOnly(e) ? <span className="text-teal-700 dark:text-teal-400">{e.visit_purpose === "immunisation" ? ((e as any).vaccines_due?.length ? `due: ${(e as any).vaccines_due.map((v: any) => v.name).join(", ")}` : "came for a vaccine: choose it") : "came for a test or medicines: choose them"}</span>
                         : <span className="text-muted-foreground">no bill</span>}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{fmtDate(e.created_at)}</TableCell>
                       <TableCell className="w-[1%] text-right" onClick={(ev) => ev.stopPropagation()}>
@@ -534,7 +535,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
                         )}
                         {!e.unbilled_orders && isServiceOnly(e) && (
                           <Button size="sm" className="h-7 gap-1 bg-teal-600 px-2 text-xs text-white hover:bg-teal-700" onClick={() => chooseTests(e)}>
-                            <FlaskConical className="h-3.5 w-3.5" /> {e.visit_purpose === "immunisation" ? "Choose the vaccine" : "Choose them"}
+                            <FlaskConical className="h-3.5 w-3.5" /> {e.visit_purpose === "immunisation" ? ((e as any).vaccines_due?.length ? "Bill the vaccine" : "Choose the vaccine") : "Choose them"}
                           </Button>
                         )}
                       </TableCell>

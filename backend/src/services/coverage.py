@@ -174,7 +174,9 @@ def at_payer_prices(conn, hmo_id: Any, items: list[dict]) -> list[dict]:
     companies their own price; lines reached the bill at our list price. Scans are Scancare's and keep its list.
       - an order or a desk service takes the agreed price;
       - a price somebody typed stays as typed: only a typed line still at our list price is changed;
-      - a service the payer does not cover keeps our list price and is the patient's to pay (`not_covered`)."""
+      - a drug takes the payer's price for that product;
+      - a service the payer does not cover keeps our list price and is the patient's to pay (`not_covered`);
+      - a line whose cover was already decided by hand stays as it was decided."""
     from src.fin.db import q
     if not hmo_id or not items:
         return items
@@ -185,12 +187,22 @@ def at_payer_prices(conn, hmo_id: Any, items: list[dict]) -> list[dict]:
                       SELECT 'lab', c.id, c.name, 'lab', c.base_price, p.price, p.covered
                         FROM royan_payer_service_prices p JOIN royan_lab_catalog c ON c.id = p.lab_catalog_id AND c.is_active
                        WHERE p.hmo_id = %s""", (int(hmo_id), int(hmo_id)))
+    drugs = _drug_lines(conn, int(hmo_id), items)
     by_id = {(r["kind"], int(r["id"])): r for r in rows}
     by_name: dict[tuple, dict] = {}
     for r in rows:
         by_name.setdefault((r["kind"], squash(r["name"])), r)
     for i in items:
-        if i.get("patient_pays") or i.get("category") in ("imaging", "pharmacy", "drug") or i.get("source") == "front_desk_extra":
+        if i.get("patient_pays") or i.get("not_covered") or i.get("hmo_review") or i.get("category") == "imaging" or i.get("source") == "front_desk_extra":
+            continue
+        if (i.get("source"), str(i.get("source_id") or "").split(":")[0]) in drugs:
+            d = drugs[(i["source"], str(i["source_id"]).split(":")[0])]
+            if not d["covered"]:
+                i["not_covered"] = True
+            elif float(d["price"] or 0) > 0:
+                i["list_price"], i["unit_price"] = float(i.get("unit_price") or 0), float(d["price"])
+                if "priced" in i:
+                    i["priced"] = True
             continue
         lab = i.get("category") == "lab"
         t = by_id.get(("lab", int(i["lab_catalog_id"]))) if i.get("lab_catalog_id") else \
@@ -209,6 +221,48 @@ def at_payer_prices(conn, hmo_id: Any, items: list[dict]) -> list[dict]:
         if "priced" in i:
             i["priced"] = True
     return items
+
+
+def drug_terms(conn, hmo_id: Any, formulary_id: Any) -> dict[str, Any]:
+    """What this HMO (or staff scheme) pays for one drug: {listed, covered, price}. `has_list` says the payer has a drug
+    list at all; only then does a drug missing from it mean anything."""
+    from src.fin.db import q1
+    if not hmo_id:
+        return {"listed": False, "covered": True, "price": None, "has_list": False}
+    row = q1(conn, "SELECT price, covered FROM royan_payer_service_prices WHERE hmo_id = %s AND formulary_id = %s", (hmo_id, formulary_id)) if formulary_id else None
+    many = q1(conn, "SELECT COUNT(*) AS n FROM royan_payer_service_prices WHERE hmo_id = %s AND formulary_id IS NOT NULL", (hmo_id,))
+    return {"listed": bool(row), "covered": bool(row["covered"]) if row else True,
+            "price": float(row["price"]) if row and row["price"] else None, "has_list": int(many["n"]) >= 20}
+
+
+def _drug_lines(conn, hmo_id: int, items: list[dict]) -> dict[tuple, dict]:
+    """The payer's terms for each drug line, found through the prescription, the ward issue or the requisition it charges."""
+    from src.fin.db import q
+    ids = {s: [int(x) for x in {str(i.get("source_id") or "").split(":")[0] for i in items if i.get("source") == s} if x.isdigit()]
+           for s in ("prescription", "rx_issue", "requisition_line")}
+    if not any(ids.values()):
+        return {}
+    rows = q(conn, """SELECT x.source, x.id, x.formulary_id, x.drug_name, p.price, p.covered FROM (
+                          SELECT 'prescription' AS source, id, formulary_id, drug_name FROM royan_prescriptions WHERE id = ANY(%s)
+                          UNION ALL SELECT 'rx_issue', d.id, COALESCE(d.formulary_id, r.formulary_id), d.drug_name FROM royan_dispensing d
+                                      LEFT JOIN royan_prescriptions r ON r.id = d.prescription_id WHERE d.id = ANY(%s)
+                          UNION ALL SELECT 'requisition_line', id, formulary_id, item_name FROM royan_requisition_lines WHERE id = ANY(%s)) x
+                        LEFT JOIN royan_payer_service_prices p ON p.hmo_id = %s AND p.formulary_id = x.formulary_id""",
+             (ids["prescription"], ids["rx_issue"], ids["requisition_line"], hmo_id))
+    from src.services import pharmacy_inventory_service as inv
+    out = {}
+    for r in rows:
+        if r["price"] is None and not r["formulary_id"] and r["drug_name"]:      # typed by name: the same match the pharmacy uses
+            t = drug_terms(conn, hmo_id, inv.resolve_formulary_id(r["drug_name"], None))
+            r["price"], r["covered"] = t["price"], t["covered"] if t["listed"] else None
+        if r["price"] is not None or r["covered"] is not None:
+            out[(r["source"], str(r["id"]))] = {"price": r["price"], "covered": r["covered"] is not False}
+    return out
+
+
+def visit_payer_id(encounter_id: Any, patient_id: Any) -> Any:
+    """The HMO or staff scheme whose prices this visit is charged at; None when the patient pays privately."""
+    return (insurance_for_visit(int(patient_id), int(encounter_id) if encounter_id else None) or {}).get("hmo_id") if patient_id else None
 
 
 def insurance_for_visit(patient_id: int, encounter_id: int | None) -> dict[str, Any] | None:

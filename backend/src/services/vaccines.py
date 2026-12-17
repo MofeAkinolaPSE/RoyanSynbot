@@ -23,6 +23,29 @@ HOPE_DAYS = 14            # ... and this long when the payment is in Hope
 _TIGHT = "regexp_replace(upper(trim({})), '[[:space:]]+', ' ', 'g')"
 
 
+def due_for(conn, patient_id: int, dob: Any = None) -> List[Dict[str, Any]]:
+    """What this child is to be given now, by the schedule (client, 17 Dec 2026): every vaccine due on the same day as the
+    first one not given yet, with its price. A child with no record here is taken by age: the doses of their last due day."""
+    from src.routers.mch_obgyn import _as_date, _compute_immunisation_status
+    born = _as_date(dob or (q1(conn, "SELECT date_of_birth FROM royan_patients WHERE id = %s", (patient_id,)) or {}).get("date_of_birth"))
+    if not born or (dt.date.today() - born).days > 16 * 365:        # the schedule is a child's
+        return []
+    given = q(conn, "SELECT vaccine_name, dose_number, date_given::text AS date_given FROM royan_immunisation WHERE patient_id = %s ORDER BY date_given DESC, id DESC", (patient_id,))
+    rows, summary = _compute_immunisation_status(born, given, q(conn, "SELECT * FROM royan_vaccine_schedule ORDER BY age_days"))
+    left = [r for r in rows if not r["administered"] and r.get("due_date")]
+    past = [r["due_date"] for r in left if r["status"] == "overdue"]
+    soon = [r["due_date"] for r in left if r["status"] != "overdue" and dt.date.fromisoformat(r["due_date"]) <= dt.date.today() + dt.timedelta(days=14)]
+    day = (min(past) if summary["has_any_record"] else max(past)) if past else min(soon) if soon else None
+    if not day:
+        return []
+    out = []
+    for r in (x for x in left if x["due_date"] == day):
+        s = service_for(conn, r["vaccine_name"]) or {}
+        out.append({"vaccine_name": r["vaccine_name"], "due_date": day, "overdue": r["status"] == "overdue", "service_id": s.get("id"),
+                    "name": s.get("name") or r["vaccine_name"], "price": float(s.get("base_price") or 0)})
+    return out
+
+
 def service_for(conn, vaccine_name: str) -> Optional[Dict[str, Any]]:
     """The price-list item a vaccine is: the one the team linked, else the item of the same name."""
     name = (vaccine_name or "").strip()

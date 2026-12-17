@@ -1512,7 +1512,7 @@ def patient_lab_history(
     # Hope's orders count by having a result, not by their status (the import never closed them)
     from src.fin.db import plain, q as _q, tx as _tx
     with _tx() as conn:
-        orders = plain(_q(conn, """SELECT o.id, o.test_name, o.test_code, o.urgency, 'resulted' AS status, o.ordered_at, o.external_source
+        orders = plain(_q(conn, """SELECT o.id, o.encounter_id, o.test_name, o.test_code, o.urgency, 'resulted' AS status, o.ordered_at, o.external_source
                                    FROM royan_lab_orders o
                                    WHERE o.patient_id = %s AND (o.status = 'resulted' OR (o.external_source IS NOT NULL AND o.status <> 'cancelled'
                                          AND EXISTS (SELECT 1 FROM royan_lab_results r WHERE r.lab_order_id = o.id)))
@@ -1537,6 +1537,11 @@ def patient_lab_history(
             lines.setdefault(r["lab_order_id"], []).append(r["result_summary"])
     history = [{**o, **result_map.get(o["id"], {}),
                 **({"result_summary": "; ".join(lines.get(o["id"], []))} if o.get("external_source") else {})} for o in orders]
+    from src.services.text_tidy import tidy
+    for h in history:       # (client, 17 Dec 2026) read as it was typed; some of Hope's orders were closed with nothing written
+        h["test_name"], h["result_summary"] = tidy(h.get("test_name")), tidy(h.get("result_summary"))
+        data = h.get("result_data")
+        h["has_result"] = bool(h["result_summary"].strip(" ;-") or (any(str(v or "").strip() for v in data.values()) if isinstance(data, dict) else data))
     return {"history": history, "count": len(history), "patient_id": patient_id}
 
 

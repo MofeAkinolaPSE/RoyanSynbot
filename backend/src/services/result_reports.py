@@ -86,6 +86,8 @@ def _patient_block(conn, patient_id: int, encounter_id: Optional[int], ref_by: O
             from src.routers.billing_hospital import visit_diagnoses
             dx = visit_diagnoses(conn, enc["id"])
             diagnosis = ", ".join(d.get("description") or d.get("icd_code") or "" for d in dx[:2]) or None
+            if diagnosis and len(diagnosis) > 110:
+                diagnosis = diagnosis[:110].rsplit(" ", 1)[0] + "…"
         except Exception:
             diagnosis = None
         if not enc.get("external_source") and not (enc.get("diagnosis_notes") or "").startswith("Consolidated"):

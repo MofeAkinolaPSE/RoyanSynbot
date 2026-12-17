@@ -873,7 +873,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "3. The bill",
-        body: "The cashier presses See the bill under Awaiting Generation, then Take payment for the stay. The bed, drugs, tests and procedures are all on that one bill.",
+        body: "The cashier presses Generate the bill on the patient's row under Awaiting Generation, then takes the payment. The bed, drugs, tests and procedures are all on that one bill.",
       },
       {
         title: "4. The patient pays",

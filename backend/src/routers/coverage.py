@@ -284,7 +284,7 @@ def list_services(
 
 
 class HmoTerm(BaseModel):
-    kind: str = Field(..., pattern="^(service|lab)$")
+    kind: str = Field(..., pattern="^(service|lab|drug)$")
     id: int
     price: float = Field(..., ge=0)
     payer_name: Optional[str] = Field(None, max_length=200)
@@ -298,7 +298,15 @@ _TERMS = """SELECT 'service' AS kind, s.id, s.service_code AS code, s.name, s.ca
             UNION ALL
             SELECT 'lab', c.id, c.code, c.name, 'lab test', c.base_price, p.price, p.payer_name, p.payer_code, p.covered
             FROM royan_lab_catalog c LEFT JOIN royan_payer_service_prices p ON p.lab_catalog_id = c.id AND p.hmo_id = %(h)s
-            WHERE c.is_active"""
+            WHERE c.is_active
+            UNION ALL
+            SELECT 'drug', f.id, f.code, COALESCE(f.generic_name, f.brand_name), 'drug',
+                   (SELECT COALESCE(NULLIF(r.mrp,0), NULLIF(r.sale_price,0)) FROM royan_pharmacy_item_rates r
+                     WHERE r.formulary_id = f.id AND r.is_active ORDER BY r.created_at DESC, r.id DESC LIMIT 1), p.price, p.payer_name, p.payer_code, p.covered
+            FROM royan_drug_formulary f LEFT JOIN royan_payer_service_prices p ON p.formulary_id = f.id AND p.hmo_id = %(h)s
+            WHERE f.is_active"""
+_TERM_TARGET = {"service": ("service_id", "royan_service_catalog", "name"), "lab": ("lab_catalog_id", "royan_lab_catalog", "name"),
+                "drug": ("formulary_id", "royan_drug_formulary", "COALESCE(generic_name, brand_name) AS name")}
 _TERMS_EDIT = ("admin", "finance", "hmo", "management")
 
 
@@ -323,10 +331,10 @@ def hmo_terms(hmo_id: int, q: Optional[str] = None, own_only: bool = False, limi
 def save_hmo_term(hmo_id: int, payload: HmoTerm, user=Depends(require_role(*_TERMS_EDIT))):
     """This HMO's price, name and code for one service or test. New bills use it; bills already made do not change."""
     from src.fin.db import plain, q1 as _q1, tx
-    col, table = ("service_id", "royan_service_catalog") if payload.kind == "service" else ("lab_catalog_id", "royan_lab_catalog")
+    col, table, name = _TERM_TARGET[payload.kind]
     tidy = lambda v: (v or "").strip() or None
     with tx() as conn:
-        item = _q1(conn, f"SELECT name FROM {table} WHERE id = %s", (payload.id,))
+        item = _q1(conn, f"SELECT {name} FROM {table} WHERE id = %s", (payload.id,))
         if not item or not _q1(conn, "SELECT 1 FROM royan_hmos WHERE id = %s", (hmo_id,)):
             raise HTTPException(status_code=404, detail="That service or HMO is not on record")
         old = _q1(conn, f"SELECT id, price FROM royan_payer_service_prices WHERE hmo_id = %s AND {col} = %s FOR UPDATE", (hmo_id, payload.id))
@@ -344,10 +352,10 @@ def save_hmo_term(hmo_id: int, payload: HmoTerm, user=Depends(require_role(*_TER
 
 
 @router.delete("/hmos/{hmo_id}/terms")
-def drop_hmo_term(hmo_id: int, kind: str = Query(..., pattern="^(service|lab)$"), id: int = Query(...), user=Depends(require_role(*_TERMS_EDIT))):
+def drop_hmo_term(hmo_id: int, kind: str = Query(..., pattern="^(service|lab|drug)$"), id: int = Query(...), user=Depends(require_role(*_TERMS_EDIT))):
     """This HMO no longer has terms of its own for the service: it is charged at our list price again."""
     from src.fin.db import q1 as _q1, tx
-    col = "service_id" if kind == "service" else "lab_catalog_id"
+    col = _TERM_TARGET[kind][0]
     with tx() as conn:
         old = _q1(conn, f"DELETE FROM royan_payer_service_prices WHERE hmo_id = %s AND {col} = %s RETURNING price, payer_name, payer_code", (hmo_id, id))
     if not old:
@@ -375,10 +383,10 @@ def patient_hmo_terms(patient_id: int, encounter_id: Optional[int] = None, q: Op
 
 
 @router.get("/services/{service_id}/payer-prices")
-def list_service_payer_prices(service_id: int, kind: str = Query("service", pattern="^(service|lab)$"), user=Depends(verify_jwt)):
+def list_service_payer_prices(service_id: int, kind: str = Query("service", pattern="^(service|lab|drug)$"), user=Depends(verify_jwt)):
     """Every HMO's agreed price for one service or lab test, with the HMO's own name and code for it."""
     from src.fin.db import plain, q as _q, tx
-    col = "service_id" if kind == "service" else "lab_catalog_id"
+    col = _TERM_TARGET[kind][0]
     with tx() as conn:
         rows = _q(conn, f"""SELECT p.id, p.hmo_id, p.price, p.source, p.updated_at, p.payer_name, p.payer_code, p.covered, h.name AS hmo_name, h.code AS hmo_code
                               FROM royan_payer_service_prices p JOIN royan_hmos h ON h.id = p.hmo_id
@@ -1082,8 +1090,8 @@ _HMO_DESK_ENCOUNTERS = """
       AND (e.payer_type IN ('hmo', 'staff') OR (e.payer_type IS NULL AND (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL)))
       AND (e.status <> 'discharged' OR e.discharge_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') - make_interval(days => %s)) AT TIME ZONE 'Africa/Lagos')
       AND (%s::int IS NULL OR e.id = %s::int)
-    ORDER BY (e.status = 'discharged'), e.created_at
-    LIMIT 300
+    ORDER BY (e.status = 'discharged'), e.created_at DESC
+    LIMIT 800
 """
 
 
@@ -1103,7 +1111,13 @@ def _hmo_desk_rows(days: int, encounter_id: Optional[int] = None) -> list[dict]:
                          WHERE p.encounter_id = ANY(%s) ORDER BY p.prescribed_at""", (ids,))
         labs = _q(conn, """SELECT encounter_id, test_name, status FROM royan_lab_orders
                            WHERE encounter_id = ANY(%s) ORDER BY ordered_at""", (ids,))
-        from src.routers.billing_hospital import visit_diagnoses
+        scans = _q(conn, """SELECT encounter_id, COALESCE(NULLIF(test_name, ''), upper(modality)) AS test_name, status FROM royan_radiology_orders
+                            WHERE encounter_id = ANY(%s) AND COALESCE(status, '') <> 'cancelled' ORDER BY id""", (ids,))
+        # what the doctor wrote, short: the HMO desk reads it beside the services (client, 17 Dec 2026)
+        from src.routers.billing_hospital import _clinical_summary_parts, visit_diagnoses
+        notes = {n["encounter_id"]: n for n in _q(conn, """SELECT DISTINCT ON (encounter_id) encounter_id, subjective, assessment, plan, content, author_name, created_at
+                            FROM royan_encounter_notes WHERE encounter_id = ANY(%s) AND note_type NOT ILIKE '%%nurs%%'
+                            ORDER BY encounter_id, (assessment IS NULL AND subjective IS NULL), created_at DESC""", (ids,))}
         dx = [{**d, "encounter_id": i} for i in ids for d in visit_diagnoses(conn, i)]
         bills = _q(conn, """SELECT b.id, b.encounter_id, b.bill_number, b.subtotal, b.discount, b.hmo_covered,
                                    b.patient_balance, b.status, b.stage, b.billed_at,
@@ -1131,7 +1145,8 @@ def _hmo_desk_rows(days: int, encounter_id: Optional[int] = None) -> list[dict]:
             out.setdefault(r["encounter_id"], []).append(r)
         return out
 
-    rx_by, lab_by, dx_by, bill_by = by(rx), by(labs), by(dx), by(bills)
+    rx_by, lab_by, scan_by, dx_by, bill_by = by(rx), by(labs), by(scans), by(dx), by(bills)
+    from src.services.text_tidy import tidy
     money = ("subtotal", "discount", "hmo_covered", "patient_balance", "paid", "claim_amount")
     out = []
     for e in encs:
@@ -1155,6 +1170,9 @@ def _hmo_desk_rows(days: int, encounter_id: Optional[int] = None) -> list[dict]:
             "diagnoses": [{"code": d["icd_code"], "description": d["description"], "type": d["diagnosis_type"]}
                           for d in dx_by[e["id"]]],
             "labs": [{"test": l["test_name"], "status": l["status"]} for l in lab_by[e["id"]]],
+            "scans": [{"test": l["test_name"], "status": l["status"]} for l in scan_by[e["id"]]],
+            "note": _clinical_summary_parts(e, notes.get(e["id"]) or {}) or ([{"label": "Note", "text": tidy(notes[e["id"]]["content"])[:600]}] if notes.get(e["id"]) and notes[e["id"]]["content"] else []),
+            "note_by": (notes.get(e["id"]) or {}).get("author_name"), "note_at": (notes.get(e["id"]) or {}).get("created_at"),
             "drugs": drugs, "drugs_dispensed": sum(1 for d in drugs if d["dispensed"]),
             "bills": bl, "billed": round(sum(b["subtotal"] - b["discount"] for b in bl), 2),
             "hmo_share": round(sum(b["hmo_covered"] for b in bl), 2),
@@ -1173,7 +1191,7 @@ def _hmo_desk_rows(days: int, encounter_id: Optional[int] = None) -> list[dict]:
 
 
 @router.get("/hmo-desk")
-def hmo_desk(days: int = Query(0, ge=0, le=14, description="also show HMO patients discharged today (0) or N days back"),
+def hmo_desk(days: int = Query(0, ge=0, le=92, description="also show HMO patients discharged today (0) or N days back"),
              user=Depends(verify_jwt)):
     """The HMO patients on the queue now (and those discharged in the last `days` days)."""
     rows = _hmo_desk_rows(days)
@@ -1398,7 +1416,16 @@ def _books(out: dict, user: dict) -> dict:
 def visit_services(encounter_id: int, user=Depends(verify_jwt)):
     """The visit's billed services with who pays each and where the HMO check stands."""
     from src.services import hmo_review
-    return hmo_review.visit_services(encounter_id)
+    out = hmo_review.visit_services(encounter_id)
+    out["off_price"] = hmo_review.off_price(encounter_id) if out["is_hmo"] else []
+    return out
+
+
+@router.post("/visits/{encounter_id}/hmo-prices")
+def use_hmo_prices(encounter_id: int, user=Depends(require_role("admin", "finance", "hmo", "management", "cashier"))):
+    """The visit's open bills go to the HMO's own prices."""
+    from src.services import hmo_review
+    return hmo_review.put_at_hmo_prices(encounter_id, user)
 
 
 @router.post("/bill-items/{item_id}/decision")
