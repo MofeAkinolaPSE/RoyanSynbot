@@ -92,7 +92,7 @@ const emptyForm = {
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function HospitalPatients() {
   const qc = useQueryClient();
-  const isAdmin = (useAuth().roles ?? []).some((r) => ["admin", "management"].includes(String(r).toLowerCase()));
+  const isAdmin = (useAuth().roles ?? []).some((r) => ["admin", "management", "receptionist", "ops"].includes(String(r).toLowerCase()));
   const { toast } = useToast();
   const navigate = useNavigate();
 

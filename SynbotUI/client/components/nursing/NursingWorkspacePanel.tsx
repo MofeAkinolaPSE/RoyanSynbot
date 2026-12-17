@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import { DrugChart } from "@/components/wards/DrugChart";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
@@ -314,7 +315,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
             </TabsTrigger>
             <TabsTrigger value="fluid">Fluid Balance</TabsTrigger>
             <TabsTrigger value="plans">Care Plans</TabsTrigger>
-            <TabsTrigger value="mar">MAR</TabsTrigger>
+            <TabsTrigger value="mar">Drug chart</TabsTrigger>
             <TabsTrigger value="charges">Charges</TabsTrigger>
           </TabsList>
 
@@ -632,6 +633,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
 
             {/* ── MAR ── */}
             <TabsContent value="mar" className="mt-0 space-y-3">
+              <DrugChart encounterId={encounterId} hideWhenEmpty />
               {Object.keys(marSummary).length > 0 && (
                 <div className="flex gap-1.5 flex-wrap">
                   {Object.entries(marSummary).map(([s, count]) => (

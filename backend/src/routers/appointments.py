@@ -297,7 +297,7 @@ def list_slots(
 
 
 @router.delete("/slots/{slot_id}")
-def delete_slot(slot_id: int, user=Depends(require_role("admin"))):
+def delete_slot(slot_id: int, user=Depends(require_role("admin", "receptionist", "ops", "management"))):
     booked = db.table(TABLE_APPOINTMENTS).select("id").eq("slot_id", slot_id).neq("status", "cancelled").execute()
     if booked.data:
         raise HTTPException(status_code=409, detail="Cannot delete slot with active bookings")

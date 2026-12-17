@@ -612,6 +612,8 @@ from src.routers.queue_clinical import router as queue_clinical_router
 from src.routers.wards import router as wards_router
 from src.routers.lab import router as lab_router
 from src.routers.pharmacy_dispensing import router as pharmacy_dispensing_router
+from src.routers.drug_chart import router as drug_chart_router
+from src.routers.price_gaps import router as price_gaps_router
 from src.routers.pharmacy_inventory import router as pharmacy_inventory_router
 from src.routers.billing_hospital import router as billing_hospital_router
 from src.routers.appointments import router as appointments_router
@@ -656,6 +658,8 @@ app.include_router(queue_clinical_router)
 app.include_router(wards_router)
 app.include_router(lab_router)
 app.include_router(pharmacy_dispensing_router)
+app.include_router(drug_chart_router)
+app.include_router(price_gaps_router)
 app.include_router(pharmacy_inventory_router)
 from src.routers.cashier_day import router as cashier_day_router
 app.include_router(cashier_day_router)  # cashier end of day (6.4)
@@ -994,8 +998,18 @@ async def _start_visit_closing():
 
     async def _loop():
         from src.services import visit_close as _v
+        from src.services.hmo_review import price_sweep
         await asyncio.sleep(30)
+        turn = 0
         while True:
+            if turn % 5 == 0:        # every 5 minutes: open bills of HMO patients at the HMO's own prices
+                try:
+                    put_right = await asyncio.to_thread(price_sweep)
+                    if put_right:
+                        logging.info("bill lines put at the HMO's price: %s", put_right)
+                except Exception:
+                    logging.exception("HMO price sweep failed")
+            turn += 1
             try:
                 closed = await asyncio.to_thread(_v.sweep)
                 if closed:

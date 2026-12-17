@@ -1377,6 +1377,41 @@ def call_for_results(encounter_id: int, payload: CallPatientRequest, user=Depend
     return {"ok": True, "encounter_id": encounter_id, "room": payload.room or enc.get("consulting_room")}
 
 
+class ReadyToReview(BaseModel):
+    room: Optional[str] = None
+    test: Optional[str] = Field(None, max_length=200)
+
+
+@router.post("/encounters/{encounter_id}/results-ready")
+def doctor_ready_for_results(encounter_id: int, payload: ReadyToReview, user=Depends(verify_jwt)):
+    """The doctor has the result and wants the patient (client, 17 Dec 2026). Waiting in the hospital: called in on the
+    board. Gone home, or the visit is over: the front desk rings them. The front desk is told either way."""
+    from src.fin.db import q as _q, tx as _tx
+    from src.routers.requisitions import _name
+    from src.services.staff_workspace import notify
+    enc = _get_encounter(encounter_id)
+    row = _enrich_encounters([dict(enc)])[0]
+    here = enc["status"] in ("awaiting_results", "lab_ordered") and enc.get("results_plan") != "returning"
+    if here:
+        call_for_results(encounter_id, CallPatientRequest(room=payload.room), user)
+    elif enc.get("results_plan") == "returning" and enc["status"] != "discharged":
+        db.table(TABLE_ENCOUNTERS).update({"results_called_at": datetime.now(timezone.utc).isoformat(), "results_called_by": user.get("sub")}).eq("id", encounter_id).execute()
+        invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
+    doctor, patient = _name(user), row.get("patient_name") or "the patient"
+    room = payload.room or enc.get("consulting_room")
+    phone = (db.table(TABLE_PATIENTS).select("phone").eq("id", enc["patient_id"]).limit(1).execute().data or [{}])[0].get("phone") if enc.get("patient_id") else None
+    title = f"{doctor} is ready to review {payload.test or 'the result'} with {patient}"
+    body = (f"Send {patient} in{f' to {room}' if room else ''}." if here else f"Ring {patient}{f' on {phone}' if phone else ''} and ask them to come in."
+            if enc["status"] in ("discharged", "awaiting_results", "lab_ordered") else f"{patient} is still on a visit today.")
+    with _tx() as conn:
+        desk = [str(r["id"]) for r in _q(conn, "SELECT id FROM royan_users WHERE is_active AND 'receptionist' = ANY(roles)")]
+        told = notify(conn, desk, "results_ready", "action", title, body, link_type="url", link_id="/hospital/front-desk", actor=user.get("sub"))
+    audit_event("doctor_ready_for_results", {"test": payload.test, "called_in": here}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    realtime_hub.publish("workspace_updates", {"event": "notification", "users": desk})
+    realtime_hub.publish("encounter_updates", {"event": "doctor_ready", "encounter_id": encounter_id, "title": title, "body": body, "phone": phone})
+    return {"ok": True, "called_in": here, "phone": phone, "told": told}
+
+
 class ResultsPlan(BaseModel):
     plan: Literal["waiting", "returning"]
 
@@ -1402,7 +1437,7 @@ def list_results_returns(user=Depends(verify_jwt)):
     from src.fin.db import q as _q, tx as _tx
     with _tx() as conn:
         rows = _q(conn, """
-            SELECT e.id, e.queue_number, e.status, e.created_at, e.consulting_doctor, p.id AS patient_id, p.mrn, p.phone,
+            SELECT e.id, e.queue_number, e.status, e.created_at, e.consulting_doctor, e.results_called_at, p.id AS patient_id, p.mrn, p.phone,
                    trim(concat_ws(' ', p.first_name, p.last_name)) AS patient_name,
                    (e.created_at AT TIME ZONE 'Africa/Lagos')::date = (now() AT TIME ZONE 'Africa/Lagos')::date AS same_day,
                    (SELECT string_agg(o.test_name, ', ' ORDER BY o.id) FROM royan_lab_orders o WHERE o.encounter_id = e.id
@@ -1411,7 +1446,7 @@ def list_results_returns(user=Depends(verify_jwt)):
                      AND o.status NOT IN ('reported','completed','cancelled')) AS scans_out
             FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
             WHERE e.results_plan = 'returning' AND e.status <> 'discharged' AND e.external_source IS NULL
-            ORDER BY (e.status = 'awaiting_results') DESC, e.created_at DESC LIMIT 200""")
+            ORDER BY (e.results_called_at IS NOT NULL) DESC, (e.status = 'awaiting_results') DESC, e.created_at DESC LIMIT 200""")
     for r in rows:
         r["still_out"] = ", ".join(x for x in (r.pop("labs_out"), r.pop("scans_out")) if x) or None
         r["ready"] = not r["still_out"]

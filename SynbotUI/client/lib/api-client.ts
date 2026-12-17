@@ -1656,6 +1656,8 @@ export const api = {
       pauseConsultation:  (id: string | number, reason?: string) => sendJson<any>('/queue/encounters/' + id + '/pause', 'POST', { reason }),
       resumeConsultation: (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/resume', 'POST', {}),
       resultsCall:        (id: string | number, room?: string) => sendJson<any>('/queue/encounters/' + id + '/results-call', 'POST', { room }),
+      /** The doctor has the result and wants the patient: called in, or the front desk rings them. */
+      resultsReady:       (id: string | number, p: { test?: string; room?: string } = {}) => sendJson<{ called_in: boolean; phone?: string; told: number }>('/queue/encounters/' + id + '/results-ready', 'POST', p),
       resultsPlan:        (id: string | number, plan: "waiting" | "returning") => sendJson<any>('/queue/encounters/' + id + '/results-plan', 'POST', { plan }),
       resultsReturn:      (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/results-return', 'POST', {}),
       resultsReturns:     () => fetchRaw<any>('/queue/results-returns'),
@@ -2079,7 +2081,11 @@ export const api = {
       },
       /** The HMO team's check of a visit's billed services (covered / not covered / HMO approval). */
       visitServices: (encounterId: number | string) => fetchRaw<any>('/coverage/visits/' + encounterId + '/services'),
-      useHmoPrices: (encounterId: number | string) => sendJson<{ lines: number }>('/coverage/visits/' + encounterId + '/hmo-prices', 'POST', {}),
+      /** Prices still to set: what has none, finding any other, setting one, and a service not on the list. */
+      missingPrices: () => fetchRaw<{ rows: any[]; count: number; can_change: boolean }>('/coverage/prices/missing'),
+      findPrices: (q: string) => fetchRaw<{ rows: any[]; can_change: boolean }>('/coverage/prices/find?q=' + encodeURIComponent(q)),
+      setPrice: (kind: string, id: number | string, price: number) => sendJson<any>('/coverage/prices/' + kind + '/' + id, 'PUT', { price }),
+      addService: (p: { name: string; category: string; price: number }) => sendJson<any>('/coverage/prices', 'POST', p),
       decideService: (itemId: number | string, decision: 'covered' | 'not_covered', note?: string) =>
         sendJson<any>('/coverage/bill-items/' + itemId + '/decision', 'POST', { decision, note }),
       requestServiceApproval: (itemId: number | string, reason: string) =>
@@ -2295,6 +2301,13 @@ export const api = {
         const qs = params?.encounter_id ? '?encounter_id=' + params.encounter_id : '';
         return fetchRaw<any>('/pharmacy/administration-queue' + qs);
       },
+      /** The inpatient drug chart: one stay, the ward round, and the nurse's one press for each dose. */
+      drugChart: (encounterId: string | number) => fetchRaw<any>('/pharmacy/encounters/' + encounterId + '/drug-chart'),
+      medicationRound: () => fetchRaw<any>('/pharmacy/medication-round'),
+      recordDose: (rxId: string | number, p: { status?: string; units?: number; at?: string; reason?: string; notes?: string }) =>
+        sendJson<any>('/pharmacy/prescriptions/' + rxId + '/dose', 'POST', p),
+      undoDose: (doseId: string | number) => sendJson<any>('/pharmacy/doses/' + doseId + '/undo', 'POST', {}),
+      drugsReceived: (encounterId: string | number) => sendJson<any>('/pharmacy/encounters/' + encounterId + '/received', 'POST', {}),
       pendingApprovals: () => fetchRaw<any>('/pharmacy/prescriptions/pending-approval'),
       approvalDecision: (rxId: number | string, approved: boolean, note?: string) =>
         sendJson<any>('/pharmacy/prescriptions/' + rxId + '/approval-decision', 'POST', { approved, note }),
@@ -2524,8 +2537,9 @@ export const api = {
       // Core lab methods (consolidated here to avoid duplicate key override)
       stats: () => fetchRaw<any>('/lab/stats'),
       placeOrder: (p: Record<string, any>) => sendJson<any>('/lab/orders', 'POST', p),
-      listOrders: (params?: { status?: string; urgency?: string; patient_id?: number; ordered_by?: string; encounter_id?: number; view?: "active" | "done"; limit?: number }) => {
+      listOrders: (params?: { status?: string; urgency?: string; patient_id?: number; ordered_by?: string; encounter_id?: number; view?: "active" | "done"; search?: string; limit?: number }) => {
         const qs = new URLSearchParams();
+        if (params?.search) qs.set('search', params.search);
         if (params?.limit) qs.set('limit', String(params.limit));
         if (params?.view) qs.set('view', params.view);
         if (params?.encounter_id) qs.set('encounter_id', String(params.encounter_id));

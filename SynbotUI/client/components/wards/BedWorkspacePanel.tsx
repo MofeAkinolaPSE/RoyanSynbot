@@ -35,6 +35,7 @@ import { Pill, Stethoscope, BellRing, Printer } from "lucide-react";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 import { StayActivity } from "@/components/wards/StayActivity";
+import { DrugChart } from "@/components/wards/DrugChart";
 import { RunningDrugs } from "@/components/wards/RunningDrugs";
 import { DischargeSteps, DischargeWarning } from "@/components/wards/DischargeSteps";
 import { RequisitionDialog } from "@/components/pharmacy/RequisitionDialog";
@@ -61,7 +62,7 @@ interface BedWorkspacePanelProps {
   } & Record<string, any>;
   onClose: () => void;
   /** Which page opens first: the bed and patient, or everything done on the stay. */
-  initialPage?: "bed" | "activity";
+  initialPage?: "bed" | "drugs" | "activity";
   /** Who opened it: their actions are listed first. */
   role?: "doctor" | "nurse";
 }
@@ -90,7 +91,7 @@ function bedLengthOfStay(admitted?: string | null): string | undefined {
 }
 
 export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed", role }: BedWorkspacePanelProps) {
-  const [page, setPage] = useState<"bed" | "activity">(initialPage);
+  const [page, setPage] = useState<"bed" | "drugs" | "activity">(initialPage);
   const navigate = useNavigate();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -349,8 +350,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
             </div>
           </div>
           {b.current_patient_id && b.current_encounter_id && (
-            <div className="mt-3 grid grid-cols-2 gap-1 rounded-md bg-muted p-1" role="tablist">
-              {([["bed", "Bed & patient", BedDouble], ["activity", "Activity on this stay", Activity]] as const).map(([k, label, Icon]) => (
+            <div className="mt-3 grid grid-cols-3 gap-1 rounded-md bg-muted p-1" role="tablist">
+              {([["bed", "Bed & patient", BedDouble], ["drugs", "Drug chart", Pill], ["activity", "Activity", Activity]] as const).map(([k, label, Icon]) => (
                 <button key={k} type="button" role="tab" aria-selected={page === k} onClick={() => setPage(k)}
                   className={cn("flex items-center justify-center gap-1.5 rounded px-2 py-2 text-sm font-semibold transition-colors",
                     page === k ? "bg-primary text-primary-foreground shadow" : "text-foreground/80 hover:bg-card hover:text-foreground")}>
@@ -362,7 +363,9 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {page === "activity" && b.current_encounter_id ? (
+          {page === "drugs" && b.current_encounter_id ? (
+            <DrugChart encounterId={b.current_encounter_id} />
+          ) : page === "activity" && b.current_encounter_id ? (
             <StayActivity encounterId={b.current_encounter_id} patientMrn={b.patient_mrn} />
           ) : isLoading && !bedsData ? (
             <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>

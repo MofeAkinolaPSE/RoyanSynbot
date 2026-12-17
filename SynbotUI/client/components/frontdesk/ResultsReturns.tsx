@@ -44,6 +44,7 @@ export function ResultsReturns() {
   useRealtimeChannel("encounter_updates", (m: any) => {
     const e = m?.event ? m : m?.payload ?? m?.data ?? {};
     void qc.invalidateQueries({ queryKey: ["results-returns"] });
+    if (e.event === "doctor_ready") toast({ title: e.title, description: e.body, duration: 30_000 });
     if (e.event === "results_called") {
       toast({ title: `${e.queue_number ?? "Patient"}: the doctor will see them now`, description: [e.patient_name, e.room, e.doctor].filter(Boolean).join(" · ") });
     }
@@ -66,8 +67,8 @@ export function ResultsReturns() {
                 <p className="font-medium">{v.patient_name} <span className="font-mono text-xs font-normal text-muted-foreground"><Mrn v={v.mrn} /></span></p>
                 <p className="text-xs text-muted-foreground">Seen {new Date(v.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}{v.consulting_doctor ? ` by ${v.consulting_doctor}` : ""}</p>
               </div>
-              <span className={cn("text-xs", v.ready ? "font-semibold text-teal-700 dark:text-teal-300" : "text-muted-foreground")}>
-                {v.ready ? "Results ready" : `Still out: ${v.still_out}`}
+              <span className={cn("text-xs", v.ready || v.results_called_at ? "font-semibold text-teal-700 dark:text-teal-300" : "text-muted-foreground")}>
+                {v.results_called_at ? "The doctor is ready: ring them to come" : v.ready ? "Results ready" : `Still out: ${v.still_out}`}
               </span>
               {v.phone && <a href={`tel:${v.phone}`} className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"><Phone className="h-3 w-3" />{v.phone}</a>}
               <Button size="sm" variant={v.ready ? "default" : "outline"} className="h-8 gap-1.5" disabled={back.isPending} onClick={() => back.mutate(v.id)}

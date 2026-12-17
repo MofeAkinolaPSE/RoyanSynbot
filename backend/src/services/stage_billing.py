@@ -214,14 +214,14 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
 def _at_visit_prices(conn, encounter: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The lines at the price agreed with whoever pays for this visit (HMO, staff scheme, company). `payer_hmo` is given
     before the visit exists (the desk's quote)."""
-    from src.services.coverage import at_payer_prices, insurance_for_visit
+    from src.services.coverage import at_payer_prices, insurance_for_visit, price_payer_id
     if not items or not encounter.get("patient_id"):
         return items
     hmo_id = encounter["payer_hmo"] if "payer_hmo" in encounter else \
         (insurance_for_visit(int(encounter["patient_id"]), encounter.get("id")) or {}).get("hmo_id")
-    if not hmo_id:                      # a patient on monthly billing keeps the prices agreed with them, and pays for everything
+    if not hmo_id:                      # the patient pays: at their HMO's prices when they have one, or those agreed for monthly billing
         from src.services.monthly_billing import price_list
-        own = price_list(conn, encounter["patient_id"])
+        own = price_list(conn, encounter["patient_id"]) or price_payer_id(encounter.get("id"), encounter["patient_id"])
         if own:
             before = [bool(i.get("not_covered")) for i in items]
             at_payer_prices(conn, own, items)

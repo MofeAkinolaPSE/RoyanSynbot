@@ -1,8 +1,8 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { askNotice } from "@/lib/ask";
-import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
+import { DepartmentHistory, PatientDeptHistory } from "@/components/shared/DepartmentHistory";
 import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
-import { useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -89,6 +89,7 @@ export default function Laboratory() {
   // "active" = still to do, any day (the default, like Queue & Flow); finished ones move to "Done today"
   const [statusFilter, setStatusFilter]   = useState("active");
   const [searchTerm, setSearchTerm]       = useState("");
+  const [historyOf, setHistoryOf]         = useState<any | null>(null);      // a patient found by the search: their past results
 
   // Workspace panel state
   const [panelOrder, setPanelOrder]           = useState<LabOrder | null>(null);
@@ -189,16 +190,28 @@ export default function Laboratory() {
     : Array.isArray(ordersData) ? ordersData : [];
 
   // Client-side search filter
+  // the box looks through every order of every patient, whatever day or status, not only those on the screen (17 Dec 2026)
+  const [term, setTerm] = useState("");
+  useEffect(() => { const t = setTimeout(() => setTerm(searchTerm.trim()), 300); return () => clearTimeout(t); }, [searchTerm]);
+  const searching = term.length >= 2 && searchTerm.trim().length >= 2;
+  const { data: foundData, isFetching: finding } = useQuery({
+    queryKey: ["lab-orders", "search", term], queryFn: () => api.hospital.lab.listOrders({ search: term, limit: 100 }), enabled: searching, placeholderData: (p: any) => p,
+  });
+  const { data: foundPeople } = useQuery({
+    queryKey: ["patients-search", "lab", term], queryFn: () => api.hospital.patients.search(term), enabled: searching,
+  });
+  const people: any[] = searching ? (foundPeople?.patients ?? []).slice(0, 5) : [];
   const orders = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return rawOrders;
+    if (searching && foundData?.orders) return foundData.orders as LabOrder[];
     return rawOrders.filter(o =>
       (o.patient_name ?? "").toLowerCase().includes(q) ||
       (o.patient_mrn  ?? "").toLowerCase().includes(q) ||
       (o.test_name    ?? "").toLowerCase().includes(q) ||
       String(o.id).includes(q)
     );
-  }, [rawOrders, searchTerm]);
+  }, [rawOrders, searchTerm, searching, foundData]);
 
   // One queue row per patient visit (walkthrough, 8 Dec 2026): a patient's 3 tests are one row, worked in one panel.
   const visitKey = (o: LabOrder) => o.encounter_id ? `e${o.encounter_id}` : `p${o.patient_id}-${String(o.ordered_at ?? "").slice(0, 10)}`;
@@ -444,6 +457,7 @@ export default function Laboratory() {
         </TabsList>
 
         <TabsContent value="history" className="mt-4"><DepartmentHistory dept="lab" /></TabsContent>
+        {historyOf && <PatientDeptHistory dept="lab" patient={historyOf} onClose={() => setHistoryOf(null)} />}
 
         {/* ── Order Queue tab ─────────────────────────────────────────────── */}
         <TabsContent value="orders" className="space-y-4">
@@ -454,7 +468,7 @@ export default function Laboratory() {
               <Input
                 className="pl-8 h-9 text-sm"
                 data-tour-id="lab-order-status"
-                placeholder="Search patient, test, order #…"
+                placeholder="Any patient, MRN, card number, phone or test"
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
               />
@@ -491,9 +505,20 @@ export default function Laboratory() {
               </Button>
             )}
             {searchTerm && (
-              <span className="text-xs text-muted-foreground">{orders.length} result{orders.length !== 1 ? "s" : ""}</span>
+              <span className="text-xs text-muted-foreground">{finding ? "Searching…" : `${orders.length} order${orders.length !== 1 ? "s" : ""}, any day`}</span>
             )}
           </div>
+          {people.length > 0 && (
+            <ul className="divide-y rounded-md border bg-card" aria-label="Patients found">
+              {people.map((p) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-3 px-4 py-2">
+                  <span className="min-w-[12rem] flex-1 text-sm font-medium">{patientLabel(p)} <span className="font-mono text-xs font-normal text-muted-foreground">{p.mrn}{p.phone ? ` · ${p.phone}` : ""}</span></span>
+                  <Button size="sm" variant="outline" className="h-8" onClick={() => setHistoryOf({ patient_id: p.id, patient_name: patientLabel(p), mrn: p.mrn, card_number: p.card_number })}>Past results</Button>
+                  <Button size="sm" className="h-8" onClick={() => { setOrderPatient(p); setOrderOpen(true); }}>Order a test</Button>
+                </li>
+              ))}
+            </ul>
+          )}
 
           <Card>
             <CardContent className="p-0">

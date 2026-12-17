@@ -61,6 +61,25 @@ function Figures({ items }: { items: [string, string, string?][] }) {
 
 export const SOURCE_LABEL: Record<string, string> = { self: "Walk-in (self)", royan: "Royan Hospital", doctor: "Referring doctor" };
 
+/** A rebate percentage: the usual ones to press, or any other typed in. */
+function RatePick({ label, value, onChange, choices, hint }: { label: string; value: string; onChange: (v: string) => void; choices: { v: string; label: string }[]; hint?: string }) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {choices.map((c) => (
+          <button key={c.label} type="button" aria-pressed={value === c.v} onClick={() => onChange(c.v)}
+            className={cn("h-9 rounded-md border px-3 text-sm font-medium", value === c.v ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}>{c.label}</button>
+        ))}
+        <Input type="number" min={0} max={100} step="0.5" className="h-9 w-24" placeholder="Other" aria-label={`${label}, another percentage`}
+          value={choices.some((c) => c.v === value) ? "" : value} onChange={(e) => onChange(e.target.value)} />
+        <span className="text-sm">%</span>
+      </div>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
 function useCanPay() {
   const roles: string[] = (useAuth().roles ?? []).map((r: string) => String(r).toLowerCase());
   return roles.some((r) => ["admin", "finance", "management", "accountant", "cfo"].includes(r));
@@ -327,6 +346,21 @@ export function ReferringDoctors() {
 
   return (
     <div className="space-y-5">
+      <Dialog open={rateEdit !== null} onOpenChange={(o) => { if (!o) setRateEdit(null); }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader><DialogTitle>Referring doctors' rebate</DialogTitle>
+            <DialogDescription>The share of what a client pays that goes to the doctor who sent them. Rebates already paid do not change.</DialogDescription></DialogHeader>
+          <div className="space-y-4">
+            <RatePick label="On scans" value={rateEdit ?? ""} onChange={setRateEdit} choices={[{ v: "0", label: "0%" }, { v: "2", label: "2%" }, { v: "5", label: "5%" }]} />
+            <RatePick label="On lab tests" value={labEdit} onChange={setLabEdit} hint="0%: lab tests earn no rebate."
+              choices={[{ v: "", label: "Same as scans" }, { v: "0", label: "0%" }, { v: "2", label: "2%" }, { v: "5", label: "5%" }]} />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRateEdit(null)}>Cancel</Button>
+            <Button disabled={setRate.isPending || rateEdit === "" || Number(rateEdit) < 0 || Number(rateEdit) > 100 || Number(labEdit || 0) > 100} onClick={() => setRate.mutate(Number(rateEdit))}>Save</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {dues.data && <Figures items={[["Clients referred", String(t.clients ?? 0), `${t.services ?? 0} scans and tests`], ["Total rebate", naira(t.total_rebate), "their share of what clients are charged"],
         ["To pay now", naira(t.rebate_to_pay), "their clients have paid"], ["When clients pay", naira(t.expected), "bills still open"]]} />}
       {/* Dues for the period */}
@@ -336,19 +370,11 @@ export function ReferringDoctors() {
             <div>
               <CardTitle className="flex items-center gap-2 text-base"><Banknote className="h-4 w-4 text-primary" /> Referring doctor dues</CardTitle>
               <p className="mt-1 text-xs text-muted-foreground">
-                Each doctor earns {rateEdit === null ? (
-                  <><b>{rate}%</b> of what their clients pay{labRate != null && <> (<b>{labRate}%</b> on lab tests)</>}{canPay && <button className="ml-1 text-primary hover:underline" onClick={() => { setRateEdit(String(rate)); setLabEdit(labRate != null ? String(labRate) : ""); }}>change</button>}</>
-                ) : (
-                  <span className="inline-flex items-center gap-1">
-                    <Input className="inline h-7 w-16 px-2" type="number" value={rateEdit} onChange={(e) => setRateEdit(e.target.value)} />%, lab tests
-                    <Input className="inline h-7 w-20 px-2" type="number" placeholder="same" title="Empty: the same as scans. 0: no rebate on lab tests" value={labEdit} onChange={(e) => setLabEdit(e.target.value)} />%
-                    <Button size="sm" className="h-7 px-2" disabled={setRate.isPending} onClick={() => setRate.mutate(Number(rateEdit))}>Save</Button>
-                    <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setRateEdit(null)}>Cancel</Button>
-                  </span>
-                )} for scans and lab tests at Scancare, once each bill is settled. A doctor with their own percentage earns that instead. Press a doctor to see every client behind the figure.
+                Each doctor earns <b>{rate}%</b> on scans and <b>{labRate ?? rate}%</b> on lab tests of what their clients pay at Scancare, once each bill is settled. A doctor with their own percentage earns that instead. Press a doctor to see every client behind the figure.
               </p>
             </div>
             <div className="flex items-end gap-2">
+              {canPay && <Button variant="outline" className="h-9 gap-1.5" data-tour-id="scancare-rebate-rates" onClick={() => { setRateEdit(String(rate)); setLabEdit(labRate != null ? String(labRate) : ""); }}><Pencil className="h-4 w-4" /> Rebate: {rate}% scans, {labRate ?? rate}% lab</Button>}
               <Period from={from} to={to} onFrom={setFrom} onTo={setTo} />
               <CsvButton filename={`scancare-doctor-dues-${from}-to-${to}`} rows={dueRows} columns={[
                 { key: "name", label: "Doctor" }, { key: "facility", label: "Facility" }, { key: "bank_name", label: "Bank" },

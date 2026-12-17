@@ -177,7 +177,7 @@ def list_wards(user=Depends(verify_jwt)):
 
 
 @router.post("", status_code=201)
-def create_ward(payload: WardCreate, user=Depends(require_role("admin"))):
+def create_ward(payload: WardCreate, user=Depends(require_role("admin", "ops", "management"))):
     ward_type = "paediatric" if payload.ward_type == "pediatrics" else payload.ward_type
     if ward_type not in WARD_TYPES:
         raise HTTPException(status_code=422, detail=f"ward_type must be one of {WARD_TYPES}")
@@ -485,7 +485,7 @@ def list_beds(ward_id: int, user=Depends(verify_jwt)):
 
 
 @router.post("/{ward_id}/beds", status_code=201)
-def add_bed(ward_id: int, payload: BedCreate, user=Depends(require_role("admin"))):
+def add_bed(ward_id: int, payload: BedCreate, user=Depends(require_role("admin", "ops", "management", "nurse"))):
     if payload.bed_type not in BED_TYPES:
         raise HTTPException(status_code=422, detail=f"bed_type must be one of {BED_TYPES}")
     # Verify ward exists

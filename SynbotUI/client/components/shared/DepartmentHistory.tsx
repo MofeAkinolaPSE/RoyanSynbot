@@ -150,7 +150,7 @@ function saveCsv(dept: HistoryDept, rows: any[], name: string) {
 }
 
 /** One patient's history in one department; each entry opens the visit around it. */
-function PatientDeptHistory({ dept, patient, onClose }: { dept: HistoryDept; patient: any; onClose: () => void }) {
+export function PatientDeptHistory({ dept, patient, onClose }: { dept: HistoryDept; patient: any; onClose: () => void }) {
   const [story, setStory] = useState<number | null>(null);
   if (story) return <EncounterStoryPanel encounterId={story} patientName={patient.patient_name} patientMrn={patient.mrn} onClose={() => setStory(null)} />;
   return (

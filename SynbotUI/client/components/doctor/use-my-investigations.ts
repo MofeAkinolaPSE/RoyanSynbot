@@ -23,6 +23,7 @@ export type Investigation = {
   label: string;
   patient: string;
   patientId?: number;
+  encounterId?: number;
   mrn?: string;
   status: string;
   orderedAt?: string;
@@ -57,14 +58,14 @@ export function useMyInvestigations() {
     const scans: any[] = Array.isArray((radQ.data as any)?.orders) ? (radQ.data as any).orders : [];
     return [
       ...labs.filter((o) => o.status !== "cancelled").map((o): Investigation => ({
-        key: `lab:${o.id}`, id: o.id, kind: "lab", label: o.test_name || "Lab test",
+        key: `lab:${o.id}`, id: o.id, kind: "lab", encounterId: o.encounter_id, label: o.test_name || "Lab test",
         patient: o.patient_name ?? `Patient #${o.patient_id}`, patientId: o.patient_id, mrn: o.patient_mrn ?? o.mrn,
         status: String(o.status ?? ""), orderedAt: o.ordered_at ?? o.created_at,
         backAt: o.resulted_at ?? o.updated_at, age: ageDays(o.ordered_at ?? o.created_at),
         summary: o.result_summary ?? undefined, urgent: ["urgent", "stat"].includes(String(o.urgency ?? "")),
       })),
       ...scans.filter((o) => o.status !== "cancelled").map((o): Investigation => ({
-        key: `scan:${o.id}`, id: o.id, kind: "scan",
+        key: `scan:${o.id}`, id: o.id, kind: "scan", encounterId: o.encounter_id,
         label: o.test_name || `${(o.modality ?? "").toUpperCase()}${o.body_part ? ` — ${o.body_part}` : ""}` || "Imaging",
         patient: o.patient_name ?? `Patient #${o.patient_id}`, patientId: o.patient_id, mrn: o.patient_mrn ?? o.mrn,
         status: String(o.status ?? ""), orderedAt: o.ordered_at ?? o.created_at ?? o.order_date,
