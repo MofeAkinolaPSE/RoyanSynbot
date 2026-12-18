@@ -62,7 +62,7 @@ function InBooksExplainer() {
       </CardHeader>
       <CardContent className="text-xs text-muted-foreground space-y-1.5">
         <p>A department's stock starts off <span className="font-medium text-foreground">not in the books</span> — the shelf is tracked here, but its value is not yet in the accounts.</p>
-        <p><span className="font-medium text-foreground">To count a store and put it in the books:</span> open the store, press <span className="font-medium text-foreground">Adjust</span> on each item and choose <span className="font-medium text-foreground">Counted</span> (enter the quantity on the shelf), write off anything expired, then finance presses <span className="font-medium text-foreground">Put in the books</span> in Roy Books › Stock.</p>
+        <p><span className="font-medium text-foreground">To count a store and put it in the books:</span> open the store, press <span className="font-medium text-foreground">Adjust</span> on each item and choose <span className="font-medium text-foreground">Counted</span> (enter the quantity on the shelf), then finance presses <span className="font-medium text-foreground">Put in the books</span> in Roy Books › Stock.</p>
         <p>From then on it reads <span className="font-medium text-emerald-600 dark:text-emerald-400">Yes</span>, and every movement — a delivery, stock used, a count difference — posts its own journal automatically, so the shelf and the accounts always agree.</p>
       </CardContent>
     </Card>
@@ -76,17 +76,17 @@ export function StoresOverview() {
   const depts: Dict[] = (data?.departments ?? []).filter((d: Dict) => d.department !== "PHARMACY");
   const totals = useMemo(() => depts.reduce((a, d) => ({
     value: a.value + Number(d.value || 0),
-    expired: a.expired + Number(d.expired_value || 0),
-    expiredBatches: a.expiredBatches + Number(d.expired_batches || 0),
+    soon: a.soon + Number(d.expiring_90_value || 0),
+    soonBatches: a.soonBatches + Number(d.expiring_90_batches || 0),
     items: a.items + Number(d.items || 0),
     inBooks: a.inBooks + (d.in_books ? 1 : 0),
-  }), { value: 0, expired: 0, expiredBatches: 0, items: 0, inBooks: 0 }), [depts]);
+  }), { value: 0, soon: 0, soonBatches: 0, items: 0, inBooks: 0 }), [depts]);
 
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Kpi label="On the shelves" value={`₦${num(Math.round(Number(totals.value)))}`} sub={`${num(totals.items)} items across ${depts.length} stores`} icon={<Package className="h-4 w-4" />} />
-        <Kpi label="Expired" value={`₦${num(Math.round(Number(totals.expired)))}`} sub={`${num(totals.expiredBatches)} batches`} icon={<AlertOctagon className="h-4 w-4" />} tone={totals.expired > 0 ? "text-red-500" : "text-muted-foreground"} />
+        <Kpi label="Expires in 90 days" value={`₦${num(Math.round(Number(totals.soon)))}`} sub={`${num(totals.soonBatches)} batches`} icon={<AlertOctagon className="h-4 w-4" />} tone={totals.soonBatches > 0 ? "text-amber-500" : "text-muted-foreground"} />
         <Kpi label="In the books" value={`${totals.inBooks}/${depts.length}`} sub={totals.inBooks === depts.length ? "all stores posted" : "count the rest, then post"} icon={<CheckCircle2 className="h-4 w-4" />} tone={totals.inBooks === depts.length ? "text-emerald-500" : "text-amber-500"} />
         <Kpi label="Stores" value={num(depts.length)} sub="each keeps its own stock" icon={<Boxes className="h-4 w-4" />} />
       </div>
@@ -97,7 +97,6 @@ export function StoresOverview() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {depts.map((d) => {
             const Icon = STORE_ICON[d.department] ?? Boxes;
-            const expired = Number(d.expired_value || 0);
             return (
               <Card key={d.department} className="cursor-pointer transition-colors hover:border-primary/40 hover:bg-muted/30"
                     onClick={() => nav(`/hospital/stores/${d.department.toLowerCase()}`)}>
@@ -116,7 +115,7 @@ export function StoresOverview() {
                     <span className="text-xs text-muted-foreground">{num(d.items)} items · {num(d.batches)} batches</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    {expired > 0 && <Badge variant="outline" className="gap-1 text-red-500 border-red-400/40"><AlertTriangle className="h-3 w-3" />{num(d.expired_batches)} expired · {naira(expired)}</Badge>}
+                    {Number(d.expiring_90_batches) > 0 && <Badge variant="outline" className="gap-1 border-amber-400/40 text-amber-600 dark:text-amber-400"><AlertTriangle className="h-3 w-3" />{num(d.expiring_90_batches)} expire within 90 days</Badge>}
                     {d.last_movement && <span className="text-muted-foreground">Last moved {fmtDate(d.last_movement)}</span>}
                     {!d.last_movement && <span className="text-muted-foreground">No movements yet</span>}
                   </div>
@@ -136,20 +135,25 @@ export function StoresOverview() {
 }
 
 // ─── A grouped item (several batches of the same item on one shelf) ─────────
-type ItemGroup = { rep: Dict; name: string; code?: string; qty: number; batches: number; value: number; nearest?: string; reorder?: number; expiredQty: number; freeQty: number };
+type ItemGroup = { rep: Dict; name: string; code?: string; qty: number; batches: number; value: number; nearest?: string; reorder?: number; expiredQty: number; expiredOn?: string; freeQty: number };
 
-function groupItems(rows: Dict[]): ItemGroup[] {
+/** The quantity, value and next expiry of an item count only what is in date; the expired part is kept apart (18 Dec 2026). */
+export function groupItems(rows: Dict[]): ItemGroup[] {
   const m = new Map<string, ItemGroup>();
   for (const r of rows) {
     const key = (r.item_name || "").toUpperCase();
-    const g = m.get(key) ?? { rep: r, name: r.item_name, code: r.item_code, qty: 0, batches: 0, value: 0, nearest: undefined, reorder: undefined, expiredQty: 0, freeQty: 0 };
-    const q = Number(r.quantity || 0);
+    const g: ItemGroup = m.get(key) ?? { rep: r, name: r.item_name, code: r.item_code, qty: 0, batches: 0, value: 0, nearest: undefined, reorder: undefined, expiredQty: 0, freeQty: 0 };
+    const held = Number(r.quantity || 0);
+    const q = r.expired ? 0 : held;
+    if (r.expired && held > 0) {
+      g.expiredQty += held;
+      if (!g.expiredOn || r.expiry_date > g.expiredOn) g.expiredOn = r.expiry_date;
+    }
     g.qty += q;
     if (q > 0) g.batches += 1;
-    g.value += Number(r.value ?? q * Number(r.unit_cost || 0));
+    if (q > 0) g.value += Number(r.value ?? q * Number(r.unit_cost || 0));
     if (q > 0 && r.expiry_date && (!g.nearest || r.expiry_date < g.nearest)) g.nearest = r.expiry_date;
     if (r.reorder_level != null) g.reorder = Number(r.reorder_level);
-    if (r.expired && q > 0) g.expiredQty += q;
     if (r.is_free && q > 0) g.freeQty += q;
     m.set(key, g);
   }
@@ -168,7 +172,6 @@ function ItemCard({ g, onOpen, onReorder, onRefill }: { g: ItemGroup; onOpen: (r
   const belowReorder = g.reorder != null && g.qty <= g.reorder;
   const expDays = daysUntil(g.nearest);
   const expiringSoon = expDays != null && expDays >= 0 && expDays <= 30;
-  const expired = expDays != null && expDays < 0;
   return (
     <Card className="cursor-pointer transition-colors hover:border-primary/40 hover:bg-muted/30" onClick={() => onOpen(g.rep)}>
       <CardContent className="pt-4 space-y-3">
@@ -186,11 +189,10 @@ function ItemCard({ g, onOpen, onReorder, onRefill }: { g: ItemGroup; onOpen: (r
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <Badge variant="outline" className="text-muted-foreground">{naira(g.value)}</Badge>
           {g.nearest && (
-            <Badge variant="outline" className={cn("gap-1", (expiringSoon || expired) && "text-amber-500 border-amber-400/40", expired && "text-red-500 border-red-400/40")}>
-              Exp {fmtDate(g.nearest)}{expDays != null && expDays >= 0 ? ` (${expDays}d)` : expired ? " (expired)" : ""}
+            <Badge variant="outline" className={cn("gap-1", expiringSoon && "text-amber-500 border-amber-400/40")}>
+              Exp {fmtDate(g.nearest)}{expDays != null && expDays >= 0 ? ` (${expDays}d)` : ""}
             </Badge>
           )}
-          {g.expiredQty > 0 && <Badge variant="outline" className="text-red-500 border-red-400/40">{num(g.expiredQty)} expired</Badge>}
           {g.freeQty > 0 && <Badge variant="outline" className="text-emerald-700 border-emerald-400/50 dark:text-emerald-300">{num(g.freeQty)} free</Badge>}
         </div>
         <div className="flex gap-1.5">
@@ -467,7 +469,7 @@ function QuickAddCard({ dept, title, groups, rows, onAdd, startOpen }: {
 }
 
 /** The store's items as one list: what is on the shelf and everything that can be done about it, as on the pharmacy's
- *  Consumables page (client, 14 Dec 2026). Items that have run out stay on it. */
+ *  Consumables page (client, 14 Dec 2026). Only what is on the shelf and in date; the rest is under Expired or finished. */
 function ItemList({ items, onOpen, onEdit, onReorder }: {
   items: ItemGroup[]; onOpen: (r: Dict, tab?: "detail" | "adjust") => void; onEdit: (g: ItemGroup) => void; onReorder: (g: ItemGroup) => void;
 }) {
@@ -485,8 +487,7 @@ function ItemList({ items, onOpen, onEdit, onReorder }: {
               <TableCell><button type="button" className="text-left font-semibold hover:text-primary hover:underline" onClick={() => onOpen(g.rep)}>{g.name}</button>
                 <div className="text-xs text-muted-foreground">{g.code ? `${g.code} · ` : ""}{g.batches} batch{g.batches === 1 ? "" : "es"}</div></TableCell>
               <TableCell className="text-right"><span className={cn("text-base font-bold tabular-nums", out && "text-red-600")}>{num(g.qty)}</span>
-                {out ? <div className="text-xs text-red-600">out of stock</div> : low ? <div className="text-xs text-amber-700 dark:text-amber-400">time to reorder</div> : null}
-                {g.expiredQty > 0 && <div className="text-xs text-red-600">{num(g.expiredQty)} of them expired</div>}</TableCell>
+                {out ? <div className="text-xs text-red-600">out of stock</div> : low ? <div className="text-xs text-amber-700 dark:text-amber-400">time to reorder</div> : null}</TableCell>
               <TableCell className="text-right tabular-nums">{g.reorder != null ? num(g.reorder) : "—"}</TableCell>
               <TableCell className="text-right tabular-nums">{g.value ? naira(g.value) : "—"}</TableCell>
               <TableCell className="text-sm">{g.nearest ? fmtDate(g.nearest) : "—"}</TableCell>
@@ -499,6 +500,54 @@ function ItemList({ items, onOpen, onEdit, onReorder }: {
           );
         })}</TableBody>
       </Table>
+    </div>
+  );
+}
+
+/** History: the items with nothing in date on the shelf, and every expired batch. Nothing here counts as stock, in the store
+ *  or in Roy Books. Receive puts an item back on the list; an expired batch is written off or its date corrected. */
+function StoreHistory({ items, batches, search, onOpen, onEdit }: {
+  items: ItemGroup[]; batches: Dict[]; search: string; onOpen: (r: Dict, tab?: "detail" | "adjust") => void; onEdit: (g: ItemGroup) => void;
+}) {
+  const t = search.trim().toLowerCase();
+  const its = items.filter((g) => !t || `${g.name} ${g.code ?? ""}`.toLowerCase().includes(t));
+  const bts = batches.filter((r) => !t || `${r.item_name} ${r.item_code ?? ""} ${r.batch_number ?? ""}`.toLowerCase().includes(t))
+    .sort((a, b) => (a.expiry_date < b.expiry_date ? 1 : -1));
+  return (
+    <div className="space-y-5" data-tour-id="store-expired">
+      <p className="text-sm">These are not counted as stock. Press Receive when a new delivery comes and the item returns to In stock.</p>
+      <div className="rounded-xl border bg-card">
+        <Table>
+          <TableHeader><TableRow><TableHead>Item ({its.length})</TableHead><TableHead>Why it is here</TableHead><TableHead className="text-right">Reorder at</TableHead><TableHead /></TableRow></TableHeader>
+          <TableBody>{its.length === 0 ? <TableRow><TableCell colSpan={4} className="py-8 text-center text-muted-foreground">Nothing here.</TableCell></TableRow> : its.map((g) => (
+            <TableRow key={g.name}>
+              <TableCell><button type="button" className="text-left font-semibold hover:text-primary hover:underline" onClick={() => onOpen(g.rep)}>{g.name}</button>
+                {g.code && <div className="text-xs text-muted-foreground">{g.code}</div>}</TableCell>
+              <TableCell className="text-sm">{g.expiredQty > 0 ? `Expired ${fmtDate(g.expiredOn)}, ${num(g.expiredQty)} left` : "Finished"}</TableCell>
+              <TableCell className="text-right tabular-nums">{g.reorder != null ? num(g.reorder) : "—"}</TableCell>
+              <TableCell><div className="flex flex-wrap justify-end gap-1.5">
+                <Button size="sm" variant="outline" onClick={() => onOpen(g.rep, "adjust")}><PackagePlus />Receive</Button>
+                <Button size="sm" variant="outline" onClick={() => onEdit(g)}><Pencil />Edit</Button></div></TableCell>
+            </TableRow>
+          ))}</TableBody>
+        </Table>
+      </div>
+      {bts.length > 0 && (
+        <div className="rounded-xl border bg-card">
+          <div className="px-4 pt-4"><h3 className="font-semibold">Expired batches ({bts.length})</h3>
+            <p className="text-sm text-muted-foreground">Open one to write it off (Adjust, Expired) or, if the pack has a later date, to correct it.</p></div>
+          <Table>
+            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Batch</TableHead><TableHead>Expired on</TableHead><TableHead className="text-right">Left</TableHead><TableHead className="text-right">Cost</TableHead></TableRow></TableHeader>
+            <TableBody>{bts.map((r) => (
+              <TableRow key={r.id} className="cursor-pointer hover:bg-muted/50" onClick={() => onOpen(r)}>
+                <TableCell className="font-medium">{r.item_name}</TableCell><TableCell className="font-mono text-xs">{r.batch_number ?? "—"}</TableCell>
+                <TableCell>{fmtDate(r.expiry_date)}</TableCell><TableCell className="text-right tabular-nums">{num(r.quantity)}</TableCell>
+                <TableCell className="text-right tabular-nums">{naira(r.value ?? 0)}</TableCell>
+              </TableRow>
+            ))}</TableBody>
+          </Table>
+        </div>
+      )}
     </div>
   );
 }
@@ -554,8 +603,8 @@ export function StorePage({ dept }: { dept: string }) {
 
   const { data: overview } = useStore<Dict>("/inventory/departments");
   const cur: Dict | undefined = (overview?.departments ?? []).find((d: Dict) => d.department === dept);
-  // include_empty keeps a previously-stocked item on the page after it runs to zero, so it stays a
-  // clickable card to restock instead of vanishing and having to be re-typed.
+  // include_empty brings every batch: what is in date is the stock; an item that expired or ran out is kept under
+  // Expired or finished, one click from being received again (client, 18 Dec 2026: the same as the pharmacy).
   const { data: rowsData, isLoading, error } = useStore<Dict[]>(`/inventory/departments/${dept}`, { include_empty: true });
   const rows: Dict[] = rowsData ?? [];
 
@@ -563,13 +612,18 @@ export function StorePage({ dept }: { dept: string }) {
   // consumables, what the other stores stock - as chips, so no store starts as a blank page.
   const { data: usageData } = useStore<Dict>(`/inventory/departments/${dept}/usage`);
 
-  const groups = useMemo(() => groupItems(rows), [rows]);
-  const belowReorder = groups.filter((g) => g.reorder != null && g.qty <= g.reorder).length;
+  const everything = useMemo(() => groupItems(rows), [rows]);
+  const groups = useMemo(() => everything.filter((g) => g.qty > 0), [everything]);
+  const gone = useMemo(() => everything.filter((g) => g.qty <= 0), [everything]);
+  // an item with a reorder level that has run out or expired still has to be bought
+  const toReorder = useMemo(() => everything.filter((g) => g.reorder != null && g.qty <= g.reorder), [everything]);
+  const belowReorder = toReorder.length;
   const expiredBatches = useMemo(() => rows.filter((r) => r.expired && Number(r.quantity || 0) > 0), [rows]);
 
-  const shown = groups.filter((g) => {
-    if (search && !`${g.name} ${g.code ?? ""}`.toLowerCase().includes(search.toLowerCase())) return false;
-    if (filter === "reorder") return g.reorder != null && g.qty <= g.reorder;
+  const matches = (g: ItemGroup) => !search || `${g.name} ${g.code ?? ""}`.toLowerCase().includes(search.toLowerCase());
+  const goneMatches = search ? gone.filter(matches).length : 0;
+  const shown = (filter === "reorder" ? toReorder : groups).filter((g) => {
+    if (!matches(g)) return false;
     if (filter === "expiring") { const d = daysUntil(g.nearest); return d != null && d >= 0 && d <= 30; }
     return true;
   });
@@ -578,22 +632,35 @@ export function StorePage({ dept }: { dept: string }) {
 
   // Known items that are not already on the shelf — the quick-add list.
   const norm = (v: any) => String(v ?? "").trim().toUpperCase().replace(/\s+/g, " ");
-  const onShelf = new Set(groups.map((g) => norm(g.name)));
+  const onShelf = new Set(everything.map((g) => norm(g.name)));
   const known: Dict[] = ((usageData?.rows as Dict[]) ?? []).filter((r) => r.item && !onShelf.has(norm(r.item)));
 
   const [params] = useSearchParams();      // ?view=uses: the lab's page opens the report straight away
-  const [view, setView] = useState<"stock" | "uses">(params.get("view") === "uses" ? "uses" : "stock");
+  const [view, setView] = useState<"stock" | "history" | "uses">(params.get("view") === "uses" ? "uses" : params.get("view") === "history" ? "history" : "stock");
   const openAdd = (item?: Dict) => { setPrefillItem(item ? { item_name: String(item.item).trim(), item_code: item.item_code, unit_cost: item.unit_cost } : undefined); setAdding(true); };
 
   const views = (
     <div className="inline-flex rounded-md border p-0.5 text-sm" role="tablist" data-tour-id="store-views">
-      {([["stock", "Stock"], ["uses", "Who it was used for"]] as const).map(([k, l]) => (
+      {([["stock", `In stock (${groups.length})`], ["history", `Expired or finished (${gone.length})`], ["uses", "Who it was used for"]] as const).map(([k, l]) => (
         <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
                 className={cn("rounded px-3 py-1", view === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
       ))}
     </div>
   );
   if (view === "uses") return <div className="space-y-5">{views}<StoreUsesReport dept={dept} label={label} /></div>;
+
+  const dialogs = <>
+      {editItem && <EditItemDialog dept={dept} item={editItem} onClose={() => setEditItem(null)} onDone={() => { void qc.invalidateQueries({ queryKey: [api.prefix] }); }} />}
+      <DeptAdjust item={adjusting} initialTab={adjustTab} onClose={() => setAdjusting(null)} />
+  </>;
+  if (view === "history") return (
+    <div className="space-y-5">{views}
+      <div className="relative w-full sm:w-72"><Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+        <Input placeholder="Search item, code or batch…" value={search} onChange={(e) => setSearch(e.target.value)} className="h-8 pl-8 text-sm" /></div>
+      <StoreHistory items={gone} batches={expiredBatches} search={search} onOpen={open} onEdit={setEditItem} />
+      {dialogs}
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -602,7 +669,7 @@ export function StorePage({ dept }: { dept: string }) {
       <div data-tour-id="store-kpis" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Kpi label="On the shelves" value={`₦${num(Math.round(Number(cur?.value ?? 0)))}`} icon={<Package className="h-4 w-4" />} />
         <Kpi label="Items" value={num(cur?.items ?? groups.length)} sub={`${num(cur?.batches ?? 0)} batches`} icon={<Boxes className="h-4 w-4" />} />
-        <Kpi label="Expired" value={`₦${num(Math.round(Number(cur?.expired_value ?? 0)))}`} sub={`${num(cur?.expired_batches ?? expiredBatches.length)} batches`} icon={<AlertOctagon className="h-4 w-4" />} tone={Number(cur?.expired_value) > 0 ? "text-red-500" : "text-muted-foreground"} />
+        <Kpi label="Expires in 90 days" value={`₦${num(Math.round(Number(cur?.expiring_90_value ?? 0)))}`} sub={`${num(cur?.expiring_90_batches ?? 0)} batches`} icon={<AlertOctagon className="h-4 w-4" />} tone={Number(cur?.expiring_90_batches) > 0 ? "text-amber-500" : "text-muted-foreground"} />
         <Kpi label="Below reorder" value={num(belowReorder)} icon={<Truck className="h-4 w-4" />} tone={belowReorder > 0 ? "text-amber-500" : "text-muted-foreground"} />
         <Kpi label="In the books" value={cur?.in_books ? "Yes" : "Not yet"} icon={<CheckCircle2 className="h-4 w-4" />} tone={cur?.in_books ? "text-emerald-500" : "text-amber-500"} />
         <Kpi label="Last movement" value={cur?.last_movement ? fmtDate(cur.last_movement) : "—"} icon={<Clock className="h-4 w-4" />} />
@@ -611,7 +678,7 @@ export function StorePage({ dept }: { dept: string }) {
       {/* Not-in-the-books notice (informational; finance posts it) */}
       {cur && !cur.in_books && Number(cur.batches) > 0 && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10">
-          These figures have not been counted. Count each item (Adjust › Counted), write off what has expired, then finance puts the store in the books in Roy Books › Stock.
+          These figures have not been counted. Count each item (Adjust › Counted), then finance puts the store in the books in Roy Books › Stock.
         </div>
       )}
 
@@ -641,6 +708,11 @@ export function StorePage({ dept }: { dept: string }) {
       {/* Quick-add: what this store is known to use, not on the shelf yet */}
       {known.length > 0 && <QuickAddCard dept={dept} title={usageData?.title} groups={usageData?.groups ?? {}} rows={known} onAdd={openAdd} startOpen={rows.length === 0} />}
 
+      {goneMatches > 0 && (
+        <button type="button" className="text-sm font-medium text-primary underline underline-offset-2" onClick={() => setView("history")}>
+          {goneMatches} more under Expired or finished</button>
+      )}
+
       {/* Item cards */}
       {isLoading ? (
         <div className="flex justify-center py-16"><Clock className="h-5 w-5 animate-spin text-muted-foreground" /></div>
@@ -649,7 +721,7 @@ export function StorePage({ dept }: { dept: string }) {
       ) : shown.length === 0 ? (
         <Card><CardContent className="py-12 text-center text-muted-foreground">
           <Package className="mx-auto mb-2 h-6 w-6 opacity-30" />
-          {rows.length === 0 ? `Nothing is on the ${label} shelves yet.` : "No items match."}
+          {rows.length === 0 ? `Nothing is on the ${label} shelves yet.` : groups.length === 0 ? `Nothing in date is on the ${label} shelves.` : "No items match."}
           {rows.length === 0 && (
             <p className="mt-1 text-xs">
               {known.length > 0
@@ -669,39 +741,10 @@ export function StorePage({ dept }: { dept: string }) {
       {/* Reorder queue for this store */}
       <ReordersSection dept={dept} />
 
-      {/* Expired stock — grouped on its own, ACE-style, each with Adjust to write off or correct */}
-      {expiredBatches.length > 0 && (
-        <Card data-tour-id="store-expired" className="border-red-300/50 dark:border-red-500/30">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2 text-red-600 dark:text-red-400">
-              <AlertOctagon className="h-4 w-4" /> Expired stock ({expiredBatches.length})
-            </CardTitle>
-            <p className="text-xs text-muted-foreground">Past their expiry date and still on the shelf. Open one to write it off (Adjust › Expired) or correct a wrong date (Adjust › Received with the right expiry).</p>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="divide-y divide-border/60">
-              {expiredBatches.map((r) => (
-                <button key={r.id} onClick={() => open(r)}
-                        className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-muted/40">
-                  <div className="min-w-0">
-                    <p className="font-medium truncate">{r.item_name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Batch {r.batch_number ?? "—"} · expired {r.expiry_date ? fmtDate(r.expiry_date) : "—"} · {num(r.quantity)} on shelf · {naira(r.value ?? Number(r.quantity || 0) * Number(r.unit_cost || 0))}
-                    </p>
-                  </div>
-                  <Badge variant="outline" className="shrink-0 text-red-500 border-red-400/40">Adjust</Badge>
-                </button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
       {/* What each vaccine is charged at: set here by the team that stocks them */}
       {dept === "IMMUNISATION" && <VaccinePrices defaultOpen />}
 
-      {editItem && <EditItemDialog dept={dept} item={editItem} onClose={() => setEditItem(null)} onDone={() => { void qc.invalidateQueries({ queryKey: [api.prefix] }); }} />}
-      <DeptAdjust item={adjusting} initialTab={adjustTab} onClose={() => setAdjusting(null)} />
+      {dialogs}
       <DeptAdd open={adding} dept={dept} initialItem={prefillItem as any} onClose={() => { setAdding(false); setPrefillItem(undefined); }} />
       <ReorderDialog dept={dept} item={reorderItem} onClose={() => setReorderItem(null)} onDone={() => qc.invalidateQueries({ queryKey: [api.prefix] })} />
     </div>

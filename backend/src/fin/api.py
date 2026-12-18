@@ -394,7 +394,7 @@ def report(name: str, request: Request, date_from: Optional[str] = Query(None, a
         if name == "stock-by-department":
             return reports.stock_by_department(conn, ctx.entity_id)
         if name == "batches":
-            return reports.batch_list(conn, ctx.entity_id, sku, expiring_within_days, dept)
+            return reports.batch_list(conn, ctx.entity_id, sku, expiring_within_days, dept, expired=kind == "expired")
         if name == "budget-vs-actual":
             if not budget_id:
                 raise invalid("Choose a budget")
@@ -635,7 +635,7 @@ def product_movements(sku: str, request: Request, date_from: Optional[str] = Que
         fm = q(conn, "SELECT formulary_id FROM fin_products WHERE legal_entity_id=%s AND sku=%s", (ctx.entity_id, sku))
         if prod is not None and fm and fm[0].get("formulary_id") is not None:
             prod = {**prod, "formulary_id": fm[0]["formulary_id"]}
-        return {"product": prod, "on_hand": inventory.on_hand(conn, ctx.entity_id, sku),
+        return {"product": prod, "on_hand": inventory.on_hand(conn, ctx.entity_id, sku, live=True),
                 "movements": reports.item_movements(conn, ctx.entity_id, sku, f, t),
                 "batches": reports.batch_list(conn, ctx.entity_id, sku),
                 "purchase_history": q(conn, """SELECT received_date, supplier_id, supplier_name, po_number, grn_number, batch_number,
@@ -936,9 +936,9 @@ def department_stock_catalog(request: Request, department: Optional[str] = None,
 
 
 @router.get("/inventory/departments/{department}")
-def department_stock_items(department: str, request: Request, include_empty: bool = False):
+def department_stock_items(department: str, request: Request, include_empty: bool = False, history: bool = False):
     from src.fin import dept_stock
-    return _run(request, lambda c, x: dept_stock.items(c, department.upper(), include_empty), "inventory.view")
+    return _run(request, lambda c, x: dept_stock.items(c, department.upper(), include_empty, history), "inventory.view")
 
 
 @router.post("/inventory/departments/{department}/items")
@@ -1024,6 +1024,12 @@ def create_adjustment(request: Request, payload: Dict[str, Any] = Body(...)):
             adj = inventory.post_adjustment(conn, ctx, str(adj["id"]))
         return adj
     return _run(request, fn)
+
+
+@router.post("/inventory/adjustments/expired")
+def draft_expired_write_off(request: Request):
+    """Draft the write-off of every expired pharmacy batch still in the books; a second person approves it."""
+    return _run(request, lambda c, x: inventory.draft_expired_write_off(c, x))
 
 
 @router.get("/inventory/adjustments/{adj_id}")

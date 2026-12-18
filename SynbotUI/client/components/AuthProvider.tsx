@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { authClient } from "@/lib/auth-client";
 import { IdleSignOut } from "@/components/IdleSignOut";
 import { SIGNED_OUT, idleNow, touch } from "@/lib/idle";
+import { withImplied } from "@/lib/nav-access";
 import { usePresenceHeartbeat } from "@/hooks/use-presence-heartbeat";
 
 type AuthContextValue = {
@@ -136,7 +137,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         return ok;
       },
       // a pharmacy technician opens the pharmacist's pages (the server checks the same way: middleware IMPLIED_ROLES)
-      roles: roles.includes("pharm_tech") && !roles.includes("pharmacist") ? [...roles, "pharmacist"] : roles,
+      roles: withImplied(roles.includes("pharm_tech") && !roles.includes("pharmacist") ? [...roles, "pharmacist"] : roles),
       isPharmTech: roles.includes("pharm_tech") && !roles.includes("pharmacist") && !roles.includes("admin"),
       mustChangePassword,
       // read with the roles: both come from the same sign-in / refresh response

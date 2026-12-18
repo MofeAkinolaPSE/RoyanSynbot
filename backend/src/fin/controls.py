@@ -200,15 +200,15 @@ def _overdue_loans(conn, entity_id, as_of):
     return not rows, ("No overdue stock loans" if not rows else f"{len(rows)} stock loan(s) overdue"), {"loans": rows}
 
 
-@register("EXPIRED_STOCK", "No expired batches still counted as stock", blocking=False)
+@register("EXPIRED_STOCK", "Expired stock written off in the ledger", blocking=False)
 def _expired(conn, entity_id, as_of):
     rows = q(conn, """SELECT b.sku, b.batch_number, b.expiry_date, SUM(l.qty_remaining) q, SUM(l.qty_remaining*l.unit_cost) v
                       FROM fin_batches b JOIN fin_cost_layers l ON l.batch_id=b.id WHERE b.legal_entity_id=%s
                       AND b.expiry_date < %s GROUP BY b.sku, b.batch_number, b.expiry_date HAVING SUM(l.qty_remaining) > 0
-                      ORDER BY b.expiry_date LIMIT 50""", (entity_id, as_of))
+                      ORDER BY b.expiry_date DESC""", (entity_id, as_of))
     total = sum((money(r["v"]) for r in rows), ZERO)
-    return not rows, ("No expired stock on hand" if not rows else
-                      f"{len(rows)} expired batch(es) worth ₦{total:,.2f} still in stock - write them off"), {"batches": rows}
+    return not rows, ("No expired stock is left in the ledger" if not rows else
+                      f"Expired stock worth ₦{total:,.2f} is still in the ledger. Stock, Batches & expiry, Expired (history): prepare the write-off"), {"batches": rows[:50]}
 
 
 @register("BANK_RECONCILED", "No bank entries left unreconciled for 45+ days", blocking=False)

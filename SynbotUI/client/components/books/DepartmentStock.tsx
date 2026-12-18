@@ -82,14 +82,14 @@ export function DepartmentStock({ dept, onAdjustPharmacy, onItem }: { dept: stri
   const depts: Dict[] = data?.departments ?? [];
   const cur = depts.find((d) => d.department === dept);
   const confirm = async () => {
-    if (!(await askConfirm(`Put ${DEPT_LABEL[dept] ?? dept} stock in the books?\nOnly after the store has been counted. The unexpired stock on the shelves (${naira(Number(cur?.value ?? 0) - Number(cur?.expired_value ?? 0))}) is posted to inventory; from then on every movement posts a journal.`))) return;
+    if (!(await askConfirm(`Put ${DEPT_LABEL[dept] ?? dept} stock in the books?\nOnly after the store has been counted. The unexpired stock on the shelves (${naira(cur?.value ?? 0)}) is posted to inventory; from then on every movement posts a journal.`))) return;
     if (await act(() => books.post(`/inventory/departments/${dept}/confirm`, {}), "Stock put in the books")) qc.invalidateQueries({ queryKey: [api.prefix] });
   };
   // Every store speaks to the books, like the pharmacy (finance, 9 Dec 2026): the ones still outside, in one press.
   const outside = depts.filter((d) => !d.in_books && Number(d.batches ?? 0) > 0);
-  const outsideValue = outside.reduce((s, d) => s + Number(d.value ?? 0) - Number(d.expired_value ?? 0), 0);
+  const outsideValue = outside.reduce((s, d) => s + Number(d.value ?? 0), 0);
   const confirmAll = async () => {
-    if (!(await askConfirm(`Put every store in the books?\n${outside.map((d) => `${DEPT_LABEL[d.department] ?? d.department}: ${naira(Number(d.value ?? 0) - Number(d.expired_value ?? 0))}`).join("\n")}\n\nEach store's unexpired stock goes in at cost (Dr the store's stock, Cr Beginning Balance Equity). From then on every delivery, use, count and write-off in a store posts a journal, the same as the pharmacy. Best done after each store has been counted.`))) return;
+    if (!(await askConfirm(`Put every store in the books?\n${outside.map((d) => `${DEPT_LABEL[d.department] ?? d.department}: ${naira(d.value ?? 0)}`).join("\n")}\n\nEach store's unexpired stock goes in at cost (Dr the store's stock, Cr Beginning Balance Equity). From then on every delivery, use, count and write-off in a store posts a journal, the same as the pharmacy. Best done after each store has been counted.`))) return;
     const r = await act(() => books.post<Dict>("/inventory/departments/confirm-all", {}), "Every store is in the books");
     if (r) qc.invalidateQueries({ queryKey: [api.prefix] });
   };
@@ -117,7 +117,7 @@ export function DepartmentStock({ dept, onAdjustPharmacy, onItem }: { dept: stri
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <Stat label="On the shelves (cost)" value={<Amount value={cur?.value} bold />} sub={`${num(cur?.items)} items · ${num(cur?.batches)} batches`} />
-            <Stat label="Expired" value={<Amount value={cur?.expired_value} bold />} sub={`${num(cur?.expired_batches)} batches`} tone={Number(cur?.expired_value) > 0 ? "bad" : undefined} />
+            <Stat label="Expires within 90 days" value={<Amount value={cur?.expiring_90_value} bold />} sub={`${num(cur?.expiring_90_batches)} batches`} tone={Number(cur?.expiring_90_batches) > 0 ? "warn" : undefined} />
             <Stat label="In the books" value={cur?.in_books ? "Yes" : "Not yet"} tone={cur?.in_books ? "good" : "warn"}
                   sub={cur?.in_books ? "every movement posts a journal" : "count the store, then put it in the books"} />
             <Stat label="Last movement" value={cur?.last_movement ? fmtDate(cur.last_movement) : "—"} />
@@ -130,7 +130,7 @@ export function DepartmentStock({ dept, onAdjustPharmacy, onItem }: { dept: stri
           )}
           {!cur?.in_books && cur && Number(cur.batches) > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10">
-              <span>These figures came from Hope's {DEPT_LABEL[dept] ?? dept} store and have not been counted. Count each item (Adjust › Counted), write off what has expired, then put the store in the books.</span>
+              <span>These figures came from Hope's {DEPT_LABEL[dept] ?? dept} store and have not been counted. Count each item (Adjust › Counted), then put the store in the books.</span>
               {api.finance ? <Button size="sm" onClick={confirm}>Put in the books</Button>
                 : <span className="text-xs text-muted-foreground">Finance puts the store in the books after the count.</span>}
             </div>
@@ -158,8 +158,7 @@ function PharmacyStock({ position, onAdjust, onItem }: { position?: Dict; onAdju
           <Stat label="On the shelves (cost)" value={<Amount value={position.shelf_value} bold />} sub={`${num(position.shelf_batches)} batches`} />
           <Stat label="Books less shelves" value={<Amount value={position.difference} bold />} tone={Math.abs(Number(position.difference)) >= 1 ? "bad" : "good"}
                 sub={Math.abs(Number(position.difference)) >= 1 ? "explain with a count or adjustment" : "books and shelves agree"} />
-          <Stat label="Expired on the shelf" value={<Amount value={position.expired_value} bold />} tone={Number(position.expired_value) > 0 ? "bad" : undefined}
-                sub={`${naira(position.expiring_90_value)} more within 90 days`} />
+          <Stat label="Expires within 90 days" value={<Amount value={position.expiring_90_value} bold />} tone={Number(position.expiring_90_value) > 0 ? "warn" : undefined} sub="at cost" />
         </div>
       )}
       <Section title={`Pharmacy stock (${rows.length})`} actions={<CsvButton filename="pharmacy-stock.csv" rows={rows} />}>
@@ -177,8 +176,8 @@ function PharmacyStock({ position, onAdjust, onItem }: { position?: Dict; onAdju
                 <TableCell className="max-w-[260px] truncate">{r.name}</TableCell>
                 <TableCell className={`text-right ${Number(r.on_hand) < 0 ? "text-red-600" : ""}`}>{num(r.on_hand)}</TableCell>
                 <TableCell className="text-right"><Amount value={r.value} blankZero /></TableCell>
-                <TableCell className="text-right text-muted-foreground">{num(r.shelf_on_hand)}{Number(r.shelf_expired_qty) > 0 && <span className="ml-1 text-xs text-red-600">({num(r.shelf_expired_qty)} expired)</span>}</TableCell>
-                <TableCell className={(r.nearest_expiry ?? r.shelf_nearest_expiry) && (r.nearest_expiry ?? r.shelf_nearest_expiry) < today() ? "text-red-600" : ""}>
+                <TableCell className="text-right text-muted-foreground">{num(r.shelf_on_hand)}</TableCell>
+                <TableCell>
                   {(r.nearest_expiry ?? r.shelf_nearest_expiry) ? fmtDate(r.nearest_expiry ?? r.shelf_nearest_expiry) : "—"}
                 </TableCell>
                 <TableCell><Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onAdjust({ sku: r.sku, name: r.name, on_hand: r.on_hand })}>Adjust</Button></TableCell>
@@ -193,10 +192,10 @@ function PharmacyStock({ position, onAdjust, onItem }: { position?: Dict; onAdju
 
 function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => void }) {
   const [search, setSearch] = useState("");
-  const [expired, setExpired] = useState("all");
-  const { data, isLoading, error } = useStore<Dict[]>(["dept-items", dept], `/inventory/departments/${dept}`);
-  const rows = (data ?? []).filter((r) => (!search || `${r.item_name} ${r.item_code ?? ""} ${r.batch_number ?? ""}`.toLowerCase().includes(search.toLowerCase()))
-    && (expired === "all" || (expired === "expired" ? r.expired : !r.expired)));
+  // what is in date is the stock; expired batches are history, shown only when asked for (client, 18 Dec 2026)
+  const [history, setHistory] = useState(false);
+  const { data, isLoading, error } = useStore<Dict[]>(["dept-items", dept, history], `/inventory/departments/${dept}`, history ? { history: true } : undefined);
+  const rows = (data ?? []).filter((r) => (!search || `${r.item_name} ${r.item_code ?? ""} ${r.batch_number ?? ""}`.toLowerCase().includes(search.toLowerCase())));
   // One line for an item, its deliveries inside: a line per delivery read as the stock doubled (client, 17 Dec 2026).
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const groups = useMemo(() => {
@@ -209,17 +208,17 @@ function DeptItems({ dept, onAdjust }: { dept: string; onAdjust: (r: Dict) => vo
       m.set(r.item_name, g);
     }
     return [...m.values()];
-  }, [data, search, expired]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, search]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Section title={`${DEPT_LABEL[dept] ?? dept} stock (${groups.length} items, ${rows.length} batches)`} actions={<CsvButton filename={`${dept.toLowerCase()}-stock.csv`} rows={rows} />}>
+    <Section title={`${DEPT_LABEL[dept] ?? dept} ${history ? "expired, history" : "stock"} (${groups.length} items, ${rows.length} batches)`} actions={<CsvButton filename={`${dept.toLowerCase()}-${history ? "expired" : "stock"}.csv`} rows={rows} />}>
       <div className="mb-3 flex flex-wrap gap-2">
         <Input className="h-9 max-w-xs" placeholder="Search item or batch" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className="h-9 rounded-md border bg-background px-2 text-sm" value={expired} onChange={(e) => setExpired(e.target.value)}>
-          <option value="all">All batches</option><option value="good">In date</option><option value="expired">Expired</option>
+        <select className="h-9 rounded-md border bg-background px-2 text-sm" aria-label="Show" value={history ? "history" : "live"} onChange={(e) => setHistory(e.target.value === "history")}>
+          <option value="live">In stock, in date</option><option value="history">Expired (history)</option>
         </select>
       </div>
       {isLoading && <Loading />}<ErrorNote error={error} />
-      {data && (rows.length === 0 ? <Empty>Nothing on this store's shelves.</Empty> : (
+      {data && (rows.length === 0 ? <Empty>{history ? "Nothing expired here." : "Nothing in date on this store's shelves."}</Empty> : (
         <Table>
           <TableHeader><TableRow>
             <TableHead>Item</TableHead><TableHead>Batch</TableHead><TableHead>Expiry</TableHead><TableHead className="text-right">Qty</TableHead>
@@ -369,17 +368,20 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
 
   // Every batch of this item on the shelf (the panel groups them, like a drug's batches).
   const batches: Dict[] = (full?.batches ?? (item ? [item] : [])) as Dict[];
-  const totalQty = batches.reduce((n, b) => n + Number(b.quantity ?? 0), 0);
-  const totalValue = batches.reduce((n, b) => n + Number(b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)), 0);
 
   // The server sends them newest delivery first: in date with stock, then expired, then used up (the lab, 12 Dec 2026:
   // "they have to scroll through expired older batches").
   const isOld = (b: Dict) => !!b.expired || (!!b.expiry_date && b.expiry_date < today());
   const good = batches.filter((b) => Number(b.quantity) > 0 && !isOld(b));
+  // the shelf is what is in date: expired and used up batches are the item's history
+  const totalQty = good.reduce((n, b) => n + Number(b.quantity ?? 0), 0);
+  const totalValue = good.reduce((n, b) => n + Number(b.value ?? Number(b.quantity ?? 0) * Number(b.unit_cost ?? 0)), 0);
   const oldStock = batches.filter((b) => Number(b.quantity) > 0 && isOld(b));
   const usedUp = batches.filter((b) => Number(b.quantity) <= 0);
   const firstToExpire = good.length > 1 ? [...good].filter((b) => b.expiry_date).sort((a, b) => (a.expiry_date < b.expiry_date ? -1 : 1))[0]?.id : undefined;
-  const shownBatches = allBatches ? batches : batches.filter((b) => Number(b.quantity) > 0);
+  const past = oldStock.length + usedUp.length;
+  const shownBatches = allBatches || good.length === 0 ? batches : good;
+  const nextExpiry = good.map((b) => b.expiry_date).filter(Boolean).sort()[0];
   const pick = (p: UsePick[]) => { setPicked(p); setF((x) => ({ ...x, quantity: p.length ? String(p.length) : "" })); };
   const forPatients = f.move_type === "ISSUE" && picked.length > 0;
 
@@ -436,7 +438,7 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
         <Tabs value={tab} onValueChange={setTab} className="space-y-3">
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="detail">Detail</TabsTrigger>
-            <TabsTrigger value="stock">Stock ({good.length + oldStock.length})</TabsTrigger>
+            <TabsTrigger value="stock">Stock ({good.length})</TabsTrigger>
             <TabsTrigger value="pricing">Pricing</TabsTrigger>
             <TabsTrigger value="uses">Used for</TabsTrigger>
             <TabsTrigger value="trend">Trend</TabsTrigger>
@@ -453,7 +455,7 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
               <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">In the books</p><p className="font-semibold">{item.in_books ? "Yes" : "Not yet"}</p></div>
               <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Reorder level</p><p className="font-semibold">{item.reorder_level != null ? num(item.reorder_level) : "—"}</p></div>
               <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Manufactured</p><p className="font-semibold">{item.manufacture_date ? fmtDate(item.manufacture_date) : "—"}</p></div>
-              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Nearest expiry</p><p className="font-semibold">{item.expiry_date ? fmtDate(item.expiry_date) : "—"}</p></div>
+              <div className="rounded-md border px-3 py-2"><p className="text-xs text-muted-foreground">Nearest expiry</p><p className="font-semibold">{nextExpiry ? fmtDate(nextExpiry) : "—"}</p></div>
             </div>
             {item.reorder_level != null && totalQty <= Number(item.reorder_level) && (
               <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs dark:border-amber-500/40 dark:bg-amber-500/10">
@@ -477,9 +479,9 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
                 </TableRow>
               ))}</TableBody>
             </Table>
-            {usedUp.length > 0 && (
+            {past > 0 && good.length > 0 && (
               <button type="button" onClick={() => setAllBatches((v) => !v)} className="mt-2 text-xs text-primary hover:underline">
-                {allBatches ? "Hide" : "Show"} {usedUp.length} used up batch{usedUp.length === 1 ? "" : "es"}
+                {allBatches ? "Hide" : "Show"} the history: {past} expired or used up batch{past === 1 ? "" : "es"}
               </button>
             )}
           </TabsContent>
@@ -575,7 +577,7 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
                 {batches.length > 1 && (
                   <div className="space-y-1"><Label className="text-xs">Batch</Label>
                     <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={String(batchId ?? "")} onChange={(e) => setBatchId(Number(e.target.value))}>
-                      {([["On the shelf, newest first", good], ["Expired", oldStock], ["Used up", usedUp]] as [string, Dict[]][]).filter(([, l]) => l.length).map(([g, l]) => (
+                      {([["On the shelf, newest first", good], ["Expired (history)", oldStock], ["Used up", usedUp]] as [string, Dict[]][]).filter(([, l]) => l.length).map(([g, l]) => (
                         <optgroup key={g} label={g}>
                           {l.map((b) => <option key={b.id} value={b.id}>{b.batch_number ?? "no batch no."}, {num(b.quantity)} on the shelf{b.expiry_date ? `, expires ${fmtDate(b.expiry_date)}` : ""}{b.id === firstToExpire ? " (expires first)" : ""}</option>)}
                         </optgroup>

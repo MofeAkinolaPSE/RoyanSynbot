@@ -56,6 +56,7 @@ function toStep(item: StepSource): TourStep {
  * a reference list, not an onboarding.
  */
 export function getTourStepsForRole(role: string, opts?: { full?: boolean }): TourStep[] {
+  if (role === "lab_senior") role = "lab";        // the same day
   // First sign-in: a typical day in this role (day-tours.ts), never a page the role cannot open.
   const day = !opts?.full ? getDayTour(role) : undefined;
   if (day?.length) {

@@ -8,7 +8,7 @@ pharmacy's shelves) disagree, the difference is not hidden: it becomes an issue 
     HISTORY_GAP                Sage stops before Hope (and today)                    upload the next Sage set, accept
     INVENTORY_OPENING          shelf stock the ledger and books do not carry          load opening stock at go-live, accept
     STOCK_NO_COST              shelf batches with no unit cost                         enter costs in Pharmacy, accept
-    STOCK_EXPIRED              expired batches still on the shelf                      write off / return, accept
+    STOCK_EXPIRED              expired stock not yet written off in the ledger         write off / return, accept
     PAYER_NO_SAGE_ACCOUNT      a Hope payer billed ₦1m+ with no Sage account           link its Sage account, retype, accept
     HMO_BILLED_NOT_INVOICED    Hope billed an HMO well beyond what Sage invoiced it    correcting journal, accept
     HOPE_SAGE_PRIVATE_GAP      a year's private billing in Hope vs Sage revenue       accept
@@ -38,7 +38,7 @@ MIN_PAYER_BILLED = Decimal("1000000")
 TITLES = {
     "TB_HISTORY": "Sage trial balance vs history", "HISTORY_GAP": "No Sage books after its last export",
     "INVENTORY_OPENING": "Pharmacy stock not in the books", "STOCK_NO_COST": "Stock without a unit cost",
-    "STOCK_EXPIRED": "Expired stock on the shelf", "PAYER_NO_SAGE_ACCOUNT": "Payer with no Sage account",
+    "STOCK_EXPIRED": "Expired stock to write off", "PAYER_NO_SAGE_ACCOUNT": "Payer with no Sage account",
     "HMO_BILLED_NOT_INVOICED": "HMO billed in Hope but not invoiced in Sage",
     "HOPE_SAGE_PRIVATE_GAP": "Private billing in Hope vs Sage revenue", "SAGE_INVOICES_UNLINKED": "Sage invoices not matched to receipts",
     "INACTIVE_WITH_BALANCE": "Inactive account with a balance",
@@ -127,18 +127,17 @@ def _stock(conn, e: str, seen: set) -> None:
     if sh["no_cost"]:
         rows = q(conn, """SELECT b.id, COALESCE(f.generic_name, f.brand_name) AS product, b.batch_number, b.quantity_on_hand
                           FROM royan_inventory_batches b JOIN royan_drug_formulary f ON f.id=b.formulary_id
-                          WHERE b.quantity_on_hand > 0 AND COALESCE(b.unit_cost,0) <= 0 ORDER BY 2""")
+                          WHERE b.quantity_on_hand > 0 AND COALESCE(b.unit_cost,0) <= 0 AND NOT b.is_free
+                            AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE) ORDER BY 2""")
         _upsert(conn, e, "STOCK_NO_COST", "pharmacy", seen, title=f"{sh['no_cost']} batches on the shelf have no unit cost",
                 summary="They cannot be valued, so they cannot enter the books as opening stock. Enter the cost in Pharmacy › Inventory.",
                 severity="MEDIUM", quantity=sh["no_cost"], as_of=r["as_of"], detail={"batches": rows[:200]})
-    if sh["expired"]:
-        rows = q(conn, """SELECT b.id, COALESCE(f.generic_name, f.brand_name) AS product, b.batch_number, b.expiry_date,
-                                 b.quantity_on_hand, b.quantity_on_hand * COALESCE(b.unit_cost,0) AS value
-                          FROM royan_inventory_batches b JOIN royan_drug_formulary f ON f.id=b.formulary_id
-                          WHERE b.quantity_on_hand > 0 AND b.expiry_date < CURRENT_DATE ORDER BY b.expiry_date""")
-        _upsert(conn, e, "STOCK_EXPIRED", "pharmacy", seen, title=f"{sh['expired']} expired batches are still on the shelf",
-                summary=f"₦{money(sh['expired_value']):,.2f} at cost. Write them off or return them to the supplier.",
-                severity="MEDIUM", amount=money(sh["expired_value"]), quantity=sh["expired"], as_of=r["as_of"], detail={"batches": rows})
+    gone = r["books_expired"]      # expired stock is not shown as stock: only what the ledger still carries is left to do
+    if gone["value"] > 0:
+        _upsert(conn, e, "STOCK_EXPIRED", "pharmacy", seen, title="Expired stock is still in the ledger",
+                summary=(f"₦{gone['value']:,.2f} at cost, {gone['batches']} batches. It is no longer shown as stock. Prepare the write-off in "
+                         "Stock, Batches & expiry, Expired (history); a second person approves it."),
+                severity="MEDIUM", amount=gone["value"], quantity=gone["batches"], as_of=r["as_of"], detail=gone)
 
 
 def _payers(conn, e: str, seen: set) -> None:
@@ -286,7 +285,9 @@ def _links(x: Dict[str, Any]) -> List[Dict[str, str]]:
     if k == "INVENTORY_OPENING":
         return [{"label": "Stock: ledger vs books vs shelf", "to": "/finance/books/stock?tab=reconciliation"},
                 {"label": "Load opening stock (at go-live)", "to": "/finance/books/setup?tab=migration"}]
-    if k in ("STOCK_NO_COST", "STOCK_EXPIRED"):
+    if k == "STOCK_EXPIRED":
+        return [{"label": "Prepare the write-off", "to": "/finance/books/stock?tab=batches&show=expired"}]
+    if k == "STOCK_NO_COST":
         return [{"label": "Stock counts", "to": "/finance/books/stock?tab=counts"}, {"label": "Pharmacy inventory", "to": "/inventory"}]
     if k == "PAYER_NO_SAGE_ACCOUNT":
         return [{"label": "Setup › Payers", "to": "/finance/books/setup?tab=payers"},

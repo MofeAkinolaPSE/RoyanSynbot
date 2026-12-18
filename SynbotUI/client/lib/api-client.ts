@@ -1858,8 +1858,11 @@ export const api = {
       removeVisit: (encounterId: number | string, reason: string) =>
         sendJson<{ ok: boolean; archive_id: number; label: string; removed: Record<string, number>; voided_bills: number }>(
           '/clinical/records/remove-visit', 'POST', { encounter_id: Number(encounterId), reason }),
-      removeRecordEntry: (kind: 'lab' | 'scan' | 'note' | 'prescription', id: number | string, reason: string) =>
-        sendJson<{ ok: boolean; archive_id: number; label: string }>('/clinical/records/remove', 'POST', { kind, id: Number(id), reason }),
+      removeRecordEntry: (kind: 'lab' | 'scan' | 'note' | 'prescription', id: number | string, reason: string, keepCharge = false) =>
+        sendJson<{ ok: boolean; archive_id: number; label: string; off_bill?: string | null }>('/clinical/records/remove', 'POST', { kind, id: Number(id), reason, keep_charge: keepCharge }),
+      /** The bill a lab test is on, and whether removing the test takes it off. */
+      removalCharge: (orderId: number | string) =>
+        fetchRaw<{ state: 'none' | 'open' | 'settled'; bill_number?: string; amount?: number; other_lines?: number; message?: string | null }>('/clinical/records/charge?order_id=' + orderId),
       removedRecordEntries: (patientId?: number | string) =>
         fetchRaw<{ removed: any[] }>('/clinical/records/removed' + (patientId ? '?patient_id=' + patientId : '')),
       restoreRecordEntry: (archiveId: number | string) =>

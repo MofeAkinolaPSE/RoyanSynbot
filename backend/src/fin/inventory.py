@@ -54,14 +54,21 @@ def ensure_batch(conn, entity_id: str, sku: str, batch_number: Optional[str], *,
     return str(b["id"])
 
 
-def on_hand(conn, entity_id: str, sku: str, batch_id: Optional[str] = None) -> Dict[str, Decimal]:
+# Only stock that is in date is shown as stock, in every store and on every finance page (client, 18 Dec 2026). A batch
+# past its expiry date stays as history; what it cost stays in the ledger until finance writes it off.
+# For a query whose cost layers are called l:
+EXPIRED_LAYER = "EXISTS (SELECT 1 FROM fin_batches xb WHERE xb.id = l.batch_id AND xb.expiry_date < current_date)"
+LIVE_LAYER = f"NOT {EXPIRED_LAYER}"
+
+
+def on_hand(conn, entity_id: str, sku: str, batch_id: Optional[str] = None, live: bool = False) -> Dict[str, Decimal]:
     params: List[Any] = [entity_id, sku]
-    bf = ""
+    bf = f" AND {LIVE_LAYER}" if live else ""
     if batch_id:
-        bf = " AND batch_id=%s"
+        bf += " AND batch_id=%s"
         params.append(batch_id)
     r = q1(conn, f"""SELECT COALESCE(SUM(qty_remaining),0) q, COALESCE(SUM(qty_remaining*unit_cost),0) v
-                     FROM fin_cost_layers WHERE legal_entity_id=%s AND sku=%s {bf}""", params)
+                     FROM fin_cost_layers l WHERE legal_entity_id=%s AND sku=%s {bf}""", params)
     return {"quantity": qty(r["q"]), "value": money(r["v"])}
 
 
@@ -94,9 +101,10 @@ def _mirror_ops(conn, ctx, sku: str, quantity: Decimal, txn_type: str, reference
             ops = q1(conn, """SELECT id, quantity_on_hand FROM royan_inventory_batches WHERE formulary_id=%s
                               AND lower(batch_number)=lower(%s)""", (p["formulary_id"], b["batch_number"]))
         if not ops and not b and quantity < 0:
-            # No batch named: take from the earliest-expiring live batch, as the pharmacy would.
+            # No batch named: take from the batch in date that expires first, as the pharmacy would.
             ops = q1(conn, """SELECT id, quantity_on_hand FROM royan_inventory_batches WHERE formulary_id=%s
-                              AND quantity_on_hand > 0 ORDER BY expiry_date NULLS LAST, id LIMIT 1""", (p["formulary_id"],))
+                              AND quantity_on_hand > 0
+                              ORDER BY (expiry_date < current_date) IS TRUE, expiry_date NULLS LAST, id LIMIT 1""", (p["formulary_id"],))
         if ops:
             ex(conn, """UPDATE royan_inventory_batches SET quantity_on_hand = GREATEST(quantity_on_hand + %s, 0),
                         quantity_received = quantity_received + GREATEST(%s, 0), updated_at = now() WHERE id=%s""",
@@ -278,6 +286,35 @@ def create_adjustment(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:
     return get_adjustment(conn, ctx.entity_id, adj["id"])
 
 
+def expired_in_books(conn, entity_id: str, department: Optional[str] = None) -> Dict[str, Any]:
+    """What expired batches still carry in the ledger. They are not shown as stock; writing them off takes them out."""
+    r = q1(conn, f"""SELECT COUNT(DISTINCT l.batch_id) AS batches, COALESCE(SUM(l.qty_remaining * l.unit_cost), 0) AS value
+                     FROM fin_cost_layers l JOIN fin_products p ON p.legal_entity_id=l.legal_entity_id AND p.sku=l.sku
+                     WHERE l.legal_entity_id=%s AND l.qty_remaining > 0 AND {EXPIRED_LAYER}
+                       AND (%s::text IS NULL OR COALESCE(p.department,'PHARMACY')=%s)""", (entity_id, department, department))
+    return {"batches": int(r["batches"] or 0), "value": money(r["value"])}
+
+
+def draft_expired_write_off(conn, ctx) -> Dict[str, Any]:
+    """One draft adjustment taking every expired pharmacy batch out of the books (client, 18 Dec 2026). Nothing posts
+    until a second person approves it; a batch already in a draft is not taken twice. A department store writes its own
+    off from the store (Adjust, Expired), which moves its shelf and the books together."""
+    lines = q(conn, f"""SELECT l.sku, l.batch_id, -SUM(l.qty_remaining) AS quantity FROM fin_cost_layers l
+                        JOIN fin_products p ON p.legal_entity_id=l.legal_entity_id AND p.sku=l.sku
+                        WHERE l.legal_entity_id=%s AND l.qty_remaining > 0 AND {EXPIRED_LAYER} AND COALESCE(p.department,'PHARMACY')='PHARMACY'
+                          AND NOT EXISTS (SELECT 1 FROM fin_stock_adjustment_lines al JOIN fin_stock_adjustments a ON a.id=al.adjustment_id
+                                          WHERE al.batch_id=l.batch_id AND a.legal_entity_id=l.legal_entity_id AND a.status='DRAFT')
+                        GROUP BY l.sku, l.batch_id ORDER BY l.sku""", (ctx.entity_id,))
+    if not lines:
+        d = q1(conn, """SELECT id FROM fin_stock_adjustments WHERE legal_entity_id=%s AND reason_code='EXPIRY' AND status='DRAFT'
+                        ORDER BY created_at DESC LIMIT 1""", (ctx.entity_id,))
+        if d:
+            return get_adjustment(conn, ctx.entity_id, d["id"])
+        raise invalid("No expired pharmacy stock is left in the books")
+    return create_adjustment(conn, ctx, {"adjustment_date": dt.date.today(), "reason_code": "EXPIRY",
+                                         "notes": "Expired stock written off", "lines": lines})
+
+
 def get_adjustment(conn, entity_id: str, adj_id: str) -> Dict[str, Any]:
     a = q1(conn, "SELECT * FROM fin_stock_adjustments WHERE id=%s AND legal_entity_id=%s", (adj_id, entity_id))
     if not a:
@@ -366,8 +403,9 @@ def create_count(conn, ctx, count_date: dt.date, skus: Optional[List[str]] = Non
     if skus:
         sf = " AND sku = ANY(%s)"
         params.append(skus)
-    for r in q(conn, f"""SELECT sku, batch_id, SUM(qty_remaining) q FROM fin_cost_layers
-                         WHERE legal_entity_id=%s {sf} GROUP BY sku, batch_id HAVING SUM(qty_remaining) <> 0""", params):
+    # expired batches are not counted: they are written off
+    for r in q(conn, f"""SELECT sku, batch_id, SUM(qty_remaining) q FROM fin_cost_layers l
+                         WHERE legal_entity_id=%s {sf} AND {LIVE_LAYER} GROUP BY sku, batch_id HAVING SUM(qty_remaining) <> 0""", params):
         ex(conn, "INSERT INTO fin_stock_count_lines (count_id, sku, batch_id, system_qty) VALUES (%s,%s,%s,%s)",
            (c["id"], r["sku"], r["batch_id"], r["q"]))
     audit.record(conn, ctx, "STOCK_COUNT_CREATED", "stock_count", c["id"], ref=number)

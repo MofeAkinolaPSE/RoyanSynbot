@@ -34,12 +34,12 @@ export function openPages(a: Access): string[] {
 // Toggle a role. On: its whole template is ticked (even pages unticked before). Off: its pages go with it.
 export function toggleRole(a: Access, k: string): Access {
   if (a.roles.includes(k)) {
-    const roles = a.roles.filter((x) => x !== k);
+    const roles = a.roles.filter((x) => x !== k && !(k === "lab" && x === "lab_senior"));      // senior stands on Laboratory
     return { roles, hidden: a.hidden.filter((h) => templatePages(roles).includes(h)), auto: a.auto.filter((x) => x !== k) };
   }
   // Viewer and the signing tablet stand alone: picking a real role replaces them, picking one of them clears the rest.
   const alone = ALONE.includes(k);
-  const roles = alone ? [k] : [...a.roles.filter((x) => !ALONE.includes(x)), k];
+  const roles = alone ? [k] : [...a.roles.filter((x) => !ALONE.includes(x) && x !== k), ...(k === "lab_senior" && !a.roles.includes("lab") ? ["lab"] : []), k];
   const fresh = new Set(templatePages([k]));
   return { roles, hidden: alone ? [] : a.hidden.filter((h) => !fresh.has(h)), auto: alone ? [] : a.auto.filter((x) => x !== k) };
 }

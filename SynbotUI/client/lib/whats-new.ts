@@ -18,6 +18,14 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.6", title: "Stores show only stock in date", roles: ["lab", "nurse", "pharmacist", "physiotherapist", "store", "radiology"], href: "/hospital/stores", guide: "dept-stock",
+    body: "In stock lists what is on the shelf and not expired, and only that counts in the value. Everything else is kept under Expired or finished. When a new delivery comes, press Receive there and the item is back in stock." },
+  { date: "2026-12-18.6", title: "Remove a lab test", roles: ["lab_senior"], href: "/hospital/lab", guide: "lab-remove-test",
+    body: "Open the test and press Remove test beside its order number. Choose why. The test and its results leave the patient's record, and an unpaid charge comes off the bill. Once the bill is paid, the cashier voids the receipt first." },
+  { date: "2026-12-18.6", title: "Senior Lab Attendant role", roles: ["admin"], href: "/admin/users", guide: "user-access",
+    body: "Only people with this role, admin and management can remove a lab test. On User Access open the person, tick Senior Lab Attendant and save; they sign in again to get it." },
+  { date: "2026-12-18.6", title: "Finance pages without expired stock", roles: ["finance", "accountant", "auditor"], href: "/finance/books/stock", guide: "finance-stock",
+    body: "Every stock figure in Roy Books is now stock in date only. Expired batches are under Batches & expiry, Expired (history). Press Prepare the write-off there to take them out of the ledger: a second person approves it." },
   { date: "2026-12-18.5", title: "Type lab results with the arrow keys", roles: ["lab"], href: "/hospital/lab", guide: "guide:/hospital/lab",
     body: "In a result, type the first value, press the down arrow and you are on the next one. The up arrow goes back. No mouse needed." },
   { date: "2026-12-18.5", title: "Lab stock used for patients", roles: ["lab"], href: "/hospital/stores/lab?view=uses", guide: "guide:/hospital/lab",

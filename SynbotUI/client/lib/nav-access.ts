@@ -11,6 +11,11 @@ export function canViewByRoles(userRoles: string[], allowed?: string[]): boolean
   return userRoles.some((role) => allowed.includes(role));
 }
 
+/** The Senior Lab Attendant works as the laboratory does (the server: middleware IMPLIED_ROLES). */
+export function withImplied(roles: string[]): string[] {
+  return roles.includes("lab_senior") && !roles.includes("lab") ? [...roles, "lab"] : roles;
+}
+
 /** Holds Scancare Marketing and no other working role: reads the worklist, changes only the referring doctors and rebates. */
 export function isMarketingOnly(roles: string[]): boolean {
   return roles.includes("scancare_marketing") && roles.every((r) => r === "scancare_marketing" || r === "viewer");
@@ -143,7 +148,8 @@ export function allPages(): PageOption[] {
 /** The page template for a set of roles: every page they open AND see in the menu. */
 export function templatePages(userRoles: string[]): string[] {
   if (!userRoles.length || userRoles.includes("signing_tablet")) return [];   // the tablet opens its signing page only
-  return allPages().filter((p) => canViewByRoles(userRoles, p.roles) && shownInMenu(userRoles, p)).map((p) => p.href);
+  const roles = withImplied(userRoles);
+  return allPages().filter((p) => canViewByRoles(roles, p.roles) && shownInMenu(roles, p)).map((p) => p.href);
 }
 
 /** Has this address been unticked for this person? Uses the same longest-match rule as resolveRouteRoles, so hiding

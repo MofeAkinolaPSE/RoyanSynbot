@@ -319,10 +319,6 @@ def _attention(fin, debt, bill, pat, ph, qual, ppl) -> List[Dict[str, Any]]:
             add("action", f"Supplier bills past due: {m(fin['payables']['overdue'])}",
                 f"{m(fin['payables']['due_30'])} more fall due in the next 30 days.", "/finance/books/purchases")
         st = fin["stock"]
-        if st.get("expired_value"):
-            add("critical", f"Expired drugs still on the shelf: {m(st['expired_value'])} ({st['expired_products']} products)",
-                "Pharmacy QC > Expired stock lists each batch; dispose of them there (recorded for NAFDAC) so they cannot "
-                "be dispensed.", "/quality-control?tab=expired")
         if st.get("shelf_uncosted_batches"):
             add("info", f"{st['shelf_uncosted_batches']} pharmacy batches have no unit cost",
                 "They are left out of the stock value, and out of the books' opening stock.", "/finance/books/stock")

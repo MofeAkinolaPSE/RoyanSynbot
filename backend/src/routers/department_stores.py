@@ -57,8 +57,8 @@ def stores(user=Depends(verify_jwt)):
 
 
 @router.get("/inventory/departments/{department}")
-def store_items(department: str, include_empty: bool = False, user=Depends(verify_jwt)):
-    return _run(lambda c, x: dept_stock.items(c, department.upper(), include_empty), user)
+def store_items(department: str, include_empty: bool = False, history: bool = False, user=Depends(verify_jwt)):
+    return _run(lambda c, x: dept_stock.items(c, department.upper(), include_empty, history), user)
 
 
 @router.get("/inventory/departments/{department}/usage")

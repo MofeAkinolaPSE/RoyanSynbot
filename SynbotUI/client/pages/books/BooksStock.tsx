@@ -71,7 +71,7 @@ export default function BooksStock() {
         <TabsContent value="status"><StockStatus dept={dept} onItem={(sku) => open("item", sku)} onStoreItem={setStoreItem} onAdjust={(p) => adjustFor(p)} /></TabsContent>
         <TabsContent value="valuation"><Valuation dept={dept} /></TabsContent>
         <TabsContent value="activity"><UnitActivity dept={dept} onItem={(sku) => open("item", sku)} /></TabsContent>
-        <TabsContent value="batches"><Batches dept={dept} onTrace={(id) => open("batch", id)} onAdjust={(b) => adjustFor({ sku: b.sku, name: b.product_name }, b)} /></TabsContent>
+        <TabsContent value="batches"><Batches dept={dept} startExpired={params.get("show") === "expired"} onDraft={(id) => open("adjustment", id)} onTrace={(id) => open("batch", id)} onAdjust={(b) => adjustFor({ sku: b.sku, name: b.product_name }, b)} /></TabsContent>
         <TabsContent value="adjustments">{dept === "PHARMACY"
           ? <AdjustmentList dept={dept} onOpen={(id) => open("adjustment", id)} onNew={() => { setPrefill(null); open("new", "adjustment"); }} />
           : <div className="space-y-4"><StoreMovements dept={dept} /><AdjustmentList dept={dept} onOpen={(id) => open("adjustment", id)} onNew={() => { setPrefill(null); open("new", "adjustment"); }} /></div>}</TabsContent>
@@ -111,8 +111,7 @@ function StockPosition() {
         <Stat label="Books less shelves" value={<Amount value={p.difference} bold />}
               sub={!p.in_books ? "the books open with the shelves at go-live" : Math.abs(diff) < 1 ? "books and shelves agree" : "explain with a stock count or adjustment"}
               tone={p.in_books && Math.abs(diff) >= 1 ? "bad" : undefined} />
-        <Stat label="Expired on the shelf" value={<Amount value={p.expired_value} bold />}
-              sub={`${num(p.expired_products)} products · ${naira(p.expiring_90_value)} more expire within 90 days`} tone={Number(p.expired_value) > 0 ? "bad" : undefined} />
+        <Stat label="Expires within 90 days" value={<Amount value={p.expiring_90_value} bold />} sub="at cost" tone={Number(p.expiring_90_value) > 0 ? "warn" : undefined} />
       </div>
       {!p.in_books && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10">
@@ -171,7 +170,7 @@ function StockStatus({ dept, onItem, onStoreItem, onAdjust }: { dept: string; on
                             : drill ? drill.open({ type: "product", id: r.sku, label: r.sku }) : onItem(r.sku))}>
                   <TableCell className="font-mono text-xs">{r.sku}</TableCell><TableCell className="max-w-[260px] truncate">{r.name}</TableCell>
                   <TableCell className={`text-right ${shelfLow ? "text-amber-600" : ""}`}>
-                    {num(r.shelf_on_hand)}{Number(r.shelf_expired_qty) > 0 && <span className="ml-1 text-xs text-red-600">({num(r.shelf_expired_qty)} expired)</span>}
+                    {num(r.shelf_on_hand)}
                   </TableCell>
                   <TableCell className="text-right">
                     <Amount value={r.shelf_value} blankZero />{Number(r.shelf_uncosted_batches) > 0 && <span className="ml-1 text-xs text-amber-600" title="Batches with no unit cost are not valued">no cost on {r.shelf_uncosted_batches}</span>}
@@ -211,6 +210,8 @@ function Valuation({ dept }: { dept: string }) {
             <div>In the warehouse <div className="text-lg font-bold"><Amount value={data.total_value} /></div></div>
             <div>Out on loan <div className="text-lg font-bold"><Amount value={data.on_loan_value} /></div></div>
           </div>
+          {Number(data.expired_value) > 0 && <p className="text-sm text-muted-foreground">Only stock in date is listed. The ledger also holds <Amount value={data.expired_value} /> of
+            expired stock until it is written off (Batches &amp; expiry, Expired).</p>}
           <Table>
             <TableHeader><TableRow><TableHead>SKU</TableHead><TableHead>Product</TableHead><TableHead>GL</TableHead><TableHead className="text-right">Qty</TableHead><TableHead className="text-right">Avg cost</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
             <TableBody>
@@ -303,28 +304,36 @@ function UnitActivity({ dept, onItem }: { dept: string; onItem: (sku: string) =>
   );
 }
 
-function Batches({ dept, onTrace, onAdjust }: { dept: string; onTrace: (id: string) => void; onAdjust: (b: Dict) => void }) {
+function Batches({ dept, startExpired, onDraft, onTrace, onAdjust }: { dept: string; startExpired?: boolean; onDraft: (id: string) => void; onTrace: (id: string) => void; onAdjust: (b: Dict) => void }) {
   const drill = useDrill();
-  // Default to live stock: long-expired batches (some back to 2019) that were never written off are dead stock, not
-  // day-to-day inventory, so they no longer clutter the list — but stay one click away under "already expired" for the
-  // write-off workflow below.
-  const [days, setDays] = useState("live");
-  const backendDays = days === "live" ? undefined : days || undefined;
-  const { data, isLoading, error } = useBooks<Dict[]>(["batches", days, dept], "/reports/batches", { expiring_within_days: backendDays, department: dept });
-  let rows = (data ?? []).filter((b) => Number(b.on_hand) !== 0 || b.status !== "AVAILABLE");
-  if (days === "live") rows = rows.filter((b) => !(b.expiry_date && b.expiry_date < today()));
-  const expiredHeld = (data ?? []).filter((b) => b.expiry_date && b.expiry_date < today() && Number(b.on_hand) > 0).length;
+  // Stock is what is in date. Expired batches (some back to 2019) are history: shown only when chosen, where what they
+  // still carry in the ledger is written off in one adjustment that a second person approves.
+  const qc = useQueryClient();
+  const [days, setDays] = useState(startExpired ? "expired" : "live");
+  const history = days === "expired";
+  const { data, isLoading, error } = useBooks<Dict[]>(["batches", days, dept], "/reports/batches",
+    { expiring_within_days: history || days === "live" ? undefined : days, kind: history ? "expired" : undefined, department: dept });
+  const rows = (data ?? []).filter((b) => history || Number(b.on_hand) !== 0 || b.status !== "AVAILABLE");
+  const left = history ? rows.reduce((s, b) => s + Number(b.value ?? 0), 0) : 0;
+  const prepare = async () => {
+    const a = await act(() => books.post<Dict>("/inventory/adjustments/expired", {}), "Write-off prepared: a second person approves it");
+    if (a) { void qc.invalidateQueries({ queryKey: ["books"] }); onDraft(String(a.id)); }
+  };
   return (
     <Section title="Batches & expiry" actions={<CsvButton filename="batches.csv" rows={rows} />}>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
         Show
         <select className="h-9 rounded-md border bg-background px-2" value={days} onChange={(e) => setDays(e.target.value)}>
-          <option value="live">live stock (hide expired)</option><option value="">any time (incl. expired)</option><option value="30">expiring within 30 days</option><option value="90">expiring within 90 days</option><option value="180">expiring within 180 days</option><option value="0">already expired</option>
+          <option value="live">in stock, in date</option><option value="30">expiring within 30 days</option><option value="90">expiring within 90 days</option><option value="180">expiring within 180 days</option><option value="expired">Expired (history)</option>
         </select>
-        {days === "live" && expiredHeld > 0 && (
-          <button className="text-xs text-red-600 underline underline-offset-2" onClick={() => setDays("0")}>{expiredHeld} expired batch(es) still holding stock — review</button>
-        )}
       </div>
+      {history && left > 0 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-500/40 dark:bg-amber-500/10">
+          <span>Not counted as stock on any page. The ledger still holds <strong>{naira(left)}</strong> for these until they are written off.
+            {dept !== "PHARMACY" && " Write each one off in the store: Expired or finished, open the batch, Adjust."}</span>
+          {dept === "PHARMACY" && <Button size="sm" onClick={() => void prepare()}>Prepare the write-off</Button>}
+        </div>
+      )}
       {isLoading && <Loading />}<ErrorNote error={error} />
       {data && (rows.length === 0 ? <Empty>No batches.</Empty> : (
         <Table>
@@ -811,8 +820,8 @@ function StockReconciliation() {
         <div className="space-y-4 text-sm">
           <div className="grid gap-3 md:grid-cols-3">
             <Stat label="Ledger - inventory accounts" value={naira(r.ledger_total)} sub={r.ledger.map((a: Dict) => a.code).join(", ")} />
-            <Stat label="Roy Books - valued stock" value={naira(r.books_value)} sub={`${r.books_items} items`} />
-            <Stat label="Pharmacy shelf - live batches" value={naira(r.shelf.value)} sub={`${r.shelf.lines} batches · ${r.shelf.no_cost} without cost · ${r.shelf.expired} expired`} />
+            <Stat label="Roy Books - valued stock" value={naira(r.books_value)} sub={`${r.books_items} items in date`} />
+            <Stat label="Pharmacy shelf - in date" value={naira(r.shelf.value)} sub={`${r.shelf.lines} batches · ${r.shelf.no_cost} without cost`} />
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <div className={`rounded-lg border p-3 ${Number(r.ledger_vs_books) ? "border-amber-400" : ""}`}>Ledger vs books: <strong><Amount value={r.ledger_vs_books} /></strong></div>
@@ -825,7 +834,8 @@ function StockReconciliation() {
               <TableRow key={a.code}><TableCell><DrillLink to={{ type: "account", id: a.account_id, label: a.code }}>{a.code} · {a.name}</DrillLink></TableCell>
                 <TableCell className="text-right"><Amount value={a.balance} /></TableCell></TableRow>))}</TableBody>
           </Table>
-          <p className="text-xs text-muted-foreground">Cost of sales this year: <Amount value={r.cost_of_sales_ytd} />. Expired stock on the shelf: <Amount value={r.shelf.expired_value} />.
+          <p className="text-xs text-muted-foreground">Cost of sales this year: <Amount value={r.cost_of_sales_ytd} />.
+            {Number(r.books_expired?.value) > 0 && <> Expired stock still in the ledger, waiting to be written off: <Amount value={r.books_expired.value} />.</>}
             {" "}<Link className="text-primary hover:underline" to="/finance/books/close?tab=data-issues">Data issues</Link> lists each difference with what to do.</p>
         </div>
       )}
@@ -840,22 +850,22 @@ function CountOverview({ onStart }: { onStart: () => void }) {
   const [show, setShow] = useState("");
   const { data, isLoading, error } = useBooks<Dict>(["count-overview"], "/inventory/counts/overview");
   const rows: Dict[] = (data?.lines ?? []).filter((r: Dict) => (!filter || `${r.product_name} ${r.batch_number} ${r.sku}`.toLowerCase().includes(filter.toLowerCase()))
-    && (!show || (show === "expired" ? r.expired : show === "nocost" ? r.no_cost : show === "notinbooks" ? r.batch_status === "NOT IN BOOKS" : !r.last_counted)));
+    && (!show || (show === "nocost" ? r.no_cost : show === "notinbooks" ? r.batch_status === "NOT IN BOOKS" : !r.last_counted)));
   const sm = data?.summary;
   return (
     <Section title="What a count covers" actions={<><Button size="sm" onClick={onStart}><Plus className="mr-1 h-4 w-4" />Start stock count</Button><CsvButton filename="stock-count-sheet.csv" rows={rows} /></>}>
       {isLoading && <Loading />}<ErrorNote error={error} />
       {sm && (
-        <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-6">
+        <div className="mb-3 grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Stat label="Items" value={String(sm.items)} /><Stat label="Batches" value={String(sm.lines)} />
           <Stat label="Shelf value" value={naira(sm.shelf_value)} /><Stat label="In the books" value={naira(sm.book_value)} sub={`${sm.not_in_books} batches not in the books`} />
-          <Stat label="Expired" value={String(sm.expired_lines)} /><Stat label="Never counted" value={String(sm.never_counted)} sub={`${sm.no_cost_lines} without a cost`} />
+          <Stat label="Never counted" value={String(sm.never_counted)} sub={`${sm.no_cost_lines} without a cost`} />
         </div>
       )}
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Input className="h-9 w-64 border" placeholder="Drug, batch or code" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <select className="h-9 rounded-md border bg-background px-2 text-sm" value={show} onChange={(e) => setShow(e.target.value)}>
-          <option value="">All batches</option><option value="expired">Expired</option><option value="nocost">No unit cost</option>
+          <option value="">All batches in date</option><option value="nocost">No unit cost</option>
           <option value="notinbooks">Not in the books</option><option value="never">Never counted</option></select>
       </div>
       {data && (rows.length === 0 ? <Empty>No batches match.</Empty> : (
@@ -866,7 +876,7 @@ function CountOverview({ onStart }: { onStart: () => void }) {
             <TableRow key={r.ops_batch_id}>
               <TableCell className="text-sm">{r.product_name}{r.strength ? ` ${r.strength}` : ""}<div className="font-mono text-xs text-muted-foreground">{r.sku}</div></TableCell>
               <TableCell className="font-mono text-xs">{r.batch_number}</TableCell>
-              <TableCell className={`whitespace-nowrap text-xs ${r.expired ? "text-red-600" : ""}`}>{fmtDate(r.expiry_date)}</TableCell>
+              <TableCell className="whitespace-nowrap text-xs">{fmtDate(r.expiry_date)}</TableCell>
               <TableCell className="text-right">{num(r.shelf_qty)}</TableCell>
               <TableCell className={`text-right ${r.no_cost ? "text-amber-700" : ""}`}>{r.no_cost ? "none" : <Amount value={r.unit_cost} />}</TableCell>
               <TableCell className="text-right"><Amount value={r.shelf_value} blankZero /></TableCell>

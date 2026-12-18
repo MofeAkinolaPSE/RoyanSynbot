@@ -516,6 +516,8 @@ STAFF_ROLES: list[str] = [
     # drugs or the HMO brand lists (middleware: "pharm_tech" passes a "pharmacist" check unless it is "pharmacist!")
     "pharm_tech",
     "lab",
+    # 18 Dec 2026: the laboratory's senior attendant; works as the laboratory does and may also remove a test
+    "lab_senior",
     "radiology",
     # 18 Dec 2026: in charge of Scancare's referring doctors and their rebates; reads the worklist, writes no report
     "scancare_marketing",

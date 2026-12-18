@@ -204,8 +204,8 @@ export default function Executive() {
               value={ap.tracked ? M(ap.total) : "—"}
               sub={ap.tracked ? (ap.overdue ? `${M(ap.overdue)} past due` : "nothing past due") : "supplier balances start in Roy Books at go-live"} />
         <Tile label={st.in_books ? "Pharmacy stock (books, cost)" : "Pharmacy stock on the shelves (cost)"} icon={Boxes} to="/finance/books/stock"
-              tone={st.expired_value > 0 ? "warning" : undefined} value={M(stockValue)}
-              sub={st.expired_value > 0 ? `${M(st.expired_value)} already expired · ${M(st.expiring_90_value)} more within 90 days` : `${n0(st.shelf_products)} products in stock`} />
+              value={M(stockValue)}
+              sub={`${n0(st.shelf_products)} products in date${st.expiring_90_value > 0 ? ` · ${M(st.expiring_90_value)} expires within 90 days` : ""}`} />
         <Tile label="Beds occupied now" icon={BedDouble} to="/hospital/wards"
               value={pat.beds_total ? `${n0(pat.beds_occupied)} / ${n0(pat.beds_total)}` : "—"}
               sub={`${pct(pat.occupancy_pct)} occupancy · ${n0(pat.admissions_pending)} admissions waiting`} />
@@ -470,7 +470,6 @@ export default function Executive() {
               <Row label="Products in stock" value={n0(st.shelf_products)} />
               <Row label="At critical stock" value={n0(ph.critical)} tone={ph.critical ? "danger" : undefined} />
               <Row label="Running low (warning)" value={n0(ph.tiers?.WARNING)} tone={ph.tiers?.WARNING ? "warning" : undefined} />
-              <Row label="Expired, still on the shelf" value={`${M(st.expired_value)} · ${n0(st.expired_products)} products`} tone={st.expired_value ? "danger" : undefined} />
               <Row label="Expiring within 90 days" value={M(st.expiring_90_value)} tone={st.expiring_90_value ? "warning" : undefined} />
               <Row label="Batches with no expiry recorded" value={n0(st.shelf_no_expiry_batches)} tone={st.shelf_no_expiry_batches ? "warning" : undefined} />
               <Row label="Batches with no cost recorded" value={n0(st.shelf_uncosted_batches)} tone={st.shelf_uncosted_batches ? "warning" : undefined} />

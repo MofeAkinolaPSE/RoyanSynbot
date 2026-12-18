@@ -18,6 +18,7 @@ const ROLE_LABELS: Record<string, string> = {
   pharmacist: "Pharmacist",
   pharm_tech: "Pharmacy Technician",
   lab: "Lab Scientist",
+  lab_senior: "Senior Lab Attendant",
   radiology: "Radiographer",
   scancare_marketing: "Scancare Marketing",
   receptionist: "Receptionist",

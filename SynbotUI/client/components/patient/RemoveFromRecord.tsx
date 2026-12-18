@@ -1,5 +1,6 @@
 /**
- * Taking a test / filler entry off a patient's record (walkthrough, 9 Dec 2026). Admin and management only.
+ * Taking an entry off a patient's record (walkthrough, 9 Dec 2026): admin and management, and the Senior Lab Attendant for
+ * a lab test (client, 18 Dec 2026), which also comes off its unpaid bill.
  *
  * A real patient was used for training and filler tests landed on their record. Remove takes the entry (and its
  * results) out of every list and report; it is kept whole with who removed it and why, and can be put back.
@@ -18,22 +19,29 @@ export type RemovableKind = "lab" | "scan" | "note" | "prescription";
 const ROLES = ["admin", "management"];
 const WHAT: Record<RemovableKind, string> = { lab: "lab test and its results", scan: "scan and its report", note: "note", prescription: "prescription" };
 
-export function useCanRemoveRecords() {
+export function useCanRemoveRecords(kind?: RemovableKind) {
   const { roles } = useAuth();
-  return roles.some((r) => ROLES.includes(r));
+  return roles.some((r) => ROLES.includes(r) || (kind === "lab" && r === "lab_senior"));
 }
+const LAB_REASONS = ["Ordered by mistake", "Ordered twice", "Wrong patient", "Wrong test"];
 
 export function RemoveFromRecordButton({ kind, id, label, onRemoved, className }: {
   kind: RemovableKind; id: number | string; label: string; onRemoved?: () => void; className?: string;
 }) {
-  const allowed = useCanRemoveRecords();
+  const allowed = useCanRemoveRecords(kind);
+  const boss = useCanRemoveRecords();
+  const lab = kind === "lab";
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("Test entry made during staff training - not this patient's");
+  const [reason, setReason] = useState(lab ? "" : "Test entry made during staff training - not this patient's");
+  const [keepCharge, setKeepCharge] = useState(false);
+  const bill = useQuery({ queryKey: ["removal-charge", String(id)], queryFn: () => api.hospital.billing.removalCharge(id), enabled: open && lab, staleTime: 0 });
+  const c = bill.data;
+  const blocked = lab && (!c || (c.state === "settled" && !keepCharge));
   const m = useMutation({
-    mutationFn: () => api.hospital.billing.removeRecordEntry(kind, id, reason.trim()),
-    onSuccess: () => {
-      toast.success(`Removed from the record: ${label}`);
+    mutationFn: () => api.hospital.billing.removeRecordEntry(kind, id, reason.trim(), keepCharge),
+    onSuccess: (r) => {
+      toast.success(`Removed: ${label}`, { description: r.off_bill ? `Its charge is off bill ${r.off_bill}.` : undefined });
       setOpen(false);
       void qc.invalidateQueries();
       onRemoved?.();
@@ -44,21 +52,39 @@ export function RemoveFromRecordButton({ kind, id, label, onRemoved, className }
   return (
     <>
       <Button size="sm" variant="ghost" className={className ?? "h-7 gap-1 px-2 text-xs text-red-600 hover:bg-red-50 hover:text-red-700"}
-              onClick={(e) => { e.stopPropagation(); setOpen(true); }} title="Admin: take this test / filler entry off the patient's record">
-        <Trash2 className="h-3 w-3" /> Remove (test entry)
+              onClick={(e) => { e.stopPropagation(); setOpen(true); }} title={lab ? "Take this test and its results off the patient's record" : "Admin: take this test / filler entry off the patient's record"}>
+        <Trash2 className="h-3 w-3" /> {lab ? "Remove test" : "Remove (test entry)"}
       </Button>
       {open && (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>
-            <DialogHeader><DialogTitle>Remove from the patient's record?</DialogTitle></DialogHeader>
-            <div className="space-y-2 text-sm">
+            <DialogHeader><DialogTitle>{lab ? "Remove this test?" : "Remove from the patient's record?"}</DialogTitle></DialogHeader>
+            {lab ? (
+              <div className="space-y-3 text-sm">
+                <p><span className="font-medium">{label}</span> and its results leave the patient's record, the lab's lists and the reports.</p>
+                {bill.isError ? <p className="text-red-700">{(bill.error as any)?.message || "Could not check the bill."}</p>
+                  : !c ? <p className="text-muted-foreground">Checking the bill…</p>
+                  : c.state === "open" ? <p className="rounded-md border px-3 py-2">₦{Number(c.amount ?? 0).toLocaleString()} comes off bill {c.bill_number}{c.other_lines ? "; the other charges stay." : ", which is then void."}</p>
+                  : c.state === "settled" ? (
+                    <div className="space-y-2 rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+                      <p>{c.message}</p>
+                      {boss && <label className="flex items-center gap-2"><input type="checkbox" checked={keepCharge} onChange={(e) => setKeepCharge(e.target.checked)} />Remove the test and leave the bill as it is</label>}
+                    </div>
+                  ) : <p className="text-muted-foreground">It is not on any bill.</p>}
+                <div className="flex flex-wrap gap-1.5">{LAB_REASONS.map((r) => (
+                  <button key={r} type="button" onClick={() => setReason(r)} aria-pressed={reason === r}
+                          className={`rounded-full border px-3 py-1 text-xs font-medium ${reason === r ? "border-primary bg-primary text-primary-foreground" : "hover:border-primary"}`}>{r}</button>))}</div>
+                <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} placeholder="Why the test is being removed" />
+                <p className="text-xs text-muted-foreground">Your name and the reason are kept, and an admin can put it back. A wrong value is corrected with Amend Result instead.</p>
+              </div>
+            ) : <div className="space-y-2 text-sm">
               <p><span className="font-medium">{label}</span>: the {WHAT[kind]} will no longer show in the patient's history, queues or reports.</p>
               <p className="text-xs text-muted-foreground">Only for entries that are not the patient's (training, filler, wrong patient). It is kept, with your name and the reason, and an admin can put it back. A bill that charged it is not changed: revise the bill if needed.</p>
               <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Why it is being removed" />
-            </div>
+            </div>}
             <DialogFooter>
               <Button variant="outline" onClick={() => setOpen(false)}>Keep it</Button>
-              <Button variant="destructive" disabled={reason.trim().length < 5 || m.isPending} onClick={() => m.mutate()}>Remove from record</Button>
+              <Button variant="destructive" disabled={reason.trim().length < 5 || m.isPending || blocked} onClick={() => m.mutate()}>{lab ? "Remove test" : "Remove from record"}</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

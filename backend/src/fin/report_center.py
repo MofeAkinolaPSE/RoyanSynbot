@@ -589,7 +589,8 @@ def physical_inventory_list(conn, e, p):
     rows = q(conn, """SELECT l.sku, pr.name AS product, b.id AS batch_id, b.batch_number, b.expiry_date, SUM(l.qty_remaining) AS system_qty
                       FROM fin_cost_layers l LEFT JOIN fin_batches b ON b.id=l.batch_id
                       LEFT JOIN fin_products pr ON pr.legal_entity_id=l.legal_entity_id AND pr.sku=l.sku
-                      WHERE l.legal_entity_id=%s GROUP BY l.sku, pr.name, b.id HAVING SUM(l.qty_remaining) <> 0
+                      WHERE l.legal_entity_id=%s AND (b.expiry_date IS NULL OR b.expiry_date >= current_date)
+                      GROUP BY l.sku, pr.name, b.id HAVING SUM(l.qty_remaining) <> 0
                       ORDER BY l.sku, b.expiry_date""", (e,))
     for r in rows:
         r["counted"] = None

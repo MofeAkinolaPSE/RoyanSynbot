@@ -765,6 +765,30 @@ export const WALKTHROUGHS: Walkthrough[] = [
 
   // ───────────────────────────────────────────────────────────────────────────
   {
+    id: "lab-remove-test",
+    title: "Removing a lab test",
+    summary: "Take a test ordered by mistake, twice or for the wrong patient off the record and off the bill.",
+    roles: ["lab_senior", "admin", "management"],
+    homeRoute: "/hospital/lab",
+    estMinutes: 1,
+    steps: [
+      {
+        title: "Open the test",
+        body: "Type the patient's name, the test or the order number, then click the test to open it.",
+        navigateTo: "/hospital/lab",
+        anchor: "lab-worklist",
+        action: "click",
+        cue: "Click Order Queue, then the test",
+      },
+      {
+        title: "Press Remove test",
+        body: "It is beside the order number. Choose why, then press Remove test. The test and its results leave the patient's record, and an unpaid charge comes off the bill. If the bill is paid, the cashier voids the receipt first. An admin can put the test back.",
+        action: "observe",
+        cue: "Remove test, beside the order number.",
+      },
+    ],
+  },
+  {
     id: "lab-verify",
     title: "Serving a patient in the lab",
     summary: "From the doctor's order (or a front-desk walk-in) to the sample, the result, critical alerts, verification, the printed report and emailing it.",
@@ -1223,7 +1247,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Stock - shelves and their value",
         body:
-          "Stock shows pharmacy and every department store: what is on the shelf, what it is worth, what has expired, and every movement. 'Receive, use and count stock' covers it in full.",
+          "Stock shows pharmacy and every department store: what is on the shelf, what it is worth, what expires soon, and every movement. 'Receive, use and count stock' covers it in full.",
         anchor: "books-nav-stock",
         action: "observe",
       },
@@ -1432,7 +1456,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
     steps: [
       {
         title: "Open Stock",
-        body: "Stock is the pharmacy and every department store in the books: what is on the shelf, what it is worth at cost, what expired, and every movement.",
+        body: "Stock is the pharmacy and every department store in the books: what is on the shelf, what it is worth at cost, and every movement. Only stock in date is shown; what has expired is under Batches & expiry, Expired (history), where finance prepares its write-off.",
         anchor: "books-nav-stock",
         navigateTo: "/finance/books/stock",
         action: "observe",
@@ -1604,7 +1628,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Open a store",
         body:
-          "Department Stores is its own folder in the sidebar. The Overview lists every store - Laboratory, Immunisation, Urology, Ward, Theatre and so on - with what is on its shelves, what has expired and whether it is in the books. Click a store to open it.",
+          "Department Stores is its own folder in the sidebar. The Overview lists every store - Laboratory, Immunisation, Urology, Ward, Theatre and so on - with what is in date on its shelves, what expires soon and whether it is in the books. Click a store to open it.",
         navigateTo: "/hospital/stores",
         action: "observe",
         cue: "Click a store card, or a store under Department Stores in the sidebar.",
@@ -1651,12 +1675,12 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Shown when you receive a delivery.",
       },
       {
-        title: "Expired stock sits on its own",
+        title: "Expired stock is history",
         body:
-          "Anything past its expiry date is pulled into the red 'Expired stock' list at the bottom. Click a row to write it off (Adjust › Expired) or, if the date was wrong, correct it. Clearing this list is part of counting a store.",
-        anchor: "store-expired",
+          "In stock shows only what is on the shelf and in date, and only that counts in the store's value and in finance. Expired or finished keeps the rest: press Receive there when a new delivery comes, or open an expired batch to write it off or correct a wrong date.",
+        anchor: "store-views",
         action: "observe",
-        cue: "Click any row here to write it off or fix its date.",
+        cue: "Click Expired or finished to see it.",
       },
       {
         title: "Running low? Prompt a reorder",
@@ -1668,7 +1692,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Put the store in the books",
         body:
-          "The 'In the books' tile says whether the store's value is in the accounts. Once a store is counted and its expired stock written off, finance presses 'Put in the books' in Roy Books › Stock. From then on every movement posts a journal automatically.",
+          "The 'In the books' tile says whether the store's value is in the accounts. Once a store is counted, finance presses 'Put in the books' in Roy Books › Stock. From then on every movement posts a journal automatically.",
         anchor: "store-kpis",
         action: "observe",
         cue: "The 'In the books' status shows in this metric row.",

@@ -307,24 +307,26 @@ def stock_reconciliation(conn, entity_id: str, as_of: Optional[dt.date] = None) 
     gl = q(conn, """SELECT a.id::text AS account_id, a.code, a.name, COALESCE(SUM(g.debit-g.credit),0) AS balance
                     FROM fin_accounts a LEFT JOIN fin_v_ledger g ON g.account_id=a.id AND g.journal_date <= %s
                     WHERE a.legal_entity_id=%s AND a.subtype='INVENTORY' GROUP BY a.id ORDER BY a.code""", (as_of, entity_id))
-    books = q1(conn, """SELECT COALESCE(SUM(qty_remaining*unit_cost),0) v, COUNT(DISTINCT sku) skus FROM fin_cost_layers
-                        WHERE legal_entity_id=%s AND qty_remaining <> 0""", (entity_id,))
+    # Stock is what is in date. Expired batches are shown as one figure: they stay in the ledger until they are written off.
+    books = q1(conn, f"""SELECT COALESCE(SUM(l.qty_remaining*l.unit_cost),0) v, COUNT(DISTINCT l.sku) skus,
+                                COALESCE(SUM(l.qty_remaining*l.unit_cost) FILTER (WHERE COALESCE(p.department,'PHARMACY')='PHARMACY'),0) pharmacy
+                         FROM fin_cost_layers l LEFT JOIN fin_products p ON p.legal_entity_id=l.legal_entity_id AND p.sku=l.sku
+                         WHERE l.legal_entity_id=%s AND l.qty_remaining <> 0 AND {inventory.LIVE_LAYER}""", (entity_id,))
+    gone = inventory.expired_in_books(conn, entity_id)
     shelf = q1(conn, """SELECT COUNT(*) lines, COUNT(DISTINCT formulary_id) items,
                                COALESCE(SUM(quantity_on_hand*unit_cost) FILTER (WHERE unit_cost > 0),0) value,
-                               COUNT(*) FILTER (WHERE COALESCE(unit_cost,0) <= 0 AND NOT is_free) no_cost,
-                               COUNT(*) FILTER (WHERE expiry_date < %s) expired,
-                               COALESCE(SUM(quantity_on_hand*unit_cost) FILTER (WHERE expiry_date < %s AND unit_cost > 0),0) expired_value
-                        FROM royan_inventory_batches WHERE quantity_on_hand > 0""", (as_of, as_of))
+                               COUNT(*) FILTER (WHERE COALESCE(unit_cost,0) <= 0 AND NOT is_free) no_cost
+                        FROM royan_inventory_batches WHERE quantity_on_hand > 0 AND (expiry_date IS NULL OR expiry_date >= current_date)""")
     cogs = q1(conn, """SELECT COALESCE(SUM(g.debit-g.credit),0) v FROM fin_v_ledger g WHERE g.legal_entity_id=%s
                        AND g.subtype='COST_OF_SALES' AND g.journal_date BETWEEN %s AND %s""",
               (entity_id, as_of.replace(month=1, day=1), as_of))["v"]
     opening = q1(conn, "SELECT 1 FROM fin_inventory_transactions WHERE legal_entity_id=%s AND source_type='PHARMACY_OPENING' LIMIT 1",
                  (entity_id,))
     gl_total = sum((money(r["balance"]) for r in gl), Decimal("0"))
-    return {"as_of": as_of, "ledger": gl, "ledger_total": gl_total, "books_value": money(books["v"]), "books_items": books["skus"],
+    return {"as_of": as_of, "ledger": gl, "ledger_total": gl_total, "books_value": money(books["v"]), "books_items": books["skus"], "books_expired": gone,
             "shelf": {k: (money(v) if k.endswith("value") else v) for k, v in shelf.items()},
             "opening_stock_loaded": bool(opening), "cost_of_sales_ytd": money(cogs),
-            "ledger_vs_books": gl_total - money(books["v"]), "books_vs_shelf": money(books["v"]) - money(shelf["value"]),
+            "ledger_vs_books": gl_total - money(books["v"]) - gone["value"], "books_vs_shelf": money(books["pharmacy"]) - money(shelf["value"]),
             "explanation": None if opening else (
                 "Opening stock is not in the books yet. Royan's Sage expensed drugs when bought (5000 Direct cost of drugs) and "
                 "carried no stock balance, so the ledger shows nil while the pharmacy holds stock. At go-live, load the pharmacy's "
@@ -385,7 +387,7 @@ def set_batch_unit_cost(conn, ctx, ops_batch_id: Any, unit_cost: Any, reason: Op
 
 
 def count_overview(conn, entity_id: str) -> Dict[str, Any]:
-    """What a stock count covers: every batch on the pharmacy's shelves with its expiry, unit cost and value, what Roy
+    """What a stock count covers: every batch in date on the pharmacy's shelves with its expiry, unit cost and value, what Roy
     Books holds for it, and when the item was last counted - so Finance and Pharmacy count against the same list."""
     today = dt.date.today()
     rows = q(conn, """
@@ -408,10 +410,9 @@ def count_overview(conn, entity_id: str) -> Dict[str, Any]:
                            JOIN fin_stock_counts c ON c.id = cl.count_id AND c.status = 'POSTED'
                            JOIN fin_products p ON p.legal_entity_id = c.legal_entity_id AND p.sku = cl.sku
                            WHERE p.formulary_id = b.formulary_id) lc ON TRUE
-        WHERE b.quantity_on_hand > 0
-        ORDER BY lower(COALESCE(f.generic_name, f.brand_name)), b.expiry_date NULLS LAST""", (entity_id,))
+        WHERE b.quantity_on_hand > 0 AND (b.expiry_date IS NULL OR b.expiry_date >= %s)
+        ORDER BY lower(COALESCE(f.generic_name, f.brand_name)), b.expiry_date NULLS LAST""", (entity_id, today))
     for r in rows:
-        r["expired"] = bool(r["expiry_date"] and r["expiry_date"] < today)
         r["no_cost"] = not r["is_free"] and (not r["unit_cost"] or Decimal(str(r["unit_cost"])) <= 0)
         r["difference"] = (Decimal(str(r["book_qty"] or 0)) - Decimal(str(r["shelf_qty"] or 0))) if r["book_qty"] is not None else None
         # selling price (revenue) against unit cost (cost of sales): the margin on each one sold
@@ -424,7 +425,6 @@ def count_overview(conn, entity_id: str) -> Dict[str, Any]:
             "summary": {"items": len({r["formulary_id"] for r in rows}), "lines": len(rows),
                         "shelf_value": sum((Decimal(str(r["shelf_value"] or 0)) for r in rows), Decimal("0")),
                         "book_value": sum((Decimal(str(r["book_value"] or 0)) for r in rows), Decimal("0")),
-                        "expired_lines": sum(1 for r in rows if r["expired"]),
                         "no_cost_lines": sum(1 for r in rows if r["no_cost"]),
                         "not_in_books": sum(1 for r in rows if r["batch_status"] == "NOT IN BOOKS"),
                         "never_counted": len({r["formulary_id"] for r in rows if not r["last_counted"]}),
@@ -715,7 +715,7 @@ def stock_match(conn, entity_id: str) -> Dict[str, Any]:
     """What the pharmacy (and each department store) says it holds, beside what Roy Books says, item by item
     (9 Dec 2026: "link what the pharmacy is saying and what the finance is saying"). Pharmacy = its live batches
     (royan_inventory_batches: quantity on the shelf x its unit cost). Roy Books = the FIFO cost layers still holding
-    stock. Each item gets a status and the next step, so the two can be brought together:
+    stock. Both sides count only what is in date (18 Dec 2026). Each item gets a status and the next step, so the two can be brought together:
       MATCH          same quantity and value
       NOT_IN_BOOKS   on the shelf, not in the books (before go-live every item; after it, a batch with no cost)
       NO_COST        on the shelf without a unit cost, so it carries no value anywhere
@@ -723,16 +723,17 @@ def stock_match(conn, entity_id: str) -> Dict[str, Any]:
       COST_DIFFERS   same quantity, different value - the unit cost on one side changed
       BOOKS_ONLY     the books hold stock the shelf no longer has - count it, or post the dispenses that failed"""
     live = bool(q1(conn, "SELECT 1 FROM fin_settings WHERE legal_entity_id=%s AND cutover_date IS NOT NULL", (entity_id,)))
-    rows = q(conn, """
+    rows = q(conn, f"""
         WITH shelf AS (
             SELECT b.formulary_id, SUM(b.quantity_on_hand) AS qty,
                    SUM(b.quantity_on_hand * COALESCE(b.unit_cost, 0)) AS value,
                    COUNT(*) FILTER (WHERE COALESCE(b.unit_cost, 0) <= 0 AND NOT b.is_free) AS no_cost, COUNT(*) AS batches
-            FROM royan_inventory_batches b WHERE b.quantity_on_hand > 0 GROUP BY b.formulary_id),
+            FROM royan_inventory_batches b WHERE b.quantity_on_hand > 0 AND (b.expiry_date IS NULL OR b.expiry_date >= current_date)
+            GROUP BY b.formulary_id),
         books AS (
             SELECT p.formulary_id, p.sku, SUM(l.qty_remaining) AS qty, SUM(l.qty_remaining * l.unit_cost) AS value
             FROM fin_cost_layers l JOIN fin_products p ON p.legal_entity_id = l.legal_entity_id AND p.sku = l.sku
-            WHERE l.legal_entity_id = %s AND l.qty_remaining <> 0 AND p.formulary_id IS NOT NULL
+            WHERE l.legal_entity_id = %s AND l.qty_remaining <> 0 AND p.formulary_id IS NOT NULL AND {inventory.LIVE_LAYER}
             GROUP BY p.formulary_id, p.sku)
         SELECT COALESCE(s.formulary_id, k.formulary_id) AS formulary_id, k.sku,
                COALESCE(f.generic_name, f.brand_name) AS product_name, f.strength,
@@ -762,15 +763,15 @@ def stock_match(conn, entity_id: str) -> Dict[str, Any]:
             st, todo = "MATCH", ""
         r["status"], r["next_step"] = st, todo
         counts[st] = counts.get(st, 0) + 1
-    stores = q(conn, """
+    stores = q(conn, f"""
         SELECT s.department, COUNT(*) FILTER (WHERE s.quantity > 0) AS batches,
                COALESCE(SUM(s.quantity * COALESCE(s.unit_cost, 0)), 0) AS shelf_value,
                COUNT(*) FILTER (WHERE s.quantity > 0 AND COALESCE(s.unit_cost, 0) <= 0) AS no_cost,
                bool_or(s.in_books) AS in_books,
                (SELECT COALESCE(SUM(l.qty_remaining * l.unit_cost), 0) FROM fin_cost_layers l
                   JOIN fin_products p ON p.legal_entity_id = l.legal_entity_id AND p.sku = l.sku
-                 WHERE l.legal_entity_id = %s AND p.department = s.department AND l.qty_remaining <> 0) AS book_value
-        FROM royan_department_stock s WHERE s.is_active GROUP BY s.department ORDER BY s.department""", (entity_id,))
+                 WHERE l.legal_entity_id = %s AND p.department = s.department AND l.qty_remaining <> 0 AND {inventory.LIVE_LAYER}) AS book_value
+        FROM royan_department_stock s WHERE s.is_active AND (s.expiry_date IS NULL OR s.expiry_date >= current_date) GROUP BY s.department ORDER BY s.department""", (entity_id,))
     for s in stores:
         s["shelf_value"], s["book_value"] = money(Decimal(str(s["shelf_value"]))), money(Decimal(str(s["book_value"])))
         s["difference"] = s["shelf_value"] - s["book_value"]
