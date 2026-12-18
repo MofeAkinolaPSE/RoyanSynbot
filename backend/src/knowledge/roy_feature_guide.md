@@ -298,7 +298,7 @@ The person who wrote a note can change it after signing:
 2. Change as much or as little as you need, even one line of one section. The reason is optional.
 3. Press **Save and sign**.
 - The note is marked **modified**, with your name and the time, and what it said before can still be read.
-- **Only the person who wrote a note can modify it.** Notes from the old software (Hope) name no writer, so any doctor or physiotherapist can modify those, and any nurse a nurses' note. No note can be deleted, by administrators either.
+- **Who can modify a note:** the person who wrote it, and any doctor, on any note, also one marked **From Hope**; a nurse on any nurses' note. Whoever modifies it becomes its signer, and what it said before is kept with the name and time. No note can be deleted, by administrators either.
 
 **To add to a note (Add addendum).** Any doctor, nurse or physiotherapist can, on any note: their own, another person's, an earlier visit's, or one from Hope. Press **Add addendum** beside the note (in the consultation, **Past visits**, the patient's **Notes** tab or the bed panel), write it, then **Save and sign**. It goes under the note with your name and the time; the note's own words do not change.
 
@@ -1000,7 +1000,7 @@ roles: everyone
 keywords: can i edit, can i delete, delete, undo, unsign, edit signed, open old document, legacy document, old files, allergy history, type icd code, see other pages, not available, doesn't exist, does not exist, is there a way
 
 Say these plainly when asked:
-- Signed clinical notes cannot be deleted by anyone. Only the writer can change one (**Modify this note**), and what it said before is kept.
+- Signed clinical notes cannot be deleted by anyone. The writer or any doctor can change one (**Modify this note**) and becomes its signer, and what it said before is kept.
 - Document files (scans, PDFs) migrated from the old Hope system are listed but cannot be opened. Only the list came across. Migrated notes, lab results and imaging reports do open.
 - No allergy history came from the old system. An empty allergy list means "never recorded".
 - Shared hospital (system) note templates cannot be edited. Doctors create their own instead (**Template** > **New template**).

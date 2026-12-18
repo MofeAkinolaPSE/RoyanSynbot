@@ -84,9 +84,9 @@ describe("safety-critical wording", () => {
     expect(text("allergies-empty")).toContain("does not mean the patient has none");
   });
 
-  it("the signing hint says a signed note can be modified by its writer, and the first version is kept", () => {
+  it("the signing hint says a signed note can be modified by any doctor, and the first version is kept", () => {
     const t = text("note-signed-lock");
-    expect(t).toContain("only the person who wrote");
+    expect(t).toContain("any doctor can modify");
     expect(t).toContain("first version is kept");
   });
 

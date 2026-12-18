@@ -634,7 +634,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "You can modify your own signed note",
         body:
-          "Only the person who wrote a note can change it. Notes from the old software name no writer, so any doctor can change those. Nothing is lost: the first version is kept on the record. Nobody can delete a signed note.",
+          "The person who wrote a note can change it, and so can any doctor, also a note from the old software. Whoever changes it signs it. Nothing is lost: the first version is kept on the record. Nobody can delete a signed note.",
       },
       {
         title: "Press Modify on the note",
