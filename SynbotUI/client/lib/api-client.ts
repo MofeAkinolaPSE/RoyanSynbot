@@ -2023,7 +2023,7 @@ export const api = {
         if (params?.limit) qs.set('limit', String(params.limit));
         return fetchRaw<any>('/coverage/patients' + (qs.toString() ? '?' + qs : ''));
       },
-      hmos: () => fetchRaw<any>('/coverage/hmos'),
+      hmos: (all = false) => fetchRaw<any>('/coverage/hmos' + (all ? '?active_only=false' : '')),
       createHmo: (p: Record<string, any>) => sendJson<any>('/coverage/hmos', 'POST', p),
       updateHmo: (id: number | string, p: Record<string, any>) => sendJson<any>('/coverage/hmos/' + id, 'PATCH', p),
       listPlans: (hmo_id: number | string, activeOnly = true) =>
@@ -2847,11 +2847,19 @@ export const api = {
     mch: {
       // ANC
       registerAnc: (p: Record<string, any>) => sendJson<any>('/mch/anc', 'POST', p),
-      listAnc: (params?: { patient_id?: number; status?: string }) => {
+      listAnc: (params?: { patient_id?: number; status?: string; view?: string; q?: string; limit?: number; offset?: number }) => {
         const qs = new URLSearchParams();
-        if (params?.patient_id) qs.set('patient_id', String(params.patient_id));
-        if (params?.status)     qs.set('status', params.status);
+        for (const [k, v] of Object.entries(params ?? {})) if (v !== undefined && v !== '') qs.set(k, String(v));
         return fetchRaw<any>('/mch/anc?' + qs);
+      },
+      ancChart: (id: number | string) => fetchRaw<any>('/mch/anc/' + id + '/chart'),
+      updateVisit: (visitId: number | string, p: Record<string, any>) => sendJson<any>('/mch/visits/' + visitId, 'PATCH', p),
+      removeVisit: (visitId: number | string) => sendJson<any>('/mch/visits/' + visitId, 'DELETE', {}),
+      updateDelivery: (ancId: number | string, p: Record<string, any>) => sendJson<any>('/mch/anc/' + ancId + '/delivery', 'PATCH', p),
+      deliveries: (params: { year?: number; q?: string }) => {
+        const qs = new URLSearchParams();
+        for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') qs.set(k, String(v));
+        return fetchRaw<any>('/mch/deliveries?' + qs);
       },
       getAnc: (id: number | string) => fetchRaw<any>('/mch/anc/' + id),
       updateAnc: (id: number | string, p: Record<string, any>) =>

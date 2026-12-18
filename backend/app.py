@@ -820,6 +820,25 @@ async def _keep_slow_lists_ready():
 
 
 @app.on_event("startup")
+async def _bring_in_antenatal_records():
+    """After the update of 18 Dec 2026: the old system's pregnancies are read out of its notes, bills and results, once."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _later():
+        await asyncio.sleep(15)
+        try:
+            from src.services.antenatal_history import run_once
+            await asyncio.to_thread(run_once)
+        except Exception:
+            logging.getLogger(__name__).exception("could not bring in the old antenatal records")
+
+    asyncio.get_event_loop().create_task(_later())
+
+
+@app.on_event("startup")
 async def _start_weekly_report_scheduler():
     from src.services.leader import is_leader
     if not is_leader():   # background work runs in one worker only

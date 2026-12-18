@@ -1082,14 +1082,16 @@ def specialist_clinics_today(user=Depends(verify_jwt)):
     pre = list(PRE_DOCTOR_STATUSES)
     with _tx() as conn:
         rows = _q(conn, """
-            WITH today AS (
+            WITH own AS (
                 SELECT COALESCE(e.clinic_specialty, 'Antenatal') AS specialty, e.status, e.created_at
                 FROM royan_encounters e
                 WHERE e.external_source IS NULL AND (e.clinic_specialty IS NOT NULL OR e.visit_purpose = 'antenatal')
                   -- the same live queue as everywhere else (services/hospital_ops.py LIVE_QUEUE_SQL), plus today's
                   -- discharges for "seen and gone home today"
                   AND (({live})
-                       OR (e.status = 'discharged' AND (e.discharge_at AT TIME ZONE 'Africa/Lagos')::date = (now() AT TIME ZONE 'Africa/Lagos')::date)))
+                       OR (e.status = 'discharged' AND (e.discharge_at AT TIME ZONE 'Africa/Lagos')::date = (now() AT TIME ZONE 'Africa/Lagos')::date))),
+            -- the antenatal patients are on the Gynaecology queue too
+            today AS (SELECT * FROM own UNION ALL SELECT 'Gynaecology', status, created_at FROM own WHERE specialty = 'Antenatal')
             SELECT t.specialty,
                    count(d.*) FILTER (WHERE d.status = ANY(%(pre)s)) AS waiting,
                    count(d.*) FILTER (WHERE d.status = 'consulting') AS with_doctor,
@@ -1106,7 +1108,7 @@ def specialist_clinics_today(user=Depends(verify_jwt)):
         r["active"] = r["waiting"] + r["with_doctor"] + r["after_doctor"]
         r["longest_wait_mins"] = int(r["longest_wait_mins"]) if r.get("longest_wait_mins") is not None else None
     rows.sort(key=lambda r: (-r["active"], -r["done_today"], r["specialty"]))
-    return {"clinics": rows, "active": sum(r["active"] for r in rows)}
+    return {"clinics": rows, "active": sum(r["active"] for r in rows if r["specialty"] != "Antenatal")}     # counted once, under Gynaecology
 
 
 @router.get("/walk-ins")
@@ -1402,6 +1404,10 @@ def list_encounters(
         # The desk's "Antenatal" visit type is the antenatal clinic too (walkthrough, 9 Dec 2026: the clinic showed nobody)
         # (and no longer, once the patient is sent on to another clinic)
         query = query.or_("clinic_specialty.eq.Antenatal,visit_purpose.eq.antenatal").or_("clinic_specialty.eq.Antenatal,clinic_specialty.is.null")
+    elif clinic and clinic.lower() == "gynaecology":
+        # An antenatal patient is the gynaecologist's patient: on the Gynaecology queue as well (client, 18 Dec 2026)
+        query = query.or_("clinic_specialty.eq.Gynaecology,clinic_specialty.eq.Antenatal,visit_purpose.eq.antenatal").or_(
+            "clinic_specialty.eq.Gynaecology,clinic_specialty.eq.Antenatal,clinic_specialty.is.null")
     elif clinic:
         query = query.eq("clinic_specialty", clinic)
     if patient_id:

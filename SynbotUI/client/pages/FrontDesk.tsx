@@ -423,6 +423,11 @@ export default function FrontDesk() {
                       {monthly && <MonthlyTag />}
                       <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setPayerOpen(true)}>{monthly ? "Change who pays" : "Change who pays, or put on monthly billing"}</button>
                     </div>
+                    {!primaryPolicy && policies.some((x: any) => x.paused_with_hmo) && (
+                      <p className="mt-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs">
+                        Was on {policies.find((x: any) => x.paused_with_hmo).hmo_name}, which is no longer in use here. Ask who pays now.
+                      </p>
+                    )}
                     {(primaryPolicy || selectedPatient.hmo_provider) && (
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <Badge variant="outline" className="text-xs">

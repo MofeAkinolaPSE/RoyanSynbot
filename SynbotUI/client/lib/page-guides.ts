@@ -284,12 +284,13 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Daily Schedule", "One day's list in order of time."),
     s("Booking", "Operations are booked from the consultation or the patient's bed (Surgery). A procedure checked in at the front desk appears here by itself."),
   ] },
-  "/hospital/mch": { title: "MCH / OB-GYN", summary: "Antenatal visits, deliveries and newborns.", steps: [
-    s("Today's antenatal queue", "Every mother checked in for Antenatal, with her weeks, due date, risks and last visit. Book ANC registers a new pregnancy; Open ANC record records today's visit.", { anchor: "antenatal-queue" }),
-    tab("ANC Register", "Every pregnancy on record. Press one for her visits, delivery and baby."),
-    s("Register a pregnancy", "Type the last period and the due date is worked out. The booking fee is charged once for the pregnancy.", "table:G/P"),
-    s("Delivery and the baby", "Record Delivery on her record, then the newborn assessment. Registering the baby opens the child's own record, joined to the mother's.", "table:G/P"),
-    tab("Delivery Stats", "Deliveries by type, and the figures."),
+  "/hospital/mch": { title: "OB-GYN and antenatal", summary: "Today's mothers, every pregnancy on record, deliveries and babies.", steps: [
+    s("Today's antenatal queue", "Every mother checked in for Antenatal, and a pregnant patient of the gynaecologist. The same visit is on the main queue and the Gynaecology queue. Doctor opens the notes, tests and prescribing; Open ANC record records today's visit; Book ANC registers a new pregnancy.", { anchor: "antenatal-queue" }),
+    s("Four lists", "Pregnant now, due in 4 weeks, visit overdue and at risk. Press one to see its mothers.", { anchor: "anc-lists" }),
+    tab("Antenatal register", "Every pregnancy, with those of the old system. Search by name, hospital number or phone, and press one to open it."),
+    s("On her panel", "Her visits, tests, scans, medicines, delivery, children and other pregnancies. Edit corrects the pregnancy; the pencil corrects a visit. Prescribe and Order tests work once the front desk has checked her in.", "table:G/P"),
+    s("Delivery and the baby", "Record delivery on her panel, then Add the baby. That opens the child's own record, joined to the mother's.", "table:G/P"),
+    tab("Deliveries", "Every delivery by year, with how the baby was born. Press one to open it."),
   ] },
   "/hospital/immunisation": { title: "Immunisation", summary: "Today's children, the doses due, and the vaccine prices.", steps: [
     s("Today's immunisation queue", "Everyone checked in for a vaccine: the last dose, the one due next and what is owed. Open record opens the child's card.", { anchor: "immunisation-queue" }),

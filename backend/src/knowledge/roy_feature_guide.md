@@ -569,13 +569,17 @@ route: /hospital/mch
 roles: admin, ops, nurse, doctor, management
 keywords: mch, maternity, antenatal, anc, anc visit, anc queue, antenatal queue, book anc, booking, booking visit, booking fee, pregnancy, pregnant, edd, lmp, delivery, record delivery, labour, birth, newborn, baby, newborn assessment, miscarriage, obstetrics, gynaecology, ob-gyn
 
-- **Today's antenatal queue**: every mother checked in for Antenatal - weeks pregnant today, EDD, G/P, risk factors and her last ANC visit with BP.
-  - **Not booked for ANC yet**: **Book ANC** opens the registration form filled in with her and this visit, then her ANC workspace. Enter the LMP and the EDD is worked out. The booking fee is charged once per pregnancy at check-in.
-  - Booked: **Open ANC record** opens her workspace for this visit; record the visit there.
-  - **Finish** needs today's ANC visit recorded and nothing owed; weeks, BP and the next visit date become the visit summary.
-- Tabs: **ANC Register** and **Delivery Stats**.
-- Delivery: **Record Delivery**, then **+ Newborn Assessment** and **Save Assessment**. Registering the baby creates their own patient record linked to the mother.
-- Outcomes: **Mark Referred** or **Mark Miscarriage**.
+- **Today's antenatal queue**: every mother checked in for Antenatal, and a pregnant patient of the gynaecologist - weeks pregnant today, due date, G/P, risks, today's BP and her last visit. The same visit is on the **main queue** (Clinical Queue) and on the **Gynaecology** clinic's queue. **Doctor** opens the notes, orders and prescribing.
+  - **Not booked for ANC yet**: **Book ANC** opens the booking form filled in with her and this visit, then her panel. Enter the LMP and the EDD is worked out. The booking fee is charged once per pregnancy at check-in.
+  - Booked: **Open ANC record** opens her panel for this visit; press **Record visit**. The weeks and the nurse's weight and BP are already in it.
+  - **Finish** needs today's ANC visit recorded, nothing owed and no medicine or test still waiting; weeks, BP and the next visit date become the visit summary.
+- Four lists to press: **Pregnant now**, **Due in 4 weeks**, **Visit overdue** (call them in) and **At risk**.
+- Tabs: **Antenatal register** (every pregnancy; search by name, hospital number or phone; **Delivered** and **Every pregnancy** show the older ones) and **Deliveries** (by year, normal / caesarean / assisted).
+- The old system's pregnancies are in the register. They were read from its booking forms, clinic and labour-ward notes, bills and lab results, so a value nobody wrote is empty. Nothing was guessed; **Edit** fills in or corrects it.
+- Her panel: **Pregnancy**, **Visits** (Read shows the doctor's words, the pencil corrects the visit), **Tests and scans**, **Medicines**, **Delivery and baby**, **Other pregnancies**. Buttons: **Record visit**, **Doctor's note**, **Prescribe**, **Order tests and scans** (these three need her checked in at the front desk), **Edit**, **Full chart**.
+- To change a due date, blood group, risk, history, delivery plan or status: **Edit**. Status **Ended, outcome not written** means the due date passed and the old system does not say what happened.
+- Delivery: on **Delivery and baby**, **Record delivery**, then **Add the baby** and **Save Assessment** (again for a twin). **Edit delivery** corrects it. Registering the baby creates their own patient record linked to the mother.
+- Other outcomes: **Edit**, then Status: **Pregnancy lost** or **Referred out**.
 
 ## Immunisation
 id: immunisation
@@ -1075,6 +1079,9 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Antenatal register filled**: the old system's pregnancies, visits, deliveries and babies are on OB-GYN and antenatal; each opens a panel where everything can be corrected, and the doctor orders tests and prescribes. Antenatal patients are on the main queue, the Gynaecology queue and the antenatal queue.
+- **Prices brought up to date**: services charged to patients who pay for themselves are at the hospital's own price as it stood in December 2026 (some had been higher).
+- **Old HMOs switched off**: an HMO not billed in 2026 is no longer offered, and a patient still written on one counts as paying for themselves until the front desk says who pays. On HMO Desk & Coverage, the HMO list, **Switched off** shows them; **Details**, then press **Inactive**, switches one on again and its patients return to it.
 - **Card renewal**: the front desk is told when a patient's 3-year card is out, takes the fee and types the new card number. **Card renewals** on Patient Registry lists everybody due.
 - **Remove test** in the laboratory, for the new **Senior Lab Attendant** role: the test and its results leave the record and its unpaid charge comes off the bill.
 - **Only stock in date is shown**, in every store and on every finance page. In a store, **Expired or finished** keeps the rest. In Roy Books > **Stock**, **Batches & expiry**, choose **Expired (history)**; **Prepare the write-off** takes expired pharmacy stock out of the ledger once a second person approves it.

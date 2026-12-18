@@ -1,4 +1,8 @@
+import { useEffect, useState } from "react";
+import { AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { typeBorn } from "@/lib/patient-line";
 import { cn } from "@/lib/utils";
 export { SectionLabel } from "@/components/shared/panel-shared";
 // Re-exported so existing call sites keep their import path.
@@ -20,7 +24,65 @@ export const ANC_STATUS_COLORS: Record<string, string> = {
   delivered:   "bg-blue-100 text-blue-700 border-blue-300",
   miscarriage: "bg-red-100 text-red-700 border-red-300",
   referred:    "bg-orange-100 text-orange-700 border-orange-300",
+  closed:      "bg-slate-100 text-slate-600 border-slate-300",
 };
+/** What each status is called on the screen. */
+export const ANC_STATUS_NAMES: Record<string, string> = {
+  active: "Pregnant now", delivered: "Delivered", miscarriage: "Pregnancy lost", referred: "Referred out", closed: "Ended, outcome not written",
+};
+export const MODE_NAMES: Record<string, string> = { svd: "Normal delivery", assisted: "Vacuum / assisted", cs: "Caesarean", breech: "Breech delivery" };
+
+/** Offered as one-tap choices on the form; anything else can be typed. */
+export const RISKS = [
+  "Previous caesarean", "High blood pressure in pregnancy", "Known hypertensive", "Diabetes", "Twins", "Fibroids", "Rhesus negative",
+  "Sickle cell disease", "Hepatitis B positive", "Low-lying placenta", "Cervical cerclage", "IVF pregnancy", "Growth-restricted baby", "Asthma",
+];
+
+export const fmtDay = (d?: string | null) =>
+  d ? new Date(String(d).slice(0, 10) + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+export const addDays = (iso: string, n: number) => { const d = new Date(iso.slice(0, 10) + "T12:00:00"); d.setDate(d.getDate() + n); return isoDay(d); };
+export const todayIso = () => isoDay(new Date());
+/** Weeks and days pregnant on a day, from the last period, else from the due date. */
+export function gestation(a: { lmp?: string | null; edd?: string | null }, on = todayIso()): string {
+  const from = a.lmp || (a.edd ? addDays(a.edd, -280) : null);
+  if (!from) return "";
+  const days = Math.round((new Date(on + "T12:00:00").getTime() - new Date(from.slice(0, 10) + "T12:00:00").getTime()) / 86400000);
+  return days < 0 || days > 320 ? "" : `${Math.floor(days / 7)}w${days % 7 ? ` ${days % 7}d` : ""}`;
+}
+export const highBp = (s?: number | string | null, d?: number | string | null) => Number(s) >= 140 || Number(d) >= 90;
+
+const boxOf = (iso?: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
+const isoOf = (t: string) => {
+  const v = t.length === 10 ? t.split("/").reverse().join("-") : "";
+  return v && !isNaN(new Date(v + "T12:00:00").getTime()) && addDays(v, 0) === v ? v : "";
+};
+/** A date typed day/month/year. Gives back yyyy-mm-dd once it is a real date, "" when cleared. */
+export function DateBox({ value, onChange, id, className }: { value?: string | null; onChange: (iso: string) => void; id?: string; className?: string }) {
+  const [text, setText] = useState(boxOf(value));
+  useEffect(() => { if (value) setText(boxOf(value)); }, [value]);
+  return (
+    <Input id={id} inputMode="numeric" placeholder="dd/mm/yyyy" value={text}
+      className={cn("h-8 text-sm", text.length === 10 && !isoOf(text) && "border-red-400", className)}
+      onChange={(e) => {
+        const t = typeBorn(e.target.value);
+        setText(t);
+        if (!t || isoOf(t)) onChange(isoOf(t));
+      }} />
+  );
+}
+
+export function RiskBadges({ risks, max }: { risks?: string | null; max?: number }) {
+  const all = (risks ?? "").split(/;\s*/).filter(Boolean);
+  if (!all.length) return null;
+  const shown = max ? all.slice(0, max) : all;
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {shown.map((r) => <Badge key={r} variant="outline" className="gap-1 border-red-300 text-xs font-medium text-red-700"><AlertTriangle className="h-3 w-3" />{r}</Badge>)}
+      {all.length > shown.length && <Badge variant="outline" className="text-xs" title={all.join(", ")}>+{all.length - shown.length}</Badge>}
+    </span>
+  );
+}
 
 export const DELIVERY_MODE_COLORS: Record<string, string> = {
   svd:      "bg-green-100 text-green-700 border-green-300",
@@ -32,8 +94,8 @@ export const DELIVERY_MODE_COLORS: Record<string, string> = {
 export function ANCStatusBadge({ status }: { status?: string }) {
   const s = status ?? "active";
   return (
-    <Badge variant="outline" className={cn("text-xs capitalize", ANC_STATUS_COLORS[s] || "")}>
-      {s}
+    <Badge variant="outline" className={cn("text-xs", ANC_STATUS_COLORS[s] || "")}>
+      {ANC_STATUS_NAMES[s] ?? s}
     </Badge>
   );
 }
@@ -58,17 +120,19 @@ export function BoolCheck({ label, checked, onChange }: { label: string; checked
 export const emptyAnc = {
   patient_id: "", encounter_id: "", gravida: "", para: "",
   lmp: "", edd: "", gestational_age_weeks: "",
-  blood_group: "", rhesus: "positive",
-  hiv_status: "unknown", hbsag: "unknown", syphilis: "unknown",
+  blood_group: "", rhesus: "",
+  hiv_status: "", hbsag: "", syphilis: "",
   malaria_prophylaxis: false, tetanus_toxoid: false, iron_folic_acid: false,
   risk_factors: "", referred_from: "", notes: "",
+  genotype: "", partner_genotype: "", height_cm: "", obstetric_history: "", medical_history: "", surgical_history: "", family_history: "",
+  allergies: "", delivery_plan: "",
 };
 
 export const emptyVisit = {
   visit_date: "", gestational_age_weeks: "", weight_kg: "",
   bp_systolic: "", bp_diastolic: "", fundal_height_cm: "",
   fetal_heart_rate: "", presentation: "", engagement: "",
-  oedema: false, proteinuria: false, haemoglobin: "",
+  oedema: false, proteinuria: false, urine_glucose: "", haemoglobin: "",
   malaria_rapid_test: "", drugs_given: "", counselling_given: "",
   next_visit_date: "", clinician_id: "", notes: "",
 };

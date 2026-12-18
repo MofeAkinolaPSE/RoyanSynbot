@@ -302,7 +302,7 @@ const PAGES: NavItem[] = [
     icon: HeartPulse,
     href: "/hospital/mch",
     roles: ["admin", "ops", "nurse", "doctor", "management"],
-    tourDescription: "Antenatal care, delivery records and newborn assessment. Registering a baby here creates their own patient record linked to the mother, so the child has a chart from birth.",
+    tourDescription: "Every pregnancy on record with its visits, tests, medicines, delivery and baby, and today's antenatal queue. Registering a baby here creates their own patient record linked to the mother, so the child has a chart from birth.",
   },
   {
     label: "Immunisation",

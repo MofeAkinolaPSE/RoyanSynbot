@@ -1068,14 +1068,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "antenatal-queue",
     title: "Running the antenatal clinic",
-    summary: "Today's antenatal queue: book a new mother, open her ANC record, record the visit and finish.",
+    summary: "Today's antenatal queue: book a new mother, open her record, record the visit, prescribe and finish.",
     roles: ["nurse", "doctor", "admin", "management"],
     homeRoute: "/hospital/mch",
     estMinutes: 3,
     steps: [
       {
         title: "Who is waiting",
-        body: "Today's antenatal queue lists every mother checked in for Antenatal: weeks pregnant today, EDD, G/P, risk factors and her last ANC visit with BP. A mother not yet booked shows Not booked for ANC yet.",
+        body: "Today's antenatal queue lists every mother checked in for Antenatal, and a pregnant patient of the gynaecologist: weeks pregnant today, due date, G/P, risks, today's blood pressure and her last visit. The same visit is on the main queue and on the Gynaecology queue. A mother not yet booked shows Not booked for ANC yet.",
         navigateTo: "/hospital/mch",
         anchor: "antenatal-queue",
         action: "click",
@@ -1083,15 +1083,23 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Book ANC for a new mother",
-        body: "Book ANC opens the registration form filled in with her and this visit, then her ANC workspace. Enter the LMP and the EDD is worked out (LMP + 280 days). The booking fee is charged once per pregnancy at check-in.",
+        body: "Book ANC opens the booking form filled in with her and this visit, then her panel. Type the last period and the due date is worked out. Where the laboratory already has her blood group or a screening result, press Use it. The booking fee is charged once per pregnancy at check-in.",
       },
       {
         title: "Open ANC record",
-        body: "For a booked mother, Open ANC record opens her workspace for this visit; the visit form fills in today's weeks. Record the visit there - it is tied to today's hospital visit.",
+        body: "Her panel has everything on this pregnancy: visits, tests and scans, medicines, the delivery, her children and her other pregnancies. Press Record visit: today's weeks and the nurse's weight and blood pressure are already in it. A high blood pressure is pointed out.",
+      },
+      {
+        title: "The doctor",
+        body: "Doctor on the queue, or Doctor's note, Prescribe and Order tests and scans on her panel, open the same doctor's panel as the main queue. They work once she is checked in at the front desk.",
+      },
+      {
+        title: "Correct anything",
+        body: "Edit changes the pregnancy: dates, blood tests, risks, history, delivery plan and status. The pencil on a visit corrects that visit, also one from the old system. Each change is kept in the audit log.",
       },
       {
         title: "Finish",
-        body: "Finish needs today's ANC visit recorded and nothing owed. Weeks, BP and the next visit date become the visit summary.",
+        body: "Finish needs today's visit recorded, nothing owed, and no medicine or test still waiting. Weeks, BP and the next visit date become the visit summary.",
       },
     ],
   },
