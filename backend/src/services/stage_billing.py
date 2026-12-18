@@ -231,7 +231,9 @@ def _at_visit_prices(conn, encounter: Dict[str, Any], items: List[Dict[str, Any]
         if own:
             # a medicine the patient pays for is at our own price, never the HMO's (a ₦2,000 syrup went at Liberty Blue's ₦500:
             # pharmacy, 18 Dec 2026); only a monthly billing account has agreed prices for medicines too
-            theirs = items if agreed else [i for i in items if i.get("source") not in DRUG_LINES and i.get("category") != "pharmacy"]
+            # the physician's fee is the same for everybody who pays it themselves (client, 18 Dec 2026)
+            theirs = items if agreed else [i for i in items if i.get("source") not in DRUG_LINES and i.get("category") != "pharmacy"
+                                           and not str(i.get("description") or "").upper().startswith("PHYSICIAN ")]
             before = [bool(i.get("not_covered")) for i in theirs]
             at_payer_prices(conn, own, theirs)
             for i, was in zip(theirs, before):
