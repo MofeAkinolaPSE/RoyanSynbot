@@ -3,7 +3,7 @@ import { Mrn, cardOf } from "@/components/shared/Mrn";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, Loader2, Plus, X } from "lucide-react";
+import { Loader2, Plus, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,8 +21,8 @@ type Line = { id: number; name: string; unit?: string; price: number | null; on_
  * system - writes on paper, and the pharmacy enters it here. It opens a pharmacy visit for the patient with the drugs
  * as prescriptions, raises the bill (an HMO patient's goes to the HMO, a private patient pays at the cashier), and the
  * drugs show on the pharmacy queue to dispense - so the stock, the bill and the claim all follow, and the patient signs
- * for what was given. The list shows today's queue, the physician's and other specialist clinics first, and those in a bed;
- * nobody else, to avoid a mix-up (client, 18 Dec 2026). The doctor's sheet can be photographed here too.
+ * for what was given. The list shows patients in a bed and nobody else, to avoid a mix-up; a patient of the physician's or
+ * another specialist clinic comes from the card above it (client, 18 Dec 2026). The doctor's sheet can be uploaded here too.
  */
 export function PaperPrescriptionDialog({ open, onClose, initial }: {
   open: boolean; onClose: (done?: boolean) => void;
@@ -47,11 +47,9 @@ export function PaperPrescriptionDialog({ open, onClose, initial }: {
   const drugBox = useRef<HTMLInputElement>(null);
   const sheetBox = useRef<HTMLInputElement>(null);
   const found = useQuery({ queryKey: ["paper-rx-inpatients"], queryFn: () => api.hospital.queue.listInpatients(), enabled: open, staleTime: 30_000 });
-  const today = useQuery({ queryKey: ["clinical-queue", "paper-rx"], queryFn: () => api.hospital.queue.list({ within_hours: 24, exclude_inpatients: true, limit: 200 }), enabled: open, staleTime: 15_000 });
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const onWard: any[] = ((found.data as any)?.inpatients ?? (found.data as any)?.encounters ?? []).filter((p: any) => p.patient_id);
-  const onQueue: any[] = [...((today.data as any)?.encounters ?? [])].sort((a, b) => Number(!!b.clinic_specialty) - Number(!!a.clinic_specialty));
-  const matches = [...onQueue, ...onWard].filter((p, i, all) => all.findIndex((x) => Number(x.patient_id) === Number(p.patient_id)) === i).filter((p) => { const t = `${p.patient_name} ${p.mrn} ${cardOf(p.mrn) ?? ""} ${p.ward_name ?? ""} ${p.bed_number ?? ""} ${p.clinic_specialty ?? ""} ${p.queue_number ?? ""}`.toLowerCase(); return words.every((w) => t.includes(w)); });
+  const matches = onWard.filter((p) => { const t = `${p.patient_name} ${p.mrn} ${cardOf(p.mrn) ?? ""} ${p.ward_name ?? ""} ${p.bed_number ?? ""}`.toLowerCase(); return words.every((w) => t.includes(w)); });
   const place = (p: any) => !p.ward_name && !p.bed_number ? [p.clinic_specialty ?? p.department, p.queue_number].filter(Boolean).join(" · ") : [p.ward_name, p.bed_number && `bed ${p.bed_number}`].filter(Boolean).join(", ");
   const drugs = useQuery({ queryKey: ["paper-rx-drugs", dq], queryFn: () => api.hospital.billing.counterDrugs(dq.trim(), true),
                            enabled: open && dq.trim().length >= 2, staleTime: 30_000 });
@@ -90,7 +88,7 @@ export function PaperPrescriptionDialog({ open, onClose, initial }: {
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Enter a paper prescription</DialogTitle>
-          <DialogDescription>For a doctor who wrote on paper, such as a physician on a continuation sheet. The drugs go on the pharmacy queue and on this visit's bill, and an HMO patient signs for them as usual.</DialogDescription>
+          <DialogDescription>{initial ? "For a physician or specialist who wrote on paper. The drugs go on the pharmacy queue and on this visit's bill, and an HMO patient signs for them as usual." : "For a patient on admission whose doctor wrote on paper. The drugs go on the pharmacy queue and on the bill of their stay."}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-1">
@@ -99,16 +97,16 @@ export function PaperPrescriptionDialog({ open, onClose, initial }: {
             <div className="flex items-center justify-between rounded-md border-2 border-primary/40 px-3 py-2 text-sm">
               <span><span className="font-medium">{patient.full_name ?? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`}</span>
                 <span className="text-muted-foreground"> · <Mrn v={patient.mrn} />{place(patient) ? ` · ${place(patient)}` : ""}</span></span>
-              <Button size="sm" variant="ghost" onClick={() => setPatient(null)}>Change</Button>
+              {!initial && <Button size="sm" variant="ghost" onClick={() => setPatient(null)}>Change</Button>}
             </div>
           ) : (
             <>
-              <Input placeholder="Find by name, hospital number, clinic or ward" value={q} onChange={(e) => setQ(e.target.value)} />
+              <Input placeholder="Find by name, hospital number or ward" value={q} onChange={(e) => setQ(e.target.value)} />
               <div className="max-h-48 overflow-y-auto rounded-md border">
-                {(found.isLoading || today.isLoading) && <p className="p-2 text-xs text-muted-foreground">Loading the patients…</p>}
-                {!found.isLoading && !today.isLoading && matches.length === 0 && <p className="p-2 text-xs text-muted-foreground">{words.length ? `Nobody on today's queue or on admission matches “${q}”. Register them at the front desk first.` : "Nobody is on the queue or on admission now."}</p>}
+                {found.isLoading && <p className="p-2 text-xs text-muted-foreground">Loading the patients…</p>}
+                {!found.isLoading && matches.length === 0 && <p className="p-2 text-xs text-muted-foreground">{words.length ? `Nobody on admission matches “${q}”. Only patients in a bed are listed here.` : "Nobody is on admission now."}</p>}
                 {matches.map((p: any) => (
-                  <button key={`${p.patient_id}`} type="button" onClick={() => { setPatient({ ...p, id: p.patient_id, full_name: p.patient_name }); if (p.clinic_specialty && p.consulting_doctor && !prescriber) setPrescriber(p.consulting_doctor); }} className="flex w-full items-center justify-between gap-2 border-b px-3 py-1.5 text-left text-sm last:border-0 hover:bg-muted/60">
+                  <button key={`${p.patient_id}`} type="button" onClick={() => { setPatient({ ...p, id: p.patient_id, full_name: p.patient_name }); }} className="flex w-full items-center justify-between gap-2 border-b px-3 py-1.5 text-left text-sm last:border-0 hover:bg-muted/60">
                     <span className="min-w-0 truncate">{p.patient_name} <span className="text-muted-foreground">· <Mrn v={p.mrn} /></span></span>
                     <span className="shrink-0 text-xs text-teal-700 dark:text-teal-300">{place(p)}</span>
                   </button>
@@ -127,7 +125,7 @@ export function PaperPrescriptionDialog({ open, onClose, initial }: {
           {(patient?.sheets ?? []).map((id: number, i: number) => (
             <Button key={id} type="button" size="sm" variant="outline" onClick={() => void openScannedNote(id)}>Open the doctor's sheet{patient.sheets.length > 1 ? ` ${i + 1}` : ""}</Button>
           ))}
-          <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => sheetBox.current?.click()}><Camera className="h-3.5 w-3.5" /> {sheet ? "Change the picture" : "Add a picture or scan of the sheet"}</Button>
+          <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => sheetBox.current?.click()}><Upload className="h-3.5 w-3.5" /> {sheet ? "Change the file" : "Upload the doctor's sheet"}</Button>
           <input ref={sheetBox} type="file" accept="image/*,application/pdf" className="hidden" aria-label="The doctor's sheet" onChange={(e) => { setSheet(e.target.files?.[0] ?? null); e.target.value = ""; }} />
           <span className="text-xs text-muted-foreground">{sheet ? sheet.name : "Optional. It is kept on the patient's record."}</span>
         </div>

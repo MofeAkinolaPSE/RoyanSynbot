@@ -1,10 +1,10 @@
 /**
  * Physicians write on paper (client, 18 Dec 2026). Their patients of today, for the pharmacy: open the sheet if somebody has
- * photographed it, enter the prescription, then dispense and sign like any other. Nothing shows when there are none.
+ * uploaded it, enter the prescription, then dispense and sign like any other. Nothing shows when there are none.
  */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, CheckCircle2, FilePlus2 } from "lucide-react";
+import { Upload, CheckCircle2, FilePlus2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { openScannedNote, ScannedNoteDialog } from "@/components/patient/ScannedNotes";
@@ -40,7 +40,7 @@ export function PaperClinicPatients({ onEnter }: { onEnter?: (p: any) => void })
             {(p.sheets ?? []).map((id: number, i: number) => (
               <Button key={id} size="sm" variant="outline" className="h-8" onClick={() => void openScannedNote(id)}>Open the sheet{p.sheets.length > 1 ? ` ${i + 1}` : ""}</Button>
             ))}
-            <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => setSheet(p)}><Camera className="h-3.5 w-3.5" /> Add the sheet</Button>
+            <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => setSheet(p)}><Upload className="h-3.5 w-3.5" /> Upload the sheet</Button>
             {onEnter && <Button size="sm" variant={Number(p.paper_drugs) > 0 ? "outline" : "default"} className="h-8 gap-1.5" onClick={() => onEnter(p)}>
               <FilePlus2 className="h-3.5 w-3.5" /> {Number(p.paper_drugs) > 0 ? "Add more drugs" : "Enter prescription"}</Button>}
           </div>

@@ -33,7 +33,8 @@ import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-s
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
 import { EncounterResults } from "@/components/opd/EncounterResults";
 import { SendToClinicDialog } from "./SendToClinicDialog";
-import { CalendarPlus, Printer } from "lucide-react";
+import { CalendarPlus, Printer, Upload as UploadIcon } from "lucide-react";
+import { ScannedNoteDialog } from "@/components/patient/ScannedNotes";
 import { SignatureReminder } from "@/components/staff/SignatureReminder";
 import { StayPrompts } from "@/components/wards/StayServices";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
@@ -155,6 +156,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const [rxDoses, setRxDoses] = useState<string[]>([]);   // the usual amounts for the drug picked, one tap each
   const [drugSearch, setDrugSearch] = useState("");
   const [sendOn, setSendOn] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [referralForm, setReferralForm] = useState({ ...emptyReferral });
 
   const encounterId = String(initialEncounter.id);
@@ -1231,6 +1233,10 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   </>}
                 </>
               )}
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setUploading(true)}
+                      title="Upload what the doctor wrote on paper, from this computer, to this visit">
+                <UploadIcon className="h-3.5 w-3.5" /> Upload doctor's note
+              </Button>
               {!admitted && status !== "discharged" && (
                 <Button size="sm" variant="outline" className="gap-1.5" data-tour-id="consult-send-clinic" onClick={() => setSendOn(true)}
                         title="Refer the patient to another clinic today, such as the physician: same visit, same number">
@@ -1288,6 +1294,8 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {uploading && <ScannedNoteDialog open onOpenChange={setUploading} patientId={Number((encounter as any).patient_id ?? (initialEncounter as any).patient_id)}
+        patientName={(encounter as any).patient_name ?? (initialEncounter as any).patient_name} encounterId={Number((encounter as any).id ?? (initialEncounter as any).id)} writtenBy={(encounter as any).consulting_doctor} />}
       {sendOn && <SendToClinicDialog visit={{ ...(initialEncounter as any), ...(encounter as any) }} onClose={() => setSendOn(false)} onSent={onClose} />}
     </Sheet>
   );

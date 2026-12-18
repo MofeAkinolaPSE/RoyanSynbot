@@ -463,7 +463,7 @@ export function EncounterStoryPanel({ encounterId, patientName, patientMrn, onCl
                 </Button>
               )}
               <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => setAdding(true)}>
-                <FileImage className="h-3.5 w-3.5" /> Add scanned physician note
+                <FileImage className="h-3.5 w-3.5" /> Upload doctor's note
               </Button>
               {enc.discharge_summary && (
                 <Button size="sm" variant="outline" className="h-8 gap-1.5"

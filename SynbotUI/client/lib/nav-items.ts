@@ -1,4 +1,4 @@
-import { Camera,
+import {
   LayoutDashboard,
   Siren,
   DollarSign,
@@ -169,13 +169,6 @@ const PAGES: NavItem[] = [
     href: "/hospital/emergency",
     roles: ["doctor", "nurse", "pharmacist", "lab", "radiology", "receptionist", "cashier", "hmo", "ops", "admin", "management"],
     tourDescription: "The emergency boards: who is coming, what is needed, what has been ordered and what is still to be written down. Opened by the Emergency button on the front desk, the nursing station and every patient's record.",
-  },
-  {
-    label: "Doctors' Sheets",
-    icon: Camera,
-    href: "/hospital/paper-notes",
-    roles: ["doctor", "nurse", "pharmacist", "receptionist", "cashier", "ops", "admin", "management"],
-    tourDescription: "For doctors who write on paper: take a picture of the sheet with a phone, and it is on the patient's record and on the pharmacy's screen.",
   },
   {
     label: "Queue & Flow",
