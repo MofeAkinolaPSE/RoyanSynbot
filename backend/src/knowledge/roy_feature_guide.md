@@ -298,7 +298,7 @@ The person who wrote a note can change it after signing:
 2. Change as much or as little as you need, even one line of one section. The reason is optional.
 3. Press **Save and sign**.
 - The note is marked **modified**, with your name and the time, and what it said before can still be read.
-- **Only the person who wrote a note can modify it.** No note can be deleted, by administrators either.
+- **Only the person who wrote a note can modify it.** Notes from the old software (Hope) name no writer, so any doctor or physiotherapist can modify those, and any nurse a nurses' note. No note can be deleted, by administrators either.
 
 **To add to a note (Add addendum).** Any doctor, nurse or physiotherapist can, on any note: their own, another person's, an earlier visit's, or one from Hope. Press **Add addendum** beside the note (in the consultation, **Past visits**, the patient's **Notes** tab or the bed panel), write it, then **Save and sign**. It goes under the note with your name and the time; the note's own words do not change.
 

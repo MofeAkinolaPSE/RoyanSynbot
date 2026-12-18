@@ -55,7 +55,7 @@ export const HELP_HINTS: HelpHint[] = [
     title: "You can modify a signed note",
     safetyCritical: true,
     body:
-      "You can still change your note after signing: open Notes, press Modify this note, change any part of it and save. Only the person who wrote a note can modify it, and the first version is kept on the record. Any doctor, nurse or physiotherapist can press Add addendum to add to it.",
+      "You can still change your note after signing: open Notes, press Modify this note, change any part of it and save. Only the person who wrote a note can modify it (any doctor can modify one from the old software), and the first version is kept on the record. Any doctor, nurse or physiotherapist can press Add addendum to add to it.",
   },
   {
     id: "note-unsigned",

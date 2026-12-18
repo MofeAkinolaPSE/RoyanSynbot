@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.2", title: "Modify notes from the old software", roles: ["doctor", "nurse", "physiotherapist"], guide: "note-addendum",
+    body: "Earlier notes that came from Hope now have Modify, in the patient's Notes and in Past visits. Any doctor can change one, and a nurse can change a nurses' note. Your own notes in Roy have it too, signed or not. What a note said before is kept." },
   { date: "2026-12-18.2", title: "Check the price before payment", roles: ["pharmacist"],
     body: "For a private patient, press To give beside the drug. Roy shows what one sells for, what the patient pays, the cost and the stock. Press Price is right, or type the right price and save: the bill follows, and it becomes the drug's price." },
   { date: "2026-12-18.2", title: "Only medicines in stock are given out", roles: ["pharmacist", "cashier", "doctor", "nurse"],

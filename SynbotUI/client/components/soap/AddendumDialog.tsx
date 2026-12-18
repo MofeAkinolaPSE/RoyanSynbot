@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
+import { cleanNoteText } from "@/lib/note-text";
 import { summariseSoap } from "@/lib/soap-format";
 import { FieldLabel } from "./soap-shared";
 
@@ -44,11 +45,12 @@ export function AddendumDialog({
   const { toast } = useToast();
   const soap = ["subjective", "objective", "assessment", "plan"].some((k) => note?.[k]);
   const keys = soap ? (["subjective", "objective", "assessment", "plan"] as const) : (["content"] as const);
+  const was = (k: string) => (note?.external_source ? cleanNoteText(note?.[k]) : String(note?.[k] ?? ""));      // Hope's text carries <br /> marks
   const LABEL: Record<string, string> = { subjective: "Subjective", objective: "Objective", assessment: "Assessment", plan: "Plan", content: "Note" };
-  const [text, setText] = useState<Record<string, string>>(() => Object.fromEntries(keys.map((k) => [k, String(note?.[k] ?? "")])));
+  const [text, setText] = useState<Record<string, string>>(() => Object.fromEntries(keys.map((k) => [k, was(k)])));
   const [reason, setReason] = useState("");
   const unsigned = !note?.signed_at && !note?.external_source;      // saving completes it
-  const changed = keys.filter((k) => (text[k] ?? "") !== String(note?.[k] ?? ""));
+  const changed = keys.filter((k) => (text[k] ?? "") !== was(k));
 
   const mut = useMutation({
     mutationFn: () =>
