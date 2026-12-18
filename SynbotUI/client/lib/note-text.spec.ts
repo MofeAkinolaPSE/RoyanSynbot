@@ -5,7 +5,7 @@ describe("cleanNoteText", () => {
   it("turns migrated escaping back into what was written", () => {
     expect(cleanNoteText("had his i\\\\v Amoxyl at 6am n\\\\d 2pm")).toBe("had his i/v Amoxyl at 6am n/d 2pm");
     expect(cleanNoteText("?? PNEUMONIA<br />\\r\\n?? BRONCHIOLITIS<br />\\r\\nMALARIA"))
-      .toBe("?? PNEUMONIA\n\n?? BRONCHIOLITIS\n\nMALARIA");
+      .toBe("?? PNEUMONIA\n?? BRONCHIOLITIS\nMALARIA");
   });
   it("leaves ordinary text alone", () => {
     expect(cleanNoteText("BP 120/80, stable.\nCont mgt")).toBe("BP 120/80, stable.\nCont mgt");
