@@ -11,6 +11,11 @@ export function canViewByRoles(userRoles: string[], allowed?: string[]): boolean
   return userRoles.some((role) => allowed.includes(role));
 }
 
+/** Holds Scancare Marketing and no other working role: reads the worklist, changes only the referring doctors and rebates. */
+export function isMarketingOnly(roles: string[]): boolean {
+  return roles.includes("scancare_marketing") && roles.every((r) => r === "scancare_marketing" || r === "viewer");
+}
+
 interface FlatNavEntry {
   href: string;
   roles?: string[];

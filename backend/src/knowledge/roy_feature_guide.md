@@ -305,10 +305,11 @@ id: paper-notes
 menu: Queue & Flow
 route: /hospital/queue
 roles: doctor, nurse, receptionist, pharmacist, cashier, admin, management, ops
-keywords: upload note, upload document, upload doctor's note, doctor's sheet, continuation sheet, physician writes on paper, paper prescription, enter prescription, scanned note, scan
+keywords: upload note, uploaded notes, view uploaded note, see the uploaded note, upload document, upload doctor's note, doctor's sheet, continuation sheet, physician writes on paper, paper prescription, enter prescription, scanned note, scan
 
 **The doctor wrote on paper** (a continuation sheet):
 - **Upload the page**: press **Upload note** on the patient's queue row, or **Upload doctor's note** in the consultation or the visit's record. The computer's folders open: choose the scanned page (picture or PDF, up to 5 MB), check the doctor and the date, then press **Upload**. It is kept on that visit, and the pharmacy can open it.
+- **Read an uploaded page**: open the patient in **Patients (PCE)**. **Uploaded notes** is at the top of the **Cover Sheet** and of the **Notes** tab, and under **Notes** in the consultation. Press one to read it; **Enlarge** makes it bigger, **Newer** and **Older** move between pages.
 - **Enter the prescription**: **Dispensing** lists **Physician and specialist patients today**. Press **Open the sheet** to read it, then **Enter prescription**: the doctor, then each drug with its quantity. Dispense as usual; a private patient pays and an HMO patient signs. For a patient on admission, use **Paper prescription**.
 - **No drugs prescribed**: when uploading the sheet from the queue, tick that the doctor has finished, and the visit moves on.
 
@@ -404,7 +405,7 @@ id: lab
 menu: Clinical Services > Lab & Diagnostics
 route: /hospital/lab
 roles: admin, ops, nurse, doctor, lab, management
-keywords: order several tests, add more tests, multiple tests, order tests, search by date, date range, lab history, opd or ipd, lab, laboratory, lab worklist, worklist, lab orders, order queue, sample, specimen, collect specimen, receive specimen, reject specimen, result, enter result, record result, verify, verify result, authenticate, release result, amend result, send out, reference range, test catalogue, turnaround, tat, critical value, critical result, critical alert, alert the doctor, stat, result template, view report, lab report, print result, print lab result, result sheet, upload report, email result, send result to patient, email to patient, lab only, walk-in lab, sent from the front desk, lab stock, change range, change normal range, edit template, change unit, tests and items, cartridge, reagent used
+keywords: order several tests, add more tests, multiple tests, order tests, search by date, date range, lab history, opd or ipd, lab, laboratory, lab worklist, worklist, lab orders, order queue, sample, specimen, collect specimen, receive specimen, reject specimen, result, enter result, record result, verify, verify result, authenticate, release result, amend result, send out, reference range, test catalogue, turnaround, tat, critical value, critical result, critical alert, alert the doctor, stat, result template, view report, lab report, print result, print lab result, result sheet, upload report, email result, send result to patient, email to patient, lab only, walk-in lab, sent from the front desk, lab stock, change range, change normal range, edit template, change unit, tests and items, cartridge, reagent used, stock used for patients, lab stock report, consumption, arrow keys, next value
 
 Tabs: **Order Queue**, **History**, **Turnaround & Critical**, **Test Catalogue**, **Result templates**, **Tests and items**, **Critical limits**.
 Doctors' orders land on **Order Queue** immediately. STAT and urgent sort to the top.
@@ -421,6 +422,8 @@ Open an order, then:
 - Wrong verified result: **Amend Result**. It keeps the original on record.
 - Sending a test to an outside lab: **Send Out**.
 - **Result templates** (lab, management, admin): every test with the lines its result form opens with. Click a test to change its units, normal ranges, lines or the answers to choose from, then **Save**. **Please check** marks a test the lab should confirm. **Back to the original lines** undoes the lab's changes. Results already recorded do not change. While entering a result, **Change this test's template** opens the same screen.
+- **Typing a result**: the **down** and **up** arrow keys move between the observed values. On a line with a list of answers, Enter opens the list.
+- **Stock used for patients** (button at the top): every item the tests used, how many, for which patient and test, its cost and what is left. Choose the days, press an item to see only that one, or save it to Excel. It is the lab store's **Who it was used for**.
 - **Tests and items**: what each test uses from the lab store. **Agree** to a suggestion (or **Agree to all**), press the item to change how much it uses, **Add item** for one that is missing, x if the test does not use it. Once agreed, saving a test's result takes the item off the shelf and records the patient, the test and the day. Nothing comes off for a suggestion nobody has agreed to.
 - **Lab stock** opens the Laboratory's department store (reagents, strips, consumables).
 - Guided walkthrough: **Show me how** in the top bar.
@@ -515,8 +518,8 @@ Tabs: **Dashboard**, **Billing & cashier**, **Prices**, **Worklist**, **Not yet 
 id: scancare-desk
 menu: Scancare > Billing & cashier, Patients referred, Referring doctors & rebates
 route: /hospital/scancare-billing, /hospital/scancare/referrals, /hospital/scancare/doctors
-roles: admin, ops, radiology, management, cashier, finance, auditor, nurse, doctor
-keywords: scancare billing, scancare cashier, scancare bill, new bill for a client, bill study, daily sales report, scancare sales, patients referred, clients sent, who sent the patient, referring doctor, referring doctors, rebate, rebates, commission, pay the doctor
+roles: admin, ops, radiology, scancare_marketing, management, cashier, finance, auditor, nurse, doctor
+keywords: date of birth, same name, search by date of birth, scancare marketing, marketing role, scancare billing, scancare cashier, scancare bill, new bill for a client, bill study, daily sales report, scancare sales, patients referred, clients sent, who sent the patient, referring doctor, referring doctors, rebate, rebates, commission, pay the doctor
 
 - **Scancare Billing & Cashier** is the hospital's cashier page for Scancare's own bills and money: **Bills**, **HMO Claims**, **Patient Account**, **Awaiting Generation**, **Daily sales report** and **End of day**.
 - **New bill for a client**: choose the scans or lab tests and who sent them; the payment opens by itself. **Receive** takes a payment: choose Cash, POS or Transfer.
@@ -524,6 +527,8 @@ keywords: scancare billing, scancare cashier, scancare bill, new bill for a clie
 - **Daily sales report**: each client, service, payer and who sent them for a day or a range, with cash, POS and transfer totals. **Print** or download for Excel.
 - **Patients referred**: the clients sent to Scancare and by whom. The doctor earns the rebate only when they are entered here or at registration.
 - **Referring doctors & rebates**: what each doctor's clients were charged and paid, the total rebate, what is to pay now and what comes when clients pay. Press a doctor to see every client behind the figure.
+- **Patients with the same name**: in the walk-in registration, fill **Date of birth** beside the name. Every match shows its date of birth. In any patient search the date can be typed too, day first: `Ade Bola 12/05/1990`.
+- **Scancare Marketing** is an access role on **User Access** for the people in charge of the doctors' rebates: they keep the referring doctors and their percentages, see the patients referred and what is due, and read the worklist. Finance or management marks a rebate paid.
 
 ## Surgical Theatre
 id: theatre

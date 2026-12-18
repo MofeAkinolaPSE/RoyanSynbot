@@ -1,4 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { patientLine } from "@/lib/patient-line";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ScanLine, Loader2, Search, UserCheck, AlertTriangle } from "lucide-react";
@@ -136,7 +137,7 @@ export function WalkInOrderDialog({
                   <Input
                     value={patientQuery}
                     onChange={(e) => setPatientQuery(e.target.value)}
-                    placeholder="Search name, phone or MRN…"
+                    placeholder="Name, phone, MRN, or date of birth (12/05/1990)"
                     className="h-8 pl-8 text-sm"
                   />
                 </div>
@@ -144,14 +145,14 @@ export function WalkInOrderDialog({
                   <p className="text-xs text-muted-foreground">Searching…</p>
                 )}
                 {rows.length > 0 && (
-                  <div className="max-h-32 overflow-y-auto rounded-md border">
-                    {rows.slice(0, 8).map((p: any) => (
+                  <div className="max-h-48 overflow-y-auto rounded-md border">
+                    {rows.slice(0, 20).map((p: any) => (
                       <button
                         key={p.id}
                         onClick={() => setPatient(p)}
                         className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs hover:bg-muted/60"
                       >
-                        <span className="min-w-0 truncate">{p.first_name} {p.middle_name} {p.last_name}</span>
+                        <span className="min-w-0 truncate">{p.first_name} {p.middle_name} {p.last_name}<span className="block text-muted-foreground">{patientLine(p)}</span></span>
                         <span className="shrink-0 font-mono text-muted-foreground"><Mrn v={p.mrn} /></span>
                       </button>
                     ))}

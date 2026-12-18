@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { NAV_ITEMS, type NavItem } from "@/lib/nav-items";
 import { canViewByRoles, flattenNavItems, menuChildren, resolveRouteRoles, shownInMenu } from "@/lib/nav-access";
 
-const EVERY_ROLE = ["doctor", "nurse", "pharmacist", "lab", "radiology", "physiotherapist", "receptionist", "finance", "hr",
+const EVERY_ROLE = ["doctor", "nurse", "pharmacist", "lab", "radiology", "scancare_marketing", "physiotherapist", "receptionist", "finance", "hr",
   "ops", "quality_assurance", "hmo", "cashier", "store", "auditor", "management", "admin"];
 
 describe("every role ticked on User Access", () => {

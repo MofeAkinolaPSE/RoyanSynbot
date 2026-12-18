@@ -98,6 +98,7 @@ export const PREVIEW_ROLES: { value: string; label: string }[] = [
   { value: "pharmacist", label: "Pharmacist" },
   { value: "lab", label: "Laboratory" },
   { value: "radiology", label: "Radiology" },
+  { value: "scancare_marketing", label: "Scancare Marketing" },
   { value: "receptionist", label: "Front desk" },
   { value: "finance", label: "Finance" },
   { value: "quality_assurance", label: "Quality assurance" },

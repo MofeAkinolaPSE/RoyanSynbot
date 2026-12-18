@@ -93,10 +93,17 @@ _AUDITOR_WRITE_OK = ("/auth", "/token", "/refresh", "/logout", "/chat", "/thread
                      "/realtime", "/coverage/quote", "/coverage/estimate-bill")
 
 
+# Scancare Marketing (client, 18 Dec 2026) keeps the referring doctors and their rebates and only reads the rest: no report,
+# scan, registration or bill is written from an account that holds no other role.
+_MARKETING_WRITE_OK = (*_AUDITOR_WRITE_OK, "/radiology/scancare/referrers", "/radiology/scancare/rebate-settings")
+
+
 def _assert_not_read_only(request: Request, payload: dict) -> None:
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return
     roles = {str(r).lower() for r in (payload.get("roles") or [])}
+    if "scancare_marketing" in roles and roles <= {"scancare_marketing", "viewer"} and not request.url.path.startswith(_MARKETING_WRITE_OK):
+        raise HTTPException(status_code=403, detail="Scancare Marketing keeps the referring doctors and rebates; this is done by another role")
     if "auditor" in roles and roles <= _READ_ONLY_ROLES and not request.url.path.startswith(_AUDITOR_WRITE_OK):
         raise HTTPException(status_code=403, detail="Auditor accounts are read-only")
 

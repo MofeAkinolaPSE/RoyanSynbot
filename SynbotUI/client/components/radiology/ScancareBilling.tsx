@@ -1,4 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { findTerm, patientLine, typeBorn } from "@/lib/patient-line";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,8 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
   const qc = useQueryClient();
   const { toast } = useToast();
   const [q, setQ] = useState("");
+  const [born, setBorn] = useState("");      // many patients share a name: the date of birth picks the right one
+  const term = findTerm(q, born);
   const [client, setClient] = useState<any | null>(null);
   useEffect(() => { if (open && initialClient) setClient(initialClient); }, [open, initialClient]);
   const [newClient, setNewClient] = useState<NewClient | null>(null);
@@ -39,8 +42,8 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
   const [source, setSource] = useState<"self" | "royan" | "doctor">("self");
   const [referrer, setReferrer] = useState<any | null>(null);
   const [indication, setIndication] = useState("");
-  const reset = () => { setQ(""); setClient(null); setNewClient(null); setKind("scan"); setSpecial(NO_SPECIAL); setTestQ(""); setPicked([]); setPayer(SCANCARE_PAYER); setSource("self"); setReferrer(null); setIndication(""); };
-  const found = useQuery({ queryKey: ["scancare-client", q], queryFn: () => api.hospital.patients.search(q), enabled: open && q.trim().length >= 2 && !client });
+  const reset = () => { setQ(""); setBorn(""); setClient(null); setNewClient(null); setKind("scan"); setSpecial(NO_SPECIAL); setTestQ(""); setPicked([]); setPayer(SCANCARE_PAYER); setSource("self"); setReferrer(null); setIndication(""); };
+  const found = useQuery({ queryKey: ["scancare-client", term], queryFn: () => api.hospital.patients.search(term), enabled: open && !!term && !client });
   const matches: any[] = found.data?.patients ?? (Array.isArray(found.data) ? found.data : []);
 
   // A client already on file starts on the payer of their record (their HMO or staff scheme); everyone else pays here.
@@ -144,11 +147,18 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
               </div>
             ) : (
               <>
-                <Input placeholder="Search name, phone or hospital number" value={q} onChange={(e) => setQ(e.target.value)} />
-                {matches.slice(0, 6).map((p) => (
+                <div className="flex gap-2">
+                  <Input placeholder="Search name, phone or hospital number" value={q} onChange={(e) => setQ(e.target.value)} />
+                  <div className="flex shrink-0 items-center gap-1.5"><Label htmlFor="find-born" className="whitespace-nowrap text-xs">Date of birth</Label>
+                    <Input id="find-born" inputMode="numeric" placeholder="dd/mm/yyyy" className="w-[7.5rem]" value={born} onChange={(e) => setBorn(typeBorn(e.target.value))} /></div>
+                </div>
+                {term && !found.isFetching && matches.length === 0 && <p className="text-xs text-muted-foreground">Nobody matches{born ? ". Check the date of birth, or clear it to search by name only" : ""}.</p>}
+                {matches.length > 0 && <div className="max-h-64 space-y-1 overflow-y-auto">
+                {matches.slice(0, 20).map((p) => (
                   <button key={p.id} className="block w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setClient(p)}>
-                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /> · {p.phone ?? ""}</span>{p.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</button>
-                ))}
+                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>{p.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}
+                    <span className="block text-xs font-medium">{patientLine(p)}</span></button>
+                ))}</div>}
                 <Button size="sm" variant="outline" onClick={() => setNewClient(NEW_CLIENT)}>
                   <Plus className="mr-1 h-3.5 w-3.5" /> New client
                 </Button>

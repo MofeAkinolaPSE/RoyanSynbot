@@ -35,6 +35,7 @@ import { EncounterResults } from "@/components/opd/EncounterResults";
 import { SendToClinicDialog } from "./SendToClinicDialog";
 import { CalendarPlus, Printer, Upload as UploadIcon } from "lucide-react";
 import { ScannedNoteDialog } from "@/components/patient/ScannedNotes";
+import { UploadedNotes } from "@/components/patient/UploadedNotes";
 import { SignatureReminder } from "@/components/staff/SignatureReminder";
 import { StayPrompts } from "@/components/wards/StayServices";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
@@ -867,6 +868,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     </div>
                   )}
                   {admitted && !!encounter.bed_id && <StayPrompts encounterId={encounterId} />}
+                  <UploadedNotes patientId={(encounter as any).patient_id ?? (initialEncounter as any).patient_id} encounterId={encounterId} />
                   {lastNote && <LastNoteCard key={lastNote.id} note={lastNote} thisVisit={String(lastNote.encounter_id) === String(encounterId)} encounterId={encounterId}
                     signatures={notesData?.signatures} patientMrn={initialEncounter.mrn} onChanged={() => { invalidateAll(); void qc.invalidateQueries({ queryKey: ["past-visits-notes"] }); }} />}
                   <div className={cn(admitted && "order-last")}>

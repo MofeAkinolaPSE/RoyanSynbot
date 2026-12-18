@@ -1,4 +1,5 @@
 import { CareTag, PayerTag } from "@/components/shared/PayerTag";
+import { isMarketingOnly } from "@/lib/nav-access";
 import { Mrn } from "@/components/shared/Mrn";
 import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
 import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
@@ -148,6 +149,7 @@ export default function Radiology() {
 
   // The image server (X-ray / CT images, Dec 2026): set up and fetch old images - admin and management.
   const { roles: myRoles } = useAuth();
+  const readOnly = isMarketingOnly(myRoles);      // Scancare Marketing reads the worklist
   const canManageImages = myRoles.some((r) => r === "admin" || r === "management");
 
   function closePanel() {
@@ -170,12 +172,14 @@ export default function Radiology() {
             <HelpHint id="radiology-worklist-scope" />
             {/* Radiology could only ever RECEIVE work. ScanCare also takes
                 clients off the street, so it needs to originate an order. */}
+            {!readOnly && <>
             <Button size="sm" className="ml-2 gap-1.5" onClick={() => setWalkInOpen(true)}>
               <Plus className="h-3.5 w-3.5" /> Walk-in registration
             </Button>
             <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setRegisterOpen(true)}>
               <UserPlus className="h-3.5 w-3.5" /> Register client
             </Button>
+            </>}
           </div>
           <p className="text-sm text-muted-foreground">Scancare's studies, worklist, reporting and billing. Every scan is billed on a Scancare invoice and posts to Scancare Books.</p>
         </div>
@@ -185,7 +189,7 @@ export default function Radiology() {
       </div>
 
       {/* Patients the front desk sent for a scan only - radiology adds the scans (5 Dec 2026). */}
-      <FrontDeskWalkIns purpose="scan" />
+      {!readOnly && <FrontDeskWalkIns purpose="scan" />}
 
       {/* KPI cards — each opens the Worklist filtered to what it counts (drill-down) */}
       <div className={cn("grid grid-cols-2 gap-3", recent.data ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-4")}>
@@ -482,7 +486,9 @@ function WorklistActions({ group, order, onOpen, onBill }: {
   // with no invoice yet, "Bill study" - the scan waits until it is paid.
   const pay = (order as any).payment as { ok: boolean; reason?: string; bill_id?: number; bill_number?: string } | undefined;
   const [payBill, setPayBill] = useState<any | null>(null);
-  if (pay && !pay.ok && !imagesIn) {
+  const readOnly = isMarketingOnly(roles);
+  if (readOnly) primary = null;
+  else if (pay && !pay.ok && !imagesIn) {
     primary = pay.bill_id ? (
       <Button size="sm" className="h-8 gap-1 bg-amber-600 hover:bg-amber-700" title={pay.reason}
         onClick={() => setPayBill({ id: pay.bill_id, bill_number: pay.bill_number })}>
@@ -510,12 +516,12 @@ function WorklistActions({ group, order, onOpen, onBill }: {
       {payBill && <BillingWorkspacePanel key={payBill.id} bill={payBill} receive
         onClose={() => { setPayBill(null); void qc.invalidateQueries({ queryKey: ["radiology-orders"] }); }} />}
       {primary}
-      {order.patient_mrn && (
+      {order.patient_mrn && !readOnly && (
         <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => void openImages(undefined, order.patient_mrn)}>
           <ImageIcon className="h-3.5 w-3.5" />Images
         </Button>
       )}
-      <DropdownMenu>
+      {!readOnly && <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button size="sm" variant="outline" className="h-8 w-8 p-0" aria-label="More actions"><MoreHorizontal className="h-4 w-4" /></Button>
         </DropdownMenuTrigger>
@@ -544,7 +550,7 @@ function WorklistActions({ group, order, onOpen, onBill }: {
             </>
           )}
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu>}
     </div>
   );
 }

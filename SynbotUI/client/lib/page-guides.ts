@@ -179,7 +179,7 @@ const GUIDES: Record<string, PageGuide> = {
   "/hospital/lab": { title: "Laboratory", summary: "From the order to the verified result, the templates and the lab's stock.", steps: [
     tab("Order Queue", "Every test ordered, urgent ones first. Press a row to open it."),
     s("Read a row", "Patient, outpatient (OPD) or inpatient (IPD) with the bed, who pays, the test, who asked, how urgent, the sample and how long it has waited. Awaiting payment means a private patient has not paid: no sample until they do.", "table:Order #"),
-    s("Working a test", "Open it, then: Collect Specimen, Record Result, and Verify. The result's lines, units and ranges are already there; type only the values. The doctor sees nothing until it is verified.", "table:Order #"),
+    s("Working a test", "Open it, then: Collect Specimen, Record Result, and Verify. The result's lines, units and ranges are already there; type only the values, with the down and up arrow keys to move between them. The doctor sees nothing until it is verified.", "table:Order #"),
     s("Order tests", "For a patient who comes straight to the lab. Add every test they need, then order them together: it opens the visit and puts them on one bill to pay at the cashier.", "Order tests"),
     s("Find by date", "Choose From and To to see every test of those days, finished ones too. The History tab goes back ten years.", "Order Queue"),
     tab("History", "Every test done before, with search and dates."),
@@ -189,6 +189,7 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Tests and items", "What each test uses from the lab store. Once agreed, saving a result takes the items off the shelf."),
     tab("Critical limits", "Values that raise the red alarm to the doctor and the ward."),
     s("Lab stock", "The lab's own store: reagents, strips and consumables, with expiry dates.", { anchor: "lab-stock-button" }),
+    s("Stock used for patients", "What each test took off the lab's shelf: the item, how many, the patient and test, the cost and what is left. Choose the days, or press an item to see only that one.", { anchor: "lab-stock-used" }),
   ] },
   "/hospital/pharmacy": { title: "Pharmacy: dispensing", summary: "The prescriptions waiting, ward drugs, paper prescriptions, requisitions and returns.", steps: [
     s("The numbers", "Prescriptions to act on, not given yet, given, and returned.", "Active Rx"),
@@ -260,7 +261,7 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/hospital/radiology": { title: "Scancare", summary: "Scans from request to report, and Scancare's prices.", steps: [
     s("The numbers", "Scans waiting, in progress, reported and urgent.", "Pending / Scheduled"),
-    s("Walk-in registration", "For a client who comes straight to Scancare: the scans or lab tests, and the doctor who sent them. The referring doctor earns the rebate only if you enter them.", "Walk-in registration"),
+    s("Walk-in registration", "For a client who comes straight to Scancare: find them by name and date of birth, then the scans or lab tests, and the doctor who sent them. The referring doctor earns the rebate only if you enter them.", "Walk-in registration"),
     tab("Dashboard", "Scancare's day: clients, money and what is waiting."),
     tab("Prices", "Scancare's price list for scans and lab tests. A change applies from the next bill."),
     tab("Worklist", "Every scan to do. Open one: Schedule, Start Scan, write the report, then Verify & Finalize. A private client's scan is held until it is paid."),

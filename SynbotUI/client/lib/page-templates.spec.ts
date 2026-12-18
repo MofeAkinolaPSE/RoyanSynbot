@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { allPages, isPageHidden, templatePages } from "@/lib/nav-access";
 import { emptyAccess, hiddenToSave, openPages, togglePage, toggleRole } from "@/components/admin/RolePicker";
 
-const KEYS = ["doctor", "nurse", "pharmacist", "lab", "radiology", "physiotherapist", "receptionist", "finance", "hr", "ops",
+const KEYS = ["doctor", "nurse", "pharmacist", "lab", "radiology", "scancare_marketing", "physiotherapist", "receptionist", "finance", "hr", "ops",
   "quality_assurance", "hmo", "cashier", "store", "auditor", "management", "admin", "viewer"];
 const page = (href: string) => allPages().find((p) => p.href === href)!;
 
@@ -22,6 +22,12 @@ describe("page templates", () => {
     expect(openPages(a)).toEqual(templatePages(["doctor"]));
     expect(openPages(a)).toContain("/hospital/doctor");
     expect(openPages(a)).not.toContain("/admin/users");
+  });
+
+  it("Scancare Marketing opens Scancare's working pages and no money page", () => {
+    const open = templatePages(["scancare_marketing"]);
+    for (const h of ["/hospital/radiology", "/hospital/scancare/referrals", "/hospital/scancare/doctors"]) expect(open).toContain(h);
+    expect(open.filter((h) => h.startsWith("/finance") || h.includes("billing") || h.startsWith("/admin"))).toEqual([]);
   });
 
   it("the signing tablet stands alone and opens no page of the menu", () => {

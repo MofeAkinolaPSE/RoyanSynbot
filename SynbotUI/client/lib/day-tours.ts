@@ -366,6 +366,27 @@ const DAYS: Record<string, DayStep[]> = {
     HELP,
   ],
 
+  scancare_marketing: [
+    {
+      title: "The referring doctors and their rebates",
+      href: "/hospital/scancare/doctors",
+      body: "Every doctor who sends clients to Scancare: phone, bank details, rebate percentage, and what each is owed for the days you choose.",
+      points: ["Add doctor puts a new one on the list; press a doctor to see every client behind the figure.", "Rebate sets the usual percentage for scans and lab tests. Finance or management marks a rebate paid."],
+    },
+    {
+      title: "Who sent whom",
+      href: "/hospital/scancare/referrals",
+      body: "Every client sent to Scancare and the doctor who sent them, for the days you choose.",
+    },
+    {
+      title: "The scans",
+      href: "/hospital/radiology",
+      body: "The worklist, to see whether a client's scan is done. Registration, scans and reports are done by the Scancare team.",
+    },
+    WORKSPACE,
+    HELP,
+  ],
+
   // ── Scancare (radiology) ─────────────────────────────────────────────────────
   radiology: [
     {

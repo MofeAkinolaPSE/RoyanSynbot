@@ -10,6 +10,7 @@ Endpoints:
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 from typing import Optional
 
@@ -340,8 +341,27 @@ def _batch_patient_cards(patients: list[dict]) -> list[dict]:
     return cards
 
 
+_DATE_RE = re.compile(r"(?<![\d/.-])(?:(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})|(\d{4})-(\d{1,2})-(\d{1,2}))(?![\d/.-])")
+
+
+def _born_in(text: str) -> tuple[Optional[date], str]:
+    """The date of birth typed in a search (day first), and the text without it."""
+    m = _DATE_RE.search(text)
+    if not m:
+        return None, text
+    d, mo, y = (m[1], m[2], m[3]) if m[3] else (m[6], m[5], m[4])
+    try:
+        born = date(int(y), int(mo), int(d))
+    except ValueError:
+        return None, text
+    return born, " ".join((text[:m.start()] + " " + text[m.end():]).split())
+
+
 def _search_patients_by_term(term: str, limit: int) -> list[dict]:
-    """Search patients by name, MRN, phone or HMO ID, best match first.
+    """Search patients by name, MRN, phone, HMO ID or date of birth, best match first.
+
+    A date in the text (12/05/1990, 12-5-1990 or 1990-05-12) is the date of birth: alone it lists everybody born that day;
+    with a name only those of that name born that day, as many patients share a name (Scancare, 18 Dec 2026).
 
     Ranking happens in the database BEFORE the limit (fixed 6 Dec 2026). The old version fetched the first 40 matches in
     surname order and only then ranked them, so with a common word ("test patient" matches hundreds of records) an exact
@@ -358,8 +378,12 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
     from src.fin.db import q as _q, tx as _tx
 
     safe = " ".join(term.split())[:100]
+    born, safe = _born_in(safe)
     if not safe:
-        return []
+        if not born:
+            return []
+        with _tx() as conn:
+            return _q(conn, "SELECT * FROM royan_patients WHERE date_of_birth = %s ORDER BY upper(first_name), upper(last_name), id LIMIT %s", (born, limit))
     def _like(s: str) -> str:
         return "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     words = safe.lower().split()[:6]
@@ -399,12 +423,12 @@ def _search_patients_by_term(term: str, limit: int) -> list[dict]:
                         WHEN {word_conds} THEN 4
                         ELSE 5 END AS _rank
             FROM (SELECT *, {name} AS _name, {short} AS _short, {rname} AS _rname   -- tidied once per patient, not once per comparison
-                  FROM royan_patients WHERE ({word_conds}) OR {id_conds} OFFSET 0) c
+                  FROM royan_patients WHERE (({word_conds}) OR {id_conds}){" AND date_of_birth = %s" if born else ""} OFFSET 0) c
         ) m
         ORDER BY _rank, upper(first_name), upper(last_name), id
         LIMIT %s"""
     low = safe.lower()
-    args = [low, low, low, intl, intl, low, low, low, prefix_re, _like(low)[1:]] + word_args + word_args + id_args + [limit]
+    args = [low, low, low, intl, intl, low, low, low, prefix_re, _like(low)[1:]] + word_args + word_args + id_args + ([born] if born else []) + [limit]
     with _tx() as conn:
         return _q(conn, sql, args)
 
