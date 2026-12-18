@@ -1,4 +1,5 @@
 import { NotInStock } from "@/components/pharmacy/NotInStock";
+import { findTerm, patientLine, typeBorn } from "@/lib/patient-line";
 import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,6 +31,8 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [q, setQ] = useState("");
+  const [born, setBorn] = useState("");      // many patients share a name: the date of birth picks the right one
+  const term = findTerm(q, born);
   const [client, setClient] = useState<any | null>(null);
   useEffect(() => { if (open && initialClient) { setClient(initialClient); if (initialClient.vaccine) setKind("vaccine"); } }, [open, initialClient]);
   const [newClient, setNewClient] = useState<{ first_name: string; middle_name: string; last_name: string; phone: string; gender: string; date_of_birth: string } | null>(null);
@@ -38,9 +41,9 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
   const [testQ, setTestQ] = useState("");
   const [picked, setPicked] = useState<Picked[]>([]);
   const [indication, setIndication] = useState("");
-  const reset = () => { setQ(""); setClient(null); setNewClient(null); setPayer(EMPTY_PAYER); setKind("lab"); setTestQ(""); setPicked([]); setIndication(""); };
+  const reset = () => { setQ(""); setBorn(""); setClient(null); setNewClient(null); setPayer(EMPTY_PAYER); setKind("lab"); setTestQ(""); setPicked([]); setIndication(""); };
 
-  const found = useQuery({ queryKey: ["service-walkin-client", q], queryFn: () => api.hospital.patients.search(q), enabled: open && q.trim().length >= 2 && !client });
+  const found = useQuery({ queryKey: ["service-walkin-client", term], queryFn: () => api.hospital.patients.search(term), enabled: open && !!term && !client });
   const matches: any[] = found.data?.patients ?? (Array.isArray(found.data) ? found.data : []);
   const labCat = useQuery({ queryKey: ["lab-catalog", testQ], queryFn: () => api.hospital.lab.listCatalog({ q: testQ.trim() || undefined }),
                             enabled: open && kind === "lab", staleTime: 60_000 });
@@ -135,11 +138,18 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
               </div>
             ) : (
               <>
-                <Input autoFocus placeholder="Search name, phone or hospital number" value={q} onChange={(e) => setQ(e.target.value)} />
-                {matches.slice(0, 6).map((p) => (
+                <div className="flex gap-2">
+                  <Input autoFocus placeholder="Search name, phone or hospital number" value={q} onChange={(e) => setQ(e.target.value)} />
+                  <div className="flex shrink-0 items-center gap-1.5"><Label htmlFor="find-born" className="whitespace-nowrap text-xs">Date of birth</Label>
+                    <Input id="find-born" inputMode="numeric" placeholder="dd/mm/yyyy" className="w-[7.5rem]" value={born} onChange={(e) => setBorn(typeBorn(e.target.value))} /></div>
+                </div>
+                {term && !found.isFetching && matches.length === 0 && <p className="text-xs text-muted-foreground">Nobody matches{born ? ". Check the date of birth, or clear it to search by name only" : ""}.</p>}
+                {matches.length > 0 && <div className="max-h-64 space-y-1 overflow-y-auto">
+                {matches.slice(0, 20).map((p) => (
                   <button key={p.id} className="block w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setClient(p)}>
-                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /> · {p.phone ?? ""}</span></button>
-                ))}
+                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>
+                    <span className="block text-xs font-medium">{patientLine(p)}</span></button>
+                ))}</div>}
                 <Button size="sm" variant="outline" onClick={() => setNewClient({ first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "" })}>
                   <Plus className="mr-1 h-3.5 w-3.5" /> New patient
                 </Button>

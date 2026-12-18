@@ -27,6 +27,7 @@ from src.middleware import verify_jwt
 router = APIRouter(prefix="/radiology/scancare", tags=["Scancare referrals"])
 
 MANAGERS = {"admin", "finance", "management", "accountant", "cfo"}
+RATE_SETTERS = MANAGERS | {"scancare_marketing"}      # in charge of the doctors' rebates (client, 18 Dec 2026); paying stays with finance
 REBATE_ACCOUNT = "62650"
 PAID_FROM = {"bank": "10300", "cash": "10100"}
 
@@ -210,8 +211,8 @@ def list_referrers(search: Optional[str] = None, include_inactive: bool = False,
 
 
 def _may_set_share(user: Dict[str, Any]) -> None:
-    if not _roles(user) & MANAGERS:
-        raise HTTPException(status_code=403, detail="Finance or management sets a doctor's rebate percentage")
+    if not _roles(user) & RATE_SETTERS:
+        raise HTTPException(status_code=403, detail="Scancare Marketing, finance or management sets a doctor's rebate percentage")
 
 
 class ReferrerRow(BaseModel):
@@ -425,8 +426,8 @@ def get_rate(user=Depends(verify_jwt)):
 
 @router.put("/rebate-settings")
 def set_rate(payload: RateIn, user=Depends(verify_jwt)):
-    if not _roles(user) & MANAGERS:
-        raise HTTPException(status_code=403, detail="Finance or management sets the rebate rate")
+    if not _roles(user) & RATE_SETTERS:
+        raise HTTPException(status_code=403, detail="Scancare Marketing, finance or management sets the rebate rate")
     from src.fin.db import ex, tx
     with tx() as conn:
         ex(conn, """INSERT INTO royan_billing_settings (key, value) VALUES ('scancare_rebate_percent', %s)

@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/table";
 import {
   FlaskConical, AlertTriangle, Clock, CheckCircle2, RefreshCw,
-  Loader2, Timer, Activity, Ruler, Plus, Trash2, Search, TestTube, ClipboardPlus,
+  Loader2, Timer, Activity, Ruler, Plus, Trash2, Search, TestTube, ClipboardPlus, ClipboardList,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
@@ -85,6 +85,7 @@ export default function Laboratory() {
   const { toast } = useToast();
 
   const [tab, setTab]                   = useState("orders");
+  const [stockTip, setStockTip]         = useState(() => localStorage.getItem("lab-stock-used-tip") !== "seen");
   const [urgencyFilter, setUrgencyFilter] = useState("all");
   // "active" = still to do, any day (the default, like Queue & Flow); finished ones move to "Done today"
   const [statusFilter, setStatusFilter]   = useState("active");
@@ -272,11 +273,24 @@ export default function Laboratory() {
           <Button variant="outline" size="sm" className="gap-2" data-tour-id="lab-stock-button" onClick={() => { window.location.hash = "#/hospital/stores/lab"; }}>
             <FlaskConical className="h-3.5 w-3.5" /> Lab stock
           </Button>
+          <Button variant="outline" size="sm" className="gap-2" data-tour-id="lab-stock-used" title="What each test took off the lab's shelf, and for which patient"
+            onClick={() => { window.location.hash = "#/hospital/stores/lab?view=uses"; }}>
+            <ClipboardList className="h-3.5 w-3.5" /> Stock used for patients
+          </Button>
           <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching} className="gap-2">
             <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} /> Refresh
           </Button>
         </div>
       </div>
+
+      {stockTip && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">
+          <ClipboardList className="h-4 w-4 shrink-0 text-primary" />
+          <p className="min-w-0 flex-1">Items linked to a test come off the lab's stock when its result is saved. <b>Stock used for patients</b> shows every item used, how many, for which patient and test, and what is left.</p>
+          <Button size="sm" onClick={() => { window.location.hash = "#/hospital/stores/lab?view=uses"; }}>See the report</Button>
+          <Button size="sm" variant="ghost" onClick={() => { localStorage.setItem("lab-stock-used-tip", "seen"); setStockTip(false); }}>Got it</Button>
+        </div>
+      )}
 
       {/* Patients the front desk sent for a lab test only - the lab adds the tests (5 Dec 2026). */}
       <FrontDeskWalkIns purpose="lab" />

@@ -31,6 +31,9 @@ ROLE_CATALOG: List[Dict[str, Any]] = [
      "about": "Lab worklist: samples, results and verification."},
     {"key": "radiology", "label": "Radiology", "team": "Radiology",
      "about": "Imaging worklist and report entry."},
+    {"key": "scancare_marketing", "label": "Scancare Marketing", "team": "Radiology",
+     "about": "Scancare's referring doctors and their rebates (details, percentages, what is due), the patients referred, and the "
+              "scan worklist to read. Finance or management pays the rebates; takings and Scancare Books are given separately."},
     {"key": "physiotherapist", "label": "Physiotherapist", "team": "Physiotherapy",
      "about": "Patients, queue, nursing station and wards for therapy sessions."},
     {"key": "receptionist", "label": "Front desk", "team": "Front Desk",

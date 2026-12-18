@@ -517,6 +517,8 @@ STAFF_ROLES: list[str] = [
     "pharm_tech",
     "lab",
     "radiology",
+    # 18 Dec 2026: in charge of Scancare's referring doctors and their rebates; reads the worklist, writes no report
+    "scancare_marketing",
     "receptionist",
     "physiotherapist",
     "finance",

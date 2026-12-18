@@ -18,6 +18,14 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.5", title: "Type lab results with the arrow keys", roles: ["lab"], href: "/hospital/lab", guide: "guide:/hospital/lab",
+    body: "In a result, type the first value, press the down arrow and you are on the next one. The up arrow goes back. No mouse needed." },
+  { date: "2026-12-18.5", title: "Lab stock used for patients", roles: ["lab"], href: "/hospital/stores/lab?view=uses", guide: "guide:/hospital/lab",
+    body: "Press Stock used for patients at the top of the Laboratory page: every item the tests used, how many, for which patient, and what is left. It can be saved to Excel." },
+  { date: "2026-12-18.5", title: "Find a patient by date of birth", roles: ["radiology", "receptionist", "cashier", "lab", "nurse"], href: "/hospital/radiology", guide: "guide:/hospital/radiology",
+    body: "Patients with the same name? Scancare's walk-in registration has a Date of birth box, and every match shows its date of birth. In any patient search you can also type the date, such as Ade Bola 12/05/1990." },
+  { date: "2026-12-18.5", title: "Scancare Marketing role", roles: ["admin"], href: "/admin/users", guide: "user-access",
+    body: "On User Access, choose Scancare Marketing for the people in charge of the doctors' rebates. The Scancare pages are ticked for them; untick or add any page." },
   { date: "2026-12-18.4", title: "Read the uploaded notes on the patient's record", roles: ["doctor", "nurse", "pharmacist", "receptionist", "admin"], href: "/hospital/patients", guide: "guide:/hospital/patients",
     body: "Open the patient in Patients (PCE): Uploaded notes is at the top of the Cover Sheet and of the Notes tab. Press one to read the page there, enlarge it or go to the next. Doctors see the same list under Notes in the consultation." },
   { date: "2026-12-18.3", title: "Send a patient to another clinic", roles: ["doctor", "nurse", "receptionist", "pharmacist", "cashier"], href: "/hospital/queue", guide: "guide:/hospital/queue",

@@ -85,6 +85,12 @@ function useCanPay() {
   return roles.some((r) => ["admin", "finance", "management", "accountant", "cfo"].includes(r));
 }
 
+/** The doctors' percentages and the file of doctors: Scancare Marketing too. Paying a rebate stays with finance. */
+function useCanSetRates() {
+  const roles: string[] = (useAuth().roles ?? []).map((r: string) => String(r).toLowerCase());
+  return useCanPay() || roles.includes("scancare_marketing");
+}
+
 function Period({ from, to, onFrom, onTo }: { from: string; to: string; onFrom: (v: string) => void; onTo: (v: string) => void }) {
   return (
     <div className="flex items-end gap-2">
@@ -103,7 +109,7 @@ export function ReferrerDialog({ open, referrer, initialName, onClose }: {
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const canPay = useCanPay();
+  const canRate = useCanSetRates();
   const [f, setF] = useState<Record<string, string>>(EMPTY);
   const [seeded, setSeeded] = useState<string | null>(null);
   const key = open ? String(referrer?.id ?? "new") + (initialName ?? "") : null;
@@ -115,7 +121,7 @@ export function ReferrerDialog({ open, referrer, initialName, onClose }: {
   const save = useMutation({
     mutationFn: () => {
       const body: Record<string, any> = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim() || null]));
-      if (canPay) body.rebate_percent = f.rebate_percent.trim() ? Number(f.rebate_percent) : null; else delete body.rebate_percent;
+      if (canRate) body.rebate_percent = f.rebate_percent.trim() ? Number(f.rebate_percent) : null; else delete body.rebate_percent;
       return referrer ? api.hospital.radiology.updateReferrer(referrer.id, body) : api.hospital.radiology.createReferrer(body);
     },
     onSuccess: (r: any) => {
@@ -147,7 +153,7 @@ export function ReferrerDialog({ open, referrer, initialName, onClose }: {
           {field("bank_name", "Bank", "e.g. Guaranty Trust Bank")}
           {field("account_number", "Account number")}
           {field("account_name", "Account name", undefined, true)}
-          {canPay && (
+          {canRate && (
             <div className="col-span-2 space-y-1">
               <Label className="text-xs">Their share of what clients pay (%)</Label>
               <div className="flex items-center gap-2">
@@ -299,7 +305,7 @@ export function ReferredPatients() {
 export function ReferringDoctors() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const canPay = useCanPay();
+  const canPay = useCanPay(), canRate = useCanSetRates();
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(iso(new Date()));
   const [editing, setEditing] = useState<any | null | undefined>(undefined);   // undefined = closed, null = new
@@ -374,7 +380,7 @@ export function ReferringDoctors() {
               </p>
             </div>
             <div className="flex items-end gap-2">
-              {canPay && <Button variant="outline" className="h-9 gap-1.5" data-tour-id="scancare-rebate-rates" onClick={() => { setRateEdit(String(rate)); setLabEdit(labRate != null ? String(labRate) : ""); }}><Pencil className="h-4 w-4" /> Rebate: {rate}% scans, {labRate ?? rate}% lab</Button>}
+              {canRate && <Button variant="outline" className="h-9 gap-1.5" data-tour-id="scancare-rebate-rates" onClick={() => { setRateEdit(String(rate)); setLabEdit(labRate != null ? String(labRate) : ""); }}><Pencil className="h-4 w-4" /> Rebate: {rate}% scans, {labRate ?? rate}% lab</Button>}
               <Period from={from} to={to} onFrom={setFrom} onTo={setTo} />
               <CsvButton filename={`scancare-doctor-dues-${from}-to-${to}`} rows={dueRows} columns={[
                 { key: "name", label: "Doctor" }, { key: "facility", label: "Facility" }, { key: "bank_name", label: "Bank" },
@@ -471,7 +477,7 @@ export function ReferringDoctors() {
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                 <Input className="h-9 w-56 pl-8" placeholder="Search doctor or clinic…" value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
-              {canPay && (
+              {canRate && (
                 <CsvImportButton label="Load from a file" title="Referring doctors from a file" required={["name"]} per={800}
                   columns={["name", "facility", "phone", "email", "bank_name", "account_name", "account_number"]}
                   about="New doctors are added with their phone and bank details. A doctor already on the list only has empty details filled in, so nothing typed here changes."

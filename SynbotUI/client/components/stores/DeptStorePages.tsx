@@ -1,7 +1,7 @@
 import { VaccinePrices } from "@/components/mch/VaccinePrices";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Boxes, Package, AlertTriangle, AlertOctagon, CheckCircle2, Clock, Plus, Search,
   Truck, Syringe, FlaskConical, LayoutGrid, List, Pencil, Trash2, Boxes as BoxesIcon, ChevronRight, PackageCheck, PackagePlus,
@@ -581,7 +581,8 @@ export function StorePage({ dept }: { dept: string }) {
   const onShelf = new Set(groups.map((g) => norm(g.name)));
   const known: Dict[] = ((usageData?.rows as Dict[]) ?? []).filter((r) => r.item && !onShelf.has(norm(r.item)));
 
-  const [view, setView] = useState<"stock" | "uses">("stock");
+  const [params] = useSearchParams();      // ?view=uses: the lab's page opens the report straight away
+  const [view, setView] = useState<"stock" | "uses">(params.get("view") === "uses" ? "uses" : "stock");
   const openAdd = (item?: Dict) => { setPrefillItem(item ? { item_name: String(item.item).trim(), item_code: item.item_code, unit_cost: item.unit_cost } : undefined); setAdding(true); };
 
   const views = (

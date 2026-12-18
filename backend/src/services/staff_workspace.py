@@ -51,7 +51,7 @@ DEPARTMENTS = ["Doctors", "Nursing", "Pharmacy", "Laboratory", "Radiology", "Phy
                "Billing", "HMO", "Stores", "Finance", "Audit", "HR", "Operations", "Quality", "Management", "Admin"]
 DEPT_ROLES: Dict[str, set] = {
     "Doctors": {"doctor"}, "Nursing": {"nurse"}, "Pharmacy": {"pharmacist", "pharm_tech"}, "Laboratory": {"lab"},
-    "Radiology": {"radiology"}, "Physiotherapy": {"physiotherapist"}, "Front Desk": {"receptionist"},
+    "Radiology": {"radiology", "scancare_marketing"}, "Physiotherapy": {"physiotherapist"}, "Front Desk": {"receptionist"},
     "Billing": {"cashier"}, "HMO": {"hmo"}, "Stores": {"store"}, "Audit": {"auditor"},
     "Finance": {"finance"}, "HR": {"hr"}, "Operations": {"ops"}, "Quality": {"quality_assurance"},
     "Management": {"management"}, "Admin": {"admin"},

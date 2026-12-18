@@ -94,6 +94,21 @@ const lineFlag = (value: string, range: string): "H" | "L" | null => {
   return n < Number(m[1]) ? "L" : n > Number(m[2]) ? "H" : null;
 };
 
+/** The down and up arrow keys go to the next and the previous observed value, so a result is typed without the mouse (the lab,
+ *  18 Dec 2026). On a line with a list of answers they move too; Enter or Space opens the list, or type its first letter. */
+function moveValue(e: React.KeyboardEvent<HTMLElement>) {
+  if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
+  const at = (e.target as HTMLElement).closest<HTMLElement>("[data-observed]");
+  if (!at) return;                       // e.g. inside an open list of answers
+  const all = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[data-observed]"));
+  const to = all[all.indexOf(at) + (e.key === "ArrowDown" ? 1 : -1)];
+  e.preventDefault(); e.stopPropagation();
+  if (!to) return;
+  to.focus();
+  if (to instanceof HTMLInputElement) to.select();
+  to.scrollIntoView({ block: "nearest" });
+}
+
 export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, visitOrders, onSwitchOrder }: LabWorkspacePanelProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -746,10 +761,10 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                         </div>
                       )}
                       {(
-                        <div className="space-y-3" data-tour-id="lab-result-lines">
+                        <div className="space-y-3" data-tour-id="lab-result-lines" onKeyDownCapture={moveValue}>
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                             <span>{linesLocked && linesSource
-                              ? <>Lines from {linesSource} - type each observed value; this is what prints on the report.</>
+                              ? <>Lines from {linesSource} - type each observed value; this is what prints on the report. The <b>down</b> and <b>up</b> arrow keys move between the values.</>
                               : <>One line per investigation - this is what prints on the report (Scancare template).</>}</span>
                             <span className="flex gap-1">
                               {linesLocked && (
@@ -792,7 +807,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                                   // Qualitative line: a dropdown, as on Hope's result screen
                                   <Select value={p.value || undefined}
                                     onValueChange={v => setParams(ps => ps.map((x, j) => j === i ? { ...x, value: v } : x))}>
-                                    <SelectTrigger className={cn("h-8 text-xs", qualAbnormal(p.value, p.reference_range) && "font-semibold text-red-700 dark:text-red-400")}>
+                                    <SelectTrigger data-observed className={cn("h-8 text-xs", qualAbnormal(p.value, p.reference_range) && "font-semibold text-red-700 dark:text-red-400")}>
                                       <SelectValue placeholder="Select" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -802,7 +817,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                                     </SelectContent>
                                   </Select>
                                 ) : (
-                                <Input value={p.value} autoFocus={i === 0}
+                                <Input data-observed value={p.value} autoFocus={i === 0}
                                   inputMode={/\d/.test(p.reference_range) ? "decimal" : undefined}
                                   className={cn("h-8 text-xs", lineFlag(p.value, p.reference_range) && "border-red-500 pr-6 font-semibold text-red-700 dark:text-red-400")}
                                   placeholder={/\d/.test(p.reference_range) ? "Number" : p.unit ? "Value" : "e.g. Negative"}
