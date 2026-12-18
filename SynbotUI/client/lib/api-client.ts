@@ -1542,6 +1542,12 @@ export const api = {
           ...payload,
           blood_group: payload.blood_group ?? payload.blood_type,
         }),
+      /** When this patient's card was given and runs out (three years), and the renewal fee. */
+      card: (mrn: string) => fetchRaw<import('@/components/shared/PatientCard').CardState>('/patients/' + encodeURIComponent(mrn) + '/card'),
+      renewCard: (mrn: string, body: { card_number: string | null; collect: boolean; given_on: string | null }) =>
+        sendJson<import('@/components/shared/PatientCard').CardState & { bill_number: string | null; card_also_on: string | null }>('/patients/' + encodeURIComponent(mrn) + '/card/renew', 'POST', body),
+      cardRenewals: (when: 'today' | 'soon' | 'expired') =>
+        fetchRaw<{ total: number; warn_days: number; rows: (Pick<import('@/components/shared/PatientCard').CardState, 'state' | 'given_on' | 'year_only' | 'expires_on' | 'card_number'> & { id: number; mrn: string; name: string; phone: string | null; last_seen: string | null })[] }>('/patients/card-renewals?when=' + when),
       importCardNumbers: (rows: { mrn: string; card_number: string }[]) => sendJson<any>('/patients/card-numbers/import', 'POST', { rows }),
       cardNumbers: (mrns: string[]) => sendJson<any>('/patients/card-numbers', 'POST', { mrns }),
       search: (q: string) =>
@@ -1858,8 +1864,11 @@ export const api = {
       removeVisit: (encounterId: number | string, reason: string) =>
         sendJson<{ ok: boolean; archive_id: number; label: string; removed: Record<string, number>; voided_bills: number }>(
           '/clinical/records/remove-visit', 'POST', { encounter_id: Number(encounterId), reason }),
-      removeRecordEntry: (kind: 'lab' | 'scan' | 'note' | 'prescription', id: number | string, reason: string) =>
-        sendJson<{ ok: boolean; archive_id: number; label: string }>('/clinical/records/remove', 'POST', { kind, id: Number(id), reason }),
+      removeRecordEntry: (kind: 'lab' | 'scan' | 'note' | 'prescription', id: number | string, reason: string, keepCharge = false) =>
+        sendJson<{ ok: boolean; archive_id: number; label: string; off_bill?: string | null }>('/clinical/records/remove', 'POST', { kind, id: Number(id), reason, keep_charge: keepCharge }),
+      /** The bill a lab test is on, and whether removing the test takes it off. */
+      removalCharge: (orderId: number | string) =>
+        fetchRaw<{ state: 'none' | 'open' | 'settled'; bill_number?: string; amount?: number; other_lines?: number; message?: string | null }>('/clinical/records/charge?order_id=' + orderId),
       removedRecordEntries: (patientId?: number | string) =>
         fetchRaw<{ removed: any[] }>('/clinical/records/removed' + (patientId ? '?patient_id=' + patientId : '')),
       restoreRecordEntry: (archiveId: number | string) =>

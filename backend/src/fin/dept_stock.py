@@ -56,15 +56,20 @@ def _is_hospital(conn, entity_id: str) -> bool:
 
 
 def overview(conn, entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Every store Royan runs (listed even while empty, so stock can be added), with what is on its shelves."""
+    """Every store Royan runs (listed even while empty, so stock can be added), with what is on its shelves. Stock is
+    what is in date; what has expired is given apart, as history (client, 18 Dec 2026)."""
     if entity_id and not _is_hospital(conn, entity_id):
         return []
     return q(conn, """SELECT st.code AS department, st.name, COALESCE(s.batches,0) AS batches, COALESCE(s.items,0) AS items,
                              COALESCE(s.value,0) AS value, COALESCE(s.expired_value,0) AS expired_value,
-                             COALESCE(s.expired_batches,0) AS expired_batches, COALESCE(s.in_books,false) AS in_books, s.last_movement
+                             COALESCE(s.expired_batches,0) AS expired_batches, COALESCE(s.expiring_90_value,0) AS expiring_90_value,
+                             COALESCE(s.expiring_90_batches,0) AS expiring_90_batches, COALESCE(s.in_books,false) AS in_books, s.last_movement
                       FROM royan_stores st LEFT JOIN (
-                          SELECT department, COUNT(*) FILTER (WHERE quantity > 0) AS batches, COUNT(DISTINCT item_name) AS items,
-                                 COALESCE(SUM(quantity * COALESCE(unit_cost,0)),0) AS value,
+                          SELECT department, COUNT(*) FILTER (WHERE quantity > 0 AND (expiry_date IS NULL OR expiry_date >= current_date)) AS batches,
+                                 COUNT(DISTINCT item_name) FILTER (WHERE quantity > 0 AND (expiry_date IS NULL OR expiry_date >= current_date)) AS items,
+                                 COALESCE(SUM(quantity * COALESCE(unit_cost,0)) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)),0) AS value,
+                                 COALESCE(SUM(quantity * COALESCE(unit_cost,0)) FILTER (WHERE expiry_date BETWEEN current_date AND current_date + 90),0) AS expiring_90_value,
+                                 COUNT(*) FILTER (WHERE quantity > 0 AND expiry_date BETWEEN current_date AND current_date + 90) AS expiring_90_batches,
                                  COALESCE(SUM(quantity * COALESCE(unit_cost,0)) FILTER (WHERE expiry_date < current_date),0) AS expired_value,
                                  COUNT(*) FILTER (WHERE quantity > 0 AND expiry_date < current_date) AS expired_batches,
                                  bool_or(in_books) AS in_books, MAX(updated_at) AS last_movement
@@ -85,11 +90,15 @@ def batches(conn, department: str, item_name: str) -> List[Dict[str, Any]]:
              (department, item_name))
 
 
-def items(conn, department: str, include_empty: bool = False) -> List[Dict[str, Any]]:
-    return q(conn, f"""SELECT s.*, s.quantity * COALESCE(s.unit_cost,0) AS value, (s.expiry_date < current_date) AS expired,
+def items(conn, department: str, include_empty: bool = False, history: bool = False) -> List[Dict[str, Any]]:
+    """The batches of a store: those in date with stock, `history` the expired ones, `include_empty` every batch (the store's
+    own page, which keeps the expired and the finished apart)."""
+    which = ("" if include_empty else "AND s.quantity > 0 AND s.expiry_date < current_date" if history else
+             "AND s.quantity > 0 AND (s.expiry_date IS NULL OR s.expiry_date >= current_date)")
+    return q(conn, f"""SELECT s.*, s.quantity * COALESCE(s.unit_cost,0) AS value, COALESCE(s.expiry_date < current_date, false) AS expired,
                               (SELECT COUNT(*) FROM royan_department_stock_moves m WHERE m.stock_id=s.id) AS moves
                        FROM royan_department_stock s WHERE s.department=%s AND s.is_active
-                       {'' if include_empty else 'AND s.quantity > 0'} ORDER BY s.item_name, {NEWEST_FIRST}""",
+                       {which} ORDER BY s.item_name, {NEWEST_FIRST}""",
              (department,))
 
 
@@ -289,6 +298,8 @@ def adjust(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
                 manufacture_date=COALESCE(%s, manufacture_date) WHERE id=%s""",
        (after, cost if data.get("unit_cost") not in (None, "") else None, data.get("batch_number") or None,
         data.get("expiry_date") or None, data.get("manufacture_date") or None, stock_id))
+    if data.get("expiry_date") and s.get("fin_batch_id"):      # the books read the same date as the shelf
+        ex(conn, "UPDATE fin_batches SET expiry_date=%s WHERE id=%s", (data["expiry_date"], s["fin_batch_id"]))
     m = q1(conn, """INSERT INTO royan_department_stock_moves (stock_id, department, move_type, quantity, quantity_after, unit_cost,
                     value, reason, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
            (stock_id, s["department"], move, change, after, cost, value, reason, ctx.actor_name or ctx.actor_id))
@@ -356,7 +367,8 @@ def edit_item(conn, ctx, department: str, data: Dict[str, Any]) -> Dict[str, Any
     books follow."""
     dept = (department or "").upper()
     name = str(data.get("item_name") or "").strip()
-    rows = q(conn, """SELECT id, item_name, item_code, reorder_level, quantity, fin_sku FROM royan_department_stock
+    rows = q(conn, """SELECT id, item_name, item_code, reorder_level, quantity, fin_sku, in_books,
+                              COALESCE(expiry_date < current_date, false) AS expired FROM royan_department_stock
                        WHERE department=%s AND upper(trim(item_name))=upper(%s) AND is_active FOR UPDATE""", (dept, name))
     if not rows:
         raise not_found("Item", name)
@@ -364,7 +376,10 @@ def edit_item(conn, ctx, department: str, data: Dict[str, Any]) -> Dict[str, Any
     before = {"item_name": rows[0]["item_name"], "item_code": rows[0]["item_code"],
               "reorder_level": str(rows[0]["reorder_level"]) if rows[0]["reorder_level"] is not None else None}
     if data.get("remove"):
-        left = sum((qty(r["quantity"]) for r in rows), ZERO)
+        held = [r for r in rows if r["in_books"] and r["fin_sku"] and r["expired"] and qty(r["quantity"]) > 0]
+        if held:
+            raise invalid(f"An expired batch of {name} is still in the books. Write it off first (Adjust, Expired), then remove it.")
+        left = sum((qty(r["quantity"]) for r in rows if not r["expired"]), ZERO)      # expired stock is history, not stock
         if left > 0:
             raise invalid(f"{left.normalize():f} of {name} are still on the shelf. Use, count to zero or write off the stock first, then remove it.")
         ex(conn, "UPDATE royan_department_stock SET is_active=false, updated_at=now() WHERE id = ANY(%s)", (ids,))

@@ -11,6 +11,7 @@ import datetime as dt
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from src.fin import inventory
 from src.fin.db import ZERO, money, q, q1, qty
 
 CURRENT_ASSETS = ("CASH", "RECEIVABLE", "INVENTORY", "OTHER_CURRENT_ASSET")
@@ -533,14 +534,21 @@ def journal_report(conn, entity_id: str, kind: str, date_from: dt.date, date_to:
 # ---------------------------------------------------------------------------
 
 def inventory_valuation(conn, entity_id: str, as_of: dt.date, department: Optional[str] = None) -> Dict[str, Any]:
+    """Stock at cost on a day: what was in date that day. What had expired is one figure of its own, because it stays in
+    the inventory accounts until it is written off; the two together are the ledger's balance."""
     rows = q(conn, """SELECT t.sku, p.name, p.department, p.inventory_account_id, a.code AS inventory_account,
-                             SUM(t.quantity) AS quantity, SUM(t.total_cost) AS value
+                             COALESCE(SUM(t.quantity) FILTER (WHERE (b.expiry_date < %s) IS NOT TRUE),0) AS quantity,
+                             COALESCE(SUM(t.total_cost) FILTER (WHERE (b.expiry_date < %s) IS NOT TRUE),0) AS value,
+                             COALESCE(SUM(t.total_cost) FILTER (WHERE b.expiry_date < %s),0) AS expired_value
                       FROM fin_inventory_transactions t JOIN fin_products p ON p.legal_entity_id=t.legal_entity_id AND p.sku=t.sku
+                      LEFT JOIN fin_batches b ON b.id=t.batch_id
                       LEFT JOIN fin_accounts a ON a.id=p.inventory_account_id
                       WHERE t.legal_entity_id=%s AND t.txn_date <= %s
                         AND t.txn_type NOT IN ('LOAN_OUT','LOAN_RETURN') AND (%s::text IS NULL OR p.department=%s)
                       GROUP BY t.sku, p.name, p.department, p.inventory_account_id, a.code
-                      HAVING SUM(t.quantity) <> 0 OR SUM(t.total_cost) <> 0 ORDER BY t.sku""", (entity_id, as_of, department, department))
+                      HAVING SUM(t.quantity) <> 0 OR SUM(t.total_cost) <> 0 ORDER BY t.sku""", (as_of, as_of, as_of, entity_id, as_of, department, department))
+    expired = sum((money(r.pop("expired_value")) for r in rows), ZERO)
+    rows = [r for r in rows if r["quantity"] or r["value"]]
     # Loans are shown separately: still owned, but not in the warehouse.
     for r in rows:
         r["avg_cost"] = (Decimal(str(r["value"])) / Decimal(str(r["quantity"]))).quantize(Decimal("0.01")) if r["quantity"] else None
@@ -549,7 +557,7 @@ def inventory_valuation(conn, entity_id: str, as_of: dt.date, department: Option
                        FROM fin_stock_loans l WHERE l.legal_entity_id=%s AND l.status IN ('OPEN','PARTIALLY_RETURNED')
                        GROUP BY l.sku""", (entity_id,))
     total = sum((money(r["value"]) for r in rows), ZERO)
-    return {"as_of": as_of, "rows": rows, "total_value": total, "on_loan": loans,
+    return {"as_of": as_of, "rows": rows, "total_value": total, "expired_value": expired, "on_loan": loans,
             "on_loan_value": sum((money(l["value"]) for l in loans), ZERO)}
 
 
@@ -583,6 +591,14 @@ def unit_activity(conn, entity_id: str, date_from: dt.date, date_to: dt.date, sk
         FROM fin_inventory_transactions t JOIN fin_products p ON p.legal_entity_id=t.legal_entity_id AND p.sku=t.sku
         WHERE t.legal_entity_id=%s {sf}
         GROUP BY t.sku, p.name ORDER BY t.sku""", p)
+    # what had already expired when the period began was never stock in it: out of the opening and the closing alike
+    gone = {r["sku"]: Decimal(str(r["n"])) for r in q(conn, """SELECT l.sku, SUM(l.qty_remaining) AS n FROM fin_cost_layers l
+                JOIN fin_batches b ON b.id=l.batch_id WHERE l.legal_entity_id=%s AND b.expiry_date < %s AND l.qty_remaining > 0
+                GROUP BY l.sku""", (entity_id, date_from))}
+    for r in rows:
+        n = min(gone.get(r["sku"], ZERO), Decimal(str(r["opening"] or 0)), Decimal(str(r["closing"] or 0)))
+        if n > 0:
+            r["opening"], r["closing"] = Decimal(str(r["opening"])) - n, Decimal(str(r["closing"])) - n
     rows = [r for r in rows if any(Decimal(str(r[k] or 0)) != 0 for k in ("opening", "purchased", "sold", "returns",
                                                                           "loans", "adjusted", "closing"))]
     return {"date_from": date_from, "date_to": date_to, "rows": rows, "source": "books"}
@@ -590,8 +606,9 @@ def unit_activity(conn, entity_id: str, date_from: dt.date, date_to: dt.date, sk
 
 def _store_unit_activity(conn, department: str, date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
     """Unit activity for a store not yet in the books: from its shelf (royan_department_stock) and its movements."""
-    cur = {r["item_name"]: r for r in q(conn, """SELECT item_name, MAX(item_code) AS code, SUM(quantity) AS q
-                                                 FROM royan_department_stock WHERE department=%s AND is_active GROUP BY 1""", (department,))}
+    cur = {r["item_name"]: r for r in q(conn, """SELECT item_name, MAX(item_code) AS code,
+                                                        COALESCE(SUM(quantity) FILTER (WHERE (expiry_date < %s) IS NOT TRUE),0) AS q
+                                                 FROM royan_department_stock WHERE department=%s AND is_active GROUP BY 1""", (date_from, department))}
     out: Dict[str, Dict[str, Any]] = {}
     for name, c in cur.items():
         out[name] = {"sku": c["code"] or name, "name": name, "now": Decimal(str(c["q"] or 0)), "after": Decimal(0),
@@ -630,22 +647,25 @@ def stock_status(conn, entity_id: str, department: Optional[str] = None) -> List
     go-live the two should agree; `difference` (books less shelves, at cost) is what to explain.
 
     A department store (lab, immunisation...) reads the same way: its shelf is royan_department_stock, its books the
-    products of that department once the store has been counted and put in the books."""
+    products of that department once the store has been counted and put in the books.
+
+    Both sides count only what is in date (client, 18 Dec 2026): expired batches are history (batch_list, expired=True)."""
     if department and department != "PHARMACY":
         return q(conn, """
-            WITH shelf AS (SELECT item_name, MAX(fin_sku) AS sku, MAX(reorder_level) AS reorder_level, SUM(quantity) AS on_hand,
-                                  SUM(quantity * COALESCE(unit_cost,0)) AS value, MIN(expiry_date) FILTER (WHERE quantity > 0) AS nearest_expiry,
-                                  SUM(quantity) FILTER (WHERE expiry_date < current_date) AS expired_qty, COUNT(*) FILTER (WHERE quantity > 0) AS batches,
-                                  COUNT(*) FILTER (WHERE quantity > 0 AND COALESCE(unit_cost,0) <= 0) AS uncosted, MIN(id) AS first_id
-                           FROM royan_department_stock WHERE department=%s AND is_active GROUP BY item_name),
+            WITH shelf AS (SELECT item_name, MAX(fin_sku) AS sku, MAX(reorder_level) AS reorder_level, SUM(quantity) FILTER (WHERE live) AS on_hand,
+                                  SUM(quantity * COALESCE(unit_cost,0)) FILTER (WHERE live) AS value, MIN(expiry_date) FILTER (WHERE live) AS nearest_expiry,
+                                  COUNT(*) FILTER (WHERE live) AS batches, COUNT(*) FILTER (WHERE live AND COALESCE(unit_cost,0) <= 0) AS uncosted,
+                                  COALESCE(MIN(id) FILTER (WHERE live), MIN(id)) AS first_id
+                           FROM (SELECT *, quantity > 0 AND (expiry_date IS NULL OR expiry_date >= current_date) AS live
+                                 FROM royan_department_stock WHERE department=%s AND is_active) x GROUP BY item_name),
                  books AS (SELECT l.sku, SUM(l.qty_remaining) AS on_hand, SUM(l.qty_remaining*l.unit_cost) AS value
                            FROM fin_cost_layers l JOIN fin_products p ON p.legal_entity_id=l.legal_entity_id AND p.sku=l.sku
-                           WHERE l.legal_entity_id=%s AND p.department=%s GROUP BY l.sku)
+                           WHERE l.legal_entity_id=%s AND p.department=%s AND """ + inventory.LIVE_LAYER + """ GROUP BY l.sku)
             SELECT COALESCE(s.sku, 'STORE-' || s.first_id) AS sku, s.item_name AS name, s.reorder_level, 'ACTIVE' AS status,
                    COALESCE(b.on_hand,0) AS on_hand, COALESCE(b.value,0) AS value, NULL::date AS nearest_expiry, 0 AS batches,
                    COALESCE(s.on_hand,0) AS shelf_on_hand, COALESCE(s.value,0) AS shelf_value, s.nearest_expiry AS shelf_nearest_expiry,
                    COALESCE(s.batches,0) AS shelf_batches, COALESCE(s.uncosted,0) AS shelf_uncosted_batches,
-                   COALESCE(s.expired_qty,0) AS shelf_expired_qty, COALESCE(b.value,0) - COALESCE(s.value,0) AS difference,
+                   COALESCE(b.value,0) - COALESCE(s.value,0) AS difference,
                    %s AS department, s.first_id AS store_item_id
             FROM shelf s LEFT JOIN books b ON b.sku=s.sku ORDER BY s.item_name""", (department, entity_id, department, department))
     dept_filter = " AND p.department='PHARMACY'" if department == "PHARMACY" else ""
@@ -656,7 +676,7 @@ def stock_status(conn, entity_id: str, department: Optional[str] = None) -> List
                                  MIN(b.expiry_date) FILTER (WHERE l.qty_remaining > 0) AS nearest_expiry,
                                  COUNT(DISTINCT l.batch_id) FILTER (WHERE l.qty_remaining > 0) AS batches
                           FROM fin_products p
-                          LEFT JOIN fin_cost_layers l ON l.legal_entity_id=p.legal_entity_id AND l.sku=p.sku
+                          LEFT JOIN fin_cost_layers l ON l.legal_entity_id=p.legal_entity_id AND l.sku=p.sku AND """ + inventory.LIVE_LAYER + """
                           LEFT JOIN fin_batches b ON b.id=l.batch_id
                           WHERE p.legal_entity_id=%s AND p.product_type='INVENTORY' """ + dept_filter + """
                           GROUP BY p.sku, p.name, p.reorder_level, p.status, p.formulary_id),
@@ -664,14 +684,13 @@ def stock_status(conn, entity_id: str, department: Optional[str] = None) -> List
                           SELECT formulary_id, SUM(quantity_on_hand) AS on_hand,
                                  SUM(quantity_on_hand * unit_cost) AS value,
                                  COUNT(*) FILTER (WHERE unit_cost IS NULL OR unit_cost <= 0) AS uncosted,
-                                 MIN(expiry_date) AS nearest_expiry,
-                                 SUM(quantity_on_hand) FILTER (WHERE expiry_date < current_date) AS expired_qty,
-                                 COUNT(*) AS batches
-                          FROM royan_inventory_batches WHERE quantity_on_hand > 0 GROUP BY formulary_id)
+                                 MIN(expiry_date) AS nearest_expiry, COUNT(*) AS batches
+                          FROM royan_inventory_batches WHERE quantity_on_hand > 0 AND (expiry_date IS NULL OR expiry_date >= current_date)
+                          GROUP BY formulary_id)
                       SELECT b.sku, b.name, b.reorder_level, b.status, b.on_hand, b.value, b.nearest_expiry, b.batches,
                              COALESCE(s.on_hand,0) AS shelf_on_hand, COALESCE(s.value,0) AS shelf_value,
                              s.nearest_expiry AS shelf_nearest_expiry, COALESCE(s.batches,0) AS shelf_batches,
-                             COALESCE(s.uncosted,0) AS shelf_uncosted_batches, COALESCE(s.expired_qty,0) AS shelf_expired_qty,
+                             COALESCE(s.uncosted,0) AS shelf_uncosted_batches,
                              b.value - COALESCE(s.value,0) AS difference
                       FROM books b LEFT JOIN shelf s ON s.formulary_id=b.formulary_id
                       ORDER BY b.sku""", (entity_id,))
@@ -679,12 +698,15 @@ def stock_status(conn, entity_id: str, department: Optional[str] = None) -> List
 
 
 def stock_position(conn, entity_id: str) -> Dict[str, Any]:
-    """Totals for the Stock page header and the Executive overview: books vs pharmacy shelves."""
-    books = q1(conn, """SELECT COALESCE(SUM(qty_remaining * unit_cost),0) AS value, COUNT(DISTINCT sku) FILTER (WHERE qty_remaining > 0) AS products
-                        FROM fin_cost_layers WHERE legal_entity_id=%s""", (entity_id,))
-    shelf = q1(conn, """SELECT COALESCE(SUM(quantity_on_hand * unit_cost),0) AS value, COUNT(DISTINCT formulary_id) AS products,
-                               COUNT(*) AS batches,
-                               COUNT(*) FILTER (WHERE unit_cost IS NULL OR unit_cost <= 0) AS uncosted_batches,
+    """Totals for the Stock page header and the Executive overview: the pharmacy in the books vs on its shelves, what is in
+    date on both sides. What has expired is given apart."""
+    books = q1(conn, f"""SELECT COALESCE(SUM(l.qty_remaining * l.unit_cost),0) AS value, COUNT(DISTINCT l.sku) FILTER (WHERE l.qty_remaining > 0) AS products
+                         FROM fin_cost_layers l JOIN fin_products p ON p.legal_entity_id=l.legal_entity_id AND p.sku=l.sku
+                         WHERE l.legal_entity_id=%s AND COALESCE(p.department,'PHARMACY')='PHARMACY' AND {inventory.LIVE_LAYER}""", (entity_id,))
+    shelf = q1(conn, """SELECT COALESCE(SUM(quantity_on_hand * unit_cost) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)),0) AS value,
+                               COUNT(DISTINCT formulary_id) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)) AS products,
+                               COUNT(*) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)) AS batches,
+                               COUNT(*) FILTER (WHERE (unit_cost IS NULL OR unit_cost <= 0) AND (expiry_date IS NULL OR expiry_date >= current_date)) AS uncosted_batches,
                                COALESCE(SUM(quantity_on_hand * unit_cost) FILTER (WHERE expiry_date < current_date),0) AS expired_value,
                                COUNT(DISTINCT formulary_id) FILTER (WHERE expiry_date < current_date) AS expired_products,
                                COALESCE(SUM(quantity_on_hand * unit_cost) FILTER (WHERE expiry_date BETWEEN current_date AND current_date + 90),0) AS expiring_90_value,
@@ -697,6 +719,7 @@ def stock_position(conn, entity_id: str) -> Dict[str, Any]:
             "shelf_value": money(shelf["value"]), "shelf_products": int(shelf["products"] or 0),
             "shelf_batches": int(shelf["batches"] or 0), "shelf_uncosted_batches": int(shelf["uncosted_batches"] or 0),
             "shelf_no_expiry_batches": int(shelf["no_expiry_batches"] or 0),
+            "expired_in_books": inventory.expired_in_books(conn, entity_id, "PHARMACY"),
             "expired_value": money(shelf["expired_value"]), "expired_products": int(shelf["expired_products"] or 0),
             "expiring_90_value": money(shelf["expiring_90_value"]),
             "difference": money(books["value"]) - money(shelf["value"]),
@@ -707,36 +730,42 @@ def stock_position(conn, entity_id: str) -> Dict[str, Any]:
 def stock_by_department(conn, entity_id: str) -> Dict[str, Any]:
     """Stock held in each department: the pharmacy's live batches (in the books since go-live) and the other
     department stores (lab, urology...) in royan_department_stock - on the shelves, not yet in the ledger until a
-    stock count confirms them (Hope's department stock was last maintained in 2021)."""
-    pharmacy = q1(conn, """SELECT COUNT(DISTINCT formulary_id) AS items, COUNT(*) AS batches,
-                                  COALESCE(SUM(quantity_on_hand * unit_cost),0) AS value,
+    stock count confirms them (Hope's department stock was last maintained in 2021). Values and counts are of stock in
+    date; what has expired is given apart."""
+    pharmacy = q1(conn, """SELECT COUNT(DISTINCT formulary_id) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)) AS items,
+                                  COUNT(*) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)) AS batches,
+                                  COALESCE(SUM(quantity_on_hand * unit_cost) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)),0) AS value,
                                   COALESCE(SUM(quantity_on_hand * unit_cost) FILTER (WHERE expiry_date < current_date),0) AS expired_value,
                                   COUNT(*) FILTER (WHERE expiry_date < current_date) AS expired_batches,
-                                  COUNT(*) FILTER (WHERE unit_cost IS NULL OR unit_cost <= 0) AS uncosted,
+                                  COUNT(*) FILTER (WHERE (unit_cost IS NULL OR unit_cost <= 0) AND (expiry_date IS NULL OR expiry_date >= current_date)) AS uncosted,
                                   MAX(updated_at) AS last_updated
                            FROM royan_inventory_batches WHERE quantity_on_hand > 0""")
-    books = q1(conn, "SELECT COALESCE(SUM(qty_remaining*unit_cost),0) AS v FROM fin_cost_layers WHERE legal_entity_id=%s", (entity_id,))
-    rows = [{"department": "PHARMACY", **pharmacy, "in_books": True, "books_value": books["v"], "source": "Pharmacy › Inventory"}]
-    for d in q(conn, """SELECT department, COUNT(DISTINCT item_name) AS items, COUNT(*) AS batches,
-                               COALESCE(SUM(quantity * unit_cost),0) AS value,
+    books = {r["department"]: r["v"] for r in q(conn, f"""SELECT COALESCE(p.department,'PHARMACY') AS department, SUM(l.qty_remaining*l.unit_cost) AS v
+                 FROM fin_cost_layers l JOIN fin_products p ON p.legal_entity_id=l.legal_entity_id AND p.sku=l.sku
+                 WHERE l.legal_entity_id=%s AND {inventory.LIVE_LAYER} GROUP BY 1""", (entity_id,))}
+    rows = [{"department": "PHARMACY", **pharmacy, "in_books": True, "books_value": books.get("PHARMACY", 0), "source": "Pharmacy › Inventory"}]
+    for d in q(conn, """SELECT department, COUNT(DISTINCT item_name) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)) AS items,
+                               COUNT(*) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)) AS batches, bool_or(in_books) AS in_books,
+                               COALESCE(SUM(quantity * unit_cost) FILTER (WHERE (expiry_date IS NULL OR expiry_date >= current_date)),0) AS value,
                                COALESCE(SUM(quantity * unit_cost) FILTER (WHERE expiry_date < current_date),0) AS expired_value,
                                COUNT(*) FILTER (WHERE expiry_date < current_date) AS expired_batches,
-                               COUNT(*) FILTER (WHERE unit_cost IS NULL OR unit_cost <= 0) AS uncosted,
+                               COUNT(*) FILTER (WHERE (unit_cost IS NULL OR unit_cost <= 0) AND (expiry_date IS NULL OR expiry_date >= current_date)) AS uncosted,
                                MAX(source_updated_at) AS last_updated, string_agg(DISTINCT source, ', ') AS source
-                        FROM royan_department_stock WHERE quantity > 0 GROUP BY department ORDER BY department"""):
-        rows.append({**d, "in_books": False, "books_value": 0,
+                        FROM royan_department_stock WHERE quantity > 0 AND is_active GROUP BY department ORDER BY department"""):
+        rows.append({**d, "in_books": bool(d["in_books"]), "books_value": books.get(d["department"], 0),
                      "source": "Hope stores (to be counted)" if "HOPE" in (d.get("source") or "") else d.get("source")})
     items = q(conn, """SELECT department, item_name, item_code, batch_number, expiry_date, quantity, unit_cost,
-                              quantity * COALESCE(unit_cost,0) AS value, (expiry_date < current_date) AS expired
-                       FROM royan_department_stock WHERE quantity > 0 ORDER BY department, item_name, expiry_date""")
+                              quantity * COALESCE(unit_cost,0) AS value, false AS expired
+                       FROM royan_department_stock WHERE quantity > 0 AND is_active AND (expiry_date IS NULL OR expiry_date >= current_date) ORDER BY department, item_name, expiry_date""")
     total = sum((money(r["value"]) for r in rows), ZERO)
     return {"departments": rows, "items": items, "total_value": total}
 
 
 def batch_list(conn, entity_id: str, sku: Optional[str] = None, expiring_within_days: Optional[int] = None,
-               department: Optional[str] = None):
+               department: Optional[str] = None, expired: bool = False):
+    """Batches in the books that are in date; `expired` gives the history instead, the latest to expire first."""
     p: List[Any] = [entity_id]
-    extra = ""
+    extra = " AND b.expiry_date < current_date" if expired else " AND (b.expiry_date IS NULL OR b.expiry_date >= current_date)"
     if department:
         extra += " AND p.department=%s"
         p.append(department)
@@ -751,7 +780,7 @@ def batch_list(conn, entity_id: str, sku: Optional[str] = None, expiring_within_
                        FROM fin_batches b LEFT JOIN fin_products p ON p.legal_entity_id=b.legal_entity_id AND p.sku=b.sku
                        LEFT JOIN fin_cost_layers l ON l.batch_id=b.id
                        WHERE b.legal_entity_id=%s {extra}
-                       GROUP BY b.id, p.name, p.department ORDER BY b.expiry_date NULLS LAST, b.sku""", p)
+                       GROUP BY b.id, p.name, p.department ORDER BY b.expiry_date {'DESC' if expired else 'NULLS LAST'}, b.sku""", p)
 
 
 def item_movements(conn, entity_id: str, sku: str, date_from: dt.date, date_to: dt.date):

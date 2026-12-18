@@ -50,7 +50,7 @@ TZ = ZoneInfo("Africa/Lagos")
 DEPARTMENTS = ["Doctors", "Nursing", "Pharmacy", "Laboratory", "Radiology", "Physiotherapy", "Front Desk",
                "Billing", "HMO", "Stores", "Finance", "Audit", "HR", "Operations", "Quality", "Management", "Admin"]
 DEPT_ROLES: Dict[str, set] = {
-    "Doctors": {"doctor"}, "Nursing": {"nurse"}, "Pharmacy": {"pharmacist", "pharm_tech"}, "Laboratory": {"lab"},
+    "Doctors": {"doctor"}, "Nursing": {"nurse"}, "Pharmacy": {"pharmacist", "pharm_tech"}, "Laboratory": {"lab", "lab_senior"},
     "Radiology": {"radiology", "scancare_marketing"}, "Physiotherapy": {"physiotherapist"}, "Front Desk": {"receptionist"},
     "Billing": {"cashier"}, "HMO": {"hmo"}, "Stores": {"store"}, "Audit": {"auditor"},
     "Finance": {"finance"}, "HR": {"hr"}, "Operations": {"ops"}, "Quality": {"quality_assurance"},

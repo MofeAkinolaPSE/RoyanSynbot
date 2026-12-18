@@ -83,7 +83,7 @@ def decode_jwt_token(token: str, required_role: str | None = None) -> dict:
 
 
 # The roles a role also counts as (pharmacy meeting, Dec 2026).
-IMPLIED_ROLES: dict = {"pharm_tech": ("pharmacist",)}
+IMPLIED_ROLES: dict = {"pharm_tech": ("pharmacist",), "lab_senior": ("lab",)}
 
 
 # An auditor sees everything and changes nothing: an account whose only role is "auditor" may not write, apart from

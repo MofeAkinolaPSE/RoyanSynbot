@@ -93,7 +93,7 @@ def _role_for_team(roles: List[str]) -> Optional[str]:
     """The HR record's canonical role: the one that decides the person's team."""
     team = dept_for_roles(roles)
     hit = DEPT_ROLES.get(team, set()) & set(roles)
-    return next(iter(hit), None)
+    return min(hit, default=None)       # "lab" before "lab_senior": the team's plain role
 
 
 def attach_profile(user_id: str, full_name: Optional[str] = None, unit: Optional[str] = None,

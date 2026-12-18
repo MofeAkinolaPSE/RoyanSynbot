@@ -1,14 +1,20 @@
-"""Taking a test / filler entry off a patient's record (walkthrough, 9 Dec 2026), admin and management only.
+"""Taking an entry off a patient's record (walkthrough, 9 Dec 2026): admin and management, and the laboratory's senior
+attendant for a lab test (client, 18 Dec 2026).
 
   POST /clinical/records/remove           {kind, id, reason}  archive the entry and everything under it, then delete it
+  GET  /clinical/records/charge?order_id=  the bill a lab test is on, and whether it can come off
   GET  /clinical/records/removed?patient_id=                   what was removed from a patient's record
   POST /clinical/records/removed/{id}/restore                  put it back, exactly as it was
 
 A real patient was used for training and filler lab tests, notes and scans landed on their record. Removing one
 takes it out of every list, the patient's history and the reports, so the true record is clean. Nothing is lost:
 the rows are kept whole in royan_removed_records with who removed them and why, and an audit event is written.
-A dispensed prescription cannot be removed (stock has moved): return the drug first. Bills are not touched: revise
-the bill if the entry was charged.
+A dispensed prescription cannot be removed (stock has moved): return the drug first.
+
+A lab test leaves finance with it: an unpaid charge comes off its bill (the bill is raised again without it, or voided
+when it was the only line), so Roy Books reverses it. Once money was received, or the claim went to the HMO, the test stays
+until the cashier has voided the receipt; admin and management may remove it and leave the bill as it is. For the other
+kinds the bill is not touched.
 """
 from __future__ import annotations
 
@@ -23,6 +29,7 @@ from src.middleware import require_role
 
 router = APIRouter(prefix="/clinical/records", tags=["Clinical records - removing test entries"])
 ROLES = ("admin", "management")
+LAB_REMOVERS = (*ROLES, "lab_senior")
 
 # kind -> (table, label sql, [(child table, fk column, [(grandchild table, fk column)])]); parents first, children after
 KINDS: Dict[str, Dict[str, Any]] = {
@@ -43,6 +50,56 @@ class RemoveBody(BaseModel):
     kind: str = Field(..., pattern="^(lab|scan|note|prescription)$")
     id: int
     reason: str = Field(..., min_length=5, max_length=500)
+    keep_charge: bool = False           # admin and management: leave a settled bill as it is
+
+
+def lab_charge(conn, order_id: int) -> Dict[str, Any]:
+    """The live bill a lab test is on. state: none | open (it can come off) | settled (money received, waived or claimed)."""
+    from src.fin.db import q1
+    r = q1(conn, """
+        SELECT i.id AS item_id, i.billing_id AS bill_id, b.bill_number, b.status, i.quantity * i.unit_price AS amount,
+               (SELECT COUNT(*) FROM royan_bill_items x WHERE x.billing_id = b.id AND x.id <> i.id) AS other_lines,
+               EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void') AS paid,
+               EXISTS (SELECT 1 FROM royan_insurance_claims c WHERE c.billing_id = b.id AND COALESCE(c.status, '') NOT IN ('rejected', 'draft')) AS claimed
+        FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+        WHERE i.source = 'lab_order' AND i.source_id = %s AND b.status <> 'void' ORDER BY i.id DESC LIMIT 1""", (str(order_id),))
+    if not r:
+        return {"state": "none"}
+    why = ("claimed" if r["claimed"] else "paid" if r["paid"] or r["status"] in ("paid", "partial") else
+           r["status"] if r["status"] not in ("pending", "disputed") else None)
+    return {"state": "settled" if why else "open", "why": why, "bill_id": r["bill_id"], "item_id": r["item_id"],
+            "bill_number": r["bill_number"], "amount": float(r["amount"] or 0), "other_lines": int(r["other_lines"])}
+
+
+_SETTLED = {"paid": "Money was received on bill {b}. The cashier voids the receipt first, then the test can be removed.",
+            "claimed": "Bill {b} was already claimed from the HMO. Finance withdraws the claim first, then the test can be removed."}
+
+
+def removal_message(charge: Dict[str, Any]) -> str:
+    return _SETTLED.get(charge.get("why") or "", "Bill {b} is settled. Finance changes the bill first, then the test can be removed."
+                        ).format(b=charge.get("bill_number"))
+
+
+def _take_off_bill(charge: Dict[str, Any], label: str, user: Dict[str, Any]) -> None:
+    """The bill without this line: raised again with the others, or voided when it was the only one. The books follow."""
+    from src.fin.db import q, tx
+    from src.routers.billing_hospital import BillReviseRequest, VoidRequest, revise_bill, void_bill
+    why = f"Lab test removed: {label}"[:200]
+    with tx() as conn:
+        keep = {int(r["id"]): float(r["quantity"] or 1) for r in q(conn, "SELECT id, quantity FROM royan_bill_items WHERE billing_id = %s AND id <> %s",
+                                                                   (charge["bill_id"], charge["item_id"]))}
+    if keep:
+        revise_bill(int(charge["bill_id"]), BillReviseRequest(keep=keep, reason=why), user)
+    else:
+        void_bill(int(charge["bill_id"]), VoidRequest(reason=why), user)
+
+
+@router.get("/charge")
+def removal_charge(order_id: int, user=Depends(require_role(*LAB_REMOVERS))):
+    from src.fin.db import tx
+    with tx() as conn:
+        c = lab_charge(conn, order_id)
+    return {**c, "message": removal_message(c) if c["state"] == "settled" else None}
 
 
 def _cols(conn, table: str) -> set:
@@ -58,11 +115,25 @@ def _rows(conn, table: str, col: str, ids: List[Any]) -> List[Dict[str, Any]]:
 
 
 @router.post("/remove")
-def remove_record(body: RemoveBody, user=Depends(require_role(*ROLES))):
+def remove_record(body: RemoveBody, user=Depends(require_role(*LAB_REMOVERS))):
     from src.fin.db import ex, q1, tx
+    boss = bool(set(user.get("roles") or []) & set(ROLES))
+    if not boss and (body.kind != "lab" or body.keep_charge):
+        raise HTTPException(status_code=403, detail="The Senior Lab Attendant removes lab tests; admin or management removes this")
     k = KINDS[body.kind]
     table = k["table"]
-    who = user.get("name") or user.get("sub")
+    who = user.get("name") or user.get("email") or user.get("sub")
+    charge: Dict[str, Any] = {"state": "none"}
+    if body.kind == "lab":
+        with tx() as conn:
+            order = q1(conn, "SELECT test_name FROM royan_lab_orders WHERE id = %s", (body.id,))
+            if not order:
+                raise HTTPException(status_code=404, detail="That test is not on the record (already removed?)")
+            charge = lab_charge(conn, body.id)
+        if charge["state"] == "settled" and not body.keep_charge:
+            raise HTTPException(status_code=409, detail=removal_message(charge))
+        if charge["state"] == "open":
+            _take_off_bill(charge, order["test_name"] or f"order {body.id}", user)
     with tx() as conn:
         row = q1(conn, f"SELECT to_jsonb(t) AS j, {k['label']} AS label FROM {table} t WHERE id = %s FOR UPDATE", (body.id,))
         if not row:
@@ -98,11 +169,19 @@ def remove_record(body: RemoveBody, user=Depends(require_role(*ROLES))):
                     ex(conn, f"DELETE FROM {gtable} WHERE {gfk} = ANY(%s)", (ids,))
             if fk in _cols(conn, ctable):
                 ex(conn, f"DELETE FROM {ctable} WHERE {fk} = %s", (body.id,))
+        if body.kind in ("lab", "scan"):
+            ex(conn, "DELETE FROM royan_result_reviews WHERE kind = %s AND order_id = %s", (body.kind, body.id))
         ex(conn, f"DELETE FROM {table} WHERE id = %s", (body.id,))
-    audit_event("record_entry_removed", {"kind": body.kind, "id": body.id, "label": row["label"], "reason": body.reason,
+    try:
+        from src.cache import invalidate_cache_tags
+        invalidate_cache_tags("hospital", "lab", "queue", "billing", "executive")
+    except Exception:
+        pass
+    audit_event("record_entry_removed", {"charge": charge,"kind": body.kind, "id": body.id, "label": row["label"], "reason": body.reason,
                                          "patient_id": rec.get("patient_id"), "archive_id": saved["id"]},
                 actor_id=user.get("sub"), subject_type=table, subject_id=str(body.id))
-    return {"ok": True, "archive_id": saved["id"], "label": row["label"]}
+    return {"ok": True, "archive_id": saved["id"], "label": row["label"],
+            "off_bill": charge["bill_number"] if charge["state"] == "open" else None}
 
 
 @router.get("/removed")

@@ -122,7 +122,7 @@ function StoreCard({ s, onDelivery, onOrder }: { s: Dict; onDelivery: (k: string
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat label="On the shelf" value={M(s.stock_value)} sub={`${N(s.items)} items`} />
           <Stat label="Received, 30 days" value={M(s.received_30d)} sub={`${N(s.deliveries_30d)} deliveries`} />
-          <Stat label="Expired on shelf" value={s.expired_value ? M(s.expired_value) : "—"} tone={s.expired_value ? "danger" : undefined} />
+          <Stat label="Expires within 90 days" value={s.expiring_value ? M(s.expiring_value) : "—"} tone={s.expiring_value ? "warn" : undefined} />
           <MonthBars months={s.months} />
         </div>
         {empty ? (

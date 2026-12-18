@@ -1,5 +1,6 @@
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
+import { CardRenewalPrompt } from "@/components/shared/PatientCard";
 import { HmoCover } from "@/components/hmo/HmoCover";
 import { MonthlyStrip, MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { ChangePayerDialog } from "@/components/shared/ChangePayer";
@@ -417,6 +418,7 @@ export default function FrontDesk() {
                       MRN: <Mrn v={selectedPatient.mrn} /> · {ageFromDob(selectedPatient.date_of_birth)} · {selectedPatient.gender ?? "—"}
                     </p>
                     <CardNumberPrompt patient={selectedPatient} className="mt-2" />
+                    <CardRenewalPrompt mrn={selectedPatient.mrn} name={`${selectedPatient.first_name} ${selectedPatient.last_name}`} privately={payerType === "private"} className="mt-2" />
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       {monthly && <MonthlyTag />}
                       <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setPayerOpen(true)}>{monthly ? "Change who pays" : "Change who pays, or put on monthly billing"}</button>

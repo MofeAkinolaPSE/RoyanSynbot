@@ -311,7 +311,7 @@ export default function Workstation() {
               <MetricTile label="Cash & bank" value={naira(x.finance?.cash)} icon={Receipt} loading={execQ.isLoading}
                           sub={x.finance?.cash_on ? `at ${asOf(x.finance.cash_on)}` : undefined} href="/finance/books/banking" />
               <MetricTile label="Pharmacy stock (cost)" value={naira(x.finance?.stock?.in_books ? x.finance.stock.books_value : x.finance?.stock?.shelf_value)} icon={Boxes}
-                          loading={execQ.isLoading} sub={x.finance?.stock?.expired_value ? `${naira(x.finance.stock.expired_value)} expired` : undefined} href="/finance/books/stock" />
+                          loading={execQ.isLoading} sub={x.finance?.stock?.expiring_90_value ? `${naira(x.finance.stock.expiring_90_value)} expires within 90 days` : undefined} href="/finance/books/stock" />
             </div>
             {top.length > 0 && (
               <Card className="border-warning/40 bg-warning/5">

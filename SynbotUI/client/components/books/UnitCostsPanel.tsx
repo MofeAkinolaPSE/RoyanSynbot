@@ -335,7 +335,7 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Input className="h-11 w-72 text-base" placeholder={pharmacy ? "Find a drug, batch or code" : "Find an item or batch"} value={filter} onChange={(e) => setFilter(e.target.value)} />
         <select className="h-11 rounded-md border-2 bg-background px-3 text-base font-medium" value={show} onChange={(e) => setShow(e.target.value)}>
-          <option value="">In date ({all.length})</option><option value="expired">Expired ({gone.length})</option><option value="nocost">Without a unit cost ({noCost})</option>
+          <option value="">In date ({all.length})</option>{gone.length > 0 && <option value="expired">Expired ({gone.length})</option>}<option value="nocost">Without a unit cost ({noCost})</option>
           <option value="noprice">Without a selling price</option><option value="loss">Selling at or below cost</option>
           <option value="notinbooks">Not in the books yet ({notInBooks})</option>
         </select>

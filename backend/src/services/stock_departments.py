@@ -9,7 +9,7 @@ Part 2 - where stock went, at cost, by department:
     otherwise the pharmacy counter (outpatients).
   * Used from the department stores: issues, expiries and damage in each store's own ledger
     (royan_department_stock_moves), at the cost recorded on the movement. Empty until the stores record them.
-Part 3 - what is still on the shelf, at cost: in date, expiring within 90 days, expired, no expiry recorded, and
+Part 3 - what is on the shelf, at cost: in date, expiring within 90 days, no expiry recorded (expired stock is history), and
 recalled or quarantined; and what was written off (expired, damaged) in the window.
 """
 from __future__ import annotations
@@ -117,9 +117,9 @@ def department_items(department: str, months: int = 12) -> Dict[str, Any]:
 
 
 _STATE = """CASE WHEN {s} IN ('RECALLED', 'QUARANTINED') THEN 'held'
-                 WHEN {e} IS NULL THEN 'no_expiry' WHEN {e} < current_date THEN 'expired'
+                 WHEN {e} IS NULL THEN 'no_expiry'
                  WHEN {e} < current_date + 90 THEN 'expiring' ELSE 'in_date' END"""
-STATES = {"in_date": "In date", "expiring": "Expires within 90 days", "expired": "Expired, still on the shelf",
+STATES = {"in_date": "In date", "expiring": "Expires within 90 days",
           "no_expiry": "No expiry recorded", "held": "Recalled or quarantined"}
 
 
@@ -135,10 +135,11 @@ def shelf(months: int = 12) -> Dict[str, Any]:
                    COUNT(*) FILTER (WHERE COALESCE(NULLIF(b.unit_cost, 0), ca.c, f.unit_cost, 0) = 0) AS no_cost
             FROM royan_inventory_batches b LEFT JOIN ca ON ca.formulary_id = b.formulary_id
             LEFT JOIN royan_drug_formulary f ON f.id = b.formulary_id
-            WHERE b.quantity_on_hand > 0 GROUP BY 1""")
+            WHERE b.quantity_on_hand > 0 AND (b.expiry_date IS NULL OR b.expiry_date >= current_date) GROUP BY 1""")
         stores = q(conn, f"""SELECT department, {_STATE.format(s="'AVAILABLE'", e='expiry_date')} AS state, COUNT(*) AS batches,
                                     SUM(quantity * COALESCE(unit_cost, 0)) AS value, COUNT(*) FILTER (WHERE COALESCE(unit_cost, 0) = 0) AS no_cost
-                             FROM royan_department_stock WHERE is_active AND quantity > 0 GROUP BY 1, 2""")
+                             FROM royan_department_stock WHERE is_active AND quantity > 0
+                               AND (expiry_date IS NULL OR expiry_date >= current_date) GROUP BY 1, 2""")
         written = q(conn, """SELECT department, move_type, SUM(abs(COALESCE(value, quantity * COALESCE(unit_cost, 0)))) AS value,
                                     COUNT(*) AS n
                              FROM royan_department_stock_moves WHERE move_type IN ('EXPIRED', 'DAMAGED')

@@ -467,12 +467,12 @@ def stock_vs_owed(user=Depends(verify_jwt)):
     suppliers = sorted(({"supplier": r.get("supplier_name") or "Unnamed supplier", "owed": float(r["total"]),
                          "overdue": float(sum(r["buckets"][1:], 0))} for r in ap["rows"] if float(r["total"]) > 0),
                        key=lambda r: -r["owed"])[:8]
-    return {"as_of": today, "stock": {"total": round(held, 2), "usable": round(held - expired, 2), "expired": round(expired, 2),
+    return {"as_of": today, "stock": {"total": round(held, 2), "usable": round(held, 2), "expired": round(expired, 2),
                                       "departments": depts},
             "owed": {"total": round(owed, 2), "overdue": round(overdue, 2), "buckets": ap.get("buckets"),
                      "bucket_totals": [float(x) for x in ap.get("bucket_totals") or []], "suppliers": suppliers,
                      "received_not_invoiced": round(float(grni or 0), 2)},
-            "cover": round((held - expired) / owed, 2) if owed > 0 else None,
+            "cover": round(held / owed, 2) if owed > 0 else None,
             "net": round(held - expired - owed, 2),
             "consumables_used_this_month": round(float(in_use or 0), 2)}
 

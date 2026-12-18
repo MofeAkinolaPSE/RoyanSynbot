@@ -1,7 +1,7 @@
 /**
  * Stock by department, and what is left (tracker 6.7 parts 2 and 3). Where the stock went at cost: given to each
  * department's patients (by where the patient was when it was dispensed), used from the department stores, written
- * off; and what is still on the shelf, in date, expiring or expired. A department opens the items behind it.
+ * off; and what is still on the shelf, in date or expiring soon. A department opens the items behind it.
  * GET /dashboard/stock-departments (services/stock_departments.py).
  */
 import { useMemo, useState } from "react";
@@ -21,7 +21,7 @@ const N = (v: any) => Number(v ?? 0).toLocaleString(undefined, { maximumFraction
 const long = (v?: string) => (v ? new Date(`${String(v).slice(0, 10)}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
 // Shelf states are states, not series: the reserved status inks, each with its label in the table.
 const STATE_CLS: Record<string, string> = {
-  in_date: "bg-emerald-500", expiring: "bg-amber-500", expired: "bg-red-500", no_expiry: "bg-slate-400", held: "bg-purple-500",
+  in_date: "bg-emerald-500", expiring: "bg-amber-500", no_expiry: "bg-slate-400", held: "bg-purple-500",
 };
 
 function Fig({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -130,7 +130,7 @@ export function StockDepartmentsPanel() {
         <Fig label="Given to patients, at cost" value={M(t.given)} sub={`${long(d.from)} to ${long(d.to)}`} />
         <Fig label="Used from department stores" value={M(t.store_used)} sub={d.store_moves ? `${N(d.store_moves)} movements` : "none recorded yet"} />
         <Fig label="Written off" value={M(Number(t.written_off ?? 0))} sub="expired or damaged, from the store ledgers" />
-        <Fig label="On the shelf now, at cost" value={M(st.total)} sub={`${M(st.expired)} expired · ${M(st.expiring)} expiring in 90 days`} />
+        <Fig label="On the shelf now, at cost" value={M(st.total)} sub={`in date · ${M(st.expiring)} expiring in 90 days`} />
       </div>
 
       <div>

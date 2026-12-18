@@ -34,8 +34,7 @@ export function StockVsOwedTab() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Tile label="Stock held (usable, at cost)" value={naira(s.usable)} note={s.expired > 0 ? `plus ${naira(s.expired)} expired on the shelves` : undefined}
-          tone={s.expired > 0 ? "warn" : undefined} />
+        <Tile label="Stock held (in date, at cost)" value={naira(s.usable)} />
         <Tile label="Owed to suppliers" value={naira(o.total)} note={o.overdue > 0 ? `${naira(o.overdue)} past due` : "nothing past due"}
           tone={o.overdue > 0 ? "warn" : undefined} />
         <Tile label="Stock minus what is owed" value={naira(data.net)}
@@ -47,17 +46,15 @@ export function StockVsOwedTab() {
           <CardHeader className="pb-2"><CardTitle className="text-sm">Stock by store (at cost)</CardTitle></CardHeader>
           <CardContent className="p-0">
             <Table>
-              <TableHeader><TableRow><TableHead>Store</TableHead><TableHead className="text-right">Value</TableHead><TableHead className="text-right">Expired</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Store</TableHead><TableHead className="text-right">Value</TableHead></TableRow></TableHeader>
               <TableBody>
                 {s.departments.map((d: any) => (
                   <TableRow key={d.department}>
                     <TableCell>{deptName(d.department)}</TableCell>
                     <TableCell className="text-right tabular-nums">{naira(d.value)}</TableCell>
-                    <TableCell className="text-right tabular-nums text-muted-foreground">{d.expired_value ? naira(d.expired_value) : "-"}</TableCell>
                   </TableRow>
                 ))}
-                <TableRow><TableCell className="font-semibold">Total</TableCell><TableCell className="text-right font-semibold tabular-nums">{naira(s.total)}</TableCell>
-                  <TableCell className="text-right tabular-nums text-muted-foreground">{s.expired ? naira(s.expired) : "-"}</TableCell></TableRow>
+                <TableRow><TableCell className="font-semibold">Total</TableCell><TableCell className="text-right font-semibold tabular-nums">{naira(s.total)}</TableCell></TableRow>
               </TableBody>
             </Table>
           </CardContent>

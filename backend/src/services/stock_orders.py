@@ -412,8 +412,8 @@ def by_store(limit: int = 8) -> Dict[str, Any]:
         ph_months = q(conn, """SELECT to_char(received_date, 'YYYY-MM') AS month, SUM(amount) AS value FROM fin_hist_purchase_lines
                                WHERE received_date >= %s AND received_date <= %s GROUP BY 1 ORDER BY 1""", (six, t))
         ph_shelf = q1(conn, """SELECT COALESCE(SUM(quantity_on_hand * unit_cost),0) AS value, COUNT(DISTINCT formulary_id) AS items,
-                                      COALESCE(SUM(quantity_on_hand * unit_cost) FILTER (WHERE expiry_date < current_date),0) AS expired
-                               FROM royan_inventory_batches WHERE quantity_on_hand > 0""")
+                                      COALESCE(SUM(quantity_on_hand * unit_cost) FILTER (WHERE expiry_date <= current_date + 90),0) AS expiring
+                               FROM royan_inventory_batches WHERE quantity_on_hand > 0 AND (expiry_date IS NULL OR expiry_date >= current_date)""")
         names = _names(conn, [r["created_by"] for r in ph_orders])
 
         # Department stores --------------------------------------------------------------------------------
@@ -451,8 +451,8 @@ def by_store(limit: int = 8) -> Dict[str, Any]:
                                FROM royan_department_stock_moves WHERE move_type='RECEIVE' AND created_at >= %s GROUP BY 1, 2 ORDER BY 2""", (six,))
         st_shelf = {r["department"]: r for r in q(conn, """
             SELECT department, COALESCE(SUM(quantity * COALESCE(unit_cost,0)),0) AS value, COUNT(DISTINCT item_name) FILTER (WHERE quantity > 0) AS items,
-                   COALESCE(SUM(quantity * COALESCE(unit_cost,0)) FILTER (WHERE expiry_date < current_date),0) AS expired
-            FROM royan_department_stock WHERE is_active GROUP BY department""")}
+                   COALESCE(SUM(quantity * COALESCE(unit_cost,0)) FILTER (WHERE expiry_date <= current_date + 90),0) AS expiring
+            FROM royan_department_stock WHERE is_active AND (expiry_date IS NULL OR expiry_date >= current_date) GROUP BY department""")}
 
     def months(rows) -> List[Dict[str, Any]]:
         have = {r["month"]: _f(r["value"]) for r in rows}
@@ -469,7 +469,7 @@ def by_store(limit: int = 8) -> Dict[str, Any]:
                 "last_delivery": (stats or {}).get("last"), "received_30d": round(_f((stats or {}).get("v30")), 2),
                 "deliveries_30d": int((stats or {}).get("n30") or 0),
                 "stock_value": round(_f((shelf or {}).get("value")), 2), "items": int((shelf or {}).get("items") or 0),
-                "expired_value": round(_f((shelf or {}).get("expired")), 2),
+                "expiring_value": round(_f((shelf or {}).get("expiring")), 2),
                 "flags": int(fl.get("n") or 0), "flags_warn": int(fl.get("warn") or 0),
                 "months": months(month_rows), "orders": orders_, "deliveries": deliv}
 

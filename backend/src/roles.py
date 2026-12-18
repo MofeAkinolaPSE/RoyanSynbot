@@ -29,6 +29,9 @@ ROLE_CATALOG: List[Dict[str, Any]] = [
               "the pharmacist's. A lower price for a patient is a discount request an admin approves."},
     {"key": "lab", "label": "Laboratory", "team": "Laboratory",
      "about": "Lab worklist: samples, results and verification."},
+    {"key": "lab_senior", "label": "Senior Lab Attendant", "team": "Laboratory",
+     "about": "Everything the Laboratory role does, and may remove a test: the order and its results leave the patient's record "
+              "and the charge comes off the bill. Laboratory is ticked with it."},
     {"key": "radiology", "label": "Radiology", "team": "Radiology",
      "about": "Imaging worklist and report entry."},
     {"key": "scancare_marketing", "label": "Scancare Marketing", "team": "Radiology",
@@ -84,6 +87,8 @@ def normalize(roles: List[str] | None, *, allow_legacy: bool = False) -> List[st
     bad = sorted(values - allowed)
     if bad:
         raise ValueError(f"Unknown role{'s' if len(bad) > 1 else ''}: {', '.join(bad)}")
+    if "lab_senior" in values:          # holds both, so every place that asks for the laboratory finds them
+        values.add("lab")
     if len(values) > 1:
         values.discard("viewer")
     if SIGNING_TABLET in values and len(values) > 1:
