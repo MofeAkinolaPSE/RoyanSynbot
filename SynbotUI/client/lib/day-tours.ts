@@ -69,8 +69,8 @@ const DAYS: Record<string, DayStep[]> = {
       body: "Search first - most patients are already in the system. Then fill in today's visit and issue the ticket.",
       points: [
         "Search by name, phone or MRN; try another spelling before deciding they are new.",
-        "Choose the visit type - General consultation, Specialist clinic (pick the clinic), Antenatal, Immunisation, Procedure, Lab test only or Scan only. The fee for that visit type is shown before you issue the ticket.",
-        "Choose the Payer: Private, HMO / Insurance, or RHS (Staff) for Royan staff - billed to the staff scheme, never paid at the till.",
+        "Choose the visit type - General consultation, Specialist clinic (pick the clinic), Antenatal, Immunisation, Dressing (major or minor), Procedure, Lab test only or Scan only. The fee for that visit type is shown before you issue the ticket.",
+        "Choose the Payer: Private, Monthly billing, HMO / Insurance, or RHS (Staff) for Royan staff - billed to the staff scheme, never paid at the till. Every queue shows what you choose here, so check it: Change who pays corrects it.",
         "Choose the Doctor (doctors on seat, with their room and how many are waiting) and the Priority, type the complaint, then Register Encounter & Issue Ticket.",
         "A private patient pays the consultation at the cashier first; the queue shows Pay first at cashier until they do.",
         "Already on the queue means they are checked in today - do not register them twice.",
@@ -125,7 +125,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "The consultation",
       href: "/hospital/doctor",
       body: "Begin opens the patient's consultation: Summary, Vitals (the nurse's), Results, Notes, Orders, Prescribe and Referral.",
-      points: ["Notes: the SOAP note - Subjective, Objective, Assessment, Plan.", "Each section stays open while you type; Continue to the next section when ready.", "Add diagnosis: type the condition in words; the ICD-10 code fills itself.", "Sign note when finished; corrections are made later with Amend."],
+      points: ["Notes: the SOAP note - Subjective, Objective, Assessment, Plan.", "Each section stays open while you type; Continue to the next section when ready.", "Add diagnosis: type the condition in words; the ICD-10 code fills itself.", "Sign note when finished; to change it later open it and press Modify this note.", "Enter goes to the next section; Tab or Next box goes to the next box."],
     },
     {
       title: "Order tests, scans and drugs",
@@ -137,7 +137,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Finish the visit",
       href: "/hospital/queue",
       body: "After the consultation the patient pays at the cashier, then goes for lab, scan or pharmacy.",
-      points: ["End consultation when you are done.", "End - see again with results: the patient comes back to you when the results are in.", "Discharge summary: written in the consultation (or on the ward bed) and printed for the patient."],
+      points: ["End consultation when you are done.", "Tests still out: Waits for results keeps the patient here, Returns for results lets them go home. Resume consultation carries on with the same visit.", "Discharge summary: written in the consultation (or on the ward bed) and printed for the patient."],
     },
     {
       title: "Read results as the printed report",
@@ -187,7 +187,7 @@ const DAYS: Record<string, DayStep[]> = {
     {
       title: "The nursing record",
       href: "/hospital/nurse",
-      body: "Open a patient for their nursing record: Notes, Vitals, Flowsheet, Fluid Balance, Care Plans and MAR.",
+      body: "Open a patient for their nursing record: Notes, Vitals, Flowsheet, Fluid Balance, Care Plans and Drug chart.",
       points: ["Notes are free text: write and Save note.", "Show me how in the record walks you through it."],
     },
     {
@@ -225,7 +225,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Take a payment",
       href: "/hospital/billing",
       body: "Open the patient's bill on Bills.",
-      points: ["Record Payment: the amount owed is filled in; choose Cash, POS, Transfer or Card and save.", "Receipt or Print Invoice for the patient.", "Lab, scan and pharmacy can serve the patient once the bill is paid."],
+      points: ["Receive: the amount owed is filled in; choose Cash, POS, Transfer or Card and save. A visit billed in parts is joined into one bill first.", "Saved the wrong method? Change, beside the payment, puts it right.", "Monthly billing tab: patients who pay once a month.", "Receipt or Print Invoice for the patient.", "Lab, scan and pharmacy can serve the patient once the bill is paid."],
     },
     {
       title: "Part payments",
@@ -334,7 +334,7 @@ const DAYS: Record<string, DayStep[]> = {
       title: "Orders waiting",
       href: "/hospital/lab",
       body: "Order Queue: the doctors' orders as they are placed. STAT and urgent orders sort to the top.",
-      points: ["Sent from the front desk: Lab test only patients. Add the tests they ask for and Send to cashier."],
+      points: ["Sent from the front desk: Lab test only patients. Add the tests they ask for and Send to cashier.", "Order tests: for a patient who comes straight to you. Add every test, then order them together on one bill.", "Each row says OPD or IPD and who pays. From and To find the tests of any days."],
     },
     {
       title: "Take and receive the sample",

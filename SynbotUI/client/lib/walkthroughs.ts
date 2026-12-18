@@ -277,7 +277,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "The nursing record",
-        body: "Open a patient for Notes, Vitals, Flowsheet, Fluid Balance, Care Plans and MAR. Show me how inside the record walks you through it.",
+        body: "Open a patient for Notes, Vitals, Flowsheet, Fluid Balance, Care Plans and Drug chart. Show me how inside the record walks you through it.",
       },
       {
         title: "Move, bill and send home",
@@ -488,7 +488,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Record Payment",
-        body: "The amount owed is filled in. Choose Cash, POS, Transfer or Card and save, then Receipt or Print Invoice for the patient. Once paid, the doctor, lab, Scancare and the pharmacy can serve them.",
+        body: "The amount owed is filled in. Choose Cash, POS, Transfer or Card (nothing is chosen for you) and save, then Receipt or Print Invoice for the patient. Once paid, the doctor, lab, Scancare and the pharmacy can serve them.",
         anchor: "billing-record-payment",
         action: "observe",
         caution: true,
@@ -595,7 +595,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Place orders from the Plan",
         body:
-          "Choose Medication, Allergy, Immunisation, Lab, Radiology or Procedure, and pick from the catalogue. Orders are held with the note and sent only when you sign.",
+          "Choose Medication, Allergy, Immunisation, Lab, Radiology or Procedure, and pick from the catalogue. Orders go out when you sign, or at once with Send now.",
         anchor: "soap-order-bar",
         action: "click",
         cue: "Click any order type to open its dialog",
