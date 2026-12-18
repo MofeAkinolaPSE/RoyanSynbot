@@ -305,10 +305,11 @@ id: paper-notes
 menu: Queue & Flow
 route: /hospital/queue
 roles: doctor, nurse, receptionist, pharmacist, cashier, admin, management, ops
-keywords: upload note, upload document, upload doctor's note, doctor's sheet, continuation sheet, physician writes on paper, paper prescription, enter prescription, scanned note, scan
+keywords: upload note, uploaded notes, view uploaded note, see the uploaded note, upload document, upload doctor's note, doctor's sheet, continuation sheet, physician writes on paper, paper prescription, enter prescription, scanned note, scan
 
 **The doctor wrote on paper** (a continuation sheet):
 - **Upload the page**: press **Upload note** on the patient's queue row, or **Upload doctor's note** in the consultation or the visit's record. The computer's folders open: choose the scanned page (picture or PDF, up to 5 MB), check the doctor and the date, then press **Upload**. It is kept on that visit, and the pharmacy can open it.
+- **Read an uploaded page**: open the patient in **Patients (PCE)**. **Uploaded notes** is at the top of the **Cover Sheet** and of the **Notes** tab, and under **Notes** in the consultation. Press one to read it; **Enlarge** makes it bigger, **Newer** and **Older** move between pages.
 - **Enter the prescription**: **Dispensing** lists **Physician and specialist patients today**. Press **Open the sheet** to read it, then **Enter prescription**: the doctor, then each drug with its quantity. Dispense as usual; a private patient pays and an HMO patient signs. For a patient on admission, use **Paper prescription**.
 - **No drugs prescribed**: when uploading the sheet from the queue, tick that the doctor has finished, and the visit moves on.
 

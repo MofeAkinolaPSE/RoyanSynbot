@@ -3,6 +3,7 @@ import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { showPaymentNeeded } from "@/lib/pay-first";
 import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/shared/OrderLines";
 import { openScannedNote, ScannedNoteDialog } from "@/components/patient/ScannedNotes";
+import { UploadedNotes } from "@/components/patient/UploadedNotes";
 import { ConsentDialog, consentPrintUrl, consentTitle } from "@/components/patient/ConsentDialog";
 import { useState, useMemo, useEffect } from "react";
 import { plainPreview } from "@/components/shared/RichTextEditor";
@@ -1356,6 +1357,9 @@ export default function PatientProfile() {
           )}
 
           {/* ── Tab: Cover Sheet ── */}
+          {(mainTab === "timeline" || mainTab === "notes") && (
+            <UploadedNotes patientId={patientNumId} encounterId={data?.active_encounter?.id} showEmpty={mainTab === "notes"} onUpload={() => setDocUploadOpen(true)} className="mb-3" />
+          )}
           {mainTab === "timeline" && (
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-2.5 sm:p-3.5 dark:border-border dark:bg-muted/20">
               {/* Active Problems */}
@@ -2617,7 +2621,7 @@ export default function PatientProfile() {
             onClick={() => setDocUploadOpen(true)}
           >
             <Upload className="h-3.5 w-3.5" />
-            Add scanned note or document
+            Upload doctor's note or document
           </Button>
 
           <Button

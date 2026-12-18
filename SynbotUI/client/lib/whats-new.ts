@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.4", title: "Read the uploaded notes on the patient's record", roles: ["doctor", "nurse", "pharmacist", "receptionist", "admin"], href: "/hospital/patients", guide: "guide:/hospital/patients",
+    body: "Open the patient in Patients (PCE): Uploaded notes is at the top of the Cover Sheet and of the Notes tab. Press one to read the page there, enlarge it or go to the next. Doctors see the same list under Notes in the consultation." },
   { date: "2026-12-18.3", title: "Send a patient to another clinic", roles: ["doctor", "nurse", "receptionist", "pharmacist", "cashier"], href: "/hospital/queue", guide: "guide:/hospital/queue",
     body: "The patient saw the GP and must see the physician today? Press Send to clinic on the queue, or Send to another clinic in the consultation. The visit and its number stay the same. Nobody ends the visit or registers the patient again." },
   { date: "2026-12-18.3", title: "Dispense for a physician who writes on paper", roles: ["pharmacist"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
