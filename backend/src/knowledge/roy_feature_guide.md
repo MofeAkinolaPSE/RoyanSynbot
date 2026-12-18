@@ -204,7 +204,7 @@ Tabs across the top: **Cover Sheet**, **Problems**, **Meds**, **Orders**, **Note
 - Change phone, address or other details: **Edit Patient Info**, then **Save Changes**. A wrong name, gender or date of birth: ask an administrator.
 - Bills for this patient: **View Billing**.
 - Uploaded files (scans, PDFs) migrated from the old system are listed but cannot be opened. Only the list came across. This applies to document files only. Migrated notes, lab results and imaging reports open normally.
-- **Scanned notes**: photograph or scan a paper note and add it to the visit (picture or PDF, up to 5 MB). It opens from the visit story, the stay and **Documents**. Only the person who added it, or an admin, can remove it.
+- **Scanned notes**: press **Upload doctor's note** and choose the scanned page from the computer (picture or PDF, up to 5 MB). It opens from the visit story, the stay and **Documents**. Only the person who added it, or an admin, can remove it.
 - **Several at once**: when prescribing or ordering tests, press **Add another** to make a list, then send them together.
 - **Consent form**: choose the type, the procedure and the witness, say who signed the paper form and whether they agreed or refused, and save. Risks and alternatives are optional.
 
@@ -300,17 +300,17 @@ keywords: send to clinic, send to another clinic, refer to physician, internal r
 - What the first doctor ordered stays with the lab and the pharmacy. Sending them back to a clinic they already saw on this visit charges nothing.
 - A patient in a bed is not sent: add the specialist's visit from the bed panel.
 
-## Doctors who write on paper (Doctors' Sheets)
+## Doctors who write on paper (Upload note)
 id: paper-notes
-menu: Doctors' Sheets
-route: /hospital/paper-notes
+menu: Queue & Flow
+route: /hospital/queue
 roles: doctor, nurse, receptionist, pharmacist, cashier, admin, management, ops
-keywords: doctor's sheet, doctors' sheets, continuation sheet, physician writes on paper, paper prescription, enter prescription, scanned note, take a picture, photograph
+keywords: upload note, upload document, upload doctor's note, doctor's sheet, continuation sheet, physician writes on paper, paper prescription, enter prescription, scanned note, scan
 
 **The doctor wrote on paper** (a continuation sheet):
-- **Photograph it**: open **Doctors' Sheets** on a phone, find the patient, press **Add**, then **Take a picture with this phone**. Or press **Doctor's sheet** on the queue. It is kept on the patient's record.
-- **Enter the prescription**: **Dispensing** lists **Physician and specialist patients today**. Press **Open the sheet** to read it, then **Enter prescription**: the doctor, then each drug with its quantity. Dispense as usual; a private patient pays and an HMO patient signs. **Paper prescription** does the same for anybody on today's queue or in a bed.
-- **No drugs prescribed**: when adding the sheet, tick that the doctor has finished, and the visit moves on.
+- **Upload the page**: press **Upload note** on the patient's queue row, or **Upload doctor's note** in the consultation or the visit's record. The computer's folders open: choose the scanned page (picture or PDF, up to 5 MB), check the doctor and the date, then press **Upload**. It is kept on that visit, and the pharmacy can open it.
+- **Enter the prescription**: **Dispensing** lists **Physician and specialist patients today**. Press **Open the sheet** to read it, then **Enter prescription**: the doctor, then each drug with its quantity. Dispense as usual; a private patient pays and an HMO patient signs. For a patient on admission, use **Paper prescription**.
+- **No drugs prescribed**: when uploading the sheet from the queue, tick that the doctor has finished, and the visit moves on.
 
 ## Changing a signed note (Modify this note)
 id: note-addendum
@@ -437,7 +437,7 @@ Tabs: **Prescriptions** and **Returns**.
 - **Drugs on this visit** is one folded line at the top: how many to give, given in part, given and cancelled. **Show all** opens the list with the dose, quantity and status of each; click a line to switch to that drug. **Next drug** goes to the next one waiting, and giving a drug moves on by itself.
 - **Admitted patients**: a drug written on the ward, or entered from a paper prescription, joins the same stay. Each issue names the nurse collecting it and goes on the bill. When the full quantity is issued the drug shows as given; more can still be issued if the doctor continues it. The **On the ward** filter lists every drug of the patients in beds.
 - **The patient is going home and some drugs were only given in part**: press **Nothing more to give**. What was issued stays on the bill and nothing is added. A drug never given is given or marked **Not given**. "Given in part" does not stop the bill or the discharge; only money owed does.
-- **Paper prescription**: for a doctor who wrote on paper. Choose the patient from today's queue or from those in a bed, the doctor, then each drug with its quantity; **Add another drug** for the next one.
+- **Paper prescription**: for a doctor who wrote on paper, for patients on admission only. Choose the patient from the list of those in a bed, the doctor, then each drug with its quantity; **Add another drug** for the next one.
 - **Broken or wasted stock**: Pharmacy Inventory, open the drug, take the quantity out of its batch with the reason **Broken**.
 - Check, choose the batch (Auto FEFO is recommended), tick **Counselling given**, and click **Dispense**. Change the quantity for a part supply. A batch under recall is never offered.
 - If an allergy or interaction warning appears, **Override & Dispense** records your reason.

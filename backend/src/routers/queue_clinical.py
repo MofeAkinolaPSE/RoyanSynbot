@@ -947,11 +947,11 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
     # A vaccine needs no visit first: it is paid for here, then the immunisation clinic gives it (client, 17 Dec 2026).
     if any((s["category"] or "") != "immunisation" for s in others.values()) and not _find_active_encounter(payload.patient_id):
         raise HTTPException(status_code=422, detail="This patient has no open visit. Register them at the front desk first, then add the service.")
-    if (payload.paper_prescriber or "").strip() and not _find_active_encounter(payload.patient_id):
-        # a patient on admission or on today's queue, e.g. the physician's clinic; nobody else, to avoid a mix-up (client, 18 Dec 2026)
+    if (payload.paper_prescriber or "").strip() and not (_find_active_encounter(payload.patient_id) or {}).get("clinic_specialty"):
+        # a patient on admission, or one of today's physician and specialist patients; nobody else, to avoid a mix-up (client, 18 Dec 2026)
         with _tx() as conn:
             if not _q(conn, "SELECT 1 FROM royan_beds WHERE current_patient_id = %s LIMIT 1", (payload.patient_id,)):
-                raise HTTPException(status_code=422, detail="This patient is not on the queue or in a bed. Register them at the front desk first.")
+                raise HTTPException(status_code=422, detail="A paper prescription is for a patient on admission, or for a patient of the physician or another specialist clinic today.")
     # The medicines as prescriptions for the pharmacy to dispense - made ready before the visit opens, so a bad row
     # is a message here and not a visit left with nothing on it.
     rx_rows = []

@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Camera, FileImage, Loader2, Upload, X } from "lucide-react";
+import { FileImage, Loader2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -40,8 +40,11 @@ export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, 
   const [busy, setBusy] = useState(false);
   const [finish, setFinish] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
-  const camera = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (open) { setKind("physician_note"); setBy(writtenBy ?? ""); setFinish(false); setOn(today()); setComment(""); setFiles([]); } }, [open]);      // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setKind("physician_note"); setBy(writtenBy ?? ""); setFinish(false); setOn(today()); setComment(""); setFiles([]); }
+    // The computer's folders open at once; the window behind them stays for the date and the doctor (client, 18 Dec 2026).
+    const t = open ? setTimeout(() => pick.current?.click(), 250) : undefined;
+    return () => clearTimeout(t);
+  }, [open]);      // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -87,7 +90,7 @@ export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Add a scanned note</DialogTitle>
+          <DialogTitle>Upload a doctor's note</DialogTitle>
           <DialogDescription>{[patientName, visitLabel].filter(Boolean).join(" · ") || "Kept on the patient's record."}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -95,12 +98,9 @@ export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, 
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void add(e.dataTransfer.files); }}
             className="flex w-full flex-col items-center gap-1 rounded-md border-2 border-dashed p-6 text-sm hover:border-primary hover:bg-primary/5">
             {busy ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6 text-primary" />}
-            <span className="font-medium">Choose the scanned page, or drop it here</span>
+            <span className="font-medium">Choose the file from this computer, or drop it here</span>
             <span className="text-xs text-muted-foreground">Pictures or PDF, up to 5 MB each. Photos are made smaller for you.</span>
           </button>
-          <Button type="button" variant="outline" className="h-11 w-full gap-2" disabled={busy} onClick={() => camera.current?.click()}><Camera className="h-5 w-5" /> Take a picture with this phone</Button>
-          <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Camera"
-            onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
           <input ref={pick} type="file" multiple accept="image/*,application/pdf" className="hidden" aria-label="Scanned pages"
             onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
           {files.length > 0 && (
@@ -137,7 +137,7 @@ export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button disabled={!files.length || busy || save.isPending} onClick={() => save.mutate()}>
-            {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{files.length > 1 ? `Save ${files.length} pages` : "Save"}</Button>
+            {save.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{files.length > 1 ? `Upload ${files.length} pages` : "Upload"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

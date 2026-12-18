@@ -32,7 +32,7 @@ import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { PatientCprsPanel } from "@/components/PatientCprsPanel";
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
 import { ScannedNoteDialog } from "@/components/patient/ScannedNotes";
-import { Camera, Share2 } from "lucide-react";
+import { Share2, Upload } from "lucide-react";
 import { NotesToFinish } from "@/components/soap/NotesToFinish";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
@@ -634,9 +634,9 @@ export default function ClinicalQueue() {
             <Share2 className="h-3.5 w-3.5" /> Send to clinic
           </Button>
         )}
-        {enc.clinic_specialty && enc.status !== "discharged" && (
-          <Button size="sm" variant="outline" className={btn} title="Photograph or scan what the doctor wrote on paper" onClick={() => setSheetEnc(enc)}>
-            <Camera className="h-3.5 w-3.5" /> Doctor's sheet
+        {enc.status !== "discharged" && (
+          <Button size="sm" variant="outline" className={btn} title="Upload what the doctor wrote on paper, from this computer, to this visit" onClick={() => setSheetEnc(enc)}>
+            <Upload className="h-3.5 w-3.5" /> Upload note
           </Button>
         )}
         <RemoveVisitButton encounterId={enc.id} label={`${enc.patient_name} · ${enc.queue_number ?? enc.id}`} compact />
