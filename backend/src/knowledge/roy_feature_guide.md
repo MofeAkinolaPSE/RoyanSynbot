@@ -158,7 +158,7 @@ keywords: card renewal, renew card, card expired, new card number, registration 
 - **Lab test only / Scan only**: the patient goes straight to the lab or Scancare, who add the tests and send them to the cashier.
 - **Antenatal / Immunisation**: the patient appears on that clinic's queue for today (MCH / OB-GYN, Immunisation).
 - **Log a complaint**: takes down a patient's complaint for Quality & Safety - patient, how they complained, department and what happened. You see only the reference number afterwards; the register is confidential.
-- **Consultation** is a search box: type the specialty (e.g. Physician) to find its first-visit and follow-up fee. It also finds **circumcision** and **dressings** with their prices; choosing one changes the visit type. The prices are kept on the Fee Schedule.
+- **Consultation** is a search box: type the specialty (e.g. Physician) to find its first-visit and follow-up fee. It also finds **circumcision** and **dressings** with their prices; choosing one changes the visit type. The prices are kept on the Fee Schedule. The physician's fee is our own price for any patient who pays it themselves, HMO patients too; when the HMO pays, it is that HMO's agreed price.
 - Only doctors are offered as doctors. If someone who is not a doctor is listed, an administrator, management or HR uses **Edit doctors** and **Not a doctor** (**Put back** undoes it).
 - **Consulting rooms today** (right): as each doctor arrives, click **Assign a doctor** next to a room and type their name. The cross frees the room.
 - **Pharmacy approvals waiting** is always on the right: tick to approve, cross to reject.
