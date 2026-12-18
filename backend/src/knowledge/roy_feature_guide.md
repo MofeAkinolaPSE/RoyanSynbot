@@ -552,13 +552,19 @@ id: wards-beds
 menu: Patients & Ward > Wards & Beds
 route: /hospital/wards
 roles: admin, ops, nurse, doctor, management, physiotherapist
-keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, choose ward, choose bed, transfer, move patient, change bed, bill the stay, ward bill, room charge, nights, inpatient, bed maintenance, reserve bed, add ward, add bed, discharge summary
+keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, choose ward, choose bed, transfer, move patient, change bed, bill the stay, ward bill, room charge, nights, inpatient, nursing fee, oxygen, meals, feeding, breakfast, lunch, dinner, specialist visit, consultant fee, consumables, bed maintenance, reserve bed, add ward, add bed, discharge summary
 
 Tabs: **Ward Overview** and **Bed Detail**.
 - Admitting: the doctor clicks **Request Admission** in the consultation. The nurse chooses the ward and bed (**Choose ward & bed** on the Nursing Station, or a free bed here) and confirms the admission.
 - Bed status: **Mark Available**, **Mark Maintenance**, **Mark Reserved**. Sending the patient home and emptying the bed is one step: **Discharge patient** on the bed.
-- Billing the stay: on the occupied bed, **Running charges** lists the nights and the ward's charges, and **Not billed yet** shows what is on no bill so far (nights at the bed's rate, charges added, drugs issued, tests). **Bill the stay so far** puts it on a bill for the cashier, or for the HMO; do it daily or whenever the family wants to pay. **Discharge patient** bills whatever is left by itself, and waits until the patient's part is paid.
+- Billing the stay: on the occupied bed, **Bill for this stay so far** lists the nights, the daily nursing fee, drugs issued, tests, scans and what the ward added, and **Not billed yet** shows what is on no bill so far. **Generate bill** puts it on a bill for the cashier, or for the HMO; do it daily or whenever the family wants to pay. **Discharge patient** bills whatever is left by itself, and waits until the patient's part is paid.
 - On the bed, the doctor has **Ward round note** (write today's note, earlier notes are under it), **Prescribe**, **Order lab**, **Order scan**, **Results** and **Surgery** (search the operation, book it, and the theatre case opens). The activity page shows the whole stay: vitals, notes, drugs, tests and charges.
+- **Nursing fee** (ward rounds, nursing, giving medicines): charged by itself for every night in the bed, at the price of NURSING FEE (PER DAY) on the Fee Schedule or the payer's agreed price. An HMO with no agreed price for it pays it inside the room, so it is not added. The cashier, finance or admin presses **Stop it** or **Charge it** for one stay.
+- **Oxygen**: press it on the patient's bed panel, type how long (hours or days) and who asked for it. The price is per day: part of a day is charged as one day, and the hours are written on the bill.
+- **Specialist's visit**: a consultant who comes to see an admitted patient. Choose the specialty, first visit or follow-up, and type the name, also when they are from outside. The fee goes on the bill of the stay.
+- **Meals** (breakfast, lunch, dinner, liquid diet) and **Service or item** (suctioning, nebulisation, dressing, catheter and anything on the price list). Drugs, gloves, syringes and drips are asked with **Ask the pharmacy**.
+- A yellow question on the patient's page means a note says oxygen was given, or names a specialist, and the bill has nothing for it. Add it, or press **Not used** or **Did not come**.
+- A wrong line that is not on a bill yet is taken off with the X beside it on **Bill for this stay so far**.
 - Moving a patient: **Move to another bed** on the occupied bed, then choose a free bed in any ward. The visit, notes and drugs go on. The nights so far are charged at the old bed's rate, the next ones at the new bed's.
 - From an occupied bed: **Vitals**, **Notes**, **Nursing record**, **Full record**, and the **Discharge summary** (written by the doctor, printed for the patient).
 - New wards and beds: **Add Ward** and **Add Bed**.
@@ -1019,6 +1025,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Admitted patients**: the daily **nursing fee** adds itself; **Oxygen**, **Specialist's visit**, **Meals** and **Service or item** go on the bill from the patient's bed panel; Roy asks when a note names oxygen or a specialist and the bill does not.
 - **Doctors**: **End consultation** takes the patient off the queue when nothing is left to give or pay; **Waits for results**, **Returns for results** and **Resume consultation**; **Modify this note** with no reason needed; in the SOAP note **Enter** goes to the next section; the side panel shows the diagnosis and **Open the notes and continue**.
 - **Queue & Flow**: starts fresh every day, numbers too.
 - **Front desk**: **Dressing** (major or minor) is a visit type; circumcision and dressings are found in the Consultation search.

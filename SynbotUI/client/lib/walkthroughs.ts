@@ -281,7 +281,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Move, bill and send home",
-        body: "At the bottom of the bed's panel: Move to another bed (any free bed, any ward) and Discharge patient. Running charges shows what is not billed yet - nights, ward charges, drugs given out; Bill the stay so far puts it on a bill. Discharge bills the rest by itself and waits until the patient's part is paid.",
+        body: "At the bottom of the bed's panel: Move to another bed (any free bed, any ward) and Discharge patient. Bill for this stay so far shows the nights, the daily nursing fee, drugs given out and what the ward added (oxygen, meals, a specialist's visit); Generate bill puts it on a bill. Discharge bills the rest by itself and waits until the patient's part is paid.",
       },
     ],
   },

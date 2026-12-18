@@ -60,6 +60,10 @@ def unbilled(conn, encounter_id: int) -> Dict[str, List[Dict[str, Any]]]:
     room = _room(conn, encounter_id)
     if room and room["nights"] > room["billed"]:
         stay.insert(0, _room_item(room, room["nights"] - room["billed"]))
+    from src.services.stay_services import nursing_item
+    nursing = nursing_item(conn, encounter_id, room)
+    if nursing:
+        stay.append(nursing)
     if stay:
         visit = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (encounter_id,)) or {}
         groups["ROYAN"] = _at_visit_prices(conn, visit, stay) + groups["ROYAN"]
@@ -80,13 +84,19 @@ KINDS = [   # how the stay's bill is laid out, and what each part is in plain wo
     ("procedure", "Surgery and procedures", "Booked in theatre or on the ward"),
     ("immunisation", "Vaccines", "Vaccines given on this stay"),
     ("consultation", "Doctors' fees", "Consultations and reviews"),
-    ("nursing", "Nursing care", "Nursing services"),
+    ("nursing", "Nursing care", "The daily nursing fee: ward rounds, nursing and giving medicines"),
+    ("support", "Oxygen and equipment", "Oxygen, nebuliser, phototherapy and the like"),
+    ("meals", "Meals", "Breakfast, lunch, dinner"),
     ("consumable", "Consumables", "Items used for this patient"),
     ("other", "Other charges", "Added by the ward or the front desk"),
 ]
 
 
 def _kind(i: Dict[str, Any]) -> str:
+    from src.services.stay_services import heading
+    own = heading(i)
+    if own:
+        return own[0]
     if i.get("source") == ROOM or (i.get("category") == "ward"):
         return "room"
     c = i.get("category")
@@ -106,9 +116,11 @@ def running_bill(encounter_id: int) -> Dict[str, Any]:
             lines.append({"kind": _kind(i), "description": i["description"], "quantity": float(i["quantity"]), "unit_price": float(i["unit_price"]),
                           "total": round(float(i["gross_amount"] or 0), 2), "at": i["created_at"], "bill_number": i["bill_number"],
                           "state": "paid" if i["status"] == "paid" else "billed", "priced": True})
+        added = {str(r["id"]): r for r in q(conn, "SELECT id, notes, charged_at FROM royan_inpatient_bill_lines WHERE encounter_id = %s", (encounter_id,))}
         for i in (x for g in unbilled(conn, encounter_id).values() for x in g):
+            own = added.get(str(i["source_id"]), {}) if i["source"] == LINE else {}
             lines.append({"kind": _kind(i), "description": i["description"], "quantity": float(i["quantity"]), "unit_price": float(i["unit_price"]),
-                          "total": round(float(i["quantity"]) * float(i["unit_price"]), 2), "at": None, "bill_number": None,
+                          "total": round(float(i["quantity"]) * float(i["unit_price"]), 2), "at": own.get("charged_at"), "notes": own.get("notes"), "bill_number": None,
                           "state": "open", "priced": i["priced"], "removable_id": int(i["source_id"]) if i["source"] == LINE else None})
         asked: List[Dict[str, Any]] = []
         for p in q(conn, """SELECT p.id, p.drug_name, p.formulary_id, p.quantity, p.unit, p.prescribed_at, p.asked_by_name,

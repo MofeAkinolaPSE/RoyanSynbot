@@ -3,11 +3,11 @@
  * changes touch their work; the list explains each one and Show me opens the page and walks through it.
  *
  * For the next update: put the new changes at the top with that day's date. Everybody who has not seen that date is told
- * once, on whichever computer they sign in. Keep the last two or three updates. Name controls exactly as on the screen,
+ * once, on whichever computer they sign in. A second update on the same day is "2026-12-18.2". Keep the last two or three updates. Name controls exactly as on the screen,
  * and keep roy_feature_guide.md ("What is new") in step. whats-new.spec.ts checks that every guide named here exists.
  */
 export type NewThing = {
-  date: string;                // yyyy-mm-dd of the update
+  date: string;                // yyyy-mm-dd of the update, .2 for a second one that day
   title: string;
   body: string;
   roles: string[];             // admin and management see everything
@@ -18,6 +18,14 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.2", title: "Oxygen on the patient's bill", roles: ["nurse", "doctor", "cashier", "finance"], href: "/hospital/queue?kind=ipd", guide: "guide:/hospital/queue?kind=ipd",
+    body: "Open the admitted patient and press Oxygen. Type how long it was used and who asked for it. It is on the running bill and the invoice at once. If a note says oxygen was given and the bill has none, Roy asks you." },
+  { date: "2026-12-18.2", title: "A specialist's visit on the bill", roles: ["nurse", "doctor", "cashier", "finance"], href: "/hospital/queue?kind=ipd", guide: "guide:/hospital/queue?kind=ipd",
+    body: "When a consultant comes to see an admitted patient, press Specialist's visit, choose the specialty and type their name. The fee goes on the bill of the stay." },
+  { date: "2026-12-18.2", title: "Meals and other services for admitted patients", roles: ["nurse", "doctor", "cashier", "finance"], href: "/hospital/queue?kind=ipd", guide: "guide:/hospital/queue?kind=ipd",
+    body: "Meals ticks breakfast, lunch or dinner for the day. Service or item adds anything else a doctor asked for, from the price list: suctioning, nebulisation, a catheter." },
+  { date: "2026-12-18.2", title: "The nursing fee adds itself", roles: ["nurse", "cashier", "finance", "hmo"], href: "/hospital/billing", guide: "guide:/hospital/billing",
+    body: "The daily nursing fee is now on the bill of every admitted patient, one for each night, with nobody typing it. An HMO with no agreed price for nursing pays it inside the room, so it is left out. The cashier can stop it or charge it for one stay." },
   { date: "2026-12-18", title: "Ending a consultation", roles: ["doctor", "physiotherapist"], href: "/hospital/queue", guide: "guide:/hospital/queue",
     body: "End consultation really ends it. With nothing left to give or pay, the patient leaves the queue at once. You can end without a note: Roy asks you first." },
   { date: "2026-12-18", title: "Waiting for results", roles: ["doctor", "nurse", "physiotherapist"], href: "/hospital/queue", guide: "guide:/hospital/queue",

@@ -2694,6 +2694,12 @@ def list_inpatients(user=Depends(verify_jwt)):
         came_in = first_admitted([int(i) for i in eids if i])
     except Exception:
         came_in = {}
+    try:      # the daily nursing fee, worked out from the nights like the room
+        from src.services.stay_services import nursing_so_far
+        nursing = nursing_so_far([int(i) for i in eids if i])
+    except Exception as exc:
+        logger.warning("Nursing fee on the inpatient list failed: %s", exc)
+        nursing = {}
     out = []
     for b in beds:
         pt = patient_map.get(b.get("current_patient_id")) or {}
@@ -2717,7 +2723,7 @@ def list_inpatients(user=Depends(verify_jwt)):
             except (ValueError, TypeError):
                 pass
 
-        adhoc = round(charge_totals.get(b.get("current_encounter_id"), 0.0), 2)
+        adhoc = round(charge_totals.get(b.get("current_encounter_id"), 0.0) + nursing.get(b.get("current_encounter_id"), 0.0), 2)
 
         out.append({
             "bed_id": b["id"],

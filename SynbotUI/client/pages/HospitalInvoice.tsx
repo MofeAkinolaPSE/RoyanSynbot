@@ -195,8 +195,8 @@ export default function HospitalInvoice() {
     const heads = new Map<string, any[]>();
     for (const it of list) {
       const cat = String(it.category ?? "").toLowerCase();
-      const head = it.source === "room_nights" || cat === "ward" ? "Bed and Room" : it.source === "registration" || cat === "consultation" ? "Registration and Doctors' Fees"
-        : CATEGORY_LABEL[cat] ?? (OTHER.has(cat) || !cat ? "Other Charges" : `${cat[0].toUpperCase()}${cat.slice(1)} Charges`);
+      const head = it.heading ?? (it.source === "room_nights" || cat === "ward" ? "Bed and Room" : it.source === "registration" || cat === "consultation" ? "Registration and Doctors' Fees"
+        : CATEGORY_LABEL[cat] ?? (OTHER.has(cat) || !cat ? "Other Charges" : `${cat[0].toUpperCase()}${cat.slice(1)} Charges`));
       heads.set(head, [...(heads.get(head) ?? []), it]);
     }
     return Array.from(heads).flatMap(([label, mine]) => {

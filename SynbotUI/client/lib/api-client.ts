@@ -1798,8 +1798,12 @@ export const api = {
       },
       // What a clinic did for the patient, from the price list: it goes to the cashier straight away
       visitServices: (encounterId: number | string) => fetchRaw<{ services: any[] }>('/billing_hospital/encounters/' + encounterId + '/services'),
-      addVisitServices: (encounterId: number | string, services: { service_id: number; quantity: number; patient_pays?: boolean; notes?: string }[]) =>
+      addVisitServices: (encounterId: number | string, services: { service_id: number; quantity: number; patient_pays?: boolean; notes?: string; detail?: string; asked_by?: string; used_on?: string }[]) =>
         sendJson<{ bill?: any; unpriced: string[] }>('/billing_hospital/encounters/' + encounterId + '/services', 'POST', { services }),
+      /** An admitted patient: the daily nursing fee, what can be added to the stay, and what the notes say that the bill does not. */
+      stayServices: (encounterId: number | string) => fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/stay-services'),
+      stayAnswer: (encounterId: number | string, kind: string, answer: 'on' | 'off' | 'no') =>
+        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/stay-answers', 'POST', { kind, answer }),
       visitServiceDone: (encounterId: number | string, lineId: number) =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/services/' + lineId + '/done', 'POST', {}),
       // Stage billing (front desk -> doctor -> cashier -> services), corrections and printed documents.

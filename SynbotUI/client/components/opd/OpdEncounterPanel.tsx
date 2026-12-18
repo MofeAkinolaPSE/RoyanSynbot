@@ -34,6 +34,7 @@ import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
 import { EncounterResults } from "@/components/opd/EncounterResults";
 import { CalendarPlus, Printer } from "lucide-react";
 import { SignatureReminder } from "@/components/staff/SignatureReminder";
+import { StayPrompts } from "@/components/wards/StayServices";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
 import { LastNoteCard, lastNoteOf } from "@/components/soap/LastNoteCard";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
@@ -859,6 +860,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       </p>
                     </div>
                   )}
+                  {admitted && !!encounter.bed_id && <StayPrompts encounterId={encounterId} />}
                   {lastNote && <LastNoteCard key={lastNote.id} note={lastNote} thisVisit={String(lastNote.encounter_id) === String(encounterId)} encounterId={encounterId}
                     signatures={notesData?.signatures} patientMrn={initialEncounter.mrn} onChanged={() => { invalidateAll(); void qc.invalidateQueries({ queryKey: ["past-visits-notes"] }); }} />}
                   <div className={cn(admitted && "order-last")}>

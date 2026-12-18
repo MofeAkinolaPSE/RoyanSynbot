@@ -232,9 +232,14 @@ def add_services(conn, encounter_id: int, services: List[Dict[str, Any]], actor:
     for s in services:
         f, n = found[s["service_id"]], float(s.get("quantity") or 1)
         price = float(f["base_price"] or 0)
+        # "OXYGEN CONSUMPTION (PER DAY) - 6 hours", "UROLOGIST CONSULTATION FIRST VISIT - Dr Example": the invoice says it
+        name = " - ".join(x for x in (" ".join(f["name"].split()), " ".join((s.get("detail") or "").split())) if x)
+        notes = ". ".join(x for x in (s.get("asked_by") and f"Asked by {' '.join(s['asked_by'].split())}", s.get("notes")) if x) or None
         out.append(q1(conn, """INSERT INTO royan_inpatient_bill_lines (encounter_id, patient_id, description, category, quantity, unit_price, total,
-                                                                       service_id, patient_pays, added_by, notes)
-                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                      (encounter_id, enc["patient_id"], " ".join(f["name"].split()), f["category"] or "misc", n, price, round(n * price, 2),
-                       f["id"], bool(s.get("patient_pays")), actor, s.get("notes")))["id"])
+                                                                       service_id, patient_pays, added_by, notes, charged_at)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                                       CASE WHEN %s::date IS NULL OR %s::date >= (now() AT TIME ZONE 'Africa/Lagos')::date THEN now()
+                                            ELSE (%s::date + time '12:00') AT TIME ZONE 'Africa/Lagos' END) RETURNING id""",
+                      (encounter_id, enc["patient_id"], name, f["category"] or "misc", n, price, round(n * price, 2),
+                       f["id"], bool(s.get("patient_pays")), actor, notes, s.get("used_on"), s.get("used_on"), s.get("used_on")))["id"])
     return out
