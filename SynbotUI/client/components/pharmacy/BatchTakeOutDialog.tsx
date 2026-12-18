@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 
-const WHY = ["Given away", "Returned to supplier", "Expired", "Damaged"];
+const WHY = ["Given away", "Returned to supplier", "Expired", "Broken", "Damaged"];
 
 /** Stock that leaves without being dispensed. The batch and its history stay; Finance approves the write-off in the books. */
 export function BatchTakeOutDialog({ batch, onClose }: { batch: any | null; onClose: () => void }) {

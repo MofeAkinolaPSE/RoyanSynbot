@@ -498,6 +498,8 @@ def theatre_queue(day: Optional[str] = Query(None, description="ISO date; defaul
             r["day_case"] = r.get("encounter_type") == "outpatient"
             r["can_send_home"] = bool(r["status"] == "completed" and r["day_case"]
                                       and r.get("visit_status") not in ("discharged", "cancelled", "completed"))
+    from src.services.who_pays import attach as _who_pays
+    _who_pays(rows)
     by = {s: [r for r in rows if r["status"] == s] for s in _STAGES}
     return {
         "date": d,

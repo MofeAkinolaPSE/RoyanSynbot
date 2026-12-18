@@ -6,8 +6,9 @@ A visit is finished when nothing ordered is still to be done, nothing is owed, a
   - they came for a test, a scan, a vaccine, antenatal or medicines only, and have had it;
   - the hospital's doctors still write some notes on paper, so the visit never moved on: every drug prescribed is given
     and half an hour has passed;
-  - the visit was left open from an earlier day with nothing outstanding.
-An HMO patient's visit also waits, on the day, for the signature on the claims form. Never closed here: a patient in a
+  - the visit was left open from an earlier day with nothing outstanding: the queue starts fresh every day (18 Dec 2026).
+Where the doctor did not end the consultation, an HMO patient's visit also waits, on the day, for the signature on the
+claims form (once ended it does not: the form stays on the HMO desk to be signed). Never closed here: a patient in a
 bed, an emergency in its first three days, one who is coming back for a result, one whose results the doctor has not
 read yet (for three days), and anybody who owes (except a patient on monthly billing, who pays at the end of the month).
 """
@@ -17,12 +18,14 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from src.fin.db import ex, q, tx
+from src.services.hospital_ops import QUEUE_START_SQL
 
 log = logging.getLogger(__name__)
 
 _OPEN = """
 SELECT e.id, e.patient_id, e.status, e.queue_number, e.department, e.visit_purpose, e.payer_type,
        now() - GREATEST(COALESCE(e.results_returned_at, e.created_at), e.created_at) AS age,
+       GREATEST(COALESCE(e.results_returned_at, e.created_at), e.created_at) < {start} AS earlier_day,
        now() - GREATEST(e.created_at, e.updated_at, rx.last_at, lab.last_at, scan.last_at, bill.last_at) AS quiet,
        e.claim_signature_url IS NOT NULL OR rx.signed AS signed,
        COALESCE(rx.n, 0) AS drugs, COALESCE(rx.waiting, 0) AS drugs_waiting, COALESCE(lab.n, 0) + COALESCE(scan.n, 0) AS tests,
@@ -52,7 +55,7 @@ WHERE e.external_source IS NULL AND e.status NOT IN ('discharged', 'cancelled') 
   AND NOT EXISTS (SELECT 1 FROM royan_beds b WHERE b.current_encounter_id = e.id OR b.current_patient_id = e.patient_id)
   AND NOT (COALESCE(e.arrival_priority, '') = 'emergency' AND e.created_at > now() - interval '3 days')
   AND (%(id)s::bigint IS NULL OR e.id = %(id)s)
-ORDER BY e.id"""
+ORDER BY e.id""".replace("{start}", QUEUE_START_SQL)
 
 _SERVICE = {"lab": "Lab test", "scan": "Scan", "investigation": "Lab and scan", "pharmacy": "Medicines"}
 
@@ -63,12 +66,16 @@ def why_finished(v: Dict[str, Any]) -> Optional[str]:
     if (float(v["owed"]) > 0.009 and not v["monthly"]) or v["tests_waiting"] or v["theatre"]:
         return None
     status, purpose = v["status"], v["visit_purpose"] or "consultation"
-    if hours >= 24:            # from an earlier day, and nothing is owed or still to be done
-        doctors = status in ("consulting", "lab_ordered", "awaiting_results")     # the doctor may still come back to these
-        if hours >= 72 or not doctors:
+    if v["earlier_day"]:       # nothing is owed or still to be done
+        unread = status in ("consulting", "lab_ordered", "awaiting_results") and v["tests"]     # results the doctor may not have read
+        if hours >= 72 or not unread:
             return "Nothing was left to do or to pay on this visit from an earlier day"
         return None
-    if v["drugs_waiting"] or (float(v["hmo"]) > 0.009 and not v["signed"]):
+    if v["drugs_waiting"]:
+        return None
+    if purpose in ("consultation", "specialist", "antenatal", "procedure", "dressing") and status in ("billing_pending", "pharmacy_dispensing"):
+        return "Seen by the doctor, everything ordered was given"      # the doctor ended the consultation
+    if float(v["hmo"]) > 0.009 and not v["signed"]:
         return None
     if purpose in _SERVICE:
         return f"{_SERVICE[purpose]} done" if v["drugs"] or v["tests"] else None
@@ -76,8 +83,6 @@ def why_finished(v: Dict[str, Any]) -> Optional[str]:
         return f"Immunisation: {v['vaccines']}" if v["vaccines"] else None
     if purpose == "antenatal" and v["anc"]:
         return "Antenatal visit recorded"
-    if status in ("billing_pending", "pharmacy_dispensing") and v["bills"]:
-        return "Seen by the doctor, everything ordered was given"
     if status in ("patient_registered", "triaged", "nurse_assessment", "called") and v["drugs"] and not v["tests"] and quiet >= 30:
         return "All the drugs prescribed were given"
     return None

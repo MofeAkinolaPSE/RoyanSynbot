@@ -1355,7 +1355,7 @@ def _explain_lines(items: list[dict]) -> list[dict]:
 
 
 @router.get("/bills/{bill_id}/invoice")
-def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
+def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every bill of the visit on one invoice"), user=Depends(verify_jwt)):
     """Single-call aggregate powering the printable invoice view — everything
     the print layout needs in one request rather than the frontend stitching
     together bill + patient + encounter + payments itself."""
@@ -1373,8 +1373,9 @@ def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
         if encounter.data:
             encounter_row = encounter.data[0]
             admitted = _encounter_admitted(encounter_row)
-    # A stay prints whole: every bill of this company on it, not only the one that was opened (client, 17 Dec 2026)
-    if admitted and bill.get("status") != "void":
+    # A stay prints whole: every bill of this company on it, not only the one that was opened (client, 17 Dec 2026). So does
+    # an outpatient visit when its one invoice is asked for (client, 18 Dec 2026).
+    if (admitted or visit) and bill.get("encounter_id") and bill.get("status") != "void":
         all_of = [_bill_with_amounts(b) for b in db.table(TABLE_BILLING).select("*").eq("encounter_id", bill["encounter_id"])
                   .eq("entity", bill.get("entity") or "ROYAN").order("id").execute().data or [] if b.get("status") != "void"]
         if len(all_of) > 1:
@@ -1382,8 +1383,9 @@ def get_bill_invoice(bill_id: int, user=Depends(verify_jwt)):
             bill = {**bill, "bill_number": ", ".join(b["bill_number"] for b in all_of),
                     **{k: round(sum(_num(b.get(k)) for b in all_of), 2)
                        for k in ("total_amount", "discount", "hmo_covered", "patient_balance", "patient_due", "amount_paid", "outstanding")}}
-        from src.services import stay_billing
-        open_items = _explain_lines(stay_billing.open_items(int(bill["encounter_id"]), bill.get("entity") or "ROYAN"))
+        if admitted:
+            from src.services import stay_billing
+            open_items = _explain_lines(stay_billing.open_items(int(bill["encounter_id"]), bill.get("entity") or "ROYAN"))
     items = db.table(TABLE_BILL_ITEMS).select("*").in_("billing_id", ids).order("id").execute()
     payments = db.table(TABLE_PAYMENTS).select("*").in_("billing_id", ids).order("received_at").execute()
 
@@ -2114,12 +2116,26 @@ def list_encounter_charges(encounter_id: int, user=Depends(verify_jwt)):
     }
 
 
+@router.post("/encounters/{encounter_id}/one-bill", status_code=201)
+def one_bill_for_visit(encounter_id: int, entity: str = Query("ROYAN"), user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """The visit's unpaid bills joined into one before the money is taken: one payment, one receipt, one invoice."""
+    from src.services import visit_bill
+    bill_id, joined = visit_bill.join(encounter_id, entity, user)
+    if not bill_id:
+        raise HTTPException(status_code=404, detail="There is nothing to collect on this visit")
+    if joined:
+        _audit("visit_bills_joined", {"bills": joined, "encounter_id": encounter_id}, user, "bill", bill_id)
+        invalidate_cache_tags("billing", "hospital")
+    return {"ok": True, "bill": _bill_with_amounts(_get_bill(bill_id)), "joined": joined}
+
+
 @router.get("/monthly")
 def monthly_accounts(patient_id: Optional[int] = None, user=Depends(verify_jwt)):
     """Patients on monthly billing and what is on each one's tab (Billing > Awaiting Generation, and the front desk)."""
     from src.services import monthly_billing
     rows = monthly_billing.accounts(patient_id)
-    return {"accounts": rows, "count": len(rows), "total": round(sum(r["total"] for r in rows), 2)}
+    return {"accounts": rows, "count": len(rows), "total": round(sum(r["total"] for r in rows), 2), "owed": round(sum(r["owed"] for r in rows), 2),
+            "waiting": sum(1 for r in rows if r["items"]), **({} if patient_id else monthly_billing.this_month())}
 
 
 @router.get("/monthly/{patient_id}")

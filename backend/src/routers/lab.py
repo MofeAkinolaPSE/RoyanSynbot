@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 import os
@@ -447,9 +447,60 @@ def _get_specimen_for_order(order_id: int, specimen_id: Optional[int], statuses:
 # Endpoints
 # ---------------------------------------------------------------------------
 
+class LabTestPick(BaseModel):
+    test_name: str = Field(..., min_length=1, max_length=200)
+    test_code: Optional[str] = None
+    sample_type: Optional[str] = None
+
+
+class LabOrderBatch(BaseModel):
+    patient_id: int
+    tests: List[LabTestPick] = Field(..., min_length=1, max_length=40)
+    urgency: str = "routine"
+    notes: Optional[str] = None
+
+
+@router.post("/orders/batch", status_code=201)
+def place_lab_orders(payload: LabOrderBatch, user=Depends(verify_jwt)):
+    """The lab raises several tests for a patient at once: one visit, one bill (client, 18 Dec 2026)."""
+    placed, seen = [], set()
+    for t in payload.tests:
+        if t.test_name.strip().lower() in seen:
+            continue
+        seen.add(t.test_name.strip().lower())
+        placed.append(_place(LabOrderCreate(patient_id=payload.patient_id, urgency=payload.urgency, notes=payload.notes,
+                                            **t.model_dump(exclude_none=True)), user, bill=False))
+    ids = [p["order"]["id"] for p in placed]
+    return {"ok": True, "orders": [p["order"] for p in placed], "count": len(ids), "queue_number": placed[0].get("queue_number"),
+            **_bill_raised(placed[0]["order"]["encounter_id"], ids, user)}
+
+
 @router.post("/orders", status_code=201)
 def place_lab_order(payload: LabOrderCreate, user=Depends(verify_jwt)):
     """Place a new lab order for a patient encounter."""
+    return _place(payload, user)
+
+
+def _bill_raised(encounter_id: int, ids: list, user: dict) -> dict:
+    """Bill the tests the lab itself raised on one bill. An admitted patient's go on the running bill of the stay."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    from src.services.stage_billing import bill_these
+    out: dict = {}
+    with _tx() as conn:
+        visit = _q1(conn, "SELECT encounter_type, bed_id, queue_number FROM royan_encounters WHERE id=%s", (encounter_id,)) or {}
+    out["queue_number"] = visit.get("queue_number")
+    if (visit.get("encounter_type") or "outpatient") == "outpatient" and not visit.get("bed_id"):
+        try:
+            billed = bill_these("lab_order", ids, user)
+            out.update({"bill": billed.get("bill"), "unpriced": billed.get("unpriced")})
+        except Exception as exc:   # the orders stand; they show on the cashier's "to bill" list
+            logger.error("Billing lab orders %s failed: %s", ids, exc)
+    held = [p for p in (_payment(i) for i in ids) if not p["ok"]]
+    out["payment"] = held[0] if held else _payment(ids[0])
+    return out
+
+
+def _place(payload: LabOrderCreate, user: dict, bill: bool = True) -> dict:
     if payload.urgency not in URGENCY_LEVELS:
         raise HTTPException(status_code=422, detail=f"urgency must be one of {URGENCY_LEVELS}")
 
@@ -485,19 +536,8 @@ def place_lab_order(payload: LabOrderCreate, user=Depends(verify_jwt)):
         subject_id=str(order.get("id") or ""),
     )
     out = {"ok": True, "order": order}
-    if by_lab and order.get("id"):
-        from src.fin.db import q1 as _q1, tx as _tx
-        from src.services.stage_billing import bill_one
-        with _tx() as conn:
-            visit = _q1(conn, "SELECT encounter_type, bed_id, queue_number FROM royan_encounters WHERE id=%s", (data["encounter_id"],)) or {}
-        out["queue_number"] = visit.get("queue_number")
-        if (visit.get("encounter_type") or "outpatient") == "outpatient" and not visit.get("bed_id"):   # admitted: the running bill
-            try:
-                billed = bill_one("lab_order", order["id"], user)
-                out.update({"bill": billed.get("bill"), "unpriced": billed.get("unpriced")})
-            except Exception as exc:   # the order stands; it shows on the cashier's "to bill" list
-                logger.error("Billing lab order %s failed: %s", order["id"], exc)
-        out["payment"] = _payment(order["id"])
+    if bill and by_lab and order.get("id"):
+        out.update(_bill_raised(data["encounter_id"], [order["id"]], user))
     return out
 
 
@@ -553,7 +593,13 @@ def lab_stats(user=Depends(verify_jwt)):
     }
 
 
-def _find_orders(text: str, limit: int) -> list:
+def _midnight(day: date) -> str:
+    """The start of that day in Lagos."""
+    from src.services.worklist import LAGOS
+    return datetime(day.year, day.month, day.day, tzinfo=LAGOS).isoformat()
+
+
+def _find_orders(text: str, limit: int, date_from: Optional[date] = None, date_to: Optional[date] = None) -> list:
     """The lab's search box looks through every order, not only those on the screen (client, 17 Dec 2026)."""
     from src.fin.db import q as _q, tx as _tx
     from src.routers.dept_history import _patients_like
@@ -567,7 +613,10 @@ def _find_orders(text: str, limit: int) -> list:
         return [r["id"] for r in _q(conn, f"""
             SELECT id FROM royan_lab_orders WHERE external_source IS NULL
                AND (patient_id = ANY(%s) OR id::text = %s OR ({' AND '.join(['test_name ILIKE %s'] * len(words))}))
-            ORDER BY ordered_at DESC LIMIT %s""", (people, text.lstrip('#'), *[f"%{w}%" for w in words], limit))]
+               AND ordered_at >= COALESCE(%s::timestamptz, '-infinity') AND ordered_at < COALESCE(%s::timestamptz, 'infinity')
+            ORDER BY ordered_at DESC LIMIT %s""", (people, text.lstrip('#'), *[f"%{w}%" for w in words],
+                                                   _midnight(date_from) if date_from else None,
+                                                   _midnight(date_to + timedelta(days=1)) if date_to else None, limit))]
 
 
 @router.get("/orders")
@@ -579,15 +628,21 @@ def list_lab_orders(
     ordered_by: Optional[str] = Query(None, description="Filter to orders placed by this user (JWT sub)"),
     view: Optional[str] = Query(None, pattern="^(active|done)$", description="active: still to do (any day); done: resulted today"),
     search: Optional[str] = Query(None, max_length=80, description="patient name, MRN, card number or phone, the test, or the order number: any day, any status"),
-    limit: int = Query(50, ge=1, le=200),
+    date_from: Optional[date] = Query(None, description="ordered on or after this day (Lagos)"),
+    date_to: Optional[date] = Query(None, description="ordered on or before this day (Lagos)"),
+    limit: int = Query(50, ge=1, le=500),
     user=Depends(verify_jwt),
 ):
-    found = _find_orders(search, limit) if (search or "").strip() else None
+    found = _find_orders(search, limit, date_from, date_to) if (search or "").strip() else None
     query = db.table(TABLE_LAB_ORDERS).select("*").is_("external_source", None).order("ordered_at", desc=True).limit(limit)
     from src.services.worklist import apply_view
     if found is not None:
         query, view = query.in_("id", found or [0]), None      # whatever its state: the box finds it
     query = apply_view(query, view, {"ordered", "sample_collected", "processing", "sent_out"}, {"resulted"}, "updated_at")
+    if date_from:
+        query = query.gte("ordered_at", _midnight(date_from))
+    if date_to:
+        query = query.lt("ordered_at", _midnight(date_to + timedelta(days=1)))
     if status:
         query = query.eq("status", status)
     if patient_id:
@@ -607,7 +662,7 @@ def list_lab_orders(
             pid_set = list({o["patient_id"] for o in orders if o.get("patient_id") is not None})
             if pid_set:
                 pt_rows = db.table(TABLE_PATIENTS).select(
-                    "id,mrn,first_name,middle_name,last_name,gender,date_of_birth,blood_group,hmo_provider,phone"
+                    "id,mrn,first_name,middle_name,last_name,gender,date_of_birth,blood_group,phone"
                 ).in_("id", pid_set).execute()
                 pt_map = {p["id"]: p for p in (pt_rows.data or [])}
                 for order in orders:
@@ -620,10 +675,12 @@ def list_lab_orders(
                         order["patient_gender"]      = p.get("gender")
                         order["patient_dob"]         = p.get("date_of_birth")
                         order["patient_blood_group"] = p.get("blood_group")
-                        order["patient_hmo"]         = p.get("hmo_provider")
                         order["patient_phone"]       = p.get("phone")
         except Exception as exc:
             logger.warning("lab order patient enrichment failed: %s", exc)
+
+    from src.services.who_pays import attach as _who_pays
+    _who_pays(orders)
 
     # "Req. By" on the worklist is a name, not a raw JWT sub.
     attach_staff_names(orders, {"ordered_by": "ordered_by_name"})

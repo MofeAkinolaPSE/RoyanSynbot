@@ -265,12 +265,13 @@ def list_orders(
                         order["patient_gender"] = p.get("gender")
                         order["patient_dob"]    = p.get("date_of_birth")
                         order["patient_blood_group"] = p.get("blood_group")
-                        order["patient_hmo"]    = p.get("hmo_provider")
                         order["patient_phone"]  = p.get("phone")
         except Exception as exc:
             logger.warning("radiology order patient enrichment failed: %s", exc)
 
     # Who ordered it, as a name not a raw JWT sub (the worklist, Scancare billing and the doctor dashboard all read this).
+    from src.services.who_pays import attach as _who_pays
+    _who_pays(orders)
     attach_staff_names(orders, {"ordered_by": "ordered_by_name"})
     _attach_payment(orders)
     return {"orders": orders, "count": len(orders)}

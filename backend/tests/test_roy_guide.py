@@ -61,6 +61,8 @@ def test_route_patterns_match_parameterised_urls():
     "I can't find the pharmacy inventory",
     "show me how to dispense",
     "what can you do",
+    "What's new?",
+    "what is new in Roy",
     "can I save what I typed as a template",
     "I keep typing the same examination for every patient, is there a faster way?",
 ])
@@ -122,7 +124,7 @@ def test_conversational_question_only_gets_guide_on_a_strong_match():
     small_talk = roy_guide.build_guide_context("good morning", {"doctor"}, help_mode=False)
     assert "### " not in small_talk, "no full section for a greeting"
     assert "- Queue & Flow" in small_talk, "but the real page names are always there"
-    assert "Correcting a signed note" in roy_guide.build_guide_context(
+    assert "Changing a signed note" in roy_guide.build_guide_context(
         "I made a mistake in a signed note, the addendum is confusing", {"doctor"}, help_mode=False
     )
 

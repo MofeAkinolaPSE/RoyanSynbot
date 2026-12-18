@@ -1,3 +1,4 @@
+import { hmoLabel } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -321,7 +322,8 @@ export default function PharmacyDispensing() {
 function PayerChip({ rx }: { rx: any }) {
   return (
     <span className="flex flex-wrap gap-1">
-      {rx.payer === "hmo" && <span className="rounded bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">HMO</span>}
+      {rx.payer === "hmo" && <span className="rounded bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">{hmoLabel(rx)}</span>}
+      {rx.pays_privately && <span className="rounded bg-violet-100 px-1.5 text-[10px] font-semibold text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">{hmoLabel(rx)}, paying privately</span>}
       {rx.payer === "staff" && <span className="rounded bg-slate-100 px-1.5 text-[10px] font-semibold text-slate-700">Staff</span>}
       {rx.inpatient && <span className="rounded bg-sky-100 px-1.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-900/40 dark:text-sky-200">Admitted</span>}
     </span>

@@ -7,6 +7,7 @@
  * A step that needs a record first (pre-op checklist, operative notes, post-op record) opens that record instead.
  * A day case goes home from "Done today" once the post-op record says discharge criteria are met and nothing is owed.
  */
+import { payerWords } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { handlePayFirst } from "@/lib/pay-first";
 import { useAuth } from "@/components/AuthProvider";
@@ -103,7 +104,7 @@ export function TheatreQueue({ onOpen }: { onOpen: (c: any, tab?: string) => voi
                         <div key={c.id} className="space-y-1 rounded-md border bg-background p-2 text-xs">
                           <button type="button" className="block w-full text-left" onClick={() => onOpen(c)}>
                             <p className="text-sm font-medium leading-tight">{c.patient_name}</p>
-                            <p className="text-muted-foreground"><Mrn v={c.patient_mrn} />{c.payer_type && c.payer_type !== "private" ? ` · ${c.payer_type === "staff" ? "RHS" : "HMO"}` : ""}</p>
+                            <p className="text-muted-foreground"><Mrn v={c.patient_mrn} />{payerWords(c) ? ` · ${payerWords(c)}` : ""}</p>
                             <p className="mt-0.5 font-medium">{c.procedure_name}</p>
                             <p className="text-muted-foreground">
                               {[c.surgeon_id && `Surgeon: ${c.surgeon_id}`, c.start_time, c.theatre_name].filter(Boolean).join(" · ") || (c.notes === "Booked at the front desk" ? "Booked at the front desk" : "")}

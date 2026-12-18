@@ -53,7 +53,7 @@ export function AddendumDialog({
     mutationFn: () =>
       api.hospital.clinical.correctNote(encounterId, note.id, {
         ...Object.fromEntries(changed.map((k) => [k, text[k]])),
-        reason: reason.trim(),
+        reason: reason.trim() || undefined,
       }),
     onSuccess: () => {
       toast({ title: "Note modified", description: "It is marked as modified; what it said before is kept in its history." });
@@ -62,7 +62,7 @@ export function AddendumDialog({
       onOpenChange(false);
     },
     onError: (e: any) =>
-      toast({ title: "Could not correct the note", description: e?.message ?? "Please try again.", variant: "destructive" }),
+      toast({ title: "Could not save the note", description: e?.message ?? "Please try again.", variant: "destructive" }),
   });
 
   return (
@@ -71,7 +71,7 @@ export function AddendumDialog({
         <DialogHeader>
           <DialogTitle>Modify note</DialogTitle>
           <DialogDescription>
-            Edit the note below. It will show as modified, with your name, the time and the reason.
+            Edit the note below. Change as much or as little as you need. It will show as modified, with your name and the time.
           </DialogDescription>
         </DialogHeader>
 
@@ -92,7 +92,7 @@ export function AddendumDialog({
               </div>
             ))}
             <div>
-              <FieldLabel required>Why you are changing it</FieldLabel>
+              <FieldLabel>Why you are changing it (optional)</FieldLabel>
               <Input
                 data-tour-id="addendum-reason"
                 value={reason}
@@ -106,7 +106,8 @@ export function AddendumDialog({
 
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button size="sm" disabled={!changed.length || reason.trim().length < 3 || mut.isPending} onClick={() => mut.mutate()}>
+          {/* never greyed out: a button that cannot be pressed does not say why (client, 18 Dec 2026) */}
+          <Button size="sm" disabled={mut.isPending} onClick={() => changed.length ? mut.mutate() : toast({ title: "Nothing has been changed yet", description: "Edit any part of the note, then press Save and sign." })}>
             {mut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save and sign
           </Button>
         </DialogFooter>

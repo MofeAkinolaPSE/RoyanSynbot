@@ -63,6 +63,12 @@ async def close_day(payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt
     return {"close": await _run(svc.close_day, user.get("sub"), day, payload.get("counted") or {}, payload.get("note"))}
 
 
+@router.post("/method")
+async def correct_method(payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    """How a payment was really made: {kind: payment | deposit, id, method: cash | pos | transfer}."""
+    return await _run(svc.correct_method, payload.get("kind"), str(payload.get("id") or ""), payload.get("method"), user, bool((ACCOUNTS - {"auditor"}) & _roles(user)))
+
+
 @router.post("/closes/{close_id}/review")
 async def review(close_id: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
     """Accounts: {status: REVIEWED | QUERIED | SUBMITTED (reopen), note}."""

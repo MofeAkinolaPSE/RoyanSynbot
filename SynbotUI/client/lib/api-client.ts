@@ -1585,6 +1585,8 @@ export const api = {
       decideAdmission: (requestId: number | string, p: { accept: boolean; bed_id?: number; note?: string }) =>
         sendJson<any>('/queue/admission-requests/' + requestId + '/decision', 'POST', p),
       listInpatients: () => fetchRaw<any>('/queue/inpatients'),
+      /** The patient's diagnosis now, and the ones before it. */
+      patientDiagnosis: (patientId: number | string) => fetchRaw<{ diagnoses: any[] }>('/queue/patients/' + patientId + '/diagnosis'),
         /** Doctors on seat today (room, clock, roster, leave) for the front desk's check-in picker. */
         doctorsToday: () => fetchRaw<any>('/queue/doctors-today'),
         doctorsListed: () => fetchRaw<{ staff: { id: string; full_name: string; designation?: string; department?: string; listed: boolean }[] }>('/queue/doctors-listed'),
@@ -1754,8 +1756,11 @@ export const api = {
       getBill: (id: string) => fetchRaw<any>('/billing_hospital/bills/' + id),
       getSuggestedItems: (encounterId: string | number) =>
         fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/suggested-items'),
-      getInvoice: (billId: string | number) =>
-        fetchRaw<any>('/billing_hospital/bills/' + billId + '/invoice'),
+      getInvoice: (billId: string | number, visit = false) =>
+        fetchRaw<any>('/billing_hospital/bills/' + billId + '/invoice' + (visit ? '?visit=true' : '')),
+      /** The visit's unpaid bills joined into one, to take one payment on. */
+      oneBillForVisit: (encounterId: number | string, entity = 'ROYAN') =>
+        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/one-bill?entity=' + entity, 'POST', {}),
       recordPayment: (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/' + id + '/payment', 'POST', {
         ...p,
         reference: p.reference ?? p.reference_number,
@@ -2256,7 +2261,7 @@ export const api = {
         sendJson<any>('/queue/encounters/' + encounterId + '/notes/' + noteId + '/addendum', 'POST', p),
       // Amend = correct the note in place (marked Corrected; the wording before is kept in its history)
       correctNote: (encounterId: number | string, noteId: number | string,
-                    p: { subjective?: string; objective?: string; assessment?: string; plan?: string; content?: string; reason: string }) =>
+                    p: { subjective?: string; objective?: string; assessment?: string; plan?: string; content?: string; reason?: string }) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/notes/' + noteId + '/correct', 'POST', p),
       listProblems: (patientId: number | string, status?: string) =>
         fetchRaw<any>('/clinical/patients/' + patientId + '/problems' + (status ? '?status=' + encodeURIComponent(status) : '')),
@@ -2537,9 +2542,13 @@ export const api = {
       // Core lab methods (consolidated here to avoid duplicate key override)
       stats: () => fetchRaw<any>('/lab/stats'),
       placeOrder: (p: Record<string, any>) => sendJson<any>('/lab/orders', 'POST', p),
-      listOrders: (params?: { status?: string; urgency?: string; patient_id?: number; ordered_by?: string; encounter_id?: number; view?: "active" | "done"; search?: string; limit?: number }) => {
+      placeOrders: (p: { patient_id: number; tests: { test_name: string; test_code?: string; sample_type?: string }[]; urgency: string; notes?: string }) =>
+        sendJson<any>('/lab/orders/batch', 'POST', p),
+      listOrders: (params?: { status?: string; urgency?: string; patient_id?: number; ordered_by?: string; encounter_id?: number; view?: "active" | "done"; search?: string; date_from?: string; date_to?: string; limit?: number }) => {
         const qs = new URLSearchParams();
         if (params?.search) qs.set('search', params.search);
+        if (params?.date_from) qs.set('date_from', params.date_from);
+        if (params?.date_to) qs.set('date_to', params.date_to);
         if (params?.limit) qs.set('limit', String(params.limit));
         if (params?.view) qs.set('view', params.view);
         if (params?.encounter_id) qs.set('encounter_id', String(params.encounter_id));
@@ -3238,6 +3247,7 @@ export const api = {
       const s = qs.toString();
       return fetchRaw<any>('/billing_hospital/day/mine' + (s ? '?' + s : ''));
     },
+    correctMethod: (p: { kind: 'payment' | 'deposit'; id: string; method: string }) => sendJson<any>('/billing_hospital/day/method', 'POST', p),
     all: (day?: string) => fetchRaw<any>('/billing_hospital/day/all' + (day ? '?day=' + day : '')),
     close: (p: { day: string; counted: Record<string, number>; note?: string }) => sendJson<any>('/billing_hospital/day/close', 'POST', p),
     review: (id: number, p: { status: string; note?: string }) => sendJson<any>('/billing_hospital/day/closes/' + id + '/review', 'POST', p),

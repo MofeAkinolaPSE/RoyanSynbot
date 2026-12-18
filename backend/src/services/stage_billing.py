@@ -410,24 +410,29 @@ def bill_orders(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def bill_one(source: str, source_id: Any, user: Dict[str, Any]) -> Dict[str, Any]:
-    """Bill one order by itself, so the patient can pay for it at the cashier: a test the lab raised, or an order the
-    doctor did not send to the cashier. {} when it is already on a bill; `unpriced` when it has no price to charge."""
+    return bill_these(source, [source_id], user)
+
+
+def bill_these(source: str, source_ids: List[Any], user: Dict[str, Any]) -> Dict[str, Any]:
+    """Bill these orders of one visit by themselves, together, so the patient can pay at the cashier: tests the lab raised,
+    or an order the doctor did not send there. {} when already on a bill; `unpriced` names those with no price to charge."""
     from src.routers.billing_hospital import create_coverage_bill
     table = {"lab_order": "royan_lab_orders", "radiology_order": "royan_radiology_orders",
              "prescription": "royan_prescriptions", "theatre_case": "royan_theatre_cases", "inpatient_line": "royan_inpatient_bill_lines"}[source]
     with tx() as conn:
-        o = q1(conn, f"SELECT encounter_id, patient_id FROM {table} WHERE id=%s", (source_id,))
+        o = q1(conn, f"SELECT encounter_id, patient_id FROM {table} WHERE id=%s", (source_ids[0],))
         if not o or not o["encounter_id"]:
             return {}
         groups = unbilled_order_items(conn, int(o["encounter_id"]))
+    wanted, unpriced, out = {str(i) for i in source_ids}, [], {}
     for entity, items in groups.items():
-        for i in items:
-            if i["source"] == source and i["source_id"] == str(source_id):
-                if not i.get("priced") or not float(i["unit_price"] or 0):
-                    return {"unpriced": i["description"]}
-                return create_coverage_bill(int(o["encounter_id"]), int(o["patient_id"]), [{k: v for k, v in i.items() if k != "priced"}],
-                                            user, entity=entity, stage="services", notes=f"{i['description']} - billed for the cashier")
-    return {}
+        mine = [i for i in items if i["source"] == source and i["source_id"] in wanted]
+        unpriced += [i["description"] for i in mine if not i.get("priced") or not float(i["unit_price"] or 0)]
+        mine = [i for i in mine if i["description"] not in unpriced]
+        if mine:
+            out = create_coverage_bill(int(o["encounter_id"]), int(o["patient_id"]), [{k: v for k, v in i.items() if k != "priced"} for i in mine],
+                                       user, entity=entity, stage="services", notes=f"{', '.join(i['description'] for i in mine)[:300]} - billed for the cashier")
+    return {**out, "unpriced": ", ".join(unpriced)} if unpriced else out
 
 
 def _monthly(conn, source: str, source_id: Any) -> bool:

@@ -20,6 +20,7 @@ import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useTour } from "@/components/tour/TourProvider";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
+import { useWhatsNew, WhatsNewButton, WhatsNewDialog, WhatsNewLine } from "@/components/tour/WhatsNew";
 import { primaryTourRole } from "@/lib/day-tours";
 
 const Layout = () => {
@@ -35,6 +36,7 @@ const Layout = () => {
   const { role, apiBaseUrl, wpUserId } = getSynbotConfig();
   const { isAuthenticated, roles } = useAuth();
   const { startTourIfNeeded } = useTour();
+  const news = useWhatsNew(roles);
   // Staff Workspace inbox (requests, assignments, mentions, HR decisions) - the clinical
   // NotificationBell next to it stays the live feed of queue and lab events.
   const { data: inboxData } = useQuery({
@@ -57,6 +59,7 @@ const Layout = () => {
         // First sign-in of an account whose profile is already complete (made on User Access): the tour runs once,
         // then never again - startTourIfNeeded checks the saved completed / skipped state.
         startTourIfNeeded(primaryTourRole(roles), res.data?.tour_state);
+        news.check(res.data?.tour_state);
       }
     }).catch(() => {
       // Non-fatal — don't block the UI if /staff/me fails
@@ -98,6 +101,7 @@ const Layout = () => {
               {/* production calls the API on the same server the app loads from (nginx routes it), so no base URL is set */}
               API: {hasApiBase ? apiBaseUrl : "this server"}
             </div>
+            <WhatsNewButton s={news} className="hidden h-7 items-center gap-1.5 rounded-md border border-border/40 bg-muted/30 px-2.5 text-xs font-medium text-foreground hover:bg-muted/60 sm:inline-flex" />
             <ShowMeHow global className="hidden h-7 gap-1.5 sm:inline-flex rounded-md border border-border/40 bg-muted/30 px-2.5 text-xs text-foreground hover:bg-muted/60" />
             <ClockPill />
             <Link to="/workspace?tab=inbox" title="My inbox" aria-label={`My inbox, ${unread} unread`}
@@ -110,6 +114,8 @@ const Layout = () => {
         </div>
         <EmergencyAlert enabled={isAuthenticated} />
         {isAuthenticated && <BackupAlert />}
+        <WhatsNewLine s={news} />
+        <WhatsNewDialog s={news} />
         {/* Page content */}
         <div data-page className="relative z-10 px-3 pb-20 pt-5 sm:px-6 sm:pb-8">
           <Outlet />

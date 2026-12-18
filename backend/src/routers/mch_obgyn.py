@@ -947,6 +947,8 @@ def immunisation_queue(user=Depends(verify_jwt)):
                   AND i.quantity > (SELECT COUNT(*) FROM royan_immunisation d WHERE d.bill_item_id = i.id) ORDER BY i.id""", (r["encounter_id"],))]
         from src.services.store_use import missing_stock
         stock = missing_stock(conn, "IMMUNISATION")
+    from src.services.who_pays import attach as _who_pays
+    _who_pays(rows)
     return {"queue": rows, "count": len(rows), "stock_needed": stock}
 
 
@@ -1037,6 +1039,8 @@ def antenatal_queue(user=Depends(verify_jwt)):
             r["anc"] = anc
             r["recorded_today"] = bool(_q1(conn, "SELECT 1 FROM royan_anc_visits WHERE encounter_id=%s", (r["encounter_id"],)))
             r["owed"] = _visit_owed(conn, r["encounter_id"])
+    from src.services.who_pays import attach as _who_pays
+    _who_pays(rows)
     return {"queue": rows, "count": len(rows)}
 
 

@@ -1,3 +1,4 @@
+import { hasUnsignedDraft } from "@/hooks/use-soap-draft";
 import { Mrn } from "@/components/shared/Mrn";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useState } from "react";
@@ -17,7 +18,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
-import {
+import { Hourglass,
   User, HeartPulse, FileText, FlaskConical, ScanLine, Share2, Scissors,
   PhoneCall, Pause, Play, LogOut, ExternalLink, Loader2, Copy, BedDouble, ChevronRight, Pill,
 } from "lucide-react";
@@ -387,9 +388,10 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     onSuccess: (r: any) => { toast({ title: "Patient called in", description: `Their number is on the waiting-room screen${r.room ? `: ${r.room}` : ""}.` }); invalidateAll(); },
     onError: async (e: any) => { if (await showVisitHold(e)) return; toast({ title: "Not called", description: e.message, variant: "destructive" }); },
   });
+  const [endAsk, setEndAsk] = useState<"draft" | "none" | null>(null);      // ending with the note unsigned, or with none
   const reviewMut = useMutation({
     mutationFn: () => api.hospital.queue.consult(encounterId, { doctor_id: encounter?.doctor_id || undefined }),
-    onSuccess: () => invalidateAll(),
+    onSuccess: () => { toast({ title: "Consultation resumed" }); setTab("notes"); invalidateAll(); },
     onError: async (e: any) => { if (await showVisitHold(e)) return; toast({ title: "Error", description: e.message, variant: "destructive" }); },
   });
 
@@ -409,18 +411,20 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     // plan: the patient waits here for the results, or goes home and comes back for them another day; the same visit goes
     // on either way. Without a plan the consultation is over and the visit moves on to pharmacy / payment.
     mutationFn: (plan: "waiting" | "returning" | null) => api.hospital.queue.endConsultation(encounterId, plan ? { review_results: true, results_plan: plan } : {}),
-    onSuccess: (res: any) => {
+    onSuccess: (res: any, plan) => {
       // The orders are billed now (Royan lab + drugs, Scancare scans) so the patient pays at the cashier first.
       const bills: any[] = res.billing?.bills ?? [];
       const billed = bills.map((b: any) => `${b.bill?.bill_number ?? "bill"} ₦${Number(b.bill?.patient_balance ?? 0).toLocaleString()}${b.bill?.entity === "SCANCARE" ? " (Scancare)" : ""}`).join(", ");
       const unpriced: string[] = res.billing?.unpriced ?? [];
       toast({
-        title: `Consultation ended: ${encounterStatusLabel(res.routed_to)}`,
-        description: [res.routing_reason, billed && `Sent to the cashier: ${billed}.`,
+        title: plan === "waiting" && res.routed_to === "lab_ordered" ? "Waiting for results" : plan === "returning" && res.routed_to === "lab_ordered" ? "Coming back for the results"
+          : res.closed ? "Consultation ended: the visit is finished" : `Consultation ended: ${encounterStatusLabel(res.routed_to)}`,
+        description: [res.closed ? "Nothing else to do or to pay, so the patient is off the queue." : res.routing_reason, billed && `Sent to the cashier: ${billed}.`,
           unpriced.length ? `No price for: ${unpriced.join(", ")} - the cashier must add it.` : "",
           res.billing?.error].filter(Boolean).join(" "),
       });
       invalidateAll();
+      if (res.closed) onClose();
     },
     onError: (e: any) => toast({ title: "Cannot end consultation", description: e.message, variant: "destructive" }),
   });
@@ -468,6 +472,18 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const canPause = status === "consulting" && !isPaused;
   const canResume = status === "consulting" && isPaused;
   const canEndConsult = ["consulting", "lab_ordered", "pharmacy_dispensing", "awaiting_results"].includes(status);
+  // What was ordered and is not back yet. The two result buttons show only when there is something to wait for; once one is
+  // pressed the panel says so, with Resume consultation in its place (client, 18 Dec 2026).
+  const scans: any[] = encData?.radiology_orders ?? [];
+  const testsOn = [...labOrders.filter((o) => !["cancelled", "rejected"].includes(o.status)), ...scans.filter((o) => o.status !== "cancelled")];
+  const testsOut = testsOn.filter((o) => !["resulted", "sent_out", "reported", "completed"].includes(o.status)).length;
+  const plan: "waiting" | "returning" | null = ["lab_ordered", "awaiting_results"].includes(status) ? encounter.results_plan ?? null : null;
+  const canReopen = ["lab_ordered", "awaiting_results", "billing_pending"].includes(status);
+  const endNow = () => {
+    const draft = hasUnsignedDraft(encounterId), none = notesData && notes.length === 0;
+    if (draft || none) setEndAsk(draft ? "draft" : "none");
+    else endConsultMut.mutate(null);
+  };
   // a patient in a bed can be discharged from any step; what they owe is still checked (client, 17 Dec 2026)
   const canDischarge = status === "billing_pending" || (!!encounter.bed_id && status !== "discharged");
 
@@ -1161,10 +1177,21 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   <PhoneCall className="h-3.5 w-3.5" /> {encounter?.results_called_at ? "Call again" : "Doctor will see you now"}
                 </Button>
               )}
-              {canCallForResults && (
+              {(plan || (status === "awaiting_results" && testsOut === 0)) && (
+                <p className="flex w-full items-center gap-2 rounded-md border border-teal-600/40 bg-teal-500/10 px-3 py-1.5 text-sm text-teal-900 dark:text-teal-200">
+                  <Hourglass className="h-4 w-4 shrink-0" />
+                  <span><b>{testsOut === 0 ? "Results are ready." : plan === "returning" ? "Coming back for the results." : "Waiting for results."}</b>{" "}
+                    {testsOut > 0 ? `${testsOn.length - testsOut} of ${testsOn.length} back.` : "Read them, then resume or end the consultation."}</span>
+                  {testsOut > 0 && plan && (
+                    <button type="button" className="ml-auto text-xs font-medium underline" disabled={endConsultMut.isPending} onClick={() => endConsultMut.mutate(plan === "waiting" ? "returning" : "waiting")}>
+                      {plan === "waiting" ? "They are going home instead" : "They are waiting here instead"}</button>
+                  )}
+                </p>
+              )}
+              {canReopen && (
                 <Button size="sm" variant="outline" className="gap-1.5" disabled={reviewMut.isPending} onClick={() => reviewMut.mutate()}
-                        title="The patient is with you: the same consultation goes on">
-                  <Play className="h-3.5 w-3.5" /> Patient is here
+                        title="The patient is with you again: the same consultation goes on, nothing more is charged">
+                  {reviewMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />} Resume consultation
                 </Button>
               )}
               {canPause && (
@@ -1179,10 +1206,11 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
               )}
               {canEndConsult && (
                 <>
-                  <Button size="sm" className="gap-1.5 bg-blue-700 hover:bg-blue-800" data-tour-id="consult-end" disabled={endConsultMut.isPending} onClick={() => endConsultMut.mutate(null)}
-                          title="The visit moves on: the patient pays, collects drugs and goes home (results go to the record)">
+                  <Button size="sm" className="gap-1.5 bg-blue-700 hover:bg-blue-800" data-tour-id="consult-end" disabled={endConsultMut.isPending} onClick={endNow}
+                          title="The doctor is done. With nothing left to give or to pay the patient leaves the queue at once; otherwise they go to the pharmacy or the cashier first.">
                     {endConsultMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ChevronRight className="h-3.5 w-3.5" />} End consultation
                   </Button>
+                  {testsOut > 0 && !plan && <>
                   <Button size="sm" variant="outline" className="gap-1.5 border-teal-600/50 text-teal-800 hover:bg-teal-500/10 dark:text-teal-300"
                           disabled={endConsultMut.isPending} onClick={() => endConsultMut.mutate("waiting")}
                           title="The patient stays in the hospital and keeps their place; you read the results and call them in. Nothing more is charged.">
@@ -1193,6 +1221,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                           title="The patient goes home and comes back for the results. Another day, the result review is charged; the same day, nothing.">
                     <CalendarPlus className="h-3.5 w-3.5" /> Returns for results
                   </Button>
+                  </>}
                 </>
               )}
               <Button size="sm" variant="outline" className="gap-1.5" data-tour-id="consult-follow-up" onClick={() => setFollowUp(true)}>
@@ -1220,6 +1249,18 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       </SheetContent>
       <BookAppointmentDialog open={followUp} onOpenChange={setFollowUp} type="follow_up"
         patient={{ id: initialEncounter.patient_id, mrn: initialEncounter.mrn, first_name: patient?.first_name, middle_name: patient?.middle_name, last_name: patient?.last_name }} />
+      <Dialog open={endAsk !== null} onOpenChange={(o) => { if (!o) setEndAsk(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>{endAsk === "draft" ? "Your note is not signed yet" : "No note on this visit"}</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">{endAsk === "draft"
+            ? "What you wrote is saved on this computer only, and is not on the record until you press Sign note. You can sign it first, or end now and sign it later from this visit."
+            : "Nothing has been written for this consultation. You can end it as it is, or write a note first."}</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => { setEndAsk(null); setTab("notes"); }}>{endAsk === "draft" ? "Go and sign it" : "Write a note"}</Button>
+            <Button disabled={endConsultMut.isPending} onClick={() => { setEndAsk(null); endConsultMut.mutate(null); }}>End consultation</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={dischargeText !== null} onOpenChange={(o) => { if (!o) setDischargeText(null); }}>
         <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Discharge summary</DialogTitle></DialogHeader>

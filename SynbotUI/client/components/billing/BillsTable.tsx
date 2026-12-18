@@ -48,16 +48,28 @@ const PAYER: Record<string, string> = { hmo: "HMO", staff: "RHS", private: "Priv
 
 /** The cashier's bills (client, 17 Dec 2026): who it is and where they were seen, what is on the bill and what they have
  *  had, what is owed, whether it is paid, and whether the claims form is signed. Royan's and Scancare's are the same. */
-/** The bills of one visit together, newest visit first: a patient billed at each stage is one group, not scattered rows. */
-function byVisit(bills: any[]): { b: any; first: boolean; n: number; owing: number }[] {
+/** One record for a visit, however many bills were written on it (client, 18 Dec 2026): the services together, the sums
+ *  together, one Receive and one invoice. `parts` are the bills themselves, each still opened by its number. */
+export function byVisit(bills: any[]): any[] {
   const groups = new Map<string, any[]>();
   for (const b of bills) {
-    const k = b.encounter_id ? `e${b.encounter_id}` : `b${b.id}`;
+    const k = b.encounter_id ? `e${b.encounter_id}:${b.entity ?? "ROYAN"}` : `b${b.id}`;
     groups.set(k, [...(groups.get(k) ?? []), b]);
   }
-  return Array.from(groups.values()).flatMap((g) => {
-    const owing = g.reduce((n, b) => n + (["pending", "partial", "disputed"].includes(String(b.status)) ? Number(b.outstanding ?? 0) : 0), 0);
-    return g.map((b, i) => ({ b, first: i === 0, n: g.length, owing }));
+  return Array.from(groups.values()).map((g) => {
+    if (g.length === 1) return { ...g[0], parts: g };
+    const sum = (k: string) => g.reduce((n, b) => n + Number(b[k] ?? 0), 0);
+    const owes = g.filter((b) => ["pending", "partial", "disputed"].includes(String(b.status)) && Number(b.outstanding ?? 0) > 0);
+    const given = g.map((b) => b.given).filter(Boolean);
+    const paid = sum("amount_paid");
+    return {
+      ...g[0], parts: g, services: g.flatMap((b) => b.services ?? []), given: given.length ? { done: given.reduce((n, x) => n + x.done, 0), of: given.reduce((n, x) => n + x.of, 0) } : null,
+      patient_balance: sum("patient_balance"), subtotal: sum("subtotal"), hmo_covered: sum("hmo_covered"), discount: sum("discount"), amount_paid: paid,
+      outstanding: owes.reduce((n, b) => n + Number(b.outstanding ?? 0), 0), released_at: owes.length && owes.every((b) => b.released_at) ? owes[0].released_at : null,
+      status: owes.some((b) => b.status === "disputed") ? "disputed" : owes.length ? (paid > 0 ? "partial" : "pending") : (g.find((b) => b.status !== "void") ?? g[0]).status,
+      claim_form: g.some((b) => b.claim_form && b.claim_form !== "signed") ? g.find((b) => b.claim_form && b.claim_form !== "signed").claim_form : g.find((b) => b.claim_form)?.claim_form,
+      monthly: g.find((b) => b.monthly)?.monthly,
+    };
   });
 }
 
@@ -67,7 +79,7 @@ const Paid = ({ b }: { b: any }) => hmoPays(b)
   ? <span className="inline-flex whitespace-nowrap rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-semibold text-violet-800 dark:text-violet-300">HMO pays</span>
   : <BillBadge status={b.status} />;
 
-export function BillsTable({ bills, onOpen, empty }: { bills: any[]; onOpen: (bill: any, receive: boolean) => void; empty: React.ReactNode }) {
+export function BillsTable({ bills, onOpen, onMonthly, empty }: { bills: any[]; onOpen: (bill: any, receive: boolean, parts?: any[]) => void; onMonthly?: (patientId: number) => void; empty: React.ReactNode }) {
   return (
     <Table className="[&_td]:px-1.5 [&_td]:py-2.5 [&_td]:align-top [&_th]:px-1.5 sm:[&_td]:px-3 sm:[&_th]:px-3">
       <TableHeader>
@@ -83,22 +95,25 @@ export function BillsTable({ bills, onOpen, empty }: { bills: any[]; onOpen: (bi
       <TableBody>
         {bills.length === 0 ? (
           <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground"><ReceiptText className="mx-auto mb-2 h-6 w-6 opacity-30" />{empty}</TableCell></TableRow>
-        ) : byVisit(bills).map(({ b, first, n, owing: visitOwing }) => {
+        ) : byVisit(bills).map((b) => {
           const owing = Number(b.outstanding ?? 0);
+          const parts: any[] = b.parts, many = parts.length > 1;
+          const onTab = b.monthly === "tab" && ["pending", "disputed"].includes(b.status);
+          const main = parts.find((x) => Number(x.outstanding ?? 0) > 0) ?? parts[0];
           const hmo = b.payer_type === "hmo" || b.payer_type === "staff";
           const seen = [b.seen_at ?? (b.care_type === "ipd" ? "Inpatient" : b.care_type ? "Outpatient" : null), b.queue_number].filter(Boolean).join(" · ");
           return (
-            <TableRow key={b.id} className={cn("cursor-pointer hover:bg-muted", !first && "border-t-0 bg-muted/20")} onClick={() => onOpen(b, false)}>
+            <TableRow key={b.id} className="cursor-pointer hover:bg-muted" onClick={() => onTab && onMonthly ? onMonthly(b.patient_id) : onOpen(main, false)}>
               <TableCell className="text-xs">
-                {first ? <p className="text-sm font-medium">{b.patient_name ?? (b.patient_id != null ? `Patient ${b.patient_id}` : "No patient")}</p>
-                  : <p className="font-medium text-muted-foreground">↳ {b.patient_name ?? "Same patient"}, same visit</p>}
-                {first && n > 1 && <p className="font-semibold text-amber-800 dark:text-amber-300">{n} bills on this visit{visitOwing > 0 ? ` · ${naira(visitOwing)} to pay in all` : ""}</p>}
-                {first && b.patient_mrn && <p className="font-mono text-muted-foreground"><Mrn v={b.patient_mrn} /></p>}
-                {first && <p><span className={cn("font-semibold", b.payer_type === "hmo" ? "text-violet-700 dark:text-violet-300" : b.payer_type === "staff" ? "text-sky-700 dark:text-sky-300" : "text-foreground/70")}>
-                  {PAYER[b.payer_type] ?? "Private"}</span>{hmo && b.hmo_name ? ` · ${b.hmo_name}` : ""}{b.payer_type === "hmo" && b.membership_id ? ` · ${b.membership_id}` : ""}</p>}
-                {b.monthly && <p><MonthlyTag />{b.monthly === "tab" && ["pending", "disputed"].includes(b.status) && <span className="ml-1 text-muted-foreground">on the tab</span>}</p>}
-                {first && seen && <p className="font-medium text-teal-700 dark:text-teal-300">{seen}</p>}
-                <p className="text-muted-foreground">{b.bill_number ?? `#${b.id}`}{b.billed_at ? ` · ${new Date(b.billed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}</p>
+                <p className="text-sm font-medium">{b.patient_name ?? (b.patient_id != null ? `Patient ${b.patient_id}` : "No patient")}</p>
+                {b.patient_mrn && <p className="font-mono text-muted-foreground"><Mrn v={b.patient_mrn} /></p>}
+                <p><span className={cn("font-semibold", b.payer_type === "hmo" ? "text-violet-700 dark:text-violet-300" : b.payer_type === "staff" ? "text-sky-700 dark:text-sky-300" : "text-foreground/70")}>
+                  {PAYER[b.payer_type] ?? "Private"}</span>{hmo && b.hmo_name ? ` · ${b.hmo_name}` : ""}{b.payer_type === "hmo" && b.membership_id ? ` · ${b.membership_id}` : ""}</p>
+                {b.monthly && <p><MonthlyTag />{onTab && <span className="ml-1 text-muted-foreground">on the tab</span>}</p>}
+                {seen && <p className="font-medium text-teal-700 dark:text-teal-300">{seen}</p>}
+                <p className="text-muted-foreground">{many ? parts.map((x, i) => (
+                  <span key={x.id}>{i > 0 && ", "}<button type="button" className="underline underline-offset-2 hover:text-foreground" title={`Open this part by itself: ${naira(x.patient_balance)}`} onClick={(e) => { e.stopPropagation(); onOpen(x, false); }}>{x.bill_number ?? `#${x.id}`}</button></span>
+                )) : b.bill_number ?? `#${b.id}`}{b.billed_at ? ` · ${new Date(b.billed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}</p>
                 <div className="mt-1 space-y-1 md:hidden"><OnBill bill={b} /></div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 lg:hidden"><span className="sm:hidden"><Paid b={b} /></span>{b.claim_form && <ClaimForm state={b.claim_form} />}</div>
               </TableCell>
@@ -118,9 +133,10 @@ export function BillsTable({ bills, onOpen, empty }: { bills: any[]; onOpen: (bi
               <TableCell className="text-xs max-lg:hidden"><ClaimForm state={b.claim_form} /></TableCell>
               <TableCell className="w-[1%] text-right" onClick={(e) => e.stopPropagation()}>
                 <div className="flex flex-wrap items-center justify-end gap-1">
-                  {["pending", "partial"].includes(String(b.status)) && owing > 0 && <Button size="sm" className="h-7 px-2 text-xs" onClick={() => onOpen(b, true)}>Receive</Button>}
+                  {onTab && onMonthly ? <Button size="sm" variant="outline" className="h-7 px-2 text-xs" title="Paid once, at the end of the month" onClick={() => onMonthly(b.patient_id)}>Monthly bill</Button>
+                    : ["pending", "partial"].includes(String(b.status)) && owing > 0 && <Button size="sm" className="h-7 px-2 text-xs" onClick={() => onOpen(main, true, parts)}>Receive</Button>}
                   {b.claim_form && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice?claims=1`, "_blank")}>Claims form</Button>}
-                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice`, "_blank")}>Invoice</Button>
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice${b.encounter_id ? "?visit=1" : ""}`, "_blank")}>Invoice</Button>
                 </div>
               </TableCell>
             </TableRow>

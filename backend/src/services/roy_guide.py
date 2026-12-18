@@ -158,6 +158,8 @@ _HELP_PATTERNS = re.compile(
         r"\b(i )?(can'?t|cannot|couldn'?t|unable to) (find|see|locate|open|access)\b",
         r"\bi('?m| am) (lost|stuck|new here)\b",
         r"\bwhat can you do\b",
+        r"\b(what'?s|what is) new( (in|on|with|about) (roy|the (system|app|update)))?\s*\??$",
+        r"\b(latest|new|recent) (updates?|features?|changes) (in|to|on|of) (roy|the (system|app))\b",
         r"\bis there (a|an) (faster|quicker|easier|better|simpler|shorter) way\b",
         r"\b(faster|quicker|easier) way to\b",
         r"\bwhat (pages|modules|features) (do i|can i)\b",
