@@ -220,7 +220,7 @@ export default function FrontDesk() {
   const purposes = purposesQ.data?.purposes ?? [];
   const purpose = purposes.find((p) => p.code === purposeCode);
   const missingChoice = (purpose?.needs_specialty && specialty === "auto") ? "Choose the specialist clinic"
-    : (purpose?.desk_service_ids?.length && deskServiceIds.length === 0) ? "Choose the procedure"
+    : (purpose?.desk_service_ids?.length && deskServiceIds.length === 0) ? (purposeCode === "dressing" ? "Choose the dressing" : "Choose the procedure")
     : null;
   const choosePurpose = (code: string) => {
     setPurposeCode(code);
@@ -481,7 +481,7 @@ export default function FrontDesk() {
                   {purpose?.description && <p className="text-xs text-muted-foreground">{purpose.description}</p>}
                   {!!purpose?.desk_service_ids?.length && (
                     <div className="space-y-1 rounded-md border border-dashed p-2">
-                      <p className="text-xs font-medium">Which procedure?</p>
+                      <p className="text-xs font-medium">{purposeCode === "dressing" ? "Which dressing?" : "Which procedure?"}</p>
                       <div className="flex flex-wrap gap-1.5">
                         {(purpose.services ?? []).map((s) => {
                           const on = deskServiceIds.includes(Number(s.id));
@@ -659,13 +659,22 @@ export default function FrontDesk() {
                   {(purpose?.charge_consultation ?? true) && <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <Label className="text-xs">Consultation</Label>
-                      <SearchSelect label="Consultation" className="h-8 text-xs" value={specialty} onChange={setSpecialty} searchPlaceholder="Search, e.g. physician"
+                      <SearchSelect label="Consultation" className="h-8 text-xs" value={specialty} searchPlaceholder="Search, e.g. physician, circumcision"
+                        onChange={(v) => {      // a procedure or dressing found here: the visit becomes that kind, with it picked
+                          const m = /^do:([^:]+):(\d+)$/.exec(v);
+                          if (!m) return setSpecialty(v);
+                          choosePurpose(m[1]);
+                          setDeskServiceIds([Number(m[2])]);
+                        }}
                         options={[
                           { value: "auto", label: `From the doctor / clinic${quote?.consultation?.specialty ? ` (${quote.consultation.specialty})` : ""}` },
                           ...(tariffsQ.data?.tariffs ?? []).filter((t: any) => t.is_active !== false).map((t: any) => ({
                             value: t.specialty, label: t.specialty, also: `${t.initial_name ?? ""} ${t.follow_up_name ?? ""}`,
                             note: Number(t.initial_price) ? `₦${Number(t.initial_price).toLocaleString()}` : "no price yet",
                           })),
+                          ...purposes.filter((p) => p.desk_service_ids?.length).flatMap((p) => (p.services ?? []).map((s) => ({
+                            value: `do:${p.code}:${s.id}`, label: s.name, also: p.label, note: Number(s.base_price) ? `₦${Number(s.base_price).toLocaleString()}` : "no price yet",
+                          }))),
                         ]} />
                     </div>
                     <div className="space-y-1">

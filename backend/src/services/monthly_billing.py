@@ -131,7 +131,37 @@ def detail(patient_id: int) -> Dict[str, Any]:
             v = visits.setdefault(x["encounter_id"], {"encounter_id": x["encounter_id"], "at": x["at"], "seen_at": x["seen_at"], "total": 0.0, "lines": []})
             v["total"] = round(v["total"] + x["total"], 2)
             v["lines"].append({k: x[k] for k in ("description", "category", "quantity", "unit_price", "total", "entity")})
-    return {**row, "detail": list(visits.values())}
+        bills, payments = _written(conn, patient_id)
+    return {**row, "detail": list(visits.values()), "bills": bills, "payments": payments}
+
+
+def _written(conn, patient_id: int) -> tuple:
+    """The patient's last bills (one generated for a month, or written on a visit) and payments, newest first."""
+    bills = q(conn, f"""SELECT b.id, b.bill_number, b.billed_at, b.status, COALESCE(b.entity, 'ROYAN') AS entity, b.encounter_id, b.monthly_bill_at, b.notes,
+                               b.patient_balance AS due, COALESCE(p.paid, 0) AS paid, COALESCE({ON_TAB}, false) AS on_tab,
+                               (SELECT count(*) FROM royan_bill_items i WHERE i.billing_id = b.id) AS items
+                        FROM royan_billing b LEFT JOIN royan_encounters e ON e.id = b.encounter_id
+                        LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') p ON true
+                        WHERE b.patient_id = %s AND b.external_source IS NULL AND b.status <> 'void' ORDER BY b.billed_at DESC, b.id DESC LIMIT 40""", (patient_id,))
+    for b in bills:
+        b.update(due=float(b["due"] or 0), paid=float(b["paid"]))
+        b["owing"] = round(max(b["due"] - b["paid"], 0), 2) if b["status"] in ("pending", "partial", "disputed") else 0.0
+    payments = q(conn, """SELECT p.id, p.billing_id, b.bill_number, p.received_at, p.amount, p.payment_method AS method, p.receipt_number
+                          FROM royan_payments p LEFT JOIN royan_billing b ON b.id = p.billing_id
+                          WHERE p.patient_id = %s AND p.external_source IS NULL AND COALESCE(p.status, 'posted') <> 'void' ORDER BY p.received_at DESC LIMIT 20""", (patient_id,))
+    for p in payments:
+        p["amount"] = float(p["amount"])
+    return bills, payments
+
+
+def this_month() -> Dict[str, Any]:
+    """What has been billed to, and paid by, patients on monthly billing since the 1st."""
+    first = dt.datetime.now(LAGOS).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    with tx() as conn:
+        r = q1(conn, """SELECT (SELECT COALESCE(SUM(p.amount), 0) FROM royan_payments p JOIN royan_monthly_accounts m ON m.patient_id = p.patient_id AND m.active
+                                 WHERE p.received_at >= %(a)s AND p.external_source IS NULL AND COALESCE(p.status, 'posted') <> 'void') AS paid,
+                               (SELECT count(*) FROM royan_billing b WHERE b.monthly_bill_at >= %(a)s AND b.status <> 'void') AS bills""", {"a": first})
+    return {"paid_this_month": float(r["paid"]), "bills_this_month": int(r["bills"])}
 
 
 def _day(at: dt.datetime) -> str:

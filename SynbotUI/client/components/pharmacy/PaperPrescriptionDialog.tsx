@@ -1,6 +1,6 @@
-import { Mrn } from "@/components/shared/Mrn";
+import { Mrn, cardOf } from "@/components/shared/Mrn";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ type Line = { id: number; name: string; unit?: string; price: number | null; on_
  * system - writes on paper, and the pharmacy enters it here. It opens a pharmacy visit for the patient with the drugs
  * as prescriptions, raises the bill (an HMO patient's goes to the HMO, a private patient pays at the cashier), and the
  * drugs show on the pharmacy queue to dispense - so the stock, the bill and the claim all follow, and the patient signs
- * for what was given.
+ * for what was given. Only for patients on admission: the list shows those in a bed and nobody else (client, 18 Dec 2026).
  */
 export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onClose: (done?: boolean) => void }) {
   const qc = useQueryClient();
@@ -30,9 +30,12 @@ export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onCl
   const [lines, setLines] = useState<Line[]>([]);
   const reset = () => { setQ(""); setPatient(null); setPrescriber(""); setDq(""); setLines([]); };
 
-  const found = useQuery({ queryKey: ["paper-rx-patient", q], queryFn: () => api.hospital.patients.search(q),
-                           enabled: open && !patient && q.trim().length >= 2 });
-  const matches: any[] = (found.data as any)?.patients ?? (Array.isArray(found.data) ? (found.data as any) : []);
+  const drugBox = useRef<HTMLInputElement>(null);
+  const found = useQuery({ queryKey: ["paper-rx-inpatients"], queryFn: () => api.hospital.queue.listInpatients(), enabled: open, staleTime: 30_000 });
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const onWard: any[] = ((found.data as any)?.inpatients ?? (found.data as any)?.encounters ?? []).filter((p: any) => p.patient_id);
+  const matches = onWard.filter((p) => { const t = `${p.patient_name} ${p.mrn} ${cardOf(p.mrn) ?? ""} ${p.ward_name ?? ""} ${p.bed_number ?? ""}`.toLowerCase(); return words.every((w) => t.includes(w)); });
+  const place = (p: any) => [p.ward_name, p.bed_number && `bed ${p.bed_number}`].filter(Boolean).join(", ");
   const drugs = useQuery({ queryKey: ["paper-rx-drugs", dq], queryFn: () => api.hospital.billing.counterDrugs(dq.trim(), true),
                            enabled: open && dq.trim().length >= 2, staleTime: 30_000 });
   const options: any[] = (drugs.data?.drugs ?? []).filter((d: any) => !lines.some((l) => l.id === d.id));
@@ -62,31 +65,30 @@ export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onCl
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Enter a paper prescription</DialogTitle>
-          <DialogDescription>From a physician clinic that wrote on paper. The drugs go on the pharmacy queue and the bill follows (HMO or private).</DialogDescription>
+          <DialogDescription>For a patient on admission whose doctor wrote on paper. The drugs go on the pharmacy queue and on the bill of their stay.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-1">
-          <Label>Patient</Label>
+          <Label>Patient on admission <span className="text-red-600">*</span></Label>
           {patient ? (
             <div className="flex items-center justify-between rounded-md border-2 border-primary/40 px-3 py-2 text-sm">
               <span><span className="font-medium">{patient.full_name ?? `${patient.first_name ?? ""} ${patient.last_name ?? ""}`}</span>
-                <span className="text-muted-foreground"> · <Mrn v={patient.mrn} />{patient.payer_type ? ` · ${patient.payer_type}` : ""}</span></span>
+                <span className="text-muted-foreground"> · <Mrn v={patient.mrn} />{place(patient) ? ` · ${place(patient)}` : ""}</span></span>
               <Button size="sm" variant="ghost" onClick={() => setPatient(null)}>Change</Button>
             </div>
           ) : (
             <>
-              <Input placeholder="Name, hospital number or phone" value={q} onChange={(e) => setQ(e.target.value)} />
-              {q.trim().length >= 2 && (
-                <div className="max-h-40 overflow-y-auto rounded-md border">
-                  {found.isLoading && <p className="p-2 text-xs text-muted-foreground">Searching…</p>}
-                  {!found.isLoading && matches.length === 0 && <p className="p-2 text-xs text-muted-foreground">No patient found - register them at the front desk first.</p>}
-                  {matches.slice(0, 10).map((p: any) => (
-                    <button key={p.id} type="button" onClick={() => setPatient(p)} className="block w-full border-b px-3 py-1.5 text-left text-sm last:border-0 hover:bg-muted/60">
-                      {p.full_name ?? `${p.first_name ?? ""} ${p.last_name ?? ""}`} <span className="text-muted-foreground">· <Mrn v={p.mrn} /></span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <Input placeholder="Find by name, hospital number or ward" value={q} onChange={(e) => setQ(e.target.value)} />
+              <div className="max-h-48 overflow-y-auto rounded-md border">
+                {found.isLoading && <p className="p-2 text-xs text-muted-foreground">Loading the patients on admission…</p>}
+                {!found.isLoading && matches.length === 0 && <p className="p-2 text-xs text-muted-foreground">{words.length ? `Nobody on admission matches “${q}”. Only patients in a bed are listed here.` : "Nobody is on admission now."}</p>}
+                {matches.map((p: any) => (
+                  <button key={p.encounter_id ?? p.id} type="button" onClick={() => setPatient({ ...p, id: p.patient_id, full_name: p.patient_name })} className="flex w-full items-center justify-between gap-2 border-b px-3 py-1.5 text-left text-sm last:border-0 hover:bg-muted/60">
+                    <span className="min-w-0 truncate">{p.patient_name} <span className="text-muted-foreground">· <Mrn v={p.mrn} /></span></span>
+                    <span className="shrink-0 text-xs text-teal-700 dark:text-teal-300">{place(p)}</span>
+                  </button>
+                ))}
+              </div>
             </>
           )}
         </div>
@@ -97,19 +99,7 @@ export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onCl
         </div>
 
         <div className="space-y-1">
-          <Label>Drugs</Label>
-          <Input placeholder="Find a drug" value={dq} onChange={(e) => setDq(e.target.value)} />
-          {dq.trim().length >= 2 && (
-            <div className="max-h-40 overflow-y-auto rounded-md border">
-              {options.slice(0, 15).map((d: any) => (
-                <button key={d.id} type="button" className="flex w-full items-center justify-between gap-2 border-b px-3 py-1.5 text-left text-sm last:border-0 hover:bg-muted/60"
-                  onClick={() => { setLines((ls) => [...ls, { id: d.id, name: d.name, unit: d.unit, price: d.price, on_hand: Number(d.on_hand ?? 0), quantity: "1", dosage: "", frequency: "", duration: "" }]); setDq(""); }}>
-                  <span className="min-w-0 truncate"><Plus className="mr-1 inline h-3 w-3" />{d.name}</span>
-                  <span className="shrink-0 text-xs">{d.price != null ? naira(d.price) : "no price"} · {Number(d.on_hand ?? 0) > 0 ? `${Number(d.on_hand).toLocaleString()} in stock` : <span className="text-red-600">out of stock</span>}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          <Label>Drugs{lines.length > 0 && <span className="font-normal text-muted-foreground"> · {lines.length} on this prescription</span>}</Label>
           {lines.map((l) => (
             <div key={l.id} className="rounded-md border p-2">
               <div className="flex items-center justify-between text-sm">
@@ -125,6 +115,23 @@ export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onCl
               </div>
             </div>
           ))}
+          {lines.length > 0 && (
+            <Button type="button" variant="outline" size="sm" className="w-full gap-1.5 border-dashed" onClick={() => { drugBox.current?.focus(); drugBox.current?.scrollIntoView({ block: "center" }); }}>
+              <Plus className="h-4 w-4" /> Add another drug
+            </Button>
+          )}
+          <Input ref={drugBox} placeholder={lines.length ? "Find the next drug" : "Find a drug"} value={dq} onChange={(e) => setDq(e.target.value)} />
+          {dq.trim().length >= 2 && (
+            <div className="max-h-40 overflow-y-auto rounded-md border">
+              {options.slice(0, 15).map((d: any) => (
+                <button key={d.id} type="button" className="flex w-full items-center justify-between gap-2 border-b px-3 py-1.5 text-left text-sm last:border-0 hover:bg-muted/60"
+                  onClick={() => { setLines((ls) => [...ls, { id: d.id, name: d.name, unit: d.unit, price: d.price, on_hand: Number(d.on_hand ?? 0), quantity: "1", dosage: "", frequency: "", duration: "" }]); setDq(""); }}>
+                  <span className="min-w-0 truncate"><Plus className="mr-1 inline h-3 w-3" />{d.name}</span>
+                  <span className="shrink-0 text-xs">{d.price != null ? naira(d.price) : "no price"} · {Number(d.on_hand ?? 0) > 0 ? `${Number(d.on_hand).toLocaleString()} in stock` : <span className="text-red-600">out of stock</span>}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {lines.length > 0 && <p className="text-right text-sm">Total: <span className="font-semibold">{naira(total)}</span></p>}
         </div>
 

@@ -91,6 +91,37 @@ def _bank_account_for_method(conn, entity_id: str, method: str) -> str:
     return bank_id
 
 
+def _receipt_method(method: str) -> str:
+    from src.fin.integrations import PAYMENT_METHOD
+    return PAYMENT_METHOD.get((method or "").lower(), ("OTHER", "other"))[0]
+
+
+def correct_method(conn, ctx, receipt_id: str, method: str) -> Optional[Dict[str, Any]]:
+    """The money came in another way than was recorded (a transfer kept as cash): the same receipt, in the right account.
+    The books reverse the entry and post it again to the account that received it."""
+    from src.fin import audit, posting
+    from src.fin.db import ex
+    r = q1(conn, "SELECT * FROM fin_customer_receipts WHERE id::text = %s AND legal_entity_id = %s FOR UPDATE", (str(receipt_id), ctx.entity_id))
+    if not r:
+        return None
+    if r["status"] != "POSTED":
+        raise FinError("INVALID_STATE_TRANSITION", "This receipt is void")
+    bank_id, new = _bank_account_for_method(conn, ctx.entity_id, method), _receipt_method(method)
+    journal = r["journal_id"]
+    if str(bank_id) != str(r["bank_account_id"]) and journal:
+        gl = {str(b["id"]): b["gl_account_id"] for b in q(conn, "SELECT id, gl_account_id FROM fin_bank_accounts WHERE id::text = ANY(%s)",
+                                                           ([str(bank_id), str(r["bank_account_id"])],))}
+        was, now = gl[str(r["bank_account_id"])], gl[str(bank_id)]
+        lines = [{**x, "account_id": now if str(x["account_id"]) == str(was) and x["debit"] else x["account_id"]} for x in posting._lines_of(conn, journal)]
+        rev = posting.reverse(conn, ctx, str(journal), reason=f"Receipt {r['receipt_number']}: paid by {new.lower()}, not {str(r['method']).lower()}", allow_system=True)
+        journal = posting.post_system(conn, ctx, event_type="CUSTOMER_PAYMENT_RECEIVED", journal_date=r["receipt_date"], lines=lines,
+                                      description=f"Receipt {r['receipt_number']}, payment method corrected to {new.lower()}", source_type="CUSTOMER_RECEIPT",
+                                      source_id=r["id"], source_ref=r["receipt_number"], idempotency_key=f"RECEIPT_METHOD:{r['id']}:{rev['id']}")["id"]
+    ex(conn, "UPDATE fin_customer_receipts SET method = %s, bank_account_id = %s, journal_id = %s WHERE id = %s", (new, bank_id, journal, r["id"]))
+    audit.record(conn, ctx, "RECEIPT_METHOD_CORRECTED", "customer_receipt", r["id"], ref=r["receipt_number"], metadata={"from": r["method"], "to": new})
+    return {"receipt_number": r["receipt_number"], "from": r["method"], "to": new}
+
+
 def topup(conn, ctx, patient_id: Any, amount: Any, method: str = "cash",
           reference: Optional[str] = None, notes: Optional[str] = None,
           on: Optional[dt.date] = None) -> Dict[str, Any]:
@@ -103,7 +134,7 @@ def topup(conn, ctx, patient_id: Any, amount: Any, method: str = "cash",
     receipt = sales.create_receipt(conn, ctx, {
         "customer_id": cid,
         "receipt_date": on or dt.date.today(),
-        "method": method.upper(),
+        "method": _receipt_method(method),
         "bank_account_id": bank_id,
         "amount": amt,
         "reference": reference,

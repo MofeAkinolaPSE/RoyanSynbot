@@ -70,6 +70,7 @@ interface Encounter {
   triage_at?: string;
   consultation_at?: string;
   chief_complaint?: string;
+  diagnosis?: string | null;
   queue_number?: string;
   consulting_room?: string;
   called_at?: string;
@@ -263,7 +264,7 @@ export default function ClinicalQueue() {
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ["clinical-queue", clinic ?? "", queueKind, earlier],
     // Always the whole live queue; the status chips filter it here, so every chip and card counts from the same list.
-    // The OPD queue starts afresh every 24 h (client walkthrough: patients "waiting 142 h"); "earlier" shows the rest.
+    // The OPD queue starts fresh at midnight, numbers too (client, 18 Dec 2026); within_hours 24 means "today" to the server. "earlier" shows the rest.
     queryFn: () =>
       api.hospital.queue.list({ active_only: true, exclude_inpatients: true, clinic, limit: 200,
         ...(queueKind === "ipd" ? {} : earlier ? { older_than_hours: 24 } : { within_hours: 24 }) }),
@@ -706,7 +707,7 @@ export default function ClinicalQueue() {
           <Clock className="h-4 w-4 shrink-0" />
           <span className="flex-1">
             {earlier
-              ? "Showing visits opened more than 24 hours ago that were never discharged. Finish or discharge each one; they are not counted on today's queue."
+              ? "Showing visits from earlier days that were never finished. Finish or discharge each one; they are not counted on today's queue."
               : `${leftOpen} visit${leftOpen === 1 ? " was" : "s were"} left open from earlier days. ${leftOpen === 1 ? "It is" : "They are"} not on today's queue or in its counts - discharge or continue ${leftOpen === 1 ? "it" : "them"}.`}
           </span>
           <Button size="sm" variant={earlier ? "default" : "outline"} onClick={() => { setEarlier((v) => !v); setFilter("all"); }}>
@@ -820,6 +821,7 @@ export default function ClinicalQueue() {
                       <p className="text-sm font-medium leading-tight truncate mb-1">
                         {enc.patient_name || enc.mrn || `…${String(enc.patient_id ?? "").slice(-6)}`}
                       </p>
+                      {enc.diagnosis && <p className="mb-1 line-clamp-1 text-xs font-medium text-sky-800 dark:text-sky-300">Dx: {enc.diagnosis}</p>}
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="flex items-center gap-1">
                           <Clock className="h-3 w-3" />{cameIn(enc.results_returned_at ?? enc.created_at)} · {waitMins(enc.results_returned_at ?? enc.created_at)}
@@ -887,6 +889,7 @@ export default function ClinicalQueue() {
                           {[enc.age_display, enc.gender].filter(Boolean).join(" · ")}
                         </div>
                       )}
+                      {enc.diagnosis && <div className="line-clamp-3 min-w-[150px] max-w-[190px] whitespace-normal text-xs font-medium text-sky-800 dark:text-sky-300" title={`Diagnosis: ${enc.diagnosis}`}>Dx: {enc.diagnosis}</div>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {/* what the patient came for, when it is not a doctor's consultation (items 2.2 / 2.3) */}
@@ -895,7 +898,7 @@ export default function ClinicalQueue() {
                           {({ specialist: "Specialist", antenatal: "ANC", immunisation: "Immunisation", procedure: "Procedure",
                              dressing: "Dressing", investigation: "Lab / scan only", lab: "Lab only", scan: "Scan only", pharmacy: "Medicines only" } as Record<string, string>)[enc.visit_purpose] ?? enc.visit_purpose}
                           {enc.clinic_specialty ? `: ${enc.clinic_specialty}` : ""}
-                          {enc.visit_purpose === "procedure" && (enc.visit_services ?? []).length > 0 &&
+                          {["procedure", "dressing"].includes(enc.visit_purpose) && (enc.visit_services ?? []).length > 0 &&
                             `: ${(enc.visit_services as number[]).map((id) => serviceName[Number(id)] ?? "").filter(Boolean).join(", ").toLowerCase()}`}
                         </Badge>
                       )}

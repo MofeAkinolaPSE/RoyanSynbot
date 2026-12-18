@@ -287,6 +287,50 @@ def close_day(cashier: str, day: dt.date, counted: Dict[str, Any], note: Optiona
         return row
 
 
+def correct_method(kind: str, ref: str, method: str, user: Dict[str, Any], accounts: bool) -> Dict[str, Any]:
+    """A payment recorded under the wrong method (client, 18 Dec 2026: a transfer showed as cash): put it right on the receipt,
+    in this day's split and in the books. The cashier corrects their own; accounts corrects anybody's."""
+    from src.db import audit_event
+    from src.fin import wallet
+    from src.fin.context import system_context
+    from src.fin.errors import FinError
+    method, who = (method or "").strip().lower(), str(user.get("sub") or "")
+    if method not in ("cash", "pos", "transfer"):
+        raise DayError("Choose cash, POS or transfer")
+    with tx() as conn:
+        if kind == "deposit":
+            r = q1(conn, """SELECT id::text AS id, created_by AS cashier, receipt_date AS day, lower(method) AS method, receipt_number AS number, legal_entity_id, status
+                            FROM fin_customer_receipts WHERE id::text = %s AND source_type = 'WALLET_TOPUP'""", (str(ref),))
+        else:
+            r = q1(conn, f"""SELECT id::text AS id, received_by AS cashier, (received_at AT TIME ZONE '{LAGOS}')::date AS day, payment_method AS method,
+                                    COALESCE(receipt_number, 'PAY-' || id) AS number, external_source, COALESCE(status, 'posted') AS status
+                             FROM royan_payments WHERE id::text = %s FOR UPDATE""", (str(ref),))
+        if not r or r.get("external_source"):
+            raise DayError("That payment was not found", 404)
+        if str(r["status"]).lower() == "void":
+            raise DayError("This receipt is void")
+        if GROUP.get(r["method"]) not in MONEY:
+            raise DayError("Only cash, POS and transfer payments can be changed here")
+        if str(r["cashier"]) != who and not accounts:
+            raise DayError("Only the cashier who took this payment, or accounts, can change how it was paid", 403)
+        close = q1(conn, "SELECT status FROM royan_cashier_day_closes WHERE cashier = %s AND day = %s", (str(r["cashier"]), r["day"]))
+        if close and close["status"] == "REVIEWED":
+            raise DayError("Accounts has already reviewed this day's count. Ask them to reopen it.", 409)
+        if GROUP[r["method"]] == GROUP[method]:
+            raise DayError(f"This payment is already under {method}")
+        try:
+            if kind == "deposit":
+                wallet.correct_method(conn, system_context(conn, str(r["legal_entity_id"]), who), r["id"], method)
+            else:
+                ex(conn, "UPDATE royan_payments SET payment_method = %s WHERE id = %s", (method, int(r["id"])))
+                for b in q(conn, "SELECT id::text AS id, legal_entity_id FROM fin_customer_receipts WHERE source_type = 'PAYMENT' AND source_id = %s AND status = 'POSTED'", (r["id"],)):
+                    wallet.correct_method(conn, system_context(conn, str(b["legal_entity_id"]), who), b["id"], method)
+        except FinError as exc:
+            raise DayError(str(exc), 409)
+    audit_event("payment_method_corrected", {"receipt": r["number"], "from": r["method"], "to": method}, actor_id=who, subject_type="payment", subject_id=r["id"])
+    return {"ok": True, "receipt": r["number"], "from": r["method"], "to": method, "recount": bool(close)}
+
+
 def review(close_id: int, status: str, note: Optional[str], reviewer: str) -> Dict[str, Any]:
     status = (status or "").upper()
     if status not in ("REVIEWED", "QUERIED", "SUBMITTED"):

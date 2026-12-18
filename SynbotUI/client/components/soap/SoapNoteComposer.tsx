@@ -128,8 +128,8 @@ export function SoapNoteComposer({
   };
 
   // ---- The whole note from the keyboard (asked for 12 Dec 2026) ----
-  // Enter goes to the next box and, from the last box of a section, closes it and opens the next one; from the Plan it
-  // lands on Sign note, so a second Enter signs. Shift+Enter is a new line. It is the same for
+  // Enter goes to the next section, S to O to A to P (client, 18 Dec 2026), whichever box it is pressed in; from the Plan it
+  // lands on Sign note, so a second Enter signs. Alt+Down (or Tab) goes to the next box of the section, Alt+Up back. Shift+Enter is a new line. It is the same for
   // everybody: a button that changed it was kept per computer, so one press on a shared one turned it off for every
   // doctor after (client, 17 Dec 2026).
   const signRef = useRef<HTMLButtonElement>(null);
@@ -156,6 +156,15 @@ export function SoapNoteComposer({
     wasOpen.current = windowOpen;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [windowOpen]);
+  const moveBox = (by: 1 | -1) => {
+    const el = document.activeElement as HTMLElement | null;
+    const sec = el?.closest?.("[data-soap-section]")?.getAttribute("data-soap-section") ?? expanded ?? "s";
+    const boxes = boxesOf(sec);
+    const at = el ? boxes.indexOf(el) : -1;
+    const to = boxes[at < 0 ? 0 : (at + by + boxes.length) % boxes.length];
+    to?.focus();
+    to?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
   const onKeys = (e: React.KeyboardEvent) => {
     const el = e.target as HTMLElement;
     // dialogs opened from the note pass their keys up here too: those are not ours
@@ -167,6 +176,7 @@ export function SoapNoteComposer({
       else if (order) { setExpanded("p"); setOrderKind(order); }
       else if (e.code === "KeyG") { setExpanded("a"); setDxOpen(true); }
       else if (e.code === "KeyT") setTplOpen(true);
+      else if (e.code === "ArrowDown" || e.code === "ArrowUp") moveBox(e.code === "ArrowDown" ? 1 : -1);
       else return;
       e.preventDefault();
       return;
@@ -175,9 +185,6 @@ export function SoapNoteComposer({
     const sec = el.closest("[data-soap-section]")?.getAttribute("data-soap-section") as (typeof SECTION_ORDER)[number] | null;
     if (!sec) return;
     e.preventDefault();
-    const boxes = boxesOf(sec);
-    const after = e.ctrlKey ? undefined : boxes[boxes.indexOf(el) + 1];
-    if (after) { after.focus(); return; }
     const following = SECTION_ORDER[SECTION_ORDER.indexOf(sec) + 1];
     if (following) { goTo(following); return; }
     if (!gate.canSign) {   // something needed is still empty: go there instead of to a button that cannot be pressed
@@ -426,12 +433,12 @@ export function SoapNoteComposer({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground" data-tour-id="soap-keyboard">
-        <b className="text-foreground">Enter: next box</b>, and from the last one to Sign note · Shift+Enter: new line · Alt+1 to 4: sections · Alt+M medicine · Alt+L lab · Alt+R scan · Alt+G diagnosis · Alt+T template
+        <b className="text-foreground">Enter: next section</b> (S, O, A, P), then Sign note · <b className="text-foreground">Alt+↓ or Tab: next box</b> · Shift+Enter: new line · Alt+1 to 4: any section · Alt+M medicine · Alt+L lab · Alt+R scan · Alt+G diagnosis · Alt+T template
       </p>
 
       {/* ── S ─────────────────────────────────────────────────────────────── */}
       <SoapSectionShell
-        letter="S"
+        letter="S" onNextBox={() => moveBox(1)}
         title={SOAP_SECTIONS[0].title}
         hint={SOAP_SECTIONS[0].hint}
         state={gate.s}
@@ -495,7 +502,7 @@ export function SoapNoteComposer({
 
       {/* ── O ─────────────────────────────────────────────────────────────── */}
       <SoapSectionShell
-        letter="O"
+        letter="O" onNextBox={() => moveBox(1)}
         title={SOAP_SECTIONS[1].title}
         hint={SOAP_SECTIONS[1].hint}
         state={gate.o}
@@ -557,7 +564,7 @@ export function SoapNoteComposer({
 
       {/* ── A ─────────────────────────────────────────────────────────────── */}
       <SoapSectionShell
-        letter="A"
+        letter="A" onNextBox={() => moveBox(1)}
         title={SOAP_SECTIONS[2].title}
         hint={SOAP_SECTIONS[2].hint}
         state={gate.a}
@@ -664,7 +671,7 @@ export function SoapNoteComposer({
       {/* ── P ─────────────────────────────────────────────────────────────── */}
       <div data-tour-id="soap-plan-section">
       <SoapSectionShell
-        letter="P"
+        letter="P" onNextBox={() => moveBox(1)}
         title={SOAP_SECTIONS[3].title}
         hint={SOAP_SECTIONS[3].hint}
         state={gate.p}

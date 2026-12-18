@@ -225,6 +225,9 @@ function readStored(encounterId: string | number): StoredDraft | null {
   }
 }
 
+/** Is a note being written for this visit and not signed yet (on this computer)? */
+export const hasUnsignedDraft = (encounterId: string | number) => readStored(encounterId) != null;
+
 export interface UseSoapDraftResult {
   draft: SoapDraft;
   dispatch: React.Dispatch<SoapAction>;

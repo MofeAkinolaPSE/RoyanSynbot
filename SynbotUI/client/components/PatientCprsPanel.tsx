@@ -8,7 +8,7 @@ import { EmergencyButton } from "@/components/shared/EmergencyButton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import {
-  User, Shield, Activity, FlaskConical, Pill, ExternalLink, Plus,
+  User, Shield, Activity, FlaskConical, Pill, ExternalLink, Plus, Stethoscope, FileText,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useNavigate } from "react-router-dom";
@@ -43,7 +43,7 @@ function formatDate(iso?: string): string {
 
 export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCprsPanelProps) {
   const navigate = useNavigate();
-  const [opdPanelOpen, setOpdPanelOpen] = useState(false);
+  const [opdPanelOpen, setOpdPanelOpen] = useState<"notes" | "orders" | null>(null);      // the consultation, on that tab
 
   const { data, isLoading } = useQuery({
     queryKey: ["cprs-panel", patientMrn],
@@ -53,6 +53,8 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
   });
 
   const patient       = data?.patient ?? data;
+  const { data: dxData } = useQuery({ queryKey: ["patient-diagnosis", patient?.id], queryFn: () => api.hospital.queue.patientDiagnosis(patient.id), enabled: !!patient?.id });
+  const [current, ...before]: any[] = dxData?.diagnoses ?? [];
   const insurance     = data?.insurance ?? data?.hmo;
   const activeEncounter = data?.active_encounter;
   const labOrders     = (data?.lab_orders ?? []).slice(0, 3);
@@ -104,6 +106,27 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
             </SheetHeader>
 
             <div className="divide-y divide-border">
+              {/* Diagnosis, and straight into the notes (client, 18 Dec 2026) */}
+              <section className="space-y-2 px-5 py-3">
+                <div className="flex items-center gap-2">
+                  <Stethoscope className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Diagnosis</span>
+                </div>
+                {current ? (
+                  <div>
+                    <p className="text-sm font-semibold">{current.text}</p>
+                    <p className="text-xs text-muted-foreground">{[current.open && activeEncounter?.id === current.encounter_id ? "This visit" : formatDate(current.at), current.by].filter(Boolean).join(" · ")}</p>
+                    {before.length > 0 && <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
+                      {before.map((d) => <li key={d.encounter_id}>Before: <span className="text-foreground">{d.text}</span>, {formatDate(d.at)}</li>)}
+                    </ul>}
+                  </div>
+                ) : <p className="text-xs text-muted-foreground">No diagnosis recorded yet.</p>}
+                {activeEncounter && (
+                  <Button className="w-full gap-1.5" onClick={() => setOpdPanelOpen("notes")}>
+                    <FileText className="h-4 w-4" /> Open the notes and continue
+                  </Button>
+                )}
+              </section>
               {/* Insurance / HMO */}
               {insurance && (
                 <section className="px-5 py-3">
@@ -277,7 +300,7 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
                   className="flex-1 gap-1.5"
                   disabled={!activeEncounter}
                   title={!activeEncounter ? "No active encounter to order against" : undefined}
-                  onClick={() => setOpdPanelOpen(true)}
+                  onClick={() => setOpdPanelOpen("orders")}
                 >
                   <FlaskConical className="h-3.5 w-3.5" /> Order Lab
                 </Button>
@@ -308,8 +331,8 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
           queue_number: activeEncounter.queue_number,
           status: activeEncounter.status,
         }}
-        initialTab="orders"
-        onClose={() => setOpdPanelOpen(false)}
+        initialTab={opdPanelOpen}
+        onClose={() => setOpdPanelOpen(null)}
       />
     )}
     </>

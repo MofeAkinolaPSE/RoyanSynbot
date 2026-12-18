@@ -1,4 +1,4 @@
-import { ChevronRight, Lock } from "lucide-react";
+import { ArrowDown, ChevronRight, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { SectionState } from "@/lib/soap-gate";
@@ -24,6 +24,7 @@ export function SoapSectionShell({
   expanded,
   onToggle,
   onNext,
+  onNextBox,
   onLeave,
   nextLabel,
   children,
@@ -38,6 +39,8 @@ export function SoapSectionShell({
   onToggle: () => void;
   /** "Continue to <next section>" - shown once this section has what it needs; the doctor decides when to move on. */
   onNext?: () => void;
+  /** Put the cursor in the section's next box (also Alt+Down). */
+  onNextBox?: () => void;
   /** Fired when focus leaves this whole section; the node now focused (or null) drives a safe auto-advance. */
   onLeave?: (next: Node | null) => void;
   nextLabel?: string;
@@ -95,13 +98,17 @@ export function SoapSectionShell({
       {open && (
         <div className="space-y-3 border-t px-3 py-3">
           {children}
-          {onNext && state.status === "complete" && (
-            <div className="flex justify-end">
-              <Button type="button" size="sm" variant="outline" className="gap-1" onClick={onNext}>
+          <div className="flex justify-end gap-2">
+            {/* the cursor stays in the note: pressing this must not count as leaving the box */}
+            {onNextBox && <Button type="button" size="sm" variant="ghost" className="gap-1" title="Alt + ↓" onMouseDown={(e) => e.preventDefault()} onClick={onNextBox}>
+              Next box <ArrowDown className="h-3.5 w-3.5" />
+            </Button>}
+            {onNext && state.status === "complete" && (
+              <Button type="button" size="sm" variant="outline" className="gap-1" title="Enter" onClick={onNext}>
                 Continue to {nextLabel} <ChevronRight className="h-3.5 w-3.5" />
               </Button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
     </div>

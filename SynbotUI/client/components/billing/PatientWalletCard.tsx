@@ -11,10 +11,11 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { books, naira } from "@/lib/books-api";
+import { PaymentMethodFix, methodName } from "@/components/billing/PaymentMethodFix";
 import { cn } from "@/lib/utils";
 
 const LOAD_METHODS: [string, string][] = [
-  ["cash", "Cash"], ["transfer", "Bank transfer"], ["pos", "POS"], ["card", "Card"],
+  ["cash", "Cash"], ["transfer", "Bank transfer"], ["pos", "POS / card"],
 ];
 
 interface WalletData {
@@ -33,7 +34,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState("cash");
+  const [method, setMethod] = useState("")      // chosen every time: it was left on Cash for a transfer (client, 18 Dec 2026);
   const [reference, setReference] = useState("");
 
   const [justPaid, setJustPaid] = useState<{ id: string; amount: string } | null>(null);
@@ -51,7 +52,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
     onSuccess: (r: any) => {
       if (r?.receipt?.id) setJustPaid({ id: String(r.receipt.id), amount });
       toast({ title: "Card loaded", description: `${naira(amount)} added to the patient's card.` });
-      setOpen(false); setAmount(""); setReference(""); setMethod("cash");
+      setOpen(false); setAmount(""); setReference(""); setMethod("");
       qc.invalidateQueries({ queryKey: ["patient-wallet", patientId] });
       onChanged?.();
     },
@@ -98,7 +99,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
               <div className="space-y-1">
                 <Label className="text-xs">Paid by</Label>
                 <Select value={method} onValueChange={setMethod}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger aria-label="Paid by"><SelectValue placeholder="Choose: cash, transfer or POS" /></SelectTrigger>
                   <SelectContent>
                     {LOAD_METHODS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                   </SelectContent>
@@ -111,7 +112,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
             </div>
             <div className="flex gap-2">
               <Button size="sm" variant="outline" className="flex-1" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button size="sm" className="flex-1 gap-1.5" disabled={!(Number(amount) > 0) || topup.isPending} onClick={() => topup.mutate()}>
+              <Button size="sm" className="flex-1 gap-1.5" disabled={topup.isPending} onClick={() => !(Number(amount) > 0) ? toast({ title: "Type the amount" }) : !method ? toast({ title: "Choose how it was paid", description: "Cash, bank transfer or POS. The end of day counts it under that." }) : topup.mutate()}>
                 {topup.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Load {Number(amount) > 0 ? naira(amount) : ""}
               </Button>
             </div>
@@ -131,7 +132,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
                       ? <ArrowDownCircle className="h-3.5 w-3.5 shrink-0 text-green-600" />
                       : <ArrowUpCircle className="h-3.5 w-3.5 shrink-0 text-blue-600" />}
                     <span className="min-w-0 flex-1 truncate">
-                      {e.kind === "load" ? "Loaded" : "Paid bill"}
+                      {e.kind === "load" ? `Loaded${e.method ? `, ${methodName(e.method)}` : ""}` : "Paid bill"}
                       {e.document ? ` · ${e.document}` : ""}
                       {e.reference ? ` · ${e.reference}` : ""}
                     </span>
@@ -139,6 +140,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
                     <span className={cn("shrink-0 font-medium", e.kind === "load" ? "text-green-600" : "text-blue-600")}>
                       {e.kind === "load" ? "+" : "−"}{naira(e.amount)}
                     </span>
+                    {e.kind === "load" && e.receipt_id && <PaymentMethodFix kind="deposit" id={e.receipt_id} method={e.method} />}
                     {e.kind === "load" && e.receipt_id && (
                       <Button size="sm" variant="ghost" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => printReceipt(e.receipt_id!)}><Printer className="h-3 w-3" /> Receipt</Button>
                     )}

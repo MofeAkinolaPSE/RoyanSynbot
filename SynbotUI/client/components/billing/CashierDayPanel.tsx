@@ -4,6 +4,7 @@
  * the hospital's split for reporting, and reviews or queries each count. Opened from Hospital Billing (?tab=day).
  */
 import { Mrn } from "@/components/shared/Mrn";
+import { PaymentMethodFix } from "@/components/billing/PaymentMethodFix";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -114,7 +115,7 @@ const openReceipt = (e: Dict) => {
 };
 const hasReceipt = (e: Dict) => (e.kind === "payment" && e.bill_id) || (e.kind === "deposit" && e.patient_id);
 
-function Receipts({ entries }: { entries: Dict[] }) {
+function Receipts({ entries, canFix }: { entries: Dict[]; canFix?: boolean }) {
   if (!entries?.length) return <p className="py-6 text-center text-sm text-muted-foreground">No money received on this day.</p>;
   return (
     <Table>
@@ -131,7 +132,8 @@ function Receipts({ entries }: { entries: Dict[] }) {
             <TableCell className="text-xs">{e.patient}{e.mrn && <span className="ml-1 text-muted-foreground"><Mrn v={e.mrn} /></span>}</TableCell>
             <TableCell className="text-xs">{e.kind === "deposit" ? "Patient card deposit" : e.kind === "refund" ? `Refund on ${e.bill_number ?? "bill"}` : e.bill_number ?? "—"}
               {e.entity === "SCANCARE" && <Badge variant="outline" className="ml-1 text-[10px]">Scancare</Badge>}</TableCell>
-            <TableCell className="text-xs capitalize">{e.kind === "refund" ? "cash out" : e.method === "wallet" ? "patient card" : e.method}{e.void && " (voided)"}</TableCell>
+            <TableCell className="text-xs capitalize">{e.kind === "refund" ? "cash out" : e.method === "wallet" ? "patient card" : e.method}{e.void && " (voided)"}
+              {canFix && !e.void && e.kind !== "refund" && ["cash", "pos", "transfer", "card", "other"].includes(String(e.method)) && !String(e.number).startsWith("Hope") && <span className="ml-1.5 normal-case"><PaymentMethodFix kind={e.kind as any} id={e.id} method={e.method} /></span>}</TableCell>
             <TableCell className={cn("text-right text-xs tabular-nums", e.kind === "refund" && "text-red-700 dark:text-red-300")}>{e.kind === "refund" ? "−" : ""}{money(e.amount)}</TableCell>
           </TableRow>
         ))}
@@ -249,7 +251,7 @@ function CashierDay({ day, cashier, own, canReview }: { day: string; cashier?: s
 
       <div>
         <p className="mb-1 text-sm font-medium">Receipts <span className="text-xs font-normal text-muted-foreground">- click a receipt to open it</span></p>
-        <Receipts entries={d.entries ?? []} />
+        <Receipts entries={d.entries ?? []} canFix={!locked} />
       </div>
     </div>
   );

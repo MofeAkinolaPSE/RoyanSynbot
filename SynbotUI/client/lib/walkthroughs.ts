@@ -542,7 +542,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Write the whole note from the keyboard",
         body:
-          "Enter goes to the next box, and from the last box of a section to the next section. Shift+Enter starts a new line. Alt+1 to 4 jump to a section; Alt+M medicine, Alt+L lab, Alt+R scan, Alt+G diagnosis, Alt+T templates. From the Plan it lands on Sign note, and Enter again signs.",
+          "Enter goes to the next section: Subjective, Objective, Assessment, Plan. Alt and the down arrow, or Tab, or the Next box button, goes to the next box inside a section. Shift+Enter starts a new line. Alt+1 to 4 jump to a section; Alt+M medicine, Alt+L lab, Alt+R scan, Alt+G diagnosis, Alt+T templates. From the Plan it lands on Sign note, and Enter again signs.",
         anchor: "soap-keyboard",
         action: "observe",
         cue: "Enter on the finished plan goes to Sign note; Enter again signs.",
@@ -635,12 +635,12 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Press Modify",
       },
       {
-        title: "Write the correction and a short reason",
+        title: "Write the correction",
         body:
-          "Change the text, then a one-line reason, for example 'wrong dose recorded' or 'result received after signing'. Then save.",
+          "Change any part of the note and save. A short reason is optional, for example 'wrong dose recorded'.",
         anchor: "addendum-reason",
         action: "observe",
-        cue: "One line is enough.",
+        cue: "The reason can be left empty.",
       },
       {
         title: "The note shows the new text",
@@ -1761,12 +1761,12 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "What each visit type charges",
         body:
-          "The visit types table is what the front desk picks from: General consultation, Specialist clinic, Antenatal, Immunisation, Procedure, Lab test only, Scan only and the rest. For each one tick whether new patients pay registration, whether a consultation fee applies, and whether the desk must pick a specialist clinic. Anything else billed with it (e.g. the antenatal booking fee) is listed beside it.",
+          "The visit types table is what the front desk picks from: General consultation, Specialist clinic, Antenatal, Immunisation, Dressing, Procedure, Lab test only, Scan only and the rest. For each one tick whether new patients pay registration, whether a consultation fee applies, and whether the desk must pick a specialist clinic. Anything else billed with it (e.g. the antenatal booking fee) is listed beside it.",
       },
       {
-        title: "The 'Other services' table",
+        title: "All services and their prices",
         body:
-          "Only for one-off services priced by hand - a dressing, a medical report, a certificate. It is empty until you add one, and that is normal. Lab, scan, drug and vaccine prices live on their own pages.",
+          "Every service the hospital charges for, with its price: circumcision, dressings, procedures, consultations, vaccines, ward services. Search by name. Type a new price and press Save; new bills use it at once. Lab tests and drugs are priced on their own pages.",
         anchor: "fee-other-services",
         action: "observe",
       },

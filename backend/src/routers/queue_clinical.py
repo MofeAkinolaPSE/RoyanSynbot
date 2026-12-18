@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -44,7 +44,7 @@ from src.cache import invalidate_cache_tags
 from src.db import audit_event, db
 from src.middleware import require_role, verify_jwt
 from src.services.patient_context import invalidate_patient_context
-from src.services.hospital_ops import LIVE_QUEUE_HOURS
+from src.services.hospital_ops import queue_start
 from src.services.realtime import realtime_hub
 from src.services.signatures import attach_signatures
 
@@ -131,13 +131,13 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
 
 
 def _left_open(e: dict) -> bool:
-    """An outpatient visit from before the last 24 hours (the queue's own window) that the doctor is not in the middle of."""
+    """An outpatient visit from an earlier day, so not on today's queue (hospital_ops.queue_start)."""
     since = e.get("results_returned_at") or e.get("created_at")
     if e.get("bed_id") or (e.get("encounter_type") or "outpatient") in ("inpatient", "emergency") or e.get("arrival_priority") == "emergency" or not since:
         return False
     at = since if isinstance(since, datetime) else datetime.fromisoformat(str(since).replace("Z", "+00:00"))
     at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - at).total_seconds() > LIVE_QUEUE_HOURS * 3600
+    return at < queue_start()
 
 
 def _results_visit(patient_id: int | str) -> Optional[dict]:
@@ -455,6 +455,16 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
         except Exception as exc:
             logger.warning("queue monthly billing lookup failed: %s", exc)
 
+    diagnosis: dict = {}
+    if encounter_ids:
+        try:
+            from src.fin.db import tx
+            from src.services.diagnosis import on_visits
+            with tx() as conn:
+                diagnosis = on_visits(conn, encounter_ids)
+        except Exception as exc:
+            logger.warning("queue diagnosis lookup failed: %s", exc)
+
     enriched: list[dict] = []
     for row in rows:
         patient = patient_map.get(row.get("patient_id")) or {}
@@ -467,6 +477,7 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
             **row,
             "patient": patient or None,
             "patient_name": name or None,
+            "diagnosis": (diagnosis.get(eid) or {}).get("text"),
             "mrn": patient.get("mrn"),
             "hmo_provider": patient.get("hmo_provider"),
             "hmo_id": patient.get("hmo_id"),
@@ -629,7 +640,7 @@ def open_encounter_for_patient(
     if enc_id is not None:
         try:
             prefix = _DEPT_PREFIX.get(dept, dept[:3].upper().replace("/", "").replace(" ", ""))
-            today = datetime.now(timezone.utc).date().isoformat()
+            today = datetime.now(timezone(timedelta(hours=1))).date().isoformat()      # the hospital's day, so numbering restarts at midnight
             conn = db.pool.getconn()
             try:
                 cur = conn.cursor()
@@ -639,7 +650,7 @@ def open_encounter_for_patient(
                 # at the end of the transaction (conn.commit() below).
                 cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"queue:{dept}:{today}",))
                 cur.execute(
-                    "SELECT COUNT(*) FROM public.royan_encounters WHERE department = %s AND created_at::date = %s AND external_source IS NULL",
+                    "SELECT COUNT(*) FROM public.royan_encounters WHERE department = %s AND (created_at AT TIME ZONE 'Africa/Lagos')::date = %s AND external_source IS NULL",
                     (dept, today),
                 )
                 seq = int(cur.fetchone()[0] or 0)
@@ -898,6 +909,10 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
     # A vaccine needs no visit first: it is paid for here, then the immunisation clinic gives it (client, 17 Dec 2026).
     if any((s["category"] or "") != "immunisation" for s in others.values()) and not _find_active_encounter(payload.patient_id):
         raise HTTPException(status_code=422, detail="This patient has no open visit. Register them at the front desk first, then add the service.")
+    if (payload.paper_prescriber or "").strip():      # client, 18 Dec 2026: only patients on admission, to avoid a mix-up
+        with _tx() as conn:
+            if not _q(conn, "SELECT 1 FROM royan_beds WHERE current_patient_id = %s LIMIT 1", (payload.patient_id,)):
+                raise HTTPException(status_code=422, detail="A paper prescription is for a patient on admission, and this patient is in no bed.")
     # The medicines as prescriptions for the pharmacy to dispense - made ready before the visit opens, so a bad row
     # is a message here and not a visit left with nothing on it.
     rx_rows = []
@@ -1240,6 +1255,15 @@ def get_active_encounter(patient_id: str, user=Depends(verify_jwt)):
     return {"active_encounter": _find_active_encounter(resolved_id), "results_visit": _results_visit(resolved_id)}
 
 
+@router.get("/patients/{patient_id}/diagnosis")
+def patient_diagnosis(patient_id: int, user=Depends(verify_jwt)):
+    """The patient's diagnosis now (the latest visit that has one) and those before it, for the side panel."""
+    from src.fin.db import tx
+    from src.services.diagnosis import of_patient
+    with tx() as conn:
+        return {"diagnoses": of_patient(conn, patient_id)}
+
+
 @router.get("/encounters")
 def list_encounters(
     status: Optional[str] = Query(None),
@@ -1257,7 +1281,7 @@ def list_encounters(
                     "admitted patient leaves OPD and appears only on the IPD board.",
     ),
     within_hours: Optional[int] = Query(None, ge=1, le=24 * 31,
-                                        description="Only visits opened in the last N hours: the OPD queue starts afresh every 24 h"),
+                                        description="Only visits opened in the last N hours; 24 is the OPD queue's day: since midnight"),
     older_than_hours: Optional[int] = Query(None, ge=1, le=24 * 365,
                                             description="Only visits opened MORE than N hours ago: the visits left open from earlier "
                                                         "days, which are not on today's queue (Queue & Flow's 'Open from earlier days')"),
@@ -1304,18 +1328,15 @@ def list_encounters(
     if patient_id:
         query = query.eq("patient_id", patient_id)
     if within_hours:
-        from datetime import timedelta as _td
-        since = (datetime.now(timezone.utc) - _td(hours=within_hours)).isoformat()
+        since = (queue_start() if within_hours == 24 else datetime.now(timezone.utc) - timedelta(hours=within_hours)).astimezone(timezone.utc).isoformat()
         # back today for a result from an earlier visit: on today's queue again
         query = query.or_(f"created_at.gte.{since},results_returned_at.gte.{since}")
     if older_than_hours:
-        from datetime import timedelta as _td
-        before = (datetime.now(timezone.utc) - _td(hours=older_than_hours)).isoformat()
+        before = (queue_start() if older_than_hours == 24 else datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).astimezone(timezone.utc).isoformat()
         query = query.lt("created_at", before).or_(f"results_returned_at.is.null,results_returned_at.lt.{before}")
     if (within_hours or older_than_hours) and not status:
         # gone home until the result is out: under "Coming back for results", not on the queue (30 days, then left open)
-        from datetime import timedelta as _td
-        month = (datetime.now(timezone.utc) - _td(days=30)).isoformat()
+        month = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
         query = query.or_(f"results_plan.is.null,results_plan.neq.returning,created_at.lt.{month}")
     result = query.execute()
     encounters = _enrich_encounters(result.data or [])
@@ -1769,9 +1790,8 @@ def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=De
     if encounter["status"] not in ("consulting", "lab_ordered", "pharmacy_dispensing", "awaiting_results"):
         raise HTTPException(status_code=409, detail=f"Cannot end consultation from status '{encounter['status']}'")
 
-    has_note = db.table(TABLE_ENCOUNTER_NOTES).select("id").eq("encounter_id", encounter_id).limit(1).execute().data
-    if not has_note:
-        raise HTTPException(status_code=422, detail="At least one clinical note is required before ending the consultation.")
+    # No note is asked for: a simple consultation may have nothing to write (client, 18 Dec 2026). The panel says so first.
+    has_note = bool(db.table(TABLE_ENCOUNTER_NOTES).select("id").eq("encounter_id", encounter_id).limit(1).execute().data)
 
     pending_labs = (
         db.table(TABLE_LAB_ORDERS).select("id").eq("encounter_id", encounter_id)
@@ -1811,12 +1831,12 @@ def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=De
         # result) — no transition needed; most statuses have no self-loop in
         # ENCOUNTER_STATUS_TRANSITIONS so _assert_transition would otherwise
         # reject this as an illegal no-op transition.
+        billing = _send_to_cashier(encounter_id, user)
         return {
-            "ok": True, "encounter_id": encounter_id, "status": target, "routed_to": target,
+            "ok": True, "encounter_id": encounter_id, "status": target, "routed_to": target, "closed": _close_if_done(encounter_id),
             "routing_reason": f"already {target.replace('_', ' ')} — {reason}",
             "evidence": {"pending_labs": len(pending_labs), "pending_prescriptions": len(pending_rx)},
-            # still bill what was ordered since: this path used to return before billing
-            "billing": _send_to_cashier(encounter_id, user),
+            "billing": billing,      # what was ordered since is still billed
         }
 
     _assert_transition(encounter["status"], target)
@@ -1828,17 +1848,28 @@ def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=De
     }).eq("id", encounter_id).execute()
     invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
     invalidate_patient_context(encounter["patient_id"])
-    audit_event("consultation_ended", {"routed_to": target, "reason": reason}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    audit_event("consultation_ended", {"routed_to": target, "reason": reason, "note_written": has_note}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
     realtime_hub.publish("encounter_updates", {
         "event": "consultation_ended", "encounter_id": encounter_id,
         "queue_number": encounter.get("queue_number"), "status": target,
     })
+    billing = _send_to_cashier(encounter_id, user)
     return {
-        "ok": True, "encounter_id": encounter_id, "status": target, "routed_to": target,
+        "ok": True, "encounter_id": encounter_id, "status": target, "routed_to": target, "closed": _close_if_done(encounter_id),
         "routing_reason": reason,
         "evidence": {"pending_labs": len(pending_labs), "pending_prescriptions": len(pending_rx)},
-        "billing": _send_to_cashier(encounter_id, user),
+        "billing": billing,
     }
+
+
+def _close_if_done(encounter_id: int) -> bool:
+    """Nothing left to give or to pay: the visit closes and leaves the queue at once, not at the next sweep."""
+    from src.services import visit_close
+    try:
+        return encounter_id in visit_close.sweep(encounter_id)
+    except Exception as exc:
+        logger.warning("closing visit %s after the consultation failed: %s", encounter_id, exc)
+        return False
 
 
 def _send_to_cashier(encounter_id: int, user: dict) -> dict:
@@ -2166,7 +2197,7 @@ class NoteCorrection(BaseModel):
     assessment: Optional[str] = None
     plan: Optional[str] = None
     content: Optional[str] = None
-    reason: str = Field(..., min_length=3)
+    reason: Optional[str] = None      # said only if the writer wants to (client, 18 Dec 2026)
 
     model_config = {"extra": "ignore"}
 
@@ -2190,10 +2221,11 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
     if not changes:
         raise HTTPException(status_code=422, detail="Nothing was changed")
     who = _resolve_author_name(user)
+    reason = (payload.reason or "").strip() or "Modified by the writer"
     before = {k: note.get(k) for k in fields if note.get(k)}
     try:
         db.table(TABLE_NOTE_ADDENDA).insert({
-            "note_id": note_id, "kind": "original", "reason": payload.reason.strip(),
+            "note_id": note_id, "kind": "original", "reason": reason,
             "content": _json.dumps(before, ensure_ascii=False),
             "author_id": user.get("sub"), "author_name": who,
         }).execute()
@@ -2202,8 +2234,8 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
         raise HTTPException(status_code=500, detail="Could not keep the original wording - the note was not changed")
     now = datetime.now(timezone.utc).isoformat()
     db.table(TABLE_ENCOUNTER_NOTES).update({**changes, "corrected_at": now, "corrected_by": who,
-                                            "correction_reason": payload.reason.strip()}).eq("id", note_id).execute()
-    audit_event("clinical_note_corrected", {"note_id": note_id, "encounter_id": encounter_id, "reason": payload.reason,
+                                            "correction_reason": reason}).eq("id", note_id).execute()
+    audit_event("clinical_note_corrected", {"note_id": note_id, "encounter_id": encounter_id, "reason": reason,
                                             "fields": sorted(changes)},
                 actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
     return {"ok": True, "corrected_at": now, "corrected_by": who}

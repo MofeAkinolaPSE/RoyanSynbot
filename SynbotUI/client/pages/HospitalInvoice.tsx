@@ -12,6 +12,7 @@ import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/repor
  * Royan's printed documents, laid out like the forms the hospital already uses (finance meeting, 10 Oct 2026):
  *   /hospital/billing/:billId/invoice            the invoice (bill)
  *   /hospital/billing/:billId/invoice?receipt=ID the receipt for one payment
+ *   /hospital/billing/:billId/invoice?visit=1    every bill of that visit on one invoice
  *   /hospital/billing/:billId/invoice?claims=1   the HMO claims form for the visit
  * A Scancare bill prints on Scancare's letterhead - it is Scancare's sale, in Scancare's books.
  */
@@ -135,9 +136,10 @@ export default function HospitalInvoice() {
   // The HMO desk opens this straight from a visit (no bill): /hospital/encounter/:id/claims-form.
   const claims = searchParams.get("claims") === "1" || !!encounterId;
 
+  const wholeVisit = searchParams.get("visit") === "1";
   const { data, isLoading, error } = useQuery({
-    queryKey: ["hospital-invoice", billId],
-    queryFn: () => api.hospital.billing.getInvoice(billId!),
+    queryKey: ["hospital-invoice", billId, wholeVisit],
+    queryFn: () => api.hospital.billing.getInvoice(billId!, wholeVisit),
     enabled: !!billId && !claims,
   });
   const claimsQ = useQuery({

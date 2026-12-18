@@ -114,7 +114,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
 
   // Honour ?tab= so a link can open straight on a patient's account (the HMO desk's "Open full account" lands here,
   // not on the Bills worklist) or their claims.
-  const initialTab = ["bills", "claims", "history", "unbilled", "day"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "bills";
+  const initialTab = ["bills", "claims", "history", "unbilled", "monthly", "day"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "bills";
   const [tab, setTab] = useState(initialTab);
   // Walkthrough (8 Dec 2026): the cashier works the bills still to collect; a paid bill moves to "Paid today" below.
   const [billFilter, setBillFilter]     = useState(() => (["all", "hmo_to_sign"].includes(searchParams.get("status") ?? "") ? searchParams.get("status")! : "open"));
@@ -140,7 +140,21 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   // Scancare's own walk-in: true, or a client just registered
   const [scancareWalkIn, setScancareWalkIn] = useState<boolean | any>(false);
   const [registering, setRegistering] = useState(false);
-  const openBill = (b: any, receive: boolean) => { setPanelTab(undefined); setPanelReceive(receive); setPanelBill(b); };
+  const [monthlyPatient, setMonthlyPatient] = useState<number | null>(null);
+  const openBill = async (b: any, receive: boolean, parts?: any[]) => {
+    // a visit billed in parts: its unpaid parts become one bill first, so there is one payment, one receipt, one invoice
+    // (a stay does this by itself in the panel)
+    const unpaid = (parts ?? []).filter((x) => x.status === "pending" && Number(x.outstanding ?? 0) > 0 && !(Number(x.hmo_covered) > 0));
+    if (receive && unpaid.length > 1 && b.encounter_id && b.care_type !== "ipd") {
+      try {
+        const r = await api.hospital.billing.oneBillForVisit(b.encounter_id, b.entity ?? "ROYAN");
+        if (r.joined?.length) toast({ title: `The visit is on one bill: ${r.bill.bill_number}` });
+        b = { ...b, ...r.bill };
+        void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
+      } catch (e: any) { toast({ title: "The bills could not be joined", description: e?.message, variant: "destructive" }); }
+    }
+    setPanelTab(undefined); setPanelReceive(receive); setPanelBill(b);
+  };
   const status = billFilter === "all" || (term && billFilter === "open") ? undefined : billFilter;
 
   // Queries
@@ -195,7 +209,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   const stayCount: number = (staysData?.stays ?? []).filter((s: any) => s.items > 0).length;
   const { data: monthlyData } = useMonthlyAccounts(!scancare);
   const monthlyCount: number = (monthlyData?.accounts ?? []).filter((a: any) => a.items > 0).length;
-  const [waitingKind, setWaitingKind] = useState<"all" | "inpatient" | "monthly" | "outpatient">("all");
+  const [waitingKind, setWaitingKind] = useState<"all" | "inpatient" | "outpatient">("all");
   const shows = (k: string) => waitingKind === "all" || waitingKind === k;
   // a monthly tab is not waiting for anything until the month ends, so it is not counted in red
   const awaiting = scancare ? (scansData?.unbilled ?? []).length : unbilled.length + stayCount;
@@ -346,7 +360,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
         <div className="relative min-w-[16rem] flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input className="h-10 pl-9 pr-9" aria-label="Find a patient or a bill" placeholder="Find a patient: name, hospital number, card number, phone, ticket or bill number"
-            value={typed} onChange={(e) => { setTyped(e.target.value); if (!["bills", "unbilled"].includes(tab)) setTab("bills"); }} />
+            value={typed} onChange={(e) => { setTyped(e.target.value); if (!["bills", "unbilled", "monthly"].includes(tab)) setTab("bills"); }} />
           {typed && <button type="button" aria-label="Clear the search" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setTyped("")}><X className="h-4 w-4" /></button>}
         </div>
         {!scancare && (
@@ -374,6 +388,9 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{awaiting}</span>
             )}
           </TabsTrigger>
+          {!scancare && !patientIdFilter && <TabsTrigger value="monthly" className="gap-1.5" data-tour-id="billing-monthly-tab">
+            Monthly billing{monthlyCount > 0 && <span className="rounded-full bg-indigo-500/20 px-1.5 py-0.5 text-xs font-semibold text-indigo-800 dark:text-indigo-300">{monthlyCount}</span>}
+          </TabsTrigger>}
           {scancare && <TabsTrigger value="report" data-tour-id="scancare-report-tab">Daily sales report</TabsTrigger>}
           {!patientIdFilter && <TabsTrigger value="day" data-tour-id="billing-day-tab">End of day</TabsTrigger>}
           {!patientIdFilter && canSetPrices && <TabsTrigger value="prices" className="gap-1.5">
@@ -428,7 +445,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               {billsLoading ? (
                 <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
               ) : (
-                <BillsTable bills={bills} onOpen={openBill}
+                <BillsTable bills={bills} onOpen={openBill} onMonthly={scancare || patientIdFilter ? undefined : (id) => { setMonthlyPatient(id); setTyped(""); setTab("monthly"); }}
                   empty={term ? <>No bill found for “{term}”. Try fewer letters, the hospital number, the card number or the bill number.</> : "No bills found"} />
               )}
             </CardContent>
@@ -508,9 +525,8 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           ) : <>
           <Segmented className="mt-4" label="Which bills" value={waitingKind} onChange={setWaitingKind} options={[
             { value: "all", label: "All" }, { value: "inpatient", label: "Inpatients", count: stayCount },
-            { value: "monthly", label: "Monthly billing", count: monthlyCount }, { value: "outpatient", label: "Outpatients", count: unbilled.length }]} />
+            { value: "outpatient", label: "Outpatients", count: unbilled.length }]} />
           {shows("inpatient") && !clinic && <OpenStays term={term} />}
-          {shows("monthly") && !clinic && <MonthlyBilling term={term} />}
           {shows("outpatient") && <>
           <h3 className="pt-2 text-sm font-semibold">Outpatients</h3>
           <p className="text-xs text-muted-foreground">
@@ -572,6 +588,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           </>}
           </>}
         </TabsContent>
+        {!scancare && <TabsContent value="monthly"><MonthlyBilling term={term} openPatient={monthlyPatient} /></TabsContent>}
         {/* Search any patient and read their whole account, including bills
             from before go-live. The Bills worklist deliberately hides those. */}
         <TabsContent value="history" className="space-y-4">

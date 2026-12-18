@@ -7,7 +7,7 @@ structures if the table is empty or a query fails — no 500 errors propagate up
 from __future__ import annotations
 
 import logging
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from ..db import db
@@ -51,18 +51,27 @@ def _parse_minutes(interval_str: Optional[str]) -> float:
 # One definition of "on the queue", used by every queue count in the system (walkthrough, 10 Dec 2026: the ROY
 # Workstation said "5 on the queue, 1 at lab", the patient register "2 waiting", while Queue & Flow showed nobody).
 # It is exactly the rule Queue & Flow lists by (routers/queue_clinical.py list_encounters with active_only,
-# exclude_inpatients and within_hours=24): a visit made in this system, not discharged, opened in the last 24 hours,
-# and not an admitted patient (registered as inpatient, or in a bed). Visits older than that are counted apart as
-# "left open from earlier days" - they are not on anyone's queue, so they must not inflate it.
-LIVE_QUEUE_HOURS = 24
+# exclude_inpatients and within_hours=24): a visit made in this system, not discharged, opened TODAY, and not an
+# admitted patient (registered as inpatient, or in a bed). Visits older than that are counted apart as "left open from
+# earlier days" - they are not on anyone's queue, so they must not inflate it.
+# The queue starts fresh every day at midnight, Lagos (client, 18 Dec 2026: yesterday's patients were still on it). Only
+# somebody who came in during the last six hours stays across midnight, so a patient waiting at 12 is not dropped.
+QUEUE_START_SQL = "LEAST(date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos', now() - interval '6 hours')"
+
+
+def queue_start() -> datetime:
+    now = datetime.now(timezone(timedelta(hours=1)))
+    return min(now.replace(hour=0, minute=0, second=0, microsecond=0), now - timedelta(hours=6))
+
+
 # A patient who went home until a result is out is on nobody's queue; when they come back their place counts from then.
 _NATIVE_OPEN = """e.external_source IS NULL AND e.status <> 'discharged'
     AND (e.results_plan IS DISTINCT FROM 'returning' OR e.created_at < now() - interval '30 days')"""
 _SINCE = "COALESCE(e.results_returned_at, e.created_at)"
 _NOT_INPATIENT = """COALESCE(e.encounter_type, '') <> 'inpatient'
     AND NOT EXISTS (SELECT 1 FROM public.royan_beds b WHERE b.current_patient_id = e.patient_id)"""
-LIVE_QUEUE_SQL = f"""{_NATIVE_OPEN} AND {_SINCE} > now() - interval '{LIVE_QUEUE_HOURS} hours' AND {_NOT_INPATIENT}"""
-LEFT_OPEN_SQL = f"""{_NATIVE_OPEN} AND {_SINCE} <= now() - interval '{LIVE_QUEUE_HOURS} hours' AND {_NOT_INPATIENT}"""
+LIVE_QUEUE_SQL = f"""{_NATIVE_OPEN} AND {_SINCE} >= {QUEUE_START_SQL} AND {_NOT_INPATIENT}"""
+LEFT_OPEN_SQL = f"""{_NATIVE_OPEN} AND {_SINCE} < {QUEUE_START_SQL} AND {_NOT_INPATIENT}"""
 
 WAITING_STATUSES = ("patient_registered", "triaged", "nurse_assessment", "called")      # before the doctor
 SERVICE_STATUSES = ("lab_ordered", "awaiting_results", "pharmacy_dispensing", "billing_pending")  # after the doctor

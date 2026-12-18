@@ -59,7 +59,7 @@ interface BillingWorkspacePanelProps {
   receive?: boolean;
 }
 
-const emptyPayment = { amount: "", payment_method: "pos", reference: "" };
+const emptyPayment = { amount: "", payment_method: "", reference: "" };      // the method is chosen, never assumed
 const emptyClaim = { insurer_name: "", claim_amount: "", notes: "" };
 const emptyClaimUpdate = { status: "approved", authorisation_code: "", approved_amount: "", notes: "" };
 
@@ -590,7 +590,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       <div className="space-y-1">
                         <Label>Payment Method</Label>
                         <Select value={paymentForm.payment_method} onValueChange={v => setPaymentForm(f => ({ ...f, payment_method: v }))}>
-                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectTrigger aria-label="Payment method"><SelectValue placeholder="Choose: cash, POS, transfer…" /></SelectTrigger>
                           <SelectContent>
                             {PAYMENT_METHODS.map(m => <SelectItem key={m} value={m}>{PAYMENT_METHOD_LABELS[m] ?? m}</SelectItem>)}
                           </SelectContent>
@@ -611,7 +611,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                         <Button size="sm" variant="outline" className="flex-1" onClick={() => { setPaymentFormOpen(false); setPaymentForm({ ...emptyPayment }); }}>Cancel</Button>
                         <Button size="sm" className="flex-1 gap-1.5"
                           disabled={gather.isPending || !(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
-                          onClick={() => paymentMut.mutate()}>
+                          onClick={() => paymentForm.payment_method ? paymentMut.mutate() : toast({ title: "Choose how it was paid", description: "Cash, POS, transfer or the patient card. The end of day counts it under that." })}>
                           {paymentMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Confirm {entered > 0 ? naira(entered) : ""} received
                         </Button>
                       </div>
