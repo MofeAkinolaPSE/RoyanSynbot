@@ -504,6 +504,8 @@ def _enrich_encounters(rows: list[dict]) -> list[dict]:
             "prescription_dispensed_count": rx["done"],
             "has_assessment_note": bool(note_flags.get(eid)),
         })
+    from src.services.who_pays import attach as _who_pays
+    _who_pays(enriched, encounter_key="id")
     return enriched
 
 
@@ -1060,6 +1062,8 @@ def front_desk_walk_ins(purpose: str = Query(..., pattern="^(lab|scan)$"), user=
             r["unbilled"] = sum(1 for o in r["orders"] if not o["billed"])
     # once a test is added it is billed and waits in the order queue; the patient leaves this card (client, 17 Dec 2026)
     rows = [r for r in rows if not r["orders"]]
+    from src.services.who_pays import attach as _who_pays
+    _who_pays(rows)
     return {"walk_ins": rows, "count": len(rows)}
 
 
@@ -2753,6 +2757,8 @@ def list_inpatients(user=Depends(verify_jwt)):
             "encounter_closed": enc.get("status") == "discharged",
         })
 
+    from src.services.who_pays import attach as _who_pays
+    _who_pays(out)
     out.sort(key=lambda r: (r.get("ward_name") or "", r.get("room_name") or "", r.get("bed_number") or ""))
     return {
         "inpatients": out,

@@ -6,6 +6,7 @@
  * tests on Royan's, scans on ScanCare's) and the patient leaves this card for the normal worklist (client, 17 Dec 2026:
  * patients stayed up here for days after their tests were billed).
  */
+import { PayerTag } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -142,7 +143,7 @@ export function FrontDeskWalkIns({ purpose }: { purpose: Purpose }) {
               <span className="font-mono text-xs text-muted-foreground">{r.queue_number}</span>
               <span className="text-sm font-medium">{r.patient_name}</span>
               <span className="text-xs text-muted-foreground"><Mrn v={r.mrn} /> · waiting {since(r.created_at)}</span>
-              {r.payer_type && r.payer_type !== "private" && <Badge variant="outline" className="text-xs">{r.payer_type === "staff" ? "RHS" : "HMO"}</Badge>}
+              <div><PayerTag row={r} /></div>
               <Button size="sm" variant={open === r.encounter_id ? "outline" : "default"} className="ml-auto h-8 gap-1 text-xs"
                 onClick={() => setOpen(open === r.encounter_id ? null : r.encounter_id)}>
                 {open === r.encounter_id ? "Close" : <><Plus className="h-3.5 w-3.5" />{purpose === "lab" ? "Add tests" : "Add scans"}</>}

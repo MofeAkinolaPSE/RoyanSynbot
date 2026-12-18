@@ -271,11 +271,12 @@ def _attach_hmo_state(rxs: list) -> None:
                   LEFT JOIN royan_billing b ON b.id = i.billing_id
                  WHERE p.id = ANY(%s)""", (ids,))
         by = {int(r["id"]): r for r in rows}
+        from src.services.who_pays import attach as _who_pays
+        _who_pays(rxs)
         for rx in rxs:
             s = by.get(int(rx["id"])) or {}
-            payer = (s.get("payer_type") or "").lower()
             rx["given"] = float(s.get("given") or 0)
-            rx["payer"] = "hmo" if payer == "hmo" else "staff" if payer == "staff" else "private"
+            rx["payer"] = rx.get("payer_type") or (s.get("payer_type") or "private").lower()
             rx["inpatient"] = (s.get("encounter_type") or "outpatient") != "outpatient" or bool(s.get("in_bed"))
             if rx["payer"] != "hmo":
                 continue

@@ -1,4 +1,4 @@
-import { MonthlyTag } from "@/components/billing/MonthlyBilling";
+import { PayerTag } from "@/components/shared/PayerTag";
 import { useQuery } from "@tanstack/react-query";
 import { FlaskConical, Loader2, ChevronRight } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -102,20 +102,7 @@ export function ResultsWaitingQueue({
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap">
-                      {enc.monthly_billing ? <MonthlyTag /> : enc.payer_type === "hmo" || enc.hmo_provider ? (
-                        <>
-                          <Badge variant="outline" className="text-xs whitespace-nowrap">
-                            {enc.insurance?.hmo_name ?? enc.hmo_provider ?? "HMO"}
-                          </Badge>
-                          {enc.insurance?.membership_id && (
-                            <div className="mt-0.5 font-mono text-xs text-muted-foreground">
-                              {enc.insurance.membership_id}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Private</span>
-                      )}
+                      <PayerTag row={enc} member />
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap text-xs">

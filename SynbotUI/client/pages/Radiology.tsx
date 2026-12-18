@@ -1,3 +1,4 @@
+import { CareTag, PayerTag } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
 import { FrontDeskWalkIns } from "@/components/frontdesk/FrontDeskWalkIns";
@@ -275,6 +276,8 @@ export default function Radiology() {
                     <TableRow>
                       <TableHead className="w-[84px]">Order #</TableHead>
                       <TableHead>Patient</TableHead>
+                      <TableHead className="w-[1%] whitespace-nowrap">OPD / IPD</TableHead>
+                      <TableHead className="w-[130px]">Payer</TableHead>
                       <TableHead>Studies</TableHead>
                       <TableHead className="w-[96px]">Urgency</TableHead>
                       <TableHead className="w-[150px]">Status</TableHead>
@@ -285,7 +288,7 @@ export default function Radiology() {
                   <TableBody>
                     {visitGroups.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                        <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
                           <ScanLine className="mx-auto mb-2 h-6 w-6 opacity-30" />No radiology orders found
                         </TableCell>
                       </TableRow>
@@ -314,6 +317,8 @@ export default function Radiology() {
                             )}
                           </div>
                         </TableCell>
+                        <TableCell><CareTag row={order} /></TableCell>
+                        <TableCell><PayerTag row={order} /></TableCell>
                         <TableCell className="text-sm">
                           <div className="flex flex-col gap-1">
                             {group.map((o) => (

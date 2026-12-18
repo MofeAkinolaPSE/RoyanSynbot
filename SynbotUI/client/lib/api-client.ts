@@ -2542,9 +2542,13 @@ export const api = {
       // Core lab methods (consolidated here to avoid duplicate key override)
       stats: () => fetchRaw<any>('/lab/stats'),
       placeOrder: (p: Record<string, any>) => sendJson<any>('/lab/orders', 'POST', p),
-      listOrders: (params?: { status?: string; urgency?: string; patient_id?: number; ordered_by?: string; encounter_id?: number; view?: "active" | "done"; search?: string; limit?: number }) => {
+      placeOrders: (p: { patient_id: number; tests: { test_name: string; test_code?: string; sample_type?: string }[]; urgency: string; notes?: string }) =>
+        sendJson<any>('/lab/orders/batch', 'POST', p),
+      listOrders: (params?: { status?: string; urgency?: string; patient_id?: number; ordered_by?: string; encounter_id?: number; view?: "active" | "done"; search?: string; date_from?: string; date_to?: string; limit?: number }) => {
         const qs = new URLSearchParams();
         if (params?.search) qs.set('search', params.search);
+        if (params?.date_from) qs.set('date_from', params.date_from);
+        if (params?.date_to) qs.set('date_to', params.date_to);
         if (params?.limit) qs.set('limit', String(params.limit));
         if (params?.view) qs.set('view', params.view);
         if (params?.encounter_id) qs.set('encounter_id', String(params.encounter_id));

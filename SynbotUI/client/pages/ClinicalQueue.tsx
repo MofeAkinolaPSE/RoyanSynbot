@@ -1,4 +1,4 @@
-import { MonthlyTag } from "@/components/billing/MonthlyBilling";
+import { PayerTag } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { useState, useEffect } from "react";
 import { useFind } from "@/components/shared/FindBox";
@@ -889,7 +889,7 @@ export default function ClinicalQueue() {
                           {[enc.age_display, enc.gender].filter(Boolean).join(" · ")}
                         </div>
                       )}
-                      {enc.diagnosis && <div className="line-clamp-3 min-w-[150px] max-w-[190px] whitespace-normal text-xs font-medium text-sky-800 dark:text-sky-300" title={`Diagnosis: ${enc.diagnosis}`}>Dx: {enc.diagnosis}</div>}
+                      {enc.diagnosis && <div className="max-w-[190px] truncate text-xs font-medium text-sky-800 dark:text-sky-300" title={`Diagnosis: ${enc.diagnosis}`}>Dx: {enc.diagnosis}</div>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {/* what the patient came for, when it is not a doctor's consultation (items 2.2 / 2.3) */}
@@ -903,23 +903,7 @@ export default function ClinicalQueue() {
                         </Badge>
                       )}
                       {/* the payer chosen at the front desk wins (the backend falls back to the policy for old visits) */}
-                      {enc.monthly_billing ? <MonthlyTag /> : enc.payer_type === "staff" ? (
-                        <Badge variant="outline" className="text-xs whitespace-nowrap border-sky-400 text-sky-800 dark:text-sky-300"
-                          title="Royan Hospital Staff - billed to the staff scheme">RHS · Staff</Badge>
-                      ) : enc.payer_type === "hmo" || (!enc.payer_type && enc.hmo_provider) ? (
-                        <>
-                          <Badge variant="outline" className="text-xs whitespace-nowrap">
-                            {enc.insurance?.hmo_name ?? enc.hmo_provider ?? "HMO"}
-                          </Badge>
-                          {enc.insurance?.membership_id && (
-                            <div className="mt-0.5 font-mono text-xs text-muted-foreground">
-                              {enc.insurance.membership_id}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Private</span>
-                      )}
+                      <PayerTag row={enc} member />
                     </TableCell>
                     <TableCell className="min-w-[5.5rem] capitalize text-xs whitespace-nowrap">{enc.encounter_type ?? "—"}</TableCell>
                     <TableCell className="text-xs whitespace-nowrap">{enc.department ?? "—"}</TableCell>

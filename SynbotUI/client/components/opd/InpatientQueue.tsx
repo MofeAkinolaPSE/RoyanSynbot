@@ -1,3 +1,4 @@
+import { PayerTag } from "@/components/shared/PayerTag";
 import { useEffect, useState } from "react";
 import { useFind } from "@/components/shared/FindBox";
 import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
@@ -167,18 +168,7 @@ export function InpatientQueue({
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap">
-                      {r.payer_type === "hmo" ? (
-                        <>
-                          <Badge variant="outline" className="text-xs">HMO</Badge>
-                          {r.membership_id && (
-                            <div className="mt-0.5 font-mono text-xs text-muted-foreground">
-                              {r.membership_id}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Private</span>
-                      )}
+                      <PayerTag row={r} member />
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">

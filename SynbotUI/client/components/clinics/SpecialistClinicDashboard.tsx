@@ -6,6 +6,7 @@
  * the cashier and discharge - nothing sends the clinic to the OPD queue.
  * Patients arrive here when the front desk picks "Specialist clinic" and the clinic.
  */
+import { payerWords } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { richToPlain } from "@/lib/rich-text";
@@ -250,7 +251,7 @@ export function SpecialistClinicDashboard() {
                             <p className="text-sm font-medium">{e.patient_name}</p>
                             <p className="text-xs text-muted-foreground">
                               <Mrn v={e.mrn} />{" · "}{[e.age_display ?? e.patient_age, e.gender ?? e.patient_gender,
-                                e.payer_type && e.payer_type !== "private" ? (e.payer_type === "staff" ? "RHS" : "HMO") : null].filter(Boolean).join(" · ")}
+                                payerWords(e)].filter(Boolean).join(" · ")}
                             </p>
                             {e.chief_complaint && <p className="text-xs">{e.chief_complaint}</p>}
                           </TableCell>
