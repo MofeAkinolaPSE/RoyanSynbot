@@ -1,7 +1,8 @@
 /**
  * Item 3.2: today's antenatal queue.
  *
- * Everyone the front desk checked in for "Antenatal" who is still in the building. A mother with an active ANC record
+ * Everyone the front desk checked in for "Antenatal" who is still in the building, and a pregnant patient seeing the gynaecologist. The same
+ * visit is on the main queue and on the Gynaecology queue (client, 18 Dec 2026); Doctor opens the notes, orders and prescribing. A mother with an active ANC record
  * shows her weeks pregnant today, EDD, risk factors and last visit; "Open ANC record" opens her workspace for this
  * visit, where the midwife records today's ANC visit. A mother not yet booked gets "Book ANC" (the registration form,
  * filled in with her and this visit). Once today's visit is recorded and nothing is owed, "Finish" closes the visit.
@@ -9,15 +10,21 @@
 import { payerWords } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, HeartPulse, Loader2 } from "lucide-react";
+import { CheckCircle2, HeartPulse, Loader2, Stethoscope } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { VisitServicesButton } from "@/components/clinics/VisitServices";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
+import { cn } from "@/lib/utils";
+import { fmtDay, gestation, highBp, RiskBadges } from "@/components/mch/mch-shared";
+import { useDoctorPanel } from "@/components/mch/useDoctorPanel";
 
-const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
+const STAGE: Record<string, string> = {
+  patient_registered: "Waiting for vitals", triaged: "Waiting for vitals", nurse_assessment: "Ready for the doctor", called: "Called in",
+  consulting: "With the doctor", lab_ordered: "Tests ordered", awaiting_results: "Results back", pharmacy_dispensing: "At the pharmacy", billing_pending: "At the cashier",
+};
 
 export function AntenatalQueue({ onOpen, onBook }: {
   onOpen: (anc: any, encounterId: number) => void;
@@ -25,6 +32,7 @@ export function AntenatalQueue({ onOpen, onBook }: {
 }) {
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { openDoctor, panel } = useDoctorPanel();
   const q = useQuery({ queryKey: ["antenatal-queue"], queryFn: () => api.hospital.mch.antenatalQueue(), refetchInterval: 30_000 });
   const rows: any[] = q.data?.queue ?? [];
   const finish = useMutation({
@@ -55,19 +63,21 @@ export function AntenatalQueue({ onOpen, onBook }: {
                 <p className="text-sm font-medium">{r.patient_name}</p>
                 <p className="text-xs text-muted-foreground"><Mrn v={r.mrn} />{payerWords(r) ? ` · ${payerWords(r)}` : ""}</p>
               </div>
+              <div className="text-xs">
+                <p className="text-muted-foreground">{r.clinic_specialty === "Gynaecology" ? "Gynaecologist" : "Antenatal"}</p>
+                <p>{STAGE[r.status] ?? String(r.status).replace(/_/g, " ")}{r.vitals?.bp_systolic ? <span className={cn(highBp(r.vitals.bp_systolic, r.vitals.bp_diastolic) && "font-semibold text-red-700")}>{` · BP ${r.vitals.bp_systolic}/${r.vitals.bp_diastolic}`}</span> : ""}</p>
+              </div>
               {r.anc ? (
                 <>
                   <div className="text-xs">
                     <p className="text-muted-foreground">Pregnancy</p>
-                    <p>{r.anc.weeks != null ? `${r.anc.weeks} weeks` : "weeks not known"}{r.anc.edd ? ` · EDD ${fmtDate(r.anc.edd)}` : ""}{r.anc.gravida != null ? ` · G${r.anc.gravida}P${r.anc.para ?? 0}` : ""}</p>
+                    <p>{gestation(r.anc) || "weeks not known"}{r.anc.edd ? ` · due ${fmtDay(r.anc.edd)}` : ""}{r.anc.gravida != null ? ` · G${r.anc.gravida}P${r.anc.para ?? 0}` : ""}</p>
                   </div>
                   <div className="text-xs">
                     <p className="text-muted-foreground">Last ANC visit</p>
-                    <p>{r.last_visit ? `${fmtDate(r.last_visit.visit_date)}${r.last_visit.bp_systolic ? ` · BP ${r.last_visit.bp_systolic}/${r.last_visit.bp_diastolic}` : ""}` : "First visit on record"}</p>
+                    <p>{r.last_visit ? `${fmtDay(r.last_visit.visit_date)}${r.last_visit.bp_systolic ? ` · BP ${r.last_visit.bp_systolic}/${r.last_visit.bp_diastolic}` : ""}` : "First visit on record"}</p>
                   </div>
-                  {r.anc.risk_factors && (
-                    <Badge variant="outline" className="gap-1 border-red-300 text-xs text-red-700"><AlertTriangle className="h-3 w-3" />{r.anc.risk_factors}</Badge>
-                  )}
+                  <RiskBadges risks={r.anc.risk_factors} max={3} />
                 </>
               ) : (
                 <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">Not booked for ANC yet</Badge>
@@ -76,6 +86,10 @@ export function AntenatalQueue({ onOpen, onBook }: {
               {r.owed > 0 && <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">₦{Number(r.owed).toLocaleString()} to pay</Badge>}
               <div className="ml-auto flex gap-1.5">
                 <VisitServicesButton encounterId={r.encounter_id} patient={r.patient_name ?? "the patient"} payerType={r.payer_type} />
+                <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => void openDoctor({ id: r.encounter_id, status: r.status, patient_id: r.patient_id,
+                  mrn: r.mrn, patient_name: r.patient_name, queue_number: r.queue_number, doctor_id: r.doctor_id })}>
+                  <Stethoscope className="h-3.5 w-3.5" />Doctor
+                </Button>
                 {r.anc ? (
                   <Button size="sm" className="h-7 text-xs" onClick={() => onOpen(r.anc, r.encounter_id)}>Open ANC record</Button>
                 ) : (
@@ -84,16 +98,17 @@ export function AntenatalQueue({ onOpen, onBook }: {
                     Book ANC
                   </Button>
                 )}
-                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={finish.isPending || !r.recorded_today}
+                {r.can_finish && <Button size="sm" variant="outline" className="h-7 text-xs" disabled={finish.isPending || !r.recorded_today}
                   title={!r.recorded_today ? "Record today's ANC visit first" : r.owed > 0 ? "The patient pays at the cashier first" : undefined}
                   onClick={() => finish.mutate(r.encounter_id)}>
                   Finish
-                </Button>
+                </Button>}
               </div>
             </div>
           );
         })}
       </CardContent>
+      {panel}
     </Card>
   );
 }

@@ -248,7 +248,12 @@ export function SpecialistClinicDashboard() {
                         <TableRow key={e.id}>
                           <TableCell className="font-mono text-xs">{e.queue_number}</TableCell>
                           <TableCell>
-                            <p className="text-sm font-medium">{e.patient_name}</p>
+                            <p className="text-sm font-medium">{e.patient_name}
+                              {(e.visit_purpose === "antenatal" || e.clinic_specialty === "Antenatal") && (
+                                <button type="button" className="ml-2 rounded-full border border-pink-300 px-2 py-0.5 text-xs font-medium text-pink-700 hover:bg-pink-50" title="Open her antenatal record"
+                                  onClick={() => navigate(`/hospital/mch?patient=${e.patient_id}&visit=${e.id}`)}>Antenatal record</button>
+                              )}
+                            </p>
                             <p className="text-xs text-muted-foreground">
                               <Mrn v={e.mrn} />{" · "}{[e.age_display ?? e.patient_age, e.gender ?? e.patient_gender,
                                 payerWords(e)].filter(Boolean).join(" · ")}

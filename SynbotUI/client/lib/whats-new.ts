@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.8", title: "The antenatal register is filled", roles: ["doctor", "nurse"], href: "/hospital/mch", guide: "antenatal-queue",
+    body: "Every pregnancy from the old system is there, with its visits, blood tests, risks, delivery and baby. Press a mother to open her panel: record the visit, correct anything, order tests and prescribe. Four lists show who is pregnant now, due soon, late for a visit or at risk." },
+  { date: "2026-12-18.8", title: "Antenatal patients on three queues", roles: ["doctor", "nurse", "receptionist", "ops"], href: "/hospital/mch", guide: "antenatal-queue",
+    body: "Check a mother in for Antenatal as before. She is on the main queue, the Gynaecology queue and the antenatal queue, and it is the same visit on all three." },
   { date: "2026-12-18.7", title: "Prices brought up to date", roles: ["receptionist", "cashier", "finance", "hmo", "ops"],
     body: "About 180 services were charging patients who pay for themselves more than the hospital's own price, for example the paediatrician and circumcision. They are now at the price used up to December. Finance can change any of them on the Fee Schedule." },
   { date: "2026-12-18.7", title: "Old HMOs switched off", roles: ["receptionist", "cashier", "finance", "hmo", "ops"], href: "/hospital/hmo", guide: "guide:/hospital/hmo",

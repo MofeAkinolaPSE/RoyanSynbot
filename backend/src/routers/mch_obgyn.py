@@ -77,11 +77,36 @@ class ANCCreate(BaseModel):
     risk_factors: Optional[str] = None
     referred_from: Optional[str] = None
     notes: Optional[str] = None
+    genotype: Optional[str] = None
+    partner_genotype: Optional[str] = None
+    height_cm: Optional[float] = None
+    obstetric_history: Optional[str] = None
+    medical_history: Optional[str] = None
+    surgical_history: Optional[str] = None
+    family_history: Optional[str] = None
+    allergies: Optional[str] = None
+    delivery_plan: Optional[str] = None
+    booked_on: Optional[str] = None
 
     model_config = {"extra": "ignore"}
 
 
 class ANCUpdate(BaseModel):
+    """Everything on the pregnancy can be put right. A field sent empty (null) is cleared."""
+    gravida: Optional[int] = None
+    para: Optional[int] = None
+    lmp: Optional[str] = None
+    referred_from: Optional[str] = None
+    genotype: Optional[str] = None
+    partner_genotype: Optional[str] = None
+    height_cm: Optional[float] = None
+    obstetric_history: Optional[str] = None
+    medical_history: Optional[str] = None
+    surgical_history: Optional[str] = None
+    family_history: Optional[str] = None
+    allergies: Optional[str] = None
+    delivery_plan: Optional[str] = None
+    booked_on: Optional[str] = None
     gestational_age_weeks: Optional[int] = None
     edd: Optional[str] = None
     blood_group: Optional[str] = None
@@ -94,7 +119,7 @@ class ANCUpdate(BaseModel):
     iron_folic_acid: Optional[bool] = None
     risk_factors: Optional[str] = None
     notes: Optional[str] = None
-    status: Optional[str] = None           # active | delivered | miscarriage | referred
+    status: Optional[str] = None           # active | delivered | miscarriage | referred | closed
 
     model_config = {"extra": "ignore"}
 
@@ -111,6 +136,7 @@ class ANCVisitCreate(BaseModel):
     engagement: Optional[str] = None      # engaged | not engaged
     oedema: bool = False
     proteinuria: bool = False
+    urine_glucose: Optional[str] = None
     haemoglobin: Optional[float] = None
     malaria_rapid_test: Optional[str] = None   # negative | positive
     drugs_given: Optional[str] = None
@@ -394,9 +420,14 @@ def register_anc(payload: ANCCreate, user=Depends(verify_jwt)):
     data = payload.model_dump(exclude_none=True)
     data["registered_by"] = user.get("sub") or "system"
     data["status"] = "active"
+    data.setdefault("booked_on", date.today().isoformat())
     # EDD by Naegele's rule (LMP + 280 days) when the midwife gives only the LMP.
     if not data.get("edd") and _as_date(data.get("lmp")):
         data["edd"] = (_as_date(data["lmp"]) + timedelta(days=280)).isoformat()
+        data["edd_from"] = "from the last period"
+    open_one = db.table(TABLE_ANC_RECORDS).select("id,edd").eq("patient_id", payload.patient_id).eq("status", "active").execute().data
+    if open_one:
+        raise HTTPException(status_code=409, detail="She already has a current pregnancy on the register. Open it and press Edit to change it, or mark it ended first.")
 
     try:
         result = db.table(TABLE_ANC_RECORDS).insert(data).execute()
@@ -415,50 +446,136 @@ def register_anc(payload: ANCCreate, user=Depends(verify_jwt)):
     return {"ok": True, "record": record}
 
 
+# The register's lists. Weeks and dates are worked out today, never stored.
+_ANC_VIEWS = {
+    "current": "r.status = 'active'",
+    "due": "r.status = 'active' AND r.edd <= CURRENT_DATE + 28",
+    "missed": "r.status = 'active' AND COALESCE(v.next_visit, v.last_seen + 42) < CURRENT_DATE",
+    "risk": "r.status = 'active' AND (NULLIF(r.risk_factors, '') IS NOT NULL OR v.sys >= 140 OR v.dia >= 90)",
+    "delivered": "r.status = 'delivered'",
+    "all": "TRUE",
+}
+_ANC_FROM = """
+    FROM royan_anc_records r JOIN royan_patients p ON p.id = r.patient_id
+    LEFT JOIN LATERAL (
+        SELECT count(*) AS visits, max(x.visit_date) AS last_seen,
+               (array_agg(x.next_visit_date ORDER BY x.visit_date DESC, x.id DESC))[1] AS next_visit,
+               (array_agg(x.bp_systolic ORDER BY x.visit_date DESC, x.id DESC))[1] AS sys,
+               (array_agg(x.bp_diastolic ORDER BY x.visit_date DESC, x.id DESC))[1] AS dia
+        FROM royan_anc_visits x WHERE x.anc_id = r.id) v ON TRUE"""
+
+
 @router.get("/anc")
 def list_anc(
     patient_id: Optional[int] = Query(None),
     status: Optional[str] = Query(None),
+    view: str = Query("all"),
+    q: str = Query("", max_length=80),
     limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     user=Depends(verify_jwt),
 ):
-    """List ANC registrations with optional filters."""
-    query = db.table(TABLE_ANC_RECORDS).select("*").order("created_at", desc=True).limit(limit)
+    """The antenatal register: current pregnancies by due date, the rest newest first. `q` is a name, hospital number or phone."""
+    from src.fin.db import q as _q, q1 as _q1, tx as _tx
+    if view not in _ANC_VIEWS:
+        raise HTTPException(status_code=422, detail="Unknown list")
+    where, args = [_ANC_VIEWS[view]], {"limit": limit, "offset": offset}
     if patient_id:
-        query = query.eq("patient_id", patient_id)
+        where.append("r.patient_id = %(pid)s"); args["pid"] = patient_id
     if status:
-        query = query.eq("status", status)
-    result = query.execute()
-    records = result.data or []
-
-    patient_ids = list({r["patient_id"] for r in records if r.get("patient_id")})
-    patients_by_id: dict[int, dict] = {}
-    if patient_ids:
-        patients = db.table(TABLE_PATIENTS).select("id,mrn,first_name,last_name").in_("id", patient_ids).execute()
-        patients_by_id = {p["id"]: p for p in (patients.data or [])}
-
-    for r in records:
-        p = patients_by_id.get(r.get("patient_id"))
-        r["patient_name"] = f"{p['first_name']} {p['last_name']}" if p else None
-        r["mrn"] = p.get("mrn") if p else None
-
-    return {"records": records, "count": len(records)}
+        where.append("r.status = %(status)s"); args["status"] = status
+    for i, word in enumerate(q.split()[:5]):
+        args[f"w{i}"] = f"%{word}%"
+        where.append(f"(concat_ws(' ', p.first_name, p.middle_name, p.last_name) ILIKE %(w{i})s OR p.mrn ILIKE %(w{i})s OR p.phone ILIKE %(w{i})s)")
+    cond = " AND ".join(where)
+    order = "r.edd NULLS LAST, r.id" if view in ("current", "due", "missed", "risk") else "COALESCE(r.ended_on, r.booked_on) DESC NULLS LAST, r.id DESC"
+    with _tx() as conn:
+        rows = _q(conn, f"""SELECT r.*, p.mrn, p.phone, p.date_of_birth, concat_ws(' ', p.first_name, p.last_name) AS patient_name, v.visits, v.last_seen, v.next_visit,
+                                   v.sys AS last_systolic, v.dia AS last_diastolic, d.delivery_date, d.mode_of_delivery
+                            {_ANC_FROM} LEFT JOIN royan_delivery_records d ON d.anc_id = r.id
+                            WHERE {cond} ORDER BY {order} LIMIT %(limit)s OFFSET %(offset)s""", args)
+        total = _q1(conn, f"SELECT count(*) AS n {_ANC_FROM} WHERE {cond}", args)["n"]
+        waiting = _q1(conn, "SELECT finished_at IS NULL AND asked_at > now() - interval '30 minutes' AS w FROM royan_anc_import WHERE id = 1") or {"w": False}
+    for r in rows:
+        r["weeks"] = _gestation_weeks(r.get("lmp"), r.get("edd")) if r["status"] == "active" else None
+    return {"records": rows, "count": len(rows), "total": total, "loading": waiting["w"]}
 
 
 @router.get("/anc/{anc_id}")
 def get_anc(anc_id: int, user=Depends(verify_jwt)):
-    return {"record": _get_anc(anc_id)}
+    rec = _get_anc(anc_id)
+    p = (db.table(TABLE_PATIENTS).select("mrn,first_name,last_name,phone,date_of_birth").eq("id", rec["patient_id"]).execute().data or [{}])[0]
+    rec.update(patient_name=f"{p.get('first_name') or ''} {p.get('last_name') or ''}".strip(), mrn=p.get("mrn"), phone=p.get("phone"),
+               date_of_birth=p.get("date_of_birth"), weeks=_gestation_weeks(rec.get("lmp"), rec.get("edd")) if rec.get("status") == "active" else None)
+    return {"record": rec}
+
+
+@router.get("/anc/{anc_id}/chart")
+def anc_chart(anc_id: int, user=Depends(verify_jwt)):
+    """What the rest of the hospital holds for this pregnancy: tests, scans and medicines in its dates, her other pregnancies,
+    the visit open now (the doctor's panel and prescribing work on it) and today's vitals for the visit form."""
+    from src.fin.db import q as _q, q1 as _q1, tx as _tx
+    from src.services.antenatal_history import lab_facts
+    anc = _get_anc(anc_id)
+    booked = _as_date(anc.get("booked_on")) or _as_date(anc.get("created_at")) or date.today()
+    start = min(booked, _as_date(anc.get("lmp")) or booked) - timedelta(days=14)
+    end = (_as_date(anc.get("ended_on")) or (date.today() if anc["status"] == "active" else _as_date(anc.get("edd")) or booked + timedelta(days=280))) + timedelta(days=3)
+    a = {"p": anc["patient_id"], "s": start, "e": end, "id": anc_id}
+    with _tx() as conn:
+        labs = _q(conn, """SELECT o.id, o.test_name, o.ordered_at, o.status, r.result_summary AS result, r.interpretation
+                           FROM royan_lab_orders o LEFT JOIN LATERAL (SELECT result_summary, interpretation FROM royan_lab_results x WHERE x.lab_order_id = o.id ORDER BY x.id DESC LIMIT 1) r ON TRUE
+                           WHERE o.patient_id = %(p)s AND o.ordered_at >= %(s)s AND o.ordered_at < %(e)s AND o.status <> 'cancelled' ORDER BY o.ordered_at DESC LIMIT 150""", a)
+        scans = _q(conn, """SELECT o.id, o.test_name, COALESCE(o.ordered_at, o.order_date::timestamptz, o.created_at) AS ordered_at, o.status,
+                                   COALESCE(NULLIF(o.report, ''), NULLIF(o.findings, ''), r.report_text) AS report, o.impression
+                            FROM royan_radiology_orders o LEFT JOIN LATERAL (SELECT report_text FROM royan_radiology_results x WHERE x.order_id = o.id ORDER BY x.id DESC LIMIT 1) r ON TRUE
+                            WHERE o.patient_id = %(p)s AND o.status <> 'cancelled'
+                              AND COALESCE(o.ordered_at, o.order_date::timestamptz, o.created_at) >= %(s)s AND COALESCE(o.ordered_at, o.order_date::timestamptz, o.created_at) < %(e)s
+                            ORDER BY 3 DESC LIMIT 60""", a)
+        meds = _q(conn, """SELECT id, drug_name, dosage, frequency, duration, quantity, unit, prescribed_at, prescribed_by, status FROM royan_prescriptions
+                           WHERE patient_id = %(p)s AND prescribed_at >= %(s)s AND prescribed_at < %(e)s AND status <> 'discontinued' ORDER BY prescribed_at DESC LIMIT 150""", a)
+        others = _q(conn, """SELECT r.id, r.booked_on, r.edd, r.status, r.gravida, r.para, d.delivery_date, d.mode_of_delivery, d.notes AS delivery_notes
+                             FROM royan_anc_records r LEFT JOIN royan_delivery_records d ON d.anc_id = r.id
+                             WHERE r.patient_id = %(p)s AND r.id <> %(id)s ORDER BY r.booked_on DESC NULLS LAST""", a)
+        visit = _q1(conn, """SELECT e.id, e.queue_number, e.status, e.visit_purpose, e.clinic_specialty, e.doctor_id, e.payer_type, e.created_at FROM royan_encounters e
+                             WHERE e.patient_id = %(p)s AND e.external_source IS NULL AND e.status NOT IN ('discharged', 'cancelled') ORDER BY e.id DESC LIMIT 1""", a)
+        vitals = _q1(conn, """SELECT weight, height, bp_systolic, bp_diastolic, recorded_at FROM royan_vitals
+                              WHERE patient_id = %(p)s AND recorded_at > now() - interval '18 hours' ORDER BY recorded_at DESC LIMIT 1""", a)
+        facts = lab_facts(_q(conn, """SELECT upper(o.test_name) AS test, o.ordered_at::date AS day, COALESCE(r.result_summary, '') || ' ' || COALESCE(r.result_data::text, '') AS result
+                                      FROM royan_lab_orders o JOIN royan_lab_results r ON r.lab_order_id = o.id WHERE o.patient_id = %(p)s
+                                       AND (o.test_name ~* 'BLOOD GROUP|GENOTYPE' OR (o.test_name ~* '^HIV 1|ELISA HIV|HEPATITIS B SURFACE|^VDRL' AND o.ordered_at >= %(s)s AND o.ordered_at < %(e)s))
+                                      ORDER BY o.ordered_at DESC""", a))
+    return {"labs": labs, "scans": scans, "medicines": meds, "other_pregnancies": others, "open_visit": visit, "vitals": vitals, "from_lab": facts}
+
+
+_ANC_DATES = ("lmp", "edd", "booked_on")
 
 
 @router.patch("/anc/{anc_id}")
 def update_anc(anc_id: int, payload: ANCUpdate, user=Depends(verify_jwt)):
-    """Update an ANC record (risk factors, test results, status)."""
-    _get_anc(anc_id)
-    updates = payload.model_dump(exclude_none=True)
+    """Put right anything on the pregnancy. Changing the last period moves the due date with it, unless a due date is sent too."""
+    before = _get_anc(anc_id)
+    updates = payload.model_dump(exclude_unset=True)
+    for k in ("malaria_prophylaxis", "tetanus_toxoid", "iron_folic_acid", "status"):
+        if k in updates and updates[k] is None:
+            del updates[k]
+    for k in _ANC_DATES:
+        if updates.get(k) and not _as_date(updates[k]):
+            raise HTTPException(status_code=422, detail="That date is not right. Type it as day/month/year.")
     if not updates:
         raise HTTPException(status_code=422, detail="No fields to update")
+    new_lmp = "lmp" in updates and _as_date(updates["lmp"]) != _as_date(before.get("lmp"))
+    new_edd = "edd" in updates and _as_date(updates["edd"]) != _as_date(before.get("edd"))
+    if new_lmp and not new_edd and updates["lmp"]:
+        updates.update(edd=(_as_date(updates["lmp"]) + timedelta(days=280)).isoformat(), edd_from="from the last period")
+    elif new_edd:
+        updates["edd_from"] = "written by the clinic" if updates["edd"] else None
+    if updates.get("status") and updates["status"] != before.get("status"):
+        updates["ended_on"] = None if updates["status"] == "active" else before.get("ended_on") or date.today().isoformat()
+    updates.update(updated_at=_now(), updated_by=user.get("email") or user.get("sub"))
     db.table(TABLE_ANC_RECORDS).update(updates).eq("id", anc_id).execute()
-    audit_event("anc_updated", updates, actor_id=user.get("sub"), subject_type="anc_record", subject_id=str(anc_id))
+    _STATS_CACHE.clear()
+    audit_event("anc_updated", {k: {"from": str(before.get(k)), "to": str(v)} for k, v in updates.items() if k not in ("updated_at", "updated_by") and str(before.get(k)) != str(v)},
+                actor_id=user.get("sub"), subject_type="anc_record", subject_id=str(anc_id))
     return {"ok": True, "anc_id": anc_id}
 
 
@@ -497,6 +614,45 @@ def log_visit(anc_id: int, payload: ANCVisitCreate, user=Depends(verify_jwt)):
     visit = result.data[0] if result.data else data
     audit_event("anc_visit_logged", {"anc_id": anc_id}, actor_id=user.get("sub"), subject_type="anc_visit", subject_id=str(visit.get("id") or ""))
     return {"ok": True, "visit": visit}
+
+
+class ANCVisitUpdate(ANCVisitCreate):
+    oedema: Optional[bool] = None
+    proteinuria: Optional[bool] = None
+
+
+def _visit(visit_id: int) -> dict:
+    r = db.table(TABLE_ANC_VISITS).select("*").eq("id", visit_id).execute()
+    if not r.data:
+        raise HTTPException(status_code=404, detail="That visit is not on the record")
+    return r.data[0]
+
+
+@router.patch("/visits/{visit_id}")
+def update_visit(visit_id: int, payload: ANCVisitUpdate, user=Depends(verify_jwt)):
+    """Correct an antenatal visit. A field sent empty (null) is cleared."""
+    before = _visit(visit_id)
+    updates = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if k != "encounter_id" and not (k in ("oedema", "proteinuria") and v is None)}
+    if "visit_date" in updates and not _as_date(updates["visit_date"]):
+        raise HTTPException(status_code=422, detail="The visit needs its date")
+    if not updates:
+        raise HTTPException(status_code=422, detail="Nothing to change")
+    updates.update(updated_at=_now(), updated_by=user.get("email") or user.get("sub"))
+    db.table(TABLE_ANC_VISITS).update(updates).eq("id", visit_id).execute()
+    audit_event("anc_visit_updated", {k: {"from": str(before.get(k)), "to": str(v)} for k, v in updates.items() if k not in ("updated_at", "updated_by") and str(before.get(k)) != str(v)},
+                actor_id=user.get("sub"), subject_type="anc_visit", subject_id=str(visit_id))
+    return {"ok": True}
+
+
+@router.delete("/visits/{visit_id}")
+def remove_visit(visit_id: int, user=Depends(verify_jwt)):
+    """Take off a visit recorded by mistake. What came from the old system stays."""
+    before = _visit(visit_id)
+    if before.get("external_source"):
+        raise HTTPException(status_code=409, detail="This visit came from the old system's notes. It can be corrected, not removed.")
+    db.table(TABLE_ANC_VISITS).delete().eq("id", visit_id).execute()
+    audit_event("anc_visit_removed", {k: str(v) for k, v in before.items() if v is not None}, actor_id=user.get("sub"), subject_type="anc_visit", subject_id=str(visit_id))
+    return {"ok": True}
 
 
 @router.get("/anc/{anc_id}/visits")
@@ -568,7 +724,8 @@ def record_delivery(anc_id: int, payload: DeliveryRecord, user=Depends(verify_jw
 
     record = result.data[0] if result.data else data
     # Mark ANC as delivered
-    db.table(TABLE_ANC_RECORDS).update({"status": "delivered"}).eq("id", anc_id).execute()
+    db.table(TABLE_ANC_RECORDS).update({"status": "delivered", "ended_on": data["delivery_date"]}).eq("id", anc_id).execute()
+    _STATS_CACHE.clear()
     audit_event(
         "delivery_recorded",
         {"mode": payload.mode_of_delivery, "anc_id": anc_id},
@@ -577,6 +734,57 @@ def record_delivery(anc_id: int, payload: DeliveryRecord, user=Depends(verify_jw
         subject_id=str(record.get("id") or ""),
     )
     return {"ok": True, "record": record}
+
+
+class DeliveryUpdate(DeliveryRecord):
+    mode_of_delivery: Optional[str] = None
+    placenta_complete: Optional[bool] = None
+    episiotomy: Optional[bool] = None
+
+
+@router.patch("/anc/{anc_id}/delivery")
+def update_delivery(anc_id: int, payload: DeliveryUpdate, user=Depends(verify_jwt)):
+    """Correct the delivery. A field sent empty (null) is cleared."""
+    r = db.table(TABLE_DELIVERY_RECORDS).select("*").eq("anc_id", anc_id).execute()
+    if not r.data:
+        raise HTTPException(status_code=404, detail="No delivery is recorded yet")
+    before = r.data[0]
+    updates = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if not (k == "episiotomy" and v is None)}
+    if "delivery_date" in updates and not _as_date(updates["delivery_date"]):
+        raise HTTPException(status_code=422, detail="The delivery needs its date")
+    if not updates:
+        raise HTTPException(status_code=422, detail="Nothing to change")
+    updates.update(updated_at=_now(), updated_by=user.get("email") or user.get("sub"))
+    db.table(TABLE_DELIVERY_RECORDS).update(updates).eq("id", before["id"]).execute()
+    if updates.get("delivery_date"):
+        db.table(TABLE_ANC_RECORDS).update({"ended_on": updates["delivery_date"]}).eq("id", anc_id).execute()
+    _STATS_CACHE.clear()
+    audit_event("delivery_updated", {k: {"from": str(before.get(k)), "to": str(v)} for k, v in updates.items() if k not in ("updated_at", "updated_by") and str(before.get(k)) != str(v)},
+                actor_id=user.get("sub"), subject_type="delivery_record", subject_id=str(before["id"]))
+    return {"ok": True}
+
+
+@router.get("/deliveries")
+def list_deliveries(year: Optional[int] = Query(None, ge=2000, le=2100), q: str = Query("", max_length=80), limit: int = Query(100, ge=1, le=300), user=Depends(verify_jwt)):
+    """Deliveries of a year (or the newest), each with the mother and her baby's record where it is joined."""
+    from src.fin.db import q as _q, tx as _tx
+    args: dict[str, Any] = {"y": year, "limit": limit}
+    words = ""
+    for i, w in enumerate(q.split()[:5]):
+        args[f"w{i}"] = f"%{w}%"
+        words += f" AND (concat_ws(' ', p.first_name, p.middle_name, p.last_name) ILIKE %(w{i})s OR p.mrn ILIKE %(w{i})s)"
+    with _tx() as conn:
+        rows = _q(conn, f"""
+            SELECT d.id, d.anc_id, d.patient_id, d.delivery_date, d.delivery_time, d.mode_of_delivery, d.notes, p.mrn, concat_ws(' ', p.first_name, p.last_name) AS patient_name,
+                   (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'mrn', b.mrn, 'name', concat_ws(' ', b.first_name, b.last_name), 'gender', b.gender))
+                    FROM royan_patients b WHERE b.mother_patient_id = d.patient_id AND b.date_of_birth BETWEEN d.delivery_date - 2 AND d.delivery_date + 2) AS babies
+            FROM royan_delivery_records d JOIN royan_patients p ON p.id = d.patient_id
+            WHERE (%(y)s::int IS NULL OR EXTRACT(YEAR FROM d.delivery_date) = %(y)s) {words}
+            ORDER BY d.delivery_date DESC NULLS LAST, d.id DESC LIMIT %(limit)s""", args)
+        years = _q(conn, """SELECT EXTRACT(YEAR FROM delivery_date)::int AS year, count(*) AS total, count(*) FILTER (WHERE mode_of_delivery = 'cs') AS cs,
+                                   count(*) FILTER (WHERE mode_of_delivery = 'svd') AS svd, count(*) FILTER (WHERE mode_of_delivery IN ('assisted', 'breech')) AS assisted
+                            FROM royan_delivery_records WHERE delivery_date IS NOT NULL GROUP BY 1 ORDER BY 1 DESC""")
+    return {"deliveries": rows, "years": years}
 
 
 @router.get("/anc/{anc_id}/delivery")
@@ -1010,16 +1218,20 @@ def _gestation_weeks(lmp, edd) -> Optional[int]:
 
 @router.get("/antenatal-queue")
 def antenatal_queue(user=Depends(verify_jwt)):
-    """Everyone the front desk checked in for "Antenatal" who is still in the building: her current pregnancy's ANC
+    """Everyone the front desk checked in for "Antenatal" who is still in the building, and a pregnant patient of the gynaecologist: her current pregnancy's ANC
     record (or that she still needs booking), weeks pregnant today, EDD, her last ANC visit and its BP, whether
     today's ANC visit is recorded, and what is owed (the booking fee is billed once per pregnancy at the desk)."""
     from src.fin.db import q as _q, q1 as _q1, tx as _tx
     with _tx() as conn:
         rows = _q(conn, """
             SELECT e.id AS encounter_id, e.queue_number, e.status, e.payer_type, e.created_at,
-                   p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.date_of_birth
+                   e.visit_purpose, e.clinic_specialty, e.doctor_id, e.consulting_room, p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.date_of_birth, p.gender
             FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
-            WHERE e.external_source IS NULL AND e.visit_purpose = 'antenatal'
+            -- checked in for Antenatal, sent to the Antenatal clinic, or seeing the gynaecologist while pregnant
+            WHERE e.external_source IS NULL
+              AND ((e.visit_purpose = 'antenatal' AND COALESCE(e.clinic_specialty, 'Antenatal') IN ('Antenatal', 'Gynaecology'))
+                   OR e.clinic_specialty = 'Antenatal'
+                   OR (e.clinic_specialty = 'Gynaecology' AND EXISTS (SELECT 1 FROM royan_anc_records a WHERE a.patient_id = e.patient_id AND a.status = 'active')))
               AND e.status NOT IN ('discharged', 'cancelled') AND e.created_at > now() - interval '2 days'
             ORDER BY e.created_at""")
         for r in rows:
@@ -1039,6 +1251,8 @@ def antenatal_queue(user=Depends(verify_jwt)):
             r["anc"] = anc
             r["recorded_today"] = bool(_q1(conn, "SELECT 1 FROM royan_anc_visits WHERE encounter_id=%s", (r["encounter_id"],)))
             r["owed"] = _visit_owed(conn, r["encounter_id"])
+            r["can_finish"] = r["visit_purpose"] == "antenatal" or r["clinic_specialty"] == "Antenatal"
+            r["vitals"] = _q1(conn, """SELECT bp_systolic, bp_diastolic, weight FROM royan_vitals WHERE encounter_id=%s ORDER BY id DESC LIMIT 1""", (r["encounter_id"],))
     from src.services.who_pays import attach as _who_pays
     _who_pays(rows)
     return {"queue": rows, "count": len(rows)}
@@ -1049,8 +1263,8 @@ def finish_antenatal_visit(encounter_id: int, user=Depends(verify_jwt)):
     """Close an antenatal visit once today's ANC visit is recorded and nothing is owed."""
     from src.fin.db import q1 as _q1, tx as _tx
     with _tx() as conn:
-        enc = _q1(conn, "SELECT id, status, visit_purpose FROM royan_encounters WHERE id=%s", (encounter_id,))
-        if not enc or enc["visit_purpose"] != "antenatal":
+        enc = _q1(conn, "SELECT id, status, visit_purpose, clinic_specialty FROM royan_encounters WHERE id=%s", (encounter_id,))
+        if not enc or not (enc["visit_purpose"] == "antenatal" or enc["clinic_specialty"] == "Antenatal"):
             raise HTTPException(status_code=404, detail="Not an antenatal visit")
         if enc["status"] in ("discharged", "cancelled"):
             return {"ok": True, "already": True}
@@ -1058,6 +1272,11 @@ def finish_antenatal_visit(encounter_id: int, user=Depends(verify_jwt)):
                          WHERE encounter_id=%s ORDER BY id DESC LIMIT 1""", (encounter_id,))
         if not v:
             raise HTTPException(status_code=422, detail="Record today's ANC visit before finishing")
+        left = _q1(conn, """SELECT (SELECT count(*) FROM royan_prescriptions WHERE encounter_id=%s AND status='pending') AS medicines,
+                                   (SELECT count(*) FROM royan_lab_orders WHERE encounter_id=%s AND status NOT IN ('resulted','cancelled')) AS tests""", (encounter_id, encounter_id))
+        if left["medicines"] or left["tests"]:
+            what = " and ".join(x for x in ("medicines to collect at the pharmacy" if left["medicines"] else None, "tests without a result" if left["tests"] else None) if x)
+            raise HTTPException(status_code=409, detail=f"She still has {what}. The visit closes by itself once they are done.")
         parts = [f"{v['gestational_age_weeks']} weeks" if v.get("gestational_age_weeks") else None,
                  f"BP {v['bp_systolic']}/{v['bp_diastolic']}" if v.get("bp_systolic") else None,
                  f"next visit {v['next_visit_date']}" if v.get("next_visit_date") else None]
@@ -1376,11 +1595,16 @@ def mch_stats(user=Depends(verify_jwt)):
         except Exception:
             logger.exception("mch stats: encounter counts failed")
             enc = {"total": 0, "today": 0}
+        now_ = q(conn, f"""SELECT count(*) FILTER (WHERE {_ANC_VIEWS['current']}) AS current, count(*) FILTER (WHERE {_ANC_VIEWS['due']}) AS due,
+                                   count(*) FILTER (WHERE {_ANC_VIEWS['missed']}) AS missed, count(*) FILTER (WHERE {_ANC_VIEWS['risk']}) AS risk {_ANC_FROM}
+                            WHERE r.status = 'active'""")[0]
+        born = q(conn, f"SELECT count(*) AS n FROM {TABLE_DELIVERY_RECORDS} WHERE delivery_date >= date_trunc('year', CURRENT_DATE)")[0]["n"]
     total_anc = sum(anc.values())
     enc_total = int(enc["total"] or 0)
     out = {
         "anc": {"total": total_anc or enc_total, "active": anc.get("active", 0),
                 "delivered": anc.get("delivered", 0), "referred": anc.get("referred", 0)},
+        "register": {**{k: int(v or 0) for k, v in now_.items()}, "delivered_this_year": int(born or 0)},
         "encounters": {"total": enc_total, "today": int(enc["today"] or 0)},
         "delivery_modes": mode_counts,
         "immunisation_counts": vaccine_counts,

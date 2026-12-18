@@ -83,7 +83,8 @@ def why_finished(v: Dict[str, Any]) -> Optional[str]:
         return f"{_SERVICE[purpose]} done" if v["drugs"] or v["tests"] else None
     if purpose == "immunisation":
         return f"Immunisation: {v['vaccines']}" if v["vaccines"] else None
-    if purpose == "antenatal" and v["anc"]:
+    # the midwife records the visit before the doctor sees her: not over while she waits, or is with the doctor
+    if purpose == "antenatal" and v["anc"] and status != "consulting" and quiet >= 180:
         return "Antenatal visit recorded"
     if status in ("patient_registered", "triaged", "nurse_assessment", "called") and v["drugs"] and not v["tests"] and quiet >= 30:
         return "All the drugs prescribed were given"
