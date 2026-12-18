@@ -30,6 +30,7 @@ import {
 import { ResultsReturns } from "@/components/frontdesk/ResultsReturns";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { PatientCprsPanel } from "@/components/PatientCprsPanel";
+import { NotesToFinish } from "@/components/soap/NotesToFinish";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
 import { api } from "@/lib/api-client";
@@ -700,6 +701,8 @@ export default function ClinicalQueue() {
           </Button>
         </div>
       </div>
+
+      <NotesToFinish />
 
       {queueKind === "opd" && (earlier || leftOpen > 0) && (
         <div className={cn("flex flex-wrap items-center gap-3 rounded-lg border px-4 py-2.5 text-sm",

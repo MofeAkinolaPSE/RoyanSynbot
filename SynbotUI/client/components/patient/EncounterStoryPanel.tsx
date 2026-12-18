@@ -9,6 +9,7 @@ import { Loader2, DoorOpen, ClipboardCheck, HeartPulse, Stethoscope, FileText,
   ChevronRight, Printer, ExternalLink, HeartHandshake, FileImage,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Addenda, NoteActions } from "@/components/soap/NoteActions";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
 import { DATE_SOURCE_HINT, visitDate } from "@/lib/visit-date";
 import { api } from "@/lib/api-client";
@@ -186,7 +187,7 @@ function buildStory(data: any): StoryEvent[] {
       group: isNursingNote(n) ? "nursing" : "doctor",
       title: n.note_title || (n.note_type ? `${n.note_type.replace(/_/g, " ")} note` : "Clinical note"),
       meta: n.author_name ? `By ${n.author_name}` : undefined,
-      detail: (soap || n.content) ? <p className="whitespace-pre-wrap text-sm leading-relaxed">{cleanNoteText(soap || n.content)}</p> : undefined,
+      detail: <><p className="whitespace-pre-wrap text-sm leading-relaxed">{cleanNoteText(soap || n.content) || "—"}</p><Addenda note={n} /><NoteActions note={n} encounterId={enc.id} className="mt-2" /></>,
       open: { kind: "note", record: n },
       remove: n.id ? { kind: "note", id: n.id, label: n.note_title || "Clinical note" } : undefined,
     });

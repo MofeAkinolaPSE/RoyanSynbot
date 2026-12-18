@@ -38,28 +38,31 @@ HMO_ONLY = """(COALESCE(b.hmo_covered, 0) > 0.009 AND b.status <> 'disputed' AND
 
 
 def stats(conn, entity: Optional[str] = None) -> Dict[str, Any]:
-    """The figures over the cashier's lists, counted by the same rules as the lists. `hmo_to_sign` / `hmo_to_confirm` are
-    visits, not bills: one patient's claims form covers every bill of the visit."""
+    """The figures over the cashier's lists, counted by the same rules as the lists. `hmo_to_sign` / `hmo_signed`
+    (and `hmo_signed_total`, what the HMOs owe on those) are visits, not bills: one claims form covers every bill of the visit."""
     r = q1(conn, f"""
         SELECT count(*) FILTER (WHERE x.status = 'pending' AND x.collect) AS pending_count, count(*) FILTER (WHERE x.status = 'partial' AND x.collect) AS partial_count,
                count(*) FILTER (WHERE x.status = 'disputed' AND x.collect) AS disputed_count,
                COALESCE(SUM(GREATEST(x.due - x.paid, 0)) FILTER (WHERE x.collect AND x.status IN ('pending', 'partial', 'disputed')), 0) AS total_outstanding,
                count(DISTINCT x.encounter_id) FILTER (WHERE x.hmo > 0.009 AND x.claim_signed_at IS NULL AND x.hmo_verified_at IS NULL) AS hmo_to_sign,
-               count(DISTINCT x.encounter_id) FILTER (WHERE x.hmo > 0.009 AND x.claim_signed_at IS NOT NULL AND x.hmo_verified_at IS NULL) AS hmo_to_confirm
+               count(DISTINCT x.encounter_id) FILTER (WHERE x.hmo > 0.009 AND COALESCE(x.claim_signed_at, x.hmo_verified_at) IS NOT NULL) AS hmo_signed,
+               COALESCE(SUM(x.hmo) FILTER (WHERE COALESCE(x.claim_signed_at, x.hmo_verified_at) IS NOT NULL), 0) AS hmo_signed_total
         FROM (SELECT b.status, b.encounter_id, COALESCE(b.hmo_covered, 0) AS hmo, e.claim_signed_at, e.hmo_verified_at,
                      COALESCE(b.patient_balance, b.subtotal - COALESCE(b.discount, 0) - COALESCE(b.hmo_covered, 0), 0) AS due,
                      COALESCE((SELECT SUM(p.amount) FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void'), 0) AS paid,
                      NOT {HMO_ONLY} AND NOT ({ON_TAB}) AS collect
               FROM royan_billing b LEFT JOIN royan_encounters e ON e.id = b.encounter_id
               WHERE b.external_source IS NULL AND b.status <> 'void' AND (%s::text IS NULL OR b.entity = %s)) x""", (entity, entity)) or {}
-    out = {k: int(r.get(k) or 0) for k in ("pending_count", "partial_count", "disputed_count", "hmo_to_sign", "hmo_to_confirm")}
-    return {**out, "total_outstanding": round(float(r.get("total_outstanding") or 0), 2), "hmo_pending_count": out["hmo_to_confirm"]}
+    out = {k: int(r.get(k) or 0) for k in ("pending_count", "partial_count", "disputed_count", "hmo_to_sign", "hmo_signed")}
+    return {**out, "total_outstanding": round(float(r.get("total_outstanding") or 0), 2), "hmo_signed_total": round(float(r.get("hmo_signed_total") or 0), 2),
+            "hmo_pending_count": out["hmo_to_sign"]}
 
 
 def find_bills(conn, *, term: Optional[str] = None, clinic: Optional[str] = None, entity: Optional[str] = None, statuses: Optional[List[str]] = None,
-               patient_id: Optional[int] = None, limit: int = 200, to_collect: bool = False, hmo_to_sign: bool = False) -> List[int]:
+               patient_id: Optional[int] = None, limit: int = 200, to_collect: bool = False, hmo: Optional[str] = None, private_only: bool = False) -> List[int]:
     """The ids of the bills that match, newest first (Roy's own bills; Hope's are history). `to_collect`: not the ones
-    gathering for a monthly bill, nor those an HMO pays in full. `hmo_to_sign`: those, until the patient has signed."""
+    gathering for a monthly bill, nor those an HMO pays in full. `hmo`: bills an HMO or staff scheme pays a part of, or all:
+    'to_sign' until the patient has signed the claims form, 'signed' after, 'all'. `private_only`: what patients pay."""
     params: Dict[str, Any] = {"entity": entity, "st": statuses, "pid": patient_id, "n": limit}
     where = ["b.external_source IS NULL", "(%(entity)s::text IS NULL OR b.entity = %(entity)s)", "(%(st)s::text[] IS NULL OR b.status = ANY(%(st)s))",
              "(%(pid)s::bigint IS NULL OR b.patient_id = %(pid)s)"]
@@ -70,8 +73,12 @@ def find_bills(conn, *, term: Optional[str] = None, clinic: Optional[str] = None
         where.append(CLINICS[clinic])
     if to_collect and not (term or "").strip() and not patient_id:
         where += [f"NOT ({ON_TAB})", f"NOT {HMO_ONLY}"]
-    if hmo_to_sign:
-        where += [HMO_ONLY, "b.status <> 'void'", "e.claim_signed_at IS NULL", "e.hmo_verified_at IS NULL"]
+    elif private_only and not (term or "").strip() and not patient_id:
+        where.append(f"NOT {HMO_ONLY}")
+    if hmo:
+        where += ["COALESCE(b.hmo_covered, 0) > 0.009", "b.status <> 'void'"]
+        where += {"to_sign": ["e.claim_signed_at IS NULL", "e.hmo_verified_at IS NULL"],
+                  "signed": ["(e.claim_signed_at IS NOT NULL OR e.hmo_verified_at IS NOT NULL)"]}.get(hmo, [])
     return [r["id"] for r in q(conn, f"""SELECT b.id FROM royan_billing b JOIN royan_patients p ON p.id = b.patient_id
                                          LEFT JOIN royan_encounters e ON e.id = b.encounter_id
                                          WHERE {' AND '.join(where)} ORDER BY b.billed_at DESC, b.id DESC LIMIT %(n)s""", params)]
@@ -232,9 +239,14 @@ def add_services(conn, encounter_id: int, services: List[Dict[str, Any]], actor:
     for s in services:
         f, n = found[s["service_id"]], float(s.get("quantity") or 1)
         price = float(f["base_price"] or 0)
+        # "OXYGEN CONSUMPTION (PER DAY) - 6 hours", "UROLOGIST CONSULTATION FIRST VISIT - Dr Example": the invoice says it
+        name = " - ".join(x for x in (" ".join(f["name"].split()), " ".join((s.get("detail") or "").split())) if x)
+        notes = ". ".join(x for x in (s.get("asked_by") and f"Asked by {' '.join(s['asked_by'].split())}", s.get("notes")) if x) or None
         out.append(q1(conn, """INSERT INTO royan_inpatient_bill_lines (encounter_id, patient_id, description, category, quantity, unit_price, total,
-                                                                       service_id, patient_pays, added_by, notes)
-                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                      (encounter_id, enc["patient_id"], " ".join(f["name"].split()), f["category"] or "misc", n, price, round(n * price, 2),
-                       f["id"], bool(s.get("patient_pays")), actor, s.get("notes")))["id"])
+                                                                       service_id, patient_pays, added_by, notes, charged_at)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                                       CASE WHEN %s::date IS NULL OR %s::date >= (now() AT TIME ZONE 'Africa/Lagos')::date THEN now()
+                                            ELSE (%s::date + time '12:00') AT TIME ZONE 'Africa/Lagos' END) RETURNING id""",
+                      (encounter_id, enc["patient_id"], name, f["category"] or "misc", n, price, round(n * price, 2),
+                       f["id"], bool(s.get("patient_pays")), actor, notes, s.get("used_on"), s.get("used_on"), s.get("used_on")))["id"])
     return out

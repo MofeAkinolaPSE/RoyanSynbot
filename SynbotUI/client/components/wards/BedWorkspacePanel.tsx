@@ -29,6 +29,8 @@ import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePane
 import { HeartPulse, NotebookPen, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MoveBedDialog } from "@/components/wards/MoveBedDialog";
+import { Addenda, NoteActions } from "@/components/soap/NoteActions";
+import { StayPrompts, StayServiceButtons } from "@/components/wards/StayServices";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { Pill, Stethoscope, BellRing, Printer } from "lucide-react";
@@ -222,6 +224,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
     void qc.invalidateQueries({ queryKey: ["bed-panel-notes"] });
     void qc.invalidateQueries({ queryKey: ["bed-panel-profile"] });
     void qc.invalidateQueries({ queryKey: ["encounter-charges"] });
+    void qc.invalidateQueries({ queryKey: ["stay-services"] });
     void qc.invalidateQueries({ queryKey: ["stay-drugs"] });
   };
 
@@ -371,6 +374,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
             <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
           ) : (
             <>
+              {b.current_encounter_id && <StayPrompts encounterId={b.current_encounter_id} />}
               <section>
                 <SectionLabel icon={<BedDouble className="h-3.5 w-3.5" />} label="Bed Detail" />
                 <DetailRow label="Type"      value={b.bed_type} />
@@ -474,6 +478,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                                 {n.created_at ? ` · ${new Date(n.created_at).toLocaleString()}` : ""}
                               </p>
                               <p className="line-clamp-6 whitespace-pre-wrap text-sm leading-relaxed text-foreground">{cleanNoteText(notePreview(n))}</p>
+                              <Addenda note={n} />
+                              <NoteActions note={n} encounterId={b.current_encounter_id!} className="mt-2" />
                             </div>
                           ))}
                         </div>
@@ -519,6 +525,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                               <Scissors className="h-3.5 w-3.5" /> Surgery
                               {theatreCases.length > 0 && <Badge variant="secondary" className="ml-0.5 h-4 px-1 text-xs">{theatreCases.length}</Badge>}
                             </Button>
+                            <StayServiceButtons encounterId={b.current_encounter_id} kinds={["specialist"]} />
                           </div>
                         </div>
                       );
@@ -543,6 +550,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                             <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => setAskPharmacy(true)}>
                               <Pill className="h-3.5 w-3.5" /> Ask the pharmacy
                             </Button>
+                            <StayServiceButtons encounterId={b.current_encounter_id} kinds={["oxygen", "meals", "service"]} />
                           </div>
                         </div>
                       );

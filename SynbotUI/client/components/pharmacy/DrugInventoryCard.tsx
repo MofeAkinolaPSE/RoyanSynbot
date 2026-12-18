@@ -22,6 +22,9 @@ export interface DrugCard {
   total_qty_on_hand: number;
   batch_count: number;
   nearest_expiry?: string | null;
+  selling_price?: number | null;
+  expired_qty?: number;
+  expired_on?: string | null;
   stock_value: number;
   risk_tier: "CRITICAL" | "WARNING" | "MONITOR" | "ADEQUATE";
   stock_coverage_days?: number | null;
@@ -71,7 +74,11 @@ export function DrugInventoryCard({ card, onOpen, onReorder, onRefill }: {
         <div className="flex items-baseline gap-2">
           <span className="text-2xl font-bold tabular-nums">{card.total_qty_on_hand.toLocaleString()}</span>
           <span className="text-xs text-muted-foreground">
-            in stock · {card.batch_count} batch{card.batch_count === 1 ? "" : "es"}
+            {card.batch_count ? <>in stock · {card.batch_count} batch{card.batch_count === 1 ? "" : "es"}</>
+              : card.expired_qty ? `to sell · ${card.expired_qty.toLocaleString()} expired ${card.expired_on ?? ""}` : "left"}
+          </span>
+          <span className={cn("ml-auto text-sm font-semibold tabular-nums", card.selling_price == null && "text-red-600 dark:text-red-400")}>
+            {card.selling_price != null ? `₦${card.selling_price.toLocaleString()}` : "No price"}
           </span>
         </div>
 
@@ -104,7 +111,7 @@ export function DrugInventoryCard({ card, onOpen, onReorder, onRefill }: {
                 onClick={(e) => { e.stopPropagation(); onRefill(card); }}
               >
                 <PackagePlus className="h-3.5 w-3.5" />
-                Refill
+                Receive
               </Button>
             )}
             {showReorder && (

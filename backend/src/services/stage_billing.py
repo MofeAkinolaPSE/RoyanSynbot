@@ -211,6 +211,9 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
     return _at_visit_prices(conn, encounter, items)
 
 
+DRUG_LINES = {"prescription", "rx_issue", "requisition_line"}
+
+
 def _at_visit_prices(conn, encounter: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The lines at the price agreed with whoever pays for this visit (HMO, staff scheme, company). `payer_hmo` is given
     before the visit exists (the desk's quote)."""
@@ -221,11 +224,15 @@ def _at_visit_prices(conn, encounter: Dict[str, Any], items: List[Dict[str, Any]
         (insurance_for_visit(int(encounter["patient_id"]), encounter.get("id")) or {}).get("hmo_id")
     if not hmo_id:                      # the patient pays: at their HMO's prices when they have one, or those agreed for monthly billing
         from src.services.monthly_billing import price_list
-        own = price_list(conn, encounter["patient_id"]) or price_payer_id(encounter.get("id"), encounter["patient_id"])
+        agreed = price_list(conn, encounter["patient_id"])
+        own = agreed or price_payer_id(encounter.get("id"), encounter["patient_id"])
         if own:
-            before = [bool(i.get("not_covered")) for i in items]
-            at_payer_prices(conn, own, items)
-            for i, was in zip(items, before):
+            # a medicine the patient pays for is at our own price, never the HMO's (a ₦2,000 syrup went at Liberty Blue's ₦500:
+            # pharmacy, 18 Dec 2026); only a monthly billing account has agreed prices for medicines too
+            theirs = items if agreed else [i for i in items if i.get("source") not in DRUG_LINES and i.get("category") != "pharmacy"]
+            before = [bool(i.get("not_covered")) for i in theirs]
+            at_payer_prices(conn, own, theirs)
+            for i, was in zip(theirs, before):
                 i["not_covered"] = was
         return items
     return at_payer_prices(conn, hmo_id, items)

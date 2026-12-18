@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Loader2, LogOut, PenLine, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
+import { EarlierUnsigned } from "@/components/hmo/EarlierUnsigned";
 import { api } from "@/lib/api-client";
 
 /**
@@ -129,6 +130,8 @@ function ToSign({ req, onSigned, onDeclined }: { req: any; onSigned: () => void;
     refetchOnWindowFocus: false,
   });
   const toShow = form.data;
+  const [off, setOff] = useState<number[]>([]);      // earlier visits the patient does not agree to
+  const earlier: any[] = toShow?.earlier_unsigned ?? [];
   const decline = () => {
     if (!window.confirm("Send this back without signing?")) return;
     void api.hospital.coverage.signDecline(req.id).finally(onDeclined);
@@ -154,6 +157,7 @@ function ToSign({ req, onSigned, onDeclined }: { req: any; onSigned: () => void;
               </div>
             )}
             {toShow && <ClaimToRead f={toShow} />}
+            {earlier.length > 0 && <div className="mx-auto max-w-5xl pb-3"><EarlierUnsigned large visits={earlier} off={off} onOff={setOff} /></div>}
           </div>
           {toShow && (
             <div className="sticky bottom-0 border-t bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
@@ -167,7 +171,7 @@ function ToSign({ req, onSigned, onDeclined }: { req: any; onSigned: () => void;
           <Button className="h-16 gap-3 px-10 text-xl" onClick={() => setPad(true)}><PenLine className="h-6 w-6" /> Tap to sign</Button>
         </div>
       )}
-      {pad && <PadSheet req={req} name={name} isClaim={isClaim} onClose={() => setPad(false)} onSigned={onSigned} />}
+      {pad && <PadSheet req={req} name={name} isClaim={isClaim} also={earlier.map((v) => v.encounter_id).filter((id) => !off.includes(id))} onClose={() => setPad(false)} onSigned={onSigned} />}
     </div>
   );
 }
@@ -229,7 +233,7 @@ function ClaimToRead({ f }: { f: any }) {
 }
 
 /** The pad that comes up over the form: sign, then Save. */
-function PadSheet({ req, name, isClaim, onClose, onSigned }: { req: any; name: string; isClaim: boolean; onClose: () => void; onSigned: () => void }) {
+function PadSheet({ req, name, isClaim, also, onClose, onSigned }: { req: any; name: string; isClaim: boolean; also: number[]; onClose: () => void; onSigned: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const inked = useRef(false);
@@ -269,7 +273,7 @@ function PadSheet({ req, name, isClaim, onClose, onSigned }: { req: any; name: s
     setSaving(true);
     setError(null);
     try {
-      await api.hospital.coverage.signComplete(req.id, trimmed(c));
+      await api.hospital.coverage.signComplete(req.id, trimmed(c), also);
       onSigned();
     } catch (e: any) {
       setError(e?.message ?? "The signature was not saved. Please press Save again.");
@@ -283,7 +287,7 @@ function PadSheet({ req, name, isClaim, onClose, onSigned }: { req: any; name: s
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-2xl font-semibold">Sign here, {name}</p>
-            <p className="text-slate-500">{isClaim ? "To confirm you received the drugs and services on the form." : "To confirm this receipt."}</p>
+            <p className="text-slate-500">{isClaim ? "To confirm you received the drugs and services on the form." + (also.length ? ` It also goes on ${also.length} earlier visit${also.length === 1 ? "" : "s"}.` : "") : "To confirm this receipt."}</p>
           </div>
           <button type="button" aria-label="Close" onClick={onClose} disabled={saving} className="rounded-full p-3 text-slate-500 hover:bg-slate-100"><X className="h-6 w-6" /></button>
         </div>

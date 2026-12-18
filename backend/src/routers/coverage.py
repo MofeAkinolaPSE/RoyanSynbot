@@ -28,6 +28,7 @@ from src.constants import (
 )
 
 CLAIM_STATUS_ALLOWED = {"submitted", "pre_authorised", "approved", "rejected", "paid", "disputed"}
+from src.cache import invalidate_cache_tags
 from src.db import audit_event, db
 from src.middleware import require_role, verify_jwt
 from src.services.coverage import CoverageInput, calculate_coverage, estimate_bill_coverage
@@ -1093,8 +1094,9 @@ _HMO_DESK_ENCOUNTERS = """
     WHERE e.external_source IS NULL   -- the live queue only, never Hope's imported visits
       AND (e.payer_type IN ('hmo', 'staff') OR (e.payer_type IS NULL AND (pi.id IS NOT NULL OR NULLIF(trim(p.hmo_provider), '') IS NOT NULL)))
       AND (e.status <> 'discharged' OR e.discharge_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') - make_interval(days => %s)) AT TIME ZONE 'Africa/Lagos'
-           -- signed and not confirmed yet: stays on the desk, however long ago they went home (client, 17 Dec 2026)
-           OR (e.claim_signed_at IS NOT NULL AND e.hmo_verified_at IS NULL))
+           -- not signed: stays on the desk after they go home, to be signed when they come back (client, 18 Dec 2026)
+           OR (e.claim_signed_at IS NULL AND e.hmo_verified_at IS NULL AND e.created_at > now() - interval '92 days'
+               AND EXISTS (SELECT 1 FROM royan_billing ub WHERE ub.encounter_id = e.id AND ub.status <> 'void' AND ub.hmo_covered > 0)))
       AND (%s::int IS NULL OR e.id = %s::int)
     ORDER BY (e.status = 'discharged'), e.created_at DESC
     LIMIT 800
@@ -1189,7 +1191,7 @@ def _hmo_desk_rows(days: int, encounter_id: Optional[int] = None) -> list[dict]:
             "approvals": a,
             "services_check": {k: int((checks.get(e["id"]) or {}).get(k) or 0)
                                for k in ("unchecked", "covered", "not_covered", "approval_requested")},
-            "signed": bool(e.get("claim_signature_url")) or any(d["signed"] for d in drugs),
+            "signed": bool(e.get("claim_signature_url") or e.get("hmo_verified_at")) or any(d["signed"] for d in drugs),
             "signed_at": e["claim_signed_at"], "signed_by": e["claim_signed_by"],
             "verified_at": e["hmo_verified_at"], "verified_by": e["hmo_verified_by"], "verify_note": e["hmo_verify_note"],
         })
@@ -1217,11 +1219,10 @@ def hmo_desk(days: int = Query(0, ge=0, le=92, description="also show HMO patien
             "on_queue": len(live),
             "open_from_earlier_days": len(active) - len(live),
             "awaiting_pharmacy": sum(1 for r in active if any(not d["dispensed"] for d in r["drugs"])),
-            "to_sign": sum(1 for r in rows if r["bills"] and not r["signed"] and not r["verified_at"]),
-            "to_verify": sum(1 for r in rows if r["bills"] and r["signed"] and not r["verified_at"]),
+            "to_sign": sum(1 for r in rows if r["hmo_share"] > 0 and not r["signed"]),
+            "signed": sum(1 for r in rows if r["signed"]),
             "approvals_pending": sum(r["approvals_pending"] for r in rows),
-            "services_to_check": sum(r["services_check"]["unchecked"] for r in rows),
-            "hmo_share": round(sum(r["hmo_share"] for r in rows), 2),
+            "hmo_share": round(sum(r["hmo_share"] for r in rows if r["signed"]), 2),
         },
     }
 
@@ -1337,8 +1338,10 @@ def hmo_desk_patient(encounter_id: int, user=Depends(verify_jwt)):
 
 
 @router.post("/hmo-desk/{encounter_id}/signature")
-def hmo_desk_signature(encounter_id: int, file: UploadFile = File(...), user=Depends(verify_jwt)):
-    """The patient signs the visit's claims form on the signature pad; it prints on the form straight away."""
+def hmo_desk_signature(encounter_id: int, file: UploadFile = File(...), also: str = Query("", description="the patient's earlier unsigned visits signed with it"),
+                       user=Depends(verify_jwt)):
+    """The patient signs the visit's claims form on the signature pad; it prints on the form straight away, and the claim is
+    complete (client, 18 Dec 2026)."""
     from src.signatures import ALLOWED_SIGNATURE_TYPES, MAX_SIGNATURE_BYTES, save_signature
     enc = db.table("royan_encounters").select("id").eq("id", encounter_id).limit(1).execute().data
     if not enc:
@@ -1351,10 +1354,26 @@ def hmo_desk_signature(encounter_id: int, file: UploadFile = File(...), user=Dep
         raise HTTPException(status_code=413, detail="Signature image too large (max 5 MB)")
     url = save_signature(contents, f"claim{encounter_id}", file.filename, file.content_type)
     me = user.get("email") or user.get("sub")
-    _claim_signed(encounter_id, url, by=me, via="staff screen")
-    audit_event("claim_signature_captured", {"encounter_id": encounter_id}, actor_id=user.get("sub"),
-                subject_type="encounter", subject_id=str(encounter_id))
-    return {"ok": True, "signature_url": url}
+    both = _sign_together(encounter_id, [int(x) for x in also.split(",") if x.strip().isdigit()], url, by=me, via="staff screen", user=user)
+    return {"ok": True, "signature_url": url, "also_signed": both}
+
+
+def _sign_together(encounter_id: int, also: list[int], url: str, *, by: Optional[str], via: str, user: dict) -> list[int]:
+    """One signature for this visit and for the earlier ones the patient agreed to. Returns the earlier ones signed."""
+    from src.services.hmo_signed import signed_visits_of
+    others = signed_visits_of(encounter_id, also)
+    for i in [encounter_id, *others]:
+        _claim_signed(i, url, by=by, via=via)
+        audit_event("claim_signature_captured", {"encounter_id": i, "via": via, **({"signed_with": encounter_id} if i != encounter_id else {})},
+                    actor_id=user.get("sub"), subject_type="encounter", subject_id=str(i))
+    return others
+
+
+@router.get("/hmo-desk/{encounter_id}/earlier-unsigned")
+def hmo_earlier_unsigned(encounter_id: int, user=Depends(verify_jwt)):
+    """The patient's earlier HMO visits never signed for: shown when they sign again, so one signature can cover them."""
+    from src.services.hmo_signed import earlier_unsigned
+    return {"visits": earlier_unsigned(encounter_id)}
 
 
 class HmoVerifyRequest(BaseModel):
@@ -1480,6 +1499,7 @@ class SignRequestCreate(BaseModel):
 
 class SignRequestComplete(BaseModel):
     image_data: str = Field(..., min_length=50)     # data:image/png;base64,...
+    also: list[int] = Field(default_factory=list, max_length=10)     # the patient's earlier unsigned visits, ticked on the tablet
 
 
 def _sign_q(sql: str, params: tuple = ()):
@@ -1508,6 +1528,8 @@ def _claim_signed(encounter_id: int, url: str, *, by: Optional[str], via: str) -
         ex(conn, """UPDATE royan_encounters SET claim_signature_url = %s, claim_signed_at = now(), claim_signed_by = %s,
                            claim_pharmacist_signed_at = NULL, claim_pharmacist_signed_by = NULL
                     WHERE id = %s""", (url, by, encounter_id))
+        from src.services.hmo_signed import settle
+        settle(encounter_id, conn)
     try:
         form = jsonable_encoder(get_claims_form_for_encounter(encounter_id, False, {}))
         form.pop("signed_copy", None)
@@ -1671,7 +1693,8 @@ def sign_request_form(request_id: int, user=Depends(verify_jwt)):
     rows = _sign_q(f"SELECT encounter_id FROM royan_signature_requests WHERE id = %s AND purpose = 'hmo_claim' AND {_WAITING}", (request_id,))
     if not rows or not rows[0]["encounter_id"]:
         raise HTTPException(status_code=404, detail="This form is no longer waiting for a signature")
-    return get_claims_form_for_encounter(rows[0]["encounter_id"], False, user)
+    from src.services.hmo_signed import earlier_unsigned
+    return {**get_claims_form_for_encounter(rows[0]["encounter_id"], False, user), "earlier_unsigned": earlier_unsigned(rows[0]["encounter_id"])}
 
 
 @router.post("/signing/requests/{request_id}/decline")
@@ -1723,9 +1746,7 @@ def complete_sign_request(request_id: int, payload: SignRequestComplete, user=De
                     actor_id=user.get("sub"), subject_type="payment", subject_id=str(r["payment_id"]))
         return {"ok": True, "signature_url": url}
     url = save_signature(raw, f"claim{r['encounter_id']}", "signature.png", "image/png")
-    _claim_signed(r["encounter_id"], url, by=f"patient on signing tablet ({r['station']})", via="signing tablet")
+    _sign_together(r["encounter_id"], payload.also, url, by=f"patient on signing tablet ({r['station']})", via="signing tablet", user=user)
     _sign_q("UPDATE royan_signature_requests SET status = 'signed', signature_url = %s, signed_at = now() WHERE id = %s RETURNING id",
             (url, request_id))
-    audit_event("claim_signature_captured", {"encounter_id": r["encounter_id"], "via": "signing_tablet", "station": r["station"]},
-                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(r["encounter_id"]))
     return {"ok": True, "signature_url": url}

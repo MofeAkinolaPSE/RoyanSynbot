@@ -38,7 +38,7 @@ _RAD_COLS   = "id,patient_id,encounter_id,test_name,modality,body_part,status,ur
 _VITAL_COLS = "id,patient_id,encounter_id,temperature,pulse,respiratory_rate,bp_systolic,bp_diastolic,spo2,weight,height,bmi,gcs,pain_score,blood_glucose,notes,recorded_by,recorded_at"
 _NOTE_COLS  = ("id,encounter_id,patient_id,note_type,note_title,content,"
                "subjective,objective,assessment,plan,icd10_codes,vitals_id,"
-               "author_id,author_name,signed_by,signed_at,created_at,updated_at")
+               "author_id,author_name,signed_by,signed_at,external_source,created_at,updated_at")
 _DISCH_COLS = "id,encounter_id,patient_id,discharge_condition,discharge_diagnosis,discharge_summary,follow_up_date,discharged_by,discharged_at"
 _INS_COLS   = "id,patient_id,hmo_id,plan_id,membership_id,status,valid_from,valid_to,is_primary"
 _AUTH_COLS  = "id,patient_id,encounter_id,status,requested_amount,approved_amount,authorization_code,requested_at,decided_at"

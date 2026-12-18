@@ -8,6 +8,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { SectionLabel } from "@/components/shared/panel-shared";
+import { NursingFeeLine, StayPrompts, StayServiceButtons } from "@/components/wards/StayServices";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -120,8 +121,13 @@ export function InpatientCharges({
         <span className="ml-auto text-lg font-bold tabular-nums">{naira(b?.total)}</span>
       </div>
       <p className="-mt-1 text-xs text-muted-foreground">
-        Everything this patient has used since admission: the bed, drugs, tests, scans and procedures. It adds up by itself and goes on one bill.
+        Everything this patient has used since admission: the bed, nursing, drugs, tests, scans and procedures. It adds up by itself and goes on one bill.
       </p>
+      {onOpenBill && <StayPrompts encounterId={encounterId} />}
+      <div className="space-y-2 rounded-md border bg-card px-3 py-2">
+        <NursingFeeLine encounterId={encounterId} />
+        <div className="flex flex-wrap items-center gap-1.5" data-tour-id="stay-services"><span className="text-xs font-semibold">Add to the bill:</span><StayServiceButtons encounterId={encounterId} /></div>
+      </div>
 
       {b?.no_room_rate && (
         <p className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-400">
@@ -151,6 +157,7 @@ export function InpatientCharges({
                   <li key={i} className="flex items-start justify-between gap-2 border-b border-border/50 py-1.5 pl-9 pr-3 last:border-0">
                     <div className="min-w-0">
                       <p className="text-sm">{l.description}</p>
+                      {l.notes && <p className="text-xs text-muted-foreground">{l.notes}</p>}
                       <p className="text-xs text-muted-foreground">
                         {l.priced ? `${l.quantity} × ${naira(l.unit_price)}` : "No price set yet"}
                         {l.state === "open" ? " · not on a bill yet" : ` · on bill ${l.bill_number}${l.state === "paid" ? ", paid" : ""}`}
@@ -216,7 +223,7 @@ export function InpatientCharges({
       {!adding ? (
         <div className="flex gap-2">
           <Button size="sm" variant="outline" className="flex-1 gap-1.5" onClick={() => setAdding(true)}>
-            <Plus className="h-3.5 w-3.5" /> Add charge
+            <Plus className="h-3.5 w-3.5" /> Something not on the price list
           </Button>
           <Button size="sm" className="flex-1 gap-1.5" data-tour-id="stay-generate-bill" disabled={bill.isPending || (onOpenBill ? !(unbilled.length || toPay > 0) : !(unbilled.length || several))} onClick={() => bill.mutate()}>
             {bill.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}

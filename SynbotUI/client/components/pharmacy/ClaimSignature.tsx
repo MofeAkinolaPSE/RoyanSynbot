@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Tablet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
+import { EarlierUnsignedOf } from "@/components/hmo/EarlierUnsigned";
 import { SignaturePad } from "@/components/pharmacy/SignaturePad";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
@@ -11,7 +12,7 @@ import { ClaimsForm } from "@/pages/HospitalInvoice";
 /**
  * The claims form's signature at the pharmacy (walkthrough, 9 Dec 2026; made one flow by the client, 16 Dec 2026).
  * Opening this sends the form to the signing tablet by itself. The patient signs there and the form is complete: the
- * HMO Desk has it (client, 17 Dec 2026). Only the patient's signature is on the form; the pharmacist confirms with one
+ * claim is settled, and nobody confirms it again (client, 18 Dec 2026). Only the patient's signature is on the form; the pharmacist confirms with one
  * click, kept on record with their name and the time.
  * Fallback: the patient signs on this screen. A private patient has no claims form, so nothing is sent.
  */
@@ -21,6 +22,8 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
   const { roles } = useAuth();
   const [here, setHere] = useState(false);          // signing on this screen instead
   const [file, setFile] = useState<File | null>(null);
+  const [off, setOff] = useState<number[]>([]);     // earlier unsigned visits the patient did not agree to
+  const [also, setAlso] = useState<number[]>([]);
   const [again, setAgain] = useState(false);        // the patient signs again on purpose
   const autoSent = useRef(false);
   const key = ["claim-signing", String(encounterId)];
@@ -54,7 +57,7 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
     onSuccess: () => { setAgain(false); reload(); },
   });
   const save = useMutation({
-    mutationFn: () => api.hospital.coverage.hmoDeskSignature(encounterId, file!),
+    mutationFn: () => api.hospital.coverage.hmoDeskSignature(encounterId, file!, s?.signed_at ? [] : also),
     onSuccess: () => {
       if (pending) void api.hospital.coverage.signRequestCancel(s!.request.id);
       setHere(false); setFile(null); setAgain(false); reload();
@@ -114,6 +117,7 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
           </div>
         ) : here ? (
           <div className="space-y-2">
+            {!s.signed_at && <EarlierUnsignedOf encounterId={encounterId} off={off} onOff={setOff} onAlso={setAlso} />}
             <SignaturePad onChange={setFile} />
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={() => { setHere(false); setFile(null); }}>Back</Button>
@@ -166,7 +170,7 @@ export function ClaimSignature({ encounterId, onClose }: { encounterId: number |
 
       {signed && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-green-600/40 bg-green-50 p-3 text-green-900 dark:bg-green-950/30 dark:text-green-200">
-          <span className="font-medium">Claims form complete. The HMO Desk has it.</span>
+          <span className="font-medium">Claims form complete. Nothing more to confirm.</span>
           {onClose && <Button size="sm" onClick={onClose}>Done</Button>}
         </div>
       )}

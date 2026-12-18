@@ -1,3 +1,4 @@
+import { NotInStock } from "@/components/pharmacy/NotInStock";
 import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -183,6 +184,7 @@ export function ServiceWalkIn({ open, onClose, initialClient }: {
                 <button key={`${t.kind}:${t.id}`} className="flex w-full justify-between px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setPicked([...picked, t])}>
                   <span>{t.name}</span><span className="text-muted-foreground">{t.price ? naira(t.price) : "no price"}</span></button>
               ))}
+              {kind === "drug" && <NotInStock data={drugCat.data} />}
             </div>
           </div>
           <Input placeholder="Clinical indication / note for the lab (optional)" value={indication} onChange={(e) => setIndication(e.target.value)} />

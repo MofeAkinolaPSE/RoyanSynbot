@@ -70,7 +70,7 @@ export function WhatsNewDialog({ s }: { s: State }) {
         </DialogHeader>
         {dates.map((d) => (
           <section key={d}>
-            <h3 className="text-sm font-semibold text-muted-foreground">{new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</h3>
+            <h3 className="text-sm font-semibold text-muted-foreground">{new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</h3>
             <ul className="divide-y">
               {s.items.filter((n) => n.date === d).map((n) => (
                 <li key={n.title} className="flex items-start gap-3 py-3">

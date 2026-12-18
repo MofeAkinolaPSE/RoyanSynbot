@@ -281,7 +281,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Move, bill and send home",
-        body: "At the bottom of the bed's panel: Move to another bed (any free bed, any ward) and Discharge patient. Running charges shows what is not billed yet - nights, ward charges, drugs given out; Bill the stay so far puts it on a bill. Discharge bills the rest by itself and waits until the patient's part is paid.",
+        body: "At the bottom of the bed's panel: Move to another bed (any free bed, any ward) and Discharge patient. Bill for this stay so far shows the nights, the daily nursing fee, drugs given out and what the ward added (oxygen, meals, a specialist's visit); Generate bill puts it on a bill. Discharge bills the rest by itself and waits until the patient's part is paid.",
       },
     ],
   },
@@ -615,12 +615,22 @@ export const WALKTHROUGHS: Walkthrough[] = [
   // ───────────────────────────────────────────────────────────────────────────
   {
     id: "note-addendum",
-    title: "Modifying a signed note",
-    summary: "Press Modify this note, change the text, give a reason and save.",
+    title: "Finishing, modifying and adding to a note",
+    summary: "Finish a note you left, modify your own, or add an addendum to any note.",
     roles: ["doctor", "nurse", "admin", "management"],
     homeRoute: "/hospital/queue",
     estMinutes: 2,
     steps: [
+      {
+        title: "Notes to finish",
+        body: "A note you have not signed is saved as you write. It waits in this line at the top of Queue & Flow and of your dashboard, on any computer. Open the list and press Finish the note.",
+        anchor: "notes-to-finish",
+      },
+      {
+        title: "Add an addendum to any note",
+        body: "Every note has Add addendum: your own, another doctor's, an earlier visit's or one from Hope. It goes under the note with your name and the time, and the note itself does not change.",
+        anchor: "note-addendum-button",
+      },
       {
         title: "You can modify your own signed note",
         body:
@@ -741,7 +751,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "The claims form",
-        body: "Open Royan claims form shows the visit's claim with the patient's signature, taken at the pharmacy. Press I have checked this claim once you have: your name and the time are kept on record and do not print.",
+        body: "The patient signs at the pharmacy tablet, or here. Once they have signed, the claim is settled and nobody confirms it again. Claims form opens it to print.",
       },
       {
         title: "A day's claims forms",
@@ -1701,12 +1711,12 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Add Drug to open the form.",
       },
       {
-        title: "Refill a drug you already have",
+        title: "Receive a drug you already have",
         body:
-          "On a drug's card, press Refill - it opens on Receive Stock. Enter the batch, quantity and dates; 'Fill from last delivery' copies the supplier and price. Fill in the supplier's invoice (number, date, amount and a photo) so Finance can pay it. The shelf and the books update together.",
+          "On a drug's card, press Receive - it opens on Receive Stock. Enter the batch, quantity and dates; 'Fill from last delivery' copies the supplier and price. Fill in the supplier's invoice (number, date, amount and a photo) so Finance can pay it. The shelf and the books update together.",
         anchor: "inventory-stock-grid",
         action: "observe",
-        cue: "Each card here has a Refill button.",
+        cue: "Each card here has a Receive button.",
       },
       {
         title: "Read the demand trend",

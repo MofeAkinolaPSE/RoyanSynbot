@@ -325,9 +325,9 @@ export default function FrontDesk() {
       <LogComplaintDialog open={complaintOpen} onClose={() => setComplaintOpen(false)} />
 
       <KpiStrip items={[
-        { label: "Waiting now", value: kpis.patients_waiting ?? 0, icon: Users, sub: "before the doctor (same count as Queue & Flow)",
+        { label: "Waiting now", value: kpis.patients_waiting ?? "—", icon: Users, sub: "before the doctor (same count as Queue & Flow)",
           onClick: () => navigate("/hospital/queue?status=waiting") },
-        { label: "With a doctor", value: kpis.active_consultations ?? 0, icon: Activity, sub: "in consultation now",
+        { label: "With a doctor", value: kpis.active_consultations ?? "—", icon: Activity, sub: "in consultation now",
           onClick: () => navigate("/hospital/queue?status=consulting") },
         { label: "Average wait to triage", value: kpis.avg_wait_minutes ? `${kpis.avg_wait_minutes} min` : "none yet", icon: Clock,
           tone: (kpis.avg_wait_minutes ?? 0) > 60 ? "danger" : (kpis.avg_wait_minutes ?? 0) > 30 ? "warning" : "default", sub: "today" },

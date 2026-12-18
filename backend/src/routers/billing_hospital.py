@@ -314,6 +314,8 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
     }
     if payer is not None and payer["insurance"]:
         bill_data["hmo_id"] = payer["insurance"]["hmo_id"]   # the books and the claim go to this payer
+    elif breakdown["hmo_covered"] > 0:
+        bill_data["hmo_id"] = next((q["insurance"]["hmo_id"] for q in quotes if (q.get("insurance") or {}).get("hmo_id")), None)
     try:
         result = db.table(TABLE_BILLING).insert(bill_data).execute()
     except Exception as exc:
@@ -367,6 +369,7 @@ def list_bills(
     care: Optional[str] = Query(None, description="ipd or opd - split the cashier's queue into inpatient vs outpatient bills"),
     q: Optional[str] = Query(None, max_length=80, description="name, hospital number, card number, phone, ticket or bill number"),
     clinic: Optional[str] = Query(None, description="specialist, immunisation, antenatal or lab_pharmacy"),
+    private_only: bool = Query(False, description="leave out the bills an HMO pays in full"),
     limit: int = Query(50, ge=1, le=500),
     user=Depends(verify_jwt),
 ):
@@ -375,15 +378,17 @@ def list_bills(
     # dropped off the list while the clinic still showed the patient owing (walkthrough, 9 Dec 2026).
     # status=hmo_to_sign: HMO bills with nothing for the patient to pay, until they sign the claims form.
     # Roy's own bills only: Hope's import (259k+ rows) must never crowd out or pass for a bill to act on.
-    if status and status not in ("open", "hmo_to_sign") and status not in BILL_STATUS_ALLOWED:
+    # status=hmo_signed / hmo_all: the HMO Claims tab. private_only: the Bills tab, what patients pay (client, 18 Dec 2026).
+    hmo = status[4:] if status in ("hmo_to_sign", "hmo_signed", "hmo_all") else None
+    if status and status != "open" and not hmo and status not in BILL_STATUS_ALLOWED:
         raise HTTPException(status_code=422, detail=f"Unknown status '{status}'")
     from src.fin.db import q as _q, tx as _tx
     from src.services import cashier_list
     with _tx() as conn:
         # payer and care are worked out from the visit after the rows are read, so more are read when one is set
         ids = cashier_list.find_bills(conn, term=q, clinic=clinic, entity=entity.upper() if entity else None, patient_id=patient_id,
-                                      statuses=["pending", "partial", "disputed"] if status == "open" else None if status == "hmo_to_sign" else [status] if status else None,
-                                      limit=min(limit * 4, 500) if (payer or care) else limit, to_collect=status == "open", hmo_to_sign=status == "hmo_to_sign")
+                                      statuses=["pending", "partial", "disputed"] if status == "open" else None if hmo else [status] if status else None,
+                                      limit=min(limit * 4, 500) if (payer or care) else limit, to_collect=status == "open", hmo=hmo, private_only=private_only)
         paid: dict = {}
         for p in _q(conn, "SELECT billing_id, amount, status FROM royan_payments WHERE billing_id = ANY(%s)", (ids or [-1],)):
             paid.setdefault(p["billing_id"], []).append(p)
@@ -461,6 +466,14 @@ def _attach_payer(bills: list[dict]) -> None:
         # A bill is inpatient when its encounter was admitted (type set to
         # inpatient) or linked to a bed; everything else is outpatient.
         b["care_type"] = "ipd" if (e.get("encounter_type") == "inpatient" or e.get("bed_id")) else "opd"
+
+
+def _nursing_so_far(encounter_id: int) -> list:
+    """The daily nursing fee on this stay (client, 18 Dec 2026), worked out from the nights like the room charge."""
+    from src.services.stay_services import nursing_so_far
+    total = nursing_so_far([encounter_id]).get(encounter_id) or 0
+    return [{"id": None, "source": "nursing_days", "description": "Nursing fee", "category": "nursing", "quantity": 1, "unit_price": total,
+             "total": total, "derived": True}] if total else []
 
 
 def _derive_room_charges(encounter_id: int, patient_id: int) -> list:
@@ -1220,7 +1233,7 @@ def suggested_bill_items(encounter_id: int, user=Depends(verify_jwt)):
         )
         # Stored ad-hoc charges plus the derived room charge, presented as one
         # list. `derived` distinguishes them for anyone who needs to know.
-        inpatient_lines = (lines.data or []) + _derive_room_charges(encounter_id, patient_id)
+        inpatient_lines = (lines.data or []) + _derive_room_charges(encounter_id, patient_id) + _nursing_so_far(encounter_id)
         inpatient_running_total = round(sum(_num(l.get("total")) for l in inpatient_lines), 2)
 
     return {
@@ -1334,6 +1347,7 @@ def _explain_lines(items: list[dict]) -> list[dict]:
     """Each line of the invoice with when it was used and, for a drug, its unit and how it is taken: the patient checks
     what they are charged for (client, 17 Dec 2026)."""
     from src.fin.db import q as _q, tx as _tx
+    from src.services.stay_services import heading
     keys: dict[str, list[int]] = {}
     for i in items:
         if i.get("source") in _LINE_FROM and str(i.get("source_id") or "").isdigit():
@@ -1350,7 +1364,8 @@ def _explain_lines(items: list[dict]) -> list[dict]:
         if i.get("source") == "room_nights" and len(room) > 2 and room[2].isdigit():
             at = dt.datetime.fromtimestamp(int(room[2]), dt.timezone.utc)      # the night they came into the bed
         how = [x for x in (r.get("dosage"), r.get("frequency")) if x and str(x).strip().lower() not in ("as directed", "-", "n/a")]
-        out.append({**i, "used_at": at.isoformat() if hasattr(at, "isoformat") else at, "unit": r.get("unit"), "how": ", ".join(dict.fromkeys(how)) or None})
+        own = heading(i)         # nursing, meals and oxygen stand under their own headings
+        out.append({**i, "heading": own[1] if own else None, "used_at": at.isoformat() if hasattr(at, "isoformat") else at, "unit": r.get("unit"), "how": ", ".join(dict.fromkeys(how)) or None})
     return out
 
 
@@ -1768,6 +1783,8 @@ def _hmo_officer(who: Optional[str]) -> dict:
     on the claims form (client, 17 Dec 2026)."""
     if not who:
         return {}
+    if "@" not in str(who) and str(who).count("-") != 4:   # words ("Signed by the patient"), not a person's id
+        return {"officer_name": who}
     try:
         col = "email" if "@" in str(who) else "user_id"
         st = (db.table("royan_staff").select("id,full_name,designation,role").eq(col, who).limit(1).execute().data or [None])[0]
@@ -2104,7 +2121,7 @@ def list_encounter_charges(encounter_id: int, user=Depends(verify_jwt)):
         rows = []
 
     from src.services import stay_billing
-    lines = rows + _derive_room_charges(encounter_id, patient_id)
+    lines = rows + _derive_room_charges(encounter_id, patient_id) + _nursing_so_far(encounter_id)
     return {
         "charges": lines,
         "count": len(lines),
@@ -2240,6 +2257,9 @@ class VisitService(BaseModel):
     quantity: float = Field(1, gt=0, le=100)
     patient_pays: bool = False
     notes: Optional[str] = Field(None, max_length=300)
+    detail: Optional[str] = Field(None, max_length=120, description="said on the bill after the name: 6 hours, or the consultant")
+    asked_by: Optional[str] = Field(None, max_length=120)
+    used_on: Optional[dt.date] = None
 
 
 class VisitServicesAdd(BaseModel):
@@ -2278,6 +2298,42 @@ def add_visit_services(encounter_id: int, payload: VisitServicesAdd, user=Depend
         bill = create_coverage_bill(encounter_id, int(enc["patient_id"]), priced, user, stage="services", notes="Clinic services")["bill"]
     invalidate_cache_tags("billing", "hospital")
     return {"ok": True, "bill": bill, "unpriced": [i["description"] for i in items if not i["priced"]]}
+
+
+@router.get("/encounters/{encounter_id}/stay-services")
+def stay_services_menu(encounter_id: int, user=Depends(verify_jwt)):
+    """An admitted patient: the daily nursing fee, what can be added (oxygen, a specialist's visit, meals, services) and what to
+    ask because the notes say it and the bill does not."""
+    from src.services import stay_services
+    try:
+        return stay_services.menu(encounter_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+class StayAnswer(BaseModel):
+    kind: str = Field(..., pattern=r"^(nursing_fee|oxygen|consultation:.{2,60})$")
+    answer: str = Field(..., pattern="^(on|off|no)$")
+
+
+@router.post("/encounters/{encounter_id}/stay-answers", status_code=201)
+def stay_answer(encounter_id: int, payload: StayAnswer, user=Depends(verify_jwt)):
+    """Not used, did not come, or the daily nursing fee stopped or started for this stay (cashier, finance, admin)."""
+    from src.services import stay_services
+    from src.services.clinical_shared import resolve_staff_names
+    if (payload.kind == "nursing_fee") == (payload.answer == "no"):
+        raise HTTPException(status_code=422, detail="That is not an answer to this question")
+    if payload.kind == "nursing_fee" and not {str(r).lower() for r in user.get("roles") or []} & {"admin", "finance", "management", "cashier"}:
+        raise HTTPException(status_code=403, detail="The cashier or finance stops or starts the nursing fee.")
+    sub = str(user.get("sub") or "")
+    try:
+        stay_services.answer(encounter_id, payload.kind, payload.answer, sub, resolve_staff_names([sub]).get(sub) or user.get("email"))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    audit_event("stay_answer", {"encounter_id": encounter_id, "kind": payload.kind, "answer": payload.answer},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    invalidate_cache_tags("billing", "hospital")
+    return {"ok": True}
 
 
 @router.post("/encounters/{encounter_id}/services/{line_id}/done")

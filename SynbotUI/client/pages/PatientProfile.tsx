@@ -57,6 +57,7 @@ import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS } from "@/lib/clinical-options";
 import { RecordDetailPanel, type RecordDetail } from "@/components/patient/RecordDetailPanel";
+import { NoteActions, noteState } from "@/components/soap/NoteActions";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
 import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
@@ -399,7 +400,9 @@ export default function PatientProfile() {
           icon: NotebookPen,
           badges: record.signed_at
             ? [{ label: "Signed", tone: "success" as const }]
+            : noteState(record) === "hope" ? [{ label: "From Hope", tone: "info" as const }]
             : [{ label: "Unsigned", tone: "warning" as const }],
+          actions: <NoteActions strong note={record} encounterId={storyEncounterId ?? undefined} onChanged={() => setRecordDetail(null)} />,
           blocks: [
             { label: "Subjective", text: record.subjective },
             { label: "Objective", text: record.objective },
@@ -754,7 +757,15 @@ export default function PatientProfile() {
   // ── Encounter notes — full patient-level history from build_patient_context,
   // not a per-encounter fetch capped to the 10 most recent encounters. ──────────
   const encounters: any[] = Array.isArray(data?.encounters) ? data.encounters : [];
-  const encNotes: any[] = Array.isArray(data?.clinical_notes) ? data.clinical_notes : [];
+  // whose each note is and what was added to it come with the notes list, which is this person's own
+  const { data: ownNotes } = useQuery({
+    queryKey: ["past-visits-notes", String(patientNumId)], enabled: mainTab === "notes" && !!patientNumId, staleTime: 60_000,
+    queryFn: () => api.hospital.clinical.listPatientNotes(patientNumId!, { limit: 500 }),
+  });
+  const encNotes: any[] = useMemo(() => {
+    const full = new Map<string, any>((ownNotes?.notes ?? []).map((n: any) => [String(n.id), n]));
+    return (Array.isArray(data?.clinical_notes) ? data.clinical_notes : []).map((n: any) => ({ ...n, ...(full.get(String(n.id)) ?? {}) }));
+  }, [data?.clinical_notes, ownNotes]);
 
   // ── Roles (for notes write access) ───────────────────────────────────────────
   const { roles } = useAuth();
@@ -2323,14 +2334,15 @@ export default function PatientProfile() {
                 rowKey={(n: any, i: number) => n.id ?? i}
                 emptyIcon={<NotebookPen className="h-6 w-6" />}
                 emptyLabel="No progress notes yet"
-                accent={(n: any) => (n.signed_at ? undefined : "border-l-amber-500")}
+                accent={(n: any) => (noteState(n) === "unsigned" ? "border-l-amber-500" : undefined)}
                 onRowClick={(n: any) => {
                   const soap = noteSoap(n);
                   setRecordDetail({
                     title: `${isNursingNote(n) ? "Nurse's" : "Doctor's"} ${(n.note_type ?? "note").replace(/_/g, " ")} note`,
                     actions: patient?.mrn ? (
                       <div className="flex w-full flex-wrap gap-2">
-                        <Button size="sm" className="gap-1.5" onClick={() => printNotes(patient.mrn, { note: n.id })}>
+                        <NoteActions strong note={n} onChanged={() => setRecordDetail(null)} />
+                        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => printNotes(patient.mrn, { note: n.id })}>
                           <Printer className="h-3.5 w-3.5" /> Print this note
                         </Button>
                         {n.encounter_id && (
@@ -2345,17 +2357,19 @@ export default function PatientProfile() {
                     badges: [
                       n.signed_at
                         ? { label: "Signed", tone: "success" as const }
+                        : noteState(n) === "hope" ? { label: "From Hope", tone: "info" as const }
                         : { label: "Unsigned", tone: "warning" as const },
                       ...(n.icd10_codes ?? []).map((c: string) => ({ label: c, tone: "info" as const })),
                     ],
-                    blocks: soap
+                    blocks: [...(soap
                       ? [
                           { label: "Subjective", text: cleanNoteText(soap.subjective) },
                           { label: "Objective", text: cleanNoteText(soap.objective) },
                           { label: "Assessment", text: cleanNoteText(soap.assessment) },
                           { label: "Plan", text: cleanNoteText(soap.plan) },
                         ]
-                      : [{ label: "Note", text: cleanNoteText(n.content) }],
+                      : [{ label: "Note", text: cleanNoteText(n.content) }]),
+                      ...(n.addenda ?? []).filter((a: any) => a.kind !== "original").map((a: any) => ({ label: `Addendum, ${fmtDateTime(a.created_at)}${a.author_name ? `, ${a.author_name}` : ""}`, text: cleanNoteText(a.content) }))],
                     sections: [{
                       label: "Attribution",
                       rows: [
@@ -2402,8 +2416,10 @@ export default function PatientProfile() {
                     width: "w-[130px]",
                     cell: (n: any) => n.signed_at
                       ? <Badge variant="outline" className="gap-1 text-xs border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"><CheckCircle2 className="h-2.5 w-2.5" />Signed</Badge>
+                      : noteState(n) === "hope" ? <Badge variant="outline" className="text-xs">From Hope</Badge>
                       : <Badge variant="outline" className="text-xs border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">Unsigned</Badge>,
                   },
+                  { header: "", width: "w-[215px]", cell: (n: any) => <NoteActions note={n} /> },
                   { header: "Date", width: "w-[150px]", className: "text-muted-foreground", cell: (n: any) => fmtDateTime(n.created_at) },
                 ]}
               />
@@ -3362,7 +3378,7 @@ export default function PatientProfile() {
                         dosage: f.dosage || (d.strength ?? ""),
                         route: f.route || (Array.isArray(d.route) && d.route.length === 1 ? d.route[0] : ""),
                       })); setDrugSearch(""); }}>
-                      {d.generic_name} {d.strength}{d.unit} {d.brand_name ? `(${d.brand_name})` : ""}
+                      {d.generic_name} {d.strength}{d.unit} {d.brand_name ? `(${d.brand_name})` : ""}{d.in_stock === false && <span className="ml-1 text-xs text-amber-700 dark:text-amber-500">not in stock</span>}
                     </button>
                   ))}
                 </div>

@@ -290,15 +290,24 @@ Write the sections in order: Subjective, Objective, Assessment, Plan. A section 
 id: note-addendum
 menu: Patient chart > Notes, or the consultation workspace
 route: /hospital/patients/:mrn
-roles: doctor, nurse, admin, management
-keywords: modify note, modify this note, save not active, edit note, edit signed note, change note, correct note, correction, mistake in note, wrong note, delete note, undo sign, unsign, amend, amendment, addendum
+roles: doctor, nurse, physiotherapist, admin, management
+keywords: unfinished note, incomplete note, finish note, complete note, unsigned note, notes to finish, finish later, sign later, add addendum, addendum to another doctor's note, hope note, modify note, modify this note, save not active, edit note, edit signed note, change note, correct note, correction, mistake in note, wrong note, delete note, undo sign, unsign, amend, amendment, addendum
 
 The person who wrote a note can change it after signing:
 1. Open the note (your last note is at the top of the consultation's **Notes**; every note is in the chart under **Notes**) and press **Modify this note**.
 2. Change as much or as little as you need, even one line of one section. The reason is optional.
 3. Press **Save and sign**.
 - The note is marked **modified**, with your name and the time, and what it said before can still be read.
-- **Only the person who wrote a note can modify it.** Others can read it. No note can be deleted, by administrators either.
+- **Only the person who wrote a note can modify it.** No note can be deleted, by administrators either.
+
+**To add to a note (Add addendum).** Any doctor, nurse or physiotherapist can, on any note: their own, another person's, an earlier visit's, or one from Hope. Press **Add addendum** beside the note (in the consultation, **Past visits**, the patient's **Notes** tab or the bed panel), write it, then **Save and sign**. It goes under the note with your name and the time; the note's own words do not change.
+
+**To finish a note that is not signed yet (Notes to finish).**
+1. A note is saved as you write it. Press **Finish later**, or close the panel: nothing is lost.
+2. **Notes to finish**, at the top of **Queue & Flow** and of **My Dashboard**, counts your unsigned notes, and your visits of the last 14 days with no note. Press **Open the list**.
+3. Press **Finish the note** (or **Write the note**). It opens where you left it, on any computer, also when the patient has gone home. Then press **Sign note**.
+- Only you see what is in your unsigned note. Others see only that you have one.
+- A note marked unsigned in the record has **Complete and sign** for the person who wrote it.
 - Guided walkthrough: **Show me how** in the top bar.
 
 ## Creating your own note templates
@@ -422,6 +431,11 @@ keywords: inventory, stock, stock level, drug stock, out of stock, low stock, ex
 
 Tabs: **Stock**, **Consumables**, **Trending**, **Stock orders**, **Expired & expiring**, **Unit costs**, **Free stock**, **Report**.
 - **Expired & expiring** lists every batch that expires in the next 30 days (the **Warning / expiring soon** card opens it), anything running low, then stock already past its date, which is written off with **Dispose**. Click a row to open the drug and its batches.
+- **Only stock that can be sold is listed**: on the shelf and in date. **Expired or finished** holds the rest; press **Receive** there when new stock comes. If a drug is listed as expired but the pack has a later date, open it, **Stock**, **Edit** and correct the date.
+- **Nothing out of stock is given out**: a medicine with none on the shelf in date cannot be sold over the counter, dispensed or issued to a ward. Searches name it under **Not in stock**; a doctor still finds it, marked not in stock. If it is on the shelf, **Receive** it or correct its count and expiry date here, then try again.
+- **Checking the price before payment** (private patients): open the prescription and press **To give** beside the drug under **Drugs on this visit**. It shows the selling price, what the patient pays, the cost, the stock and the bill. Press **Price is right**, or type another price and press **Save price and continue**: the drug goes to the cashier at that price, a bill already made follows it, and it becomes the drug's price from then on. A pharmacy technician can confirm but not change it.
+- **Whose price**: when the HMO pays, its own price for the drug; when the patient pays for the visit themselves, even an HMO member, Royan's selling price.
+- **Selling price**: open the drug and press **Change price**, or type **Selling price, for one** when receiving stock. On **Price**, **Use this price** takes one from an earlier batch in date. New bills charge the new price.
 - **Missing expiry dates**: on that tab press **Add the dates**, type the date on the pack and **Save**. To correct any batch (expiry, date made, batch number, shelf) open the drug, **Stock**, then **Edit** on the batch. **Take out** removes stock that was given away, returned to the supplier, expired or damaged, with the reason. Pharmacists and admin only.
 - **Report > Download CSV** gives every batch on the shelf with its expiry, value and whether it was ever dispensed.
 - **Consumables** lists every consumable the pharmacy keeps, including those that have run out: how many are on the shelf, the cost, the selling price and the next expiry. **Add consumable**, **Receive**, **Adjust**, **Edit** or remove one. An item with stock on the shelf cannot be removed until the stock is used or adjusted.
@@ -552,13 +566,19 @@ id: wards-beds
 menu: Patients & Ward > Wards & Beds
 route: /hospital/wards
 roles: admin, ops, nurse, doctor, management, physiotherapist
-keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, choose ward, choose bed, transfer, move patient, change bed, bill the stay, ward bill, room charge, nights, inpatient, bed maintenance, reserve bed, add ward, add bed, discharge summary
+keywords: ward, wards, bed, beds, free bed, empty bed, bed availability, available beds, occupancy, admit, admission, confirm admission, choose ward, choose bed, transfer, move patient, change bed, bill the stay, ward bill, room charge, nights, inpatient, nursing fee, oxygen, meals, feeding, breakfast, lunch, dinner, specialist visit, consultant fee, consumables, bed maintenance, reserve bed, add ward, add bed, discharge summary
 
 Tabs: **Ward Overview** and **Bed Detail**.
 - Admitting: the doctor clicks **Request Admission** in the consultation. The nurse chooses the ward and bed (**Choose ward & bed** on the Nursing Station, or a free bed here) and confirms the admission.
 - Bed status: **Mark Available**, **Mark Maintenance**, **Mark Reserved**. Sending the patient home and emptying the bed is one step: **Discharge patient** on the bed.
-- Billing the stay: on the occupied bed, **Running charges** lists the nights and the ward's charges, and **Not billed yet** shows what is on no bill so far (nights at the bed's rate, charges added, drugs issued, tests). **Bill the stay so far** puts it on a bill for the cashier, or for the HMO; do it daily or whenever the family wants to pay. **Discharge patient** bills whatever is left by itself, and waits until the patient's part is paid.
+- Billing the stay: on the occupied bed, **Bill for this stay so far** lists the nights, the daily nursing fee, drugs issued, tests, scans and what the ward added, and **Not billed yet** shows what is on no bill so far. **Generate bill** puts it on a bill for the cashier, or for the HMO; do it daily or whenever the family wants to pay. **Discharge patient** bills whatever is left by itself, and waits until the patient's part is paid.
 - On the bed, the doctor has **Ward round note** (write today's note, earlier notes are under it), **Prescribe**, **Order lab**, **Order scan**, **Results** and **Surgery** (search the operation, book it, and the theatre case opens). The activity page shows the whole stay: vitals, notes, drugs, tests and charges.
+- **Nursing fee** (ward rounds, nursing, giving medicines): charged by itself for every night in the bed, at the price of NURSING FEE (PER DAY) on the Fee Schedule or the payer's agreed price. An HMO with no agreed price for it pays it inside the room, so it is not added. The cashier, finance or admin presses **Stop it** or **Charge it** for one stay.
+- **Oxygen**: press it on the patient's bed panel, type how long (hours or days) and who asked for it. The price is per day: part of a day is charged as one day, and the hours are written on the bill.
+- **Specialist's visit**: a consultant who comes to see an admitted patient. Choose the specialty, first visit or follow-up, and type the name, also when they are from outside. The fee goes on the bill of the stay.
+- **Meals** (breakfast, lunch, dinner, liquid diet) and **Service or item** (suctioning, nebulisation, dressing, catheter and anything on the price list). Drugs, gloves, syringes and drips are asked with **Ask the pharmacy**.
+- A yellow question on the patient's page means a note says oxygen was given, or names a specialist, and the bill has nothing for it. Add it, or press **Not used** or **Did not come**.
+- A wrong line that is not on a bill yet is taken off with the X beside it on **Bill for this stay so far**.
 - Moving a patient: **Move to another bed** on the occupied bed, then choose a free bed in any ward. The visit, notes and drugs go on. The nights so far are charged at the old bed's rate, the next ones at the new bed's.
 - From an occupied bed: **Vitals**, **Notes**, **Nursing record**, **Full record**, and the **Discharge summary** (written by the doctor, printed for the patient).
 - New wards and beds: **Add Ward** and **Add Bed**.
@@ -571,6 +591,7 @@ roles: admin, auditor, cashier, finance, hmo
 keywords: monthly billing, monthly bill, running tab, wrong payment method, transfer shows as cash, change payment method, one bill, join bills, patient card, load card, top up, prices to set, bill, billing, generate bill, create bill, invoice, print invoice, receipt, payment, take payment, record payment, cashier, pay, outstanding, balance, waive, write off, hmo claim, submit claim, claims, disputed bill, partial payment, release services, end of day, close my day, cash count, count the drawer, balance the till, cashier report, daily takings, reconcile cash, pos, transfer, mark reviewed, query count, consultation fee, pay first
 
 Tabs: **Bills**, **HMO Claims**, **Patient Account**, **Awaiting Generation**, **Monthly billing**, **End of day**, **Prices to set**.
+- **Bills** is what patients pay. **HMO Claims** is what the HMOs pay, outpatient or inpatient: **Not signed yet**, **Signed**, **All**, and **Claims sent**, with the total the HMO owes. The search works on both tabs.
 - **Find a patient**: the search box takes a name, hospital number, card number, phone, ticket or bill number, and looks in every bill, paid ones too. Beside it, choose a clinic (specialist, immunisation, antenatal).
 - **What each bill shows**: the clinic, what is on it with a tick for what the patient has been given, what is owed and paid, and whether the HMO claims form is **Signed** or **Not signed**.
 - **Scancare Billing & Cashier** (/hospital/scancare-billing, in the same menu) is the same page for Scancare's own bills and payments. Scancare's and the hospital's money stay apart.
@@ -602,15 +623,16 @@ route: /hospital/hmo
 roles: admin, auditor, finance, hmo, management
 keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, pre-authorisation, preauthorization, approval, hmo rules, nhis, hmo desk, not covered, covered, hmo approval, request approval, authorisation code, authorization code, claims form, claim form, services check, hmo declined, hmo approved, hmo price, hmo terms, hmo code, what does the hmo pay, hmo own name
 
-- **Signed, to confirm** on the HMO Desk holds the claims the patient has signed and the HMO team has not confirmed yet.
-- **HMO Desk** (first tab): today's HMO patients. Open one to see their services, bills, drugs, the claims form, the patient's signature and **I have checked this claim**.
+- **Once the patient signs, the claim is settled.** Nobody confirms it again: the visit moves to **Signed** on the HMO Desk with what was billed and what the HMO owes.
+- **Earlier visits not signed for**: when the patient signs, those visits are listed with a tick on each. The same signature goes on the ones left ticked.
+- **HMO Desk** (first tab): four boxes, each opening its list: **On the queue now**, **Still to sign** (earlier days too), **Signed**, **Approvals to answer**. Open a patient to see the bill, the patient's signature, the services and the claims form.
 - **Patients** tab: pick dates in **Attended from** to list the HMO patients attended to in that period, latest first; leave them empty for everyone under cover. A patient who came privately that day is not listed as an HMO visit.
 - Open a patient on the HMO Desk: one row for each visit, whatever was done (consultation, tests, scans, drugs). Click a visit to see everything, with **one claims form for the whole visit**. What the patient paid privately is kept off it.
 - **Claims history** on the HMO Desk searches by name, MRN or card number, by date of birth, and by visit date (**Visit from**, **Visit to**).
-- **Claims forms** tab: every HMO visit's claims form for **Today**, **Yesterday** or any dates, by HMO, with whether the patient has signed, the pharmacist has confirmed and the HMO team has checked it. **Print** prints all those ticked, one to a page; **Open** shows one. One patient's older visits: HMO Desk > **Claims history**.
-- **Signing the claims form (pharmacy)**: after the last drug is given, or on the prescription's **Patient's signature** tab, the claims form goes to the signing tablet by itself. The patient reads it, taps **Tap to sign**, signs and presses **Save**. The signature appears on the form in the pharmacy, then the pharmacist presses **Confirm the drugs were given as listed**. The HMO Desk has it at once. No tablet: **Sign on this screen instead**. If the bill changes after the patient signed, the form says so and can still show what the patient signed.
+- **Claims forms** tab: every HMO visit's claims form for **Today**, **Yesterday** or any dates, by HMO, with whether the patient has signed and the pharmacist has confirmed. **Print** prints all those ticked, one to a page; **Open** shows one. One patient's older visits: HMO Desk > **Claims history**.
+- **Signing the claims form (pharmacy)**: after the last drug is given, or on the prescription's **Patient's signature** tab, the claims form goes to the signing tablet by itself. The patient reads it, taps **Tap to sign**, signs and presses **Save**. The signature appears on the form in the pharmacy, then the pharmacist presses **Confirm the drugs were given as listed**. The claim is settled at once. No tablet: **Sign on this screen instead**. If the bill changes after the patient signed, the form says so and can still show what the patient signed.
 - **The signing tablet**: give it its own account on User Access with the role **Signing tablet (device)** only. Signed in with it, the tablet opens the signing page and nothing else, stays signed in, and waits for the next form; choose **Pharmacy** or **Cashier** at the bottom. On an iPad set Auto-Lock to Never.
-- **Services - what the HMO covers**: before the claims form goes out, the HMO team marks each billed service **Covered** or **Not covered**. Not covered moves it to the patient: they pay for it at the cashier before it is given (lab, scan and pharmacy hold it), and it stays off the claims form. Unless marked, the HMO pays in full.
+- **Services are covered without marking them.** What is on the HMO's list is covered. What is not shows **Ring the HMO desk first**: the lab, pharmacy or scan desk rings, and if the answer is yes, giving it or entering the result counts as covered. If no, **Patient pays** (or **Not covered** for the HMO team) moves it to the patient, who pays before it is given, and it stays off the claims form.
 - A needed service the HMO does not cover: the doctor, cashier or HMO team clicks **Request HMO approval** and gives the reason; the service is held. The HMO team asks the HMO, then records **HMO approved** (with the HMO's authorisation code - it goes back on the HMO's bill and the claims form) or **HMO declined** (the patient pays). The patient can pay instead of waiting.
 - Doctors see the same panel on the consultation's **Orders** tab (**HMO cover for this visit**).
 - Set up HMO plans: **Add Plan**, then **Create Plan**. Coverage rules: **Add Rule**. Prices per HMO: **Tariff**.
@@ -620,7 +642,7 @@ keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, p
 - **One service, HMO by HMO**: on the Service Catalog press **HMO rates** (or the service's name). **Add an HMO** with its charge, change one, or take one off.
 - **HMO bills use the HMO's agreed price** for consultations, procedures, lab tests and rooms; with no agreed price, our list price. Drugs are at the pharmacy's price and scans at Scancare's. **Not covered** in the terms: the patient pays, at our list price, and it stays off the claim.
 - **What the HMO covers** for one patient: the front desk form (HMO / Insurance), the doctor's **Orders** tab, the HMO Desk and the patient's HMO page. It lists what is not covered; type a service to see its price.
-- **Only the patient signs the claims form.** The pharmacist's confirmation and the HMO team's check are clicks: who and when is kept on record, and nothing of theirs prints on the form.
+- **Only the patient signs the claims form.** The pharmacist's confirmation is a click: who and when is kept on record, and nothing of theirs prints on the form.
 
 ## Quality & Safety
 id: quality-safety
@@ -1019,6 +1041,8 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Doctors' notes**: an unsigned note waits under **Notes to finish** and opens where it was left, on any computer; **Add addendum** is on every note, also another doctor's and those from Hope.
+- **Admitted patients**: the daily **nursing fee** adds itself; **Oxygen**, **Specialist's visit**, **Meals** and **Service or item** go on the bill from the patient's bed panel; Roy asks when a note names oxygen or a specialist and the bill does not.
 - **Doctors**: **End consultation** takes the patient off the queue when nothing is left to give or pay; **Waits for results**, **Returns for results** and **Resume consultation**; **Modify this note** with no reason needed; in the SOAP note **Enter** goes to the next section; the side panel shows the diagnosis and **Open the notes and continue**.
 - **Queue & Flow**: starts fresh every day, numbers too.
 - **Front desk**: **Dressing** (major or minor) is a visit type; circumcision and dressings are found in the Consultation search.

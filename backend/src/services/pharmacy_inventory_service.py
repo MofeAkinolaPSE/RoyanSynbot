@@ -294,6 +294,31 @@ def adjust_batch(batch_id: int, adjustment: float, reason: str = "manual_adjustm
     return {"batch_id": batch_id, "batch_number": batch.get("batch_number"), "previous_qty": current, "new_qty": new_qty, "reason": reason}
 
 
+def in_stock_ids(formulary_ids: List[int]) -> set:
+    """Which of these drugs have any on the shelf that is in date."""
+    return {r["formulary_id"] for r in _q(
+        f"""SELECT DISTINCT formulary_id FROM public.{TABLE_INVENTORY_BATCHES} WHERE formulary_id = ANY(%s) AND quantity_on_hand > 0
+              AND COALESCE(status, 'AVAILABLE') = 'AVAILABLE' AND (expiry_date IS NULL OR expiry_date >= CURRENT_DATE)""",
+        (list(formulary_ids) or [0],))}
+
+
+def stock_problem(formulary_id: int, quantity: float, name: str = "This drug", batch_id: Optional[int] = None) -> Optional[str]:
+    """Why this much of a drug cannot be given out: only what is on the shelf and in date is sold or used (client, 18 Dec
+    2026). None when there is enough. The way out is always to put the stock record right, so it says so."""
+    live = list_live_batches(formulary_id)
+    if batch_id:
+        live = [b for b in live if str(b["id"]) == str(batch_id)]
+        if not live:
+            return f"That batch of {name} is finished, expired or on hold. Choose another batch."
+    have = sum(float(b.get("quantity_on_hand") or 0) for b in live)
+    if have + 0.0005 >= float(quantity or 0):
+        return None
+    if have <= 0:
+        return (f"{name} is not in stock: there is none on the shelf that is in date. If you have it, receive it in Inventory "
+                "or correct its count and expiry date there, then try again.")
+    return (f"Only {have:g} of {name} {'in this batch' if batch_id else 'in stock and in date'}. Give {have:g}, or correct the count in Inventory first.")
+
+
 def apply_fefo_deduction(formulary_id: int, quantity: float, batch_id: Optional[int] = None) -> List[Dict[str, Any]]:
     """Best-effort FEFO deduction — never blocks the clinical dispense action
     on inventory bookkeeping. Deducts what's recorded as available and stops
@@ -569,14 +594,27 @@ def _formulary_names(f: Dict[str, Any]) -> List[str]:
 
 
 @ttl_cache(ttl_seconds=30, tags=_CACHE_TAGS)
+def selling_prices(formulary_ids: List[int]) -> Dict[int, float]:
+    """What each drug sells for today (one of them): the pharmacy's price in use, as the bill charges it."""
+    rows = _q("""SELECT DISTINCT ON (formulary_id) formulary_id, COALESCE(NULLIF(mrp, 0), NULLIF(sale_price, 0)) AS price
+                   FROM royan_pharmacy_item_rates WHERE formulary_id = ANY(%s) AND is_active
+                    AND COALESCE(NULLIF(mrp, 0), NULLIF(sale_price, 0)) IS NOT NULL
+                  ORDER BY formulary_id, created_at DESC, id DESC""", (list(formulary_ids) or [0],))
+    return {r["formulary_id"]: float(r["price"]) for r in rows}
+
+
 def list_drug_cards(
     category: Optional[str] = None,
     risk_tier: Optional[str] = None,
     search: Optional[str] = None,
     limit: Optional[int] = None,
     offset: int = 0,
+    stock: str = "live",
 ) -> List[Dict[str, Any]]:
-    """Grouped-by-drug, live-stock-only cards (a drug with N concurrently
+    """stock="live" (what can be sold: on the shelf and in date - pharmacist, 18 Dec 2026) or "out" (every drug with none
+    of that: finished, or all it has is expired), so the two never mix.
+
+    Grouped-by-drug, live-stock-only cards (a drug with N concurrently
     in-stock batches is one card, not N).
 
     Each card runs compute_demand_velocity() below, which is 2 DB round-trips
@@ -605,7 +643,18 @@ def list_drug_cards(
     # joining -- joining royan_dispensing directly here would fan out the
     # batch aggregates (SUM/COUNT) across every historical dispensing row
     # for that drug, since formulary_id is a real 1:N link, not 1:1.
+    live = "b.quantity_on_hand > 0 AND COALESCE(b.status, 'AVAILABLE') = 'AVAILABLE' AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)"
     agg_rows = _q(f"""
+        SELECT f.id AS formulary_id, 0 AS total_qty, 0 AS batch_count, NULL::date AS nearest_expiry, 0 AS stock_value,
+               COALESCE(SUM(b.quantity_on_hand) FILTER (WHERE b.expiry_date < CURRENT_DATE), 0) AS expired_qty,
+               MAX(b.expiry_date) FILTER (WHERE b.quantity_on_hand > 0) AS expired_on,
+               (SELECT MAX(d.dispensed_at) FROM public.{TABLE_DISPENSING} d WHERE d.formulary_id = f.id) AS last_dispensed_at
+          FROM public.{TABLE_DRUG_FORMULARY} f
+          LEFT JOIN public.{TABLE_INVENTORY_BATCHES} b ON b.formulary_id = f.id
+         WHERE f.is_active AND NOT EXISTS (SELECT 1 FROM public.{TABLE_INVENTORY_BATCHES} b WHERE b.formulary_id = f.id AND {live})
+         GROUP BY f.id
+        {order_and_limit or "ORDER BY last_dispensed_at DESC NULLS LAST"}
+    """, params) if stock == "out" else _q(f"""
         SELECT b.formulary_id,
                SUM(b.quantity_on_hand) AS total_qty,
                COUNT(*) AS batch_count,
@@ -619,7 +668,7 @@ def list_drug_cards(
             WHERE formulary_id IS NOT NULL
             GROUP BY formulary_id
         ) dd ON dd.formulary_id = b.formulary_id
-        WHERE b.quantity_on_hand > 0
+        WHERE {live}
         GROUP BY b.formulary_id
         {order_and_limit}
     """, params)
@@ -630,6 +679,7 @@ def list_drug_cards(
     placeholders = ",".join(["%s"] * len(formulary_ids))
     formulary_rows = _q(f"SELECT * FROM public.{TABLE_DRUG_FORMULARY} WHERE id IN ({placeholders})", tuple(formulary_ids))
     formulary_map = {f["id"]: f for f in formulary_rows}
+    prices = selling_prices(formulary_ids)
 
     search_lower = search.strip().lower() if search else None
     # One query for every drug's demand counts instead of 2 per card -- see
@@ -661,6 +711,9 @@ def list_drug_cards(
             "total_qty_on_hand": total_qty,
             "batch_count": int(agg["batch_count"] or 0),
             "nearest_expiry": agg["nearest_expiry"].isoformat() if agg.get("nearest_expiry") else None,
+            "selling_price": prices.get(f["id"]),
+            "expired_qty": float(agg.get("expired_qty") or 0),
+            "expired_on": agg["expired_on"].isoformat() if agg.get("expired_on") else None,
             "stock_value": round(float(agg["stock_value"] or 0), 2),
             "risk_tier": risk["tier"],
             "stock_coverage_days": risk["stock_coverage_days"],
@@ -706,6 +759,7 @@ def get_drug_detail(formulary_id: int) -> Optional[Dict[str, Any]]:
     risk = compute_risk_tier(total_qty, demand["avg_daily_demand"], formulary.get("lead_time_days"), formulary.get("safety_stock_days"), formulary.get("reorder_level"), nearest_expiry)
     return {
         "formulary": formulary,
+        "selling_price": selling_prices([formulary_id]).get(formulary_id),
         "batches": batches,
         # Kept out of the main list but still reachable: history, not stock.
         "historical_batches": historical_batches[:100],

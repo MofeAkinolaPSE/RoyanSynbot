@@ -24,7 +24,8 @@ from typing import Any, Dict, List, Optional
 from src.fin.db import q, q1, tx
 
 DECIDERS = {"admin", "finance", "hmo"}          # who records the HMO's decision
-COUNTER = {"cashier", "receptionist", "frontdesk", "management", "pharmacist", "pharm_tech"}   # may say the patient pays for one service themselves
+COUNTER = {"cashier", "receptionist", "frontdesk", "management", "pharmacist", "pharm_tech",
+           "lab", "lab_scientist", "lab_tech", "radiology", "radiologist", "radiographer", "scancare"}   # may say the patient pays for one service themselves
 PATIENT_PAYS = "The patient pays for this one"
 CLAIM_SENT = ("submitted", "approved", "paid")
 
@@ -103,7 +104,7 @@ def decide(item_id: int, decision: str, note: Optional[str], user: Dict[str, Any
         raise ReviewError("Decision must be 'covered' or 'not_covered'")
     counter = not _can_decide(user)
     if counter and not COUNTER & {str(r).lower() for r in (user.get("roles") or [])}:
-        raise PermissionError("Only the HMO team, the cashier, the front desk or the pharmacy says who pays")
+        raise PermissionError("Only the HMO team, the cashier, the front desk, or the department giving the service says who pays")
     if counter and decision == "not_covered":        # the desk does not judge the HMO's cover: the patient chose to pay
         note = f"{PATIENT_PAYS}. {note}" if note and not note.startswith(PATIENT_PAYS) else PATIENT_PAYS
     with tx() as conn:
@@ -195,12 +196,12 @@ def hold(item: Dict[str, Any], bill_paid: bool) -> Optional[str]:
 def visit_services(encounter_id: int) -> Dict[str, Any]:
     """Every billed service on a visit with who pays for it and where the HMO check stands."""
     with tx() as conn:
-        enc = q1(conn, """SELECT e.payer_type, e.membership_id, h.name AS hmo_name FROM royan_encounters e
+        enc = q1(conn, """SELECT e.payer_type, e.patient_id, e.claim_signed_at, e.membership_id, h.name AS hmo_name FROM royan_encounters e
                           LEFT JOIN royan_patient_insurance i ON i.patient_id = e.patient_id AND i.status = 'active'
                           LEFT JOIN royan_hmos h ON h.id = i.hmo_id
                           WHERE e.id=%s ORDER BY i.is_primary DESC NULLS LAST LIMIT 1""", (encounter_id,)) or {}
         rows = q(conn, """SELECT i.id, i.billing_id, b.bill_number, b.entity, b.status AS bill_status, i.description, i.category,
-                                 i.quantity, i.unit_price, i.gross_amount, i.covered_amount, i.patient_amount, i.source, i.source_id,
+                                 i.quantity, i.unit_price, i.gross_amount, i.covered_amount, i.patient_amount, i.source, i.source_id, i.service_id,
                                  i.hmo_decision, i.hmo_decided_by, i.hmo_decided_at, i.hmo_decision_note,
                                  i.hmo_approval_status, i.hmo_approval_reason, i.hmo_approval_requested_by,
                                  i.hmo_approval_requested_at, i.hmo_approval_code, i.hmo_approval_decided_by, i.hmo_approval_decided_at
@@ -209,10 +210,14 @@ def visit_services(encounter_id: int) -> Dict[str, Any]:
         paid = {r["billing_id"]: _f(r["p"]) for r in q(conn, """SELECT billing_id, SUM(amount) AS p FROM royan_payments
                      WHERE billing_id = ANY(%s) AND COALESCE(status,'posted') <> 'void' GROUP BY 1""",
                                                         (list({r["billing_id"] for r in rows}) or [0],))}
+        from src.services.hmo_signed import add_cover
+        add_cover(conn, encounter_id, enc.get("patient_id"), rows)
     out: List[Dict[str, Any]] = []
     for r in rows:
+        # nobody has to mark a service covered (client, 18 Dec 2026): the HMO's list says it, or giving it does. `ask`: not on
+        # the list and not given yet, so the department rings the HMO desk first.
         state = ("approval_requested" if r["hmo_approval_status"] == "requested" else
-                 r["hmo_decision"] or "unchecked")
+                 r["hmo_decision"] or ("ask" if r.get("cover") == "ask" else "covered"))
         out.append({**{k: (_f(v) if k in ("unit_price", "gross_amount", "covered_amount", "patient_amount", "quantity") else v)
                        for k, v in r.items()},
                     "state": state, "bill_paid": r["bill_status"] == "paid",
@@ -225,7 +230,7 @@ def visit_services(encounter_id: int) -> Dict[str, Any]:
         "is_hmo": (enc.get("payer_type") or "") in ("hmo", "staff") or any(s["hmo_decision"] for s in out),
         "services": out,
         "summary": {
-            "unchecked": sum(1 for s in out if s["state"] == "unchecked"),
+            "to_ask": sum(1 for s in out if s["state"] == "ask"),
             "covered": sum(1 for s in out if s["state"] == "covered"),
             "not_covered": sum(1 for s in out if s["hmo_decision"] == "not_covered"),
             "approval_requested": sum(1 for s in out if s["state"] == "approval_requested"),

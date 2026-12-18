@@ -1548,6 +1548,13 @@ def audit_trail(request: Request, entity_type: Optional[str] = None, entity_id: 
     return _run(request, fn, "controls.view")
 
 
+@router.post("/integrations/retry-failed")
+def retry_failed_operations(request: Request):
+    """Try every failed posting again, now (they are also tried by themselves every hour)."""
+    ctx_user = request.state.user.get("sub", "user")
+    return {"ok": True, "posted": integrations.retry_failed(ctx_user, now=True)}
+
+
 @router.get("/integrations/source-postings")
 def source_postings(request: Request, status: Optional[str] = None):
     def fn(conn, ctx):

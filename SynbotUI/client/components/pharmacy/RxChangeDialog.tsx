@@ -1,3 +1,4 @@
+import { NotInStock } from "@/components/pharmacy/NotInStock";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
@@ -141,7 +142,7 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, gi
               {q.trim().length >= 2 && (
                 <div className="max-h-48 overflow-y-auto rounded-md border">
                   {search.isLoading && <p className="p-2 text-xs text-muted-foreground">Searching…</p>}
-                  {!search.isLoading && drugs.length === 0 && <p className="p-2 text-xs text-muted-foreground">No drug matches.</p>}
+                  {!search.isLoading && drugs.length === 0 && <p className="p-2 text-xs text-muted-foreground">No drug in stock matches.</p>}
                   {drugs.map((d) => (
                     <button key={d.id} type="button" onClick={() => { setDrug(d); setF((s) => ({ ...s, unit: d.unit ? String(d.unit).toLowerCase() : s.unit })); }}
                             className="flex w-full items-center justify-between gap-2 border-b px-3 py-1.5 text-left text-sm last:border-0 hover:bg-muted/60">
@@ -154,6 +155,7 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, gi
                       </span>
                     </button>
                   ))}
+                  <NotInStock data={search.data} />
                 </div>
               )}
             </>

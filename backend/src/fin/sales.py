@@ -439,6 +439,52 @@ def _unapply(conn, source_type: str, source_id: str) -> None:
         _refresh_invoice_status(conn, str(a["invoice_id"]))
 
 
+def release_receipts(conn, ctx, invoice_id: str, amount: Any = None) -> Decimal:
+    """Take receipts (all, or `amount` of them, newest first) off an invoice. The money stays the customer's credit."""
+    left = None if amount is None else money(amount)
+    out = ZERO
+    for a in q(conn, """SELECT * FROM fin_ar_allocations WHERE invoice_id=%s AND source_type='RECEIPT' AND NOT reversed
+                        ORDER BY created_at DESC, id""", (invoice_id,)):
+        if left is not None and left <= 0:
+            break
+        take = money(a["amount"]) if left is None else min(money(a["amount"]), left)
+        ex(conn, "UPDATE fin_ar_allocations SET reversed=TRUE WHERE id=%s", (a["id"],))
+        rest = money(a["amount"]) - take
+        if rest > 0:
+            ex(conn, """INSERT INTO fin_ar_allocations (legal_entity_id, source_type, source_id, invoice_id, amount, allocation_date, created_by)
+                        VALUES (%s,'RECEIPT',%s,%s,%s,%s,%s)""", (ctx.entity_id, a["source_id"], invoice_id, rest, a["allocation_date"], ctx.actor_id))
+        ex(conn, "UPDATE fin_sales_invoices SET amount_settled = amount_settled - %s WHERE id=%s", (take, invoice_id))
+        ex(conn, "UPDATE fin_customer_receipts SET amount_allocated = GREATEST(amount_allocated - %s, 0) WHERE id=%s", (take, a["source_id"]))
+        out += take
+        left = None if left is None else left - take
+    _refresh_invoice_status(conn, invoice_id)
+    return out
+
+
+def void_credit_note(conn, ctx, credit_note_id: str, reason: str) -> None:
+    """Undo a credit note: its entry is reversed and the invoice owes that amount again."""
+    c = q1(conn, "SELECT * FROM fin_credit_notes WHERE id=%s AND legal_entity_id=%s FOR UPDATE", (credit_note_id, ctx.entity_id))
+    if not c:
+        raise not_found("Credit note", credit_note_id)
+    if c["status"] == "VOID":
+        return
+    if c["return_to_stock"]:
+        raise FinError("INVALID_STATE_TRANSITION", f"Credit note {c['credit_note_number']} returned goods to stock; correct it by hand")
+    if c["journal_id"]:
+        posting.reverse(conn, ctx, str(c["journal_id"]), reversal_date=c["note_date"],
+                        reason=f"Void credit note {c['credit_note_number']}: {reason}", allow_system=True)
+    _unapply(conn, "CREDIT_NOTE", str(credit_note_id))
+    ex(conn, "UPDATE fin_credit_notes SET status='VOID', amount_settled=0 WHERE id=%s", (credit_note_id,))
+    audit.record(conn, ctx, "CREDIT_NOTE_VOIDED", "credit_note", credit_note_id, ref=c["credit_note_number"], reason=reason)
+
+
+def clear_settlements(conn, ctx, invoice_id: str, reason: str) -> None:
+    """Everything set against an invoice comes off, so it can be voided: its credit notes are undone, its receipts released."""
+    for a in q(conn, "SELECT DISTINCT source_id FROM fin_ar_allocations WHERE invoice_id=%s AND source_type='CREDIT_NOTE' AND NOT reversed", (invoice_id,)):
+        void_credit_note(conn, ctx, str(a["source_id"]), reason)
+    release_receipts(conn, ctx, invoice_id)
+
+
 # ---------------------------------------------------------------------------
 # Receipts
 # ---------------------------------------------------------------------------

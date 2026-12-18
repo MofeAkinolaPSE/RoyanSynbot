@@ -48,7 +48,7 @@ export default function Workstation() {
   });
 
   // ── Tier 1 — universal "Hospital Pulse" (every role) ───────────────────
-  const { data: hospitalData, isLoading: hospitalLoading } = useQuery({
+  const { data: hospitalData, isLoading: hospitalLoading, isError: hospitalFailed } = useQuery({
     queryKey: ["dashboard-hospital"],
     queryFn: api.dashboard.hospitalStatus,
     refetchInterval: 30_000,
@@ -60,6 +60,9 @@ export default function Workstation() {
   });
 
   const h = (hospitalData as any) ?? {};
+  // a count that could not be read is never shown as 0
+  const noCount = hospitalFailed && !hospitalData;
+  const count = (n: number) => (noCount ? <span className="text-muted-foreground">—</span> : n);
   const patientsWaiting: number = h.patients_waiting ?? 0;
   // the same patients Queue & Flow shows: every visit not yet discharged, whatever day it started
   const onQueue: number = h.on_queue ?? patientsWaiting;
@@ -188,9 +191,9 @@ export default function Workstation() {
           </CardHeader>
           <CardContent className="px-3 pb-4 sm:px-6">
             <div className="text-3xl font-bold tabular-nums">
-              {hospitalLoading ? <Skeleton className="h-8 w-16" /> : onQueue}
+              {hospitalLoading ? <Skeleton className="h-8 w-16" /> : count(onQueue)}
             </div>
-            <div className="mt-2 text-xs text-muted-foreground">{patientsWaiting} before the doctor · {activeConsultations} with the doctor · {inServices} at lab, Scancare, pharmacy or cashier</div>
+            <div className="mt-2 text-xs text-muted-foreground">{noCount ? "The count could not be read. Open Queue & Flow for the list." : `${patientsWaiting} before the doctor · ${activeConsultations} with the doctor · ${inServices} at lab, Scancare, pharmacy or cashier`}</div>
             {carriedOver > 0 && (
               <div className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
                 + {carriedOver} left open from earlier days (not counted)
@@ -231,7 +234,7 @@ export default function Workstation() {
           </CardHeader>
           <CardContent className="px-3 pb-4 sm:px-6">
             <div className="text-3xl font-bold tabular-nums text-success">
-              {hospitalLoading ? <Skeleton className="h-8 w-16" /> : patientsSeen}
+              {hospitalLoading ? <Skeleton className="h-8 w-16" /> : count(patientsSeen)}
             </div>
             <div className="mt-2 text-xs text-muted-foreground">Discharged today</div>
           </CardContent>
@@ -250,7 +253,7 @@ export default function Workstation() {
           </CardHeader>
           <CardContent className="px-3 pb-4 sm:px-6">
             <div className="text-3xl font-bold tabular-nums">
-              {hospitalLoading ? <Skeleton className="h-8 w-16" /> : activeConsultations}
+              {hospitalLoading ? <Skeleton className="h-8 w-16" /> : count(activeConsultations)}
             </div>
             <div className="mt-2 text-xs text-muted-foreground">Doctors with patients now</div>
           </CardContent>
@@ -367,7 +370,7 @@ export default function Workstation() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <MetricTile label="Pending Bills" value={billingQ.data?.pending_count} icon={Receipt} loading={billingQ.isLoading} color="text-yellow-500" href="/hospital/billing" />
           <MetricTile label="Disputed" value={billingQ.data?.disputed_count} icon={AlertTriangle} loading={billingQ.isLoading} color="text-red-500" href="/hospital/billing" />
-          <MetricTile label="HMO to confirm" value={billingQ.data?.hmo_pending_count} icon={Building2} loading={billingQ.isLoading} href="/hospital/hmo?tab=desk" />
+          <MetricTile label="HMO forms to sign" value={billingQ.data?.hmo_pending_count} icon={Building2} loading={billingQ.isLoading} href="/hospital/billing?tab=claims" />
           <MetricTile label="Total Outstanding" value={billingQ.data?.total_outstanding != null ? `₦${Number(billingQ.data.total_outstanding).toLocaleString()}` : undefined} icon={Receipt} loading={billingQ.isLoading} color="text-red-500" href="/hospital/billing" />
         </div>
       )}

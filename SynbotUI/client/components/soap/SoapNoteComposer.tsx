@@ -61,6 +61,8 @@ export interface SoapNoteComposerProps {
   onSigned?: (note: unknown) => void;
   /** Lets the container guard its close affordance. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Open the unfinished note as it was left, without asking: the person pressed Finish the note. */
+  resume?: boolean;
   className?: string;
 }
 
@@ -77,6 +79,7 @@ export function SoapNoteComposer({
   latestVitalsId,
   onSigned,
   onDirtyChange,
+  resume,
   className,
 }: SoapNoteComposerProps) {
   const { toast } = useToast();
@@ -90,7 +93,8 @@ export function SoapNoteComposer({
     restorePending,
     discardPending,
     clearDraft,
-  } = useSoapDraft(encounterId);
+    savedAt, saveNow, others,
+  } = useSoapDraft(encounterId, resume);
 
   const [expanded, setExpanded] = useState<"s" | "o" | "a" | "p">("s");
   const [dxOpen, setDxOpen] = useState(false);
@@ -120,6 +124,13 @@ export function SoapNoteComposer({
   //  • never on a keystroke (this runs on focus leaving, not on input) — the keystroke version used to collapse the
   //    section after the first character typed.
   const composerRef = useRef<HTMLDivElement>(null);
+  // pressed Finish the note: the writing is on the screen, not the notes above it (again once those have loaded)
+  useEffect(() => {
+    if (!resume) return;
+    const go = () => composerRef.current?.scrollIntoView({ block: "start" });
+    const t = [300, 1200].map((ms) => setTimeout(go, ms));
+    return () => t.forEach(clearTimeout);
+  }, [resume]);
   const advanceIfDone = (sec: "s" | "o" | "a" | "p", next: Node | null) => {
     if (expanded !== sec || gate[sec].status !== "complete") return;
     if (!next || !composerRef.current?.contains(next) || !(next as Element).closest?.("[data-soap-section]")) return;
@@ -370,22 +381,24 @@ export function SoapNoteComposer({
           <RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
           <div className="flex-1">
             <p className="font-medium text-amber-800 dark:text-amber-300">
-              Unsaved note from {new Date(pendingRestore.savedAt).toLocaleString()}
+              You have a note on this visit that is not signed yet, saved {new Date(pendingRestore.savedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
             </p>
             <p className="text-amber-700/80 dark:text-amber-400/80">
-              This encounter has an unsigned draft. Restore it or start fresh.
+              Carry on from where you stopped, or delete it and start again.
             </p>
           </div>
           <div className="flex shrink-0 gap-1">
-            <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={restorePending}>
-              Restore
+            <Button size="sm" className="h-8" data-tour-id="note-carry-on" onClick={restorePending}>
+              Finish this note
             </Button>
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={discardPending}>
-              Discard
+            <Button size="sm" variant="outline" className="h-8" onClick={discardPending}>
+              Start again
             </Button>
           </div>
         </div>
       )}
+
+      {others.length > 0 && <p className="text-xs text-muted-foreground">{others.map((o) => o.name).join(" and ")} also {others.length === 1 ? "has" : "have"} a note on this visit, not signed yet.</p>}
 
       {/* Stays visible for the whole note, mirroring the pinned context strip
           on Royan's legacy SOAP screen. */}
@@ -725,6 +738,7 @@ export function SoapNoteComposer({
               Ready to sign. You can still modify it afterwards.
             </p>
           )}
+          {isDirty && savedAt && <p className="text-xs text-muted-foreground">Saved {new Date(savedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</p>}
         </div>
         <HelpHint id="note-signed-lock" className="mr-1.5" side="top" align="end" />
         {toSend > 0 && (
@@ -732,6 +746,14 @@ export function SoapNoteComposer({
             title="Send what is on the plan to the pharmacy, lab or Scancare now. The note can be signed later.">
             {sendMut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}Send {toSend} order{toSend === 1 ? "" : "s"}
           </Button>
+        )}
+        {isDirty && (
+          <Button type="button" variant="outline" className="h-10 shrink-0 px-4 text-sm font-semibold" data-tour-id="soap-finish-later"
+            onClick={async () => {
+              const ok = await saveNow();
+              toast(ok ? { title: "Saved, not signed yet", description: "Finish it on any computer: Notes to finish, at the top of Queue & Flow and of your dashboard." }
+                : { title: "Saved on this computer only", description: "Roy could not be reached. Keep this note open and try again.", variant: "destructive" });
+            }}>Finish later</Button>
         )}
         <Button
           ref={signRef}

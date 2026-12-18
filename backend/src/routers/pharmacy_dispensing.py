@@ -318,9 +318,10 @@ def _rx_unit_price(prescription_id: int, rx: dict, formulary_id) -> float:
     """The price per unit for this prescription, so the pharmacist does not type it: what the patient's bill charges
     for it (cashier stage), else the pharmacy price list (stage_billing._drug_price - item rates, formulary, catalogue)."""
     from src.fin.db import q1 as _q1, tx as _tx
-    from src.services.coverage import drug_terms, price_payer_id
+    from src.services.coverage import drug_terms, visit_payer_id
     from src.services.stage_billing import _drug_price
-    payer = price_payer_id(rx.get("encounter_id"), rx.get("patient_id"))      # the HMO's price, whoever pays for this one
+    # The HMO's price only when the HMO pays; a patient paying for themselves pays our own price (pharmacy, 18 Dec 2026)
+    payer = visit_payer_id(rx.get("encounter_id"), rx.get("patient_id"))
     with _tx() as conn:
         billed = _q1(conn, """SELECT unit_price FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
                               WHERE i.source = 'prescription' AND i.source_id = %s AND b.status <> 'void'
@@ -374,6 +375,7 @@ def get_prescription(prescription_id: int, user=Depends(verify_jwt)):
     return {
         "prescription": rx,
         "unit_price": _rx_unit_price(prescription_id, rx, resolved_formulary_id),
+        "price_check": _price_check(rx, resolved_formulary_id),
         "dispensing_records": disp_rows,
         "mar_entries": mar_rows,
         "returns": returns,
@@ -388,6 +390,47 @@ def get_prescription(prescription_id: int, user=Depends(verify_jwt)):
         **_brand_view(rx, resolved_formulary_id),
         "cover": _cover(rx, resolved_formulary_id),
     }
+
+
+def _price_check(rx: dict, formulary_id) -> dict:
+    """Royan's price for the drug today, whatever an earlier bill says, and whether this patient pays it: a private visit that
+    is not on monthly billing (client, 18 Dec 2026: the pharmacist checks the price on "To give", before payment)."""
+    from src.fin.db import tx as _tx
+    from src.services.coverage import visit_payer_id
+    from src.services.monthly_billing import price_list
+    from src.services.stage_billing import _drug_price
+    private = not visit_payer_id(rx.get("encounter_id"), rx.get("patient_id"))
+    with _tx() as conn:
+        if private and rx.get("patient_id") and price_list(conn, rx["patient_id"]):
+            private = False
+        return {"private": private, "list_price": round(_drug_price(conn, formulary_id or rx.get("formulary_id"), rx.get("drug_name") or ""), 2)}
+
+
+@router.post("/prescriptions/{prescription_id:int}/confirm-price", dependencies=[Depends(require_role("pharmacist", "pharm_tech", "admin"))])
+def confirm_price(prescription_id: int, user=Depends(verify_jwt)):
+    """The price was checked: the drug goes on the bill at it, or the bill already made follows it (an unpaid one is revised, a
+    paid one gets an extra bill for the difference)."""
+    from src.services import stage_billing
+    rx = _get_prescription(prescription_id)
+    if (rx.get("status") or "pending") != "pending":
+        raise HTTPException(status_code=409, detail="This drug is no longer waiting to be given, so its price stays as it is.")
+    fid = inv.resolve_formulary_id(rx.get("drug_name"), rx.get("formulary_id"))
+    check = _price_check(rx, fid)
+    if not check["private"]:
+        raise HTTPException(status_code=409, detail="The HMO or the company pays for this drug at its own agreed price.")
+    price = check["list_price"]
+    if price <= 0:
+        raise HTTPException(status_code=422, detail="This drug has no price yet.")
+    bill = prescription_changes.bill_state(prescription_id) or {}
+    note = None
+    if bill.get("unit_price") is None:
+        stage_billing.bill_one("prescription", prescription_id, user)
+        note = "Sent to the cashier for payment."
+    elif abs(bill["unit_price"] - price) > 0.009:
+        note = prescription_changes._follow_bill(prescription_id, {**rx, "formulary_id": fid}, user, "price corrected")
+    audit_event("prescription_price_confirmed", {"price": price, "billed_before": bill.get("unit_price"), "note": note},
+                actor_id=user.get("sub"), subject_type="prescription", subject_id=str(prescription_id))
+    return {"ok": True, "unit_price": price, "note": note}
 
 
 def _cover(rx: dict, formulary_id) -> dict:
@@ -919,6 +962,9 @@ def dispense_prescription(prescription_id: int, payload: DispenseRequest, user=D
                                                         "For a lower price, dispense at the listed price and request a discount.")
 
     if resolved_formulary_id:
+        problem = inv.stock_problem(resolved_formulary_id, dispensed_qty, rx["drug_name"], payload.batch_id)
+        if problem:
+            raise HTTPException(status_code=409, detail=problem)
         taken = inv.apply_fefo_deduction(resolved_formulary_id, dispensed_qty, batch_id=payload.batch_id)
         if taken:
             for t in taken:
@@ -1546,6 +1592,8 @@ def upload_dispensing_signature(
                     "claim_signature_url": signature_url, "claim_signed_at": _dt.now(_tz.utc).isoformat(),
                     "claim_signed_by": user.get("email") or user.get("sub"),
                 }).eq("id", enc_id).execute()
+                from src.services.hmo_signed import settle
+                settle(int(enc_id))
 
     audit_event(
         "dispensing_signature_captured",

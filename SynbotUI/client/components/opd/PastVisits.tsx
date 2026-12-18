@@ -8,6 +8,7 @@ import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { Segmented } from "@/components/shared/Segmented";
 import { StayActivity } from "@/components/wards/StayActivity";
+import { Addenda, NoteActions } from "@/components/soap/NoteActions";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
 import { DATE_SOURCE_HINT, visitDate } from "@/lib/visit-date";
 
@@ -135,6 +136,8 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
                       {n.signed_at && <span className="text-emerald-700">signed</span>}
                     </p>
                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{noteBody(n) || "—"}</p>
+                    <Addenda note={n} />
+                    <NoteActions note={n} className="mt-2" />
                   </div>
                 ))}
                 {/* what was done that day besides the notes: vitals, drugs, tests with their results, scans, charges */}

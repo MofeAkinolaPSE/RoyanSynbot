@@ -4,6 +4,7 @@ import { WorkspaceView } from "@/pages/StaffWorkspace";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
+import { NotesToFinish } from "@/components/soap/NotesToFinish";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { InvestigationList } from "@/components/doctor/MyInvestigationsCard";
 import { useMyInvestigations, type Investigation } from "@/components/doctor/use-my-investigations";
@@ -240,6 +241,7 @@ function DoctorPatients() {
       className="pw-page-surface space-y-6"
     >
       <div className="flex justify-end"><ShowMeHow only={["journey-doctor", "soap-note"]} /></div>
+      <NotesToFinish />
       {/* the workspace header above names the doctor and the day; this keeps only the specialty line */}
       <div className="hidden">
         <h1 className="text-2xl font-bold">My Dashboard</h1>

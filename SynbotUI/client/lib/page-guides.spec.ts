@@ -21,7 +21,7 @@ describe("page guides", () => {
     const gone: string[] = [];
     for (const g of PAGE_GUIDES) for (const s of g.steps) {
       for (const w of [s.find, s.reveal]) if (w && !source.includes(w.replace(/^table:/, ""))) gone.push(`${g.id}: ${w}`);
-      if (s.anchor && !source.includes(`data-tour-id="${s.anchor}"`) && !source.includes(`"${s.anchor}" : undefined`)) gone.push(`${g.id}: #${s.anchor}`);
+      if (s.anchor && !source.includes(`data-tour-id="${s.anchor}"`) && !source.includes(`"data-tour-id": "${s.anchor}"`) && !source.includes(`"${s.anchor}" : undefined`)) gone.push(`${g.id}: #${s.anchor}`);
     }
     expect(gone, gone.join("\n")).toEqual([]);
   });

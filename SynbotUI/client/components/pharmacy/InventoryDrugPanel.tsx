@@ -22,11 +22,12 @@ import { DispensingTrendChart } from "@/components/pharmacy/DispensingTrendChart
 import { HelpHint } from "@/components/help/HelpHint";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { cn } from "@/lib/utils";
+import { DrugPrice, useSetDrugPrice } from "@/components/pharmacy/DrugPrice";
 import { DrugDetailsDialog } from "@/components/pharmacy/DrugDetailsDialog";
 
 const INVENTORY_WRITE_ROLES = ["pharmacist", "admin"];
 
-const emptyReceiveForm = { batch_number: "", quantity_received: "", unit_cost: "", supplier: "", location: "", expiry_date: "", manufacture_date: "" };
+const emptyReceiveForm = { batch_number: "", quantity_received: "", unit_cost: "", selling_price: "", supplier: "", location: "", expiry_date: "", manufacture_date: "" };
 
 export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab }: {
   formularyId: number;
@@ -93,6 +94,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
       unit_cost: receiveForm.unit_cost ? Number(receiveForm.unit_cost) : undefined,
       location: receiveForm.location || undefined,
       expiry_date: receiveForm.expiry_date || undefined,
+      selling_price: Number(receiveForm.selling_price) || undefined,
       manufacture_date: receiveForm.manufacture_date || undefined,
       ...invoicePayload(invoice),
     }),
@@ -133,10 +135,18 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
     enabled: tab === "pricing",
     staleTime: 300_000,
   });
-  const rates: any[] = ratesData?.rates ?? [];
+  const allRates: any[] = ratesData?.rates ?? [];
+  const inDate = allRates.filter((r) => !r.expiry_date || new Date(r.expiry_date) >= new Date());
+  const [oldPrices, setOldPrices] = useState(false);
+  const rates = oldPrices ? allRates : inDate;
   const risk = data?.risk;
   const demand = data?.demand ?? { current_window_qty: 0, prior_window_qty: 0, direction: "stable", confidence: "no_recent_demand" };
   const drugName = formulary?.generic_name || formulary?.brand_name || formulary?.code || "Drug";
+  // the dearest unit on the shelf: a price under it loses money on every sale
+  const shelfCost = Math.max(0, ...batches.filter((b: any) => !b.is_free).map((b: any) => Number(b.unit_cost) || 0)) || null;
+  const setPrice = useSetDrugPrice(formularyId, drugName, shelfCost);
+  const canPrice = canWrite && !isPharmTech;
+  const priceBox = <DrugPrice formularyId={formularyId} name={drugName} price={data?.selling_price ?? null} cost={shelfCost} unit={formulary?.unit} canEdit={canPrice} />;
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -173,7 +183,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
               <TabsList className="mx-5 mt-3 bg-muted border border-border shrink-0 flex-wrap h-auto">
                 <TabsTrigger value="detail">Detail</TabsTrigger>
                 <TabsTrigger value="batches">Stock ({batches.length})</TabsTrigger>
-                <TabsTrigger value="pricing">Pricing{rates.length > 0 ? ` (${rates.length})` : ""}</TabsTrigger>
+                <TabsTrigger value="pricing">Price</TabsTrigger>
                 <TabsTrigger value="trend">Trend</TabsTrigger>
                 <TabsTrigger value="bincard">Bin card</TabsTrigger>
                 {canWrite && <TabsTrigger value="receive">Receive Stock</TabsTrigger>}
@@ -182,6 +192,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-3">
+                  {priceBox}
                   <section className="rounded-md border p-3 text-sm flex items-center justify-between">
                     <div>
                       <p className="text-xs text-muted-foreground">Total On Hand</p>
@@ -259,17 +270,18 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
 
                 {/* ── Pricing (migrated per-batch rates) ── */}
                 <TabsContent value="pricing" className="mt-0 space-y-2">
+                  {priceBox}
                   {ratesLoading ? (
                     <p className="text-xs text-muted-foreground">Loading…</p>
-                  ) : rates.length === 0 ? (
+                  ) : allRates.length === 0 ? (
                     <p className="text-xs italic text-muted-foreground">
                       No historical pricing for this drug.
                     </p>
                   ) : (
                     <>
                       <p className="text-xs text-muted-foreground">
-                        Historical per-batch pricing migrated from the legacy system. Cost is what
-                        Royan paid; MRP is the retail price.
+                        Prices on the old software, batch by batch. Cost is what Royan paid; Price is what one sold for.
+                        {rates.length === 0 && " None of them is still in date."}
                       </p>
                       <div className="overflow-x-auto rounded-md border">
                         <table className="w-full text-xs">
@@ -277,9 +289,10 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                             <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
                               <th className="px-2 py-1.5">Batch</th>
                               <th className="px-2 py-1.5 text-right">Cost</th>
-                              <th className="px-2 py-1.5 text-right">MRP</th>
+                              <th className="px-2 py-1.5 text-right">Price</th>
                               <th className="px-2 py-1.5 text-right">Margin <HelpHint id="pharmacy-batch-margin" side="left" align="end" /></th>
                               <th className="px-2 py-1.5">Expiry</th>
+                              {canPrice && <th className="w-[1%]" />}
                             </tr>
                           </thead>
                           <tbody>
@@ -308,12 +321,25 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                                     {r.expiry_date ?? "—"}
                                     {expired && <span className="ml-1 text-xs">expired</span>}
                                   </td>
+                                  {canPrice && (
+                                    <td className="px-2 py-1">
+                                      {Number(r.mrp) > 0 && (Number(r.mrp) === Number(data?.selling_price)
+                                        ? <span className="whitespace-nowrap text-xs text-muted-foreground">In use</span>
+                                        : <Button size="sm" variant="outline" className="h-7 whitespace-nowrap px-2 text-xs" disabled={setPrice.isPending}
+                                            onClick={() => setPrice.mutate(Number(r.mrp))}>Use this price</Button>)}
+                                    </td>
+                                  )}
                                 </tr>
                               );
                             })}
                           </tbody>
                         </table>
                       </div>
+                      {allRates.length > inDate.length && (
+                        <button className="text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => setOldPrices((v) => !v)}>
+                          {oldPrices ? "Hide" : "Show"} {allRates.length - inDate.length} from expired batches
+                        </button>
+                      )}
                     </>
                   )}
                 </TabsContent>
@@ -377,6 +403,11 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                         {invoice.free
                           ? <Input disabled value="Free (nil cost)" />
                           : <Input type="number" value={receiveForm.unit_cost} onChange={e => setReceiveForm(f => ({ ...f, unit_cost: e.target.value }))} />}
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Selling price, for one</Label>
+                        <Input type="number" value={receiveForm.selling_price} onChange={e => setReceiveForm(f => ({ ...f, selling_price: e.target.value }))}
+                          placeholder={data?.selling_price != null ? `Stays ₦${Number(data.selling_price).toLocaleString()}` : "No price yet"} />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs">Expiry Date</Label>

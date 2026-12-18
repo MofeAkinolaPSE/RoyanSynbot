@@ -47,6 +47,7 @@ export function AddendumDialog({
   const LABEL: Record<string, string> = { subjective: "Subjective", objective: "Objective", assessment: "Assessment", plan: "Plan", content: "Note" };
   const [text, setText] = useState<Record<string, string>>(() => Object.fromEntries(keys.map((k) => [k, String(note?.[k] ?? "")])));
   const [reason, setReason] = useState("");
+  const unsigned = !note?.signed_at && !note?.external_source;      // saving completes it
   const changed = keys.filter((k) => (text[k] ?? "") !== String(note?.[k] ?? ""));
 
   const mut = useMutation({
@@ -55,8 +56,9 @@ export function AddendumDialog({
         ...Object.fromEntries(changed.map((k) => [k, text[k]])),
         reason: reason.trim() || undefined,
       }),
-    onSuccess: () => {
-      toast({ title: "Note modified", description: "It is marked as modified; what it said before is kept in its history." });
+    onSuccess: (r: any) => {
+      if (unsigned && !r?.signed) toast({ title: "Saved, but not signed", description: "Your login is not linked to a staff record. Ask an administrator to link it, then press Complete and sign again.", variant: "destructive" });
+      else toast(unsigned ? { title: "Note signed" } : { title: "Note modified", description: "It is marked as modified; what it said before is kept in its history." });
       setReason("");
       onAdded?.();
       onOpenChange(false);
@@ -69,9 +71,9 @@ export function AddendumDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Modify note</DialogTitle>
+          <DialogTitle>{unsigned ? "Complete the note" : "Modify note"}</DialogTitle>
           <DialogDescription>
-            Edit the note below. Change as much or as little as you need. It will show as modified, with your name and the time.
+            {unsigned ? "Finish the note below, then save and sign it." : "Edit the note below. Change as much or as little as you need. It will show as modified, with your name and the time."}
           </DialogDescription>
         </DialogHeader>
 
@@ -107,7 +109,7 @@ export function AddendumDialog({
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>Cancel</Button>
           {/* never greyed out: a button that cannot be pressed does not say why (client, 18 Dec 2026) */}
-          <Button size="sm" disabled={mut.isPending} onClick={() => changed.length ? mut.mutate() : toast({ title: "Nothing has been changed yet", description: "Edit any part of the note, then press Save and sign." })}>
+          <Button size="sm" disabled={mut.isPending} onClick={() => changed.length || unsigned ? mut.mutate() : toast({ title: "Nothing has been changed yet", description: "Edit any part of the note, then press Save and sign." })}>
             {mut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save and sign
           </Button>
         </DialogFooter>

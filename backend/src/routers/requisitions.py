@@ -269,6 +269,15 @@ def issue_requisition(rid: int, payload: RequisitionIssue, user=Depends(verify_j
     collected = payload.collected_by.strip()
     now = dt.datetime.now(dt.timezone.utc)
     disp_ids, in_use_ids, issued_any = [], [], False
+    asked: dict = {}             # checked before anything leaves the shelf, so an issue is never half done
+    for ln in req["lines"]:
+        left = float(ln["quantity"]) - float(ln["qty_issued"] or 0)
+        give = left if want is None else min(float(want.get(ln["id"], 0)), left)
+        if give > 0 and ln["formulary_id"]:
+            asked[ln["formulary_id"]] = (asked.get(ln["formulary_id"], (0, ""))[0] + give, ln["item_name"])
+    problems = [p for p in (inv.stock_problem(f, n, name) for f, (n, name) in asked.items()) if p]
+    if problems:
+        raise HTTPException(status_code=409, detail=" ".join(problems))
     for ln in req["lines"]:
         left = float(ln["quantity"]) - float(ln["qty_issued"] or 0)
         give = left if want is None else min(float(want.get(ln["id"], 0)), left)
@@ -355,6 +364,9 @@ def open_container(payload: OpenContainer, user=Depends(verify_jwt)):
         f = q1(conn, "SELECT id, generic_name, unit, unit_cost FROM royan_drug_formulary WHERE id=%s", (payload.formulary_id,))
     if not f:
         raise HTTPException(status_code=404, detail="Product not found")
+    problem = inv.stock_problem(f["id"], payload.quantity, f["generic_name"])
+    if problem:
+        raise HTTPException(status_code=409, detail=problem)
     taken = inv.apply_fefo_deduction(f["id"], payload.quantity)
     short = payload.quantity - sum(float(t["quantity_taken"]) for t in taken)
     if short > 0.0005:

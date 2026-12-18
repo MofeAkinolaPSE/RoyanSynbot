@@ -1,3 +1,4 @@
+import { NotInStock } from "@/components/pharmacy/NotInStock";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -168,13 +169,14 @@ function OpenContainerForm({ departments, onDone }: { departments: { code: strin
           ) : (
             <>
               <Input className="h-9" value={dq} placeholder="e.g. Dettol, povidone, plaster" onChange={(e) => setDq(e.target.value)} />
-              {dq.trim().length >= 2 && (drugs.data?.drugs ?? []).length > 0 && (
+              {dq.trim().length >= 2 && ((drugs.data?.drugs ?? []).length > 0 || (drugs.data?.not_in_stock ?? []).length > 0) && (
                 <div className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-md border bg-popover text-sm shadow">
                   {drugs.data!.drugs.map((d: any) => (
                     <button key={d.id} type="button" className="flex w-full justify-between gap-2 px-3 py-1.5 text-left hover:bg-muted" onClick={() => setItem(d)}>
                       <span>{d.name}</span><span className="text-xs text-muted-foreground">{d.on_hand} {d.unit ?? ""}</span>
                     </button>
                   ))}
+                  <NotInStock data={drugs.data} />
                 </div>
               )}
             </>

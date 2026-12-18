@@ -109,7 +109,7 @@ export function CopyForwardDialog({
                         )}
                         <span className="text-muted-foreground">
                           {n.author_name ? `${n.author_name} · ` : ""}
-                          {n.created_at ? new Date(n.created_at).toLocaleString() : ""}
+                          {n.created_at ? new Date(n.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""}
                         </span>
                       </span>
                       <span className="line-clamp-2 whitespace-pre-wrap text-xs text-foreground">

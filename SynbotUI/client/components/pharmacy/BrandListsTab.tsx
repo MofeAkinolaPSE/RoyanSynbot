@@ -25,7 +25,7 @@ export function BrandListsTab() {
   const hmoList: any[] = (hmos.data as any)?.hmos ?? (Array.isArray(hmos.data) ? (hmos.data as any) : []);
   const lists = useQuery({ queryKey: ["brand-lists", hmo], queryFn: () => api.hospital.pharmacy.inventory.brandLists(hmo || undefined) });
   const products: any[] = lists.data?.products ?? [];
-  const find = useQuery({ queryKey: ["brand-lists-find", drugQ], queryFn: () => api.hospital.billing.counterDrugs(drugQ.trim(), true),
+  const find = useQuery({ queryKey: ["brand-lists-find", drugQ], queryFn: () => api.hospital.billing.counterDrugs(drugQ.trim(), true, undefined, true),
                           enabled: drugQ.trim().length >= 2 });
 
   return (

@@ -196,6 +196,11 @@ def _void_payment(conn, ctx, s, payload, payment_id):
     if cn and hasattr(sales, "void_credit_note"):
         sales.void_credit_note(conn, ctx, str(cn["id"]), reason)
         return ("POSTED", ref, d, "CREDIT_NOTE", str(cn["id"]), f"Credit {cn['credit_note_number']} voided")
+    if (p.get("payment_method") or "").lower() == "wallet" and p.get("billing_id"):      # back onto the patient's card
+        inv = _invoice_for_bill(conn, ctx.entity_id, p["billing_id"])
+        back = sales.release_receipts(conn, ctx, str(inv["id"]), money(p["amount"])) if inv else 0
+        if back:
+            return ("POSTED", ref, d, "RECEIPT", None, f"₦{back:,.2f} put back on the patient's card")
     return ("SKIPPED", ref, d, None, None, "Nothing in the books to void for this payment")
 
 
@@ -245,8 +250,15 @@ def _void_bill(conn, ctx, s, payload, bill_id):
     for inv in q(conn, """SELECT id, invoice_number FROM fin_sales_invoices WHERE legal_entity_id=%s
                           AND source_type IN ('BILLING','BILLING_HMO') AND source_id=%s AND status <> 'VOID'""",
                  (ctx.entity_id, str(b["id"]))):
-        sales.void_invoice(conn, ctx, str(inv["id"]), b.get("void_reason") or "bill voided at the cashier")
-        done.append(inv["invoice_number"])
+        why = b.get("void_reason") or "bill voided at the cashier"
+        # a cover decision moved part of it to the other payer on an invoice of its own: that one goes too
+        moved = q(conn, """SELECT id, invoice_number FROM fin_sales_invoices WHERE legal_entity_id=%s AND source_type='MANUAL'
+                           AND reference=%s AND invoice_number LIKE %s AND status <> 'VOID'""",
+                  (ctx.entity_id, inv["invoice_number"], f"{inv['invoice_number']}-R%"))
+        for x in [*moved, inv]:
+            sales.clear_settlements(conn, ctx, str(x["id"]), why)
+            sales.void_invoice(conn, ctx, str(x["id"]), why)
+            done.append(x["invoice_number"])
     return ("POSTED", b["bill_number"], d, "SALES_INVOICE", None,
             f"Voided {', '.join(done)}" if done else "Bill was not in the books")
 
@@ -290,6 +302,12 @@ def _bill(conn, bill_id: Any) -> Dict[str, Any]:
 def _bill_hmo(conn, b: Dict[str, Any]) -> Optional[int]:
     if b.get("hmo_id"):
         return int(b["hmo_id"])
+    # the visit's own payer first: a staff visit is the staff scheme's, though the patient has no HMO on file, or another one
+    # (18 Dec 2026: every staff bill failed here)
+    from src.services.coverage import insurance_for_visit
+    payer = insurance_for_visit(int(b["patient_id"]), b.get("encounter_id"))
+    if payer and payer.get("hmo_id"):
+        return int(payer["hmo_id"])
     ins = q1(conn, """SELECT hmo_id FROM royan_patient_insurance WHERE patient_id=%s AND status='active'
                       ORDER BY is_primary DESC, id LIMIT 1""", (b["patient_id"],))
     return int(ins["hmo_id"]) if ins else None
@@ -718,6 +736,37 @@ def _post_adjustment(conn, ctx, s, payload, adjustment_id):
 # Pharmacy
 # ---------------------------------------------------------------------------
 
+def _known_cost(conn, formulary_id: Any, ops_batch_id: Any = None) -> Decimal:
+    """What one unit costs, as the opening stock is valued: this batch, else the drug's latest batch with a cost, else the drug list."""
+    r = q1(conn, """SELECT COALESCE((SELECT CASE WHEN is_free THEN 0 ELSE NULLIF(unit_cost, 0) END FROM royan_inventory_batches WHERE id = %s),
+                                    (SELECT unit_cost FROM royan_inventory_batches WHERE formulary_id = %s AND COALESCE(unit_cost, 0) > 0
+                                      ORDER BY received_at DESC NULLS LAST, id DESC LIMIT 1),
+                                    (SELECT NULLIF(unit_cost, 0) FROM royan_drug_formulary WHERE id = %s), 0) AS c""",
+           (ops_batch_id, formulary_id, formulary_id))
+    return Decimal(str(r["c"] or 0))
+
+
+def _bring_in_missing(conn, ctx, *, sku: str, batch_id: Optional[str], need: Decimal, drug: Dict[str, Any], on: dt.date, ref: str) -> None:
+    """The pharmacy gave out stock the books do not have (it was on the shelf at go-live with no cost, or its receipt never
+    posted). It was given, so it existed: the shortfall comes in at the drug's known cost as a stock correction, and goes out
+    with the dispense. The two meet, so profit and stock value do not change. When finance still has that drug's own
+    adjustment or receipt to settle, the dispense waits for it instead, and posts by itself afterwards."""
+    short = need - inventory.on_hand(conn, ctx.entity_id, sku, batch_id)["quantity"]
+    if short <= 0:
+        return
+    adj = q1(conn, """SELECT a.adjustment_number FROM fin_stock_adjustments a JOIN fin_stock_adjustment_lines l ON l.adjustment_id = a.id
+                      WHERE a.legal_entity_id=%s AND a.status='DRAFT' AND l.sku=%s AND l.quantity > 0
+                        AND (%s::uuid IS NULL OR l.batch_id=%s::uuid) ORDER BY a.adjustment_date LIMIT 1""", (ctx.entity_id, sku, batch_id, batch_id))
+    if adj:
+        raise FinError("INSUFFICIENT_STOCK", f"Waiting for finance to approve stock adjustment {adj['adjustment_number']} ({drug['drug_name']}). "
+                                             "It posts by itself after that.")
+    cost = _known_cost(conn, drug["formulary_id"], drug.get("batch_id"))
+    note = f"Given out by the pharmacy ({ref}) but not in the books' stock"
+    made = inventory.create_adjustment(conn, ctx, {"adjustment_date": on, "reason_code": "DATA_CORRECTION", "source_type": "DISPENSE_SHORTFALL",
+        "source_id": ref, "notes": note, "lines": [{"sku": sku, "batch_id": batch_id, "quantity": short, "unit_cost": cost, "reason": note}]})
+    inventory.post_adjustment(conn, ctx, str(made["id"]), approved_by_count=True)
+
+
 def _post_dispensing(conn, ctx, s, payload, dispensing_id):
     from src.fin import hospital
     r = q1(conn, "SELECT * FROM royan_dispensing WHERE id=%s", (int(dispensing_id),))
@@ -729,10 +778,14 @@ def _post_dispensing(conn, ctx, s, payload, dispensing_id):
         return _skip(ref, d, f"Imported from {r['external_source']} - legacy history")
     if _before_cutover(s, d):
         return _skip(ref, d)
+    if not r.get("formulary_id"):      # typed by name: the same match the pharmacy uses
+        from src.services.pharmacy_inventory_service import resolve_formulary_id
+        r["formulary_id"] = resolve_formulary_id(r["drug_name"], None)
     if not r.get("formulary_id"):
-        raise FinError("RESOURCE_NOT_FOUND", f"'{r['drug_name']}' is not linked to a formulary item, so its cost is unknown")
+        return _skip(ref, d, f"'{r['drug_name']}' is not on the pharmacy's drug list, so there is no cost to book. Its sale is in the books.")
     sku = hospital.ensure_product(conn, ctx.entity_id, r["formulary_id"])
     batch_id = hospital.fin_batch_for_ops(conn, ctx.entity_id, sku, r.get("batch_id"), r.get("batch_number"), r.get("expiry_date"))
+    _bring_in_missing(conn, ctx, sku=sku, batch_id=batch_id, need=qty(r["quantity_dispensed"]), drug=r, on=d, ref=ref)
     if batch_id:
         b = q1(conn, "SELECT batch_number, status, expiry_date FROM fin_batches WHERE id=%s", (batch_id,))
         if b and (b["status"] != "AVAILABLE" or (b["expiry_date"] and b["expiry_date"] < d)):
@@ -864,6 +917,8 @@ def _post_pharmacy_receipt(conn, ctx, s, payload, event_id):
                               reason=f"Received free{(' from ' + payload['supplier']) if payload.get('supplier') else ''}",
                               mirror=False)
         return ("POSTED", ref, d, "INVENTORY_TXN", str(t["id"]), f"{payload['quantity']} received free (no value, no bill expected)")
+    if unit <= 0:      # the cost may have been entered since, or be known from the drug's last delivery
+        unit = _known_cost(conn, payload["formulary_id"], payload.get("ops_batch_id"))
     if unit <= 0:
         raise invalid(f"{ref}: the pharmacy recorded no unit cost, so the stock cannot be valued - enter the cost and retry")
     t = inventory.receive(conn, ctx, sku=sku, quantity=payload["quantity"], unit_cost=unit, txn_type="PURCHASE", txn_date=d,
@@ -1129,6 +1184,24 @@ def retry(source_type: str, source_id: str, actor: str) -> Dict[str, Any]:
     return post(source_type, source_id, actor=actor, automatic=False)
 
 
+_RETRY_ORDER = ["PHARMACY_RECEIPT", "BILL", "BILL_COVER", "BILL_ADJUSTMENT", "BILL_DISCOUNT", "PAYMENT", "PAYMENT_VOID", "BILL_VOID"]
+
+
+def retry_failed(actor: str, *, now: bool = False) -> int:
+    """Try every failed posting again, stock and bills before what depends on them. Returns how many went in."""
+    with tx() as conn:
+        rows = q(conn, """SELECT source_type, source_id FROM fin_source_postings WHERE status='FAILED'
+                          AND (%s OR updated_at < now() - interval '55 minutes') AND document_type IS DISTINCT FROM %s
+                          ORDER BY COALESCE(array_position(%s::text[], source_type), 99), doc_date, id LIMIT 500""", (now, EXCLUDED_MARK, _RETRY_ORDER))
+    done = 0
+    for r in rows:
+        try:
+            done += (post(r["source_type"], r["source_id"], actor=actor, automatic=False) or {}).get("status") in ("POSTED", "SKIPPED")
+        except Exception:
+            log.exception("Retry failed for %s %s", r["source_type"], r["source_id"])
+    return done
+
+
 def sweep_unposted(actor: str = "auto-posting") -> Dict[str, Any]:
     """Self-heal: post every hospital record that was NEVER attempted (a dropped
     after_commit — e.g. a restart between saving the bill and posting it).
@@ -1136,8 +1209,8 @@ def sweep_unposted(actor: str = "auto-posting") -> Dict[str, Any]:
     This is the safety net so a bill/payment/dispense can never silently sit
     outside the books. Idempotent (post() skips anything already POSTED/EXCLUDED)
     and cheap (only the genuinely-missed records, not a re-scan of the window).
-    FAILED postings are deliberately NOT retried here — those usually need a data
-    fix (a drug with no cost, a missing rule) and stay surfaced for a human."""
+    FAILED postings are tried again every hour (18 Dec 2026): most wait for something that gets
+    done elsewhere (a cost entered, an adjustment approved), and nobody should have to press Retry."""
     with tx() as conn:
         entities = [str(r["id"]) for r in q(conn, "SELECT id FROM fin_legal_entities WHERE status='ACTIVE'")]
         work: List[tuple] = []
@@ -1162,7 +1235,9 @@ def sweep_unposted(actor: str = "auto-posting") -> Dict[str, Any]:
         except Exception:
             failed += 1
             logging.getLogger(__name__).exception("sweep: post failed for %s %s", st, sid)
-    result = {"missed": len(seen), "posted": posted, "failed": failed}
+    healed = retry_failed(actor)
+    posted += healed
+    result = {"missed": len(seen), "posted": posted, "failed": failed, "retried_ok": healed}
     if seen:
         logging.getLogger(__name__).info("auto-posting sweep: %s", result)
     return result

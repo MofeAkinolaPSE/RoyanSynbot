@@ -411,7 +411,7 @@ function PickOne({
 /** A one-line summary of the picked drug from the formulary. */
 function drugInfo(r: any): string {
   const routes = Array.isArray(r?.route) ? r.route.join("/") : r?.route;
-  return [r?.generic_name && r.generic_name !== r?.name ? r.generic_name : null, r?.form, r?.strength,
+  return [r?.in_stock === false ? "Not in stock" : null, r?.generic_name && r.generic_name !== r?.name ? r.generic_name : null, r?.form, r?.strength,
           r?.category ?? r?.therapeutic_class, routes && `route: ${routes}`,
           r?.pack_size && `pack of ${r.pack_size}`].filter(Boolean).join(" · ");
 }

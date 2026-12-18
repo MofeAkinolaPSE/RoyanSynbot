@@ -55,13 +55,13 @@ export const HELP_HINTS: HelpHint[] = [
     title: "You can modify a signed note",
     safetyCritical: true,
     body:
-      "You can still change your note after signing: open Notes, press Modify this note, change any part of it and save. Only the person who wrote a note can modify it, and the first version is kept on the record with the time of the change.",
+      "You can still change your note after signing: open Notes, press Modify this note, change any part of it and save. Only the person who wrote a note can modify it, and the first version is kept on the record. Any doctor, nurse or physiotherapist can press Add addendum to add to it.",
   },
   {
     id: "note-unsigned",
     title: "Saved, but not signed",
     body:
-      "The note was stored but carries no signature, because this login is not yet linked to a staff record. Ask an administrator to link your account, then sign it. Until then it is a draft in the eyes of the record.",
+      "The note was stored but carries no signature, because this login is not yet linked to a staff record. Ask an administrator to link your account, then press Complete and sign. Until then it is a draft in the eyes of the record.",
   },
   {
     id: "diagnosis-code-readonly",
