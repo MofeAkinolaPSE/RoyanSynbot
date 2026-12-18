@@ -30,6 +30,9 @@ import {
 import { ResultsReturns } from "@/components/frontdesk/ResultsReturns";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { PatientCprsPanel } from "@/components/PatientCprsPanel";
+import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
+import { ScannedNoteDialog } from "@/components/patient/ScannedNotes";
+import { Camera, Share2 } from "lucide-react";
 import { NotesToFinish } from "@/components/soap/NotesToFinish";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { GenerateBillPanel } from "@/components/billing/GenerateBillPanel";
@@ -228,6 +231,8 @@ export default function ClinicalQueue() {
   const [openEncOpen, setOpenEncOpen] = useState(false);
   const [activeEnc, setActiveEnc] = useState<Encounter | null>(null);
   const [cprsMrn, setCprsMrn] = useState<string | null>(null);
+  const [sendEnc, setSendEnc] = useState<Encounter | null>(null);       // to another clinic, same visit
+  const [sheetEnc, setSheetEnc] = useState<Encounter | null>(null);     // the doctor wrote on paper
   const [opdPanelEnc, setOpdPanelEnc] = useState<Encounter | null>(null);
   const [opdPanelInitialTab, setOpdPanelInitialTab] = useState<string | undefined>(undefined);
   // The nursing record is a different panel from the doctor's, not a tab on it.
@@ -431,7 +436,7 @@ export default function ClinicalQueue() {
       if (res?.already_active) {
         toast({
           title: "Patient already on the queue",
-          description: `${res.encounter?.queue_number ?? "Their encounter"} is still active (${res.encounter?.status?.replace(/_/g, " ") ?? "in progress"}) — no new encounter was created.`,
+          description: `${res.encounter?.queue_number ?? "Their encounter"} is still active (${res.encounter?.status?.replace(/_/g, " ") ?? "in progress"}). To see another doctor, press Send to clinic on their row.`,
           variant: "destructive",
         });
       } else {
@@ -624,6 +629,16 @@ export default function ClinicalQueue() {
             </Button>
           </>
         )}
+        {enc.status !== "discharged" && (
+          <Button size="sm" variant="outline" className={btn} data-tour-id="queue-send-clinic" title="Refer to another clinic today: same visit, same number" onClick={() => setSendEnc(enc)}>
+            <Share2 className="h-3.5 w-3.5" /> Send to clinic
+          </Button>
+        )}
+        {enc.clinic_specialty && enc.status !== "discharged" && (
+          <Button size="sm" variant="outline" className={btn} title="Photograph or scan what the doctor wrote on paper" onClick={() => setSheetEnc(enc)}>
+            <Camera className="h-3.5 w-3.5" /> Doctor's sheet
+          </Button>
+        )}
         <RemoveVisitButton encounterId={enc.id} label={`${enc.patient_name} · ${enc.queue_number ?? enc.id}`} compact />
       </div>
     );
@@ -632,6 +647,10 @@ export default function ClinicalQueue() {
   return (
     <motion.div className="space-y-6" {...motionTransitions.fadeInUp}>
       <AlertBanner />
+      {sendEnc && <SendToClinicDialog visit={sendEnc} onClose={() => setSendEnc(null)} />}
+      {sheetEnc && <ScannedNoteDialog open onOpenChange={(o) => { if (!o) setSheetEnc(null); }} patientId={Number(sheetEnc.patient_id)} patientName={sheetEnc.patient_name ?? undefined}
+        encounterId={Number(sheetEnc.id)} visitLabel={[sheetEnc.clinic_specialty, sheetEnc.queue_number].filter(Boolean).join(", ")} writtenBy={sheetEnc.consulting_doctor}
+        offerFinish={[...WAITING_STATUSES, "consulting"].includes(sheetEnc.status as any)} />}
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -896,15 +915,16 @@ export default function ClinicalQueue() {
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {/* what the patient came for, when it is not a doctor's consultation (items 2.2 / 2.3) */}
-                      {enc.visit_purpose && enc.visit_purpose !== "consultation" && (
+                      {((enc.visit_purpose && enc.visit_purpose !== "consultation") || enc.clinic_specialty) && (
                         <Badge variant="outline" className="mr-1 text-xs whitespace-nowrap border-violet-400 text-violet-800 dark:text-violet-300">
                           {({ specialist: "Specialist", antenatal: "ANC", immunisation: "Immunisation", procedure: "Procedure",
-                             dressing: "Dressing", investigation: "Lab / scan only", lab: "Lab only", scan: "Scan only", pharmacy: "Medicines only" } as Record<string, string>)[enc.visit_purpose] ?? enc.visit_purpose}
+                             dressing: "Dressing", investigation: "Lab / scan only", lab: "Lab only", scan: "Scan only", pharmacy: "Medicines only", consultation: "Clinic" } as Record<string, string>)[enc.visit_purpose ?? "consultation"] ?? enc.visit_purpose}
                           {enc.clinic_specialty ? `: ${enc.clinic_specialty}` : ""}
-                          {["procedure", "dressing"].includes(enc.visit_purpose) && (enc.visit_services ?? []).length > 0 &&
+                          {["procedure", "dressing"].includes(enc.visit_purpose ?? "") && (enc.visit_services ?? []).length > 0 &&
                             `: ${(enc.visit_services as number[]).map((id) => serviceName[Number(id)] ?? "").filter(Boolean).join(", ").toLowerCase()}`}
                         </Badge>
                       )}
+                      {(enc as any).clinic_sent_from && <div className="max-w-[220px] truncate text-xs text-muted-foreground" title={(enc as any).clinic_sent_reason ?? undefined}>Sent by {(enc as any).clinic_sent_from}{(enc as any).clinic_sent_reason ? `: ${(enc as any).clinic_sent_reason}` : ""}</div>}
                       {/* the payer chosen at the front desk wins (the backend falls back to the policy for old visits) */}
                       <PayerTag row={enc} member />
                     </TableCell>

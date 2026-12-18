@@ -286,6 +286,32 @@ Write the sections in order: Subjective, Objective, Assessment, Plan. A section 
 - If Objective or Plan is locked, the section says why: no chief complaint, or no diagnosis yet.
 - Guided walkthrough: the **Help** button on the note.
 
+## Sending a patient to another clinic on the same visit
+id: send-to-clinic
+menu: Queue & Flow
+route: /hospital/queue
+roles: doctor, nurse, receptionist, pharmacist, cashier, admin, management, ops
+keywords: send to clinic, send to another clinic, refer to physician, internal referral, see another doctor, second encounter, already on the queue, cannot register, physician
+
+**The patient has to see another clinic today** (the GP refers to the physician):
+1. On **Queue & Flow** press **Send to clinic** on the patient's row, or **Send to another clinic** in the consultation or at the **Front Desk**.
+2. Choose the clinic, and the doctor and the reason if you want. The clinic's consultation is added to the visit's charges; untick it if there is none.
+3. Press **Send**. The patient keeps their number and waits on that clinic's queue. Do not end the visit or register them again.
+- What the first doctor ordered stays with the lab and the pharmacy. Sending them back to a clinic they already saw on this visit charges nothing.
+- A patient in a bed is not sent: add the specialist's visit from the bed panel.
+
+## Doctors who write on paper (Doctors' Sheets)
+id: paper-notes
+menu: Doctors' Sheets
+route: /hospital/paper-notes
+roles: doctor, nurse, receptionist, pharmacist, cashier, admin, management, ops
+keywords: doctor's sheet, doctors' sheets, continuation sheet, physician writes on paper, paper prescription, enter prescription, scanned note, take a picture, photograph
+
+**The doctor wrote on paper** (a continuation sheet):
+- **Photograph it**: open **Doctors' Sheets** on a phone, find the patient, press **Add**, then **Take a picture with this phone**. Or press **Doctor's sheet** on the queue. It is kept on the patient's record.
+- **Enter the prescription**: **Dispensing** lists **Physician and specialist patients today**. Press **Open the sheet** to read it, then **Enter prescription**: the doctor, then each drug with its quantity. Dispense as usual; a private patient pays and an HMO patient signs. **Paper prescription** does the same for anybody on today's queue or in a bed.
+- **No drugs prescribed**: when adding the sheet, tick that the doctor has finished, and the visit moves on.
+
 ## Changing a signed note (Modify this note)
 id: note-addendum
 menu: Patient chart > Notes, or the consultation workspace
@@ -411,7 +437,7 @@ Tabs: **Prescriptions** and **Returns**.
 - **Drugs on this visit** is one folded line at the top: how many to give, given in part, given and cancelled. **Show all** opens the list with the dose, quantity and status of each; click a line to switch to that drug. **Next drug** goes to the next one waiting, and giving a drug moves on by itself.
 - **Admitted patients**: a drug written on the ward, or entered from a paper prescription, joins the same stay. Each issue names the nurse collecting it and goes on the bill. When the full quantity is issued the drug shows as given; more can still be issued if the doctor continues it. The **On the ward** filter lists every drug of the patients in beds.
 - **The patient is going home and some drugs were only given in part**: press **Nothing more to give**. What was issued stays on the bill and nothing is added. A drug never given is given or marked **Not given**. "Given in part" does not stop the bill or the discharge; only money owed does.
-- **Paper prescription**: for a doctor who wrote on paper, for patients on admission only. Choose the patient from the list of those in a bed, the doctor, then each drug with its quantity; **Add another drug** for the next one.
+- **Paper prescription**: for a doctor who wrote on paper. Choose the patient from today's queue or from those in a bed, the doctor, then each drug with its quantity; **Add another drug** for the next one.
 - **Broken or wasted stock**: Pharmacy Inventory, open the drug, take the quantity out of its batch with the reason **Broken**.
 - Check, choose the batch (Auto FEFO is recommended), tick **Counselling given**, and click **Dispense**. Change the quantity for a part supply. A batch under recall is never offered.
 - If an allergy or interaction warning appears, **Override & Dispense** records your reason.

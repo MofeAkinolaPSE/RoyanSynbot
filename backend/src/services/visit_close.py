@@ -23,7 +23,7 @@ from src.services.hospital_ops import QUEUE_START_SQL
 log = logging.getLogger(__name__)
 
 _OPEN = """
-SELECT e.id, e.patient_id, e.status, e.queue_number, e.department, e.visit_purpose, e.payer_type,
+SELECT e.id, e.patient_id, e.status, e.clinic_sent_at IS NOT NULL AS sent_on, e.queue_number, e.department, e.visit_purpose, e.payer_type,
        now() - GREATEST(COALESCE(e.results_returned_at, e.created_at), e.created_at) AS age,
        GREATEST(COALESCE(e.results_returned_at, e.created_at), e.created_at) < {start} AS earlier_day,
        now() - GREATEST(e.created_at, e.updated_at, rx.last_at, lab.last_at, scan.last_at, bill.last_at) AS quiet,
@@ -73,6 +73,8 @@ def why_finished(v: Dict[str, Any]) -> Optional[str]:
         return None
     if v["drugs_waiting"]:
         return None
+    if v["sent_on"] and status in ("patient_registered", "triaged", "nurse_assessment", "called"):
+        return None            # waiting for the clinic they were sent to, whatever the first doctor's pharmacy has given
     if purpose in ("consultation", "specialist", "antenatal", "procedure", "dressing") and status in ("billing_pending", "pharmacy_dispensing"):
         return "Seen by the doctor, everything ordered was given"      # the doctor ended the consultation
     if float(v["hmo"]) > 0.009 and not v["signed"]:

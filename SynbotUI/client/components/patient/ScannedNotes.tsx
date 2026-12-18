@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { FileImage, Loader2, Upload, X } from "lucide-react";
+import { Camera, FileImage, Loader2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -21,10 +21,14 @@ const LIMIT = 5 * 1024 * 1024;
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
 
-export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, encounterId, visitLabel, onSaved }: {
+export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, encounterId, visitLabel, writtenBy, offerFinish, onSaved }: {
   open: boolean; onOpenChange: (o: boolean) => void; patientId: number; patientName?: string; encounterId?: number | null;
   /** "17 Dec 2026, OPD": which visit the page is put on. */
   visitLabel?: string; onSaved?: () => void;
+  /** The doctor whose sheet it is, when known. */
+  writtenBy?: string | null;
+  /** A doctor who writes on paper never ends the visit in Roy: offer to, when there is nothing for the pharmacy. */
+  offerFinish?: boolean;
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -34,8 +38,10 @@ export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, 
   const [comment, setComment] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [finish, setFinish] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (open) { setKind("physician_note"); setBy(""); setOn(today()); setComment(""); setFiles([]); } }, [open]);
+  const camera = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (open) { setKind("physician_note"); setBy(writtenBy ?? ""); setFinish(false); setOn(today()); setComment(""); setFiles([]); } }, [open]);      // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = async (list: FileList | null) => {
     if (!list?.length) return;
@@ -58,13 +64,17 @@ export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, 
           await api.hospital.clinical.addScannedNote({ patient_id: patientId, encounter_id: encounterId ?? undefined, kind, written_by: by, written_on: on, comment }, f);
         } catch (e: any) { left.push(f); why.push(e?.message ?? "Not saved"); }
       }
+      if (finish && !left.length && encounterId) {
+        try { await api.hospital.queue.endConsultation(encounterId, { on_paper: true }); }
+        catch (e: any) { toast({ title: "The sheet is saved, but the visit was not ended", description: e?.message, variant: "destructive" }); }
+      }
       return { left, why };
     },
     onSuccess: ({ left, why }) => {
       const done = files.length - left.length;
       if (done) {
         toast({ title: done === 1 ? "Added to the record" : `${done} pages added to the record` });
-        for (const k of ["encounter-story", "stay-activity", "patient-documents-index"]) void qc.invalidateQueries({ queryKey: [k] });
+        for (const k of ["encounter-story", "stay-activity", "patient-documents-index", "paper-clinic", "clinical-queue"]) void qc.invalidateQueries({ queryKey: [k] });
         onSaved?.();
       }
       setFiles(left);
@@ -88,6 +98,9 @@ export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, 
             <span className="font-medium">Choose the scanned page, or drop it here</span>
             <span className="text-xs text-muted-foreground">Pictures or PDF, up to 5 MB each. Photos are made smaller for you.</span>
           </button>
+          <Button type="button" variant="outline" className="h-11 w-full gap-2" disabled={busy} onClick={() => camera.current?.click()}><Camera className="h-5 w-5" /> Take a picture with this phone</Button>
+          <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Camera"
+            onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
           <input ref={pick} type="file" multiple accept="image/*,application/pdf" className="hidden" aria-label="Scanned pages"
             onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
           {files.length > 0 && (
@@ -113,6 +126,13 @@ export function ScannedNoteDialog({ open, onOpenChange, patientId, patientName, 
             <div className="space-y-1"><Label htmlFor="scan-comment">Remark</Label>
               <Input id="scan-comment" className="h-9" maxLength={500} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Optional" /></div>
           </div>
+          {offerFinish && kind === "physician_note" && (
+            <label className="flex items-start gap-2 rounded-md border p-3 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4" checked={finish} onChange={(e) => setFinish(e.target.checked)} />
+              <span>The doctor has finished and prescribed no medicine: end the visit
+                <span className="block text-xs text-muted-foreground">Leave it unticked when the pharmacy still has to enter a prescription from this sheet.</span></span>
+            </label>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
