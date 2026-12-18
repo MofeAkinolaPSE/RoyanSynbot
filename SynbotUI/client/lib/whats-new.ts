@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.2", title: "Finish a note you left", roles: ["doctor", "physiotherapist"], href: "/hospital/queue", guide: "note-addendum",
+    body: "A note is saved as you write it. If you stop before signing, it waits under Notes to finish, at the top of Queue & Flow and of your dashboard, on any computer. Visits with no note are listed there too. Press Finish the note and it opens where you left it." },
+  { date: "2026-12-18.2", title: "Add an addendum to any note", roles: ["doctor", "nurse", "physiotherapist"], guide: "note-addendum",
+    body: "Every note now has Add addendum: in the consultation, Past visits, the patient's record and the bed panel. It works on another doctor's note and on notes from Hope. Yours goes under the note with your name and the time." },
   { date: "2026-12-18.2", title: "Oxygen on the patient's bill", roles: ["nurse", "doctor", "cashier", "finance"], href: "/hospital/queue?kind=ipd", guide: "guide:/hospital/queue?kind=ipd",
     body: "Open the admitted patient and press Oxygen. Type how long it was used and who asked for it. It is on the running bill and the invoice at once. If a note says oxygen was given and the bill has none, Roy asks you." },
   { date: "2026-12-18.2", title: "A specialist's visit on the bill", roles: ["nurse", "doctor", "cashier", "finance"], href: "/hospital/queue?kind=ipd", guide: "guide:/hospital/queue?kind=ipd",

@@ -224,13 +224,13 @@ function PrintedNote({ n, signatures }: { n: any; signatures: Record<string, str
     <div className="rp-note">
       <div className="rp-muted">
         <b>{isNursingNote(n) ? "Nursing" : "Doctor"}</b> · {(n.note_title || String(n.note_type || "clinical").replace(/_/g, " ") + " note")} · {fmt(n.created_at)}
-        {n.author_name ? ` · ${n.author_name}` : ""}{n.signed_at ? " · signed" : " · unsigned"}
+        {n.author_name ? ` · ${n.author_name}` : ""}{n.signed_at ? " · signed" : n.external_source ? "" : " · unsigned"}
       </div>
       {soap.map((k) => (
         <div key={k} className="rp-field"><span className="rp-label">{k[0].toUpperCase()}: </span>{tidy(n[k])}</div>
       ))}
       {soap.length === 0 && n.content && <div className="rp-field">{tidy(n.content)}</div>}
-      {(n.addenda ?? []).map((a: any) => (
+      {(n.addenda ?? []).filter((a: any) => a.kind !== "original").map((a: any) => (
         <div key={a.id} className="rp-field" style={{ paddingLeft: 12, color: "#334155" }}>
           <span className="rp-label">Addendum</span>{a.author_name ? ` (${a.author_name})` : ""}: {tidy(a.content)}
         </div>

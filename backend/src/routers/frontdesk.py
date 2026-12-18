@@ -1018,7 +1018,7 @@ async def cancel_walk_in(
         raise HTTPException(status_code=404, detail="Walk-in not found")
 
     current_status = rows[0]["status"]
-    allowed = TRANSITIONS.get(current_status, set())
+    allowed = WALK_IN_TRANSITIONS.get(current_status, set())
     if "cancelled" not in allowed:
         raise HTTPException(
             status_code=409,
@@ -1047,14 +1047,8 @@ async def cancel_walk_in(
         pass
 
     try:
-        await _audit(
-            actor_id=actor_id,
-            event_class="frontdesk",
-            action="cancel_walk_in",
-            subject_type="walk_in",
-            subject_id=walk_in_id,
-            detail={"reason": reason, "previous_status": current_status},
-        )
+        audit_event("cancel_walk_in", {"reason": reason, "previous_status": current_status}, actor_id=actor_id,
+                    subject_type="walk_in", subject_id=walk_in_id)
     except Exception:
         pass
 

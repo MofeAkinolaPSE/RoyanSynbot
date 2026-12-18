@@ -279,9 +279,24 @@ def mark_mine(notes: list, user: dict) -> list:
     return notes
 
 
+def with_addenda(notes: list) -> list:
+    """Each note with what was added to it: a correction is never read apart from the text it corrects."""
+    for n in notes:
+        n.setdefault("addenda", [])
+    if notes:
+        try:
+            rows = db.table(TABLE_NOTE_ADDENDA).select("id,note_id,content,reason,author_name,created_at,kind").in_("note_id", [n["id"] for n in notes]).order("created_at").execute().data or []
+            by_note = {n["id"]: n["addenda"] for n in notes}
+            for a in rows:
+                by_note[a["note_id"]].append(a)
+        except Exception as exc:      # an addendum-table failure must never hide the notes themselves
+            logger.error("Addendum fetch failed: %s", exc)
+    return notes
+
+
 def _only_the_writer(note: dict, user: dict) -> None:
     if not mark_mine([note], user)[0]["mine"]:
-        raise HTTPException(status_code=403, detail=f"Only {note.get('author_name') or 'the person who wrote it'} can amend this note. Write your own note instead.")
+        raise HTTPException(status_code=403, detail=f"Only {note.get('author_name') or 'the person who wrote it'} can change the words of this note. Press Add addendum to add yours to it.")
 
 
 def _assert_transition(current: str, target: str) -> None:
@@ -1544,7 +1559,7 @@ def get_encounter(encounter_id: int, user=Depends(verify_jwt)):
     encounter = _get_encounter(encounter_id)
 
     vitals = db.table(TABLE_VITALS).select("*").eq("encounter_id", encounter_id).order("recorded_at", desc=True).execute().data or []
-    notes = db.table(TABLE_ENCOUNTER_NOTES).select("*").eq("encounter_id", encounter_id).order("created_at", desc=True).execute().data or []
+    notes = with_addenda(mark_mine(db.table(TABLE_ENCOUNTER_NOTES).select("*").eq("encounter_id", encounter_id).order("created_at", desc=True).execute().data or [], user))
 
     labs = db.table(TABLE_LAB_ORDERS).select("*").eq("encounter_id", encounter_id).order("ordered_at", desc=True).execute().data or []
     lab_order_ids = [row["id"] for row in labs if row.get("id") is not None]
@@ -2076,6 +2091,12 @@ def add_encounter_note(encounter_id: int, payload: EncounterNoteCreate, user=Dep
     except Exception as exc:
         logger.error("Encounter note insert failed: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to save encounter note")
+    if note_type == "soap" and payload.subjective:      # signed: it is no longer one to finish
+        try:
+            from src.services import note_drafts
+            note_drafts.drop(encounter_id, str(user.get("sub")))
+        except Exception:
+            logger.warning("The draft of visit %s stayed after signing", encounter_id, exc_info=True)
     note = (result.data or [data])[0]
     invalidate_patient_context(encounter["patient_id"])
     audit_event(
@@ -2144,15 +2165,12 @@ def add_note_addendum(
     payload: NoteAddendumCreate,
     user=Depends(verify_jwt),
 ):
-    """Append a correction to an existing clinical note.
-
-    This is the ONLY sanctioned way to change what a note says. The original
-    row is never rewritten — there is deliberately no PATCH/PUT/DELETE for
-    royan_encounter_notes anywhere in this codebase, because a signed clinical
-    note is a medico-legal document that may be produced in court years later.
-    A correction is therefore additive, separately timestamped, and attributed
-    to whoever made it (often not the original author).
-    """
+    """Add to a clinical note without touching its words: separately dated and signed by whoever adds it, often not the
+    writer. Any clinician may, on any note, Hope's and earlier visits' included (client, 18 Dec 2026); changing the words
+    themselves stays with the writer (correct_note)."""
+    from src.services.note_drafts import CLINICIANS
+    if not {str(r).lower() for r in user.get("roles") or []} & CLINICIANS:
+        raise HTTPException(status_code=403, detail="A doctor, nurse or physiotherapist adds an addendum.")
     _get_encounter(encounter_id)
 
     note = (
@@ -2166,7 +2184,6 @@ def add_note_addendum(
         raise HTTPException(status_code=404, detail=f"Note {note_id} not found")
     if note[0]["encounter_id"] != encounter_id:
         raise HTTPException(status_code=400, detail="Note does not belong to this encounter")
-    _only_the_writer(note[0], user)
 
     row = {
         "note_id": note_id,
@@ -2184,6 +2201,7 @@ def add_note_addendum(
     except Exception as exc:
         logger.error("Addendum insert failed for note %s: %s", note_id, exc)
         raise HTTPException(status_code=500, detail="Failed to record addendum")
+    invalidate_patient_context(_get_encounter(encounter_id)["patient_id"])
 
     audit_event(
         "clinical_note_amended",
@@ -2222,9 +2240,19 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
     _only_the_writer(note, user)
     fields = ("subjective", "objective", "assessment", "plan", "content")
     changes = {k: getattr(payload, k) for k in fields if getattr(payload, k) is not None and getattr(payload, k) != note.get(k)}
-    if not changes:
-        raise HTTPException(status_code=422, detail="Nothing was changed")
     who = _resolve_author_name(user)
+    now = datetime.now(timezone.utc).isoformat()
+    # a note saved without a signature is completed here: saving it signs it (client, 18 Dec 2026)
+    staff_id = _resolve_staff_id_for_user(user) if not note.get("signed_at") and not note.get("external_source") else None
+    sign = {"signed_by": staff_id, "signed_at": now} if staff_id else {}
+    if not changes:
+        if not sign:
+            raise HTTPException(status_code=422, detail="Nothing was changed")
+        db.table(TABLE_ENCOUNTER_NOTES).update(sign).eq("id", note_id).execute()
+        invalidate_patient_context(note["patient_id"])
+        audit_event("clinical_note_signed", {"note_id": note_id, "encounter_id": encounter_id}, actor_id=user.get("sub"),
+                    subject_type="encounter", subject_id=str(encounter_id))
+        return {"ok": True, "signed": True}
     reason = (payload.reason or "").strip() or "Modified by the writer"
     before = {k: note.get(k) for k in fields if note.get(k)}
     try:
@@ -2236,13 +2264,52 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
     except Exception as exc:
         logger.error("Saving the original before a correction failed for note %s: %s", note_id, exc)
         raise HTTPException(status_code=500, detail="Could not keep the original wording - the note was not changed")
-    now = datetime.now(timezone.utc).isoformat()
-    db.table(TABLE_ENCOUNTER_NOTES).update({**changes, "corrected_at": now, "corrected_by": who,
+    db.table(TABLE_ENCOUNTER_NOTES).update({**changes, **sign, "corrected_at": now, "corrected_by": who,
                                             "correction_reason": reason}).eq("id", note_id).execute()
+    invalidate_patient_context(note["patient_id"])
     audit_event("clinical_note_corrected", {"note_id": note_id, "encounter_id": encounter_id, "reason": reason,
                                             "fields": sorted(changes)},
                 actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
-    return {"ok": True, "corrected_at": now, "corrected_by": who}
+    return {"ok": True, "corrected_at": now, "corrected_by": who, "signed": bool(sign or note.get("signed_at"))}
+
+
+# ── Notes not finished yet ───────────────────────────────────────────────────
+class NoteDraft(BaseModel):
+    draft: dict
+    missing: list[str] = Field(default_factory=list, max_length=10)
+
+
+@router.get("/note-drafts/mine")
+def my_notes_to_finish(user=Depends(verify_jwt)):
+    """My notes waiting to be signed, and my visits with no note (client, 18 Dec 2026)."""
+    from src.services import note_drafts
+    return note_drafts.to_finish(str(user.get("sub")), _resolve_staff_id_for_user(user))
+
+
+@router.get("/encounters/{encounter_id}/note-draft")
+def get_note_draft(encounter_id: int, user=Depends(verify_jwt)):
+    from src.services import note_drafts
+    return note_drafts.of_visit(encounter_id, str(user.get("sub")))
+
+
+@router.put("/encounters/{encounter_id}/note-draft")
+def save_note_draft(encounter_id: int, payload: NoteDraft, user=Depends(verify_jwt)):
+    """The note as it stands, saved while it is written: it can be finished on any computer."""
+    import json as _json
+    from src.services import note_drafts
+    if len(_json.dumps(payload.draft)) > 300_000:
+        raise HTTPException(status_code=413, detail="This note is too long to save")
+    try:
+        return {"ok": True, "saved_at": note_drafts.save(encounter_id, str(user.get("sub")), _resolve_author_name(user), payload.draft, payload.missing)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.delete("/encounters/{encounter_id}/note-draft")
+def drop_note_draft(encounter_id: int, user=Depends(verify_jwt)):
+    from src.services import note_drafts
+    note_drafts.drop(encounter_id, str(user.get("sub")))
+    return {"ok": True}
 
 
 # ── Consulting-room assignment ───────────────────────────────────────────────

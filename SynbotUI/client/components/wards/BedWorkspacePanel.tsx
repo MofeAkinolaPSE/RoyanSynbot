@@ -29,6 +29,7 @@ import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePane
 import { HeartPulse, NotebookPen, Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MoveBedDialog } from "@/components/wards/MoveBedDialog";
+import { Addenda, NoteActions } from "@/components/soap/NoteActions";
 import { StayPrompts, StayServiceButtons } from "@/components/wards/StayServices";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
@@ -477,6 +478,8 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                                 {n.created_at ? ` · ${new Date(n.created_at).toLocaleString()}` : ""}
                               </p>
                               <p className="line-clamp-6 whitespace-pre-wrap text-sm leading-relaxed text-foreground">{cleanNoteText(notePreview(n))}</p>
+                              <Addenda note={n} />
+                              <NoteActions note={n} encounterId={b.current_encounter_id!} className="mt-2" />
                             </div>
                           ))}
                         </div>

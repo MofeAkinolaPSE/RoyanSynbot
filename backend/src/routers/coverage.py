@@ -28,6 +28,7 @@ from src.constants import (
 )
 
 CLAIM_STATUS_ALLOWED = {"submitted", "pre_authorised", "approved", "rejected", "paid", "disputed"}
+from src.cache import invalidate_cache_tags
 from src.db import audit_event, db
 from src.middleware import require_role, verify_jwt
 from src.services.coverage import CoverageInput, calculate_coverage, estimate_bill_coverage

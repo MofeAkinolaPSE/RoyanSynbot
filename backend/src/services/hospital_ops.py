@@ -102,7 +102,6 @@ def get_patient_flow_kpis(client: DBClient = db) -> Dict[str, Any]:
         "patients_seen_today":    0,
         "avg_wait_minutes":       0.0,
         "total_encounters_today": 0,
-        "queue_window_hours":     LIVE_QUEUE_HOURS,
     }
     conn = db.pool.getconn()
     try:

@@ -1646,6 +1646,11 @@ export const api = {
       nursingDone:  (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/nurse-done', 'POST', {}),
       callPatient:  (id: string | number, room?: string) => sendJson<any>('/queue/encounters/' + id + '/call', 'POST', { room }),
       assignNurse:  (id: string | number, nurseId: string | null) => sendJson<any>('/queue/encounters/' + id + '/assign-nurse', 'PATCH', { nurse_id: nurseId }),
+      /** A note while it is written: saved on the server, so it can be finished on any computer. */
+      noteDraft: (id: string | number) => fetchRaw<{ mine: { draft: any; saved_at: string } | null; others: { name: string; saved_at: string }[] }>('/queue/encounters/' + id + '/note-draft'),
+      saveNoteDraft: (id: string | number, p: { draft: any; missing: string[] }) => sendJson<{ saved_at: string }>('/queue/encounters/' + id + '/note-draft', 'PUT', p),
+      dropNoteDraft: (id: string | number) => sendDelete<any>('/queue/encounters/' + id + '/note-draft'),
+      notesToFinish: () => fetchRaw<{ drafts: any[]; none: any[]; count: number }>('/queue/note-drafts/mine'),
       listNotes:    (id: string) => fetchRaw<any>('/queue/encounters/' + id + '/notes'),
       /** Everything recorded on one encounter, newest first (vitals, notes, drugs, labs, scans, charges…). */
       activity:     (id: string | number) => fetchRaw<any>('/queue/encounters/' + id + '/activity'),

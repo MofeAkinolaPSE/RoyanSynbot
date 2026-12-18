@@ -53,9 +53,14 @@ def _room_item(room: Dict[str, Any], nights: int) -> Dict[str, Any]:
             "source_id": f"{room['key']}:{int(dt.datetime.now().timestamp() * 1000)}", "priced": bool(room["rate"])}
 
 
+def _at_visit_prices(conn, visit: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    from src.services.stage_billing import _at_visit_prices as priced      # imported late: the two files use each other
+    return priced(conn, visit, items)
+
+
 def unbilled(conn, encounter_id: int) -> Dict[str, List[Dict[str, Any]]]:
     """What this stay has run up that is on no bill yet, by company (Royan, Scancare)."""
-    from src.services.stage_billing import _at_visit_prices, unbilled_order_items
+    from src.services.stage_billing import unbilled_order_items
     groups, stay = unbilled_order_items(conn, encounter_id), []
     room = _room(conn, encounter_id)
     if room and room["nights"] > room["billed"]:

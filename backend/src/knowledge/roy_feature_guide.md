@@ -290,15 +290,24 @@ Write the sections in order: Subjective, Objective, Assessment, Plan. A section 
 id: note-addendum
 menu: Patient chart > Notes, or the consultation workspace
 route: /hospital/patients/:mrn
-roles: doctor, nurse, admin, management
-keywords: modify note, modify this note, save not active, edit note, edit signed note, change note, correct note, correction, mistake in note, wrong note, delete note, undo sign, unsign, amend, amendment, addendum
+roles: doctor, nurse, physiotherapist, admin, management
+keywords: unfinished note, incomplete note, finish note, complete note, unsigned note, notes to finish, finish later, sign later, add addendum, addendum to another doctor's note, hope note, modify note, modify this note, save not active, edit note, edit signed note, change note, correct note, correction, mistake in note, wrong note, delete note, undo sign, unsign, amend, amendment, addendum
 
 The person who wrote a note can change it after signing:
 1. Open the note (your last note is at the top of the consultation's **Notes**; every note is in the chart under **Notes**) and press **Modify this note**.
 2. Change as much or as little as you need, even one line of one section. The reason is optional.
 3. Press **Save and sign**.
 - The note is marked **modified**, with your name and the time, and what it said before can still be read.
-- **Only the person who wrote a note can modify it.** Others can read it. No note can be deleted, by administrators either.
+- **Only the person who wrote a note can modify it.** No note can be deleted, by administrators either.
+
+**To add to a note (Add addendum).** Any doctor, nurse or physiotherapist can, on any note: their own, another person's, an earlier visit's, or one from Hope. Press **Add addendum** beside the note (in the consultation, **Past visits**, the patient's **Notes** tab or the bed panel), write it, then **Save and sign**. It goes under the note with your name and the time; the note's own words do not change.
+
+**To finish a note that is not signed yet (Notes to finish).**
+1. A note is saved as you write it. Press **Finish later**, or close the panel: nothing is lost.
+2. **Notes to finish**, at the top of **Queue & Flow** and of **My Dashboard**, counts your unsigned notes, and your visits of the last 14 days with no note. Press **Open the list**.
+3. Press **Finish the note** (or **Write the note**). It opens where you left it, on any computer, also when the patient has gone home. Then press **Sign note**.
+- Only you see what is in your unsigned note. Others see only that you have one.
+- A note marked unsigned in the record has **Complete and sign** for the person who wrote it.
 - Guided walkthrough: **Show me how** in the top bar.
 
 ## Creating your own note templates
@@ -1025,6 +1034,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Doctors' notes**: an unsigned note waits under **Notes to finish** and opens where it was left, on any computer; **Add addendum** is on every note, also another doctor's and those from Hope.
 - **Admitted patients**: the daily **nursing fee** adds itself; **Oxygen**, **Specialist's visit**, **Meals** and **Service or item** go on the bill from the patient's bed panel; Roy asks when a note names oxygen or a specialist and the bill does not.
 - **Doctors**: **End consultation** takes the patient off the queue when nothing is left to give or pay; **Waits for results**, **Returns for results** and **Resume consultation**; **Modify this note** with no reason needed; in the SOAP note **Enter** goes to the next section; the side panel shows the diagnosis and **Open the notes and continue**.
 - **Queue & Flow**: starts fresh every day, numbers too.

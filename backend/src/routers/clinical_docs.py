@@ -1296,7 +1296,7 @@ def list_patient_notes(
         query = (
             db.table(TABLE_ENCOUNTER_NOTES)
             .select("id,encounter_id,note_type,note_title,content,subjective,objective,"
-                    "assessment,plan,icd10_codes,author_id,author_name,signed_by,signed_at,created_at,corrected_at,corrected_by,correction_reason")
+                    "assessment,plan,icd10_codes,author_id,author_name,signed_by,signed_at,created_at,corrected_at,corrected_by,correction_reason,external_source")
             .eq("patient_id", patient_id)
         )
         if note_type:

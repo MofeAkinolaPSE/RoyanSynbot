@@ -1,12 +1,11 @@
-import { useState } from "react";
-import { FilePlus2, Lock, PenLine, Printer } from "lucide-react";
+import { FilePlus2, Lock, Printer } from "lucide-react";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { summariseSoap } from "@/lib/soap-format";
-import { AddendumDialog } from "./AddendumDialog";
+import { NoteActions, noteState } from "./NoteActions";
 import { HelpHint } from "@/components/help/HelpHint";
 
 /**
@@ -16,7 +15,7 @@ import { HelpHint } from "@/components/help/HelpHint";
  * must never encounter the original text without the correction attached, or
  * the amendment trail is worse than useless.
  *
- * Only the person who wrote a note is offered "Amend" (client, 17 Dec 2026; the server checks it too).
+ * The writer modifies or completes a note; any clinician adds an addendum (NoteActions).
  * Signed notes show a lock; unsigned ones say so plainly
  * (the backend only signs when the acting user maps to a royan_staff row, so
  * an unsigned note is a real state a clinician can hit).
@@ -43,8 +42,6 @@ export function SignedNoteList({
   /** What "Print all" prints: this visit's notes, or the patient's nursing / doctors' notes. */
   printKind?: "visit" | "doctor" | "nursing";
 }) {
-  const [amending, setAmending] = useState<any | null>(null);
-
   if (!notes?.length) return null;
 
   return (
@@ -74,17 +71,19 @@ export function SignedNoteList({
                         <Badge variant="outline" className="gap-0.5 border-green-500/30 bg-green-500/15 text-xs text-green-700 dark:text-green-400">
                           <Lock className="h-2.5 w-2.5" /> signed
                         </Badge>
+                      ) : noteState(n) === "hope" ? (
+                        <Badge variant="outline" className="text-xs">from Hope</Badge>
                       ) : (
                         <Badge variant="outline" className="border-amber-500/30 bg-amber-500/15 text-xs text-amber-700 dark:text-amber-400">
                           unsigned
                         </Badge>
                       )}
-                      {!signed && (
+                      {noteState(n) === "unsigned" && (
                         <HelpHint id="note-unsigned" />
                       )}
                       {n.corrected_at && (
                         <Badge variant="outline" className="border-blue-500/30 bg-blue-500/10 text-xs text-blue-700 dark:text-blue-400"
-                               title={`Modified by ${n.corrected_by ?? "—"} on ${new Date(n.corrected_at).toLocaleString()}${n.correction_reason ? ` - ${n.correction_reason}` : ""}`}>
+                               title={`Modified by ${n.corrected_by ?? "—"} on ${new Date(n.corrected_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}${n.correction_reason ? ` - ${n.correction_reason}` : ""}`}>
                           modified
                         </Badge>
                       )}
@@ -96,21 +95,10 @@ export function SignedNoteList({
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {n.author_name ? `${n.author_name} · ` : ""}
-                      {n.created_at ? new Date(n.created_at).toLocaleString() : ""}
+                      {n.created_at ? new Date(n.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""}
                     </p>
                   </div>
-                  {n.mine && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 shrink-0 gap-1 px-1.5 text-xs"
-                      data-tour-id="note-amend-button"
-                      onClick={() => setAmending(n)}
-                    >
-                      <PenLine className="h-3 w-3" /> Modify
-                    </Button>
-                  )}
+                  <NoteActions note={n} encounterId={encounterId} onChanged={onChanged} className="shrink-0" />
                   {patientMrn && (
                     <Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 gap-1 px-1.5 text-xs"
                       title="Print this note" onClick={() => printNotes(patientMrn, { note: n.id })}>
@@ -122,7 +110,7 @@ export function SignedNoteList({
                 <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{cleanNoteText(summariseSoap(n))}</p>
                 {n.corrected_at && (
                   <p className="mt-0.5 text-xs text-blue-700 dark:text-blue-400">
-                    Modified by {n.corrected_by ?? "—"} · {new Date(n.corrected_at).toLocaleString()}{n.correction_reason ? ` · ${n.correction_reason}` : ""}
+                    Modified by {n.corrected_by ?? "—"} · {new Date(n.corrected_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}{n.correction_reason ? ` · ${n.correction_reason}` : ""}
                   </p>
                 )}
 
@@ -145,7 +133,7 @@ export function SignedNoteList({
                       try { before = JSON.parse(a.content); } catch { before = { content: a.content }; }
                       return (
                         <div key={a.id} className="mt-1 border-l-2 border-muted-foreground/40 pl-2 text-muted-foreground">
-                          <p className="text-[11px]">Before the change of {new Date(a.created_at).toLocaleString()} ({a.author_name ?? "—"}):</p>
+                          <p className="text-[11px]">Before the change of {new Date(a.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} ({a.author_name ?? "—"}):</p>
                           <p className="whitespace-pre-wrap">{summariseSoap(before as any) || Object.values(before).join("\n")}</p>
                         </div>
                       );
@@ -158,7 +146,7 @@ export function SignedNoteList({
                       <FilePlus2 className="h-2.5 w-2.5" />
                       <span className="font-medium">Addendum</span>
                       {a.author_name && <span>· {a.author_name}</span>}
-                      {a.created_at && <span>· {new Date(a.created_at).toLocaleString()}</span>}
+                      {a.created_at && <span>· {new Date(a.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span>}
                     </div>
                     {a.reason && <p className="text-xs italic text-muted-foreground">Reason: {a.reason}</p>}
                     <p className="whitespace-pre-wrap text-sm text-foreground">{cleanNoteText(a.content)}</p>
@@ -169,16 +157,6 @@ export function SignedNoteList({
           })}
         </div>
       </ScrollArea>
-
-      {amending && (
-        <AddendumDialog
-          open
-          onOpenChange={(v) => !v && setAmending(null)}
-          encounterId={amending.encounter_id ?? encounterId}
-          note={amending}
-          onAdded={onChanged}
-        />
-      )}
     </>
   );
 }

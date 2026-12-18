@@ -615,12 +615,22 @@ export const WALKTHROUGHS: Walkthrough[] = [
   // ───────────────────────────────────────────────────────────────────────────
   {
     id: "note-addendum",
-    title: "Modifying a signed note",
-    summary: "Press Modify this note, change the text, give a reason and save.",
+    title: "Finishing, modifying and adding to a note",
+    summary: "Finish a note you left, modify your own, or add an addendum to any note.",
     roles: ["doctor", "nurse", "admin", "management"],
     homeRoute: "/hospital/queue",
     estMinutes: 2,
     steps: [
+      {
+        title: "Notes to finish",
+        body: "A note you have not signed is saved as you write. It waits in this line at the top of Queue & Flow and of your dashboard, on any computer. Open the list and press Finish the note.",
+        anchor: "notes-to-finish",
+      },
+      {
+        title: "Add an addendum to any note",
+        body: "Every note has Add addendum: your own, another doctor's, an earlier visit's or one from Hope. It goes under the note with your name and the time, and the note itself does not change.",
+        anchor: "note-addendum-button",
+      },
       {
         title: "You can modify your own signed note",
         body:

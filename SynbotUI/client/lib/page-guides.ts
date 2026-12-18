@@ -151,6 +151,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Results and returns", "In the consultation the doctor presses Waits for results or Returns for results. Waiting patients keep their place and the row says how many results are back. Resume consultation carries on with the same visit."),
     s("End consultation", "The doctor is done. With nothing left to give or pay the patient leaves the queue at once; otherwise they go to the pharmacy or the cashier and leave when that is finished. It can be ended without a note: Roy asks first."),
     s("Discharge", "The button appears when everything is done and paid. At cashier means money is still owed. Patients sent home today are listed at the bottom.", "Discharged today"),
+    s("Notes to finish", "A doctor's own notes that are not signed, and their visits with no note. Open the list, then Finish the note opens it where it was left, on any computer.", { anchor: "notes-to-finish" }),
     s("Visits left open", "The queue and its numbers start fresh every day at midnight. A yellow line at the top counts visits from earlier days that still owe money or wait for a result. Open them, then discharge or carry on with each one."),
     s("Open Encounter", "Starts a visit for a patient already in the hospital who is not on the queue. New arrivals go through the Front Desk.", "Open Encounter"),
   ] },

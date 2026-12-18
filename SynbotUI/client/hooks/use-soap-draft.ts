@@ -7,6 +7,8 @@
  * into separate state slots would mean recomputing the gate from scattered
  * values on every render and would make draft restore fiddly.
  */
+import { api } from "@/lib/api-client";
+import { authClient } from "@/lib/auth-client";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   emptySoapDraft,
@@ -19,6 +21,7 @@ import {
 
 const STORAGE_PREFIX = "synbot_soap_draft_v1";
 const SAVE_DEBOUNCE_MS = 500;
+const SERVER_DEBOUNCE_MS = 2500;
 
 export type SoapAction =
   | { type: "setChiefComplaint"; value: string }
@@ -206,6 +209,7 @@ interface StoredDraft {
   v: 1;
   savedAt: string;
   draft: SoapDraft;
+  by?: string;                 // who wrote it: a shared computer never offers one doctor's note to another
 }
 
 function storageKey(encounterId: string | number) {
@@ -218,6 +222,7 @@ function readStored(encounterId: string | number): StoredDraft | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredDraft;
     if (parsed?.v !== 1 || !parsed.draft?.subjective) return null;
+    if (parsed.by && parsed.by !== authClient.getSubject()) return null;
     return parsed;
   } catch {
     // Corrupt or unavailable storage must never block note-writing.
@@ -239,13 +244,25 @@ export interface UseSoapDraftResult {
   discardPending: () => void;
   /** Clear both in-memory and persisted state (call after a successful sign). */
   clearDraft: () => void;
+  /** When it was last saved on the server; null: not yet. */
+  savedAt: string | null;
+  /** Save now, for the button. False: the server could not be reached, and it stays on this computer. */
+  saveNow: () => Promise<boolean>;
+  /** Others with an unsigned note on this visit. */
+  others: { name: string; saved_at: string }[];
 }
 
-export function useSoapDraft(encounterId: string | number): UseSoapDraftResult {
+/** The note as it is written: kept on this computer at once and on the server a moment later, so it can be finished on any
+ *  computer (client, 18 Dec 2026). `resume`: the person asked to finish it, so it opens as it was left. */
+export function useSoapDraft(encounterId: string | number, resume = false): UseSoapDraftResult {
   const [draft, dispatch] = useReducer(soapReducer, undefined, emptySoapDraft);
   const [pendingRestore, setPendingRestore] = useState<{ savedAt: string; draft: SoapDraft } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cleared = useRef(false);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [others, setOthers] = useState<{ name: string; saved_at: string }[]>([]);
+  const serverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unsent = useRef<SoapDraft | null>(null);      // written since the last save on the server
 
   const gate = useMemo(() => evaluateSoapGate(draft), [draft]);
   const isDirty = useMemo(() => isDraftDirty(draft), [draft]);
@@ -254,11 +271,44 @@ export function useSoapDraft(encounterId: string | number): UseSoapDraftResult {
   // text into a medico-legal document the clinician did not knowingly reopen
   // is not acceptable; they must choose.
   useEffect(() => {
+    let gone = false;
+    const offer = (d: { savedAt: string; draft: SoapDraft }) => {
+      if (resume) dispatch({ type: "replace", draft: d.draft });
+      else setPendingRestore(d);
+    };
     const stored = readStored(encounterId);
-    if (stored && isDraftDirty(stored.draft)) {
-      setPendingRestore({ savedAt: stored.savedAt, draft: stored.draft });
+    const local = stored && isDraftDirty(stored.draft) ? { savedAt: stored.savedAt, draft: stored.draft } : null;
+    api.hospital.queue.noteDraft(encounterId).then((r) => {
+      if (gone) return;
+      setOthers(r?.others ?? []);
+      const there = r?.mine?.draft?.subjective && isDraftDirty(r.mine.draft) ? { savedAt: r.mine.saved_at, draft: r.mine.draft as SoapDraft } : null;
+      const best = there && (!local || new Date(there.savedAt) >= new Date(local.savedAt)) ? there : local;
+      if (!best) return;
+      if (unsent.current) setPendingRestore(best);      // already writing: offered, never put over what is on the screen
+      else offer(best);
+    }).catch(() => { if (!gone && local) offer(local); });
+    return () => { gone = true; };
+  }, [encounterId, resume]);
+
+  const push = useCallback(async (): Promise<boolean> => {
+    if (serverTimer.current) clearTimeout(serverTimer.current);
+    const d = unsent.current;
+    if (!d) return true;
+    unsent.current = null;
+    const g = evaluateSoapGate(d);
+    const missing = (["s", "o", "a", "p"] as const).filter((k) => g[k].status !== "complete" && g[k].blockedReason).map((k) => g[k].blockedReason!.toLowerCase());
+    try {
+      const r = await api.hospital.queue.saveNoteDraft(encounterId, { draft: d, missing });
+      if (!cleared.current) setSavedAt(r.saved_at);
+      return true;
+    } catch {
+      if (!cleared.current) unsent.current = unsent.current ?? d;      // sent again with the next change
+      return false;
     }
   }, [encounterId]);
+
+  // leaving the note sends what is not saved yet
+  useEffect(() => () => { void push(); }, [push]);
 
   // Debounced persistence so an interrupted session keeps its work.
   useEffect(() => {
@@ -267,16 +317,19 @@ export function useSoapDraft(encounterId: string | number): UseSoapDraftResult {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       try {
-        const payload: StoredDraft = { v: 1, savedAt: new Date().toISOString(), draft };
+        const payload: StoredDraft = { v: 1, savedAt: new Date().toISOString(), draft, by: authClient.getSubject() ?? undefined };
         window.localStorage.setItem(storageKey(encounterId), JSON.stringify(payload));
       } catch {
         /* quota or private mode — losing autosave is survivable, crashing is not */
       }
     }, SAVE_DEBOUNCE_MS);
+    unsent.current = draft;
+    if (serverTimer.current) clearTimeout(serverTimer.current);
+    serverTimer.current = setTimeout(() => void push(), SERVER_DEBOUNCE_MS);
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
     };
-  }, [draft, isDirty, encounterId]);
+  }, [draft, isDirty, encounterId, push]);
 
   const restorePending = useCallback(() => {
     if (!pendingRestore) return;
@@ -286,6 +339,7 @@ export function useSoapDraft(encounterId: string | number): UseSoapDraftResult {
 
   const discardPending = useCallback(() => {
     setPendingRestore(null);
+    void api.hospital.queue.dropNoteDraft(encounterId).catch(() => {});
     try {
       window.localStorage.removeItem(storageKey(encounterId));
     } catch {
@@ -296,6 +350,9 @@ export function useSoapDraft(encounterId: string | number): UseSoapDraftResult {
   const clearDraft = useCallback(() => {
     cleared.current = true;
     if (saveTimer.current) clearTimeout(saveTimer.current);
+    if (serverTimer.current) clearTimeout(serverTimer.current);
+    unsent.current = null;      // the server drops its copy when the note is signed
+    setSavedAt(null);
     dispatch({ type: "reset" });
     setPendingRestore(null);
     try {
@@ -309,5 +366,5 @@ export function useSoapDraft(encounterId: string | number): UseSoapDraftResult {
     }, SAVE_DEBOUNCE_MS + 50);
   }, [encounterId]);
 
-  return { draft, dispatch, gate, isDirty, pendingRestore, restorePending, discardPending, clearDraft };
+  return { draft, dispatch, gate, isDirty, pendingRestore, restorePending, discardPending, clearDraft, savedAt, saveNow: push, others };
 }

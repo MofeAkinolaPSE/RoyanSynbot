@@ -54,6 +54,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 
 interface OpdEncounterPanelProps {
+  /** Opened from Notes to finish: the unsigned note opens as it was left. */
+  resumeNote?: boolean;
   encounter: {
     id: string | number;
     mrn: string;
@@ -125,7 +127,7 @@ function withAutoQty(f: typeof emptyRx): typeof emptyRx {
 }
 const emptyReferral = { referring_to: "", reason: "", urgency: "routine", additional_notes: "", referring_doctor: "" };
 
-export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initialTab }: OpdEncounterPanelProps) {
+export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initialTab, resumeNote }: OpdEncounterPanelProps) {
   const navigate = useNavigate();
   const [followUp, setFollowUp] = useState(false);
   const { toast } = useToast();
@@ -910,7 +912,8 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       genotype={patient?.genotype}
                       latestVitalsId={latestVitals?.id ?? null}
                       department={encounter?.department}
-                      onSigned={() => { invalidateAll(); setTab("orders"); }}
+                      resume={resumeNote}
+                      onSigned={() => { invalidateAll(); void qc.invalidateQueries({ queryKey: ["notes-to-finish"] }); setTab("orders"); }}
                     />
                   ) : (
                   <>
@@ -1255,7 +1258,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>{endAsk === "draft" ? "Your note is not signed yet" : "No note on this visit"}</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">{endAsk === "draft"
-            ? "What you wrote is saved on this computer only, and is not on the record until you press Sign note. You can sign it first, or end now and sign it later from this visit."
+            ? "It is not on the record until you press Sign note. You can sign it first, or end now and sign it later: it waits under Notes to finish, at the top of Queue & Flow."
             : "Nothing has been written for this consultation. You can end it as it is, or write a note first."}</p>
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" onClick={() => { setEndAsk(null); setTab("notes"); }}>{endAsk === "draft" ? "Go and sign it" : "Write a note"}</Button>
