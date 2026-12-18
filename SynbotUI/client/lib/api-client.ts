@@ -1615,6 +1615,13 @@ export const api = {
         sendJson<any>('/queue/room-assignments', 'POST', p),
       clearRoomAssignment: (id: number | string) =>
         sendJson<any>('/queue/room-assignments/' + id, 'DELETE', {}),
+      /** Same visit, another clinic: what it adds to the bill, then the move itself. */
+      clinicQuote: (id: string | number, specialty: string, doctorId?: string) => fetchRaw<{ fee: number; already: boolean; description?: string | null }>(
+        '/queue/encounters/' + id + '/send-to-clinic?specialty=' + encodeURIComponent(specialty) + (doctorId ? '&doctor_id=' + encodeURIComponent(doctorId) : '')),
+      sendToClinic: (id: string | number, p: { specialty: string; doctor_id?: string; reason?: string; charge?: boolean }) =>
+        sendJson<any>('/queue/encounters/' + id + '/send-to-clinic', 'POST', p),
+      /** Today's specialist clinic patients, whose doctors may write on paper. */
+      paperClinic: () => fetchRaw<{ patients: any[] }>('/queue/paper-clinic'),
       getActiveEncounter: (patientId: string | number) =>
         fetchRaw<{ active_encounter: any | null; results_visit?: any | null }>('/queue/patients/' + patientId + '/active-encounter'),
       list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number; within_hours?: number; older_than_hours?: number }) => {

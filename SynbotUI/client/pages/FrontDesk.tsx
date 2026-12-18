@@ -1,3 +1,4 @@
+import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
 import { HmoCover } from "@/components/hmo/HmoCover";
 import { MonthlyStrip, MonthlyTag } from "@/components/billing/MonthlyBilling";
@@ -190,6 +191,7 @@ export default function FrontDesk() {
   const [payerOpen, setPayerOpen] = useState(false);
   const monthly = !!selectedPatient?.monthly_billing;
   const thisOnTab = payerType === "private" && onTab;
+  const [sending, setSending] = useState(false);    // on to another clinic in the same visit
   const [adding, setAdding] = useState(false);      // one more test or service on the visit they are on
   const schemesQ = useQuery({ queryKey: ["staff-schemes"], queryFn: () => api.hospital.queue.staffSchemes(), staleTime: 600_000 });
   const staffSchemes = schemesQ.data?.schemes ?? [];
@@ -455,8 +457,11 @@ export default function FrontDesk() {
                     <span className="min-w-0 flex-1">This patient is already on a visit: <strong>{activeEncounter.queue_number ?? `#${activeEncounter.id}`}</strong>{" "}
                       ({String(activeEncounter.status).replace(/_/g, " ")}). Another test or service goes on the same visit, paid by the patient or by the HMO.</span>
                     <Button size="sm" onClick={() => setAdding(true)}>Add a test or service</Button>
+                    <Button size="sm" variant="outline" className="bg-card" onClick={() => setSending(true)}>Send to another clinic</Button>
                   </div>
                 )}
+                {sending && activeEncounter && <SendToClinicDialog visit={{ ...activeEncounter, patient_name: selectedPatient?.full_name ?? ([selectedPatient?.first_name, selectedPatient?.last_name].filter(Boolean).join(" ") || null) }}
+                  onClose={() => setSending(false)} onSent={() => { setSelectedPatient(null); setShowForm(false); }} />}
                 {/* What the patient came for - decides the bill (items 2.2 / 2.3). */}
                 <div className="space-y-1.5">
                   <Label data-tour-id="frontdesk-visit-type">Visit type</Label>

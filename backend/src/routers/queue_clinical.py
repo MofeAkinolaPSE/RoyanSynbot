@@ -117,7 +117,7 @@ def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
     active-encounter lookup endpoint so the two can never drift apart."""
     existing = (
         db.table(TABLE_ENCOUNTERS)
-        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan,results_returned_at,payer_type,bed_id,arrival_priority")
+        .select("id,queue_number,status,department,encounter_type,visit_purpose,created_at,results_plan,results_returned_at,payer_type,bed_id,arrival_priority,clinic_specialty")
         .eq("patient_id", patient_id)
         .neq("status", "discharged")
         .is_("external_source", None)
@@ -202,6 +202,8 @@ class EndConsultationRequest(BaseModel):
     # With review_results: "waiting" - the patient stays in the hospital and keeps their place; "returning" - they go
     # home and come back for the result another day.
     results_plan: Optional[Literal["waiting", "returning"]] = None
+    # The doctor wrote on paper and has finished: the visit never moved to "with the doctor" in Roy (client, 18 Dec 2026)
+    on_paper: bool = False
 
 
 class EncounterNoteCreate(BaseModel):
@@ -945,10 +947,11 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
     # A vaccine needs no visit first: it is paid for here, then the immunisation clinic gives it (client, 17 Dec 2026).
     if any((s["category"] or "") != "immunisation" for s in others.values()) and not _find_active_encounter(payload.patient_id):
         raise HTTPException(status_code=422, detail="This patient has no open visit. Register them at the front desk first, then add the service.")
-    if (payload.paper_prescriber or "").strip():      # client, 18 Dec 2026: only patients on admission, to avoid a mix-up
+    if (payload.paper_prescriber or "").strip() and not _find_active_encounter(payload.patient_id):
+        # a patient on admission or on today's queue, e.g. the physician's clinic; nobody else, to avoid a mix-up (client, 18 Dec 2026)
         with _tx() as conn:
             if not _q(conn, "SELECT 1 FROM royan_beds WHERE current_patient_id = %s LIMIT 1", (payload.patient_id,)):
-                raise HTTPException(status_code=422, detail="A paper prescription is for a patient on admission, and this patient is in no bed.")
+                raise HTTPException(status_code=422, detail="This patient is not on the queue or in a bed. Register them at the front desk first.")
     # The medicines as prescriptions for the pharmacy to dispense - made ready before the visit opens, so a bad row
     # is a message here and not a visit left with nothing on it.
     rx_rows = []
@@ -984,6 +987,9 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
         want = "lab_ordered" if tests else "pharmacy_dispensing"
         if encounter.get("status") != want and not (want == "pharmacy_dispensing" and encounter.get("status") == "lab_ordered"):
             db.table(TABLE_ENCOUNTERS).update({"status": want, "updated_at": datetime.now(timezone.utc).isoformat()}).eq("id", eid).execute()
+    if paper and already_active and not encounter.get("bed_id") and encounter.get("status") in (*PRE_DOCTOR_STATUSES, "consulting"):
+        # the doctor wrote on paper, so the consultation is over: the patient is now at the pharmacy
+        db.table(TABLE_ENCOUNTERS).update({"status": "pharmacy_dispensing", "updated_at": datetime.now(timezone.utc).isoformat()}).eq("id", eid).execute()
     by = user.get("sub") or "cashier"
     for rx in rx_rows:
         db.table(TABLE_PRESCRIPTIONS).insert({**rx, "encounter_id": eid, "prescribed_by": by}).execute()
@@ -1029,6 +1035,40 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
                                          "patient_pays_labs": payload.patient_pays_labs},
                 actor_id=user.get("sub"), subject_type="encounter", subject_id=str(eid))
     return {"ok": True, "encounter": encounter, "already_active": already_active, **billed}
+
+
+class SendToClinic(BaseModel):
+    specialty: str = Field(min_length=2, max_length=80)
+    doctor_id: Optional[str] = None
+    reason: Optional[str] = Field(None, max_length=500)
+    charge: bool = True          # false: no new consultation fee for this one
+
+
+@router.get("/encounters/{encounter_id}/send-to-clinic")
+def send_to_clinic_quote(encounter_id: int, specialty: str, doctor_id: Optional[str] = None, user=Depends(verify_jwt)):
+    """What the other clinic's consultation adds to the bill, before the patient is sent."""
+    from src.services import clinic_move
+    return clinic_move.preview(encounter_id, specialty, doctor_id)
+
+
+@router.post("/encounters/{encounter_id}/send-to-clinic")
+def send_to_clinic(encounter_id: int, payload: SendToClinic, user=Depends(verify_jwt)):
+    """The GP sends the patient to the physician: same visit, same number, now on that clinic's queue (services/clinic_move)."""
+    from src.services import clinic_move
+    out = clinic_move.send(encounter_id, payload.specialty, user, _resolve_author_name(user), doctor_id=payload.doctor_id,
+                           reason=payload.reason, charge=payload.charge)
+    invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters", "billing")
+    audit_event("sent_to_clinic", {"from": out["from"], "to": out["to"], "doctor": out["doctor"], "reason": payload.reason, "charged": payload.charge},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    realtime_hub.publish("encounter_updates", {"event": "sent_to_clinic", "encounter_id": encounter_id, "queue_number": out["queue_number"]})
+    return out
+
+
+@router.get("/paper-clinic")
+def paper_clinic(user=Depends(verify_jwt)):
+    """Today's specialist clinic patients, whose doctors write on paper: what the pharmacy still has to enter."""
+    from src.services import clinic_move
+    return {"patients": clinic_move.paper_clinic()}
 
 
 @router.get("/specialist-clinics")
@@ -1360,7 +1400,8 @@ def list_encounters(
         query = query.eq("doctor_id", doctor)
     if clinic and clinic.lower() == "antenatal":
         # The desk's "Antenatal" visit type is the antenatal clinic too (walkthrough, 9 Dec 2026: the clinic showed nobody)
-        query = query.or_("clinic_specialty.eq.Antenatal,visit_purpose.eq.antenatal")
+        # (and no longer, once the patient is sent on to another clinic)
+        query = query.or_("clinic_specialty.eq.Antenatal,visit_purpose.eq.antenatal").or_("clinic_specialty.eq.Antenatal,clinic_specialty.is.null")
     elif clinic:
         query = query.eq("clinic_specialty", clinic)
     if patient_id:
@@ -1825,6 +1866,9 @@ def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=De
     the department standard's requirement that ending a consultation triggers
     workflow evaluation rather than requiring the clinician to pick a status."""
     encounter = _get_encounter(encounter_id)
+    if payload.on_paper and encounter["status"] in PRE_DOCTOR_STATUSES and not encounter.get("bed_id"):
+        db.table(TABLE_ENCOUNTERS).update({"status": "consulting"}).eq("id", encounter_id).execute()
+        encounter = {**encounter, "status": "consulting"}
     if encounter["status"] not in ("consulting", "lab_ordered", "pharmacy_dispensing", "awaiting_results"):
         raise HTTPException(status_code=409, detail=f"Cannot end consultation from status '{encounter['status']}'")
 
@@ -1993,6 +2037,8 @@ def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depen
     assert_summary_finished(payload.discharge_summary)
 
     has_note = db.table(TABLE_ENCOUNTER_NOTES).select("id").eq("encounter_id", encounter_id).limit(1).execute().data
+    if not has_note:             # the doctor's own sheet, scanned, is the note
+        has_note = db.table("royan_patient_documents").select("id").eq("encounter_id", encounter_id).eq("kind", "physician_note").is_("removed_at", None).limit(1).execute().data
     if not has_note:
         raise HTTPException(status_code=422, detail="At least one clinical note is required before discharge.")
     from src.services.emergency import settle

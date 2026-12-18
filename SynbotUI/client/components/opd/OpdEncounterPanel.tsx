@@ -32,6 +32,7 @@ import {
 import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-status";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
 import { EncounterResults } from "@/components/opd/EncounterResults";
+import { SendToClinicDialog } from "./SendToClinicDialog";
 import { CalendarPlus, Printer } from "lucide-react";
 import { SignatureReminder } from "@/components/staff/SignatureReminder";
 import { StayPrompts } from "@/components/wards/StayServices";
@@ -153,6 +154,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const [rxForm, setRxForm] = useState(() => withAutoQty({ ...emptyRx }));
   const [rxDoses, setRxDoses] = useState<string[]>([]);   // the usual amounts for the drug picked, one tap each
   const [drugSearch, setDrugSearch] = useState("");
+  const [sendOn, setSendOn] = useState(false);
   const [referralForm, setReferralForm] = useState({ ...emptyReferral });
 
   const encounterId = String(initialEncounter.id);
@@ -1229,6 +1231,12 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   </>}
                 </>
               )}
+              {!admitted && status !== "discharged" && (
+                <Button size="sm" variant="outline" className="gap-1.5" data-tour-id="consult-send-clinic" onClick={() => setSendOn(true)}
+                        title="Refer the patient to another clinic today, such as the physician: same visit, same number">
+                  <Share2 className="h-3.5 w-3.5" /> Send to another clinic
+                </Button>
+              )}
               <Button size="sm" variant="outline" className="gap-1.5" data-tour-id="consult-follow-up" onClick={() => setFollowUp(true)}>
                 <CalendarPlus className="h-3.5 w-3.5" /> Book follow-up
               </Button>
@@ -1280,6 +1288,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {sendOn && <SendToClinicDialog visit={{ ...(initialEncounter as any), ...(encounter as any) }} onClose={() => setSendOn(false)} onSent={onClose} />}
     </Sheet>
   );
 }

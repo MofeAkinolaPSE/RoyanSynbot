@@ -18,6 +18,12 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.3", title: "Send a patient to another clinic", roles: ["doctor", "nurse", "receptionist", "pharmacist", "cashier"], href: "/hospital/queue", guide: "guide:/hospital/queue",
+    body: "The patient saw the GP and must see the physician today? Press Send to clinic on the queue, or Send to another clinic in the consultation. The visit and its number stay the same. Nobody ends the visit or registers the patient again." },
+  { date: "2026-12-18.3", title: "Dispense for a physician who writes on paper", roles: ["pharmacist"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
+    body: "Today's physician and specialist patients are at the top of Dispensing. Press Enter prescription, type what the sheet says, then dispense and sign as usual, private or HMO. Open the sheet shows the page if it was photographed." },
+  { date: "2026-12-18.3", title: "Photograph the doctor's sheet", roles: ["nurse", "receptionist", "pharmacist", "doctor"], href: "/hospital/paper-notes", guide: "guide:/hospital/paper-notes",
+    body: "Open Doctors' Sheets on your phone, find the patient and take a picture of the page. It is kept on their record, and the pharmacy can read it at once." },
   { date: "2026-12-18.2", title: "Modify any earlier note", roles: ["doctor", "nurse", "physiotherapist"], guide: "note-addendum",
     body: "Open the patient's Notes and press Modify on any note, also one that says From Hope. Any doctor can, and a nurse on a nurses' note. Save and sign, and the note is signed by you. What it said before is kept." },
   { date: "2026-12-18.2", title: "Check the price before payment", roles: ["pharmacist"],

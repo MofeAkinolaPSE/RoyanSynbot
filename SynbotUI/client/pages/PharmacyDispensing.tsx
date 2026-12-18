@@ -14,6 +14,7 @@ import {
 import {
   Pill, RefreshCw, Loader2, ClipboardList, CheckCircle2, Undo2, Boxes, FilePlus2,
 } from "lucide-react";
+import { PaperClinicPatients } from "@/components/pharmacy/PaperClinicPatients";
 import { PaperPrescriptionDialog } from "@/components/pharmacy/PaperPrescriptionDialog";
 import { RequisitionsQueue } from "@/components/pharmacy/Requisitions";
 import { api } from "@/lib/api-client";
@@ -103,6 +104,7 @@ export default function PharmacyDispensing() {
   const returnedCount  = stats.returned ?? 0;
 
   const [paperOpen, setPaperOpen] = useState(false);
+  const [paperFor, setPaperFor] = useState<any | null>(null);      // a patient of the physician's clinic
   // ward requisitions waiting (pharmacy meeting, Dec 2026)
   const { data: reqData } = useQuery({ queryKey: ["requisitions", "open"], queryFn: () => api.hospital.pharmacy.requisitions.list("open"),
                                        refetchInterval: 30_000 });
@@ -120,7 +122,7 @@ export default function PharmacyDispensing() {
   return (
     <motion.div className="space-y-6" {...motionTransitions.fadeInUp}>
       <AlertBanner />
-      <PaperPrescriptionDialog open={paperOpen} onClose={() => { setPaperOpen(false); void refetch(); }} />
+      <PaperPrescriptionDialog open={paperOpen} initial={paperFor} onClose={() => { setPaperOpen(false); setPaperFor(null); void refetch(); }} />
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -179,7 +181,8 @@ export default function PharmacyDispensing() {
 
         {/* ── Prescriptions Tab ─────────────────────────────────────────── */}
         <TabsContent value="prescriptions" className="space-y-4">
-          <div className="mt-4">{find.box}</div>
+          <div className="mt-4"><PaperClinicPatients onEnter={(p) => { setPaperFor(p); setPaperOpen(true); }} /></div>
+          <div>{find.box}</div>
           <div className="flex flex-wrap gap-2" data-tour-id="pharmacy-filters">
             {["active", "ward", "all", "pending", "partially_dispensed", "dispensed", "cancelled", "returned"].map(s => (
               <button

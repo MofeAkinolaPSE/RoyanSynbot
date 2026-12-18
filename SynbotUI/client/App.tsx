@@ -84,6 +84,7 @@ import NurseDashboard        from "./pages/NurseDashboard";
 import AdminDashboard        from "./pages/AdminDashboard";
 import FrontDesk            from "./pages/FrontDesk";
 import QueueDisplay         from "./pages/QueueDisplay";
+import PaperNotes           from "./pages/PaperNotes";
 import SigningTablet        from "./pages/SigningTablet";
 
 // Roy Books - the hospital's finance hub (backend /fin). Lazy-loaded: finance
@@ -196,6 +197,7 @@ const App = () => (
                 <Route path="/hospital/patients"          element={<HospitalPatients />} />
                 <Route path="/hospital/patients/:mrn"    element={<PatientProfile />} />
                 <Route path="/hospital/queue"            element={<ClinicalQueue />} />
+                <Route path="/hospital/paper-notes"      element={<PaperNotes />} />
                 <Route path="/hospital/emergency"        element={<Emergency />} />
                 <Route path="/hospital/emergency/:id"    element={<Emergency />} />
                 <Route path="/hospital/wards"            element={<WardsAndBeds />} />
