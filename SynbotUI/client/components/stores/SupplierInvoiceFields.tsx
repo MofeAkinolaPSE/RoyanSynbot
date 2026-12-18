@@ -36,6 +36,8 @@ export function invoiceReady(v: InvoiceState, unitCost?: string | number) {
 
 /** After the receive call: attach the photo/scan and say where the invoice went. */
 export async function afterReceive(result: any, file: File | null, notify: (title: string, description?: string, bad?: boolean) => void) {
+  const price = result?.price;
+  if (price) notify(price.ok ? `Sells at \u20A6${Number(price.selling_price).toLocaleString()}` : "The stock is in; the selling price was not changed", price.why, !price.ok);
   const inv = result?.invoice;
   if (!inv) return;
   if (file && inv.invoice_id) {

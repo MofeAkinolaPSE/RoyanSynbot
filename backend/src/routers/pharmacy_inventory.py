@@ -60,6 +60,7 @@ class AddDrugRequest(BaseModel):
     lead_time_days: Optional[int] = None
     safety_stock_days: Optional[int] = None
     reorder_level: Optional[float] = None
+    selling_price: Optional[float] = Field(None, gt=0)   # what one is sold for
     # optional first batch, received in the same call
     batch_number: Optional[str] = None
     quantity_received: Optional[float] = None
@@ -80,6 +81,7 @@ class AddDrugRequest(BaseModel):
 
 
 class ReceiveBatchRequest(BaseModel):
+    selling_price: Optional[float] = Field(None, gt=0)   # what one is sold for; empty keeps the price it has
     batch_number: str = Field(..., min_length=1)
     quantity_received: float = Field(..., gt=0)
     unit_cost: Optional[float] = None
@@ -130,13 +132,14 @@ def list_inventory_cards(
     search: Optional[str] = Query(None),
     limit: int = Query(60, ge=1, le=200, description="Cap the card list to the N most recently-dispensed drugs"),
     offset: int = Query(0, ge=0),
+    stock: str = Query("live", pattern="^(live|out)$"),
     user=Depends(verify_jwt),
 ):
     if category and category not in INVENTORY_CATEGORY_ALLOWED:
         raise HTTPException(status_code=422, detail=f"category must be one of {sorted(INVENTORY_CATEGORY_ALLOWED)}")
     if risk_tier and risk_tier not in {"CRITICAL", "WARNING", "MONITOR", "ADEQUATE"}:
         raise HTTPException(status_code=422, detail="risk_tier must be one of CRITICAL/WARNING/MONITOR/ADEQUATE")
-    cards = inv.list_drug_cards(category=category, risk_tier=risk_tier, search=search, limit=limit, offset=offset)
+    cards = inv.list_drug_cards(category=category, risk_tier=risk_tier, search=search, limit=limit, offset=offset, stock=stock)
     return {"cards": cards, "count": len(cards)}
 
 
@@ -261,6 +264,20 @@ def _fin_call(fn, user):
         raise HTTPException(status_code=e.status, detail=e.message)
 
 
+def _price_with_delivery(formulary_id: int, payload, user) -> Optional[dict]:
+    """The selling price typed with a delivery (pharmacist, 18 Dec 2026). The stock is already in, so a price that is
+    refused (below cost) is said, never an error that looks as if the delivery failed."""
+    if not payload.selling_price:
+        return None
+    from src.fin import hospital
+    try:
+        out = _fin_call(lambda c, x: hospital.set_selling_price(c, x, formulary_id, payload.selling_price, "Set with a delivery"), user)
+        invalidate_cache_tags(*inv._CACHE_TAGS)
+        return {"ok": True, "selling_price": out["selling_price"]}
+    except HTTPException as exc:
+        return {"ok": False, "why": exc.detail}
+
+
 def _invoice_check(payload, user):
     """Item 6.1: check the supplier's invoice BEFORE the stock moves, so a wrong amount or a duplicate stops it."""
     from decimal import Decimal
@@ -344,7 +361,7 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
         invoice = _invoice_record(checked, payload, batch, payload.brand_name or payload.generic_name, posted, user)
     else:
         invoice = None
-    return {"ok": True, "drug": drug, "batch": batch, "invoice": invoice}
+    return {"ok": True, "drug": drug, "batch": batch, "invoice": invoice, "price": _price_with_delivery(drug["id"], payload, user)}
 
 
 class DrugDetailsUpdate(BaseModel):
@@ -453,7 +470,7 @@ def receive_batch(formulary_id: int, payload: ReceiveBatchRequest, user=Depends(
                             payload.unit_cost, payload.supplier, payload.expiry_date, user, free=payload.free)
     d = exists.data[0]
     invoice = _invoice_record(checked, payload, batch, d.get("brand_name") or d.get("generic_name") or f"drug {formulary_id}", posted, user)
-    return {"ok": True, "batch": batch, "invoice": invoice}
+    return {"ok": True, "batch": batch, "invoice": invoice, "price": _price_with_delivery(formulary_id, payload, user)}
 
 
 @router.post("/inventory/batches/{batch_id}/adjust", dependencies=[Depends(require_role("pharmacist", "admin"))])

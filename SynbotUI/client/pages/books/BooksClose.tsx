@@ -165,6 +165,8 @@ const SOURCE_LABEL: Record<string, string> = {
   BILL: "Hospital bill", BILL_DISCOUNT: "Bill discount", PAYMENT: "Cashier payment", BILL_WAIVER: "Bill waiver",
   BILL_WRITEOFF: "Bill write-off", BILL_ADJUSTMENT: "Bill correction", DISPENSING: "Drug dispensed",
   DISPENSE_RETURN: "Drug returned", DISPENSE_CHANGE: "Drug changed after it was given", PHARMACY_RECEIPT: "Pharmacy stock received", PHARMACY_ADJUST: "Pharmacy adjustment",
+  BILL_VOID: "Bill voided", PAYMENT_VOID: "Payment voided", BILL_COVER: "Moved between the HMO and the patient", CONSUMABLE_ISSUE: "Consumables issued",
+  CLAIM_PAYMENT: "HMO claim payment", PAYROLL: "Payroll",
 };
 
 /** Hospital operations -> Roy Books: what reached the books, what failed, what never tried. */
@@ -188,6 +190,13 @@ function Operations() {
       else act(async () => r, r.status === "POSTED" ? (r.message ?? "Posted") : r.message);
       refresh();
     }
+  };
+  const [retrying, setRetrying] = useState(false);
+  const retryAll = async () => {
+    setRetrying(true);
+    const r = await act(() => books.post<Dict>("/integrations/retry-failed", {}));
+    setRetrying(false);
+    if (r) { await act(async () => r, r.posted ? `${r.posted} now in the books` : "Nothing went in: each still says what it needs"); refresh(); }
   };
   const backfill = async () => {
     const r = await act(() => books.post<Dict>("/integrations/backfill", range), "Backfill finished");
@@ -221,10 +230,12 @@ function Operations() {
           </Table>
         )}
       </Section>
-      <Section title="Hospital operations → Roy Books" actions={<select className="h-8 rounded-md border bg-background px-2 text-xs" value={status} onChange={(e) => setStatus(e.target.value)}>
-        <option value="FAILED">Failed</option><option value="POSTED">Posted</option><option value="SKIPPED">Skipped</option><option value="">All</option></select>}>
+      <Section title="Hospital operations → Roy Books" actions={<>
+        {status === "FAILED" && !!data?.length && <Button size="sm" disabled={retrying} onClick={retryAll}>{retrying ? "Trying again…" : `Retry all ${data.length}`}</Button>}
+        <select className="h-8 rounded-md border bg-background px-2 text-xs" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <option value="FAILED">Failed</option><option value="POSTED">Posted</option><option value="SKIPPED">Skipped</option><option value="">All</option></select></>}>
         <p className="mb-3 text-sm text-muted-foreground">Every bill, cashier payment, approved discount, waiver, correction, dispense and pharmacy stock movement posts to the books by itself,
-          without ever holding up the ward, the cashier or the pharmacy. Failures (closed period, missing posting rule, drug with no cost) are listed here to fix and retry.</p>
+          without ever holding up the ward, the cashier or the pharmacy. What fails is tried again every hour. What stays here needs something first (a closed period, a drug with no cost): the message says what.</p>
         {isLoading && <Loading />}<ErrorNote error={error} />
         {data && (data.length === 0 ? <Empty>{status === "FAILED" ? "No failed postings." : "Nothing here."}</Empty> : (
           <Table>

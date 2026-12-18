@@ -3378,7 +3378,7 @@ export default function PatientProfile() {
                         dosage: f.dosage || (d.strength ?? ""),
                         route: f.route || (Array.isArray(d.route) && d.route.length === 1 ? d.route[0] : ""),
                       })); setDrugSearch(""); }}>
-                      {d.generic_name} {d.strength}{d.unit} {d.brand_name ? `(${d.brand_name})` : ""}
+                      {d.generic_name} {d.strength}{d.unit} {d.brand_name ? `(${d.brand_name})` : ""}{d.in_stock === false && <span className="ml-1 text-xs text-amber-700 dark:text-amber-500">not in stock</span>}
                     </button>
                   ))}
                 </div>

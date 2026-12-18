@@ -79,14 +79,15 @@ const Paid = ({ b }: { b: any }) => hmoPays(b)
   ? <span className="inline-flex whitespace-nowrap rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-semibold text-violet-800 dark:text-violet-300">HMO pays</span>
   : <BillBadge status={b.status} />;
 
-export function BillsTable({ bills, onOpen, onMonthly, empty }: { bills: any[]; onOpen: (bill: any, receive: boolean, parts?: any[]) => void; onMonthly?: (patientId: number) => void; empty: React.ReactNode }) {
+/** `claims`: the HMO's side of the bills, so the sum that stands out is what the HMO owes. */
+export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: { claims?: boolean; bills: any[]; onOpen: (bill: any, receive: boolean, parts?: any[]) => void; onMonthly?: (patientId: number) => void; empty: React.ReactNode }) {
   return (
     <Table className="[&_td]:px-1.5 [&_td]:py-2.5 [&_td]:align-top [&_th]:px-1.5 sm:[&_td]:px-3 sm:[&_th]:px-3">
       <TableHeader>
         <TableRow>
           <TableHead>Patient</TableHead>
           <TableHead className="max-md:hidden">On the bill</TableHead>
-          <TableHead className="text-right">Patient Due</TableHead>
+          <TableHead className="text-right">{claims ? "HMO owes" : "Patient Due"}</TableHead>
           <TableHead className="max-sm:hidden">Payment</TableHead>
           <TableHead className="max-lg:hidden">Claims form</TableHead>
           <TableHead />
@@ -119,9 +120,9 @@ export function BillsTable({ bills, onOpen, onMonthly, empty }: { bills: any[]; 
               </TableCell>
               <TableCell className="max-w-[320px] text-xs max-md:hidden"><OnBill bill={b} /></TableCell>
               <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
-                <p className={cn("text-sm font-semibold", owing > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>{naira(b.patient_balance)}</p>
-                {Number(b.subtotal) !== Number(b.patient_balance) && <p>Total {naira(b.subtotal)}</p>}
-                {Number(b.hmo_covered) > 0 && <p>HMO {naira(b.hmo_covered)}</p>}
+                <p className={cn("text-sm font-semibold", claims ? "text-violet-800 dark:text-violet-300" : owing > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>{naira(claims ? b.hmo_covered : b.patient_balance)}</p>
+                {Number(b.subtotal) !== Number(claims ? b.hmo_covered : b.patient_balance) && <p>Total {naira(b.subtotal)}</p>}
+                {claims ? Number(b.patient_balance) > 0 && <p>Patient {naira(b.patient_balance)}</p> : Number(b.hmo_covered) > 0 && <p>HMO {naira(b.hmo_covered)}</p>}
                 {Number(b.discount) > 0 && <p>Discount {naira(b.discount)}</p>}
               </TableCell>
               <TableCell className="whitespace-nowrap text-xs tabular-nums max-sm:hidden">

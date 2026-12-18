@@ -18,6 +18,22 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.2", title: "Only medicines in stock are given out", roles: ["pharmacist", "cashier", "doctor", "nurse"],
+    body: "A medicine with none on the shelf in date cannot be billed over the counter, dispensed or issued to a ward. The search names it under Not in stock. Doctors still find it, marked not in stock. If the pharmacy has it, they receive it or correct its count and date in Inventory." },
+  { date: "2026-12-18.2", title: "Paying privately means our own medicine price", roles: ["pharmacist", "cashier", "hmo", "finance"],
+    body: "An HMO patient who pays for a visit themselves now pays Royan's price for medicines, not the HMO's. When the HMO pays, nothing changes." },
+  { date: "2026-12-18.2", title: "Only stock you can sell", roles: ["pharmacist"], href: "/hospital/pharmacy/inventory", guide: "guide:/hospital/pharmacy/inventory",
+    body: "Inventory now shows only drugs on the shelf and in date. The rest is under Expired or finished. If a drug is there but the pack has a later date, open it, then Stock, and correct the date: it can be sold again at once." },
+  { date: "2026-12-18.2", title: "Selling prices corrected, and easy to change", roles: ["pharmacist", "finance"], href: "/hospital/pharmacy/inventory", guide: "guide:/hospital/pharmacy/inventory",
+    body: "Prices now come from the batch in stock with the furthest expiry date. Open a drug and press Change price, or type the new price when you receive stock. Please look through Prices to confirm on the Unit costs tab." },
+  { date: "2026-12-18.2", title: "Signed means settled", roles: ["hmo", "pharmacist"], href: "/hospital/hmo", guide: "guide:/hospital/hmo",
+    body: "When the patient signs, the claim is done: nobody confirms it again. Visits they did not sign for before are offered on the same form, and one signature covers those they agree to." },
+  { date: "2026-12-18.2", title: "No more marking services covered", roles: ["hmo", "pharmacist", "lab", "radiology", "cashier"],
+    body: "What is on the HMO's list is covered. If a service is not on it, Roy says Ring the HMO desk first. If they say yes, give it or enter the result: that counts as covered. If no, press Patient pays." },
+  { date: "2026-12-18.2", title: "HMO bills have their own tab", roles: ["cashier", "finance", "hmo", "auditor"], href: "/hospital/billing?tab=claims", guide: "guide:/hospital/billing",
+    body: "Bills is what patients pay. HMO Claims is what the HMOs pay, outpatient or inpatient: not signed yet, signed, or all, with the total owed. The search works on both." },
+  { date: "2026-12-18.2", title: "Failed postings are tried again", roles: ["finance"], href: "/finance/books/close",
+    body: "What did not reach Roy Books is tried again every hour, and Retry all does it now. What stays on the list says what it needs." },
   { date: "2026-12-18.2", title: "Finish a note you left", roles: ["doctor", "physiotherapist"], href: "/hospital/queue", guide: "note-addendum",
     body: "A note is saved as you write it. If you stop before signing, it waits under Notes to finish, at the top of Queue & Flow and of your dashboard, on any computer. Visits with no note are listed there too. Press Finish the note and it opens where you left it." },
   { date: "2026-12-18.2", title: "Add an addendum to any note", roles: ["doctor", "nurse", "physiotherapist"], guide: "note-addendum",
@@ -64,8 +80,6 @@ export const WHATS_NEW: NewThing[] = [
     body: "The method is no longer filled in as Cash. Saved the wrong one? Press Change beside the payment, on End of day or on the patient's card, and choose the right one. The books follow." },
   { date: "2026-12-18", title: "Fee Schedule lists every service", roles: ["finance"], href: "/admin/fee-schedule", guide: "fee-schedule",
     body: "Search any service, circumcision and dressings included, and change its price. Services with no price are at the top, with how often each has been asked for. Please fill these in: they cannot be charged until you do." },
-  { date: "2026-12-18", title: "Claims to confirm", roles: ["hmo"], href: "/hospital/hmo", guide: "guide:/hospital/hmo",
-    body: "Once the patient has signed, the claim waits on the HMO Desk under Signed, to confirm. A form not signed yet stays here too and no longer holds the patient on the queue." },
 ];
 
 export const LATEST_UPDATE = WHATS_NEW[0].date;

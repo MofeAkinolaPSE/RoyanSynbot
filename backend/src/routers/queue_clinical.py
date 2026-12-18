@@ -864,8 +864,10 @@ class ServiceVisitCreate(BaseModel):
 
 @router.get("/counter-drugs")
 def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1, le=100), include_controlled: bool = False,
-                 encounter_id: Optional[int] = None, user=Depends(verify_jwt)):
-    """Medicines the cashier can sell over the counter, with the price the bill will charge (the pharmacy's rate)."""
+                 encounter_id: Optional[int] = None, in_stock: bool = True, user=Depends(verify_jwt)):
+    """Medicines the cashier can sell over the counter, with the price the bill will charge (the pharmacy's rate).
+    Only what is on the shelf and in date (client, 18 Dec 2026); `not_in_stock` names the matches left out, so nobody
+    thinks the drug is missing from the list. in_stock=false: every drug (the brand lists)."""
     from src.fin.db import q as _q, tx as _tx
     term = f"%{q.strip()}%"
     with _tx() as conn:
@@ -881,9 +883,17 @@ def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1
                                   WHERE formulary_id = f.id AND is_active AND COALESCE(NULLIF(mrp,0), NULLIF(sale_price,0)) IS NOT NULL
                                   ORDER BY created_at DESC LIMIT 1) r ON TRUE
              WHERE f.is_active AND (%(ctl)s OR NOT COALESCE(f.is_controlled, false))
+               AND (NOT %(live)s OR EXISTS (SELECT 1 FROM royan_inventory_batches b WHERE b.formulary_id = f.id AND b.quantity_on_hand > 0
+                        AND COALESCE(b.status, 'AVAILABLE') = 'AVAILABLE' AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)))
                AND (%(t)s = '%%' OR f.generic_name ILIKE %(t)s OR f.brand_name ILIKE %(t)s OR f.code ILIKE %(t)s)
              ORDER BY (r.p IS NULL), f.generic_name
-             LIMIT %(n)s""", {"t": term, "n": limit, "ctl": include_controlled})
+             LIMIT %(n)s""", {"t": term, "n": limit, "ctl": include_controlled, "live": in_stock})
+        out = _q(conn, """
+            SELECT DISTINCT concat_ws(' ', COALESCE(f.generic_name, f.brand_name), f.strength) AS name FROM royan_drug_formulary f
+             WHERE f.is_active AND (f.generic_name ILIKE %(t)s OR f.brand_name ILIKE %(t)s OR f.code ILIKE %(t)s)
+               AND NOT EXISTS (SELECT 1 FROM royan_inventory_batches b WHERE b.formulary_id = f.id AND b.quantity_on_hand > 0
+                        AND COALESCE(b.status, 'AVAILABLE') = 'AVAILABLE' AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE))
+             ORDER BY 1 LIMIT 8""", {"t": term}) if in_stock and len(q.strip()) >= 2 else []
     for r in rows:
         r["name"] = " ".join(x for x in (r.get("generic_name") or r.get("brand_name"), r.get("strength")) if x)
         r["price"] = float(r["price"]) if r.get("price") is not None else None
@@ -895,7 +905,7 @@ def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1
         for r in rows:
             v = payer_brands.check(r["id"], payer)
             r["payer_ok"], r["payer_why"] = v["ok"], v["why"]
-    return {"drugs": rows}
+    return {"drugs": rows, "not_in_stock": [o["name"] for o in out]}
 
 
 @router.post("/service-visit", status_code=201)
@@ -923,6 +933,10 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
         + [d.formulary_id for d in payload.drugs if d.formulary_id not in drugs]
     if missing:
         raise HTTPException(status_code=404, detail=f"Not in the test / medicine list: {missing}")
+    from src.services import pharmacy_inventory_service as inv
+    short = [p for p in (inv.stock_problem(d.formulary_id, d.quantity, drugs[d.formulary_id]["generic_name"]) for d in payload.drugs) if p]
+    if short:                    # before any money is taken for it
+        raise HTTPException(status_code=409, detail=" ".join(short))
     # A vaccine needs no visit first: it is paid for here, then the immunisation clinic gives it (client, 17 Dec 2026).
     if any((s["category"] or "") != "immunisation" for s in others.values()) and not _find_active_encounter(payload.patient_id):
         raise HTTPException(status_code=422, detail="This patient has no open visit. Register them at the front desk first, then add the service.")

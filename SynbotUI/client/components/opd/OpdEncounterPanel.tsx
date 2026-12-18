@@ -516,7 +516,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   }));
                   setDrugSearch("");
                 }}>
-                {d.generic_name} {d.strength}{d.unit} {d.brand_name ? `(${d.brand_name})` : ""}
+                {d.generic_name} {d.strength}{d.unit} {d.brand_name ? `(${d.brand_name})` : ""}{d.in_stock === false && <span className="ml-1 text-xs text-amber-700 dark:text-amber-500">not in stock</span>}
               </button>
             ))}
           </div>

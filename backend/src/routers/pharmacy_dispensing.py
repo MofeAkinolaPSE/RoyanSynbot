@@ -318,9 +318,10 @@ def _rx_unit_price(prescription_id: int, rx: dict, formulary_id) -> float:
     """The price per unit for this prescription, so the pharmacist does not type it: what the patient's bill charges
     for it (cashier stage), else the pharmacy price list (stage_billing._drug_price - item rates, formulary, catalogue)."""
     from src.fin.db import q1 as _q1, tx as _tx
-    from src.services.coverage import drug_terms, price_payer_id
+    from src.services.coverage import drug_terms, visit_payer_id
     from src.services.stage_billing import _drug_price
-    payer = price_payer_id(rx.get("encounter_id"), rx.get("patient_id"))      # the HMO's price, whoever pays for this one
+    # The HMO's price only when the HMO pays; a patient paying for themselves pays our own price (pharmacy, 18 Dec 2026)
+    payer = visit_payer_id(rx.get("encounter_id"), rx.get("patient_id"))
     with _tx() as conn:
         billed = _q1(conn, """SELECT unit_price FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
                               WHERE i.source = 'prescription' AND i.source_id = %s AND b.status <> 'void'
@@ -919,6 +920,9 @@ def dispense_prescription(prescription_id: int, payload: DispenseRequest, user=D
                                                         "For a lower price, dispense at the listed price and request a discount.")
 
     if resolved_formulary_id:
+        problem = inv.stock_problem(resolved_formulary_id, dispensed_qty, rx["drug_name"], payload.batch_id)
+        if problem:
+            raise HTTPException(status_code=409, detail=problem)
         taken = inv.apply_fefo_deduction(resolved_formulary_id, dispensed_qty, batch_id=payload.batch_id)
         if taken:
             for t in taken:
@@ -1546,6 +1550,8 @@ def upload_dispensing_signature(
                     "claim_signature_url": signature_url, "claim_signed_at": _dt.now(_tz.utc).isoformat(),
                     "claim_signed_by": user.get("email") or user.get("sub"),
                 }).eq("id", enc_id).execute()
+                from src.services.hmo_signed import settle
+                settle(int(enc_id))
 
     audit_event(
         "dispensing_signature_captured",

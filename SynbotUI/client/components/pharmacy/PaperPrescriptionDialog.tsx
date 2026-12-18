@@ -1,3 +1,4 @@
+import { NotInStock } from "@/components/pharmacy/NotInStock";
 import { Mrn, cardOf } from "@/components/shared/Mrn";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useRef, useState } from "react";
@@ -130,6 +131,7 @@ export function PaperPrescriptionDialog({ open, onClose }: { open: boolean; onCl
                   <span className="shrink-0 text-xs">{d.price != null ? naira(d.price) : "no price"} · {Number(d.on_hand ?? 0) > 0 ? `${Number(d.on_hand).toLocaleString()} in stock` : <span className="text-red-600">out of stock</span>}</span>
                 </button>
               ))}
+              <NotInStock data={drugs.data} />
             </div>
           )}
           {lines.length > 0 && <p className="text-right text-sm">Total: <span className="font-semibold">{naira(total)}</span></p>}

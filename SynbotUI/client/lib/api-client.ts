@@ -1745,8 +1745,9 @@ export const api = {
       decideDiscount: (billId: number | string, approve: boolean, note?: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/discount-decision', 'POST', { approve, note }),
       createBillFromEncounter: (p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/from-encounter', 'POST', p),
-      listBills: (params?: { status?: string; q?: string; clinic?: string; patient_id?: number; encounter_id?: number; entity?: string; limit?: number; payer?: string; care?: string }) => {
+      listBills: (params?: { status?: string; q?: string; clinic?: string; patient_id?: number; encounter_id?: number; entity?: string; limit?: number; payer?: string; care?: string; private_only?: boolean }) => {
         const qs = new URLSearchParams();
+        if (params?.private_only) qs.set('private_only', 'true');
         if (params?.payer)       qs.set('payer', params.payer);
         if (params?.entity)      qs.set('entity', params.entity);
         if (params?.care)        qs.set('care', params.care);
@@ -1845,7 +1846,7 @@ export const api = {
                           payer_type?: string; membership_id?: string; payer_hmo_id?: number }) =>
         sendJson<any>('/queue/service-visit', 'POST', p),
       /** Medicines the cashier can sell over the counter, with the price the bill will charge. */
-      counterDrugs: (q?: string, includeControlled = false, encounterId?: number | string) => fetchRaw<{ drugs: any[] }>('/queue/counter-drugs?q=' + encodeURIComponent(q ?? '') + (includeControlled ? '&include_controlled=true' : '') + (encounterId ? '&encounter_id=' + encounterId : '')),
+      counterDrugs: (q?: string, includeControlled = false, encounterId?: number | string, everyDrug = false) => fetchRaw<{ drugs: any[]; not_in_stock?: string[] }>('/queue/counter-drugs?q=' + encodeURIComponent(q ?? '') + (includeControlled ? '&include_controlled=true' : '') + (encounterId ? '&encounter_id=' + encounterId : '') + (everyDrug ? '&in_stock=false' : '')),
       /** Admin: take a test / filler entry off a patient's record (kept, can be put back). */
       removeVisit: (encounterId: number | string, reason: string) =>
         sendJson<{ ok: boolean; archive_id: number; label: string; removed: Record<string, number>; voided_bills: number }>(
@@ -2082,12 +2083,14 @@ export const api = {
       hmoClaimsFormsPrint: (visits: (number | string)[]) => fetchRaw<{ forms: any[] }>('/coverage/hmo-desk/claims-forms/print?visits=' + visits.join(',')),
       hmoDeskVerify: (encounterId: number | string, verified: boolean, note?: string) =>
         sendJson<any>('/coverage/hmo-desk/' + encounterId + '/verify', 'POST', { verified, note }),
+      /** The patient's earlier HMO visits never signed for. */
+      hmoEarlierUnsigned: (encounterId: number | string) => fetchRaw<any>('/coverage/hmo-desk/' + encounterId + '/earlier-unsigned'),
       /** The patient's signature for the visit's claims form, from the signature pad. */
-      hmoDeskSignature: async (encounterId: number | string, file: File): Promise<{ signature_url: string }> => {
+      hmoDeskSignature: async (encounterId: number | string, file: File, also: number[] = []): Promise<{ signature_url: string; also_signed?: number[] }> => {
         const token = await getBearerToken();
         const form = new FormData();
         form.append('file', file);
-        const res = await fetch429(apiUrl('/coverage/hmo-desk/' + encounterId + '/signature'), {
+        const res = await fetch429(apiUrl('/coverage/hmo-desk/' + encounterId + '/signature' + (also.length ? '?also=' + also.join(',') : '')), {
           method: 'POST', headers: { 'Authorization': `Bearer ${token}` }, body: form,
         });
         if (!res.ok) throw new ApiError('Signature upload failed', res.status, 'server');
@@ -2122,8 +2125,8 @@ export const api = {
       signRequestStatus: (id: number | string) => fetchRaw<any>('/coverage/signing/requests/' + id),
       signRequestCancel: (id: number | string) => sendJson<any>('/coverage/signing/requests/' + id + '/cancel', 'POST', {}),
       signStation: (station: string) => fetchRaw<any>('/coverage/signing/station/' + encodeURIComponent(station)),
-      signComplete: (id: number | string, imageData: string) =>
-        sendJson<any>('/coverage/signing/requests/' + id + '/sign', 'POST', { image_data: imageData }),
+      signComplete: (id: number | string, imageData: string, also: number[] = []) =>
+        sendJson<any>('/coverage/signing/requests/' + id + '/sign', 'POST', { image_data: imageData, also }),
     },
     hope: {
       sync: (entity: 'patients' | 'appointments' | 'admissions' | 'lab' | 'pharmacy' | 'billing', limit = 200) =>
@@ -2415,11 +2418,12 @@ export const api = {
       pendingDispensingDiscounts: () =>
         fetchRaw<any>('/pharmacy/dispensing/pending-discounts'),
       inventory: {
-        cards: (params?: { category?: string; risk_tier?: string; search?: string }) => {
+        cards: (params?: { category?: string; risk_tier?: string; search?: string; stock?: 'live' | 'out' }) => {
           const qs = new URLSearchParams();
           if (params?.category) qs.set('category', params.category);
           if (params?.risk_tier) qs.set('risk_tier', params.risk_tier);
           if (params?.search) qs.set('search', params.search);
+          if (params?.stock) qs.set('stock', params.stock);
           const q = qs.toString();
           return fetchRaw<any>('/pharmacy/inventory/cards' + (q ? '?' + q : ''));
         },

@@ -225,10 +225,17 @@ def search_drugs(
             .eq("is_active", True)
             .or_(f"generic_name.ilike.%{q}%,brand_name.ilike.%{q}%,code.ilike.{q}%")
             .order("generic_name")
-            .limit(limit)
+            .limit(200)
             .execute()
         )
-        return {"drugs": results.data or [], "count": len(results.data or [])}
+        # What the pharmacy has (on the shelf, in date) first; the rest stays, marked, as a patient may buy it outside.
+        from src.services.pharmacy_inventory_service import in_stock_ids
+        rows = results.data or []
+        have = in_stock_ids([r["id"] for r in rows])
+        for r in rows:
+            r["in_stock"] = r["id"] in have
+        rows = sorted(rows, key=lambda r: not r["in_stock"])[:limit]
+        return {"drugs": rows, "count": len(rows)}
     except Exception as exc:
         logger.error("Drug formulary search failed: %s", exc)
         return {"drugs": [], "count": 0}

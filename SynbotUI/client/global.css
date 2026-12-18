@@ -406,3 +406,13 @@
   .flex:not(.flex-col, button):is(.justify-between, .justify-end, :has(> :is(button, a, select, .relative, .inline-flex))) { flex-wrap: wrap; }
   .flex > .shrink-0:not(svg, img, button, [class*="h-"]) { flex-shrink: 1; }
 }
+
+/* Date, time and month boxes: the whole date and its calendar button always show (client, 18 Dec 2026: the button was cut
+   off wherever a box was given a width of its own). */
+input:is([type="date"], [type="datetime-local"], [type="month"], [type="week"]) { min-width: min(100%, 10.25rem); padding-right: 0.5rem; }
+input[type="datetime-local"] { min-width: min(100%, 13.5rem); }
+input[type="time"] { min-width: min(100%, 7rem); padding-right: 0.5rem; }
+input:is([type="date"], [type="datetime-local"], [type="month"], [type="week"], [type="time"])::-webkit-calendar-picker-indicator {
+  flex: none; width: 1rem; height: 1rem; margin-left: 0.25rem; padding: 0; opacity: 0.75; cursor: pointer;
+}
+.dark input:is([type="date"], [type="datetime-local"], [type="month"], [type="week"], [type="time"])::-webkit-calendar-picker-indicator { filter: invert(1); }

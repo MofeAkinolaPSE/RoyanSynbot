@@ -751,7 +751,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "The claims form",
-        body: "Open Royan claims form shows the visit's claim with the patient's signature, taken at the pharmacy. Press I have checked this claim once you have: your name and the time are kept on record and do not print.",
+        body: "The patient signs at the pharmacy tablet, or here. Once they have signed, the claim is settled and nobody confirms it again. Claims form opens it to print.",
       },
       {
         title: "A day's claims forms",
@@ -1711,12 +1711,12 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Add Drug to open the form.",
       },
       {
-        title: "Refill a drug you already have",
+        title: "Receive a drug you already have",
         body:
-          "On a drug's card, press Refill - it opens on Receive Stock. Enter the batch, quantity and dates; 'Fill from last delivery' copies the supplier and price. Fill in the supplier's invoice (number, date, amount and a photo) so Finance can pay it. The shelf and the books update together.",
+          "On a drug's card, press Receive - it opens on Receive Stock. Enter the batch, quantity and dates; 'Fill from last delivery' copies the supplier and price. Fill in the supplier's invoice (number, date, amount and a photo) so Finance can pay it. The shelf and the books update together.",
         anchor: "inventory-stock-grid",
         action: "observe",
-        cue: "Each card here has a Refill button.",
+        cue: "Each card here has a Receive button.",
       },
       {
         title: "Read the demand trend",

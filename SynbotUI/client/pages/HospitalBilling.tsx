@@ -114,14 +114,16 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
 
   // Honour ?tab= so a link can open straight on a patient's account (the HMO desk's "Open full account" lands here,
   // not on the Bills worklist) or their claims.
-  const initialTab = ["bills", "claims", "history", "unbilled", "monthly", "day"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")! : "bills";
+  const initialTab = ["bills", "claims", "history", "unbilled", "monthly", "day"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")!
+    : searchParams.get("status") === "hmo_to_sign" || searchParams.get("payer") === "hmo" ? "claims" : "bills";
   const [tab, setTab] = useState(initialTab);
   // Walkthrough (8 Dec 2026): the cashier works the bills still to collect; a paid bill moves to "Paid today" below.
-  const [billFilter, setBillFilter]     = useState(() => (["all", "hmo_to_sign"].includes(searchParams.get("status") ?? "") ? searchParams.get("status")! : "open"));
+  const [billFilter, setBillFilter]     = useState(() => (searchParams.get("status") === "all" ? "all" : "open"));
   // Royan and Scancare are separate companies: the hospital's bills by default, Scancare's on request
   const [company, setCompany]           = useState(scancare ? "SCANCARE" : "ROYAN");
-  // HMO patients' bills apart from private ones (the HMO desk opens this page on ?payer=hmo)
-  const [payer, setPayer]               = useState<string>(() => (["hmo", "private"].includes(searchParams.get("payer") ?? "") ? searchParams.get("payer")! : "all"));
+  // Bills is what patients pay; HMO Claims is what the HMOs pay (client, 18 Dec 2026)
+  const [hmoView, setHmoView]           = useState<"hmo_to_sign" | "hmo_signed" | "hmo_all" | "sent">("hmo_to_sign");
+  const [hmoName, setHmoName]           = useState("");
   // Inpatient vs outpatient billing queues, so the cashier can work one at a time
   const [care, setCare]                 = useState<string>(() => (["ipd", "opd"].includes(searchParams.get("care") ?? "") ? searchParams.get("care")! : "all"));
   const [claimFilter, setClaimFilter]   = useState("all");
@@ -159,21 +161,35 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
 
   // Queries
   const { data: billsData, isLoading: billsLoading, refetch: refetchBills, isFetching: billingFetching } = useQuery({
-    queryKey: ["hospital-bills", status, patientIdFilter, company, payer, care, term, clinic],
+    queryKey: ["hospital-bills", status, patientIdFilter, company, care, term, clinic],
     queryFn: () => api.hospital.billing.listBills({
       ...(company !== "ALL" && { entity: company }),
-      ...(payer !== "all" && { payer }),
+      ...(!patientIdFilter && { private_only: true }),       // one patient's page shows every bill of theirs
       ...(care !== "all" && { care }),
       ...(status && { status }),
       ...(term && { q: term, limit: 100 }),
       ...(clinic && { clinic }),
-      ...((status === "open" || status === "hmo_to_sign") && { limit: 500 }),
+      ...(status === "open" && { limit: 500 }),
       ...(patientIdFilter && { patient_id: patientIdFilter }),
     }),
     refetchInterval: 60_000,
   });
   const allBills: Bill[] = Array.isArray(billsData?.bills) ? billsData.bills : Array.isArray(billsData) ? billsData : [];
   const bills: Bill[] = status === "open" ? allBills.filter((b) => (OPEN_BILL_STATUSES as readonly string[]).includes(String(b.status))) : allBills;
+  const { data: hmoData, isLoading: hmoLoading, refetch: refetchHmo } = useQuery({
+    queryKey: ["hospital-bills", "hmo", hmoView, patientIdFilter, company, care, term, clinic],
+    queryFn: () => api.hospital.billing.listBills({
+      // a search looks through every HMO bill, signed or not
+      status: term || hmoView === "sent" ? "hmo_all" : hmoView, limit: 500,
+      ...(company !== "ALL" && { entity: company }), ...(care !== "all" && { care }), ...(term && { q: term }),
+      ...(clinic && { clinic }), ...(patientIdFilter && { patient_id: patientIdFilter }),
+    }),
+    refetchInterval: 60_000,
+    enabled: (tab === "claims" && hmoView !== "sent") || !!term,
+  });
+  const everyHmoBill: any[] = Array.isArray(hmoData?.bills) ? hmoData.bills : [];
+  const hmoNames = Array.from(new Set(everyHmoBill.map((b) => b.hmo_name).filter(Boolean))).sort() as string[];
+  const hmoBills = everyHmoBill.filter((b) => !hmoName || b.hmo_name === hmoName);
   const { data: paidData } = useQuery({
     queryKey: ["hospital-bills", "paid-today", company],
     queryFn: () => api.hospital.billing.listBills({ ...(company !== "ALL" && { entity: company }), status: "paid" }),
@@ -187,7 +203,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   const { data: claimsData, isLoading: claimsLoading, refetch: refetchClaims } = useQuery({
     queryKey: ["hospital-hmo-claims", claimFilter, company],
     queryFn: () => api.hospital.billing.listClaims({ ...(claimFilter !== "all" && { status: claimFilter }), ...(company !== "ALL" && { entity: company }) }),
-    enabled: tab === "claims",
+    enabled: tab === "claims" && hmoView === "sent",
     refetchInterval: 120_000,
   });
   const claims: HmoClaim[] = Array.isArray(claimsData?.claims) ? claimsData.claims : Array.isArray(claimsData) ? claimsData : [];
@@ -240,6 +256,24 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
     refetchInterval: 60_000,
   });
   const stats = statsData ?? {};
+
+  const careChoice = (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-muted-foreground">Queue</span>
+              <div className="inline-flex rounded-md border bg-background p-0.5">
+                {[["all", "All"], ["opd", "Outpatient"], ["ipd", "Inpatient"]].map(([v, l]) => (
+                  <button key={v} onClick={() => setCare(v)}
+                    className={cn("h-7 rounded px-3 text-xs font-medium transition-colors",
+                      care === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+  );
+  const companyChoice = !scancare && <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
+                <option value="ROYAN">Royan Hospital bills</option><option value="SCANCARE">Scancare bills</option><option value="ALL">Both companies</option>
+              </select>;
 
   const body = (
     <motion.div className="space-y-6" {...motionTransitions.fadeInUp}>
@@ -294,7 +328,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               {patientIdFilter ? "Bills, payments and claims for this patient" : scancare ? "Scancare's own bills, payments and claims, apart from the hospital's" : "Bills, payments, and HMO claims management"}
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => { void refetchBills(); void refetchClaims(); void refetchUnbilled(); }} disabled={billingFetching} className="gap-2">
+          <Button variant="outline" size="sm" onClick={() => { void refetchBills(); void refetchClaims(); void refetchHmo(); void refetchUnbilled(); }} disabled={billingFetching} className="gap-2">
             <RefreshCw className={cn("h-3.5 w-3.5", billingFetching && "animate-spin")} /> Refresh
           </Button>
         </div>
@@ -310,9 +344,9 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           { label: "Bills not paid",     value: stats.pending_count ?? 0,       icon: <ReceiptText className="h-4 w-4" />,  color: "text-yellow-400" },
           { label: "Part paid",     value: stats.partial_count ?? 0,       icon: <AlertCircle className="h-4 w-4" />,  color: "text-blue-400"   },
           { label: "Disputed",    value: stats.disputed_count ?? 0,      icon: <AlertTriangle className="h-4 w-4" />, color: "text-orange-400" },
-          { label: "HMO claims to confirm", value: stats.hmo_to_confirm ?? 0, to: "/hospital/hmo?tab=desk",  icon: <Building className="h-4 w-4" />,     color: "text-purple-400" },
+          { label: "HMO forms to sign", value: stats.hmo_to_sign ?? 0, go: () => { setTab("claims"); setHmoView("hmo_to_sign"); },   icon: <Building className="h-4 w-4" />,     color: "text-purple-400" },
         ].map((k: any) => (
-          <Card key={k.label} className={cn("shadow-sm", k.to && "cursor-pointer hover:border-primary/40")} onClick={k.to ? () => navigate(k.to) : undefined} title={k.to ? "Signed claims forms waiting for the HMO officer" : undefined}>
+          <Card key={k.label} className={cn("shadow-sm", k.go && "cursor-pointer hover:border-primary/40")} onClick={k.go} title={k.go ? "Open the HMO bills the patient has not signed for" : undefined}>
             <CardContent className="p-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -360,7 +394,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
         <div className="relative min-w-[16rem] flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input className="h-10 pl-9 pr-9" aria-label="Find a patient or a bill" placeholder="Find a patient: name, hospital number, card number, phone, ticket or bill number"
-            value={typed} onChange={(e) => { setTyped(e.target.value); if (!["bills", "unbilled", "monthly"].includes(tab)) setTab("bills"); }} />
+            value={typed} onChange={(e) => { setTyped(e.target.value); if (!["bills", "claims", "unbilled", "monthly"].includes(tab)) setTab("bills"); }} />
           {typed && <button type="button" aria-label="Clear the search" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setTyped("")}><X className="h-4 w-4" /></button>}
         </div>
         {!scancare && (
@@ -370,7 +404,9 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
         )}
       </div>
       {term && tab === "bills" && (
-        <p className="!mt-2 text-xs text-muted-foreground">{status ? status === "hmo_to_sign" ? "Only HMO bills waiting for the claims form to be signed." : `Only bills that are ${status.replace(/_/g, " ")}.` : "Every bill, paid ones included."}
+        <p className="!mt-2 text-xs text-muted-foreground">{status ? `Only bills that are ${status.replace(/_/g, " ")}.` : "Every bill the patient pays, paid ones included."}
+          {hmoBills.length > 0 && <> <button type="button" className="font-semibold text-primary underline" onClick={() => setTab("claims")}>
+            {hmoBills.length} HMO bill{hmoBills.length === 1 ? "" : "s"} also found</button></>}
           {unbilled.length > 0 && <> <button type="button" className="font-semibold text-primary underline" onClick={() => setTab("unbilled")}>
             {unbilled.length} visit{unbilled.length === 1 ? "" : "s"} also waiting for a bill</button></>}</p>
       )}
@@ -402,42 +438,26 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
         <TabsContent value="bills" className="space-y-4">
           {/* One toolbar: queue (inpatient / outpatient), status, payer and company, evenly spaced. */}
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/30 px-3 py-2.5">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">Queue</span>
-              <div className="inline-flex rounded-md border bg-background p-0.5">
-                {[["all", "All"], ["opd", "Outpatient"], ["ipd", "Inpatient"]].map(([v, l]) => (
-                  <button key={v} onClick={() => setCare(v)}
-                    className={cn("h-7 rounded px-3 text-xs font-medium transition-colors",
-                      care === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-            </div>
+            {careChoice}
             <div className="h-6 w-px bg-border max-sm:hidden" />
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="mr-0.5 text-xs font-semibold text-muted-foreground">Status</span>
-              {["open", "hmo_to_sign", "all", ...BILL_STATUSES].map(s => (
+              {["open", "all", ...BILL_STATUSES].map(s => (
                 <button key={s} onClick={() => setBillFilter(s)}
                   className={cn("h-7 rounded-full border px-3 text-xs capitalize transition-colors",
                     billFilter === s ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
-                  {s === "all" ? "All" : s === "open" ? "To collect" : s === "hmo_to_sign" ? `HMO, not signed yet${stats.hmo_to_sign ? ` (${stats.hmo_to_sign})` : ""}` : s.replace(/_/g, " ")}
+                  {s === "all" ? "All" : s === "open" ? "To collect" : s.replace(/_/g, " ")}
                 </button>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              <select className="h-8 rounded-md border bg-background px-2 text-xs" value={payer} onChange={(e) => setPayer(e.target.value)}>
-                <option value="all">All patients</option><option value="hmo">HMO patients</option><option value="private">Private patients</option>
-              </select>
-              {!scancare && <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
-                <option value="ROYAN">Royan Hospital bills</option><option value="SCANCARE">Scancare bills</option><option value="ALL">Both companies</option>
-              </select>}
+              {companyChoice}
             </div>
           </div>
-          {!term && !patientIdFilter && (status === "open" || status === "hmo_to_sign") && (
+          {!term && !patientIdFilter && status === "open" && (
             <p className="text-xs text-muted-foreground">
-              {status === "open" ? "Only bills with money to take from the patient." : "The HMO pays all of these. The patient only has to sign the claims form."}
-              {" "}Once signed, an HMO patient goes to the <Link to="/hospital/hmo?tab=desk" className="font-semibold text-primary underline">HMO Desk</Link> to be confirmed{stats.hmo_to_confirm ? ` (${stats.hmo_to_confirm} there now)` : ""}.
+              Only bills with money to take from the patient. What the HMOs pay is under{" "}
+              <button type="button" className="font-semibold text-primary underline" onClick={() => setTab("claims")}>HMO Claims</button>.
             </p>
           )}
           <Card>
@@ -456,9 +476,39 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           )}
         </TabsContent>
 
-        {/* HMO Claims tab */}
+        {/* HMO Claims tab: the bills the HMOs pay, outpatient and inpatient (client, 18 Dec 2026) */}
         <TabsContent value="claims" className="space-y-4">
-          <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-lg border bg-muted/30 px-3 py-2.5">
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/30 px-3 py-2.5" data-tour-id="billing-claims-filters">
+            {careChoice}
+            <div className="h-6 w-px bg-border max-sm:hidden" />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {([["hmo_to_sign", `Not signed yet${stats.hmo_to_sign ? ` (${stats.hmo_to_sign})` : ""}`], ["hmo_signed", "Signed"], ["hmo_all", "All"], ["sent", "Claims sent"]] as const).map(([v, l]) => (
+                <button key={v} onClick={() => setHmoView(v)} aria-pressed={hmoView === v}
+                  className={cn("h-7 rounded-full border px-3 text-xs transition-colors",
+                    hmoView === v ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{l}</button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              {hmoView !== "sent" && <select aria-label="HMO" className="h-8 max-w-[14rem] rounded-md border bg-background px-2 text-xs" value={hmoName} onChange={(e) => setHmoName(e.target.value)}>
+                <option value="">Every HMO</option>{hmoNames.map((h) => <option key={h} value={h}>{h}</option>)}
+              </select>}
+              {companyChoice}
+            </div>
+          </div>
+          {hmoView !== "sent" ? (
+            <Card>
+              <CardContent className="p-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+                  <p className="text-sm">{hmoView === "hmo_to_sign" ? "The patient still has to sign for these." : hmoView === "hmo_signed" ? "Signed by the patient: the HMO can be asked to pay." : "Every bill an HMO pays, or pays a part of."}</p>
+                  <p className="text-sm">HMO owes on this list <span className="ml-1 text-base font-bold tabular-nums">{naira(hmoBills.reduce((n, b: any) => n + Number(b.hmo_covered ?? 0), 0))}</span></p>
+                </div>
+                {hmoLoading ? <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+                  : <BillsTable claims bills={hmoBills} onOpen={openBill}
+                      empty={term ? <>No HMO bill found for “{term}”.</> : hmoView === "hmo_to_sign" ? "Nobody left to sign." : "No HMO bills here."} />}
+              </CardContent>
+            </Card>
+          ) : <>
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
             <span className="mr-0.5 text-xs font-semibold text-muted-foreground">Status</span>
             {["all", ...CLAIM_STATUSES].map(s => (
               <button key={s} onClick={() => setClaimFilter(s)}
@@ -513,6 +563,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               )}
             </CardContent>
           </Card>
+          </>}
         </TabsContent>
 
         {/* Awaiting Generation tab */}

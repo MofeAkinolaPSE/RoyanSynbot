@@ -314,6 +314,8 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
     }
     if payer is not None and payer["insurance"]:
         bill_data["hmo_id"] = payer["insurance"]["hmo_id"]   # the books and the claim go to this payer
+    elif breakdown["hmo_covered"] > 0:
+        bill_data["hmo_id"] = next((q["insurance"]["hmo_id"] for q in quotes if (q.get("insurance") or {}).get("hmo_id")), None)
     try:
         result = db.table(TABLE_BILLING).insert(bill_data).execute()
     except Exception as exc:
@@ -367,6 +369,7 @@ def list_bills(
     care: Optional[str] = Query(None, description="ipd or opd - split the cashier's queue into inpatient vs outpatient bills"),
     q: Optional[str] = Query(None, max_length=80, description="name, hospital number, card number, phone, ticket or bill number"),
     clinic: Optional[str] = Query(None, description="specialist, immunisation, antenatal or lab_pharmacy"),
+    private_only: bool = Query(False, description="leave out the bills an HMO pays in full"),
     limit: int = Query(50, ge=1, le=500),
     user=Depends(verify_jwt),
 ):
@@ -375,15 +378,17 @@ def list_bills(
     # dropped off the list while the clinic still showed the patient owing (walkthrough, 9 Dec 2026).
     # status=hmo_to_sign: HMO bills with nothing for the patient to pay, until they sign the claims form.
     # Roy's own bills only: Hope's import (259k+ rows) must never crowd out or pass for a bill to act on.
-    if status and status not in ("open", "hmo_to_sign") and status not in BILL_STATUS_ALLOWED:
+    # status=hmo_signed / hmo_all: the HMO Claims tab. private_only: the Bills tab, what patients pay (client, 18 Dec 2026).
+    hmo = status[4:] if status in ("hmo_to_sign", "hmo_signed", "hmo_all") else None
+    if status and status != "open" and not hmo and status not in BILL_STATUS_ALLOWED:
         raise HTTPException(status_code=422, detail=f"Unknown status '{status}'")
     from src.fin.db import q as _q, tx as _tx
     from src.services import cashier_list
     with _tx() as conn:
         # payer and care are worked out from the visit after the rows are read, so more are read when one is set
         ids = cashier_list.find_bills(conn, term=q, clinic=clinic, entity=entity.upper() if entity else None, patient_id=patient_id,
-                                      statuses=["pending", "partial", "disputed"] if status == "open" else None if status == "hmo_to_sign" else [status] if status else None,
-                                      limit=min(limit * 4, 500) if (payer or care) else limit, to_collect=status == "open", hmo_to_sign=status == "hmo_to_sign")
+                                      statuses=["pending", "partial", "disputed"] if status == "open" else None if hmo else [status] if status else None,
+                                      limit=min(limit * 4, 500) if (payer or care) else limit, to_collect=status == "open", hmo=hmo, private_only=private_only)
         paid: dict = {}
         for p in _q(conn, "SELECT billing_id, amount, status FROM royan_payments WHERE billing_id = ANY(%s)", (ids or [-1],)):
             paid.setdefault(p["billing_id"], []).append(p)
@@ -1778,6 +1783,8 @@ def _hmo_officer(who: Optional[str]) -> dict:
     on the claims form (client, 17 Dec 2026)."""
     if not who:
         return {}
+    if "@" not in str(who) and str(who).count("-") != 4:   # words ("Signed by the patient"), not a person's id
+        return {"officer_name": who}
     try:
         col = "email" if "@" in str(who) else "user_id"
         st = (db.table("royan_staff").select("id,full_name,designation,role").eq(col, who).limit(1).execute().data or [None])[0]

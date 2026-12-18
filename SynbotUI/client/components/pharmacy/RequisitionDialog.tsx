@@ -1,3 +1,4 @@
+import { NotInStock } from "@/components/pharmacy/NotInStock";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -101,7 +102,8 @@ export function RequisitionDialog({ open, onClose, patient, wardName }: {
                   <span className="shrink-0 text-xs text-muted-foreground">{isDrug(d) ? "Drug" : "Consumable"} · {d.on_hand} in stock</span>
                 </button>
               ))}
-              {!drugs.isFetching && options.length === 0 && <p className="p-2 text-muted-foreground">Nothing found.</p>}
+              {!drugs.isFetching && options.length === 0 && <p className="p-2 text-muted-foreground">Nothing in stock matches.</p>}
+              <NotInStock data={drugs.data} />
             </div>
           )}
         </div>

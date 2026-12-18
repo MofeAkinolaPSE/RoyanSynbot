@@ -62,7 +62,7 @@ const TIER_PILLS = [
 const EMPTY_DRUG_FORM = {
   generic_name: "", brand_name: "", category: "drug", form: "tablet", strength: "", unit: "tablet",
   lead_time_days: "", safety_stock_days: "", reorder_level: "",
-  batch_number: "", quantity_received: "", unit_cost: "", supplier: "", location: "", expiry_date: "", manufacture_date: "",
+  batch_number: "", quantity_received: "", unit_cost: "", selling_price: "", supplier: "", location: "", expiry_date: "", manufacture_date: "",
 };
 
 const EMPTY_REORDER_FORM = { formulary_id: "", drug_name: "", requested_qty: "", ward: "", urgency: "routine", unit: "" };
@@ -76,6 +76,7 @@ export default function Inventory() {
   const [tab, setTab] = useState("stock");
   const [category, setCategory] = useState("");
   const [riskTier, setRiskTier] = useState("");
+  const [stock, setStock] = useState<"live" | "out">("live");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -156,12 +157,13 @@ export default function Inventory() {
   const tierCounts = summary.tier_counts ?? { CRITICAL: 0, WARNING: 0, MONITOR: 0, ADEQUATE: 0 };
 
   const { data: cardsData, isLoading: cardsLoading, refetch: refetchCards } = useQuery({
-    queryKey: ["inventory-cards", category, riskTier, debouncedSearch],
+    queryKey: ["inventory-cards", category, riskTier, debouncedSearch, stock],
     queryFn: () => api.hospital.pharmacy.inventory.cards({
-      category: category || undefined, risk_tier: riskTier || undefined, search: debouncedSearch || undefined,
+      category: category || undefined, risk_tier: (stock === "live" && riskTier) || undefined, search: debouncedSearch || undefined, stock,
     }),
     enabled: tab === "stock",
   });
+  // a drug searched for and not in stock: say so and lead to it, rather than "nothing found"
   const cards: DrugCard[] = cardsData?.cards ?? [];
 
   // Most-dispensed reflects real demand, migrated history included, so trending is not near-empty the way
@@ -212,6 +214,7 @@ export default function Inventory() {
       unit_cost: drugForm.unit_cost ? Number(drugForm.unit_cost) : undefined,
       location: drugForm.location || undefined,
       expiry_date: drugForm.expiry_date || undefined,
+      selling_price: Number(drugForm.selling_price) || undefined,
       manufacture_date: drugForm.manufacture_date || undefined,
       ...invoicePayload(invoice),
     }),
@@ -234,6 +237,7 @@ export default function Inventory() {
       unit_cost: drugForm.unit_cost ? Number(drugForm.unit_cost) : undefined,
       location: drugForm.location || undefined,
       expiry_date: drugForm.expiry_date || undefined,
+      selling_price: Number(drugForm.selling_price) || undefined,
       manufacture_date: drugForm.manufacture_date || undefined,
       ...invoicePayload(invoice),
     }),
@@ -366,8 +370,16 @@ export default function Inventory() {
             )}
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap gap-2">
-              {TIER_PILLS.map(t => (
+            <div className="flex flex-wrap gap-2" data-tour-id="inventory-stock-choice">
+              {([["live", "In stock"], ["out", "Expired or finished"]] as const).map(([v, label]) => (
+                <button key={v} onClick={() => setStock(v)} aria-pressed={stock === v}
+                  className={cn("rounded-full border-2 px-3 py-1 text-xs font-semibold transition-colors",
+                    stock === v ? "border-foreground bg-foreground text-background" : "border-input bg-card text-foreground hover:border-foreground/60")}>
+                  {label}
+                </button>
+              ))}
+              {stock === "live" && <span className="mx-1 w-px self-stretch bg-border" />}
+              {stock === "live" && TIER_PILLS.map(t => (
                 <button key={t.value} onClick={() => setRiskTier(t.value)}
                   className={cn("rounded-full border px-3 py-1 text-xs transition-colors",
                     riskTier === t.value ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
@@ -424,10 +436,13 @@ export default function Inventory() {
           ) : cards.length === 0 ? (
             <Card><CardContent className="py-12 text-center text-muted-foreground">
               <Package className="mx-auto mb-2 h-6 w-6 opacity-30" />
-              No live stock found{debouncedSearch ? ` matching "${debouncedSearch}"` : ""}.
+              {stock === "live" ? "Nothing in stock and in date" : "Nothing expired or finished"}{debouncedSearch ? ` matching "${debouncedSearch}"` : ""}.
+              {stock === "live" && debouncedSearch && <p className="mt-2"><Button size="sm" variant="outline" onClick={() => setStock("out")}>Look in expired or finished</Button></p>}
               {canWrite && <p className="mt-1 text-xs">Add a drug and receive its first batch to get started.</p>}
             </CardContent></Card>
           ) : (
+            <>
+            {stock === "out" && <p className="text-sm text-muted-foreground">These cannot be sold: none is left, or what is left has expired. Press Receive when new stock comes. If the date on the pack is later than ours, open the drug and correct it under Stock.</p>}
             <div data-tour-id="inventory-stock-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {cards.map(card => (
                 <DrugInventoryCard key={card.formulary_id} card={card}
@@ -436,6 +451,7 @@ export default function Inventory() {
                   onRefill={canWrite ? c => { setPanelInitialTab("receive"); setOpenDrugId(c.formulary_id); } : undefined} />
               ))}
             </div>
+            </>
           )}
         </TabsContent>
 
@@ -617,6 +633,11 @@ export default function Inventory() {
               {invoice.free
                 ? <Input disabled value="Free (nil cost)" />
                 : <Input type="number" value={drugForm.unit_cost} onChange={e => setDrugForm(f => ({ ...f, unit_cost: e.target.value }))} />}
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Selling price, for one</Label>
+              <Input type="number" value={drugForm.selling_price} onChange={e => setDrugForm(f => ({ ...f, selling_price: e.target.value }))}
+                placeholder={matchedDrug ? "Empty keeps its price" : ""} />
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Expiry Date</Label>

@@ -370,7 +370,7 @@ export default function Workstation() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <MetricTile label="Pending Bills" value={billingQ.data?.pending_count} icon={Receipt} loading={billingQ.isLoading} color="text-yellow-500" href="/hospital/billing" />
           <MetricTile label="Disputed" value={billingQ.data?.disputed_count} icon={AlertTriangle} loading={billingQ.isLoading} color="text-red-500" href="/hospital/billing" />
-          <MetricTile label="HMO to confirm" value={billingQ.data?.hmo_pending_count} icon={Building2} loading={billingQ.isLoading} href="/hospital/hmo?tab=desk" />
+          <MetricTile label="HMO forms to sign" value={billingQ.data?.hmo_pending_count} icon={Building2} loading={billingQ.isLoading} href="/hospital/billing?tab=claims" />
           <MetricTile label="Total Outstanding" value={billingQ.data?.total_outstanding != null ? `₦${Number(billingQ.data.total_outstanding).toLocaleString()}` : undefined} icon={Receipt} loading={billingQ.isLoading} color="text-red-500" href="/hospital/billing" />
         </div>
       )}

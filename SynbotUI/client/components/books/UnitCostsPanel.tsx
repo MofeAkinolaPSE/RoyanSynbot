@@ -36,7 +36,7 @@ const fromPharmacy = (r: Dict): Row => ({
 });
 
 /** The price a below-cost save needs: the server refuses it unless it is meant, with a reason. */
-const belowCostReason = (what: string, price: number, cost: number): string | null => {
+export const belowCostReason = (what: string, price: number, cost: number): string | null => {
   const why = window.prompt(`${what}: ${naira(price)} is below what the stock cost (${naira(cost)} each) - every sale loses money.\n\nIf this is meant, say why (it is kept with the price). Cancel to check the price again.`);
   return why && why.trim() ? why.trim() : null;
 };
@@ -101,7 +101,7 @@ function PriceReview() {
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1">
           <p className="font-semibold">Prices to confirm: {num(pr.data.count)} drugs{Number(pr.data.below_cost) ? <span className="text-red-700 dark:text-red-400"> · {num(pr.data.below_cost)} below cost</span> : null}</p>
-          <p className="text-sm text-foreground/75">Hope had more than one price for these, or the price is below what the stock cost. The price kept is the one that matches the latest cost; check it against the shelf and confirm, or pick another.</p>
+          <p className="text-sm text-foreground/75">Hope had more than one price for these, or the price is below what the stock cost. The price kept is the one on the batch in stock with the furthest expiry date; check it against the shelf and confirm, or pick another.</p>
         </div>
         <Button variant="outline" onClick={() => setOpen((o) => !o)}>{open ? "Hide" : "Review prices"}</Button>
         {ready > 0 && <Button disabled={busy === "all"} onClick={() => void confirmAll()}>{busy === "all" ? "Confirming…" : `Confirm all ${num(ready)}`}</Button>}
@@ -180,7 +180,10 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
   const st = useQuery<Dict[]>({ queryKey: ["books", "unit-costs-store", dept], queryFn: () => books.get(`/inventory/departments/${dept}`), enabled: !pharmacy, staleTime: 0 });
   const isLoading = pharmacy ? ph.isLoading : st.isLoading;
   const error = pharmacy ? ph.error : st.error;
-  const all: Row[] = pharmacy ? (ph.data?.lines ?? []).map(fromPharmacy) : (st.data ?? []).map(fromStore);
+  const every: Row[] = pharmacy ? (ph.data?.lines ?? []).map(fromPharmacy) : (st.data ?? []).map(fromStore);
+  // expired batches are not for sale: kept out of the list and the totals, and shown on their own when asked for
+  const gone = every.filter((r) => r.expired);
+  const all: Row[] = every.filter((r) => !r.expired);
   const loaded = pharmacy ? !!ph.data : !!st.data;
 
   const match = (r: Row) => {
@@ -190,7 +193,7 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
     if (show === "notinbooks") return !r.in_books;
     return true;
   };
-  const rows = all.filter((r) => (!filter || `${r.name} ${r.batch ?? ""} ${r.code ?? ""}`.toLowerCase().includes(filter.toLowerCase())) && match(r));
+  const rows = (show === "expired" ? gone : all).filter((r) => (!filter || `${r.name} ${r.batch ?? ""} ${r.code ?? ""}`.toLowerCase().includes(filter.toLowerCase())) && match(r));
   const atCost = all.reduce((s, r) => s + r.qty * (r.unit_cost ?? 0), 0);
   const priced = all.filter((r) => r.price != null);
   const atPrice = priced.reduce((s, r) => s + r.qty * (r.price ?? 0), 0);
@@ -332,7 +335,7 @@ export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <Input className="h-11 w-72 text-base" placeholder={pharmacy ? "Find a drug, batch or code" : "Find an item or batch"} value={filter} onChange={(e) => setFilter(e.target.value)} />
         <select className="h-11 rounded-md border-2 bg-background px-3 text-base font-medium" value={show} onChange={(e) => setShow(e.target.value)}>
-          <option value="">All batches ({all.length})</option><option value="nocost">Without a unit cost ({noCost})</option>
+          <option value="">In date ({all.length})</option><option value="expired">Expired ({gone.length})</option><option value="nocost">Without a unit cost ({noCost})</option>
           <option value="noprice">Without a selling price</option><option value="loss">Selling at or below cost</option>
           <option value="notinbooks">Not in the books yet ({notInBooks})</option>
         </select>

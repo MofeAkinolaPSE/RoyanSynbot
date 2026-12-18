@@ -4,11 +4,7 @@ import { useFind } from "@/components/shared/FindBox";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import {
-  BadgeCheck, CheckCircle2, Clock, FileSignature, FileText, FlaskConical, KeyRound, Loader2, Pill, ReceiptText,
-  RefreshCw, ShieldCheck, Users,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { CheckCircle2, FileSignature, FileText, FlaskConical, KeyRound, Loader2, ReceiptText, RefreshCw, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -20,7 +16,7 @@ import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
 import { HmoVisitList } from "@/components/hmo/HmoVisitList";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
-import { HmoCover } from "@/components/hmo/HmoCover";
+import { EarlierUnsignedOf } from "@/components/hmo/EarlierUnsigned";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import { encounterStatusLabel } from "@/lib/encounter-status";
 import { motionTransitions } from "@/lib/motion";
@@ -34,7 +30,7 @@ import { cn } from "@/lib/utils";
  * the patient signs on the signature pad and the officer checks before it goes to the HMO.
  */
 
-type Drug = { id: number; drug: string; dosage?: string; duration?: string; quantity?: number; dispensed: boolean; dispensed_at?: string; dispensed_by?: string; cost: number; approval_status?: string };
+type Drug = { status?: string; id: number; drug: string; dosage?: string; duration?: string; quantity?: number; dispensed: boolean; dispensed_at?: string; dispensed_by?: string; cost: number; approval_status?: string };
 type Row = {
   encounter_id: number; queue_number?: string; status: string; arrived_at?: string; discharged_at?: string; doctor?: string;
   chief_complaint?: string; patient_id: number; mrn: string; patient_name: string; hmo_name?: string; membership_id?: string;
@@ -45,6 +41,8 @@ type Row = {
   verified_at?: string; verified_by?: string; verify_note?: string;
 };
 
+type View = "queue" | "to_sign" | "signed" | "approvals";
+
 const LAB_DONE = new Set(["resulted", "verified", "completed"]);
 const when = (t?: string) => (t ? new Date(t).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
@@ -54,6 +52,8 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
   const [days, setDays] = useState(0);   // discharged today; the list starts clean each morning
   const [openId, setOpenId] = useState<number | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [view, setView] = useState<View>("queue");
+  const [more, setMore] = useState(false);
   const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["hmo-desk", days],
     queryFn: () => api.hospital.coverage.hmoDesk(days),
@@ -74,102 +74,39 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
     if (v) setDays((d) => Math.min(92, Math.max(d, Math.ceil((Date.now() - new Date(`${v}T00:00`).getTime()) / 86_400_000))));
   };
   const filtered = Object.values(f).some(Boolean);
-  // signed = they have had everything and agree: only the officer's confirmation is left (client, 17 Dec 2026)
-  const waiting = (r: Row) => r.bills.length > 0 && r.signed && !r.verified_at;
-  const toConfirm = kept.filter(waiting);
-  const active = kept.filter((r) => r.status !== "discharged" && !waiting(r));
-  const done = kept.filter((r) => r.status === "discharged" && !waiting(r));
+  // Once the patient has signed, the claim is settled: nobody confirms it again (client, 18 Dec 2026).
+  const groups: Record<View, Row[]> = {
+    queue: kept.filter((r) => r.status !== "discharged"),
+    to_sign: kept.filter((r) => !r.signed && r.hmo_share > 0),
+    signed: kept.filter((r) => r.signed).sort((a, b) => String(b.signed_at ?? "").localeCompare(String(a.signed_at ?? ""))),
+    approvals: kept.filter((r) => r.approvals_pending > 0),
+  };
   const open = rows.find((r) => r.encounter_id === openId) ?? null;
+  const owed = groups.signed.reduce((n, r) => n + r.hmo_share, 0);
+  // what is still open on the visit, said on the row
+  const look = (r: Row) => [r.patient_owes > 0 && `patient still owes ${naira(r.patient_owes)}`,
+    r.drugs.some((d) => !d.dispensed && !["cancelled", "returned"].includes(d.status)) && "a drug is not given yet"].filter(Boolean).join(", ");
 
-  const { toast } = useToast();
-  const qc = useQueryClient();
-  // what would make an officer look before confirming
-  const look = (r: Row) => [r.patient_owes > 0 && `patient still owes ${naira(r.patient_owes)}`, r.approvals_pending > 0 && "an approval is pending",
-    r.drugs.some((d: any) => !d.dispensed && !["cancelled", "returned"].includes(d.status)) && "a drug is not given yet"].filter(Boolean).join(", ");
-  const clear = toConfirm.filter((r) => !look(r));
-  const confirmMut = useMutation({
-    mutationFn: async (list: Row[]) => {
-      let ok = 0; const bad: string[] = [];
-      for (const r of list) { try { await api.hospital.coverage.hmoDeskVerify(r.encounter_id, true); ok += 1; } catch (e: any) { bad.push(`${r.patient_name}: ${e?.message ?? "not saved"}`); } }
-      return { ok, bad };
-    },
-    onSuccess: ({ ok, bad }) => {
-      if (ok) toast({ title: `${ok} claim${ok === 1 ? "" : "s"} confirmed` });
-      if (bad.length) toast({ title: `${bad.length} not confirmed`, description: bad.join("; "), variant: "destructive" });
-      void qc.invalidateQueries({ queryKey: ["hmo-desk"] });
-      void qc.invalidateQueries({ queryKey: ["hospital-billing-stats"] });
-    },
-  });
-
-  const kpis = [
-    { label: "HMO patients on the queue", value: s.on_queue ?? 0, icon: <Users className="h-4 w-4" /> },
-    { label: "Waiting on pharmacy", value: s.awaiting_pharmacy ?? 0, icon: <Pill className="h-4 w-4" /> },
-    { label: "Claims form to sign", value: s.to_sign ?? 0, icon: <FileSignature className="h-4 w-4" /> },
-    { label: "Claims to confirm", value: s.to_verify ?? 0, icon: <BadgeCheck className="h-4 w-4" /> },
-    { label: "Services to check", value: s.services_to_check ?? 0, icon: <ShieldCheck className="h-4 w-4" /> },
-    { label: "Approvals pending", value: s.approvals_pending ?? 0, icon: <KeyRound className="h-4 w-4" /> },
-    { label: "HMO share (on this list)", value: naira(s.hmo_share ?? 0), icon: <ShieldCheck className="h-4 w-4" /> },
+  const tiles: { key: View; label: string; icon: JSX.Element; sub: string }[] = [
+    { key: "queue", label: "On the queue now", icon: <Users className="h-4 w-4" />, sub: s.awaiting_pharmacy ? `${s.awaiting_pharmacy} waiting on pharmacy` : "HMO patients in the hospital" },
+    { key: "to_sign", label: "Still to sign", icon: <FileSignature className="h-4 w-4" />, sub: "also from earlier days" },
+    { key: "signed", label: "Signed", icon: <CheckCircle2 className="h-4 w-4" />, sub: `the HMOs owe ${naira(owed)}` },
+    { key: "approvals", label: "Approvals to answer", icon: <KeyRound className="h-4 w-4" />, sub: "asked for, waiting for the HMO" },
   ];
-
-  const table = (list: Row[], empty: string) => (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Queue</TableHead><TableHead>Came in</TableHead><TableHead>Patient</TableHead><TableHead>HMO · card</TableHead><TableHead>Where</TableHead>
-          <TableHead>Services</TableHead><TableHead className="text-right">HMO share</TableHead><TableHead className="text-right">Patient owes</TableHead>
-          <TableHead>Claims form</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {list.length === 0 ? (
-          <TableRow><TableCell colSpan={9} className="py-8 text-center text-foreground/70">{empty}</TableCell></TableRow>
-        ) : list.map((r) => {
-          const labsDone = r.labs.filter((l) => LAB_DONE.has(l.status)).length;
-          return (
-            <TableRow key={r.encounter_id} className="cursor-pointer hover:bg-muted/60" onClick={() => setOpenId(r.encounter_id)}>
-              <TableCell className="font-mono text-sm font-semibold">{r.queue_number ?? "—"}</TableCell>
-              <TableCell className="whitespace-nowrap text-sm">{r.arrived_at ? <>{new Date(r.arrived_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}<div className="text-xs text-foreground/70">{new Date(r.arrived_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div></> : "—"}</TableCell>
-              <TableCell><div className="font-semibold">{r.patient_name}</div><div className="font-mono text-xs text-foreground/70"><Mrn v={r.mrn} /></div>
-                {r.date_of_birth && <div className="text-xs text-foreground/70">born {new Date(r.date_of_birth).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</div>}</TableCell>
-              <TableCell><div className="font-medium">{r.hmo_name ?? "—"}</div><div className="font-mono text-xs text-foreground/70">{r.membership_id ?? "no card no."}</div></TableCell>
-              <TableCell><Badge variant="outline" className="whitespace-nowrap text-xs">{encounterStatusLabel(r.status)}</Badge>
-                {r.approvals_pending > 0 && <div className="mt-1 text-xs font-semibold text-orange-700">{r.approvals_pending} approval{r.approvals_pending > 1 ? "s" : ""} pending</div>}</TableCell>
-              <TableCell className="text-xs">
-                {r.labs.length > 0 && <div>Lab {labsDone}/{r.labs.length} back</div>}
-                {r.drugs.length > 0 && <div className={r.drugs_dispensed < r.drugs.length ? "font-semibold text-amber-700" : "text-green-700"}>Drugs {r.drugs_dispensed}/{r.drugs.length} dispensed</div>}
-                {!r.labs.length && !r.drugs.length && <span className="text-foreground/70">Consultation</span>}
-              </TableCell>
-              <TableCell className="text-right font-semibold">{naira(r.hmo_share)}</TableCell>
-              <TableCell className={cn("text-right", r.patient_owes > 0 ? "font-semibold text-red-700" : "text-foreground/70")}>{naira(r.patient_owes)}</TableCell>
-              <TableCell className="text-xs">
-                {!r.bills.length ? <span className="text-foreground/70">No bill yet</span> : (
-                  <div className="space-y-0.5">
-                    <div className={r.signed ? "font-medium text-green-700" : "text-amber-700"}>{r.signed ? "✓ Complete" : "Patient to sign"}</div>
-                    <div className={r.verified_at ? "text-green-700" : "text-foreground/70"}>{r.verified_at ? "✓ Confirmed" : r.signed ? "To confirm" : ""}</div>
-                  </div>
-                )}
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
-  );
+  const empty: Record<View, string> = {
+    queue: "No HMO patients in the hospital right now.", to_sign: "Nobody left to sign.",
+    signed: "No signed claims in this period.", approvals: "No approvals waiting.",
+  };
+  const list = groups[view];
 
   return (
-    <motion.div className="space-y-5" {...motionTransitions.fadeInUp}>
+    <motion.div className="space-y-4" {...motionTransitions.fadeInUp}>
       <ClaimsHistorySheet open={historyOpen} onOpenChange={setHistoryOpen} />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        {embedded ? (
-          <p className="text-sm text-foreground/75">The HMO patients on today's queue: services, drugs dispensed, bills and the Royan claims form. Eligibility and the patient's package are confirmed on the HMO's own platform.</p>
-        ) : (
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">HMO Desk</h1>
-            <p className="text-sm text-foreground/75">The HMO patients on today's queue: services, drugs dispensed, bills and the Royan claims form.</p>
-          </div>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {embedded ? <p className="text-sm text-foreground/75">A claim is settled when the patient signs. There is nothing to confirm after that.</p>
+          : <h1 className="text-2xl font-bold tracking-tight">HMO Desk</h1>}
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/billing?payer=hmo&status=all")}><ReceiptText className="h-4 w-4" /> HMO bills</Button>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/hospital/billing?tab=claims")}><ReceiptText className="h-4 w-4" /> HMO bills</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setHistoryOpen(true)}><FileText className="h-4 w-4" /> Claims history</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => void refetch()}>
             <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} /> Refresh
@@ -177,12 +114,14 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        {kpis.map((k) => (
-          <Card key={k.label}><CardContent className="p-3">
-            <div className="flex items-center justify-between text-xs font-medium text-foreground/75">{k.label}<span className="text-primary">{k.icon}</span></div>
-            <div className="mt-1 text-xl font-bold">{k.value}</div>
-          </CardContent></Card>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="tablist" data-tour-id="hmo-desk-tiles">
+        {tiles.map((t) => (
+          <button key={t.key} type="button" role="tab" aria-selected={view === t.key} onClick={() => setView(t.key)}
+            className={cn("rounded-lg border-2 bg-card p-3 text-left transition-colors", view === t.key ? "border-primary bg-primary/[0.06]" : "border-border hover:border-primary/50")}>
+            <span className="flex items-center justify-between text-sm font-semibold">{t.label}<span className="text-primary">{t.icon}</span></span>
+            <span className="mt-1 block text-2xl font-bold tabular-nums">{isLoading ? "…" : groups[t.key].length}</span>
+            <span className="block text-xs text-foreground/70">{t.sub}</span>
+          </button>
         ))}
       </div>
 
@@ -190,60 +129,66 @@ export default function HMODesk({ embedded = false }: { embedded?: boolean }) {
         {find.box}
         <label className="text-xs font-medium text-foreground/75">HMO
           <select className="mt-1 block h-9 w-52 rounded-md border bg-background px-2 text-sm text-foreground" value={f.hmo} onChange={(e) => setF({ ...f, hmo: e.target.value })}>
-            <option value="">Every HMO ({rows.length})</option>{hmos.map(([h, n]) => <option key={h} value={h}>{h} ({n})</option>)}</select></label>
-        <label className="text-xs font-medium text-foreground/75">Came from<Input type="date" className="mt-1 h-9 w-[150px]" value={f.from} max={f.to || undefined} onChange={(e) => pickFrom(e.target.value)} /></label>
-        <label className="text-xs font-medium text-foreground/75">to<Input type="date" className="mt-1 h-9 w-[150px]" value={f.to} min={f.from || undefined} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
-        <label className="text-xs font-medium text-foreground/75">Date of birth<Input type="date" className="mt-1 h-9 w-[150px]" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} /></label>
-        {filtered && <Button size="sm" variant="ghost" className="h-9" onClick={() => setF(none)}>Clear</Button>}
-      </div>
-      <Card className={toConfirm.length ? "border-green-600/40" : undefined} data-tour-id="hmo-to-confirm"><CardContent className="p-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
-          <div><p className="text-sm font-semibold">Signed, to confirm ({toConfirm.length})</p>
-            <p className="text-xs text-foreground/70">The patient has signed the claims form. Check it and confirm. They stay here until you do, also after they go home.</p></div>
-          {clear.length > 1 && <Button size="sm" disabled={confirmMut.isPending} onClick={() => { if (window.confirm(`Confirm ${clear.length} signed claims with nothing outstanding?`)) confirmMut.mutate(clear); }}>
-            {confirmMut.isPending ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <BadgeCheck className="mr-1.5 h-4 w-4" />}Confirm all {clear.length}</Button>}
-        </div>
-        {toConfirm.length === 0 ? <p className="py-6 text-center text-sm text-foreground/70">{isLoading ? "Loading…" : find.term || filtered ? "No signed claim matches." : "Nothing waiting. A claim comes here as soon as the patient signs."}</p> : (
-          <Table>
-            <TableHeader><TableRow><TableHead>Patient</TableHead><TableHead>HMO · card</TableHead><TableHead>Signed</TableHead><TableHead className="text-right">HMO share</TableHead><TableHead /></TableRow></TableHeader>
-            <TableBody>
-              {toConfirm.map((r) => (
-                <TableRow key={r.encounter_id} className="cursor-pointer hover:bg-muted/60" onClick={() => setOpenId(r.encounter_id)}>
-                  <TableCell><div className="font-semibold">{r.patient_name}</div><div className="font-mono text-xs text-foreground/70"><Mrn v={r.mrn} />{r.queue_number ? ` · ${r.queue_number}` : ""}</div>
-                    {look(r) && <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">Check first: {look(r)}</div>}</TableCell>
-                  <TableCell><div className="font-medium">{r.hmo_name ?? "—"}</div><div className="font-mono text-xs text-foreground/70">{r.membership_id ?? "no card no."}</div></TableCell>
-                  <TableCell className="whitespace-nowrap text-xs">{when(r.signed_at) || "At the pharmacy"}</TableCell>
-                  <TableCell className="text-right font-semibold">{naira(r.hmo_share)}</TableCell>
-                  <TableCell className="w-[1%] whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
-                    <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => window.open(`#/hospital/encounter/${r.encounter_id}/claims-form`, "_blank")}>Claims form</Button>
-                    <Button size="sm" variant={look(r) ? "outline" : "default"} className="h-8 text-xs" disabled={confirmMut.isPending} onClick={() => confirmMut.mutate([r])}>Confirm</Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent></Card>
-
-      <Card><CardContent className="p-0">
-        <div className="border-b px-4 py-2.5 text-sm font-semibold">On the queue now ({active.length})</div>
-        {isLoading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
-          : table(active, find.term || filtered ? "Nobody on the queue matches." : "No HMO patients on the queue right now.")}
-      </CardContent></Card>
-
-      <Card><CardContent className="p-0">
-        <div className="flex items-center justify-between border-b px-4 py-2.5">
-          <span className="text-sm font-semibold">Discharged {days === 0 ? "today" : `- last ${days} days`} ({done.length})</span>
-          <select className="h-8 rounded-md border bg-background px-2 text-xs" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            <option value="">Every HMO</option>{hmos.map(([h, n]) => <option key={h} value={h}>{h} ({n})</option>)}</select></label>
+        {view === "signed" && <label className="text-xs font-medium text-foreground/75">Period
+          <select className="mt-1 block h-9 rounded-md border bg-background px-2 text-sm text-foreground" value={days} onChange={(e) => setDays(Number(e.target.value))}>
             <option value={0}>Today</option><option value={3}>Last 3 days</option><option value={7}>Last 7 days</option><option value={14}>Last 14 days</option><option value={31}>Last month</option><option value={92}>Last 3 months</option>{![0, 3, 7, 14, 31, 92].includes(days) && <option value={days}>Last {days} days</option>}
-          </select>
-        </div>
-        {!isLoading && table(done, "No HMO patients discharged in this period.")}
+          </select></label>}
+        {more || filtered ? <>
+          <label className="text-xs font-medium text-foreground/75">Came from<Input type="date" className="mt-1 h-9" value={f.from} max={f.to || undefined} onChange={(e) => pickFrom(e.target.value)} /></label>
+          <label className="text-xs font-medium text-foreground/75">to<Input type="date" className="mt-1 h-9" value={f.to} min={f.from || undefined} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+          <label className="text-xs font-medium text-foreground/75">Date of birth<Input type="date" className="mt-1 h-9" value={f.dob} onChange={(e) => setF({ ...f, dob: e.target.value })} /></label>
+          <Button size="sm" variant="ghost" className="h-9" onClick={() => { setF(none); setMore(false); }}>Clear</Button>
+        </> : <Button size="sm" variant="ghost" className="h-9" onClick={() => setMore(true)}>By date or date of birth</Button>}
+      </div>
+
+      <Card><CardContent className="p-0">
+        {isLoading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Patient</TableHead><TableHead>HMO · card</TableHead><TableHead>Came in</TableHead><TableHead>Services</TableHead>
+                  <TableHead className="text-right">Billed</TableHead><TableHead className="text-right">HMO owes</TableHead><TableHead>Claims form</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {list.length === 0 ? (
+                  <TableRow><TableCell colSpan={7} className="py-10 text-center text-foreground/70">{find.term || filtered ? "Nobody here matches." : empty[view]}</TableCell></TableRow>
+                ) : list.map((r) => {
+                  const labsDone = r.labs.filter((l) => LAB_DONE.has(l.status)).length;
+                  return (
+                    <TableRow key={r.encounter_id} className="cursor-pointer hover:bg-muted/60" onClick={() => setOpenId(r.encounter_id)}>
+                      <TableCell><div className="font-semibold">{r.patient_name}</div><div className="font-mono text-xs text-foreground/70"><Mrn v={r.mrn} />{r.queue_number ? ` · ${r.queue_number}` : ""}</div></TableCell>
+                      <TableCell><div className="font-medium">{r.hmo_name ?? "—"}</div><div className="font-mono text-xs text-foreground/70">{r.membership_id ?? "no card no."}</div></TableCell>
+                      <TableCell className="whitespace-nowrap text-sm">{when(r.arrived_at) || "—"}
+                        <div className="text-xs text-foreground/70">{encounterStatusLabel(r.status)}</div></TableCell>
+                      <TableCell className="text-xs">
+                        {r.labs.length > 0 && <div>Lab {labsDone} of {r.labs.length} back</div>}
+                        {r.drugs.length > 0 && <div className={r.drugs_dispensed < r.drugs.length ? "font-semibold text-amber-800 dark:text-amber-300" : undefined}>Drugs {r.drugs_dispensed} of {r.drugs.length} given</div>}
+                        {!r.labs.length && !r.drugs.length && <span>Consultation</span>}
+                        {r.approvals_pending > 0 && <div className="font-semibold text-orange-700 dark:text-orange-300">{r.approvals_pending} approval{r.approvals_pending > 1 ? "s" : ""} to answer</div>}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{r.bills.length ? naira(r.billed) : "—"}</TableCell>
+                      <TableCell className="text-right font-semibold tabular-nums">{r.bills.length ? naira(r.hmo_share) : "—"}</TableCell>
+                      <TableCell className="text-xs">
+                        {!r.bills.length ? <span className="text-foreground/70">No bill yet</span>
+                          : r.signed ? <span className="font-semibold text-green-700 dark:text-green-400">Signed{r.signed_at ? ` ${when(r.signed_at)}` : ""}</span>
+                            : r.hmo_share > 0 ? <span className="font-semibold text-amber-800 dark:text-amber-300">Patient to sign</span> : <span className="text-foreground/70">Nothing for the HMO</span>}
+                        {r.signed && look(r) && <div className="text-amber-800 dark:text-amber-300">{look(r)}</div>}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        )}
       </CardContent></Card>
 
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpenId(null)}>
         <SheetContent className={cn(PANEL_WIDTH.wide, "overflow-y-auto")}>
-          {open && <HmoVisitPanel row={open} />}
+          {open && <HmoVisitPanel key={open.encounter_id} row={open} />}
         </SheetContent>
       </Sheet>
     </motion.div>
@@ -255,23 +200,25 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [sig, setSig] = useState<File | null>(null);
+  const [off, setOff] = useState<number[]>([]);
+  const [also, setAlso] = useState<number[]>([]);
   // signed at the pharmacy while this is open: it shows as signed here too, with no second signature (client, 17 Dec 2026)
   const [again, setSigning] = useState(false);
   const signing = !r.signed || again;
-  const refresh = () => void qc.invalidateQueries({ queryKey: ["hmo-desk"] });
-  const fail = (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" });
   const signMut = useMutation({
-    mutationFn: () => api.hospital.coverage.hmoDeskSignature(r.encounter_id, sig!),
-    onSuccess: () => { toast({ title: "Signature saved on the claims form" }); setSig(null); setSigning(false); refresh(); },
-    onError: fail,
-  });
-  const verifyMut = useMutation({
-    mutationFn: (v: boolean) => api.hospital.coverage.hmoDeskVerify(r.encounter_id, v),
-    onSuccess: (_d, v) => { toast({ title: v ? "Claim confirmed" : "Confirmation withdrawn" }); refresh(); },
-    onError: fail,
+    mutationFn: () => api.hospital.coverage.hmoDeskSignature(r.encounter_id, sig!, again ? [] : also),
+    onSuccess: (d: any) => {
+      const n = d?.also_signed?.length ?? 0;
+      toast({ title: "Signed. The claim is settled", description: n ? `${n} earlier visit${n === 1 ? "" : "s"} signed with it.` : undefined });
+      setSig(null); setSigning(false);
+      void qc.invalidateQueries({ queryKey: ["hmo-desk"] });
+      void qc.invalidateQueries({ queryKey: ["hospital-billing-stats"] });
+    },
+    onError: (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" }),
   });
   const [story, setStory] = useState(false);
   const claimsForm = () => r.claim_bill_id && window.open(`#/hospital/billing/${r.claim_bill_id}/invoice?claims=1`, "_blank");
+  const waiting = r.drugs.filter((d) => !d.dispensed && !["cancelled", "returned"].includes(d.status));
 
   if (story) return <EncounterStoryPanel encounterId={r.encounter_id} patientName={r.patient_name} patientMrn={r.mrn} claimsForm onClose={() => setStory(false)} />;
   return (
@@ -279,84 +226,29 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
       <SheetHeader>
         <SheetTitle className="text-lg">{r.patient_name} <span className="font-mono text-sm font-normal text-foreground/70"><Mrn v={r.mrn} /></span></SheetTitle>
         <p className="text-sm">
-          <span className="font-semibold">{r.hmo_name ?? "HMO"}</span> · card <span className="font-mono">{r.membership_id ?? "—"}</span> · {r.queue_number ?? ""} · {encounterStatusLabel(r.status)}
+          <span className="font-semibold">{r.hmo_name ?? "HMO"}</span> · card <span className="font-mono">{r.membership_id ?? "—"}</span> · {encounterStatusLabel(r.status)}
           {r.doctor ? ` · Dr ${r.doctor.replace(/^Dr\.?\s*/i, "")}` : ""}
         </p>
       </SheetHeader>
 
-      <div className="flex flex-wrap gap-2">
-        <Button className="gap-1.5" disabled={!r.claim_bill_id} onClick={claimsForm}><FileText className="h-4 w-4" /> Open Royan claims form</Button>
-        <Button variant="outline" className="gap-1.5" onClick={() => setStory(true)}>See the whole visit</Button>
-        <Button variant="outline" className="gap-1.5" onClick={() => navigate(`/hospital/patients/${r.mrn}`)}>Patient record</Button>
-        {r.approvals_pending > 0 && <Badge variant="outline" className="gap-1.5 border-orange-400 px-2.5 py-1 text-orange-800"><KeyRound className="h-4 w-4" /> {r.approvals_pending} approval(s) to decide - below</Badge>}
+      <div className="grid grid-cols-3 divide-x rounded-lg border bg-muted/30 py-2.5 text-center">
+        {[["Billed", r.billed], ["HMO owes", r.hmo_share], ["Patient owes", r.patient_owes]].map(([k, v]) => (
+          <div key={k as string}><p className="text-xs text-foreground/70">{k}</p><p className="text-base font-bold tabular-nums">{naira(v as number)}</p></div>
+        ))}
       </div>
-      {!r.claim_bill_id && <p className="text-xs text-foreground/75">The claims form opens once the visit has a bill.</p>}
 
-      <section>
-        <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="What the doctor found and ordered" />
-        <p><span className="font-medium">Complaint:</span> {r.chief_complaint || "—"}</p>
-        <p><span className="font-medium">Diagnosis:</span> {r.diagnoses.length ? r.diagnoses.map((d) => `${d.description ?? ""}${d.code ? ` (${d.code})` : ""}`).join("; ") : <span className="text-foreground/70">{r.note?.length ? "not written as a diagnosis; see the note below" : "the doctor has not written a note on this visit yet"}</span>}</p>
-        {(r.note ?? []).filter((n) => n.label !== "Complaint").map((n) => <p key={n.label}><span className="font-medium">{n.label}:</span> {n.text}</p>)}
-        {!!r.note?.length && r.note_by && <p className="text-xs text-foreground/70">Note by {r.note_by}{r.note_at ? `, ${when(r.note_at)}` : ""}</p>}
-        {(r.scans ?? []).length > 0 && <p><span className="font-medium">Scans:</span> {r.scans!.map((l) => `${l.test} - ${l.status === "reported" ? "report out" : String(l.status ?? "").replace(/_/g, " ")}`).join("; ")}</p>}
-        {r.labs.length > 0 && <p><span className="font-medium">Lab:</span> {r.labs.map((l) => `${l.test} - ${LAB_DONE.has(l.status) ? "result out" : l.status.replace(/_/g, " ")}`).join("; ")}</p>}
-      </section>
-
-      <section>
-        <SectionLabel icon={<Pill className="h-3.5 w-3.5" />} label="Drugs (pharmacy sign-off)" />
-        {r.drugs.length === 0 ? <p className="text-foreground/70">No drugs prescribed.</p> : (
-          <table className="w-full">
-            <thead><tr className="text-left text-xs text-foreground/70"><th className="py-1">Drug</th><th>Dosage</th><th>Qty</th><th>Pharmacy</th><th className="text-right">Cost</th></tr></thead>
-            <tbody>
-              {r.drugs.map((d) => (
-                <tr key={d.id} className="border-t">
-                  <td className="py-1.5 font-medium">{d.drug}</td><td>{[d.dosage, d.duration].filter(Boolean).join(" · ")}</td><td>{d.quantity ?? ""}</td>
-                  <td>{d.dispensed
-                    ? <span className="inline-flex items-center gap-1 text-green-700"><CheckCircle2 className="h-3.5 w-3.5" /> Dispensed {when(d.dispensed_at)}</span>
-                    : <span className="inline-flex items-center gap-1 text-amber-700"><Clock className="h-3.5 w-3.5" /> {d.approval_status === "pending" ? "Awaiting approval" : "Waiting at pharmacy"}</span>}</td>
-                  <td className="text-right">{d.cost ? naira(d.cost) : ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      <HmoServicesCheck encounterId={r.encounter_id} title="Services - what the HMO covers (check before the claims form)" />
-      <HmoCover patientId={r.patient_id} encounterId={r.encounter_id} />
-
-      <section>
-        <SectionLabel icon={<ReceiptText className="h-3.5 w-3.5" />} label="Bills" />
-        {r.bills.length === 0 ? <p className="text-foreground/70">No bill yet.</p> : (
-          <table className="w-full">
-            <thead><tr className="text-left text-xs text-foreground/70"><th className="py-1">Bill</th><th className="text-right">Billed</th><th className="text-right">HMO share</th><th className="text-right">Patient owes</th><th>Claim</th><th /></tr></thead>
-            <tbody>
-              {r.bills.map((b) => (
-                <tr key={b.id} className="border-t">
-                  <td className="py-1.5 font-mono text-xs">{b.bill_number}</td>
-                  <td className="text-right">{naira(b.subtotal - b.discount)}</td>
-                  <td className="text-right font-semibold">{naira(b.hmo_covered)}</td>
-                  <td className="text-right">{naira(Math.max(b.patient_balance - b.paid, 0))}</td>
-                  <td className="text-xs capitalize">{b.claim_status ?? "—"}</td>
-                  <td className="text-right"><Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice`, "_blank")}>Invoice</Button></td>
-                </tr>
-              ))}
-              <tr className="border-t font-semibold"><td className="py-1.5">Total</td><td className="text-right">{naira(r.billed)}</td><td className="text-right">{naira(r.hmo_share)}</td><td className="text-right">{naira(r.patient_owes)}</td><td /><td /></tr>
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      <section className="space-y-2">
-        <SectionLabel icon={<FileSignature className="h-3.5 w-3.5" />} label="Patient's signature on the claims form" />
+      <section className="space-y-2" data-tour-id="hmo-desk-sign">
+        <SectionLabel icon={<FileSignature className="h-3.5 w-3.5" />} label="Patient's signature" />
         {r.signed && !signing ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-green-700"><CheckCircle2 className="mr-1 inline h-4 w-4" />Signed{r.signed_at ? ` ${when(r.signed_at)}` : " at the pharmacy"}</span>
-            <Button size="sm" variant="outline" onClick={() => setSigning(true)}>Sign again</Button>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-green-600/40 bg-green-50 p-3 text-green-900 dark:bg-green-950/30 dark:text-green-200">
+            <span className="font-medium"><CheckCircle2 className="mr-1 inline h-4 w-4" />Signed{r.signed_at ? ` ${when(r.signed_at)}` : " at the pharmacy"}. The claim is settled.</span>
+            <Button size="sm" variant="ghost" onClick={() => setSigning(true)}>Sign again</Button>
           </div>
-        ) : (
+        ) : r.hmo_share <= 0 && !again ? <p className="text-foreground/70">Nothing for the HMO to pay yet, so nothing to sign.</p> : (
           <>
-            <p className="text-xs text-foreground/75">The patient signs on the signature pad (or this screen with a finger or stylus); it goes straight onto the claims form.</p>
+            {waiting.length > 0 && <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">Not given yet: {waiting.map((d) => d.drug).join(", ")}. The patient signs for what they received.</p>}
+            {!again && <EarlierUnsignedOf encounterId={r.encounter_id} off={off} onOff={setOff} onAlso={setAlso} />}
+            <p className="text-xs text-foreground/75">The patient signs at the pharmacy tablet, or here.</p>
             <SignaturePad onChange={setSig} />
             <div className="flex gap-2">
               <Button size="sm" disabled={!sig || signMut.isPending} onClick={() => signMut.mutate()}>
@@ -368,22 +260,22 @@ function HmoVisitPanel({ row: r }: { row: Row }) {
         )}
       </section>
 
-      <section className="space-y-2">
-        <SectionLabel icon={<BadgeCheck className="h-3.5 w-3.5" />} label="HMO officer's check" />
-        {r.verified_at ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-green-700"><CheckCircle2 className="mr-1 inline h-4 w-4" />Confirmed {when(r.verified_at)}{r.verified_by ? ` by ${r.verified_by}` : ""}</span>
-            <Button size="sm" variant="ghost" onClick={() => verifyMut.mutate(false)}>Undo</Button>
-          </div>
-        ) : (
-          <Button size="sm" variant="outline" className="gap-1.5" disabled={!r.claim_bill_id || verifyMut.isPending} onClick={() => verifyMut.mutate(true)}>
-            <BadgeCheck className="h-4 w-4" /> I have checked this claim
-          </Button>
-        )}
-        <p className="mt-1 text-xs text-muted-foreground">
-          The claims form is complete once the patient has signed. Your check is kept on record with your name and the time; it does not print on the form.
-        </p>
+      <HmoServicesCheck encounterId={r.encounter_id} title="Services" />
+
+      <section>
+        <SectionLabel icon={<FlaskConical className="h-3.5 w-3.5" />} label="What the doctor found" />
+        <p><span className="font-medium">Complaint:</span> {r.chief_complaint || "—"}</p>
+        <p><span className="font-medium">Diagnosis:</span> {r.diagnoses.length ? r.diagnoses.map((d) => `${d.description ?? ""}${d.code ? ` (${d.code})` : ""}`).join("; ") : <span className="text-foreground/70">{r.note?.length ? "not written as a diagnosis; see the note below" : "not recorded yet"}</span>}</p>
+        {(r.note ?? []).filter((n) => n.label !== "Complaint").map((n) => <p key={n.label}><span className="font-medium">{n.label}:</span> {n.text}</p>)}
+        {!!r.note?.length && r.note_by && <p className="text-xs text-foreground/70">Note by {r.note_by}{r.note_at ? `, ${when(r.note_at)}` : ""}</p>}
       </section>
+
+      <div className="flex flex-wrap gap-2 border-t pt-4">
+        <Button variant="outline" className="gap-1.5" disabled={!r.claim_bill_id} title={r.claim_bill_id ? undefined : "It opens once the visit has a bill"} onClick={claimsForm}><FileText className="h-4 w-4" /> Claims form</Button>
+        <Button variant="outline" onClick={() => setStory(true)}>The whole visit</Button>
+        <Button variant="outline" onClick={() => navigate(`/hospital/patients/${r.mrn}`)}>Patient record</Button>
+        {r.bills.map((b) => <Button key={b.id} variant="ghost" className="font-mono text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice`, "_blank")}>{b.bill_number}</Button>)}
+      </div>
     </div>
   );
 }

@@ -140,6 +140,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   // "2 tablets (500mg)": the doctor set tablets per dose, so the course is per dose x frequency x days
   const courseQty = computeDispenseQuantity(rx.frequency, rx.duration, rx.unit, /^(\d+(?:\.\d+)?)\s+[a-z]+?s?\s*\(/i.exec(String(rx.dosage ?? ""))?.[1]);
   const availableBatches: any[] = data?.available_batches ?? [];
+  const noneInStock = !!data?.resolved_formulary_id && availableBatches.length === 0;      // only stock in date is given out
 
   const returnsByDispensing = new Map<string, number>();
   for (const r of returns) {
@@ -786,6 +787,11 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                           </div>
                         ) : (
                           <>
+                            {noneInStock && (
+                              <p className="col-span-2 rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+                                Not in stock: none on the shelf is in date, so it cannot be dispensed. If you have it, receive it in Inventory or correct its count and expiry date there. To give another drug, change the prescription.
+                              </p>
+                            )}
                             {/* No stock batch on record for this drug: the pack's batch and expiry, only if you want them on record */}
                             <div className="space-y-1">
                               <Label className="text-xs">Batch number <span className="text-muted-foreground">(optional - printed on the pack)</span></Label>
@@ -810,7 +816,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                           onChange={e => setDispenseForm(f => ({ ...f, counselling_notes: e.target.value }))} />
                       )}
                       <Button size="sm" className="w-full gap-1.5" data-tour-id="pharmacy-dispense-button"
-                        disabled={!dispenseForm.quantity_dispensed.trim() || (!isOpen && Number(dispenseForm.quantity_dispensed) > remainingQuantity)
+                        disabled={noneInStock || !dispenseForm.quantity_dispensed.trim() || (!isOpen && Number(dispenseForm.quantity_dispensed) > remainingQuantity)
                           || (isOpen && (!dispenseForm.collected_by.trim() || (dispenseForm.posted_after && !dispenseForm.given_at))) || dispenseMut.isPending}
                         onClick={() => dispenseMut.mutate({})}>
                         {dispenseMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pill className="h-3.5 w-3.5" />}
