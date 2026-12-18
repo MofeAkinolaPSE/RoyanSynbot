@@ -6,7 +6,7 @@
 export function cleanNoteText(s?: string | null): string {
   if (!s) return "";
   return String(s)
-    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<br\s*\/?>(?:\\r\\n|\\n|\r?\n)?/gi, "\n")      // "<br />\r\n" is one line break, not two
     .replace(/\\\\+/g, "/")                  // i\\v -> i/v
     .replace(/\\r\\n|\\n|\\r/g, "\n")         // literal \r\n left by the import
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
