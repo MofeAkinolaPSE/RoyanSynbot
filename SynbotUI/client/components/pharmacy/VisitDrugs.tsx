@@ -22,8 +22,10 @@ export function drugsInWords(drugs: any[]): string {
  * screen. Folded it is one line; open it scrolls on its own, what is still to give first. A ward patient's drugs are
  * issued together to one nurse, and closed together ("Nothing more to give") on what the nurse says the patient received.
  */
-export function VisitDrugs({ drugs, currentId, encounterId, patient, nurse, onPick, onDone, onIssued }: {
+export function VisitDrugs({ drugs, currentId, encounterId, patient, nurse, onPick, onCheckPrice, onDone, onIssued }: {
   drugs: any[]; currentId: string; encounterId?: number | string; patient?: string; nurse?: string;
+  /** A private patient: "To give" opens the price first. */
+  onCheckPrice?: (d: any) => void;
   onPick?: (d: any) => void; onDone: () => void; onIssued?: (nurse: string) => void;
 }) {
   const [asking, setAsking] = useState<"issue" | "finish" | null>(null);
@@ -49,18 +51,21 @@ export function VisitDrugs({ drugs, currentId, encounterId, patient, nurse, onPi
             const current = String(d.id) === currentId;
             const how = [d.dosage ?? d.dose, d.frequency, d.duration].filter((x) => x && x !== "as directed").join(" · ");
             return (
-              <li key={d.id}>
+              <li key={d.id} className={cn("flex items-center", current ? "bg-primary/10" : "hover:bg-muted/50")}>
                 <button type="button" disabled={current || !onPick} onClick={() => onPick?.(d)}
-                  className={cn("flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-sm",
-                    current ? "bg-primary/10 font-semibold" : "hover:bg-muted/50", OVER.includes(d.status) && "opacity-60")}>
-                  <span className="min-w-0 truncate">
+                  className={cn("min-w-0 flex-1 px-3 py-1.5 text-left text-sm",
+                    current && "font-semibold", OVER.includes(d.status) && "opacity-60")}>
+                  <span className="block truncate">
                     <span className={cn("mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold",
                       current ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")}>{idx + 1}</span>
                     {d.drug_name ?? "Drug"}
                     <span className="font-normal text-muted-foreground">{how ? ` · ${how}` : ""}{d.quantity ? ` · × ${Number(d.quantity)}` : ""}</span>
                   </span>
-                  <StatusBadge status={d.status} given={d.given} of={d.quantity} ward={d.is_open} />
                 </button>
+                {onCheckPrice && !d.is_open && (d.status ?? "pending") === "pending" ? (
+                  <button type="button" className="mr-3 shrink-0 rounded hover:ring-2 hover:ring-primary/40" title="Check the price, then give it"
+                    onClick={() => onCheckPrice(d)}><StatusBadge status={d.status} given={d.given} of={d.quantity} ward={d.is_open} /></button>
+                ) : <span className="mr-3 shrink-0"><StatusBadge status={d.status} given={d.given} of={d.quantity} ward={d.is_open} /></span>}
               </li>
             );
           })}

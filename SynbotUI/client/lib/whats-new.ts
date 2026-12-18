@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.2", title: "Check the price before payment", roles: ["pharmacist"],
+    body: "For a private patient, press To give beside the drug. Roy shows what one sells for, what the patient pays, the cost and the stock. Press Price is right, or type the right price and save: the bill follows, and it becomes the drug's price." },
   { date: "2026-12-18.2", title: "Only medicines in stock are given out", roles: ["pharmacist", "cashier", "doctor", "nurse"],
     body: "A medicine with none on the shelf in date cannot be billed over the counter, dispensed or issued to a ward. The search names it under Not in stock. Doctors still find it, marked not in stock. If the pharmacy has it, they receive it or correct its count and date in Inventory." },
   { date: "2026-12-18.2", title: "Paying privately means our own medicine price", roles: ["pharmacist", "cashier", "hmo", "finance"],

@@ -2348,6 +2348,7 @@ export const api = {
       dispense: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/dispense', 'POST',  p),
       cancel:   (id: string | number, p: Record<string, any> = {}) => sendJson<any>('/pharmacy/prescriptions/' + id + '/cancel',   'POST', p),
       // pharmacy meeting (Dec 2026): the pharmacist changes what is given (the doctor's order is kept), or records it not given
+      confirmRxPrice: (id: string | number) => sendJson<{ ok: boolean; unit_price: number; note?: string | null }>('/pharmacy/prescriptions/' + id + '/confirm-price', 'POST', {}),
       modifyRx: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/modify', 'POST', p),
       /** A drug the patient's HMO does not cover: the patient pays, or the HMO desk asks the HMO. */
       whoPays: (id: string | number, choice: 'patient' | 'ask_hmo', reason?: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/who-pays', 'POST', { choice, reason }),

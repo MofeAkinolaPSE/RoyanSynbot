@@ -26,6 +26,7 @@ import {
   User, Pill, ClipboardList, ShieldAlert, Undo2, PenLine, Eye,
   ExternalLink, HeartPulse, Loader2, XCircle, Percent, Ban
 } from "lucide-react";
+import { PriceCheckDialog } from "@/components/pharmacy/PriceCheckDialog";
 import { RxChangeDialog, orderLine, changedFields } from "@/components/pharmacy/RxChangeDialog";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -140,6 +141,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   // "2 tablets (500mg)": the doctor set tablets per dose, so the course is per dose x frequency x days
   const courseQty = computeDispenseQuantity(rx.frequency, rx.duration, rx.unit, /^(\d+(?:\.\d+)?)\s+[a-z]+?s?\s*\(/i.exec(String(rx.dosage ?? ""))?.[1]);
   const availableBatches: any[] = data?.available_batches ?? [];
+  const [checkPrice, setCheckPrice] = useState<any | null>(null);      // the drug whose price is being checked
+  const priceByCheck = !!data?.price_check?.private && !rx.is_open && (rx.status ?? "pending") === "pending";
   const noneInStock = !!data?.resolved_formulary_id && availableBatches.length === 0;      // only stock in date is given out
 
   const returnsByDispensing = new Map<string, number>();
@@ -372,6 +375,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                 <VisitDrugs drugs={visitDrugs} currentId={rxId} encounterId={encounterId} patient={rx.patient_name} nurse={collector.get(String(encounterId)) || dispenseForm.collected_by}
                   onIssued={(n) => { collector.set(String(encounterId), n); setDispenseForm((f) => ({ ...f, collected_by: n })); }}
                   onDone={() => { invalidateAll(); if (hmoBill) setSignNow(true); }}
+                  onCheckPrice={data?.price_check?.private && payFirstRoles.some((r) => ["pharmacist", "pharm_tech", "admin"].includes(r)) ? setCheckPrice : undefined}
                   onPick={onSwitch ? (d) => onSwitch({ ...initialRx, ...d }) : undefined} />
               )}
             </SheetHeader>
@@ -758,9 +762,12 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                         <div className="space-y-1">
                           {/* The SELLING price of one (what the patient pays), never what the stock cost (pharmacy meeting, Dec 2026) */}
                           <Label className="text-xs">Selling price, per {(rx.unit ?? "unit").toString().toLowerCase()} (₦) <span className="text-muted-foreground">{data?.unit_price ? "as billed / price list" : "not on the price list - enter it"}</span></Label>
-                          <Input placeholder="Selling price" type="number" value={dispenseForm.unit_cost} readOnly={isPharmTech && !!data?.unit_price}
+                          <Input placeholder="Selling price" type="number" value={dispenseForm.unit_cost} readOnly={(isPharmTech || priceByCheck) && !!data?.unit_price}
                             title={isPharmTech ? "Only a pharmacist changes the price - for less, request a discount after dispensing" : undefined}
                             onChange={e => setDispenseForm(f => ({ ...f, unit_cost: e.target.value }))} />
+                          {priceByCheck && !isPharmTech && (
+                            <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setCheckPrice(rx)}>Change price</button>
+                          )}
                           {Number(dispenseForm.unit_cost) > 0 && Number(dispenseForm.quantity_dispensed) > 0 && (
                             <p className="text-xs text-muted-foreground">
                               {dispenseForm.quantity_dispensed} × ₦{Number(dispenseForm.unit_cost).toLocaleString()} = <span className="font-medium text-foreground">₦{(Number(dispenseForm.quantity_dispensed) * Number(dispenseForm.unit_cost)).toLocaleString()}</span>
@@ -924,6 +931,15 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
           </>
         )}
       </SheetContent>
+      {checkPrice && (
+        <PriceCheckDialog rxId={checkPrice.id} canEdit={!isPharmTech} onClose={() => setCheckPrice(null)}
+          onDone={(price) => {
+            const d = checkPrice;
+            setCheckPrice(null);
+            if (String(d.id) === rxId) { setDispenseForm((f) => ({ ...f, unit_cost: String(price) })); setTab("dispense"); }
+            else onSwitch?.({ ...initialRx, ...d });
+          }} />
+      )}
       <RxChangeDialog rx={rx} open={changeOpen} onOpenChange={(o) => { setChangeOpen(o); if (!o) setChangeTo(null); }} onDone={afterChange} partlyGiven={totalDispensed > 0 && isOpen} givenQty={totalDispensed}
         bill={data?.bill ?? null} currentPrice={data?.unit_price ? Number(data.unit_price) : undefined} initialDrug={changeTo} />
       {/* The visit's drugs are all given: the HMO patient signs the claims form now (walkthrough, 9 Dec 2026) */}
