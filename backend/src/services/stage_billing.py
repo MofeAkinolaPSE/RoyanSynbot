@@ -44,6 +44,8 @@ def is_new_patient(conn, patient_id: int, encounter_id: int) -> bool:
     """New = never registered before: no earlier encounter (Hope's or ours) and no registration already billed."""
     if q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='registration' AND source_id=%s", (str(patient_id),)):
         return False
+    if q1(conn, "SELECT 1 FROM royan_patient_cards WHERE patient_id=%s LIMIT 1", (patient_id,)):      # registered before, or the card renewed
+        return False
     return not q1(conn, "SELECT 1 FROM royan_encounters WHERE patient_id=%s AND id<>%s LIMIT 1", (patient_id, encounter_id))
 
 
@@ -367,6 +369,8 @@ def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optio
         enc = q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (encounter_id,))
         if not enc:
             return None
+        from src.services.patient_cards import join_visit
+        join_visit(conn, int(enc["patient_id"]), encounter_id)
         items = front_desk_items(conn, enc, specialty, kind, include_registration, service_ids, extras)
         label = purpose(conn, enc.get("visit_purpose"))["label"]
     if kind == "other":

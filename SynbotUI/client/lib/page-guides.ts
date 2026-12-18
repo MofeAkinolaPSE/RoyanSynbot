@@ -110,6 +110,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("The numbers", "Patients waiting, with a doctor, the average wait and the doctors on seat.", "Waiting now"),
     s("Find the patient first", "Type a name, phone, MRN or card number. Try another spelling before you decide they are new: about 60,000 patients are already here.", { anchor: "frontdesk-search" }),
     s("Change HMO", "When the patient has moved to another HMO, or has none on file: choose HMO / Insurance, then Change HMO. It can also be done from Edit on the patient's page. The new HMO's prices and cover apply from then."),
+    s("Card expired", "A card lasts 3 years for patients who pay for themselves. When it is out, or runs out in the next 60 days, Roy says so under the patient's name. Press Renew card, type the new card number, and the fee goes on the bill for this visit.", "Renew card", LOOK),
     s("New patient", "Only when the search finds nobody. Fill in the form and the card number; they then come back here for the visit.", "New patient"),
     s("Why they have come", "General consultation, Specialist clinic, Antenatal, Immunisation, Dressing (then major or minor), Procedure, Lab test only, Scan only, or Other visit (no charge). The Consultation search also finds circumcision and dressings. The fee follows what you choose and shows before the ticket is issued.", { anchor: "frontdesk-visit-type" }),
     s("Who pays", "Private, Monthly billing, HMO / Insurance or RHS (Staff). What you choose here shows on every queue: the lab, Scancare, the pharmacy and the doctor. Change who pays corrects it. For an HMO patient the fee becomes that HMO's agreed price, and What the HMO covers tells you if a service is not covered, so the patient knows before they go in.", "Payer"),
@@ -126,6 +127,7 @@ const GUIDES: Record<string, PageGuide> = {
   "/hospital/patients": { title: "Patient Registry", summary: "Find any patient, or register a new one.", steps: [
     s("Search", "Name, phone, MRN or card number. Press a patient to open the chart.", "Patient Registry"),
     s("Register Patient", "For someone the search does not find. Registering does not put them on the queue: check them in at the Front Desk.", "Register Patient"),
+    s("Card renewals", "Patients whose 3-year card is out or running out: here today, running out soon, or expired and seen this past year. Renew from the list, or download it to call them.", "Card renewals"),
     s("The list", "MRN, age, HMO, phone and when they were registered. Previous and Next move through it.", "table:Full Name"),
   ] },
   "/hospital/patients/:mrn": { title: "The patient's chart", summary: "Everything about one patient since 2016.", steps: [

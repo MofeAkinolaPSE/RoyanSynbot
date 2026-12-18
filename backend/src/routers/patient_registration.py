@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
@@ -601,6 +601,45 @@ def import_card_numbers(payload: CardImport, user=Depends(verify_jwt)):
     audit_event("card_numbers_imported", out, actor_id=user.get("sub"), subject_type="patient", subject_id="import")
     invalidate_cache_tags("hospital", "patient_flow")
     return {"ok": True, **out}
+
+
+CARD_DESK = ("admin", "management", "ops", "receptionist", "cashier")
+
+
+@router.get("/card-renewals", dependencies=[Depends(require_role(*CARD_DESK, "finance"))])
+def card_renewals(when: Literal["today", "soon", "expired"] = "today", user=Depends(verify_jwt)):
+    """Self-paying patients whose three-year card is out or nearly out."""
+    from src.fin.db import tx as _tx
+    from src.services import patient_cards
+    with _tx() as conn:
+        return patient_cards.due(conn, when)
+
+
+@router.get("/{mrn}/card")
+def card_status(mrn: str, user=Depends(verify_jwt)):
+    """When this patient's card was given, when it runs out, and the renewal fee."""
+    from src.fin.db import tx as _tx
+    from src.services import patient_cards
+    with _tx() as conn:
+        return patient_cards.status(conn, mrn)
+
+
+class CardRenewal(BaseModel):
+    card_number: Optional[str] = Field(None, max_length=40)
+    collect: bool = True                 # False: the card was given and paid for already, only keep its date
+    given_on: Optional[date] = None
+
+
+@router.post("/{mrn}/card/renew", dependencies=[Depends(require_role(*CARD_DESK))])
+def renew_card(mrn: str, payload: CardRenewal, user=Depends(verify_jwt)):
+    """A new card number after the old ones, and its fee on a bill for the cashier."""
+    from src.services import patient_cards
+    out = patient_cards.renew(mrn, tidy_card(payload.card_number), payload.collect, payload.given_on.isoformat() if payload.given_on else None, user)
+    audit_event("patient_card_renewed" if payload.collect else "patient_card_date_recorded",
+                {"mrn": mrn, "card_number": tidy_card(payload.card_number), "given_on": str(out["given_on"]), "bill": out["bill_number"]},
+                actor_id=user.get("sub"), subject_type="patient", subject_id=mrn)
+    invalidate_cache_tags("hospital", "patient_flow", "billing")
+    return out
 
 
 @router.get("/by-id/{patient_id}")

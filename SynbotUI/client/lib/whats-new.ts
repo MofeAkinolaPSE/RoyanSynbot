@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.6", title: "Card renewal every 3 years", roles: ["receptionist", "cashier", "ops"], href: "/hospital/patients?view=cards", guide: "guide:/hospital/patients",
+    body: "When a patient who pays for themselves has a card that is out or nearly out, the front desk sees it under their name. Press Renew card and type the new number: the fee goes to the cashier and the old numbers stay. Card renewals on Patient Registry lists everybody due." },
   { date: "2026-12-18.6", title: "Stores show only stock in date", roles: ["lab", "nurse", "pharmacist", "physiotherapist", "store", "radiology"], href: "/hospital/stores", guide: "dept-stock",
     body: "In stock lists what is on the shelf and not expired, and only that counts in the value. Everything else is kept under Expired or finished. When a new delivery comes, press Receive there and the item is back in stock." },
   { date: "2026-12-18.6", title: "Remove a lab test", roles: ["lab_senior"], href: "/hospital/lab", guide: "lab-remove-test",

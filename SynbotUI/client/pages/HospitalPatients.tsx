@@ -1,8 +1,9 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { CardRenewals } from "@/components/shared/PatientCard";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { useState, useCallback, useRef, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +22,7 @@ import {
 } from "@/components/ui/table";
 import {
   UserPlus, Search, Loader2, Users,
-  Droplets, User, ChevronRight, Activity, Clock,
+  Droplets, User, ChevronRight, Activity, Clock, CreditCard,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/components/AuthProvider";
@@ -92,7 +93,9 @@ const emptyForm = {
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function HospitalPatients() {
   const qc = useQueryClient();
-  const isAdmin = (useAuth().roles ?? []).some((r) => ["admin", "management", "receptionist", "ops"].includes(String(r).toLowerCase()));
+  const { roles } = useAuth();
+  const isAdmin = (roles ?? []).some((r) => ["admin", "management", "receptionist", "ops"].includes(String(r).toLowerCase()));
+  const seesCards = isAdmin || (roles ?? []).some((r) => ["cashier", "finance"].includes(r));
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -116,6 +119,8 @@ export default function HospitalPatients() {
   // Every patient A-Z (first name, then surname, as the names show), 50 a page, when no search is active
   const PAGE = 50;
   const [page, setPage] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const cardsOpen = params.get("view") === "cards";
   const { data: recentData, isFetching: loadingRecent } = useQuery({
     queryKey: ["patients-az", page],
     queryFn: () => api.hospital.patients.listAz(page * PAGE, PAGE),
@@ -189,6 +194,7 @@ export default function HospitalPatients() {
           <p className="text-sm text-muted-foreground">Search, register, and manage patient records</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {seesCards && <Button variant={cardsOpen ? "default" : "outline"} aria-pressed={cardsOpen} className="gap-2" onClick={() => setParams(cardsOpen ? {} : { view: "cards" })}><CreditCard className="h-4 w-4" /> Card renewals</Button>}
           {isAdmin && (
             <CsvImportButton label="Load card numbers" title="Card numbers from a file" columns={["mrn", "card_number"]} required={["mrn", "card_number"]} per={4000}
               about="Each patient without a card number gets the one in the file. A card number somebody typed here is never changed."
@@ -200,6 +206,8 @@ export default function HospitalPatients() {
           </Button>
         </div>
       </div>
+
+      {cardsOpen && seesCards && <CardRenewals onOpen={setCprsMrn} />}
 
       {/* KPI cards */}
       <div className="grid grid-cols-3 gap-3">

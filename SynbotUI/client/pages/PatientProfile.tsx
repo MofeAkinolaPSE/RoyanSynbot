@@ -1,4 +1,5 @@
 import { CardNumberPrompt, Mrn, setCardNumber } from "@/components/shared/Mrn";
+import { CardDates, CardRenewalPrompt } from "@/components/shared/PatientCard";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { showPaymentNeeded } from "@/lib/pay-first";
 import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/shared/OrderLines";
@@ -1067,6 +1068,7 @@ export default function PatientProfile() {
       <AlertBanner className="mb-2" />
       <AllergyBanner allergies={patient.allergies} className="mb-2" />
       <CardNumberPrompt patient={patient} className="mb-2" />
+      <CardRenewalPrompt mrn={patient.mrn} name={fullName} className="mb-2" />
       {/* Page header */}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <BackButton fallback="/hospital/patients" />
@@ -1225,6 +1227,7 @@ export default function PatientProfile() {
             </CardHeader>
             <CardContent className="space-y-3 px-4 pb-4">
               <InfoRow label="Card number" value={patient.card_number} icon={FileText} />
+              <CardDates mrn={patient.mrn} name={fullName} />
               <InfoRow label="Phone" value={patient.phone} icon={Phone} />
               <InfoRow label="Email" value={patient.email} icon={Mail} />
               <InfoRow label="Address" value={patient.address} icon={MapPin} />
