@@ -1,6 +1,6 @@
 /**
  * What a person can do with a note, the same on every screen that shows one (client, 18 Dec 2026): the writer completes it
- * or modifies it; any doctor, nurse or physiotherapist adds an addendum, also to an earlier visit's note or one from Hope.
+ * or modifies it (a note from Hope names no writer: any doctor, or a nurse on a nurses' note); any doctor, nurse or physiotherapist adds an addendum, also to an earlier visit's note or one from Hope.
  * The addendum is dated and signed by whoever adds it, and stands under the note, whose own words do not change.
  */
 import { useState } from "react";
@@ -46,7 +46,7 @@ export function NoteActions({ note, encounterId, onChanged, className, strong }:
   const size = strong ? "h-8 gap-1.5" : "h-7 gap-1 px-2 text-xs";
   return (
     <span className={cn("inline-flex flex-wrap gap-1.5", className)} onClick={(e) => e.stopPropagation()}>
-      {note.mine && (
+      {(note.can_modify ?? note.mine) && (
         <Button type="button" size="sm" variant={strong || unsigned ? "default" : "outline"} className={size} data-tour-id="note-amend-button" onClick={() => setOpen("modify")}>
           {unsigned ? <FileSignature className="h-3.5 w-3.5" /> : <PenLine className="h-3.5 w-3.5" />} {unsigned ? "Complete and sign" : strong ? "Modify this note" : "Modify"}
         </Button>

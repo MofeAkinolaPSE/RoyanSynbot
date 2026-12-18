@@ -272,10 +272,16 @@ def _resolve_author_name(user: dict) -> str:
 
 
 def mark_mine(notes: list, user: dict) -> list:
-    """Each note says whether the person reading it wrote it: only the writer can amend a note (client, 17 Dec 2026)."""
+    """Each note says whether the person reading it wrote it, and whether they can change its words: the writer can (client,
+    17 Dec 2026). The old software kept no writer on its notes, so nobody could change one: there any doctor or
+    physiotherapist can, and any nurse on a nurses' note (client, 18 Dec 2026). What it said before is always kept."""
     sub, staff = user.get("sub"), _resolve_staff_id_for_user(user)
+    roles = {str(r).lower() for r in user.get("roles") or []}
     for n in notes:
         n["mine"] = bool((sub and str(n.get("author_id") or "") == str(sub)) or (staff and str(n.get("signed_by") or "") == str(staff)))
+        unnamed = bool(n.get("external_source")) and not n.get("author_name") and not n.get("signed_by")
+        nursing = str(n.get("note_type") or "").lower().startswith("nurs")
+        n["can_modify"] = n["mine"] or (unnamed and bool(roles & ({"nurse"} if nursing else {"doctor", "physiotherapist"})))
     return notes
 
 
@@ -295,7 +301,7 @@ def with_addenda(notes: list) -> list:
 
 
 def _only_the_writer(note: dict, user: dict) -> None:
-    if not mark_mine([note], user)[0]["mine"]:
+    if not mark_mine([note], user)[0]["can_modify"]:
         raise HTTPException(status_code=403, detail=f"Only {note.get('author_name') or 'the person who wrote it'} can change the words of this note. Press Add addendum to add yours to it.")
 
 
@@ -2267,7 +2273,7 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
         audit_event("clinical_note_signed", {"note_id": note_id, "encounter_id": encounter_id}, actor_id=user.get("sub"),
                     subject_type="encounter", subject_id=str(encounter_id))
         return {"ok": True, "signed": True}
-    reason = (payload.reason or "").strip() or "Modified by the writer"
+    reason = (payload.reason or "").strip() or ("Modified by the writer" if note.get("mine") else f"Modified by {who}")
     before = {k: note.get(k) for k in fields if note.get(k)}
     try:
         db.table(TABLE_NOTE_ADDENDA).insert({
