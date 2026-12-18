@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-18.7", title: "Prices brought up to date", roles: ["receptionist", "cashier", "finance", "hmo", "ops"],
+    body: "About 180 services were charging patients who pay for themselves more than the hospital's own price, for example the paediatrician and circumcision. They are now at the price used up to December. Finance can change any of them on the Fee Schedule." },
+  { date: "2026-12-18.7", title: "Old HMOs switched off", roles: ["receptionist", "cashier", "finance", "hmo", "ops"], href: "/hospital/hmo", guide: "guide:/hospital/hmo",
+    body: "HMOs not billed in 2026 are no longer offered. The front desk is told when a patient was on one, so they ask who pays now. The HMO team finds them under Switched off and can switch one on again." },
   { date: "2026-12-18.6", title: "Card renewal every 3 years", roles: ["receptionist", "cashier", "ops"], href: "/hospital/patients?view=cards", guide: "guide:/hospital/patients",
     body: "When a patient who pays for themselves has a card that is out or nearly out, the front desk sees it under their name. Press Renew card and type the new number: the fee goes to the cashier and the old numbers stay. Card renewals on Patient Registry lists everybody due." },
   { date: "2026-12-18.6", title: "Stores show only stock in date", roles: ["lab", "nurse", "pharmacist", "physiotherapist", "store", "radiology"], href: "/hospital/stores", guide: "dept-stock",

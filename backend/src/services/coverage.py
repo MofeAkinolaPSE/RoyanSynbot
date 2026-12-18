@@ -114,6 +114,8 @@ def get_active_patient_insurance(patient_id: int) -> dict[str, Any] | None:
     if not patient or not patient.get("hmo_provider"):
         return None
     hmo = _hmo_by_name(patient.get("hmo_provider"))
+    if not hmo and _first(db.table(TABLE_HMOS).select("id").ilike("name", patient["hmo_provider"].strip()).eq("is_active", False).limit(1).execute()):
+        return None          # an HMO that is switched off pays for nobody (client, 18 Dec 2026)
     return {
         "patient_id": patient_id,
         "hmo_id": (hmo or {}).get("id"),

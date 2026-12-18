@@ -1075,6 +1075,8 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Prices brought up to date**: services charged to patients who pay for themselves are at the hospital's own price as it stood in December 2026 (some had been higher).
+- **Old HMOs switched off**: an HMO not billed in 2026 is no longer offered, and a patient still written on one counts as paying for themselves until the front desk says who pays. On HMO Desk & Coverage, the HMO list, **Switched off** shows them; **Details**, then press **Inactive**, switches one on again and its patients return to it.
 - **Card renewal**: the front desk is told when a patient's 3-year card is out, takes the fee and types the new card number. **Card renewals** on Patient Registry lists everybody due.
 - **Remove test** in the laboratory, for the new **Senior Lab Attendant** role: the test and its results leave the record and its unpaid charge comes off the bill.
 - **Only stock in date is shown**, in every store and on every finance page. In a store, **Expired or finished** keeps the rest. In Roy Books > **Stock**, **Batches & expiry**, choose **Expired (history)**; **Prepare the write-off** takes expired pharmacy stock out of the ledger once a second person approves it.

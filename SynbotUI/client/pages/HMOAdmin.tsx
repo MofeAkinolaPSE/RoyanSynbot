@@ -93,6 +93,10 @@ export default function HMOAdmin() {
     staleTime: 60_000,
   });
   const hmos: HMO[] = hmosData?.hmos ?? hmosData ?? [];
+  // HMOs switched off: not offered anywhere, kept here so one can be switched on again
+  const [showOff, setShowOff] = useState(false);
+  const offQ = useQuery({ queryKey: ["hmos", "off"], queryFn: () => api.hospital.coverage.hmos(true), enabled: showOff });
+  const listed: HMO[] = showOff ? ((offQ.data?.hmos ?? []) as HMO[]).filter((h) => h.is_active === false) : hmos;
   // an HMO opens on its terms: what it pays for each service, and what it does not cover (client, 17 Dec 2026)
   const [tab, setTab] = useState(() => new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab") ?? "desk");
   const [inBook, setInBook] = useState<string>("");
@@ -382,6 +386,7 @@ export default function HMOAdmin() {
             <div className="min-w-60 flex-1" data-tour-id="hmo-search">{findHmo.box}</div>
             <p className="text-sm text-muted-foreground">{hmos.length} registered HMO{hmos.length !== 1 ? "s" : ""}. Click one to see what it pays for each service.</p>
             <div className="flex gap-2">
+              <Button variant={showOff ? "default" : "outline"} size="sm" aria-pressed={showOff} onClick={() => setShowOff((o) => !o)}>Switched off</Button>
               <Button variant="outline" size="sm" onClick={() => void refetchHmos()} className="gap-2">
                 <RefreshCw className="h-3.5 w-3.5" />
               </Button>
@@ -413,8 +418,9 @@ export default function HMOAdmin() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {findHmo.only(hmos).length === 0 && <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No HMO matches.</TableCell></TableRow>}
-                    {findHmo.only(hmos).map(h => (
+                    {showOff && <TableRow><TableCell colSpan={6} className="text-sm text-muted-foreground">Not billed in a long time, so not offered and their patients pay for themselves. To use one again: Details, then press Inactive.</TableCell></TableRow>}
+                    {findHmo.only(listed).length === 0 && <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">{offQ.isFetching && showOff ? "Loading…" : "No HMO matches."}</TableCell></TableRow>}
+                    {findHmo.only(listed).map(h => (
                       <TableRow key={h.id} className="cursor-pointer hover:bg-muted/30" onClick={() => openTerms(h.id)}>
                         <TableCell className="font-medium">{h.name}</TableCell>
                         <TableCell className="font-mono text-xs">{h.code ?? "—"}</TableCell>

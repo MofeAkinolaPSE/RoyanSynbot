@@ -2023,7 +2023,7 @@ export const api = {
         if (params?.limit) qs.set('limit', String(params.limit));
         return fetchRaw<any>('/coverage/patients' + (qs.toString() ? '?' + qs : ''));
       },
-      hmos: () => fetchRaw<any>('/coverage/hmos'),
+      hmos: (all = false) => fetchRaw<any>('/coverage/hmos' + (all ? '?active_only=false' : '')),
       createHmo: (p: Record<string, any>) => sendJson<any>('/coverage/hmos', 'POST', p),
       updateHmo: (id: number | string, p: Record<string, any>) => sendJson<any>('/coverage/hmos/' + id, 'PATCH', p),
       listPlans: (hmo_id: number | string, activeOnly = true) =>
