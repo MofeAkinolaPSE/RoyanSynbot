@@ -148,10 +148,10 @@ describe("content accuracy", () => {
     expect(text).toContain("does not mean the patient has none");
   });
 
-  it("the modify walkthrough says only the writer can change a note and the first version is kept", () => {
+  it("the modify walkthrough says the writer and any doctor can change a note and the first version is kept", () => {
     const w = getWalkthroughById("note-addendum")!;
     const text = w.steps.map((s) => `${s.title} ${s.body}`).join(" ").toLowerCase();
-    expect(text).toContain("only the person who wrote");
+    expect(text).toContain("so can any doctor");
     expect(text).toContain("first version is kept");
   });
 

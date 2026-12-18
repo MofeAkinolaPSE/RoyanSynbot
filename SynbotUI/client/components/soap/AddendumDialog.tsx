@@ -59,7 +59,7 @@ export function AddendumDialog({
         reason: reason.trim() || undefined,
       }),
     onSuccess: (r: any) => {
-      if (unsigned && !r?.signed) toast({ title: "Saved, but not signed", description: "Your login is not linked to a staff record. Ask an administrator to link it, then press Complete and sign again.", variant: "destructive" });
+      if ((unsigned || note?.external_source) && !r?.signed) toast({ title: "Saved, but not signed", description: "Your login is not linked to a staff record. Ask an administrator to link it, then save the note again.", variant: "destructive" });
       else toast(unsigned ? { title: "Note signed" } : { title: "Note modified", description: "It is marked as modified; what it said before is kept in its history." });
       setReason("");
       onAdded?.();

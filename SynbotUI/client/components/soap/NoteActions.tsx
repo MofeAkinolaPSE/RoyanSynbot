@@ -1,6 +1,6 @@
 /**
  * What a person can do with a note, the same on every screen that shows one (client, 18 Dec 2026): the writer completes it
- * or modifies it (a note from Hope names no writer: any doctor, or a nurse on a nurses' note); any doctor, nurse or physiotherapist adds an addendum, also to an earlier visit's note or one from Hope.
+ * or modifies it, and so can any doctor (a nurse: a nurses' note). Whoever modifies it signs it; any doctor, nurse or physiotherapist adds an addendum, also to an earlier visit's note or one from Hope.
  * The addendum is dated and signed by whoever adds it, and stands under the note, whose own words do not change.
  */
 import { useState } from "react";

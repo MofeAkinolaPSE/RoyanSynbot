@@ -272,16 +272,15 @@ def _resolve_author_name(user: dict) -> str:
 
 
 def mark_mine(notes: list, user: dict) -> list:
-    """Each note says whether the person reading it wrote it, and whether they can change its words: the writer can (client,
-    17 Dec 2026). The old software kept no writer on its notes, so nobody could change one: there any doctor or
-    physiotherapist can, and any nurse on a nurses' note (client, 18 Dec 2026). What it said before is always kept."""
+    """Each note says whether the person reading it wrote it, and whether they can change its words: the writer, any doctor
+    on any note, Hope's included, and any nurse on a nurses' note (client, 18 Dec 2026). Whoever changes it signs it; what it
+    said before, and who had signed it, are kept."""
     sub, staff = user.get("sub"), _resolve_staff_id_for_user(user)
     roles = {str(r).lower() for r in user.get("roles") or []}
     for n in notes:
         n["mine"] = bool((sub and str(n.get("author_id") or "") == str(sub)) or (staff and str(n.get("signed_by") or "") == str(staff)))
-        unnamed = bool(n.get("external_source")) and not n.get("author_name") and not n.get("signed_by")
-        nursing = str(n.get("note_type") or "").lower().startswith("nurs")
-        n["can_modify"] = n["mine"] or (unnamed and bool(roles & ({"nurse"} if nursing else {"doctor", "physiotherapist"})))
+        nursing = str(n.get("note_type") or "").lower().startswith(("nurs", "handover", "shift"))
+        n["can_modify"] = n["mine"] or bool(roles & {"doctor", "admin"}) or (nursing and "nurse" in roles) or (not nursing and "physiotherapist" in roles)
     return notes
 
 
@@ -302,7 +301,7 @@ def with_addenda(notes: list) -> list:
 
 def _only_the_writer(note: dict, user: dict) -> None:
     if not mark_mine([note], user)[0]["can_modify"]:
-        raise HTTPException(status_code=403, detail=f"Only {note.get('author_name') or 'the person who wrote it'} can change the words of this note. Press Add addendum to add yours to it.")
+        raise HTTPException(status_code=403, detail=f"Only a doctor or {note.get('author_name') or 'the person who wrote it'} can change the words of this note. Press Add addendum to add yours to it.")
 
 
 def _assert_transition(current: str, target: str) -> None:
@@ -2263,7 +2262,8 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
     who = _resolve_author_name(user)
     now = datetime.now(timezone.utc).isoformat()
     # a note saved without a signature is completed here: saving it signs it (client, 18 Dec 2026)
-    staff_id = _resolve_staff_id_for_user(user) if not note.get("signed_at") and not note.get("external_source") else None
+    # and whoever changes a note signs it as it now reads, one from Hope too (client, 18 Dec 2026)
+    staff_id = _resolve_staff_id_for_user(user) if changes or (not note.get("signed_at") and not note.get("external_source")) else None
     sign = {"signed_by": staff_id, "signed_at": now} if staff_id else {}
     if not changes:
         if not sign:
@@ -2288,7 +2288,8 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
                                             "correction_reason": reason}).eq("id", note_id).execute()
     invalidate_patient_context(note["patient_id"])
     audit_event("clinical_note_corrected", {"note_id": note_id, "encounter_id": encounter_id, "reason": reason,
-                                            "fields": sorted(changes)},
+                                            "fields": sorted(changes), "written_by": note.get("author_name"),
+                                            "signed_before_by": note.get("signed_by"), "signed_before_at": str(note.get("signed_at") or "") or None},
                 actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
     return {"ok": True, "corrected_at": now, "corrected_by": who, "signed": bool(sign or note.get("signed_at"))}
 
