@@ -58,6 +58,33 @@ def _at_visit_prices(conn, visit: Dict[str, Any], items: List[Dict[str, Any]]) -
     return priced(conn, visit, items)
 
 
+def rooms_of(conn, encounter_ids: List[int]) -> Dict[int, Dict[str, Any]]:
+    """The room each admitted patient is in, its price a night, the nights so far and those on no bill yet, for the cashier's
+    lists (client, 19 Dec 2026). A patient who has left the bed: the room as it was billed."""
+    ids = [int(i) for i in encounter_ids if i]
+    if not ids:
+        return {}
+    out: Dict[int, Dict[str, Any]] = {}
+    for r in q(conn, """SELECT COALESCE(i.encounter_id, b.encounter_id) AS e, i.description, i.unit_price, SUM(i.quantity) OVER (PARTITION BY COALESCE(i.encounter_id, b.encounter_id)) AS nights
+                        FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                        WHERE i.source = %s AND b.status <> 'void' AND COALESCE(i.encounter_id, b.encounter_id) = ANY(%s) ORDER BY i.id""", (ROOM, ids)):
+        out[int(r["e"])] = {"label": str(r["description"]).rsplit(" - ", 1)[0], "rate": float(r["unit_price"] or 0), "nights": int(r["nights"]),
+                            "not_billed": 0, "here": False}
+    for h in q(conn, "SELECT b.current_encounter_id AS e, e.patient_id FROM royan_beds b JOIN royan_encounters e ON e.id = b.current_encounter_id WHERE b.current_encounter_id = ANY(%s)", (ids,)):
+        room = _room(conn, int(h["e"]))
+        if not room:
+            continue
+        line = _at_visit_prices(conn, {"id": int(h["e"]), "patient_id": h["patient_id"]}, [_room_item(room, max(room["nights"], 1))])[0]
+        due = max(room["nights"] - room["billed"], 0)
+        if due:            # less the nights the cashier left off for good
+            from src.services.bill_left_off import without
+            due = int(sum(i["quantity"] for i in without(conn, int(h["e"]), [_room_item(room, due)])))
+        earlier = out.get(int(h["e"]), {}).get("nights", 0) - room["billed"]      # nights already billed in a bed they moved from
+        out[int(h["e"])] = {"label": room["label"], "rate": float(line["unit_price"] or 0), "nights": room["nights"] + max(earlier, 0),
+                            "not_billed": due, "here": True}
+    return out
+
+
 def unbilled(conn, encounter_id: int, every: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """What this stay has run up that is on no bill yet, by company (Royan, Scancare)."""
     from src.services.stage_billing import unbilled_order_items
@@ -189,7 +216,9 @@ def open_stays() -> List[Dict[str, Any]]:
                     ([s["encounter_id"] for s in stays],))}
         from src.fin import wallet
         cards = wallet.balances(conn, [s["patient_id"] for s in stays])
+        rooms = rooms_of(conn, [s["encounter_id"] for s in stays])
         for s in stays:
+            s["room"] = rooms.get(int(s["encounter_id"]))
             s["deposit"] = round(cards.get(s["patient_id"], 0.0), 2)
             s["to_pay"] = round(owed.get(int(s["encounter_id"]), 0.0), 2)
     return stays

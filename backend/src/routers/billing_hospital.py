@@ -431,6 +431,10 @@ def list_bills(
     bills = bills[:limit]
     with _tx() as conn:
         cashier_list.describe(conn, bills)
+        from src.services.stay_billing import rooms_of
+        rooms = rooms_of(conn, list({b["encounter_id"] for b in bills if b.get("care_type") == "ipd" and b.get("encounter_id")}))
+        for b in bills:
+            b["room"] = rooms.get(b.get("encounter_id"))
 
     return {"bills": bills, "count": len(bills)}
 
@@ -646,6 +650,11 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
         except Exception:
             unchecked = []
     stay = None
+    if bill.get("encounter_id"):
+        from src.fin.db import tx as _tx
+        from src.services.stay_billing import rooms_of
+        with _tx() as _c:
+            bill["room"] = rooms_of(_c, [bill["encounter_id"]]).get(bill["encounter_id"])
     if bill.get("encounter_id") and bill.get("status") in ("pending", "partial", "disputed", "paid"):
         from src.services import stay_billing
         stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)

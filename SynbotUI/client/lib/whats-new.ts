@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-19.92", title: "An inpatient's room and its price on the bill", roles: ["cashier", "finance"], href: "/hospital/billing", guide: "guide:/hospital/billing",
+    body: "Every inpatient on the cashier's page now shows the room and bed, the price a night, the nights so far and what they come to. Nights not on the bill yet are said, and Receive adds them." },
   { date: "2026-12-19.91", title: "End consultation, one press and Yes", roles: ["doctor"], href: "/hospital/queue", guide: "guide:/hospital/queue",
     body: "Press End consultation, then Yes, end it. Nothing has to be prescribed or ordered first, and the panel closes. The pharmacy and the cashier carry on without you. To add something later, open the patient's record, or open the visit and press Resume consultation." },
   { date: "2026-12-19.91", title: "Finished patients leave the queue by themselves", roles: ["doctor", "nurse", "receptionist", "ops", "cashier"], href: "/hospital/queue", guide: "guide:/hospital/queue",

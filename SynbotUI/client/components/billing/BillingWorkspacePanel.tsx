@@ -40,6 +40,7 @@ import { ReceiptSignatureDialog } from "@/components/billing/ReceiptSignatureDia
 import {
   fmtDate, elapsed, naira, BillBadge, ClaimBadge, DetailRow,
   PAYMENT_METHODS, PAYMENT_METHOD_LABELS, CLAIM_STATUSES, OPEN_BILL_STATUSES,
+  RoomLine,
 } from "@/components/billing/billing-shared";
 
 interface BillingWorkspacePanelProps {
@@ -464,6 +465,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <SectionLabel icon={<User className="h-3.5 w-3.5" />} label="Patient" />
                     <DetailRow label="Name" value={bill.patient_name} />
                     <DetailRow label="MRN"  value={bill.patient_mrn && <Mrn v={bill.patient_mrn} />} mono />
+                    <RoomLine room={bill.room} className="mt-2 rounded-md border border-teal-600/30 bg-teal-500/10 px-3 py-2 text-sm" />
                   </section>
                   <Separator />
                   <section>
@@ -471,7 +473,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <DetailRow label="Consultation" value={bill.consultation_fee ? naira(bill.consultation_fee) : undefined} />
                     <DetailRow label="Lab"          value={bill.lab_charges ? naira(bill.lab_charges) : undefined} />
                     <DetailRow label="Pharmacy"     value={bill.pharmacy_charges ? naira(bill.pharmacy_charges) : undefined} />
-                    <DetailRow label="Ward"         value={bill.ward_charges ? naira(bill.ward_charges) : undefined} />
+                    <DetailRow label="Bed and room" value={bill.ward_charges ? naira(bill.ward_charges) : undefined} />
                     <DetailRow label="Procedure"    value={bill.procedure_charges ? naira(bill.procedure_charges) : undefined} />
                     <DetailRow label={miscLabel} value={bill.miscellaneous ? naira(bill.miscellaneous) : undefined} />
                     <DetailRow label="Subtotal"     value={naira(bill.subtotal ?? bill.total_amount)} accent="font-semibold" />

@@ -3,7 +3,7 @@ import { CheckCircle2, CircleDashed, CircleDot, FileSignature, ReceiptText } fro
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Mrn } from "@/components/shared/Mrn";
-import { BillBadge, naira } from "@/components/billing/billing-shared";
+import { BillBadge, naira, RoomLine } from "@/components/billing/billing-shared";
 import { cn } from "@/lib/utils";
 
 type Service = { name: string; state: "given" | "part" | "waiting" | null; payer?: string | null; amount?: number; due?: boolean };
@@ -134,6 +134,7 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
                   {PAYER[b.payer_type] ?? "Private"}</span>{hmo && b.hmo_name ? ` · ${b.hmo_name}` : ""}{b.payer_type === "hmo" && b.membership_id ? ` · ${b.membership_id}` : ""}</p>
                 {b.monthly && <p><MonthlyTag />{onTab && <span className="ml-1 text-muted-foreground">on the tab</span>}</p>}
                 {seen && <p className="font-medium text-teal-700 dark:text-teal-300">{seen}</p>}
+                <RoomLine room={b.room} className="my-1 rounded border border-teal-600/30 bg-teal-500/10 px-2 py-1" />
                 <p className="text-muted-foreground">{many ? parts.map((x, i) => (
                   <span key={x.id}>{i > 0 && ", "}<button type="button" className="underline underline-offset-2 hover:text-foreground" title={`Open this part by itself: ${naira(x.patient_balance)}`} onClick={(e) => { e.stopPropagation(); onOpen(x, false); }}>{x.bill_number ?? `#${x.id}`}</button></span>
                 )) : b.bill_number ?? `#${b.id}`}{b.billed_at ? ` · ${new Date(b.billed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}</p>
