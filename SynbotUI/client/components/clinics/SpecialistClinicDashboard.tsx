@@ -16,7 +16,7 @@ import { richToPlain } from "@/lib/rich-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  Activity, BellRing, CheckCircle2, Clock, FlaskConical, HeartPulse, Loader2, LogOut, ReceiptText, Stethoscope, Syringe, Users, Wallet,
+  Activity, BellRing, CheckCircle2, Clock, FlaskConical, HeartPulse, Loader2, ReceiptText, Stethoscope, Syringe, Users, Wallet,
 } from "lucide-react";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { Badge } from "@/components/ui/badge";
@@ -183,7 +183,7 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
     if (e.status === "billing_pending" && owed > 0.009)
       return <Button size="sm" variant="outline" className="h-7 gap-1 border-amber-500/60 text-xs text-amber-800" onClick={() => navigate(`/hospital/billing?patient_id=${e.patient_id}`)}><ReceiptText className="h-3.5 w-3.5" />At cashier</Button>;
     if (e.status === "billing_pending" && pending(e) === 0)
-      return <Button size="sm" className="h-7 gap-1 bg-green-600 text-xs hover:bg-green-700" onClick={() => { setDischarge({ disposition: "home", discharge_summary: "" }); setDischargeEnc(e); }}><LogOut className="h-3.5 w-3.5" />Discharge</Button>;
+      return <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-green-800 dark:text-green-300" title="Everything is done and paid. The visit leaves the queue by itself. Press only to close it now" onClick={() => { setDischarge({ disposition: "home", discharge_summary: "" }); setDischargeEnc(e); }}><CheckCircle2 className="h-3.5 w-3.5" />Finished, leaving the queue</Button>;
     if (done(e)) return <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" title="The consultation is ended. Open it to read or add to it" onClick={() => void openDoctor(e)}><Stethoscope className="h-3.5 w-3.5" />Open</Button>;
     return <Button size="sm" className="h-7 gap-1 bg-blue-600 text-xs hover:bg-blue-700" onClick={() => void openDoctor(e)}><Stethoscope className="h-3.5 w-3.5" />Doctor</Button>;
   };

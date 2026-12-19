@@ -20,6 +20,8 @@ const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 export const WHATS_NEW: NewThing[] = [
   { date: "2026-12-19.91", title: "End consultation, one press and Yes", roles: ["doctor"], href: "/hospital/queue", guide: "guide:/hospital/queue",
     body: "Press End consultation, then Yes, end it. Nothing has to be prescribed or ordered first, and the panel closes. The pharmacy and the cashier carry on without you. To add something later, open the patient's record, or open the visit and press Resume consultation." },
+  { date: "2026-12-19.91", title: "Finished patients leave the queue by themselves", roles: ["doctor", "nurse", "receptionist", "ops", "cashier"], href: "/hospital/queue", guide: "guide:/hospital/queue",
+    body: "Nobody has to press Done or Discharge for an outpatient. When the doctor has finished and read the results, everything ordered was given and the bill is paid, the visit closes within a minute or two. If somebody is still on the queue, the row says where: the cashier, the pharmacy or the lab." },
   { date: "2026-12-19.91", title: "Find a patient in any clinic's queue", roles: ["doctor", "nurse", "receptionist", "ops"], href: "/hospital/mch", guide: "guide:/hospital/mch",
     body: "Antenatal, Gynaecology and every specialist clinic have a search: name, card number, phone or ticket. Somebody who is not in the queue today is found in the hospital's records, with Open record. Patients the doctor is done with are now at the bottom." },
   { date: "2026-12-19.9", title: "Remove a wrong or repeated test", roles: ["lab"], href: "/hospital/lab", guide: "lab-remove-test",

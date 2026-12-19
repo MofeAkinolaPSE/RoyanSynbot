@@ -431,14 +431,14 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           : "Consultation ended",
         description: [res.closed ? "The visit is finished and the patient is off the queue."
           : plan ? res.routing_reason
-          : res.routed_to === "pharmacy_dispensing" ? "You are done. The pharmacy gives the medicines."
+          : res.routed_to === "pharmacy_dispensing" ? "You are done. The visit closes by itself when the drugs are given and paid."
           : res.routed_to === "lab_ordered" ? "You are done. The tests go on; the results come to you."
-          : "You are done. The patient goes to the cashier.", billed && `Sent to the cashier: ${billed}.`,
+          : "You are done. The visit closes by itself when it is paid.", billed && `Sent to the cashier: ${billed}.`,
           unpriced.length ? `No price for: ${unpriced.join(", ")} - the cashier must add it.` : "",
           res.billing?.error].filter(Boolean).join(" "),
       });
       invalidateAll();
-      if (res.closed || !plan) onClose();       // ended is ended: the panel stayed open and looked as if it had not worked (the MD, 19 Dec 2026)
+      onClose();       // back to the queue, whichever way it ended. Ended is ended: the panel stayed open and looked as if it had not worked (the MD, 19 Dec 2026)
     },
     onError: (e: any) => toast({ title: "Cannot end consultation", description: e.message, variant: "destructive" }),
   });
@@ -1284,6 +1284,15 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
             ? "It is not on the record until you press Sign note. You can sign it first, or end now and sign it later: it waits under Notes to finish, at the top of Queue & Flow."
             : endAsk === "none" ? "Nothing has been written for this consultation. You can end it as it is, or write a note first."
             : "Are you sure? You can open the patient's record at any time to add to it."}</p>
+          {testsOut > 0 && !plan && (
+            <div className="space-y-2 rounded-md border border-teal-600/40 bg-teal-500/10 px-3 py-2 text-sm">
+              <p><b>{testsOut} {testsOut === 1 ? "test or scan is" : "tests or scans are"} not back.</b> To see the patient again with the results, choose one. They stay on the queue until you have read them.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={endConsultMut.isPending} onClick={() => { setEndAsk(null); endConsultMut.mutate("waiting"); }}>Waits for results</Button>
+                <Button size="sm" variant="outline" disabled={endConsultMut.isPending} onClick={() => { setEndAsk(null); endConsultMut.mutate("returning"); }}>Returns for results</Button>
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button variant="outline" onClick={() => { if (endAsk !== "sure") setTab("notes"); setEndAsk(null); }}>{endAsk === "draft" ? "Go and sign it" : endAsk === "none" ? "Write a note" : "Not yet"}</Button>
             <Button autoFocus data-tour-id="consult-end-yes" disabled={endConsultMut.isPending} onClick={() => { setEndAsk(null); endConsultMut.mutate(null); }}>{endAsk === "sure" ? "Yes, end it" : "End consultation"}</Button>
