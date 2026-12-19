@@ -797,6 +797,16 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
         except Exception as exc:   # the patient is still on the queue; the cashier can bill from the encounter
             logger.exception("Front-desk bill failed for encounter %s: %s", encounter.get("id"), exc)
             bill = {"error": "The bill could not be created - the cashier can raise it from the encounter."}
+    if payload.bill_now and already_active and encounter.get("id") and (payload.visit_purpose == "immunisation" or payload.service_ids):
+        # already here for something else: the vaccines (or the service picked) go on that visit, billed now. It used to say
+        # "already on the queue" and bill nothing, so the cashier had nothing to take (client, 19 Dec 2026).
+        try:
+            from src.services import stage_billing
+            bill = stage_billing.bill_front_desk(int(encounter["id"]), user, kind="other", include_registration=False,
+                                                 service_ids=payload.service_ids, as_purpose=payload.visit_purpose)
+        except Exception as exc:
+            logger.exception("Adding to the visit failed for encounter %s: %s", encounter.get("id"), exc)
+            bill = {"error": "The bill could not be created - the cashier can add it to the visit."}
     # Front desk admission (5 Dec, user): a patient registered as Inpatient goes to the IPD side, not the OPD queue.
     # IPD is "in a bed", so until a nurse picks one the patient waits on "patients waiting admission" (nurse
     # dashboard and the top of the IPD queue). Raised here so the desk does not have to do anything else.
@@ -968,7 +978,7 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
             "frequency": d.frequency or "as directed", "duration": d.duration,
             "route": route if route in ("oral", "iv", "im", "sc", "topical", "inhaled", "sublingual", "rectal") else "other",
             "quantity": d.quantity, "unit": f.get("unit") or f.get("form") or "unit", "status": "pending",
-            "notes": (f"Paper prescription from {paper}, entered at the pharmacy" if paper else "Over the counter, sold at the cashier"),
+            "notes": (f"Paper prescription from {paper}, entered at the pharmacy" if paper else "Direct sale at the pharmacy" if "pharmacist" in (user.get("roles") or []) else "Over the counter, sold at the cashier"),
             "patient_pays": d.patient_pays,
             **({"paper_prescriber": paper} if paper else {}),
         })

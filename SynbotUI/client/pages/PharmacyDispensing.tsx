@@ -12,9 +12,10 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  Pill, RefreshCw, Loader2, ClipboardList, CheckCircle2, Undo2, Boxes, FilePlus2,
+  Pill, RefreshCw, Loader2, ClipboardList, CheckCircle2, Undo2, Boxes, FilePlus2, ShoppingBag,
 } from "lucide-react";
 import { PaperClinicPatients } from "@/components/pharmacy/PaperClinicPatients";
+import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
 import { PaperPrescriptionDialog } from "@/components/pharmacy/PaperPrescriptionDialog";
 import { RequisitionsQueue } from "@/components/pharmacy/Requisitions";
 import { api } from "@/lib/api-client";
@@ -103,6 +104,7 @@ export default function PharmacyDispensing() {
   const dispensedCount = stats.dispensed ?? 0;
   const returnedCount  = stats.returned ?? 0;
 
+  const [saleOpen, setSaleOpen] = useState(false);      // anybody who comes to the pharmacy itself (client, 19 Dec 2026)
   const [paperOpen, setPaperOpen] = useState(false);
   const [paperFor, setPaperFor] = useState<any | null>(null);      // a patient of the physician's clinic
   // ward requisitions waiting (pharmacy meeting, Dec 2026)
@@ -123,6 +125,7 @@ export default function PharmacyDispensing() {
     <motion.div className="space-y-6" {...motionTransitions.fadeInUp}>
       <AlertBanner />
       <PaperPrescriptionDialog open={paperOpen} initial={paperFor} onClose={() => { setPaperOpen(false); setPaperFor(null); void refetch(); }} />
+      <ServiceWalkIn pharmacy open={saleOpen} onClose={() => { setSaleOpen(false); void refetch(); }} />
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -133,7 +136,10 @@ export default function PharmacyDispensing() {
           <p className="text-sm text-muted-foreground">Prescriptions, dispensing, and returns</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" className="gap-2" data-tour-id="pharmacy-paper" onClick={() => setPaperOpen(true)}>
+          <Button size="sm" className="gap-2" data-tour-id="pharmacy-direct-sale" onClick={() => setSaleOpen(true)}>
+            <ShoppingBag className="h-3.5 w-3.5" /> Direct sale or prescription
+          </Button>
+          <Button size="sm" variant="outline" className="gap-2" data-tour-id="pharmacy-paper" onClick={() => setPaperOpen(true)}>
             <FilePlus2 className="h-3.5 w-3.5" /> Paper prescription
           </Button>
           <Button variant="outline" size="sm" className="gap-2" data-tour-id="pharmacy-inventory-link" onClick={() => navigate("/hospital/pharmacy/inventory")}>

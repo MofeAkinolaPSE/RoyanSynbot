@@ -2664,7 +2664,7 @@ def consultation_quote_for(patient_id: int, department: Optional[str] = None, do
         new = sb.is_new_patient(conn, patient_id, 0)
         lines = sb.front_desk_items(conn, fake, specialty, kind, None, ids)
         reg = next(({"name": i["description"], "base_price": i["unit_price"]} for i in lines if i["source"] == "registration"), None)
-        out = [{"description": i["description"], "amount": float(i["unit_price"]) * float(i["quantity"]), "source": i["source"],
+        out = [{"description": i["description"], "service_id": i.get("service_id"), "amount": float(i["unit_price"]) * float(i["quantity"]), "source": i["source"],
                 "list_price": i.get("list_price"), "not_covered": bool(i.get("not_covered")),
                 "entity": "ROYAN"} for i in lines]
         total = round(sum(l["amount"] for l in out), 2)

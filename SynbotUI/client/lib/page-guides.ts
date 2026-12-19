@@ -200,6 +200,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Read a row", "Who pays (HMO, Staff, Admitted), the drugs, the HMO's answer on each one, and where they stand: to give, given in part, given.", "table:Prescribed drugs"),
     s("Open a patient", "Press the row. The panel has all the drugs of the visit; the next steps explain it.", { anchor: "pharmacy-row", action: "click", cue: "Press the first patient's row." }),
     ...PHARMACY_PANEL,
+    s("Direct sale or prescription", "Close the panel to see this button. For anybody who comes to the pharmacy itself. Press Customer from outside and type a name, or search for a patient, private, HMO or staff. Pick the medicines and send the bill to the cashier. Once paid, dispense it from To Dispense.", { anchor: "pharmacy-direct-sale" }),
     s("Physician and specialist patients today", "At the top when there are any. Open the sheet if it has been uploaded, press Enter prescription, then dispense and sign as usual, private or HMO.", "Physician and specialist patients today"),
     s("Paper prescription", "Close the panel to see this button. For a doctor who wrote on paper, for patients on admission only: choose the patient from the list of those in a bed, the doctor, then each drug with its quantity. Press Add another drug for the next one. The drugs join the stay and are charged as you issue them.", { anchor: "pharmacy-paper" }),
     tab("Ward requisitions", "What the wards asked for: items for a patient go on the patient's bill, items for the ward do not. Issue what you have."),

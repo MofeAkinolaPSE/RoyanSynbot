@@ -918,7 +918,7 @@ def log_immunisation(
             visit = _find_active_encounter(patient_id)
     visit_id = (visit or {}).get("id")
     if visit_id:
-        vaccines.pay_first(patient_id, int(visit_id), [{"vaccine_name": r.vaccine_name, "dose_number": r.dose_number, "service": items[id(r)]}
+        vaccines.pay_first(patient_id, int(visit_id), [{"vaccine_name": r.vaccine_name, "dose_number": r.dose_number, "service": items[id(r)], "usual": not r.service_id}
                                                        for r in charged if items[id(r)] and not r.given_here_before], user)
 
     rows = []
@@ -991,6 +991,9 @@ def _bill_doses(patient_id: int, encounter_id: Optional[int], dose_ids: list[int
         items = [{k: v for k, v in i.items() if k != "priced"} for i in left if i["priced"]]
         unpriced = [i["description"] for i in left if not i["priced"]]
         out = create_coverage_bill(encounter_id, patient_id, items, user, stage="services", notes="Vaccines given") if items else {}
+        if items:
+            with _tx() as conn:          # a set's other doses are paid for by the same line
+                vaccines.link_doses(conn, patient_id, dose_ids)
         return {**out, "unpriced": unpriced} if (out or unpriced) else None
     except Exception as exc:
         logger.exception("Billing the doses for patient %s failed: %s", patient_id, exc)
@@ -1131,7 +1134,11 @@ def immunisation_queue(user=Depends(verify_jwt)):
             SELECT e.id AS encounter_id, e.queue_number, e.status, e.payer_type, e.created_at,
                    p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.gender, p.date_of_birth, p.mother_patient_id
             FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
-            WHERE e.external_source IS NULL AND e.visit_purpose = 'immunisation'
+            WHERE e.external_source IS NULL AND (e.visit_purpose = 'immunisation'
+                  -- here for something else, with a vaccine billed at the desk and not given yet (client, 19 Dec 2026)
+                  OR EXISTS (SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id WHERE b.encounter_id = e.id AND b.status <> 'void'
+                                AND i.category = 'immunisation' AND i.source IN ('vaccine_due', 'front_desk_service', 'counter_service')
+                                AND NOT EXISTS (SELECT 1 FROM royan_immunisation d WHERE d.bill_item_id = i.id)))
               AND e.status NOT IN ('discharged', 'cancelled') AND e.created_at > now() - interval '2 days'
             ORDER BY e.created_at""")
         schedule = _q(conn, "SELECT * FROM royan_vaccine_schedule ORDER BY age_days")
@@ -1296,7 +1303,10 @@ def vaccine_billing_options(user=Depends(verify_jwt)):
                                     OR id IN (SELECT service_id FROM royan_vaccine_service_map WHERE service_id IS NOT NULL))
                                ORDER BY name""")
         mapping = _q(conn, "SELECT vaccine_name, service_id FROM royan_vaccine_service_map")
-    return {"services": services, "map": {m["vaccine_name"]: m["service_id"] for m in mapping}}
+        sets = _q(conn, """SELECT s.id, s.name, s.base_price, v.covers, v.from_days, v.to_days FROM royan_vaccine_sets v
+                           JOIN royan_service_catalog s ON s.id = v.service_id AND COALESCE(s.is_active, true) AND s.base_price > 0 WHERE v.is_active
+                           ORDER BY cardinality(v.covers) DESC, v.id""")
+    return {"sets": sets, "services": services, "map": {m["vaccine_name"]: m["service_id"] for m in mapping}}
 
 
 
