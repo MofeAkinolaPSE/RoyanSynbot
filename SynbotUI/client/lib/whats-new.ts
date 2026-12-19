@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-19.2", title: "Direct sale at the pharmacy", roles: ["pharmacist", "pharm_tech", "cashier"], href: "/hospital/pharmacy", guide: "dispensing",
+    body: "Press Direct sale or prescription on the Dispensing page. Sell to a customer from outside with just a name, or pick any patient, private, HMO or staff, and add their medicines. The cashier takes the money, then you dispense as usual." },
+  { date: "2026-12-19.2", title: "Vaccine prices put right", roles: ["receptionist", "cashier", "nurse", "ops"], href: "/hospital/immunisation", guide: "guide:/hospital/immunisation",
+    body: "Vaccines given together are now charged as one item, as the hospital always has. A newborn pays 10,000 naira for BCG, hepatitis B and polio. The front desk sees the vaccines due and can change them before billing. A child already on another visit now reaches the cashier too." },
   { date: "2026-12-19", title: "Edit or remove a medicine you prescribed", roles: ["doctor", "nurse", "pharmacist", "pharm_tech"], href: "/hospital/queue", guide: "soap-note",
     body: "Wrong medicine or dose? It is listed where you prescribe: the Prescribe and Orders tabs, the plan of the note and the patient page. Press Edit or Remove. The pharmacy is told and the bill follows. If some was already given, it is Stop instead." },
   { date: "2026-12-19", title: "Enter is a new line in the SOAP note", roles: ["doctor", "physiotherapist"], guide: "soap-note",

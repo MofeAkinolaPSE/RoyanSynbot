@@ -129,6 +129,16 @@ export default function BabyVaccinationRecord() {
     const k = Object.keys(m).find((x) => x.toLowerCase() === name.trim().toLowerCase());
     return k && m[k] ? String(m[k]) : "";
   };
+  const usualText = (name: string) => {
+    const s = vaccineServices.find((x) => String(x.id) === mappedService(name));
+    return s ? `${s.name}${Number(s.base_price) ? ` · ₦${Number(s.base_price).toLocaleString()}` : " · no price set"} (usual)` : "Usual price for this vaccine";
+  };
+  /** Vaccines given together that the hospital charges as one item: said before saving, so the price is no surprise. */
+  const chargedAsOne = (rows: DoseRow[]) => {
+    const days = baby?.date_of_birth ? Math.floor((Date.now() - new Date(baby.date_of_birth).getTime()) / 86400000) : -1;
+    const names = rows.filter((r) => r.checked && r.how !== "elsewhere" && !r.service_id).map((r) => r.vaccine_name.trim().toLowerCase());
+    return ((billingQ.data as any)?.sets ?? []).filter((s: any) => days >= s.from_days && days <= s.to_days && s.covers.every((c: string) => names.includes(c.toLowerCase())));
+  };
 
   const doseMut = useMutation({
     mutationFn: (rows: DoseRow[]) => api.hospital.mch.logImmunisation(
@@ -186,7 +196,7 @@ export default function BabyVaccinationRecord() {
   /** One vaccine from the chart: given now (paid first), or on an earlier day, with the date it was given. */
   const openOne = (s: any, earlier: boolean) => {
     setDoseRows([{
-      checked: true, service_id: mappedService(s.vaccine_name), vaccine_name: s.vaccine_name,
+      checked: true, service_id: "", vaccine_name: s.vaccine_name,
       dose_number: "", date_given: earlier ? "" : todayIso(), batch_number: "", site: "", next_due_date: "",
       reaction: "", how: earlier ? "here" : "now",
     }]);
@@ -200,7 +210,7 @@ export default function BabyVaccinationRecord() {
     const due = schedule.filter(s => s.status === "overdue" || s.status === "upcoming");
     setDoseRows(due.map(s => ({
       checked: s.status === "overdue" ? (s.days_overdue ?? 0) <= 90 : !!s.due_date && s.due_date <= soon,
-      service_id: mappedService(s.vaccine_name),
+      service_id: "",
       vaccine_name: s.vaccine_name,
       dose_number: "",
       date_given: todayIso(),
@@ -454,7 +464,7 @@ export default function BabyVaccinationRecord() {
                       <Label className="text-xs text-muted-foreground">Vaccine Name *</Label>
                       <Input value={row.vaccine_name} disabled={!row.isOther} list="vaccines-on-the-list" placeholder={row.isOther ? "Type or choose from the price list" : undefined}
                         onChange={e => { const v = e.target.value; const s = vaccineServices.find((x) => x.name.toLowerCase() === v.trim().toLowerCase());
-                          setDoseRows(rows => rows.map((r, j) => j === i ? { ...r, vaccine_name: v, service_id: s ? String(s.id) : mappedService(v) } : r)); }}
+                          setDoseRows(rows => rows.map((r, j) => j === i ? { ...r, vaccine_name: v, service_id: s ? String(s.id) : "" } : r)); }}
                         className="bg-background border-border text-foreground text-sm h-8" />
                     </div>
                     {[
@@ -488,7 +498,7 @@ export default function BabyVaccinationRecord() {
                       <select className="h-8 w-full rounded-md border bg-background px-2 text-sm"
                         value={row.service_id ?? ""}
                         onChange={e => setDoseRows(rows => rows.map((r, j) => j === i ? { ...r, service_id: e.target.value } : r))}>
-                        <option value="">{mappedService(row.vaccine_name) ? "Usual price for this vaccine" : "Choose the vaccine on the price list (Roy remembers it)"}</option>
+                        <option value="">{mappedService(row.vaccine_name) ? usualText(row.vaccine_name) : "Choose the vaccine on the price list (Roy remembers it)"}</option>
                         <option value="0">Free, nothing to pay</option>
                         {vaccineServices.map((s) => (
                           <option key={s.id} value={String(s.id)}>{s.name}{Number(s.base_price) ? ` · ₦${Number(s.base_price).toLocaleString()}` : " · no price set"}</option>
@@ -505,6 +515,9 @@ export default function BabyVaccinationRecord() {
               <Plus className="w-3.5 h-3.5" /> Add Other Vaccine
             </Button>
           </div>
+          {chargedAsOne(doseRows).map((s: any) => (
+            <p key={s.id} className="mt-3 rounded-md bg-primary/5 px-3 py-2 text-xs">{s.covers.join(", ")} are charged together as <b>{s.name} · ₦{Number(s.base_price).toLocaleString()}</b>, not one by one.</p>
+          ))}
           <DialogFooter className="mt-4">
             <Button variant="outline" className="border-border" onClick={() => setDoseOpen(false)}>Cancel</Button>
             <Button className="bg-blue-700 hover:bg-blue-800"

@@ -991,6 +991,12 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Prescriptions",
       },
       {
+        title: "Somebody comes straight to the pharmacy",
+        body: "Press Direct sale or prescription. For a customer from outside, a name is enough. For a patient of the hospital, search for them: private, HMO or staff. Pick the medicines. A private customer pays at the cashier, then you dispense it from To Dispense like any other.",
+        anchor: "pharmacy-direct-sale",
+        action: "observe",
+      },
+      {
         title: "Open the patient's prescription",
         body: "It opens on Dispense. All drugs on this visit lists every line the doctor prescribed - drug, dose, frequency, duration, quantity and status. Click a line to switch to that drug.",
       },

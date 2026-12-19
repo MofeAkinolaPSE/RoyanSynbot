@@ -273,6 +273,11 @@ export default function FrontDesk() {
       setShowForm(false);
       void qc.invalidateQueries({ queryKey: ["fd-kpis"] });
       void qc.invalidateQueries({ queryKey: ["fd-dept-queue"] });
+      if (data?.already_active && data?.bill?.bill) {
+        toast({ title: `Added to their visit ${enc?.queue_number ?? ""}`.trim(), description: `Bill ${data.bill.bill.bill_number} is with the cashier. No new ticket is needed.` });
+        void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
+        return;
+      }
       if (data?.already_active) {
         toast({
           title: "Patient already on the queue",
@@ -710,6 +715,29 @@ export default function FrontDesk() {
                   {purpose?.needs_specialty && specialty === "auto" && (
                     <p className="text-xs text-amber-600">Choose the specialist clinic above - its own fee applies.</p>
                   )}
+                  {/* The vaccines due come chosen; the desk changes them when the child came for another (client, 19 Dec 2026) */}
+                  {purposeCode === "immunisation" && quote && (() => {
+                    const all: any[] = purpose?.services ?? [];
+                    const ids: number[] = deskServiceIds.length ? deskServiceIds
+                      : Array.from(new Set((quote.lines ?? []).filter((l: any) => l.source === "vaccine_due" && l.service_id).map((l: any) => Number(l.service_id))));
+                    return (
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Vaccines today</Label>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {ids.map((id) => (
+                            <span key={id} className="inline-flex items-center gap-1 rounded-md border bg-card px-2 py-1 text-xs font-medium">
+                              {all.find((s) => Number(s.id) === id)?.name ?? "Vaccine"}
+                              {ids.length > 1 && <button type="button" aria-label="Take this vaccine off" className="px-0.5 text-muted-foreground hover:text-destructive" onClick={() => setDeskServiceIds(ids.filter((x) => x !== id))}>✕</button>}
+                            </span>
+                          ))}
+                          <SearchSelect label="Add a vaccine" className="h-8 w-56 text-xs" value="" searchPlaceholder="Search, e.g. rotavirus, flu"
+                            onChange={(v) => v && setDeskServiceIds([...ids.filter((x) => x !== Number(v)), Number(v)])}
+                            options={[{ value: "", label: "Add a vaccine" }, ...all.filter((s) => !ids.includes(Number(s.id))).map((s) => ({ value: String(s.id), label: s.name, note: Number(s.base_price) ? `₦${Number(s.base_price).toLocaleString()}` : "no price yet" }))]} />
+                          {deskServiceIds.length > 0 && <Button type="button" size="sm" variant="link" className="h-7 px-1 text-xs" onClick={() => setDeskServiceIds([])}>Back to what is due</Button>}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {quoteQ.isLoading ? <p className="text-xs text-muted-foreground">Working out the fee…</p> : quote && (
                     <div className="space-y-0.5 text-xs">
                       {(quote.lines ?? []).map((l: any, i: number) => (

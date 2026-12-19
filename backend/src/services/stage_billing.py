@@ -41,12 +41,13 @@ def _service(conn, service_id: Any) -> Optional[Dict[str, Any]]:
 
 
 def is_new_patient(conn, patient_id: int, encounter_id: int) -> bool:
-    """New = never registered before: no earlier encounter (Hope's or ours) and no registration already billed."""
+    """New = never registered before: no earlier encounter (Hope's or ours) and no registration already billed.
+    Buying medicines at the pharmacy does not make anybody a registered patient."""
     if q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='registration' AND source_id=%s", (str(patient_id),)):
         return False
     if q1(conn, "SELECT 1 FROM royan_patient_cards WHERE patient_id=%s LIMIT 1", (patient_id,)):      # registered before, or the card renewed
         return False
-    return not q1(conn, "SELECT 1 FROM royan_encounters WHERE patient_id=%s AND id<>%s LIMIT 1", (patient_id, encounter_id))
+    return not q1(conn, "SELECT 1 FROM royan_encounters WHERE patient_id=%s AND id<>%s AND COALESCE(visit_purpose,'')<>'pharmacy' LIMIT 1", (patient_id, encounter_id))
 
 
 def consultation_quote(conn, encounter: Dict[str, Any], specialty: Optional[str] = None, kind: Optional[str] = None) -> Dict[str, Any]:
@@ -368,13 +369,16 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
 
 def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optional[str] = None, kind: Optional[str] = None,
                     include_registration: Optional[bool] = None, service_ids: Optional[List[int]] = None,
-                    extras: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
-    """The front desk bill for the visit type (see front_desk_items). Nothing to bill -> None."""
+                    extras: Optional[List[Dict[str, Any]]] = None, as_purpose: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """The front desk bill for the visit type (see front_desk_items). Nothing to bill -> None. `as_purpose`: what a patient
+    already on a visit came back to the desk for."""
     from src.routers.billing_hospital import create_coverage_bill
     with tx() as conn:
         enc = q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (encounter_id,))
         if not enc:
             return None
+        if as_purpose:
+            enc = {**enc, "visit_purpose": as_purpose}
         from src.services.patient_cards import join_visit
         join_visit(conn, int(enc["patient_id"]), encounter_id)
         items = front_desk_items(conn, enc, specialty, kind, include_registration, service_ids, extras)

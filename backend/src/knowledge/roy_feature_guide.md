@@ -437,13 +437,14 @@ id: pharmacy-dispensing
 menu: Pharmacy > Dispensing
 route: /hospital/pharmacy
 roles: admin, ops, nurse, doctor, pharmacist, management
-keywords: broken bottle, broken, wasted, spilled, add another drug, pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, given in part, nothing more to give, ward drugs, paper prescription, cannot discharge, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs, change what was given, wrong medicine given, amend dispensed, correct dispensing, patient vitals, weight
+keywords: direct sale, walk-in customer, customer from outside, over the counter, sell drugs, pharmacist prescribe, broken bottle, broken, wasted, spilled, add another drug, pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, given in part, nothing more to give, ward drugs, paper prescription, cannot discharge, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs, change what was given, wrong medicine given, amend dispensed, correct dispensing, patient vitals, weight
 
 Tabs: **Prescriptions** and **Returns**.
 - Prescriptions arrive automatically when a doctor signs the note or prescribes. Open one: it opens on **Dispense** with the quantity the doctor prescribed and the drug's unit price filled in.
 - **Drugs on this visit** is one folded line at the top: how many to give, given in part, given and cancelled. **Show all** opens the list with the dose, quantity and status of each; click a line to switch to that drug. **Next drug** goes to the next one waiting, and giving a drug moves on by itself.
 - **Admitted patients**: a drug written on the ward, or entered from a paper prescription, joins the same stay. Each issue names the nurse collecting it and goes on the bill. When the full quantity is issued the drug shows as given; more can still be issued if the doctor continues it. The **On the ward** filter lists every drug of the patients in beds.
 - **The patient is going home and some drugs were only given in part**: press **Nothing more to give**. What was issued stays on the bill and nothing is added. A drug never given is given or marked **Not given**. "Given in part" does not stop the bill or the discharge; only money owed does.
+- **Direct sale or prescription** (top of Dispensing): for somebody who comes to the pharmacy itself. Press **Customer from outside** and type the name (phone if they give it), or search for a patient of the hospital. Pick the medicines and quantities; the dose is optional. A private customer pays at the cashier, an HMO or staff patient's bill goes to their payer, and a patient already on a visit gets it on that visit. Then dispense it from **To Dispense** as usual, so the stock and the books follow.
 - **Paper prescription**: for a doctor who wrote on paper, for patients on admission only. Choose the patient from the list of those in a bed, the doctor, then each drug with its quantity; **Add another drug** for the next one.
 - **Broken or wasted stock**: Pharmacy Inventory, open the drug, take the quantity out of its batch with the reason **Broken**.
 - Check, choose the batch (Auto FEFO is recommended), tick **Counselling given**, and click **Dispense**. Change the quantity for a part supply. A batch under recall is never offered.
@@ -591,6 +592,7 @@ keywords: immunisation, immunization, vaccine, vaccination, vaccines due, overdu
 
 - **Today's immunisation queue**: everyone checked in for Immunisation, with their last dose, the dose due next (or the oldest missed), doses given today and the amount owed.
   - **Open record** opens the child's card for this visit. The dose pop-up ticks only what is due now (overdue up to 90 days or due within 14 days).
+  - **Vaccines given together are charged as one**: the newborn's three as **BCG-HBV-OPV**, the 6, 10 and 14 week ones as **PENTA-PCV-IPV** (Rotavirus apart), the 9 month ones as the **Meningococcal A-Yellow fever-Measles** item. The front desk sees the vaccines due under **Vaccines today**, and can take one off or add another before billing. A child already on another visit gets the vaccines on that visit.
   - **Order of work**: the cashier takes the payment for the vaccine (**Lab, medicines or vaccine**), the queue then says **paid, give it**, and the nurse records **Given now**. The dose is tied to that payment.
   - Each dose is **Given now**, **Given here before** (put the date; Roy looks for the payment, and if there is none it goes to the cashier) or **Given elsewhere** (for the card only, nothing to pay). The **Dose Log** shows paid or to pay for every dose, with **Send to cashier** and **No charge** for older ones.
   - A vaccine the store has none of on its list is still given and recorded; Roy then asks **How many are left?** **Later** leaves it on the page as a reminder.
@@ -1080,6 +1082,8 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Direct sale or prescription** at the pharmacy: sell to a customer from outside with just a name, or add medicines for any patient, private, HMO or staff.
+- **Vaccine prices put right**: vaccines given together are charged as one item, as the hospital always has (newborn **BCG-HBV-OPV**, **PENTA-PCV-IPV** at 6, 10 and 14 weeks, the 9 month set). The front desk can change the vaccines before billing, and a child already on a visit is billed too.
 - **Edit or remove a prescribed medicine** wherever a doctor prescribes: the consultation panel, the note's plan, the patient page. The pharmacy is told and the bill follows.
 - **Enter in the SOAP note is a new line** again. The **`** key above Tab goes to the next section, **Tab** to the next box.
 - **Antenatal: first visit / Antenatal: follow-up** are two choices at the front desk, each with its own price.

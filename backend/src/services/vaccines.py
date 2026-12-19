@@ -36,6 +36,9 @@ def due_for(conn, patient_id: int, dob: Any = None) -> List[Dict[str, Any]]:
     past = [r["due_date"] for r in left if r["status"] == "overdue"]
     soon = [r["due_date"] for r in left if r["status"] != "overdue" and dt.date.fromisoformat(r["due_date"]) <= dt.date.today() + dt.timedelta(days=14)]
     day = (min(past) if summary["has_any_record"] else max(past)) if past else min(soon) if soon else None
+    if not summary["has_any_record"]:          # taken by age; on the day itself, or a few days early, it is that day's and not the visit before
+        near = [r["due_date"] for r in left if dt.date.fromisoformat(r["due_date"]) <= dt.date.today() + dt.timedelta(days=3)]
+        day = max(near) if near else day
     if not day:
         return []
     out = []
@@ -43,7 +46,34 @@ def due_for(conn, patient_id: int, dob: Any = None) -> List[Dict[str, Any]]:
         s = service_for(conn, r["vaccine_name"]) or {}
         out.append({"vaccine_name": r["vaccine_name"], "due_date": day, "overdue": r["status"] == "overdue", "service_id": s.get("id"),
                     "name": s.get("name") or r["vaccine_name"], "price": float(s.get("base_price") or 0)})
+    for one, names in sets_for(conn, [r["vaccine_name"] for r in out], (dt.date.today() - born).days):
+        mine = [r for r in out if r["vaccine_name"] in names]
+        at = out.index(mine[0])
+        out = [r for r in out if r not in mine]
+        out.insert(at, {**mine[0], "vaccine_name": ", ".join(names), "service_id": one["id"], "name": one["name"],
+                        "price": float(one["base_price"]), "overdue": any(r["overdue"] for r in mine)})
     return out
+
+
+def sets_for(conn, names: List[str], age_days: Optional[int]) -> List[tuple]:
+    """The sets these vaccines are charged as when given together (BCG-HBV-OPV for a newborn...): [(price-list item, its
+    vaccines)]. A set counts only when every vaccine in it is there; the rest keep their own price."""
+    if age_days is None:
+        return []
+    left, out = list(names), []
+    for r in q(conn, """SELECT s.id, s.service_code, s.name, s.base_price, s.category, v.covers FROM royan_vaccine_sets v
+                         JOIN royan_service_catalog s ON s.id = v.service_id AND COALESCE(s.is_active, true) AND s.base_price > 0
+                         WHERE v.is_active AND %s BETWEEN v.from_days AND v.to_days ORDER BY cardinality(v.covers) DESC, v.id""", (age_days,)):
+        mine = [next((n for n in left if n.strip().lower() == c.lower()), None) for c in r["covers"]]
+        if all(mine):
+            out.append((r, mine))
+            for n in mine:
+                left.remove(n)
+    return out
+
+
+def _age(conn, patient_id: int) -> Optional[int]:
+    return (q1(conn, "SELECT current_date - date_of_birth::date AS d FROM royan_patients WHERE id = %s", (patient_id,)) or {}).get("d")
 
 
 def due_items(conn, encounter: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -88,19 +118,25 @@ def service(conn, service_id: Any) -> Optional[Dict[str, Any]]:
 _LINE = """SELECT i.id, i.billing_id, i.encounter_id, i.quantity, i.payer_type, b.bill_number, b.status, b.released_at, b.billed_at,
                   b.patient_balance - COALESCE((SELECT SUM(p.amount) FROM royan_payments p WHERE p.billing_id = b.id
                                                 AND COALESCE(p.status, 'posted') <> 'void'), 0) AS owed,
-                  i.quantity - (SELECT COUNT(*) FROM royan_immunisation d WHERE d.bill_item_id = i.id) AS free
+                  -- a set pays for one dose of each of its vaccines
+                  i.quantity * COALESCE((SELECT cardinality(v.covers) FROM royan_vaccine_sets v WHERE v.service_id = i.service_id), 1)
+                      - (SELECT COUNT(*) FROM royan_immunisation d WHERE d.bill_item_id = i.id OR (i.source = 'immunisation' AND i.source_id = d.id::text)) AS free
            FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
            WHERE b.status <> 'void'"""
 
 
-def line_for(conn, patient_id: int, service_id: Any, on: dt.date, encounter_id: Any = None, taken: Optional[Dict[int, int]] = None) -> Optional[Dict[str, Any]]:
-    """A live bill line for this vaccine that no dose has used yet. `taken`: lines already promised in this same save."""
+def line_for(conn, patient_id: int, service_id: Any, on: dt.date, encounter_id: Any = None, taken: Optional[Dict[int, int]] = None,
+             vaccine_name: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """A live bill line for this vaccine that no dose has used yet, its own or that of a set it is in (`vaccine_name`).
+    `taken`: lines already promised in this same save."""
     if not service_id:
         return None
-    rows = q(conn, _LINE + """ AND i.patient_id = %s AND i.service_id = %s AND COALESCE(i.source, '') <> 'immunisation'
+    rows = q(conn, _LINE + """ AND i.patient_id = %s
+                               AND (i.service_id = %s OR i.service_id IN (SELECT v.service_id FROM royan_vaccine_sets v WHERE lower(%s) = ANY(SELECT lower(c) FROM unnest(v.covers) c)))
+                               AND (COALESCE(i.source, '') <> 'immunisation' OR i.service_id IN (SELECT v.service_id FROM royan_vaccine_sets v))
                                AND b.billed_at::date BETWEEN %s AND %s
-                               ORDER BY (b.encounter_id = %s) DESC NULLS LAST, (b.status = 'paid') DESC, b.id""",
-             (patient_id, service_id, on - dt.timedelta(days=PAID_AHEAD_DAYS), on + dt.timedelta(days=PAID_AHEAD_DAYS), encounter_id))
+                               ORDER BY (b.encounter_id = %s) DESC NULLS LAST, (i.service_id = %s) DESC, (b.status = 'paid') DESC, b.id""",
+             (patient_id, service_id, (vaccine_name or "").strip(), on - dt.timedelta(days=PAID_AHEAD_DAYS), on + dt.timedelta(days=PAID_AHEAD_DAYS), encounter_id, service_id))
     return next((r for r in rows if float(r["free"]) - (taken or {}).get(r["id"], 0) >= 1), None)
 
 
@@ -133,7 +169,7 @@ def pay_first(patient_id: int, encounter_id: int, doses: List[Dict[str, Any]], u
     from src.services.stage_billing import pays_before_service
     if not doses or not pays_before_service(encounter_id):
         return
-    today, items, owed = dt.date.today(), [], {}
+    today, items, owed, wait = dt.date.today(), [], {}, []
     with tx() as conn:
         taken: Dict[int, int] = {}
         hope: set = set()
@@ -141,7 +177,7 @@ def pay_first(patient_id: int, encounter_id: int, doses: List[Dict[str, Any]], u
             s = d["service"]
             if not float(s["base_price"] or 0):
                 continue                      # no price yet: given, and the cashier is asked for the price
-            line = line_for(conn, patient_id, s["id"], today, encounter_id, taken)
+            line = line_for(conn, patient_id, s["id"], today, encounter_id, taken, d.get("vaccine_name"))
             if line:
                 taken[line["id"]] = taken.get(line["id"], 0) + 1
                 if not is_settled(line):
@@ -151,6 +187,11 @@ def pay_first(patient_id: int, encounter_id: int, doses: List[Dict[str, Any]], u
             if paid:
                 hope.add(paid["id"])
                 continue
+            wait.append(d)
+        for one, names in sets_for(conn, [d["vaccine_name"] for d in wait if d.get("usual")], _age(conn, patient_id)):   # given together, charged as one
+            wait = [d for d in wait if not (d.get("usual") and d["vaccine_name"] in names)] + [{"vaccine_name": ", ".join(n.strip() for n in names), "service": one}]
+        for d in wait:
+            s = d["service"]
             stamp = f"{dt.datetime.now().timestamp():.3f}:{len(items)}"
             items.append({"service_id": s["id"], "service_code": s["service_code"], "description": _label(s, d), "category": "immunisation",
                           "quantity": 1, "unit_price": float(s["base_price"]), "source": "vaccine_due", "source_id": f"{encounter_id}:{s['id']}:{stamp}"})
@@ -176,7 +217,7 @@ def link_doses(conn, patient_id: int, dose_ids: Optional[List[int]] = None) -> i
     for d in q(conn, f"""SELECT d.* FROM royan_immunisation d WHERE d.patient_id = %s AND NOT d.no_charge AND d.service_id IS NOT NULL
                            AND d.encounter_id IS NOT NULL AND {NOT_BILLED}{' AND d.id = ANY(%s)' if dose_ids else ''} ORDER BY d.id""",
                (patient_id, dose_ids) if dose_ids else (patient_id,)):
-        line = line_for(conn, patient_id, d["service_id"], d["date_given"], d["encounter_id"], taken)
+        line = line_for(conn, patient_id, d["service_id"], d["date_given"], d["encounter_id"], taken, d["vaccine_name"])
         if line:
             ex(conn, "UPDATE royan_immunisation SET bill_item_id = %s WHERE id = %s", (line["id"], d["id"]))
             n += 1
@@ -197,7 +238,15 @@ NOT_BILLED = """d.hope_charge_id IS NULL
 def unbilled(conn, encounter_id: int) -> List[Dict[str, Any]]:
     """Doses given on this visit that no bill charges yet, as bill lines (a vaccine with no price shows as one to price)."""
     out = []
-    for d in q(conn, f"SELECT d.* FROM royan_immunisation d WHERE d.encounter_id = %s AND NOT d.no_charge AND {NOT_BILLED} ORDER BY d.id", (encounter_id,)):
+    doses = q(conn, f"SELECT d.* FROM royan_immunisation d WHERE d.encounter_id = %s AND NOT d.no_charge AND {NOT_BILLED} ORDER BY d.id", (encounter_id,))
+    usual = [d for d in doses if d["service_id"] in (None, (service_for(conn, d["vaccine_name"]) or {}).get("id"))]
+    for one, names in sets_for(conn, [d["vaccine_name"] for d in usual], _age(conn, doses[0]["patient_id"])) if len(usual) > 1 else []:
+        mine = [next(d for d in usual if d["vaccine_name"] == n) for n in names]      # one line, on the first dose; link_doses ties the rest
+        doses = [d for d in doses if d not in mine]
+        out.append({"service_id": one["id"], "service_code": one["service_code"], "description": _label(one, {"vaccine_name": ", ".join(n.strip() for n in names)}),
+                    "category": "immunisation", "quantity": 1, "unit_price": float(one["base_price"]), "source": "immunisation",
+                    "source_id": str(mine[0]["id"]), "priced": True})
+    for d in doses:
         s = service(conn, d["service_id"]) or service_for(conn, d["vaccine_name"])
         price = float((s or {}).get("base_price") or 0)
         out.append({"service_id": (s or {}).get("id"), "service_code": (s or {}).get("service_code"),
