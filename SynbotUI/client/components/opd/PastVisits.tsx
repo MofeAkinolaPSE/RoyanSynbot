@@ -10,6 +10,7 @@ import { Segmented } from "@/components/shared/Segmented";
 import { StayActivity } from "@/components/wards/StayActivity";
 import { Addenda, NoteActions } from "@/components/soap/NoteActions";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
+import { SettingTag } from "@/components/soap/CareSetting";
 import { DATE_SOURCE_HINT, visitDate } from "@/lib/visit-date";
 
 const fmt = (v?: string | null) =>
@@ -130,6 +131,7 @@ export function PastVisits({ patientId, mrn, currentEncounterId }: {
                       <span className={cn("font-semibold", isNursingNote(n) ? "text-rose-700 dark:text-rose-300" : "text-blue-700 dark:text-blue-300")}>
                         {isNursingNote(n) ? "Nurse" : "Doctor"}
                       </span>
+                      <SettingTag note={n} />
                       <span className="capitalize">{n.note_title || String(n.note_type ?? "note").replace(/_/g, " ")}</span>
                       <span>{fmt(n.created_at)}</span>
                       {n.author_name && <span>{n.author_name}</span>}

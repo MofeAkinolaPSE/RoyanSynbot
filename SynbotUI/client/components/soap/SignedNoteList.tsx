@@ -1,3 +1,4 @@
+import { SettingTag } from "@/components/soap/CareSetting";
 import { FilePlus2, Lock, Printer } from "lucide-react";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { Badge } from "@/components/ui/badge";
@@ -65,7 +66,7 @@ export function SignedNoteList({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-medium">
-                        {n.note_title || (n.note_type ? String(n.note_type).replace(/_/g, " ") : "Clinical note")}
+                        {n.note_title || (n.note_type ? String(n.note_type).replace(/_/g, " ") : "Clinical note")} <SettingTag note={n} className="normal-case" />
                       </span>
                       {signed ? (
                         <Badge variant="outline" className="gap-0.5 border-green-500/30 bg-green-500/15 text-xs text-green-700 dark:text-green-400">

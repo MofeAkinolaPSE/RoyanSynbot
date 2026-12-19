@@ -31,6 +31,7 @@ import {
 } from "@/lib/clinical-options";
 import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-status";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
+import { WritingFor } from "@/components/soap/CareSetting";
 import { EncounterResults } from "@/components/opd/EncounterResults";
 import { SendToClinicDialog } from "./SendToClinicDialog";
 import { CalendarPlus, CheckCircle2, Printer, Upload as UploadIcon } from "lucide-react";
@@ -906,6 +907,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     ))}
                   </div>
 
+                  <WritingFor inpatient={admitted} where={admitted ? encounter.bed_label ?? null : encounter.clinic_specialty ?? encounter.department ?? null} />
                   <SignatureReminder />
                   {noteMode === "soap" ? (
                     <SoapNoteComposer

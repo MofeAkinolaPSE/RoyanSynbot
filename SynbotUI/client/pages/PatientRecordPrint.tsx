@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, Printer } from "lucide-react";
 import { api } from "@/lib/api-client";
-import { cleanNoteText, isNursingNote } from "@/lib/note-text";
+import { cleanNoteText, isInpatientNote, isNursingNote, stayDates } from "@/lib/note-text";
 import { visitDate } from "@/lib/visit-date";
 
 /**
@@ -36,6 +36,8 @@ export default function PatientRecordPrint() {
   // encounter=<id> or a visit's ids, comma-separated
   const onlyEncounters = new Set((params.get("encounter") ?? "").split(",").filter(Boolean));
   const onlyNote = params.get("note");
+  const setting = params.get("setting");   // inpatient | outpatient
+  const stay = params.get("stay");         // one stay on the ward
 
   const profileQ = useQuery({
     queryKey: ["record-print-profile", mrn],
@@ -70,10 +72,14 @@ export default function PatientRecordPrint() {
     (!onlyNote || String(n.id) === onlyNote)
     && (onlyEncounters.size === 0 || onlyEncounters.has(String(n.encounter_id)))
     && (kind !== "nursing" || isNursingNote(n))
-    && (kind !== "doctor" || !isNursingNote(n)));
+    && (kind !== "doctor" || !isNursingNote(n))
+    && (!setting || (setting === "inpatient") === isInpatientNote(n))
+    && (!stay || n.stay?.key === stay));
+  const which = setting === "inpatient" ? "Inpatient " : setting === "outpatient" ? "Outpatient " : "";
   const docTitle = !notesOnly ? "Confidential patient medical record"
     : onlyNote ? "Clinical note"
-    : kind === "nursing" ? "Nurses' notes" : kind === "doctor" ? "Doctors' notes" : "Clinical notes";
+    : (which ? which + (kind === "nursing" ? "nurses' notes" : kind === "doctor" ? "doctors' notes" : "notes")
+      : kind === "nursing" ? "Nurses' notes" : kind === "doctor" ? "Doctors' notes" : "Clinical notes") + (stay && notes[0]?.stay ? `, ${stayDates(notes[0].stay)}` : "");
   const signatures: Record<string, string> = notesQ.data?.signatures ?? {};
   const problems: any[] = problemsQ.data?.problems ?? [];
 
@@ -223,7 +229,7 @@ function PrintedNote({ n, signatures }: { n: any; signatures: Record<string, str
   return (
     <div className="rp-note">
       <div className="rp-muted">
-        <b>{isNursingNote(n) ? "Nursing" : "Doctor"}</b> · {(n.note_title || String(n.note_type || "clinical").replace(/_/g, " ") + " note")} · {fmt(n.created_at)}
+        <b>{isNursingNote(n) ? "Nursing" : "Doctor"}{n.care_setting ? `, ${n.care_setting}` : ""}</b> · {(n.note_title || String(n.note_type || "clinical").replace(/_/g, " ") + " note")} · {fmt(n.created_at)}
         {n.author_name ? ` · ${n.author_name}` : ""}{n.signed_at ? " · signed" : n.external_source ? "" : " · unsigned"}
       </div>
       {soap.map((k) => (

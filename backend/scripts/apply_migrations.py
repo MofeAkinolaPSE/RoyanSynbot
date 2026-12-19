@@ -160,6 +160,11 @@ def apply_sql_file(conn, path: pathlib.Path):
             raise
 
 
+# A restore leaves access rights behind (pg_restore --no-acl), and the migration that gives them was recorded as applied:
+# after the go-live restore of 16 Dec 2026 nobody could save a clinical follow-up. Safe to run again: it only gives rights.
+EVERY_START = {"263_clinical_app_regrant.sql"}
+
+
 def main():
     db_url = get_database_url()
     print(f"Using DATABASE_URL={redact_dsn(db_url)}")
@@ -191,6 +196,10 @@ def main():
         for f in files:
             name = f.name
             if already_applied(conn, name):
+                if name in EVERY_START:
+                    apply_sql_file(conn, f)
+                    print(f"Applied again, as at every start: {name}")
+                    continue
                 print(f"Skipping already-applied: {name}")
                 continue
             apply_sql_file(conn, f)

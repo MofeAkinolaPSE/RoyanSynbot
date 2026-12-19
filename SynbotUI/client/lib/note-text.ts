@@ -21,12 +21,26 @@ export function isNursingNote(n: any): boolean {
   return t.startsWith("nurs") || t === "handover" || t === "shift";
 }
 
-export type NotePrintFilter = { kind?: "doctor" | "nursing"; encounter?: number | string; note?: number | string };
+/** Written while the patient was admitted (the server decides when the note is written). */
+export function isInpatientNote(n: any): boolean {
+  return n?.care_setting === "inpatient";
+}
+
+const day = (v: string, year: boolean) => new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+/** "4 Nov – 7 Nov 2026", "since 18 Dec 2026" */
+export function stayDates(s?: { from: string; to?: string | null } | null): string {
+  if (!s) return "";
+  return s.to ? `${day(s.from, new Date(s.from).getFullYear() !== new Date(s.to).getFullYear())} – ${day(s.to, true)}` : `since ${day(s.from, true)}`;
+}
+
+export type NotePrintFilter = { kind?: "doctor" | "nursing"; setting?: "inpatient" | "outpatient"; stay?: string; encounter?: number | string; note?: number | string };
 
 /** Open the printable notes for a patient (all, one kind, one visit, or one note) in a new tab. */
 export function printNotes(mrn: string, f: NotePrintFilter = {}) {
   const p = new URLSearchParams({ notes: "1" });
   if (f.kind) p.set("kind", f.kind);
+  if (f.setting) p.set("setting", f.setting);
+  if (f.stay) p.set("stay", f.stay);
   if (f.encounter != null) p.set("encounter", String(f.encounter));
   if (f.note != null) p.set("note", String(f.note));
   window.open(`#/hospital/patients/${encodeURIComponent(mrn)}/record-print?${p.toString()}`, "_blank");

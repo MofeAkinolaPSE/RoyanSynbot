@@ -532,7 +532,8 @@ export default function ClinicalQueue() {
   const isServiceOnly = (enc: Encounter) => ["lab", "scan", "investigation", "pharmacy"].includes(enc.visit_purpose ?? "");
   const renderActions = (enc: Encounter, compact = false) => {
     const h = compact ? "h-6" : "h-8";
-    const btn = cn(h, "px-2.5 text-xs font-semibold gap-1");
+    const btn = cn(h, "gap-1 px-2 text-xs font-semibold", !compact && "w-full justify-start");
+    const rowOf = compact ? "flex flex-wrap items-center gap-1" : "grid w-max max-w-full grid-cols-2 items-center gap-1";
     // Nothing left to do or to pay: the visit closes by itself within a minute or two; nobody has to press (client, 19 Dec 2026)
     const Leaving = ({ enc }: { enc: Encounter }) => (
       <Button size="sm" variant="ghost" className={cn(btn, "text-green-800 dark:text-green-300")} title="Everything is done and paid. The visit leaves the queue by itself. Press only to close it now"
@@ -555,7 +556,7 @@ export default function ClinicalQueue() {
       const where = labLeft > 0 ? (scanOnly ? { to: "/hospital/radiology", label: "At Scancare" } : { to: "/hospital/lab", label: "At the lab" })
                                 : { to: "/hospital/pharmacy", label: "At the pharmacy" };
       return (
-        <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <div className={rowOf} onClick={(e) => e.stopPropagation()}>
           {tests === 0 && !["billing_pending", "discharged"].includes(enc.status) ? (
             <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
                     onClick={() => navigate(`/hospital/billing`)} title="The cashier picks the tests / medicines and takes the payment">
@@ -581,7 +582,7 @@ export default function ClinicalQueue() {
     const needsVitals = ["patient_registered", "triaged"].includes(enc.status);
     const showCare = !needsVitals && !held;
     return (
-      <div className="flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
+      <div className={rowOf} onClick={(e) => e.stopPropagation()}>
         {held && !needsVitals && (
           <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/60 text-amber-800 dark:text-amber-300")}
                   onClick={() => navigate(`/hospital/billing?patient_id=${enc.patient_id}`)} title={`Pay first at the cashier: ${enc.pay_first!.bills.join(", ")}`}>
@@ -889,14 +890,10 @@ export default function ClinicalQueue() {
                   <TableHead className="whitespace-nowrap">Queue #</TableHead>
                   <TableHead className="min-w-[9rem] whitespace-nowrap">Patient</TableHead>
                   <TableHead className="whitespace-nowrap">Payer</TableHead>
-                  <TableHead className="whitespace-nowrap">Type</TableHead>
-                  <TableHead className="whitespace-nowrap">Department</TableHead>
+                  <TableHead className="whitespace-nowrap">Visit</TableHead>
                   <TableHead className="whitespace-nowrap">Status</TableHead>
                   <TableHead className="whitespace-nowrap">Nurse</TableHead>
                   <TableHead className="whitespace-nowrap">Labs / Rad / Rx</TableHead>
-                  <TableHead className="whitespace-nowrap">Assmt</TableHead>
-                  <TableHead className="whitespace-nowrap">Triage</TableHead>
-                  <TableHead className="whitespace-nowrap">Wait</TableHead>
                   <TableHead className="sticky right-0 bg-card whitespace-nowrap">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -909,6 +906,7 @@ export default function ClinicalQueue() {
                   >
                     <TableCell className="font-mono text-xs font-bold text-primary">
                       {enc.queue_number ?? String(enc.id).slice(0, 8)}
+                      <div className="font-sans font-normal text-muted-foreground" title="Came in, and how long ago"><span className="font-medium text-foreground">{cameIn(enc.results_returned_at ?? enc.created_at)}</span><span className="block">{waitMins(enc.results_returned_at ?? enc.created_at)} ago</span></div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <div className="text-sm leading-tight">
@@ -936,13 +934,17 @@ export default function ClinicalQueue() {
                       {/* the payer chosen at the front desk wins (the backend falls back to the policy for old visits) */}
                       <PayerTag row={enc} member />
                     </TableCell>
-                    <TableCell className="min-w-[5.5rem] capitalize text-xs whitespace-nowrap">{enc.encounter_type ?? "—"}</TableCell>
-                    <TableCell className="text-xs whitespace-nowrap">{enc.department ?? "—"}</TableCell>
+                    <TableCell className="text-xs whitespace-nowrap"><div className="capitalize">{enc.encounter_type ?? "—"}</div><div className="text-muted-foreground">{enc.department ?? ""}</div></TableCell>
                     <TableCell>
                       <div className="flex items-center gap-1">
                         <StatusBadge status={enc.status} purpose={enc.visit_purpose} />
                         {enc.paused_at && <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-500 border-amber-500/30">Paused</Badge>}
                       </div>
+                      {(enc.triage_level || enc.triage_priority) && (
+                        <Badge variant="outline" title="Triage" className={cn("mt-1 text-xs capitalize whitespace-nowrap", TRIAGE_COLORS[enc.triage_level || enc.triage_priority || ""] ?? "")}>
+                          {(enc.triage_level || enc.triage_priority || "").replace(/_/g, " ")}
+                        </Badge>
+                      )}
                       {enc.status === "awaiting_results" && (
                         <div className="mt-1 text-xs">{enc.results_called_at
                           ? <span className="font-semibold text-teal-700 dark:text-teal-300">Called in: the doctor will see them now{enc.consulting_room ? ` · ${enc.consulting_room}` : ""}</span>
@@ -1028,25 +1030,11 @@ export default function ClinicalQueue() {
                               <Pill className="h-3 w-3" />{enc.prescription_dispensed_count ?? 0}/{enc.prescription_count ?? 0}
                               {rxReady && <span className="text-xs uppercase tracking-wide">· Dispensed</span>}
                             </button>
+                            {enc.has_assessment_note && <div className="flex items-center gap-1 text-green-700 dark:text-green-400"><FileCheck2 className="h-3 w-3" />Note</div>}
                           </div>
                         );
                       })()}
                     </TableCell>
-                    <TableCell>
-                      {enc.has_assessment_note ? (
-                        <FileCheck2 className="h-4 w-4 text-green-500" />
-                      ) : (
-                        <FileCheck2 className="h-4 w-4 text-muted-foreground/30" />
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {(enc.triage_level || enc.triage_priority) ? (
-                        <Badge variant="outline" className={cn("text-xs capitalize whitespace-nowrap", TRIAGE_COLORS[enc.triage_level || enc.triage_priority || ""] ?? "")}>
-                          {(enc.triage_level || enc.triage_priority || "").replace(/_/g, " ")}
-                        </Badge>
-                      ) : "—"}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground whitespace-nowrap"><span className="font-medium text-foreground">{cameIn(enc.results_returned_at ?? enc.created_at)}</span><span className="block">{waitMins(enc.results_returned_at ?? enc.created_at)} ago</span></TableCell>
                     <TableCell className="sticky right-0 bg-card" onClick={e => e.stopPropagation()}>{renderActions(enc)}</TableCell>
                   </TableRow>
                 ))}

@@ -186,7 +186,7 @@ function buildStory(data: any): StoryEvent[] {
       at: n.created_at, icon: FileText, iconClass: isNursingNote(n) ? "text-rose-500" : "text-violet-500",
       group: isNursingNote(n) ? "nursing" : "doctor",
       title: n.note_title || (n.note_type ? `${n.note_type.replace(/_/g, " ")} note` : "Clinical note"),
-      meta: n.author_name ? `By ${n.author_name}` : undefined,
+      meta: [n.care_setting && (n.care_setting === "inpatient" ? "Inpatient note" : "Outpatient note"), n.author_name && `By ${n.author_name}`].filter(Boolean).join(" · ") || undefined,
       detail: <><p className="whitespace-pre-wrap text-sm leading-relaxed">{cleanNoteText(soap || n.content) || "—"}</p><Addenda note={n} /><NoteActions note={n} encounterId={enc.id} className="mt-2" /></>,
       open: { kind: "note", record: n },
       remove: n.id ? { kind: "note", id: n.id, label: n.note_title || "Clinical note" } : undefined,

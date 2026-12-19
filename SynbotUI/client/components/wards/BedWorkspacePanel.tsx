@@ -809,6 +809,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
             patient_mrn: b.patient_mrn,
             patient_name: b.patient_name,
             department: b.ward_name,
+            encounter_type: "inpatient",
             created_at: b.admitted_at,
           }}
           initialTab={nursingTab}
