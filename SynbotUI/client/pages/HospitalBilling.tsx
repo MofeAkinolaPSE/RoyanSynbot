@@ -371,7 +371,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
       ) : !patientIdFilter && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-500/30 bg-teal-500/5 px-3 py-2.5">
           <FlaskConical className="h-4 w-4 text-teal-600" />
-          <span className="text-sm font-medium">Only a lab test, medicines or a vaccine?</span>
+          <span className="text-sm font-medium">A patient to bill?</span>
           {waitingTests.length > 0 ? (
             <>
               <span className="text-xs text-muted-foreground">Waiting to have them chosen:</span>
@@ -382,10 +382,10 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               ))}
             </>
           ) : (
-            <span className="text-xs text-muted-foreground">Pick them, take the payment, and the patient goes straight to the lab, the pharmacy or the immunisation nurse (no vitals, no doctor).</span>
+            <span className="text-xs text-muted-foreground">Any patient, and any test, medicine, vaccine or service. To change a bill already made, open it and press Edit bill.</span>
           )}
           <Button size="sm" className="ml-auto h-8 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" onClick={() => setServiceWalkIn(true)}>
-            <FlaskConical className="h-3.5 w-3.5" /> Lab, medicines or vaccine
+            <FilePlus2 className="h-3.5 w-3.5" /> Make a bill
           </Button>
         </div>
       )}

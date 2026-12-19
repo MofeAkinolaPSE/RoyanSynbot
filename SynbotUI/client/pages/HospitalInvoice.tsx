@@ -10,9 +10,8 @@ import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/repor
 
 /**
  * Royan's printed documents, laid out like the forms the hospital already uses (finance meeting, 10 Oct 2026):
- *   /hospital/billing/:billId/invoice            the invoice (bill)
+ *   /hospital/billing/:billId/invoice            the invoice: every bill of that visit, each service once
  *   /hospital/billing/:billId/invoice?receipt=ID the receipt for one payment
- *   /hospital/billing/:billId/invoice?visit=1    every bill of that visit on one invoice
  *   /hospital/billing/:billId/invoice?claims=1   the HMO claims form for the visit
  * A Scancare bill prints on Scancare's letterhead - it is Scancare's sale, in Scancare's books.
  */
@@ -39,6 +38,9 @@ const CATEGORY_LABEL: Record<string, string> = {
   imaging: "Radiology Charges", ward: "Ward Charges", nursing: "Nursing Charges", procedure: "Procedure Charges",
   surgery: "Surgery Charges", theatre: "Theatre Charges",
 };
+// the order of the headings on an invoice
+const HEAD_ORDER = ["Registration and Doctors' Fees", "Bed and Room", "Nursing Care", "Nursing Charges", "Meals", "Oxygen and Equipment", "Ward Charges",
+  "Laboratory Charges", "Radiology Charges", "Pharmacy Charges", "Consumables", "Procedure Charges", "Surgery Charges", "Theatre Charges"];
 const OTHER = new Set(["registration", "misc", "other"]);
 
 function ageFromDob(dob?: string): string {
@@ -136,10 +138,11 @@ export default function HospitalInvoice() {
   // The HMO desk opens this straight from a visit (no bill): /hospital/encounter/:id/claims-form.
   const claims = searchParams.get("claims") === "1" || !!encounterId;
 
-  const wholeVisit = searchParams.get("visit") === "1";
+  // Every invoice, old or new and wherever it is opened from, is the whole visit in the one layout (client, 19 Dec 2026).
+  const wholeVisit = !receiptPaymentId;
   const { data, isLoading, error } = useQuery({
-    queryKey: ["hospital-invoice", billId, wholeVisit],
-    queryFn: () => api.hospital.billing.getInvoice(billId!, wholeVisit),
+    queryKey: ["hospital-invoice", billId, wholeVisit, !!receiptPaymentId],
+    queryFn: () => api.hospital.billing.getInvoice(billId!, wholeVisit, !receiptPaymentId),
     enabled: !!billId && !claims,
   });
   const claimsQ = useQuery({
@@ -160,6 +163,8 @@ export default function HospitalInvoice() {
   // The letterhead this document prints on. Defaults to the one the document belongs to; the user can override it at
   // print time (null = follow the document). Declared here, before the early returns, so the hook order stays stable.
   const [brandOverride, setBrandOverride] = useState<Brand | null>(null);
+  // The invoice says each service and its sum; the items in it print only when asked for (client, 19 Dec 2026).
+  const [withItems, setWithItems] = useState(false);
 
   if (claims) {
     if (claimsQ.isLoading) return <Loading />;
@@ -180,11 +185,11 @@ export default function HospitalInvoice() {
     const r = receipts.find((p: any) => String(p.id) === String(receiptPaymentId));
     // Asked for a receipt that does not exist on this bill: say so rather than quietly showing the invoice.
     if (!r) return <Message text="No payment on this bill matches that receipt." />;
-    return <Receipt bill={bill} items={items ?? []} receipts={receipts} r={r} company={company} patientName={patientName} />;
+    return <Receipt bill={bill} items={items ?? []} receipts={receipts} r={r} company={company} patientName={patientName} card={data.card} />;
   }
 
-  // Every item by itself under its heading, with the day it was used, so the patient can check what they are charged for
-  // (client, 17 Dec 2026).
+  // With "Show each item": every item under its heading, with the day it was used, so the patient can check what they are
+  // charged for (client, 17 Dec 2026).
   type Line = { label: string; code?: string; more?: string; on?: string; rate: number; qty: number; amount: number; pays?: string; head?: boolean };
   let line = 0;
   // an HMO patient can pay for one service themselves: each line says whose it is (client, 17 Dec 2026)
@@ -199,17 +204,33 @@ export default function HospitalInvoice() {
         : CATEGORY_LABEL[cat] ?? (OTHER.has(cat) || !cat ? "Other Charges" : `${cat[0].toUpperCase()}${cat.slice(1)} Charges`));
       heads.set(head, [...(heads.get(head) ?? []), it]);
     }
-    return Array.from(heads).flatMap(([label, mine]) => {
+    // one heading for each kind of charge, always in this order, whichever bill a line came from (client, 19 Dec 2026)
+    const order = (h: string) => { const i = HEAD_ORDER.indexOf(h); return i < 0 ? HEAD_ORDER.length : i; };
+    return Array.from(heads).sort((a, b) => order(a[0]) - order(b[0])).flatMap(([label, mine]) => {
       const rows: Line[] = mine.map((it) => ({
-        label: it.description, code: it.service_code, more: [it.unit && num(it.quantity) ? `${num(it.quantity)} ${it.unit}` : "", it.how].filter(Boolean).join(" · "),
+        label: String(it.description ?? "").replace(/ \(\d{1,2} \w{3} \d{2}:\d{2}\)$/, ""), code: it.service_code, more: [it.unit && num(it.quantity) ? `${num(it.quantity)} ${it.unit}` : "", it.how].filter(Boolean).join(" · "),
         on: day(it.used_at), rate: num(it.unit_price), qty: num(it.quantity), amount: num(it.gross_amount ?? num(it.quantity) * num(it.unit_price)), pays: tell ? whose(it) : undefined }));
       return [{ label, head: true, rate: 0, qty: 0, amount: rows.reduce((n, r) => n + r.amount, 0) }, ...rows];
     });
   };
   const grouped = laid(items ?? [], true);
-  const since = laid(data.open_items ?? [], false);      // used since, on no bill yet
+  const card = data.card as { before: number; used: number; now: number } | null;
+  // An inpatient: the deposit and what was paid on admission are the amount paid; OPD's money is said apart (client, 19 Dec 2026).
+  const stay = data.stay_paid as { opd: number; deposit: number; total: number; balance: number; left: number; payments: any[] } | null;
+  const owing = stay ? stay.balance : num(bill.outstanding), paid = stay ? stay.total : num(bill.amount_paid);
+  const billNumbers = String(bill.bill_number ?? "").split(", ");
   const regId = `${company === "SCANCARE" ? "SC" : "RO"}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
   const cell = "border border-gray-500 px-2 py-1";
+  const sumRow = (label: string, value: string) => (
+    <tr className="break-inside-avoid"><td className={cell} colSpan={5}><span className="float-right">{label}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{value}</td></tr>
+  );
+  const services = (lines: Line[]) => lines.filter((g) => g.head).map((g, i) => (
+    <tr key={i} className="break-inside-avoid">
+      <td className={`${cell} text-center`}>{i + 1}</td>
+      <td className={cell} colSpan={4}>{g.label}</td>
+      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
+    </tr>
+  ));
   const rowsOf = (lines: Line[]) => lines.map((g, i) => g.head ? (
     <tr key={i} className="break-after-avoid bg-gray-50 font-semibold">
       <td className={cell} colSpan={5}>{g.label}</td>
@@ -230,7 +251,9 @@ export default function HospitalInvoice() {
 
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
-      <Toolbar label="Print invoice" brand={company} onBrand={setBrandOverride} />
+      <Toolbar label="Print invoice" brand={company} onBrand={setBrandOverride}>
+        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={withItems} onChange={(e) => setWithItems(e.target.checked)} />Show each item</label>
+      </Toolbar>
       <Sheet>
         <Letterhead company={company} />
         <div className="border border-gray-500 mb-3">
@@ -242,7 +265,7 @@ export default function HospitalInvoice() {
             <div><span className="text-gray-600">Patient ID :</span> <span className="font-mono">{patient?.mrn ?? "—"}</span></div>
             <div><span className="text-gray-600">Primary Care Provider :</span> <span>{data.doctor ?? encounter?.consulting_doctor ?? "—"}</span></div>
             <div><span className="text-gray-600">Sex / Age :</span> <span className="capitalize">{patient?.gender ?? "—"} / {ageFromDob(patient?.date_of_birth)} Year</span></div>
-            <div><span className="text-gray-600">Bill No :</span> <span className="font-mono break-words">{bill.bill_number}</span></div>
+            <div><span className="text-gray-600">Bill No :</span> <span className="font-mono">{billNumbers[0]}</span></div>
             <div><span className="text-gray-600">Date :</span> <span>{fmtDate(bill.billed_at)}</span></div>
           </div>
         </div>
@@ -260,10 +283,12 @@ export default function HospitalInvoice() {
           <thead className="bg-gray-100">
             <tr className="whitespace-nowrap">
               <th className={`${cell} text-center`}>S/N</th>
-              <th className={`${cell} text-left`}>Date</th>
-              <th className={`${cell} text-left`}>Item</th>
-              <th className={`${cell} text-right`}>Rate (₦)</th>
-              <th className={`${cell} text-center`}>Qty</th>
+              {withItems ? <>
+                <th className={`${cell} text-left`}>Date</th>
+                <th className={`${cell} text-left`}>Item</th>
+                <th className={`${cell} text-right`}>Rate (₦)</th>
+                <th className={`${cell} text-center`}>Qty</th>
+              </> : <th className={`${cell} text-left`} colSpan={4}>Service</th>}
               <th className={`${cell} text-right`}>Amount (₦)</th>
             </tr>
           </thead>
@@ -271,10 +296,10 @@ export default function HospitalInvoice() {
             <tr><td className={`${cell} font-semibold italic`} colSpan={6}>{admitted ? "Inpatient Charges" : "Outpatient Charges"}</td></tr>
             {grouped.length === 0 ? (
               <tr><td colSpan={6} className={`${cell} text-center text-gray-500`}>No charges recorded</td></tr>
-            ) : rowsOf(grouped)}
+            ) : withItems ? rowsOf(grouped) : services(grouped)}
             <tr className="font-semibold">
               <td className={cell} colSpan={5}><span className="float-right">Total</span></td>
-              <td className={`${cell} text-right`}>{naira(bill.total_amount)}</td>
+              <td className={`${cell} text-right whitespace-nowrap`}>{naira(bill.total_amount)}</td>
             </tr>
             {num(bill.discount) > 0 && (
               <tr><td className={cell} colSpan={5}><span className="float-right">Discount</span></td><td className={`${cell} text-right`}>-{naira(bill.discount)}</td></tr>
@@ -282,33 +307,42 @@ export default function HospitalInvoice() {
             {num(bill.hmo_covered) > 0 && (
               <tr><td className={cell} colSpan={5}><span className="float-right">HMO Covered</span></td><td className={`${cell} text-right`}>-{naira(bill.hmo_covered)}</td></tr>
             )}
-            {num(bill.hmo_covered) > 0 && (
+            {(num(bill.hmo_covered) > 0 || num(bill.discount) > 0) && (
               <tr className="font-semibold"><td className={cell} colSpan={5}><span className="float-right">Patient pays</span></td><td className={`${cell} text-right`}>{naira(bill.patient_due ?? bill.patient_balance)}</td></tr>
             )}
+            {stay && stay.opd > 0 && sumRow("Paid at OPD, before admission", `-${naira(stay.opd)}`)}
+            {sumRow(stay ? "Amount Paid (deposit and on admission)" : "Amount Paid", `${paid > 0 ? "-" : ""}${naira(paid)}`)}
+            <tr className="break-inside-avoid bg-gray-100 text-base font-bold"><td className={cell} colSpan={5}><span className="float-right">{owing > 0 ? "Balance to pay" : "Balance"}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{naira(owing)}</td></tr>
+            {stay && stay.left > 0 && sumRow("Deposit left over, on the patient card", naira(stay.left))}
           </tbody>
         </table>
 
-        {since.length > 0 && (
-          <div className="mb-3 text-sm">
-            <p className="mb-1 font-semibold">Used since, not on this bill yet: {naira(data.not_billed)}</p>
-            <table className="w-full table-fixed border-collapse">
-              <colgroup><col className="w-[7%]" /><col className="w-[11%]" /><col /><col className="w-[14%]" /><col className="w-[8%]" /><col className="w-[17%]" /></colgroup>
-              <tbody>{rowsOf(since)}</tbody>
-            </table>
-          </div>
-        )}
-        <div className="flex items-start justify-between gap-6 text-sm mb-10">
+        <div className="mb-8 flex break-inside-avoid items-start justify-between gap-6 text-sm">
           <div>
             <p className="text-gray-600">Amount Chargeable (in words)</p>
             <p className="font-semibold">{amountInWords}</p>
+            {billNumbers.length > 1 && <p className="mt-2 text-xs text-gray-600">Covers bills {billNumbers.join(", ")}</p>}
           </div>
-          <table className="border-collapse text-sm min-w-[240px]">
-            <tbody>
-              <tr><td className={cell}>Amount Chargeable</td><td className={`${cell} text-right font-semibold`}>{naira(bill.patient_due)}</td></tr>
-              <tr><td className={cell}>Amount Paid</td><td className={`${cell} text-right`}>{naira(bill.amount_paid)}</td></tr>
-              <tr><td className={cell}>Balance</td><td className={`${cell} text-right font-semibold`}>{naira(bill.outstanding)}</td></tr>
-            </tbody>
-          </table>
+          {stay && paid > 0 && (
+            <table className="min-w-[270px] border-collapse text-sm">
+              <tbody>
+                <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>What was paid on admission</td></tr>
+                {stay.deposit > 0 && <tr><td className={cell}>Deposit (patient card)</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(stay.deposit)}</td></tr>}
+                {stay.payments.map((p, i) => <tr key={i}><td className={cell}>{day(p.at)}, {method(p.method)}</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(p.amount)}</td></tr>)}
+              </tbody>
+            </table>
+          )}
+          {card && !stay && (
+            <table className="min-w-[270px] border-collapse text-sm">
+              <tbody>
+                <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>Patient Card</td></tr>
+                <tr><td className={cell}>On the card before this bill</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(card.before)}</td></tr>
+                {card.used > 0 && <tr><td className={cell}>Paid from the card</td><td className={`${cell} text-right whitespace-nowrap`}>-{naira(card.used)}</td></tr>}
+                {card.used > 0 && <tr><td className={cell}>On the card now</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(card.now)}</td></tr>}
+                {owing > 0 && card.now > 0 && <tr className="font-semibold"><td className={cell}>{card.now >= owing ? "Left once the balance is paid from it" : "Still to pay if the card is used"}</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(Math.abs(card.now - owing))}</td></tr>}
+              </tbody>
+            </table>
+          )}
         </div>
 
         <div className="space-y-6 text-sm">
@@ -416,8 +450,8 @@ export function Loading() {
 /** Royan's receipt: what was billed, this payment, what was paid before it, and what is left.
  *  Walkthrough (8 Dec 2026): neater layout, an 80 mm slip for the receipt printer, no patient signature line,
  *  and the person issuing it can leave their name off (title and signature line stay). */
-export function Receipt({ bill, items, receipts, r, company, patientName }: {
-  bill: any; items: any[]; receipts: any[]; r: any; company: string; patientName: string;
+export function Receipt({ bill, items, receipts, r, company, patientName, card }: {
+  card?: { now: number } | null; bill: any; items: any[]; receipts: any[]; r: any; company: string; patientName: string;
 }) {
   const [brand, setBrand] = useState<Brand>(normaliseBrand(company));
   const [paper, setPaper] = useState<"a4" | "slip">(() => (localStorage.getItem("receipt-paper") === "slip" ? "slip" : "a4"));
@@ -507,6 +541,7 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
           {row(`Paid now (${method(r.payment_method)})`, naira(r.amount), true)}
           {r.reference && row("Reference", r.reference)}
           {row("Balance", naira(balance), true)}
+          {card && row("On the patient card now", naira(card.now))}
           {!voided && <p className="mt-0.5 border border-gray-700 px-1 text-center font-bold tracking-wide">{balance > 0 ? "PART PAYMENT" : "PAID IN FULL"}</p>}
         </div>
 

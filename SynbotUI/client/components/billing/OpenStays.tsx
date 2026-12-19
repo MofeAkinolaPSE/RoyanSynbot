@@ -2,7 +2,7 @@ import { Mrn } from "@/components/shared/Mrn";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BedDouble, Loader2, ReceiptText } from "lucide-react";
+import { BedDouble, Loader2, ReceiptText, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
 import { DischargeSteps } from "@/components/wards/DischargeSteps";
 import { InpatientCharges } from "@/components/wards/InpatientCharges";
+import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
 import { cardOf } from "@/components/shared/Mrn";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
@@ -31,6 +32,7 @@ export function OpenStays({ term = "" }: { term?: string }) {
   const stays = everyone || words.length ? all : all.filter((s) => s.items > 0);
   const quiet = all.length - stays.length;
   const [open, setOpen] = useState<any | null>(null);
+  const [deposit, setDeposit] = useState<any | null>(null);      // money taken in advance goes on the patient's card
   const [bill, setBill] = useState<{ bill: any; receive: boolean } | null>(null);
   const make = useMutation({
     mutationFn: (s: any) => api.hospital.billing.billStay(s.encounter_id),
@@ -68,8 +70,10 @@ export function OpenStays({ term = "" }: { term?: string }) {
                     <TableCell className="text-sm uppercase">{s.payer_type ?? "—"}</TableCell>
                     <TableCell className="text-right"><div className="text-sm font-semibold tabular-nums">{naira(s.not_billed)}</div>
                       <div className="text-xs text-muted-foreground">{s.items} item{s.items === 1 ? "" : "s"}{s.unpriced ? `, ${s.unpriced} without a price` : ""}</div></TableCell>
-                    <TableCell className="text-right text-sm font-semibold tabular-nums">{naira(Number(s.not_billed ?? 0) + Number(s.to_pay ?? 0))}</TableCell>
+                    <TableCell className="text-right text-sm font-semibold tabular-nums">{naira(Math.max(Number(s.not_billed ?? 0) + Number(s.to_pay ?? 0) - Number(s.deposit ?? 0), 0))}
+                      {Number(s.deposit) > 0 && <div className="text-xs font-normal text-muted-foreground">after deposit {naira(s.deposit)}</div>}</TableCell>
                     <TableCell className="w-[1%] whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                      <Button size="sm" variant="outline" className="mr-1.5 gap-1.5" title="Money paid in advance for this stay" onClick={() => setDeposit(s)}><Wallet className="h-3.5 w-3.5" /> Deposit</Button>
                       {s.items > 0 ? <Button size="sm" className="gap-1.5" disabled={make.isPending} onClick={() => make.mutate(s)}>
                         {make.isPending && make.variables?.encounter_id === s.encounter_id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ReceiptText className="h-3.5 w-3.5" />} Generate the bill</Button>
                         : <Button size="sm" variant="outline" onClick={() => setOpen(s)}>See the bill</Button>}</TableCell>
@@ -91,6 +95,13 @@ export function OpenStays({ term = "" }: { term?: string }) {
           {open && <InpatientCharges encounterId={open.encounter_id} onOpenBill={(b, receive) => {
             setBill({ bill: { ...b, patient_name: open.patient_name, patient_mrn: open.patient_mrn, payer_type: open.payer_type }, receive }); setOpen(null); }} />}
           {open && <DischargeSteps encounterId={open.encounter_id} patient={open.patient_name} />}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!deposit} onOpenChange={(o) => { if (!o) setDeposit(null); }}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader><DialogTitle>Deposit for {deposit?.patient_name}</DialogTitle>
+            <DialogDescription>Press Load money. It is kept on the patient card, counts as paid on the invoice, and settles the bill with Pay from the card.</DialogDescription></DialogHeader>
+          {deposit && <PatientWalletCard patientId={deposit.patient_id} onChanged={() => void qc.invalidateQueries({ queryKey: ["open-stays"] })} />}
         </DialogContent>
       </Dialog>
       {bill && <BillingWorkspacePanel bill={bill.bill} receive={bill.receive} onClose={() => setBill(null)} />}
