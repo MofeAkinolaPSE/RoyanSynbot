@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/table";
 import {
   User, ReceiptText, CreditCard, Building, Plus, ExternalLink, Loader2,
-  ShieldOff, Ban, Printer, Percent, Undo2, Unlock, FileText, Wallet
+  ShieldOff, Ban, Pencil, Printer, Percent, Undo2, Unlock, FileText, Wallet
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
@@ -263,6 +263,36 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   };
   const standingPayments = payments.filter((p: any) => (p.status ?? "posted") !== "void");
   const isHmo = Number(bill.hmo_covered ?? 0) > 0 || !!bill.hmo_id;
+  // every bill of the visit on one invoice, with one total (client, 19 Dec 2026)
+  const wholeVisit = bill.encounter_id ? "?visit=1" : "";
+
+  // Edit bill (client, 19 Dec 2026): a mix-up is put right at the cashier. Money already taken is voided first, with the
+  // reason, so the receipt and the books say what was really paid; the right amount is then received again.
+  const [editing, setEditing] = useState<null | "opening" | "now">(null);
+  const editBill = async () => {
+    if (standingPayments.length) {
+      if (standingPayments.some((p: any) => p.external_source || ["waiver", "hmo"].includes(p.payment_method))) {
+        toast({ title: "This bill is corrected under Corrections", description: "It has a waiver, an HMO payment or a payment from the old system on it." });
+        setTab("corrections");
+        return;
+      }
+      const reason = await askText(`${naira(bill.amount_paid)} was received on this bill.\nTo change it, ${standingPayments.length > 1 ? "its receipts are" : "its receipt is"} voided now. Change the items, save, then receive the right amount again${standingPayments.some((p: any) => p.payment_method === "wallet") ? " (money taken from the patient card goes back on it)" : ""}. What was wrong?`);
+      if (!reason || reason.trim().length < 3) return;
+      setEditing("opening");
+      try {
+        for (const p of standingPayments) await api.hospital.billing.voidPayment(p.id, `Bill edited: ${reason.trim()}`);
+      } catch (e: any) {
+        setEditing(null); invalidateAll();
+        toast({ title: "Could not open the bill for changes", description: e?.message, variant: "destructive" });
+        return;
+      }
+      void qc.invalidateQueries({ queryKey: ["patient-wallet", bill.patient_id] });
+      await qc.refetchQueries({ queryKey: ["billing-panel-detail", billId] });
+      invalidateAll();
+    }
+    setTab("detail");
+    setEditing("now");
+  };
 
   const status = bill.status;
   const isOpen = OPEN_BILL_STATUSES.includes(status as any);
@@ -327,8 +357,14 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 pt-3">
+                {!["void", "waived", "written_off"].includes(String(status)) && bill.entity !== "SCANCARE" && (
+                  <Button size="sm" className="h-7 gap-1 text-xs" disabled={!!editing} onClick={() => void editBill()} data-tour-id="billing-edit-bill"
+                    title="Take an item off, change how many, or add one">
+                    {editing === "opening" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Pencil className="h-3 w-3" />} Edit bill
+                  </Button>
+                )}
                 <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
-                  onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice`, "_blank")}>
+                  onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>
                   <Printer className="h-3 w-3" /> Invoice
                 </Button>
                 {isHmo && (
@@ -498,6 +534,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     billId={billId}
                     items={items}
                     editable={!["paid", "void"].includes(String(bill.status)) && Number(bill.amount_paid ?? 0) <= 0}
+                    startNow={editing === "now"} onStarted={() => setEditing(null)} onAddOther={() => setAdding(true)}
                     onRevised={(id) => { setBillId(id); invalidateAll(); }}
                   />
                   <Separator />
@@ -575,6 +612,20 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       {outstanding > 0 ? Number(bill.amount_paid) > 0 ? `Part paid: ${naira(outstanding)} balance` : `${naira(outstanding)} to pay` : "Paid in full"}
                     </span>
                   </div>
+                  {bill.entity !== "SCANCARE" && bill.patient_id && walletData && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm" data-tour-id="billing-patient-card">
+                      <span className="flex items-center gap-1.5"><Wallet className="h-4 w-4 text-primary" />Patient card <b className="tabular-nums">{naira(walletBalance)}</b>
+                        {walletBalance > 0 && outstanding > 0 && <span className="text-xs text-muted-foreground">{walletBalance >= outstanding ? `${naira(walletBalance - outstanding)} left after this bill` : `${naira(outstanding - walletBalance)} still to pay after it`}</span>}
+                      </span>
+                      {walletBalance > 0 && isOpen && outstanding > 0
+                        ? <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => {
+                            const all = walletBalance >= outstanding;
+                            setPaymentFormOpen(true); setLater([]); setHow(all ? "full" : "part");
+                            setPaymentForm((f) => ({ ...f, payment_method: "wallet", amount: all ? "" : String(walletBalance) }));
+                          }}>Pay from the card</Button>
+                        : <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setTab("account")}>Open the card</Button>}
+                    </div>
+                  )}
                   {isOpen && (data?.pharmacy_unchecked ?? []).length > 0 && (
                     <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
                       <p className="font-semibold">The pharmacy has not checked these medicines yet: {(data.pharmacy_unchecked as string[]).join(", ")}</p>
@@ -808,7 +859,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 </Button>
               )}
               <Button size="sm" variant="outline" className="gap-1.5"
-                onClick={() => window.open(`${window.location.origin}${window.location.pathname}#/hospital/billing/${bill.id}/invoice`, "_blank")}>
+                onClick={() => window.open(`${window.location.origin}${window.location.pathname}#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>
                 <Printer className="h-3.5 w-3.5" /> Print Invoice
               </Button>
               <Button size="sm" variant="ghost" className="gap-1.5 ml-auto"

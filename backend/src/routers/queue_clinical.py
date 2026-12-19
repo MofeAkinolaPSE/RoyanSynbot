@@ -925,6 +925,26 @@ def counter_drugs(q: str = Query("", max_length=80), limit: int = Query(30, ge=1
     return {"drugs": rows, "not_in_stock": [o["name"] for o in out]}
 
 
+def _bill_without_visit(payload: "ServiceVisitCreate", services: dict, user: dict) -> dict:
+    """Services only, for a patient on no visit: a bill and nothing else. Nobody is put on a queue."""
+    from src.fin.db import tx as _tx
+    from src.routers.billing_hospital import create_coverage_bill
+    from src.services import stage_billing
+    from src.services.coverage import insurance_for_visit
+    if any(not s.patient_pays for s in payload.services) and (insurance_for_visit(payload.patient_id, None) or {}).get("hmo_id"):
+        raise HTTPException(status_code=422, detail="An HMO is billed for a visit, and this patient is on none now. Choose Patient pays, or check them in at the front desk first.")
+    stamp = f"{datetime.now(timezone.utc).timestamp():.0f}"
+    lines = [{"service_id": s.service_id, "service_code": services[s.service_id]["service_code"], "description": services[s.service_id]["name"],
+              "category": services[s.service_id]["category"] or "misc", "quantity": s.quantity, "unit_price": float(services[s.service_id]["base_price"] or 0),
+              "patient_pays": s.patient_pays, "source": "counter_service", "source_id": f"p{payload.patient_id}:{s.service_id}:{stamp}"} for s in payload.services]
+    with _tx() as conn:
+        lines = stage_billing._at_visit_prices(conn, {"id": None, "patient_id": payload.patient_id}, lines)
+    bill = create_coverage_bill(None, payload.patient_id, lines, user, stage="services", notes="Made at the cashier, no visit")
+    audit_event("cashier_bill", {"services": [l["description"] for l in lines]}, actor_id=user.get("sub"), subject_type="patient", subject_id=str(payload.patient_id))
+    invalidate_cache_tags("billing", "hospital")
+    return {"ok": True, "encounter": None, "already_active": False, "bills": [bill], "unpriced": [l["description"] for l in lines if not l["unit_price"]]}
+
+
 @router.post("/service-visit", status_code=201)
 def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
     """A patient comes only for a test: the cashier picks the tests, the visit opens on the lab / scan queue (no vitals,
@@ -956,7 +976,11 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
         raise HTTPException(status_code=409, detail=" ".join(short))
     # A vaccine needs no visit first: it is paid for here, then the immunisation clinic gives it (client, 17 Dec 2026).
     if any((s["category"] or "") != "immunisation" for s in others.values()) and not _find_active_encounter(payload.patient_id):
-        raise HTTPException(status_code=422, detail="This patient has no open visit. Register them at the front desk first, then add the service.")
+        # the cashier puts a mix-up right: a charge that was missed, for a patient who is on no visit now (client, 19 Dec 2026)
+        if not set(user.get("roles") or []) & {"cashier", "finance", "management", "admin"}:
+            raise HTTPException(status_code=422, detail="This patient has no open visit. Register them at the front desk first, then add the service.")
+        if not (payload.lab_tests or payload.scans or payload.drugs) and all((s["category"] or "") != "immunisation" for s in others.values()):
+            return _bill_without_visit(payload, others, user)
     if (payload.paper_prescriber or "").strip() and not (_find_active_encounter(payload.patient_id) or {}).get("clinic_specialty"):
         # a patient on admission, or one of today's physician and specialist patients; nobody else, to avoid a mix-up (client, 18 Dec 2026)
         with _tx() as conn:

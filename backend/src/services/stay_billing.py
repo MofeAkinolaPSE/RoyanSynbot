@@ -214,7 +214,7 @@ def stay_bills(encounter_id: int) -> List[Dict[str, Any]]:
 def open_items(encounter_id: int, entity: str = "ROYAN") -> List[Dict[str, Any]]:
     """What the stay has used that is on no bill yet, for the printed invoice."""
     with tx() as conn:
-        return [{k: i.get(k) for k in ("description", "category", "quantity", "unit_price", "source", "source_id", "service_code")}
+        return [{k: i.get(k) for k in ("description", "category", "quantity", "unit_price", "source", "source_id", "service_code", "service_id", "not_covered", "patient_pays")}
                 for i in unbilled(conn, encounter_id).get(entity, [])]
 
 

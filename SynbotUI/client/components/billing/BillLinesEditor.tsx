@@ -3,7 +3,7 @@
  * the visit's other orders back on (e.g. the patient can only pay for 2 of the 4 tests); the total follows.
  * Saving voids the old bill and raises the corrected one (POST /bills/{id}/revise), so the books stay right.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2, Minus, Pencil, Plus, ReceiptText, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,11 +19,14 @@ interface Props {
   items: any[];
   editable: boolean;
   onRevised: (newBillId: string) => void;
+  startNow?: boolean;                // Edit bill was pressed at the top of the panel
+  onStarted?: () => void;
+  onAddOther?: () => void;           // something that was never ordered: from the price list
 }
 
 const lineTotal = (q: number, p: number) => Math.round(q * p * 100) / 100;
 
-export function BillLinesEditor({ billId, items, editable, onRevised }: Props) {
+export function BillLinesEditor({ billId, items, editable, onRevised, startNow, onStarted, onAddOther }: Props) {
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
   const [qty, setQty] = useState<Record<string, number>>({});
@@ -34,6 +37,8 @@ export function BillLinesEditor({ billId, items, editable, onRevised }: Props) {
     setAdded([]);
     setEditing(true);
   };
+
+  useEffect(() => { if (startNow && editable && items.length) { start(); onStarted?.(); } }, [startNow, editable, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: addable } = useQuery({
     queryKey: ["bill-addable", billId],
@@ -151,6 +156,11 @@ export function BillLinesEditor({ billId, items, editable, onRevised }: Props) {
                 </button>
               ))}
             </div>
+          )}
+          {onAddOther && (
+            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => { setEditing(false); onAddOther(); }} title="Changes not saved here are left as they were">
+              <Plus className="h-3 w-3" /> Something else from the price list
+            </Button>
           )}
           <div className="flex items-center justify-between border-t pt-2 text-sm font-semibold">
             <span>New total</span><span>{naira(newTotal)}</span>

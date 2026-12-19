@@ -91,7 +91,7 @@ export function ServiceWalkIn({ open, onClose, initialClient, pharmacy = false }
     },
     onSuccess: (r: any) => {
       const bills: any[] = (r?.bills ?? []).map((b: any) => b?.bill ?? b).filter(Boolean);   // each is {ok, bill, items}
-      toast({ title: r?.already_active ? `Added to their visit${r?.encounter?.queue_number ? ` ${r.encounter.queue_number}` : ""}` : `${picked.every((p) => p.kind === "vaccine") ? "On the immunisation queue" : picked.every((p) => p.kind === "drug") ? "On the pharmacy queue" : "On the lab queue"}${r?.encounter?.queue_number ? ` as ${r.encounter.queue_number}` : ""}`,
+      toast({ title: r?.already_active ? `Added to their visit${r?.encounter?.queue_number ? ` ${r.encounter.queue_number}` : ""}` : !r?.encounter ? "The bill is made" : `${picked.every((p) => p.kind === "vaccine") ? "On the immunisation queue" : picked.every((p) => p.kind === "drug") ? "On the pharmacy queue" : "On the lab queue"}${r?.encounter?.queue_number ? ` as ${r.encounter.queue_number}` : ""}`,
               description: bills.length ? `Bill ${bills.map((b) => b.bill_number).filter(Boolean).join(", ")} - ${pharmacy ? (byHmo ? "the HMO pays what it covers. It is under To Dispense." : "the customer pays at the cashier, then it is ready under To Dispense.") : "take the payment."}`
                                         : r?.unpriced?.length ? `No price on file for ${r.unpriced.join(", ")}.` : undefined });
       for (const k of ["pharmacy-rx", "pharmacy-stats", "hospital-bills", "hospital-unbilled-encounters", "immunisation-queue", "clinical-queue", "lab-orders", "radiology-orders"])
@@ -113,14 +113,14 @@ export function ServiceWalkIn({ open, onClose, initialClient, pharmacy = false }
     setPicked((now) => (now.some((p) => p.kind === "vaccine") ? now : [...now, ...add.filter((a, i) => add.findIndex((x) => x.id === a.id) === i)]));
   }, [open, kind, client?.id, due.data, offered]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = (client || (newClient && newClient.first_name.trim() && newClient.last_name.trim() && (pharmacy || newClient.phone.trim()) && payerReady(payer)))
-    && picked.length > 0 && !here.isLoading && (visit || !picked.some((p) => p.kind === "service"));
+    && picked.length > 0 && !here.isLoading;
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) { reset(); onClose(); } }}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><FlaskConical className="h-4 w-4 text-primary" /> {pharmacy ? "Direct sale or prescription" : visit ? "Add a service" : "Lab, medicines or vaccine"}</DialogTitle>
-          <DialogDescription>{pharmacy && !visit ? <>For somebody from outside who only wants medicines (press <b>Customer from outside</b>), or for any patient of the hospital. The bill goes to the cashier, or to the HMO, and the medicines wait under To Dispense.</> : visit ? <>It joins the visit they are already on{visit.queue_number ? <> (<b>{visit.queue_number}</b>)</> : ""}, on a bill of its own. Nothing is registered again.</> : <>For a patient who came only for a lab test, medicines over the counter or a vaccine: no vitals and no doctor. Pick them, take the payment, and the patient goes to the lab, the pharmacy or the immunisation nurse. For a scan, send the patient to Scancare.</>}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><FlaskConical className="h-4 w-4 text-primary" /> {pharmacy ? "Direct sale or prescription" : visit ? "Add a service" : "Make a bill"}</DialogTitle>
+          <DialogDescription>{pharmacy && !visit ? <>For somebody from outside who only wants medicines (press <b>Customer from outside</b>), or for any patient of the hospital. The bill goes to the cashier, or to the HMO, and the medicines wait under To Dispense.</> : visit ? <>It joins the visit they are already on{visit.queue_number ? <> (<b>{visit.queue_number}</b>)</> : ""}, on a bill of its own. Nothing is registered again.</> : <>Choose the patient, then what to bill. Lab tests, medicines and vaccines send the patient to the lab, the pharmacy or the immunisation nurse, with no vitals and no doctor. <b>Other services</b> alone make a bill and nothing else, for example a charge that was missed. For a scan, send the patient to Scancare.</>}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
@@ -168,7 +168,7 @@ export function ServiceWalkIn({ open, onClose, initialClient, pharmacy = false }
             <div className="flex items-center justify-between">
               <Label className="text-xs">{visit ? "What to add" : "What they came for"}</Label>
               <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
-                {([["lab", "Lab tests", FlaskConical], ["drug", "Medicines", Pill], ["vaccine", "Vaccines", Syringe], ["service", "Other services", Stethoscope]] as [Kind, string, typeof Pill][]).filter(([k]) => pharmacy ? k === "drug" : k !== "service" || visit).map(([k, label, Icon]) => (
+                {([["lab", "Lab tests", FlaskConical], ["drug", "Medicines", Pill], ["vaccine", "Vaccines", Syringe], ["service", "Other services", Stethoscope]] as [Kind, string, typeof Pill][]).filter(([k]) => pharmacy ? k === "drug" : true).map(([k, label, Icon]) => (
                   <button key={k} type="button" onClick={() => setKind(k)}
                     className={cn("flex items-center gap-1 rounded px-3 py-1 font-medium", kind === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>
                     <Icon className="h-3.5 w-3.5" />{label}</button>

@@ -1775,8 +1775,8 @@ export const api = {
       getBill: (id: string) => fetchRaw<any>('/billing_hospital/bills/' + id),
       getSuggestedItems: (encounterId: string | number) =>
         fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/suggested-items'),
-      getInvoice: (billId: string | number, visit = false) =>
-        fetchRaw<any>('/billing_hospital/bills/' + billId + '/invoice' + (visit ? '?visit=true' : '')),
+      getInvoice: (billId: string | number, visit = false, soFar = true) =>
+        fetchRaw<any>('/billing_hospital/bills/' + billId + '/invoice?visit=' + visit + '&so_far=' + soFar),
       /** The visit's unpaid bills joined into one, to take one payment on. */
       oneBillForVisit: (encounterId: number | string, entity = 'ROYAN') =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/one-bill?entity=' + entity, 'POST', {}),

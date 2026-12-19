@@ -237,6 +237,18 @@ def _quote_items(encounter_id: int, patient_id: int, items: list[dict], payer: O
     ]
 
 
+def _quotes_for_bill(encounter_id: int, patient_id: int, items: list[dict], payer: Optional[dict] = None) -> list[dict]:
+    """The lines of a bill as they will be charged: what the HMO covers and what the patient pays, line by line."""
+    quotes = _quote_items(encounter_id, patient_id, items, payer)
+    for item, quote in zip(items, quotes):
+        if item.get("patient_pays") and (quote.get("insurance") or {}).get("active"):
+            item["not_covered"] = True   # the patient pays for this one, the HMO covers the rest
+        if item.get("not_covered"):      # the HMO's terms say it does not cover this service: the patient pays it
+            quote.update(covered_amount=0.0, patient_amount=quote["gross_amount"], coverage_type="none", coverage_value=0.0,
+                         requires_approval=False, approval_required_reason=None)
+    return quotes
+
+
 PATIENT_PAYS = "The patient pays for this one"
 HMO_REVIEW_FIELDS = ("hmo_decision", "hmo_decided_by", "hmo_decided_at", "hmo_decision_note", "hmo_approval_status", "hmo_approval_reason",
                      "hmo_approval_requested_by", "hmo_approval_requested_at", "hmo_approval_code", "hmo_approval_decided_by", "hmo_approval_decided_at")
@@ -291,13 +303,7 @@ def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], 
             if not svc:
                 raise HTTPException(status_code=422, detail="One line does not say what it is for. Name the test, drug or service, then bill it.")
             item["description"] = svc[0]["name"]
-    quotes = _quote_items(encounter_id, patient_id, items, payer)
-    for item, quote in zip(items, quotes):
-        if item.get("patient_pays") and (quote.get("insurance") or {}).get("active"):
-            item["not_covered"] = True   # the patient pays for this one, the HMO covers the rest
-        if item.get("not_covered"):      # the HMO's terms say it does not cover this service: the patient pays it
-            quote.update(covered_amount=0.0, patient_amount=quote["gross_amount"], coverage_type="none", coverage_value=0.0,
-                         requires_approval=False, approval_required_reason=None)
+    quotes = _quotes_for_bill(encounter_id, patient_id, items, payer)
     breakdown = billing_breakdown_from_quotes(quotes)
     bill_number = _generate_bill_number(entity)
     bill_data = {
@@ -1369,8 +1375,28 @@ def _explain_lines(items: list[dict]) -> list[dict]:
     return out
 
 
+def _card_on_invoice(bill: dict, payments: list[dict]) -> Optional[dict]:
+    """The patient's card beside the bill (client, 19 Dec 2026): what is on it now and what these bills took from it.
+    None when there is nothing to say, or the bill is Scancare's (the card is for the hospital)."""
+    if (bill.get("entity") or "ROYAN") == "SCANCARE" or not bill.get("patient_id"):
+        return None
+    from src.fin import wallet as _wallet
+    from src.fin.context import resolve_entity as _resolve_entity
+    from src.fin.db import tx as _tx
+    try:
+        with _tx() as conn:
+            now = float(_wallet.balance(conn, _resolve_entity(conn, None), bill["patient_id"]))
+    except Exception as exc:
+        logger.warning("Card balance not read for the invoice: %s", exc)
+        return None
+    used = round(sum(_num(p.get("amount")) for p in payments if p.get("payment_method") == "wallet" and (p.get("status") or "posted") != "void"), 2)
+    return {"before": round(now + used, 2), "used": used, "now": round(now, 2)} if now > 0 or used > 0 else None
+
+
 @router.get("/bills/{bill_id}/invoice")
-def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every bill of the visit on one invoice"), user=Depends(verify_jwt)):
+def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every bill of the visit on one invoice"),
+                     so_far: bool = Query(True, description="a stay: with what was used since the last bill. A receipt is for what was billed"),
+                     user=Depends(verify_jwt)):
     """Single-call aggregate powering the printable invoice view — everything
     the print layout needs in one request rather than the frontend stitching
     together bill + patient + encounter + payments itself."""
@@ -1398,21 +1424,28 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
             bill = {**bill, "bill_number": ", ".join(b["bill_number"] for b in all_of),
                     **{k: round(sum(_num(b.get(k)) for b in all_of), 2)
                        for k in ("total_amount", "discount", "hmo_covered", "patient_balance", "patient_due", "amount_paid", "outstanding")}}
-        if admitted:
+        if admitted and so_far:
+            # What the stay has used since is on the same invoice, under the same headings and in the one total (client, 19 Dec
+            # 2026: two totals, and the balance left the bed and the nursing out). It is billed when the money is taken.
             from src.services import stay_billing
-            open_items = _explain_lines(stay_billing.open_items(int(bill["encounter_id"]), bill.get("entity") or "ROYAN"))
+            since = stay_billing.open_items(int(bill["encounter_id"]), bill.get("entity") or "ROYAN")
+            quotes = _quotes_for_bill(int(bill["encounter_id"]), int(bill["patient_id"]), since) if since else []
+            open_items = [{**i, **{k: quote[k] for k in ("gross_amount", "covered_amount", "patient_amount")}} for i, quote in zip(since, quotes)]
+            gross, covered, own = (round(sum(_num(i[k]) for i in open_items), 2) for k in ("gross_amount", "covered_amount", "patient_amount"))
+            bill = {**bill, "total_amount": round(_num(bill.get("total_amount")) + gross, 2), "hmo_covered": round(_num(bill.get("hmo_covered")) + covered, 2),
+                    **{k: round(_num(bill.get(k)) + own, 2) for k in ("patient_balance", "patient_due", "outstanding")}}
     items = db.table(TABLE_BILL_ITEMS).select("*").in_("billing_id", ids).order("id").execute()
     payments = db.table(TABLE_PAYMENTS).select("*").in_("billing_id", ids).order("received_at").execute()
 
     people = _people([bill.get("billed_by")] + [p.get("received_by") for p in (payments.data or [])])
     return {
         "bill": bill,
-        "items": _explain_lines(items.data or []),
+        "items": _explain_lines([*(items.data or []), *open_items]),
         "payments": payments.data or [],
+        "card": _card_on_invoice(bill, payments.data or []),
         "patient": patient_row,
         "encounter": {**encounter_row, "admitted": admitted} if encounter_row else None,
-        "open_items": open_items,        # used since, on no bill yet
-        "not_billed": round(sum(float(i["quantity"]) * float(i["unit_price"]) for i in open_items), 2),
+        "not_billed": round(sum(_num(i["gross_amount"]) for i in open_items), 2),      # of the total, what is on no bill yet
         "amount_in_words": naira_in_words(bill.get("patient_due") or 0.0),
         # Royan's printed invoice / receipt: who the patient saw, which company the bill belongs to (Royan or
         # Scancare), and each receipt's amount in words ("Received with thanks from ... the sum of ...").
