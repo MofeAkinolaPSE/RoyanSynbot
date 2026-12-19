@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-19.5", title: "Full, some items, or part payment", roles: ["cashier", "finance", "receptionist"], href: "/hospital/billing", guide: "guide:/hospital/billing",
+    body: "Receive now asks what the patient is paying: Full payment, Only some items, or Part payment. With Only some items, untick what they are not taking today; the rest stays to pay. The bills list shows which items are to pay and which are paid, and the receipt says Part payment or Paid in full." },
   { date: "2026-12-19.4", title: "Gynaecology queue on the OB-GYN page", roles: ["doctor", "nurse", "receptionist", "ops"], href: "/hospital/mch", guide: "guide:/hospital/mch",
     body: "Antenatal and Gynaecology are now two buttons at the top of OB-GYN and antenatal, each with how many are waiting. Press one to see its queue. Everything is done there: vitals, doctor, results and discharge. Your computer opens on the one you used last." },
   { date: "2026-12-19.4", title: "All clinics on one list", roles: ["doctor", "nurse", "receptionist", "ops"], href: "/hospital/specialist", guide: "specialist-clinic",

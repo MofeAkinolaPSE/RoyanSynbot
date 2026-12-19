@@ -1780,6 +1780,8 @@ export const api = {
       /** The visit's unpaid bills joined into one, to take one payment on. */
       oneBillForVisit: (encounterId: number | string, entity = 'ROYAN') =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/one-bill?entity=' + entity, 'POST', {}),
+      /** Only some items are paid for now: they get a bill of their own, the rest stay to pay on another. */
+      splitBill: (id: string, itemIds: number[]) => sendJson<{ bill: any; rest: any | null }>('/billing_hospital/bills/' + id + '/split', 'POST', { item_ids: itemIds }),
       recordPayment: (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/' + id + '/payment', 'POST', {
         ...p,
         reference: p.reference ?? p.reference_number,

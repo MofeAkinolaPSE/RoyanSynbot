@@ -488,15 +488,15 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Record Payment",
-        body: "The amount owed is filled in. Choose Cash, POS, Transfer or Card (nothing is chosen for you) and save, then Receipt or Print Invoice for the patient. Once paid, the doctor, lab, Scancare and the pharmacy can serve them.",
+        body: "Press Receive. Full payment is chosen and the amount is filled in. Choose Cash, POS, Transfer or Card (nothing is chosen for you) and save, then Receipt or Print Invoice for the patient. Once paid, the doctor, lab, Scancare and the pharmacy can serve them.",
         anchor: "billing-record-payment",
         action: "observe",
         caution: true,
         cue: "This records real money. Look, do not press during training.",
       },
       {
-        title: "Part payment",
-        body: "If the patient can only pay part and must be seen now, Release services lets lab, scan and pharmacy go ahead; the balance stays on their account.",
+        title: "Only some items, or part payment",
+        body: "Only some items: untick what the patient is not taking today. The ticked items are paid in full and can be given; the rest stays to pay and is held. Part payment: type what they give. Tick Let the patient go ahead now and lab, scan and pharmacy can serve them; the balance stays on their account.",
       },
       {
         title: "HMO patients",

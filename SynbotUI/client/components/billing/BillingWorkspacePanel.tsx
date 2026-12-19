@@ -137,28 +137,45 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       toast({ title: "Could not apply discount", description: e?.message, variant: "destructive" }),
   });
 
+  // How it is paid (client, 19 Dec 2026): all of it, only some of the items, or part of the money.
+  const [how, setHow] = useState<"full" | "items" | "part">("full");
+  const [later, setLater] = useState<number[]>([]);      // the items left for later
+  useEffect(() => { setHow("full"); setLater([]); }, [billId]);
+
   const paymentMut = useMutation({
-    mutationFn: () => api.hospital.billing.recordPayment(billId, {
-      amount: Number(paymentForm.amount),
-      payment_method: paymentForm.payment_method,
-      reference: paymentForm.reference || undefined,
-    }),
+    mutationFn: async () => {
+      const amount = entered, left = Math.max(outstanding - entered, 0);
+      let on = billId;
+      if (how === "items" && later.length) {
+        const r = await api.hospital.billing.splitBill(billId, items.filter((i: any) => !later.includes(i.id)).map((i: any) => i.id));
+        on = String(r.bill.id);
+        setBillId(on);
+      }
+      const res = await api.hospital.billing.recordPayment(on, {
+        amount, payment_method: paymentForm.payment_method, reference: paymentForm.reference || undefined,
+      });
+      return { ...res, on, left };
+    },
     onSuccess: async (res: any) => {
       const part = res.bill_status === "partial";
       toast({ title: `Receipt ${res.payment?.receipt_number ?? ""} issued`,
-              description: part ? `Part payment: ${naira(Math.max(outstanding - Number(paymentForm.amount), 0))} stays on the patient's account.` : `Bill is now ${res.bill_status}. Posted to the books.` });
+              description: part ? `Part payment: ${naira(res.left)} stays on the patient's account.`
+                : res.left > 0 ? `These items are paid. The others, ${naira(res.left)}, are still to pay.` : `Bill is now ${res.bill_status}. Posted to the books.` });
       // part payment accepted: the patient may go ahead now, the balance stays on their account (walkthrough, 9 Dec 2026)
       if (part && letGo && !bill.released_at) {
-        try { await api.hospital.billing.releaseBill(billId, "Part payment accepted"); } catch { /* the cashier can release from the bill */ }
+        try { await api.hospital.billing.releaseBill(res.on, "Part payment accepted"); } catch { /* the cashier can release from the bill */ }
       }
       // then an HMO patient signs the receipt (tablet or screen) and the receipt opens after. Private patients and
       // Scancare do not sign (client, 11 Dec 2026): their receipt opens straight away.
       const pid = res.payment_id ?? res.payment?.id;
       if (pid && bill.payer_type === "hmo" && bill.entity !== "SCANCARE") setSignFor({ id: pid, number: res.payment?.receipt_number });
-      else if (pid) window.open(`#/hospital/billing/${billId}/invoice?receipt=${pid}`, "_blank");
+      else if (pid) window.open(`#/hospital/billing/${res.on}/invoice?receipt=${pid}`, "_blank");
       setPaymentForm({ ...emptyPayment });
       setPaymentFormOpen(false);
+      setHow("full"); setLater([]);
       invalidateAll();
+      void qc.invalidateQueries({ queryKey: ["billing-panel-detail"] });
+      void qc.invalidateQueries({ queryKey: ["patient-owed"] });
       void qc.invalidateQueries({ queryKey: ["patient-wallet", bill.patient_id] });
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
@@ -250,7 +267,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const status = bill.status;
   const isOpen = OPEN_BILL_STATUSES.includes(status as any);
   const outstanding = Number(bill.outstanding ?? 0);
-  // The cashier confirms rather than types: the amount is filled with what is outstanding (change it for a part payment).
+  // The cashier confirms rather than types: the amount is what is outstanding, typed only for a part payment.
   // An admitted patient's bill holds the whole stay (client, 17 Dec 2026): what was used since, and the stay's other
   // unpaid bills, are put on one bill before the money is taken.
   const stay = data?.stay;
@@ -274,12 +291,13 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
     gather.mutate();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paymentFormOpen, canGather]);
-  const openReceive = () => { setPaymentForm({ ...emptyPayment, amount: outstanding > 0 ? String(outstanding) : "" }); setPaymentFormOpen(true); setTab("payments"); };
-  useEffect(() => {
-    if (paymentFormOpen && !paymentForm.amount && data?.bill && outstanding > 0) setPaymentForm((f) => ({ ...f, amount: String(outstanding) }));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paymentFormOpen, data?.bill?.id, outstanding]);
-  const entered = Number(paymentForm.amount || 0);
+  const openReceive = () => { setPaymentForm({ ...emptyPayment }); setHow("full"); setLater([]); setPaymentFormOpen(true); setTab("payments"); };
+  // Items can be chosen while nothing is paid, discounted or covered on the bill; after that it is full or part.
+  const canPick = items.length > 1 && standingPayments.length === 0 && !isHmo && !(Number(bill.discount) > 0) && bill.discount_status !== "pending" && !bill.released_at && status === "pending";
+  const lineDue = (i: any) => Number(i.patient_amount ?? i.gross_amount ?? 0);
+  const entered = how === "full" ? outstanding
+    : how === "items" ? Math.round(items.filter((i: any) => !later.includes(i.id)).reduce((n: number, i: any) => n + lineDue(i), 0) * 100) / 100
+    : Number(paymentForm.amount || 0);
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -554,7 +572,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                     <span>Paid <span className="font-semibold text-green-600">{naira(bill.amount_paid)}</span> of {naira(bill.patient_due ?? bill.patient_balance)}</span>
                     <span className={outstanding > 0 ? "font-semibold text-red-600" : "font-semibold text-green-600"}>
-                      {outstanding > 0 ? `${naira(outstanding)} owing` : "Paid in full"}
+                      {outstanding > 0 ? Number(bill.amount_paid) > 0 ? `Part paid: ${naira(outstanding)} balance` : `${naira(outstanding)} to pay` : "Paid in full"}
                     </span>
                   </div>
                   {isOpen && (data?.pharmacy_unchecked ?? []).length > 0 && (
@@ -570,8 +588,39 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   ) : (
                     <section className="space-y-2 border-t pt-3">
                       <div className="space-y-1">
+                        <Label>What is the patient paying?</Label>
+                        <div className="flex overflow-hidden rounded-lg border border-border" role="group" aria-label="What is the patient paying" data-tour-id="billing-how-paid">
+                          {([["full", "Full payment"], ...(canPick ? [["items", "Only some items"]] : []), ["part", "Part payment"]] as ["full" | "items" | "part", string][]).map(([k, label]) => (
+                            <button key={k} type="button" aria-pressed={how === k} onClick={() => { setHow(k); setPaymentForm((f) => ({ ...f, amount: "" })); }}
+                              className={cn("flex-1 px-2 py-2 text-sm font-medium transition-colors", how === k ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>{label}</button>
+                          ))}
+                        </div>
+                      </div>
+                      {how === "items" && (
+                        <div className="rounded-md border text-sm">
+                          <p className="border-b px-3 py-1.5 text-xs text-muted-foreground">Untick what the patient is not taking today. It stays to pay and is not given until then.</p>
+                          {items.map((i: any) => {
+                            const on = !later.includes(i.id);
+                            return (
+                              <label key={i.id} className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-muted">
+                                <input type="checkbox" checked={on} onChange={() => setLater((l) => on ? [...l, i.id] : l.filter((x) => x !== i.id))} />
+                                <span className={cn("min-w-0 flex-1 truncate", !on && "text-muted-foreground")}>{i.description}{Number(i.quantity) > 1 ? ` × ${Number(i.quantity)}` : ""}</span>
+                                <span className={cn("tabular-nums", !on && "text-muted-foreground")}>{naira(lineDue(i))}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {how !== "part" ? (
+                        <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2" data-tour-id="billing-to-collect">
+                          <p className="text-xs text-muted-foreground">Collect now</p>
+                          <p className="text-xl font-bold tabular-nums">{naira(entered)}</p>
+                          <p className="text-xs text-muted-foreground">{how === "full" ? "Pays the bill in full" : later.length ? `${naira(outstanding - entered)} for ${later.length} item${later.length > 1 ? "s" : ""} stays to pay` : "Every item is ticked: pays the bill in full"}</p>
+                        </div>
+                      ) : (
+                      <div className="space-y-1">
                         <Label>Amount received (₦)</Label>
-                        <Input type="number" min="0" value={paymentForm.amount}
+                        <Input type="number" min="0" autoFocus value={paymentForm.amount}
                           onChange={e => setPaymentForm(f => ({ ...f, amount: e.target.value }))} placeholder="e.g. 5000" />
                         <p className={cn("text-xs", entered > outstanding ? "text-red-600" : "text-muted-foreground")}>
                           {entered <= 0 ? `Outstanding ${naira(outstanding)}`
@@ -587,6 +636,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                           </label>
                         )}
                       </div>
+                      )}
                       <div className="space-y-1">
                         <Label>Payment Method</Label>
                         <Select value={paymentForm.payment_method} onValueChange={v => setPaymentForm(f => ({ ...f, payment_method: v }))}>

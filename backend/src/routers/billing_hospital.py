@@ -2146,6 +2146,26 @@ def one_bill_for_visit(encounter_id: int, entity: str = Query("ROYAN"), user=Dep
     return {"ok": True, "bill": _bill_with_amounts(_get_bill(bill_id)), "joined": joined}
 
 
+class BillSplitRequest(BaseModel):
+    item_ids: list[int] = Field(..., min_length=1, description="The bill's lines the patient is paying for now")
+
+
+@router.post("/bills/{bill_id}/split", status_code=201)
+def split_bill(bill_id: int, payload: BillSplitRequest, user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """The patient pays for some items only: those on one bill to pay now, the rest on another still to pay."""
+    from src.services import visit_bill
+    try:
+        now, later = visit_bill.split(bill_id, payload.item_ids, user)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    if later:
+        _audit("bill_split", {"from": bill_id, "now": now, "later": later}, user, "bill", now)
+        invalidate_cache_tags("billing", "hospital")
+    return {"ok": True, "bill": _bill_with_amounts(_get_bill(now)), "rest": _bill_with_amounts(_get_bill(later)) if later else None}
+
+
 @router.get("/monthly")
 def monthly_accounts(patient_id: Optional[int] = None, user=Depends(verify_jwt)):
     """Patients on monthly billing and what is on each one's tab (Billing > Awaiting Generation, and the front desk)."""
