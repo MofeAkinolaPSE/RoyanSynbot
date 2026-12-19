@@ -5,10 +5,13 @@
  * own metric cards and its own worklist, and does the work from this page: vitals, the doctor's panel, results,
  * the cashier and discharge - nothing sends the clinic to the OPD queue.
  * Patients arrive here when the front desk picks "Specialist clinic" and the clinic.
+ *
+ * "All clinics" is one list of everybody in any clinic; a clinic's name narrows it. With `only`, the same queue sits on
+ * another page (the Gynaecology queue on OB-GYN and antenatal, client, 19 Dec 2026).
  */
 import { payerWords } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { richToPlain } from "@/lib/rich-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -51,33 +54,53 @@ const fmtMins = (m?: number | null) => (m == null ? "-" : m < 60 ? `${m} min` : 
 const naira = (n: number) => `₦${Math.round(n).toLocaleString()}`;
 const emptyVitals = { bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "" };
 
-export function SpecialistClinicDashboard() {
+export const ALL_CLINICS = "all";
+const LAST_CLINIC = "roy-clinic-open";
+const remembered = () => { try { return localStorage.getItem(LAST_CLINIC) || ""; } catch { return ""; } };
+
+/** A mother checked in for Antenatal and not sent on to another clinic. */
+export const isAntenatalVisit = (e: any) => e.clinic_specialty === "Antenatal" || (e.visit_purpose === "antenatal" && !e.clinic_specialty);
+const clinicOf = (e: any): string => e.clinic_specialty || "Antenatal";
+
+/** Who is in a clinic now: today's visits, as on the main queue. The same key everywhere, so it is fetched once. */
+export const useClinicQueue = (clinic: string) => useQuery({
+  queryKey: ["clinic-queue", clinic],
+  queryFn: () => api.hospital.queue.list({ active_only: true, clinic, within_hours: 24, exclude_inpatients: true, limit: 200 }),
+  enabled: !!clinic, refetchInterval: 30_000,
+});
+
+export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
+  only?: string;                                                  // this clinic alone, without the picker
+  hide?: (e: any) => boolean;                                     // visits the page already shows elsewhere
+  onAntenatal?: (patientId: number, visitId: number) => void;     // open her record on this page
+} = {}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const clinicsQ = useQuery({ queryKey: ["specialist-clinics"], queryFn: () => api.hospital.queue.specialistClinics(), refetchInterval: 30_000 });
+  const clinicsQ = useQuery({ queryKey: ["specialist-clinics"], queryFn: () => api.hospital.queue.specialistClinics(), refetchInterval: 30_000, enabled: !only });
   const clinics: any[] = clinicsQ.data?.clinics ?? [];
-  const busy = clinics.filter((c) => c.active > 0 || c.done_today > 0);
-  const clinic = searchParams.get("clinic") || busy[0]?.specialty || "";
-  const pick = (c: string) => { const n = new URLSearchParams(searchParams); n.set("clinic", c); setSearchParams(n, { replace: true }); };
-  // Open the busiest clinic the first time the page loads.
-  useEffect(() => { if (!searchParams.get("clinic") && busy[0]) pick(busy[0].specialty); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [busy[0]?.specialty]);
+  // the antenatal clinic has its own page, opened from its own button below
+  const busy = clinics.filter((c) => (c.active > 0 || c.done_today > 0) && c.specialty !== "Antenatal");
+  const antenatal = clinics.find((c) => c.specialty === "Antenatal")?.active ?? 0;
+  const clinic = only || searchParams.get("clinic") || remembered() || ALL_CLINICS;     // the clinic this computer had open last
+  const all = clinic === ALL_CLINICS;
+  const pick = (c: string) => {
+    try { localStorage.setItem(LAST_CLINIC, c); } catch { /* private window */ }
+    const n = new URLSearchParams(searchParams); n.set("clinic", c); setSearchParams(n, { replace: true });
+  };
+  const openAntenatal = onAntenatal ?? ((patientId: number, visitId: number) => navigate(`/hospital/mch?patient=${patientId}&visit=${visitId}`));
 
-  const activeQ = useQuery({
-    queryKey: ["clinic-queue", clinic],
-    queryFn: () => api.hospital.queue.list({ active_only: true, clinic, limit: 200 }),
-    enabled: !!clinic, refetchInterval: 30_000,
-  });
+  const activeQ = useClinicQueue(clinic);
   const doneQ = useQuery({
     queryKey: ["clinic-queue", clinic, "discharged"],
     queryFn: () => api.hospital.queue.list({ status: "discharged", clinic, limit: 200 }),
     enabled: !!clinic, refetchInterval: 60_000,
   });
-  const active: any[] = (activeQ.data?.encounters ?? []).filter((e: any) => e.status !== "discharged");
+  const active: any[] = (activeQ.data?.encounters ?? []).filter((e: any) => e.status !== "discharged" && !hide?.(e));
   const today = new Date().toDateString();
-  const seenToday: any[] = (doneQ.data?.encounters ?? []).filter((e: any) => e.discharge_at && new Date(e.discharge_at).toDateString() === today);
+  const seenToday: any[] = (doneQ.data?.encounters ?? []).filter((e: any) => e.discharge_at && new Date(e.discharge_at).toDateString() === today && !hide?.(e));
 
   const kpi = useMemo(() => {
     const waiting = active.filter((e) => PRE_DOCTOR.includes(e.status));
@@ -94,7 +117,7 @@ export function SpecialistClinicDashboard() {
   }, [active, seenToday]);
 
   const refresh = () => {
-    for (const k of ["clinic-queue", "specialist-clinics", "clinical-queue"]) void qc.invalidateQueries({ queryKey: [k] });
+    for (const k of ["clinic-queue", "specialist-clinics", "clinical-queue", "antenatal-queue"]) void qc.invalidateQueries({ queryKey: [k] });
   };
 
   // ── Vitals ──
@@ -171,69 +194,61 @@ export function SpecialistClinicDashboard() {
 
   return (
     <div className="min-w-0 max-w-full space-y-4 overflow-x-hidden">
-      {/* Clinic picker: busy clinics as tabs, any clinic from the list */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        {busy.map((c) => (
-          <button key={c.specialty} type="button" onClick={() => pick(c.specialty)}
+      {/* Clinic picker: everybody at once, each busy clinic with its count, any other clinic from the list */}
+      {!only && <div className="flex flex-wrap items-center gap-1.5" data-tour-id="clinic-picker">
+        {[{ specialty: ALL_CLINICS, active: clinicsQ.data?.active ?? 0 }, ...busy].map((c) => (
+          <button key={c.specialty} type="button" aria-pressed={clinic === c.specialty} onClick={() => pick(c.specialty)}
             className={cn("flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors",
               clinic === c.specialty ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>
-            {c.specialty}
+            {c.specialty === ALL_CLINICS ? "All clinics" : c.specialty}
             {c.active > 0 && <Badge variant="secondary" className="h-5 px-1.5 text-xs">{c.active}</Badge>}
           </button>
         ))}
-        <Select value={busy.some((c) => c.specialty === clinic) ? "" : clinic} onValueChange={pick}>
-          <SelectTrigger className="h-9 w-56 text-sm"><SelectValue placeholder={busy.length ? "Another clinic…" : "Choose a clinic…"} /></SelectTrigger>
+        <Select value={all || busy.some((c) => c.specialty === clinic) ? "" : clinic} onValueChange={pick}>
+          <SelectTrigger className="h-9 w-48 text-sm"><SelectValue placeholder="Another clinic…" /></SelectTrigger>
           <SelectContent>
             {clinics.map((c) => <SelectItem key={c.specialty} value={c.specialty}>{c.specialty}{c.active ? ` (${c.active})` : ""}</SelectItem>)}
           </SelectContent>
         </Select>
         {/* the two clinics with their own page, so all the clinics are found from here (client, 17 Dec 2026) */}
-        <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => navigate("/hospital/mch")}><HeartPulse className="h-4 w-4" /> OB-GYN &amp; antenatal</Button>
+        <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => navigate("/hospital/mch?queue=antenatal")}><HeartPulse className="h-4 w-4" /> OB-GYN &amp; antenatal
+          {antenatal > 0 && <Badge variant="secondary" className="h-5 px-1.5 text-xs">{antenatal}</Badge>}</Button>
         <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => navigate("/hospital/immunisation")}><Syringe className="h-4 w-4" /> Immunisation</Button>
         {clinicsQ.isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-      </div>
+      </div>}
 
-      {!clinic ? (
-        <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">
-          No specialist clinic patients yet today. Choose a clinic above to open its dashboard. Patients arrive when the
-          front desk picks "Specialist clinic" and the clinic.
-        </CardContent></Card>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">{clinic} clinic</h2>
-            <HistoryButton dept="clinics" specialty={clinic} title={`${clinic} clinic: past visits`} />
-          </div>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            {cards.map((k) => (
-              <Card key={k.label}>
-                <CardContent className="pb-3 pt-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{k.label}</p>
-                      <p className={cn("text-2xl font-bold", k.tone)}>{k.value}</p>
-                      {k.hint && <p className="text-xs text-muted-foreground">{k.hint}</p>}
-                    </div>
-                    <k.icon className={cn("mt-1 h-5 w-5", k.tone)} />
+          {/* the numbers on one line, so the patients are what the page opens on */}
+          <Card>
+            <CardContent className="grid grid-cols-3 gap-x-4 gap-y-2 px-4 py-3 xl:grid-cols-6">
+              {cards.map((k) => (
+                <div key={k.label} className="flex items-center gap-2" title={k.hint}>
+                  <k.icon className={cn("h-4 w-4 shrink-0", k.tone)} />
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">{k.label}</p>
+                    <p className={cn("text-lg font-bold leading-tight", k.tone)}>{k.value}</p>
                   </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
 
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">{clinic} queue</CardTitle></CardHeader>
+            <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 pb-2">
+              <CardTitle className="text-sm">{all ? "Everybody in a clinic now" : `${clinic} queue`}</CardTitle>
+              {!only && <HistoryButton dept="clinics" specialty={all ? undefined : clinic} title={all ? "Past clinic visits" : `${clinic} clinic: past visits`} />}
+            </CardHeader>
             <CardContent className="p-0">
               {activeQ.isLoading ? (
                 <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>
               ) : active.length === 0 ? (
-                <p className="p-4 text-sm text-muted-foreground">Nobody waiting in this clinic.</p>
+                <p className="p-4 text-sm text-muted-foreground">Nobody is waiting. Patients appear here when the front desk picks "Specialist clinic"{all ? " and the clinic" : ` and ${clinic}`}.</p>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-20">Ticket</TableHead>
                       <TableHead>Patient</TableHead>
+                      {all && <TableHead>Clinic</TableHead>}
                       <TableHead>Stage</TableHead>
                       <TableHead>Doctor / room</TableHead>
                       <TableHead>Waiting</TableHead>
@@ -251,7 +266,7 @@ export function SpecialistClinicDashboard() {
                             <p className="text-sm font-medium">{e.patient_name}
                               {(e.visit_purpose === "antenatal" || e.clinic_specialty === "Antenatal") && (
                                 <button type="button" className="ml-2 rounded-full border border-pink-300 px-2 py-0.5 text-xs font-medium text-pink-700 hover:bg-pink-50" title="Open her antenatal record"
-                                  onClick={() => navigate(`/hospital/mch?patient=${e.patient_id}&visit=${e.id}`)}>Antenatal record</button>
+                                  onClick={() => openAntenatal(Number(e.patient_id), Number(e.id))}>Antenatal record</button>
                               )}
                             </p>
                             <p className="text-xs text-muted-foreground">
@@ -260,6 +275,7 @@ export function SpecialistClinicDashboard() {
                             </p>
                             {e.chief_complaint && <p className="text-xs">{e.chief_complaint}</p>}
                           </TableCell>
+                          {all && <TableCell><button type="button" className="text-left text-sm font-medium text-primary hover:underline" title="Show this clinic only" onClick={() => pick(clinicOf(e))}>{clinicOf(e)}</button></TableCell>}
                           <TableCell><Badge variant="outline" className={cn("text-xs", st.tone)}>{st.label}</Badge></TableCell>
                           <TableCell className="text-xs text-muted-foreground">{[e.doctor_name ?? e.consulting_doctor, e.consulting_room].filter(Boolean).join(" · ") || "-"}</TableCell>
                           <TableCell className="text-xs">{fmtMins(mins(e.created_at))}</TableCell>
@@ -300,8 +316,6 @@ export function SpecialistClinicDashboard() {
               </CardContent>
             </Card>
           )}
-        </>
-      )}
 
       {/* Vitals */}
       <Dialog open={!!vitalsEnc} onOpenChange={(o) => { if (!o) setVitalsEnc(null); }}>
@@ -334,7 +348,7 @@ export function SpecialistClinicDashboard() {
       <Dialog open={!!dischargeEnc} onOpenChange={(o) => { if (!o) setDischargeEnc(null); }}>
         <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Discharge from the {clinic} clinic</DialogTitle>
+            <DialogTitle>Discharge from the {dischargeEnc ? clinicOf(dischargeEnc) : clinic} clinic</DialogTitle>
             <DialogDescription>{dischargeEnc?.queue_number} - {dischargeEnc?.patient_name}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">

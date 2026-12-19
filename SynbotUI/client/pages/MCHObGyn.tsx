@@ -1,13 +1,14 @@
 /**
- * OB-GYN and antenatal (client, 18 Dec 2026): today's antenatal queue, the register of every pregnancy (the old system's too) and the
+ * OB-GYN and antenatal (client, 18 Dec 2026): today's antenatal and gynaecology queues, one press apart (19 Dec), the register of every pregnancy (the old system's too) and the
  * deliveries. One press opens the mother's panel, where the visit is recorded, anything is corrected and the doctor prescribes.
  */
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { Heart, Loader2, Plus, RefreshCw, Search } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { Heart, HeartPulse, Loader2, Plus, RefreshCw, Search, Stethoscope } from "lucide-react";
 import { motion } from "framer-motion";
 import { AlertBanner } from "@/components/AlertBanner";
+import { isAntenatalVisit, SpecialistClinicDashboard, useClinicQueue } from "@/components/clinics/SpecialistClinicDashboard";
 import { AncForm } from "@/components/mch/AncForm";
 import { ANCWorkspacePanel } from "@/components/mch/ANCWorkspacePanel";
 import { AntenatalQueue } from "@/components/mch/AntenatalQueue";
@@ -31,10 +32,17 @@ const VIEWS: { id: View; label: string; hint: string; tone: string }[] = [
   { id: "risk", label: "At risk", hint: "A risk, or high blood pressure", tone: "text-red-700" },
 ];
 const PAGE = 50;
+// The queues of this page. Another one is a line here and what it shows below.
+type Queue = "antenatal" | "gynaecology";
+const QUEUES: { id: Queue; label: string; icon: typeof Heart; mark: Record<string, string> }[] = [
+  { id: "antenatal", label: "Antenatal", icon: HeartPulse, mark: { "data-tour-id": "antenatal-queue" } },
+  { id: "gynaecology", label: "Gynaecology", icon: Stethoscope, mark: { "data-tour-id": "gynaecology-queue" } },
+];
+const LAST_QUEUE = "roy-obgyn-queue";
+const lastQueue = () => { try { return localStorage.getItem(LAST_QUEUE); } catch { return null; } };
 
 export default function MCHObGyn() {
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [tab, setTab] = useState("anc");
   const [view, setView] = useState<View>("current");
@@ -66,14 +74,29 @@ export default function MCHObGyn() {
     if (!askedFor) return;
     const visit = Number(params.get("visit") || 0) || undefined;
     setParams({}, { replace: true });
-    void api.hospital.mch.listAnc({ patient_id: askedFor, status: "active" }).then((r) => {
-      if (r?.records?.[0]) { setSelected(r.records[0]); setQueueVisit(visit); } else setTab("anc");
-    });
+    openMother(askedFor, visit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [askedFor]);
+  const openMother = (patientId: number, visit?: number) => void api.hospital.mch.listAnc({ patient_id: patientId, status: "active" }).then((r) => {
+    if (r?.records?.[0]) { setSelected(r.records[0]); setQueueVisit(visit); } else pickQueue("antenatal");     // not booked yet: Book ANC is there
+  });
+
+  // Antenatal or Gynaecology: the address says it, so a link works; else the one this computer had open last.
+  const asked = params.get("queue") ?? lastQueue();
+  const queue: Queue = QUEUES.find((x) => x.id === asked)?.id ?? "antenatal";
+  const pickQueue = (id: Queue) => {
+    try { localStorage.setItem(LAST_QUEUE, id); } catch { /* private window */ }
+    setParams({ queue: id }, { replace: true });
+  };
+  const ancQ = useQuery({ queryKey: ["antenatal-queue"], queryFn: () => api.hospital.mch.antenatalQueue(), refetchInterval: 30_000 });
+  const gynQ = useClinicQueue("Gynaecology");
+  const waiting: Record<Queue, number | undefined> = {
+    antenatal: ancQ.data?.queue?.length,
+    gynaecology: gynQ.data?.encounters?.filter((e: any) => !isAntenatalVisit(e)).length,
+  };
 
   const choose = (v: View) => { setView(v); setPage(0); setFind(""); setTerm(""); setTab("anc"); };
-  const refresh = () => { for (const k of ["anc-list", "mch-stats", "mch-deliveries", "antenatal-queue"]) void qc.invalidateQueries({ queryKey: [k] }); };
+  const refresh = () => { for (const k of ["anc-list", "mch-stats", "mch-deliveries", "antenatal-queue", "clinic-queue"]) void qc.invalidateQueries({ queryKey: [k] }); };
   const today = todayIso();
 
   return (
@@ -84,20 +107,34 @@ export default function MCHObGyn() {
           <div className="rounded-lg bg-pink-500/15 p-2"><Heart className="h-6 w-6 text-pink-600" /></div>
           <div>
             <h1 className="text-2xl font-bold">OB-GYN and antenatal</h1>
-            <p className="text-sm text-muted-foreground">Today's mothers, every pregnancy on record, deliveries and babies</p>
+            <p className="text-sm text-muted-foreground">Today's antenatal and gynaecology queues, every pregnancy on record, deliveries and babies</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => navigate("/hospital/specialist?clinic=Gynaecology")}>Gynaecology queue</Button>
           <HistoryButton dept="clinics" specialty="OB-GYN" title="Past antenatal and OB-GYN visits" />
           <Button variant="outline" size="sm" onClick={refresh}><RefreshCw className="mr-1 h-4 w-4" />Refresh</Button>
           <Button size="sm" onClick={() => setBooking({})}><Plus className="mr-1 h-4 w-4" />Book a pregnancy</Button>
         </div>
       </div>
 
-      <AntenatalQueue
-        onOpen={(anc, eid) => { setSelected(anc); setQueueVisit(eid); }}
-        onBook={(patient, eid) => setBooking({ patient, encounterId: eid })} />
+      <div className="space-y-3">
+        <div className="inline-flex overflow-hidden rounded-lg border border-border bg-card" role="group" aria-label="Which queue" data-tour-id="obgyn-queues">
+          {QUEUES.map(({ id, label, icon: Icon, mark }) => (
+            <button key={id} type="button" aria-pressed={queue === id} onClick={() => pickQueue(id)} {...mark}
+              className={cn("flex items-center gap-2 px-4 py-2 text-sm font-medium transition-colors", queue === id ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted")}>
+              <Icon className="h-4 w-4" />{label}
+              <span className={cn("min-w-6 rounded-full px-1.5 text-center text-xs font-semibold leading-5", queue === id ? "bg-primary-foreground/20" : "bg-muted")}>{waiting[id] ?? "-"}</span>
+            </button>
+          ))}
+        </div>
+        {queue === "antenatal" ? (
+          <AntenatalQueue
+            onOpen={(anc, eid) => { setSelected(anc); setQueueVisit(eid); }}
+            onBook={(patient, eid) => setBooking({ patient, encounterId: eid })} />
+        ) : (
+          <SpecialistClinicDashboard only="Gynaecology" hide={isAntenatalVisit} onAntenatal={openMother} />
+        )}
+      </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-tour-id="anc-lists">
         {VIEWS.map((v) => (

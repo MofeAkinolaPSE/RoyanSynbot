@@ -503,7 +503,7 @@ export default function SpecialistClinics() {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h1 className="text-xl font-bold tracking-tight">Specialist Clinics</h1>
-          <p className="text-sm text-muted-foreground">Each clinic's own dashboard and queue. Patients also stay on the OPD queue (or IPD once admitted).</p>
+          <p className="text-sm text-muted-foreground">Everybody in a clinic on one list, or one clinic at a time. They are on the OPD queue too.</p>
         </div>
         <div className="flex gap-2">
           {tab === "templates" && templates.length === 0 && !tplLoading && (

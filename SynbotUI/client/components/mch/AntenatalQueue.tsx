@@ -37,7 +37,7 @@ export function AntenatalQueue({ onOpen, onBook }: {
   const rows: any[] = q.data?.queue ?? [];
   const finish = useMutation({
     mutationFn: (encounterId: number) => api.hospital.mch.finishAntenatalVisit(encounterId),
-    onSuccess: () => { toast({ title: "Visit finished" }); void qc.invalidateQueries({ queryKey: ["antenatal-queue"] }); },
+    onSuccess: () => { toast({ title: "Visit finished" }); for (const k of ["antenatal-queue", "clinic-queue"]) void qc.invalidateQueries({ queryKey: [k] }); },
     onError: (e: any) => toast({ title: "Cannot finish yet", description: e?.message, variant: "destructive" }),
   });
 
@@ -45,7 +45,7 @@ export function AntenatalQueue({ onOpen, onBook }: {
     <Card className="border-pink-300/50">
       <CardHeader className="flex-row items-center gap-2 space-y-0 pb-2">
         <HeartPulse className="h-4 w-4 text-pink-600" />
-        <CardTitle className="text-sm" data-tour-id="antenatal-queue">Today's antenatal queue</CardTitle>
+        <CardTitle className="text-sm">Today's antenatal queue</CardTitle>
         <span className="text-xs text-muted-foreground">checked in at the front desk</span>
         <Badge variant="outline" className="ml-auto text-xs">{rows.length}</Badge>
       </CardHeader>

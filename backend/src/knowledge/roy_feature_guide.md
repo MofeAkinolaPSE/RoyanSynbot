@@ -1082,6 +1082,8 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Both queues on OB-GYN and antenatal**: the page has two buttons, Antenatal and Gynaecology, each with its count; press one to see that queue and work from it. Mothers checked in for Antenatal are under Antenatal.
+- **All clinics on one list**: Specialist Clinics opens on All clinics, everybody in any clinic today with the clinic's name; press a clinic for its patients only. Visits left open from earlier days are on Queue & Flow, not here.
 - **Wrong drug given?** The pharmacy can correct any drug after it was given, ward drugs too, or take it back altogether. The bill, the stock and the books follow, and the doctor and the cashier are told.
 - **Direct sale or prescription** at the pharmacy: sell to a customer from outside with just a name, or add medicines for any patient, private, HMO or staff.
 - **Vaccine prices put right**: vaccines given together are charged as one item, as the hospital always has (newborn **BCG-HBV-OPV**, **PENTA-PCV-IPV** at 6, 10 and 14 weeks, the 9 month set). The front desk can change the vaccines before billing, and a child already on a visit is billed too.

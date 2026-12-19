@@ -1360,7 +1360,7 @@ def list_encounters(
     department: Optional[str] = Query(None),
     doctor: Optional[str] = Query(None),
     patient_id: Optional[int] = Query(None),
-    clinic: Optional[str] = Query(None, description="Item 3.4: one specialist clinic's queue, e.g. Cardiology"),
+    clinic: Optional[str] = Query(None, description="Item 3.4: one specialist clinic's queue, e.g. Cardiology; all = every clinic"),
     active_only: bool = Query(
         False,
         description="If true and no status filter is given, return all non-discharged encounters",
@@ -1414,6 +1414,9 @@ def list_encounters(
         # The desk's "Antenatal" visit type is the antenatal clinic too (walkthrough, 9 Dec 2026: the clinic showed nobody)
         # (and no longer, once the patient is sent on to another clinic)
         query = query.or_("clinic_specialty.eq.Antenatal,visit_purpose.eq.antenatal").or_("clinic_specialty.eq.Antenatal,clinic_specialty.is.null")
+    elif clinic and clinic.lower() == "all":
+        # everybody in any specialist clinic, each visit once (an empty clinic is never "not -")
+        query = query.or_("clinic_specialty.neq.-,visit_purpose.eq.antenatal")
     elif clinic and clinic.lower() == "gynaecology":
         # An antenatal patient is the gynaecologist's patient: on the Gynaecology queue as well (client, 18 Dec 2026)
         query = query.or_("clinic_specialty.eq.Gynaecology,clinic_specialty.eq.Antenatal,visit_purpose.eq.antenatal").or_(

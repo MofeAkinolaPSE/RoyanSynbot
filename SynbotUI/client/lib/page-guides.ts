@@ -285,7 +285,9 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Daily Schedule", "One day's list in order of time."),
     s("Booking", "Operations are booked from the consultation or the patient's bed (Surgery). A procedure checked in at the front desk appears here by itself."),
   ] },
-  "/hospital/mch": { title: "OB-GYN and antenatal", summary: "Today's mothers, every pregnancy on record, deliveries and babies.", steps: [
+  "/hospital/mch": { title: "OB-GYN and antenatal", summary: "Today's antenatal and gynaecology queues, every pregnancy on record, deliveries and babies.", steps: [
+    s("Antenatal or Gynaecology", "Two queues on one page, each with how many are waiting. Press the one you want; this computer opens on it next time.", { anchor: "obgyn-queues" }),
+    s("The Gynaecology queue", "The gynaecologist's patients, with the next step as a button: Vitals, Doctor, Review results, Discharge. Mothers checked in for Antenatal are under Antenatal.", { anchor: "gynaecology-queue" }),
     s("Today's antenatal queue", "Every mother checked in for Antenatal, and a pregnant patient of the gynaecologist. The same visit is on the main queue and the Gynaecology queue. Doctor opens the notes, tests and prescribing; Open ANC record records today's visit; Book ANC registers a new pregnancy.", { anchor: "antenatal-queue" }),
     s("Four lists", "Pregnant now, due in 4 weeks, visit overdue and at risk. Press one to see its mothers.", { anchor: "anc-lists" }),
     tab("Antenatal register", "Every pregnancy, with those of the old system. Search by name, hospital number or phone, and press one to open it."),
@@ -304,8 +306,8 @@ const GUIDES: Record<string, PageGuide> = {
     s("New Baby", "For a child with no record. Join them to the mother if she is our patient.", "New Baby"),
     s("Vaccine prices", "What each vaccine is billed as and its price. Those with no price are first: set them here.", "Vaccine prices"),
   ] },
-  "/hospital/specialist": { title: "Specialist Clinics", summary: "One clinic's queue, with the notes for that specialty.", steps: [
-    s("Clinic dashboard & queue", "Choose the clinic. Each patient has the next step as a button, like the main queue.", "Clinic dashboard & queue"),
+  "/hospital/specialist": { title: "Specialist Clinics", summary: "Every clinic's patients on one list, or one clinic at a time.", steps: [
+    s("Clinic dashboard & queue", "All clinics shows everybody. Press a clinic's name to see that one only; this computer opens on it next time. Each patient has the next step as a button, like the main queue.", "Clinic dashboard & queue"),
     s("Services", "Beside each patient. Choose what the clinic is doing from the price list: it goes to the cashier straight away, and here you see when it is paid. Press Mark done when the patient has had it.", "Services"),
     s("Note templates", "The questions each specialty's note asks. Change them to suit the clinic.", "Note templates"),
     s("Clinic notes", "Notes written in these clinics.", "Clinic notes"),

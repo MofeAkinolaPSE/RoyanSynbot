@@ -66,7 +66,7 @@ describe("walkthrough definitions", () => {
     // data-tour-id={`hr-tab-${k}`} covers every anchor starting with its fixed part.
     const prefixes = Array.from(source.matchAll(/data-tour-id=\{`([a-z0-9-]+)\$\{/g)).map((m) => m[1]);
     const exists = (a: string) =>
-      source.includes(`data-tour-id="${a}"`) || source.includes(`tourId="${a}"`) || source.includes(`tour: "${a}"`) ||
+      source.includes(`data-tour-id="${a}"`) || source.includes(`"data-tour-id": "${a}"`) || source.includes(`tourId="${a}"`) || source.includes(`tour: "${a}"`) ||
       prefixes.some((p) => a.startsWith(p));
     const missing: string[] = [];
     for (const w of WALKTHROUGHS) {
