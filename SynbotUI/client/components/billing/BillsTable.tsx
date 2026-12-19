@@ -73,7 +73,9 @@ export function byVisit(bills: any[]): any[] {
     const k = b.encounter_id ? `e${b.encounter_id}:${b.entity ?? "ROYAN"}` : `b${b.id}`;
     groups.set(k, [...(groups.get(k) ?? []), b]);
   }
-  return Array.from(groups.values()).map((g) => {
+  return Array.from(groups.values()).map((all) => {
+    // a void bill was replaced: its sums do not count beside the bills that stand
+    const live = all.filter((b) => b.status !== "void"), g = live.length ? live : all;
     if (g.length === 1) return { ...g[0], parts: g };
     const sum = (k: string) => g.reduce((n, b) => n + Number(b[k] ?? 0), 0);
     const owes = g.filter((b) => ["pending", "partial", "disputed"].includes(String(b.status)) && Number(b.outstanding ?? 0) > 0);

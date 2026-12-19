@@ -173,7 +173,8 @@ def _bill_with_amounts(bill: dict, payments: Optional[list] = None) -> dict:
         **bill,
         "total_amount": round(total_amount, 2),
         "amount_paid": amount_paid,
-        "outstanding": round(max(patient_balance - amount_paid, 0.0), 2),
+        # nothing is owed on a void bill: what it charged stands on the bill that replaced it (client, 19 Dec 2026)
+        "outstanding": 0.0 if bill.get("status") == "void" else round(max(patient_balance - amount_paid, 0.0), 2),
         "patient_due": round(patient_balance, 2),
         "created_at": bill.get("billed_at"),
     }
@@ -645,7 +646,29 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
         from src.services import stay_billing
         stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)
     return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
-            "pharmacy_unchecked": unchecked, "stay": stay}
+            "pharmacy_unchecked": unchecked, "stay": stay, "replaced_by": _replaced_by(bill) if bill.get("status") == "void" else None}
+
+
+def _replaced_by(bill: dict) -> Optional[dict]:
+    """The bill that now stands for a void one: it charges the same orders, or is the visit's bill made after the join."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    try:
+        with _tx() as conn:
+            now = _q1(conn, """SELECT b.id, count(*) AS n FROM royan_bill_items o
+                               JOIN royan_bill_items i ON i.source = o.source AND i.source_id = split_part(o.source_id, ':void:', 1)
+                               JOIN royan_billing b ON b.id = i.billing_id AND b.status <> 'void' AND b.patient_id = %s
+                               WHERE o.billing_id = %s AND o.source_id LIKE '%%:void:%%' GROUP BY b.id ORDER BY n DESC, b.id DESC LIMIT 1""",
+                      (bill.get("patient_id"), bill["id"]))
+            if not now and bill.get("encounter_id") and str(bill.get("void_reason") or "").startswith("Joined into one bill"):
+                now = _q1(conn, """SELECT id FROM royan_billing WHERE encounter_id = %s AND COALESCE(entity, 'ROYAN') = %s AND status <> 'void'
+                                   AND id > %s ORDER BY id DESC LIMIT 1""", (bill["encounter_id"], bill.get("entity") or "ROYAN", bill["id"]))
+    except Exception as exc:
+        logger.warning("Replacing bill of %s not found: %s", bill.get("id"), exc)
+        return None
+    if not now:
+        return None
+    b = _bill_with_amounts(_get_bill(int(now["id"])))
+    return {k: b.get(k) for k in ("id", "bill_number", "status", "patient_due", "amount_paid", "outstanding")}
 
 
 @router.post("/bills/{bill_id}/payment")
@@ -768,6 +791,34 @@ def void_payment(payment_id: int, payload: VoidRequest, user=Depends(require_rol
            "bill", p.get("billing_id"))
     books = post_to_books("PAYMENT_VOID", payment_id, user.get("sub"))
     return {"ok": True, "payment_id": payment_id, "bill_status": status, "books": books}
+
+
+@router.post("/payments/{payment_id}/from-card")
+def payment_from_card(payment_id: int, user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """The deposit was received again as cash, POS or a transfer when the bill was settled (client, 19 Dec 2026): that
+    receipt is voided and the same sum taken from the patient card, so the money is counted once."""
+    from src.fin import wallet as _wallet
+    from src.fin.context import resolve_entity as _resolve_entity
+    from src.fin.db import tx as _fin_tx
+    p = (db.table(TABLE_PAYMENTS).select("*").eq("id", payment_id).limit(1).execute().data or [None])[0]
+    if not p or not p.get("billing_id"):
+        raise HTTPException(status_code=404, detail="Payment not found")
+    if (p.get("status") or "posted") == "void" or p.get("external_source") or (p.get("payment_method") or "") in ("wallet", "waiver", "hmo"):
+        raise HTTPException(status_code=409, detail="Only a standing cash, POS or transfer receipt can be moved to the patient card")
+    bill = _get_bill(int(p["billing_id"]))
+    if (bill.get("entity") or "ROYAN") == "SCANCARE":
+        raise HTTPException(status_code=409, detail="The patient card is for hospital services; a Scancare bill is paid directly.")
+    if bill["status"] in ("void", "waived", "written_off") or bill.get("discount_status") == "pending":
+        raise HTTPException(status_code=409, detail="This bill cannot take a payment now")
+    amount = _num(p.get("amount"))
+    with _fin_tx() as conn:
+        on_card = float(_wallet.balance(conn, _resolve_entity(conn, None), bill["patient_id"]))
+    if on_card + 0.001 < amount:
+        raise HTTPException(status_code=409, detail=f"The card has ₦{on_card:,.2f}, less than this receipt of ₦{amount:,.2f}. "
+                            "Void the receipt, take the card's money as part payment, then receive the rest.")
+    void_payment(payment_id, VoidRequest(reason="It was the deposit: taken from the patient card"), user)
+    return record_payment(bill["id"], PaymentCreate(amount=p["amount"], payment_method="wallet",
+                                                    notes=f"In place of receipt {p.get('receipt_number') or payment_id}"), user)
 
 
 @router.post("/bills/{bill_id}/void")

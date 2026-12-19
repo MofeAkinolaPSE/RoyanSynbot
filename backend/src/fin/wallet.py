@@ -47,22 +47,25 @@ def balances(conn, patient_ids: List[int]) -> Dict[int, float]:
 
 
 def statement(conn, entity_id: str, patient_id: Any, limit: int = 50) -> Dict[str, Any]:
-    """Card balance plus a combined list of loads (receipts) and spends (allocations to bills)."""
+    """Card balance plus a combined list of loads and spends. Money received straight on a bill is not a load: only what
+    was left over from it is on the card (client, 19 Dec 2026: a bill's receipt showed as "Loaded")."""
     cid = customer_id_for(conn, patient_id)
     loads = q(conn, """SELECT r.receipt_date AS on, r.amount, r.method, r.reference, r.notes,
-                              r.id AS receipt_id, r.receipt_number, (r.amount + r.wht_amount - r.amount_allocated) AS unapplied
+                              r.id AS receipt_id, r.receipt_number, r.source_type, (r.amount + r.wht_amount - r.amount_allocated) AS unapplied
                        FROM fin_customer_receipts r
                        WHERE r.legal_entity_id=%s AND r.customer_id=%s AND r.status='POSTED'
+                         AND (r.source_type='WALLET_TOPUP' OR r.amount + r.wht_amount - r.amount_allocated > 0)
                        ORDER BY r.receipt_date DESC, r.id DESC LIMIT %s""", (entity_id, cid, limit))
     spends = q(conn, """SELECT a.created_at::date AS on, a.amount, i.invoice_number, i.source_id AS bill_id
                         FROM fin_ar_allocations a
                         JOIN fin_customer_receipts r ON r.id = a.source_id AND a.source_type='RECEIPT'
                         JOIN fin_sales_invoices i ON i.id = a.invoice_id
-                        WHERE r.legal_entity_id=%s AND r.customer_id=%s
+                        WHERE r.legal_entity_id=%s AND r.customer_id=%s AND r.status='POSTED' AND r.source_type='WALLET_TOPUP'
                         ORDER BY a.created_at DESC LIMIT %s""", (entity_id, cid, limit))
     entries: List[Dict[str, Any]] = []
     for r in loads:
-        entries.append({"on": str(r["on"]), "kind": "load", "amount": str(money(r["amount"])),
+        own = r["source_type"] == "WALLET_TOPUP"
+        entries.append({"on": str(r["on"]), "kind": "load", "left_over": not own, "amount": str(money(r["amount"] if own else r["unapplied"])),
                         "method": r.get("method"), "reference": r.get("reference"),
                         "note": r.get("notes"), "document": r.get("receipt_number"), "receipt_id": str(r["receipt_id"])})
     for sp in spends:

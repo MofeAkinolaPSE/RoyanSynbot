@@ -1830,6 +1830,8 @@ export const api = {
       // Stage billing (front desk -> doctor -> cashier -> services), corrections and printed documents.
       voidPayment: (paymentId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/payments/' + paymentId + '/void', 'POST', { reason }),
+      paymentFromCard: (paymentId: number | string) =>
+        sendJson<any>('/billing_hospital/payments/' + paymentId + '/from-card', 'POST', {}),
       voidBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/void', 'POST', { reason }),
       // Cashier changes the lines of an unpaid bill (void and re-raise; returns the corrected bill)

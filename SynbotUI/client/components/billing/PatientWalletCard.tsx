@@ -20,7 +20,7 @@ const LOAD_METHODS: [string, string][] = [
 
 interface WalletData {
   balance: string;
-  entries: { on: string; kind: "load" | "spend"; amount: string; method?: string; reference?: string; note?: string; document?: string; receipt_id?: string }[];
+  entries: { on: string; kind: "load" | "spend"; amount: string; method?: string; reference?: string; note?: string; document?: string; receipt_id?: string; left_over?: boolean }[];
 }
 
 /**
@@ -132,7 +132,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
                       ? <ArrowDownCircle className="h-3.5 w-3.5 shrink-0 text-green-600" />
                       : <ArrowUpCircle className="h-3.5 w-3.5 shrink-0 text-blue-600" />}
                     <span className="min-w-0 flex-1 truncate">
-                      {e.kind === "load" ? `Loaded${e.method ? `, ${methodName(e.method)}` : ""}` : "Paid bill"}
+                      {e.left_over ? "Left over from a bill payment" : e.kind === "load" ? `Loaded${e.method ? `, ${methodName(e.method)}` : ""}` : "Paid bill"}
                       {e.document ? ` · ${e.document}` : ""}
                       {e.reference ? ` · ${e.reference}` : ""}
                     </span>
@@ -140,8 +140,8 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
                     <span className={cn("shrink-0 font-medium", e.kind === "load" ? "text-green-600" : "text-blue-600")}>
                       {e.kind === "load" ? "+" : "−"}{naira(e.amount)}
                     </span>
-                    {e.kind === "load" && e.receipt_id && <PaymentMethodFix kind="deposit" id={e.receipt_id} method={e.method} />}
-                    {e.kind === "load" && e.receipt_id && (
+                    {e.kind === "load" && !e.left_over && e.receipt_id && <PaymentMethodFix kind="deposit" id={e.receipt_id} method={e.method} />}
+                    {e.kind === "load" && !e.left_over && e.receipt_id && (
                       <Button size="sm" variant="ghost" className="h-7 shrink-0 gap-1 px-2 text-xs" onClick={() => printReceipt(e.receipt_id!)}><Printer className="h-3 w-3" /> Receipt</Button>
                     )}
                   </li>
