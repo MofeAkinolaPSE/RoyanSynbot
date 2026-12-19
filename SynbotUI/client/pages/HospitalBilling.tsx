@@ -322,7 +322,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               <h1 className="text-2xl font-bold tracking-tight">
                 {patientIdFilter ? "Patient Billing" : scancare ? "Scancare Billing & Cashier" : "Hospital Billing"}
               </h1>
-              <ShowMeHow only={["cashier-payment"]} />
+              <ShowMeHow only={["edit-a-bill", "cashier-payment"]} />
             </div>
             <p className="text-sm text-muted-foreground">
               {patientIdFilter ? "Bills, payments and claims for this patient" : scancare ? "Scancare's own bills, payments and claims, apart from the hospital's" : "Bills, payments, and HMO claims management"}

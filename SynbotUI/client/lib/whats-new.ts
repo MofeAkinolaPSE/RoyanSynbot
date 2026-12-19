@@ -18,6 +18,12 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-19.8", title: "Change anything on a bill", roles: ["cashier", "finance"], href: "/hospital/billing", guide: "edit-a-bill",
+    body: "Generate the bill opens the stay's bill for you to check. Press Edit bill: type over any name, quantity or price, take a line off, or add any service from the price list or typed. What you take off is not charged, or billed later, as you choose. A lower price needs a reason." },
+  { date: "2026-12-19.8", title: "No Stop on drugs issued in full", roles: ["nurse", "doctor"], href: "/hospital/wards", guide: "guide:/hospital/wards",
+    body: "A drug the pharmacy has given in full now only says Issued in full. There is nothing left to stop, and it does not hold a discharge. If the patient needs more, prescribe it again. Stop is still there while some of the drug is to come." },
+  { date: "2026-12-19.7", title: "The deposit is counted once", roles: ["cashier", "finance"], href: "/hospital/billing", guide: "guide:/hospital/billing",
+    body: "When a patient has money on the card and you choose cash, POS or transfer, Roy asks whether it is new money. If a deposit was already received a second time, open the bill, then Payments, and press It was the deposit: take it from the card. A void bill shows nothing to pay and opens the bill that replaced it." },
   { date: "2026-12-19.6", title: "One invoice, one total", roles: ["cashier", "finance", "nurse", "hmo"], href: "/hospital/billing", guide: "guide:/hospital/billing",
     body: "The invoice now lists each service once with its sum, for example Pharmacy Charges, then one total. Tick Show each item to print the items too. Amount Paid is the deposit and what was paid on admission; money paid at OPD before stands apart. Before, what was used since the last bill stood apart with a total of its own." },
   { date: "2026-12-19.6", title: "Make or edit a bill at the cashier", roles: ["cashier", "finance"], href: "/hospital/billing", guide: "guide:/hospital/billing",

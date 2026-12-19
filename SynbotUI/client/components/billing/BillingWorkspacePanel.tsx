@@ -321,6 +321,39 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
     gather.mutate();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paymentFormOpen, canGather]);
+  const replacedBy = status === "void" ? data?.replaced_by : null;
+  const replaced = replacedBy && (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border-2 border-primary/40 bg-primary/5 px-3 py-2 text-sm" data-tour-id="bill-replaced">
+      <div>
+        <p className="font-semibold">Replaced by {replacedBy.bill_number}</p>
+        <p className="text-xs text-muted-foreground">Nothing is owed on this one. {replacedBy.bill_number}: {naira(replacedBy.patient_due)}, {Number(replacedBy.outstanding) > 0 ? `${naira(replacedBy.outstanding)} to pay` : "paid in full"}.</p>
+      </div>
+      <Button size="sm" onClick={() => { setPaymentForm({ ...emptyPayment }); setBillId(String(replacedBy.id)); }}>Open {replacedBy.bill_number}</Button>
+    </div>
+  );
+
+  // Money on the card while a payment is taken another way: it is usually the deposit, received a second time.
+  const cardUsable = bill.entity !== "SCANCARE" && walletBalance > 0;
+  const [newMoney, setNewMoney] = useState(false);
+  useEffect(() => { setNewMoney(false); }, [billId, paymentForm.payment_method, paymentFormOpen]);
+  const askNew = cardUsable && ["cash", "pos", "transfer", "card"].includes(paymentForm.payment_method);
+  const payFromCard = () => {
+    const all = walletBalance >= outstanding;
+    setPaymentFormOpen(true); setLater([]); setHow(all ? "full" : "part");
+    setPaymentForm((f) => ({ ...f, payment_method: "wallet", amount: all ? "" : String(walletBalance) }));
+  };
+  const twice = cardUsable && !["void", "waived", "written_off"].includes(String(status))
+    ? standingPayments.find((p: any) => !p.external_source && ["cash", "pos", "transfer", "card"].includes(p.payment_method) && Number(p.amount) > 0 && Number(p.amount) <= walletBalance + 0.001) : undefined;
+  const fromCardMut = useMutation({
+    mutationFn: (id: number) => api.hospital.billing.paymentFromCard(id),
+    onSuccess: (r: any) => {
+      toast({ title: `Taken from the patient card: receipt ${r.payment?.receipt_number ?? ""}`, description: "The other receipt is void. The money is counted once." });
+      invalidateAll();
+      void qc.invalidateQueries({ queryKey: ["patient-wallet", bill.patient_id] });
+    },
+    onError: (e: any) => toast({ title: "Not changed", description: e.message, variant: "destructive" }),
+  });
+
   const openReceive = () => { setPaymentForm({ ...emptyPayment }); setHow("full"); setLater([]); setPaymentFormOpen(true); setTab("payments"); };
   // Items can be chosen while nothing is paid, discounted or covered on the bill; after that it is full or part.
   const canPick = items.length > 1 && standingPayments.length === 0 && !isHmo && !(Number(bill.discount) > 0) && bill.discount_status !== "pending" && !bill.released_at && status === "pending";
@@ -404,7 +437,15 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  {replaced}
                   <InvoiceRecalls kind="BILL" id={bill.id} />
+                  {isOpen && outstanding > 0 && items.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border bg-primary/5 px-3 py-2 text-sm" data-tour-id="bill-check-first">
+                      <span className="min-w-0 flex-1">Check the items below. Anything wrong or missing: <b>Edit bill</b>.</span>
+                      {bill.entity !== "SCANCARE" && <Button size="sm" variant="outline" className="h-8 gap-1" disabled={!!editing} onClick={() => void editBill()}><Pencil className="h-3.5 w-3.5" /> Edit bill</Button>}
+                      <Button size="sm" className="h-8" onClick={openReceive}>Receive {naira(outstanding)}</Button>
+                    </div>
+                  )}
                   {stay && stay.more > 0 && (
                     <div className="space-y-2 rounded-md border-2 border-primary/40 bg-primary/5 px-3 py-2 text-sm" data-tour-id="bill-rest-of-stay">
                       <p className="font-semibold">This stay has {naira(stay.more)} more to pay</p>
@@ -456,7 +497,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <DetailRow label="HMO Covered"  value={bill.hmo_covered ? naira(bill.hmo_covered) : undefined} accent="text-green-500" />
                     <DetailRow label="Patient Balance" value={naira(bill.patient_balance ?? bill.patient_due)} accent="font-semibold" />
                     <DetailRow label="Amount Paid"  value={naira(bill.amount_paid)} accent="text-green-500" />
-                    <DetailRow label="Outstanding"  value={naira(bill.outstanding)} accent={(bill.outstanding ?? 0) > 0 ? "text-red-500 font-semibold" : "text-green-500"} />
+                    <DetailRow label="Outstanding"  value={status === "void" ? "None, this bill is void" : naira(bill.outstanding)} accent={(bill.outstanding ?? 0) > 0 ? "text-red-500 font-semibold" : "text-green-500"} />
                   </section>
                   {bill.encounter_id && (isHmo || ["hmo", "staff"].includes(bill.payer_type ?? "")) && (
                     <>
@@ -468,7 +509,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   {/* A discount is asked for (not by the cashier - pharmacy meeting, Dec 2026); an admin decides. The amount is
                       not deducted until approved, so what the patient owes never
                       silently changes on one person's say-so. */}
-                  {bill.status !== "paid" && bill.discount_status !== "pending" && !cashierOnly && (
+                  {!["paid", "void", "waived", "written_off"].includes(String(bill.status)) && bill.discount_status !== "pending" && !cashierOnly && (
                     <>
                       <Separator />
                       <section>
@@ -534,7 +575,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     billId={billId}
                     items={items}
                     editable={!["paid", "void"].includes(String(bill.status)) && Number(bill.amount_paid ?? 0) <= 0}
-                    startNow={editing === "now"} onStarted={() => setEditing(null)} onAddOther={() => setAdding(true)}
+                    startNow={editing === "now"} onStarted={() => setEditing(null)} onAddOther={() => setAdding(true)} stay={!!stay}
                     onRevised={(id) => { setBillId(id); invalidateAll(); }}
                   />
                   <Separator />
@@ -604,12 +645,22 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     </div>
                   )}
 
+                  {replaced}
+                  {twice && (
+                    <div className="space-y-2 rounded-md border-2 border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm" data-tour-id="billing-deposit-twice">
+                      <p className="font-semibold">Was this {naira(twice.amount)} the deposit?</p>
+                      <p className="text-xs">Receipt {twice.receipt_number} was received as {PAYMENT_METHOD_LABELS[twice.payment_method] ?? twice.payment_method}, and {naira(walletBalance)} is still on the patient's card. If the patient did not bring new money, take it from the card, or it counts twice.</p>
+                      <Button size="sm" className="gap-1.5" disabled={fromCardMut.isPending} onClick={() => fromCardMut.mutate(twice.id)}>
+                        {fromCardMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} It was the deposit: take it from the card
+                      </Button>
+                    </div>
+                  )}
                   <OwedBanner patientId={bill.patient_id} excludeBillId={bill.id} label="This patient also owes on other bills"
                     onOpenBill={(id) => { setPaymentForm({ ...emptyPayment }); setBillId(String(id)); }} />
                   <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                     <span>Paid <span className="font-semibold text-green-600">{naira(bill.amount_paid)}</span> of {naira(bill.patient_due ?? bill.patient_balance)}</span>
                     <span className={outstanding > 0 ? "font-semibold text-red-600" : "font-semibold text-green-600"}>
-                      {outstanding > 0 ? Number(bill.amount_paid) > 0 ? `Part paid: ${naira(outstanding)} balance` : `${naira(outstanding)} to pay` : "Paid in full"}
+                      {status === "void" ? "Void: nothing to pay" : outstanding > 0 ? Number(bill.amount_paid) > 0 ? `Part paid: ${naira(outstanding)} balance` : `${naira(outstanding)} to pay` : "Paid in full"}
                     </span>
                   </div>
                   {bill.entity !== "SCANCARE" && bill.patient_id && walletData && (
@@ -618,11 +669,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                         {walletBalance > 0 && outstanding > 0 && <span className="text-xs text-muted-foreground">{walletBalance >= outstanding ? `${naira(walletBalance - outstanding)} left after this bill` : `${naira(outstanding - walletBalance)} still to pay after it`}</span>}
                       </span>
                       {walletBalance > 0 && isOpen && outstanding > 0
-                        ? <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => {
-                            const all = walletBalance >= outstanding;
-                            setPaymentFormOpen(true); setLater([]); setHow(all ? "full" : "part");
-                            setPaymentForm((f) => ({ ...f, payment_method: "wallet", amount: all ? "" : String(walletBalance) }));
-                          }}>{stay ? "Use the deposit" : "Pay from the card"}</Button>
+                        ? <Button size="sm" variant="outline" className="h-7 text-xs" onClick={payFromCard}>{stay ? "Use the deposit" : "Pay from the card"}</Button>
                         : <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setTab("account")}>Open the card</Button>}
                     </div>
                   )}
@@ -703,6 +750,16 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                           </p>
                         )}
                       </div>
+                      {askNew && (
+                        <div className="space-y-2 rounded-md border-2 border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm">
+                          <p><b>{naira(walletBalance)}</b> is already on the patient's card. Use it first.</p>
+                          <Button size="sm" onClick={payFromCard}>{stay ? "Use the deposit" : "Pay from the card"}</Button>
+                          <label className="flex items-start gap-2 text-xs">
+                            <input type="checkbox" className="mt-0.5" checked={newMoney} onChange={(e) => setNewMoney(e.target.checked)} />
+                            <span>No, the patient is giving {naira(entered)} now, on top of what is on the card.</span>
+                          </label>
+                        </div>
+                      )}
                       <div className="space-y-1">
                         <Label>{paymentForm.payment_method === "pos" ? "POS slip / terminal reference" : "Reference"}</Label>
                         <Input value={paymentForm.reference} onChange={e => setPaymentForm(f => ({ ...f, reference: e.target.value }))}
@@ -711,7 +768,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" className="flex-1" onClick={() => { setPaymentFormOpen(false); setPaymentForm({ ...emptyPayment }); }}>Cancel</Button>
                         <Button size="sm" className="flex-1 gap-1.5"
-                          disabled={gather.isPending || !(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
+                          disabled={gather.isPending || (askNew && !newMoney) || !(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
                           onClick={() => paymentForm.payment_method ? paymentMut.mutate() : toast({ title: "Choose how it was paid", description: "Cash, POS, transfer or the patient card. The end of day counts it under that." })}>
                           {paymentMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Confirm {entered > 0 ? naira(entered) : ""} received
                         </Button>

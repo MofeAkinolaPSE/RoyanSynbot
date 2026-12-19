@@ -72,6 +72,8 @@ class BillItemInput(BaseModel):
     source_id: Optional[str] = None
     # an HMO patient pays for this one themselves, at our list price (client, 17 Dec 2026)
     patient_pays: bool = False
+    own_price: bool = False         # the cashier typed this price: no price list changes it
+    left_off: bool = False          # it was left off for good and is put back
 
 
 class BillFromEncounterRequest(BaseModel):
@@ -173,7 +175,8 @@ def _bill_with_amounts(bill: dict, payments: Optional[list] = None) -> dict:
         **bill,
         "total_amount": round(total_amount, 2),
         "amount_paid": amount_paid,
-        "outstanding": round(max(patient_balance - amount_paid, 0.0), 2),
+        # nothing is owed on a void bill: what it charged stands on the bill that replaced it (client, 19 Dec 2026)
+        "outstanding": 0.0 if bill.get("status") == "void" else round(max(patient_balance - amount_paid, 0.0), 2),
         "patient_due": round(patient_balance, 2),
         "created_at": bill.get("billed_at"),
     }
@@ -260,6 +263,8 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
         service = quote.get("service") or {}
         category = service.get("category") or item.get("category") or "misc"
         ins = quote.get("insurance") or {}
+        if item.get("own_price"):
+            quote["own_price"] = True
         # staff (RHS) lines are claimed against the staff scheme like an HMO's, but reported as staff
         payer_type = "private" if item.get("not_covered") else item.get("payer_type") or ((ins.get("payer_kind") or "hmo") if ins.get("active") else "private")
         rows.append({
@@ -645,7 +650,29 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
         from src.services import stay_billing
         stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)
     return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
-            "pharmacy_unchecked": unchecked, "stay": stay}
+            "pharmacy_unchecked": unchecked, "stay": stay, "replaced_by": _replaced_by(bill) if bill.get("status") == "void" else None}
+
+
+def _replaced_by(bill: dict) -> Optional[dict]:
+    """The bill that now stands for a void one: it charges the same orders, or is the visit's bill made after the join."""
+    from src.fin.db import q1 as _q1, tx as _tx
+    try:
+        with _tx() as conn:
+            now = _q1(conn, """SELECT b.id, count(*) AS n FROM royan_bill_items o
+                               JOIN royan_bill_items i ON i.source = o.source AND i.source_id = split_part(o.source_id, ':void:', 1)
+                               JOIN royan_billing b ON b.id = i.billing_id AND b.status <> 'void' AND b.patient_id = %s
+                               WHERE o.billing_id = %s AND o.source_id LIKE '%%:void:%%' GROUP BY b.id ORDER BY n DESC, b.id DESC LIMIT 1""",
+                      (bill.get("patient_id"), bill["id"]))
+            if not now and bill.get("encounter_id") and str(bill.get("void_reason") or "").startswith("Joined into one bill"):
+                now = _q1(conn, """SELECT id FROM royan_billing WHERE encounter_id = %s AND COALESCE(entity, 'ROYAN') = %s AND status <> 'void'
+                                   AND id > %s ORDER BY id DESC LIMIT 1""", (bill["encounter_id"], bill.get("entity") or "ROYAN", bill["id"]))
+    except Exception as exc:
+        logger.warning("Replacing bill of %s not found: %s", bill.get("id"), exc)
+        return None
+    if not now:
+        return None
+    b = _bill_with_amounts(_get_bill(int(now["id"])))
+    return {k: b.get(k) for k in ("id", "bill_number", "status", "patient_due", "amount_paid", "outstanding")}
 
 
 @router.post("/bills/{bill_id}/payment")
@@ -770,6 +797,34 @@ def void_payment(payment_id: int, payload: VoidRequest, user=Depends(require_rol
     return {"ok": True, "payment_id": payment_id, "bill_status": status, "books": books}
 
 
+@router.post("/payments/{payment_id}/from-card")
+def payment_from_card(payment_id: int, user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """The deposit was received again as cash, POS or a transfer when the bill was settled (client, 19 Dec 2026): that
+    receipt is voided and the same sum taken from the patient card, so the money is counted once."""
+    from src.fin import wallet as _wallet
+    from src.fin.context import resolve_entity as _resolve_entity
+    from src.fin.db import tx as _fin_tx
+    p = (db.table(TABLE_PAYMENTS).select("*").eq("id", payment_id).limit(1).execute().data or [None])[0]
+    if not p or not p.get("billing_id"):
+        raise HTTPException(status_code=404, detail="Payment not found")
+    if (p.get("status") or "posted") == "void" or p.get("external_source") or (p.get("payment_method") or "") in ("wallet", "waiver", "hmo"):
+        raise HTTPException(status_code=409, detail="Only a standing cash, POS or transfer receipt can be moved to the patient card")
+    bill = _get_bill(int(p["billing_id"]))
+    if (bill.get("entity") or "ROYAN") == "SCANCARE":
+        raise HTTPException(status_code=409, detail="The patient card is for hospital services; a Scancare bill is paid directly.")
+    if bill["status"] in ("void", "waived", "written_off") or bill.get("discount_status") == "pending":
+        raise HTTPException(status_code=409, detail="This bill cannot take a payment now")
+    amount = _num(p.get("amount"))
+    with _fin_tx() as conn:
+        on_card = float(_wallet.balance(conn, _resolve_entity(conn, None), bill["patient_id"]))
+    if on_card + 0.001 < amount:
+        raise HTTPException(status_code=409, detail=f"The card has ₦{on_card:,.2f}, less than this receipt of ₦{amount:,.2f}. "
+                            "Void the receipt, take the card's money as part payment, then receive the rest.")
+    void_payment(payment_id, VoidRequest(reason="It was the deposit: taken from the patient card"), user)
+    return record_payment(bill["id"], PaymentCreate(amount=p["amount"], payment_method="wallet",
+                                                    notes=f"In place of receipt {p.get('receipt_number') or payment_id}"), user)
+
+
 @router.post("/bills/{bill_id}/void")
 def void_bill(bill_id: int, payload: VoidRequest, user=Depends(require_role("admin", "finance", "management", "cashier"))):
     """Void a bill raised wrongly (nothing paid on it). Roy Books voids its invoice(s), and the orders it charged can
@@ -795,7 +850,14 @@ def void_bill(bill_id: int, payload: VoidRequest, user=Depends(require_role("adm
 class BillReviseRequest(BaseModel):
     keep: dict[int, float] = Field(default_factory=dict, description="bill item id -> quantity to keep")
     add: list[BillItemInput] = Field(default_factory=list)
+    prices: dict[int, float] = Field(default_factory=dict, description="bill item id -> the price the cashier typed")
+    names: dict[int, str] = Field(default_factory=dict, description="bill item id -> what it is called on the bill")
+    leave_off: bool = Field(False, description="what was taken off is not to be charged: it does not come back on a later bill")
     reason: Optional[str] = None
+
+
+def _own_price(i: dict) -> bool:
+    return bool(isinstance(i.get("coverage_snapshot"), dict) and i["coverage_snapshot"].get("own_price"))
 
 
 def line_again(i: dict) -> dict:
@@ -804,6 +866,7 @@ def line_again(i: dict) -> dict:
             "quantity": float(i["quantity"]),
             "unit_price": None if not float(i["unit_price"]) and i["service_id"] and i["payer_type"] != "staff" else float(i["unit_price"]),
             "payer_type": "staff" if i["payer_type"] == "staff" else None, "source": i["source"], "source_id": i["source_id"],
+            "own_price": _own_price(i),
             "encounter_id": i.get("encounter_id"), "not_covered": i["hmo_decision"] == "not_covered",
             "hmo_review": {k: i.get(k) for k in HMO_REVIEW_FIELDS} if i.get("hmo_decision") or i.get("hmo_approval_status") else None}
 
@@ -823,7 +886,8 @@ def _lines_moved(old_ids: list[int], new_bill_id: int) -> None:
 def revise_bill(bill_id: int, payload: BillReviseRequest,
                 user=Depends(require_role("admin", "finance", "management", "cashier"))):
     """The cashier changes what is on an unpaid bill (e.g. the patient can pay for 2 of the 4 tests): lines are
-    removed, quantities changed or lines added, and the total follows. Done as void-and-re-raise so the books stay
+    removed, renamed, quantities and prices changed or lines added, and the total follows (client, 19 Dec 2026: the
+    cashier changes the bill as needed; a lower price or a line not charged needs a reason, kept in the audit). Done as void-and-re-raise so the books stay
     right: the old bill is voided with its invoices, and a corrected bill is raised. Lines taken off go back to
     "not billed yet", so they can be paid for later. Drug lines at N0 are re-priced from the pharmacy price list."""
     from src.fin.db import tx as _tx
@@ -838,11 +902,34 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
     old = db.table(TABLE_BILL_ITEMS).select("*").eq("billing_id", bill_id).order("id").execute().data or []
     items: list[dict] = []
     kept: list[int] = []
+    from src.services.bill_left_off import BY_THE_DAY
+    changes: list[str] = []
+    off: list[tuple[dict, float]] = []          # what is taken off, and how many
+    lower = False
+    for it in old:
+        i, was, now = int(it["id"]), float(it.get("quantity") or 1), float(payload.keep.get(int(it["id"])) or 0)
+        new_price, old_price = payload.prices.get(i), _num(it.get("unit_price"))
+        if new_price is not None and new_price < 0:
+            raise HTTPException(status_code=422, detail="A price cannot be below zero")
+        if now < was:
+            if it.get("source") and it.get("source_id") and (now <= 0 or it["source"] in BY_THE_DAY):
+                off.append((it, was - max(now, 0)))
+            changes.append(f"{it['description']}: {'taken off' if now <= 0 else f'{was:g} to {now:g}'}")
+        elif now > was:
+            changes.append(f"{it['description']}: {was:g} to {now:g}")
+        if now > 0 and new_price is not None and abs(new_price - old_price) > 0.001:
+            changes.append(f"{it['description']}: price {old_price:,.2f} to {new_price:,.2f}")
+            lower = lower or new_price < old_price
+    if (lower or (payload.leave_off and off)) and len((payload.reason or "").strip()) < 3:
+        raise HTTPException(status_code=422, detail="Say why: a price is lower, or something is not charged.")
+    changes += [f"added {a.description} x {a.quantity:g} at {a.unit_price:,.2f}" for a in payload.add]
     with _tx() as conn:
         for it in old:
             qty = payload.keep.get(int(it["id"]))
             if not qty or qty <= 0:
                 continue
+            typed = payload.prices.get(int(it["id"]))
+            typed = typed if typed is not None and abs(typed - _num(it.get("unit_price"))) > 0.001 else None
             kept.append(int(it["id"]))
             price = _num(it.get("unit_price"))
             if price <= 0 and it.get("source") == "prescription":
@@ -852,7 +939,13 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             # (walkthrough, 9 Dec 2026: "General Consultation x 2 - no price"). None lets the coverage engine price it.
             if price <= 0 and it.get("service_id") and it.get("payer_type") != "staff":
                 price = None
-            items.append({"service_id": it.get("service_id"), "service_code": it.get("service_code"), "description": it["description"],
+            mine = typed is not None or _own_price(it)
+            if mine:
+                price = typed if typed is not None else _num(it.get("unit_price"))
+            name = (payload.names.get(int(it["id"])) or "").strip()[:300] or it["description"]
+            if not (payload.names.get(int(it["id"])) or "").strip() and it.get("source") in BY_THE_DAY and float(qty) != float(it.get("quantity") or 1) and " - " in name:
+                name = f"{name.rsplit(' - ', 1)[0]} - {float(qty):g} {'night' if it['source'] == 'room_nights' else 'day'}{'' if float(qty) == 1 else 's'}"
+            items.append({"service_id": it.get("service_id"), "service_code": it.get("service_code"), "description": name, "own_price": mine,
                           "category": it.get("category") or "misc", "quantity": qty, "unit_price": price,
                           "payer_type": it.get("payer_type") if it.get("payer_type") == "staff" else None,
                           "source": it.get("source"), "source_id": it.get("source_id"), "encounter_id": it.get("encounter_id"),
@@ -870,9 +963,17 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
     if (bill.get("entity") or "ROYAN") == "ROYAN" and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
         from src.services.stage_billing import _at_visit_prices
         with _tx() as conn:
-            _at_visit_prices(conn, {"id": bill["encounter_id"], "patient_id": bill["patient_id"]}, items)
+            _at_visit_prices(conn, {"id": bill["encounter_id"], "patient_id": bill["patient_id"]}, [i for i in items if not i.get("own_price")])
     reason = (payload.reason or "").strip() or "lines changed at the cashier"
     void_bill(bill_id, VoidRequest(reason=f"Revised: {reason}"), user)
+    from src.services import bill_left_off
+    with _tx() as conn:
+        for i in items:
+            if i.get("left_off") and i.get("source") and bill.get("encounter_id"):
+                bill_left_off.put_back(conn, int(bill["encounter_id"]), i)
+        for it, n in off if payload.leave_off else []:
+            if it.get("encounter_id") or bill.get("encounter_id"):
+                bill_left_off.leave(conn, int(it.get("encounter_id") or bill["encounter_id"]), it, n, reason, str(user.get("email") or user.get("sub") or ""))
     # the kept lines charge the same orders as before: undo the void's ':void:' tag on the new lines
     for i in items:
         if i.get("source_id") and ":void:" in str(i["source_id"]):
@@ -893,21 +994,24 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
         if bill.get("discount_status") == "approved":
             post_to_books("BILL_DISCOUNT", new_id, user.get("sub"))
     _audit("bill_revised", {"from": bill.get("bill_number"), "to": out["bill"].get("bill_number"), "reason": reason,
-                            "lines": len(items)}, user, "bill", new_id)
+                            "lines": len(items), "changes": changes[:60]}, user, "bill", new_id)
     invalidate_cache_tags("billing", "hospital", "executive")
     return {"ok": True, "old_bill_id": bill_id, "bill": _bill_with_amounts(_get_bill(new_id)) if new_id else out["bill"]}
 
 
 @router.get("/bills/{bill_id}/addable")
 def bill_addable_lines(bill_id: int, user=Depends(verify_jwt)):
-    """What the cashier can put back on this bill: the visit's orders not on any live bill yet (same company)."""
-    from src.fin.db import tx as _tx
+    """What the cashier can put back on this bill: the visit's orders not on any live bill yet (same company), and what
+    was left off for good (`left_off`). An admitted patient's nights and nursing too."""
+    from src.fin.db import q1 as _q1, tx as _tx
     from src.services.stage_billing import unbilled_order_items
+    from src.services.stay_billing import unbilled
     bill = _get_bill(bill_id)
     if not bill.get("encounter_id"):
         return {"items": []}
     with _tx() as conn:
-        groups = unbilled_order_items(conn, int(bill["encounter_id"]))
+        enc = _q1(conn, "SELECT encounter_type, bed_id FROM royan_encounters WHERE id = %s", (bill["encounter_id"],)) or {}
+        groups = (unbilled if _encounter_admitted(enc) else unbilled_order_items)(conn, int(bill["encounter_id"]), True)
     return {"items": groups.get(bill.get("entity") or "ROYAN") or []}
 
 
