@@ -267,7 +267,8 @@ ENCOUNTER_STATUS_TRANSITIONS = {
     # on. Back to lab_ordered too, since reviewing a result often means ordering
     # another test.
     "awaiting_results":   {"consulting", "lab_ordered", "pharmacy_dispensing", "billing_pending"},
-    "pharmacy_dispensing": {"billing_pending"},
+    # The doctor may go on with the same consultation after ending it, or order a test (the MD, 19 Dec 2026).
+    "pharmacy_dispensing": {"billing_pending", "consulting", "lab_ordered"},
     "billing_pending":    {"discharged", "consulting"},
     "discharged":         set(),
 }

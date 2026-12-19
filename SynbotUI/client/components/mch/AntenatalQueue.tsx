@@ -9,6 +9,8 @@
  */
 import { payerWords } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
+import { useState } from "react";
+import { inQueue, QueueSearch } from "@/components/clinics/QueueSearch";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, HeartPulse, Loader2, Stethoscope } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -34,7 +36,11 @@ export function AntenatalQueue({ onOpen, onBook }: {
   const { toast } = useToast();
   const { openDoctor, panel } = useDoctorPanel();
   const q = useQuery({ queryKey: ["antenatal-queue"], queryFn: () => api.hospital.mch.antenatalQueue(), refetchInterval: 30_000 });
-  const rows: any[] = q.data?.queue ?? [];
+  // those the doctor is done with come last
+  const [find, setFind] = useState("");
+  const ended = (r: any) => ["pharmacy_dispensing", "billing_pending"].includes(r.status);
+  const all: any[] = q.data?.queue ?? [];
+  const rows = all.filter((r) => inQueue(r, find)).sort((a, b) => Number(ended(a)) - Number(ended(b)));
   const finish = useMutation({
     mutationFn: (encounterId: number) => api.hospital.mch.finishAntenatalVisit(encounterId),
     onSuccess: () => { toast({ title: "Visit finished" }); for (const k of ["antenatal-queue", "clinic-queue"]) void qc.invalidateQueries({ queryKey: [k] }); },
@@ -47,11 +53,12 @@ export function AntenatalQueue({ onOpen, onBook }: {
         <HeartPulse className="h-4 w-4 text-pink-600" />
         <CardTitle className="text-sm">Today's antenatal queue</CardTitle>
         <span className="text-xs text-muted-foreground">checked in at the front desk</span>
-        <Badge variant="outline" className="ml-auto text-xs">{rows.length}</Badge>
+        <Badge variant="outline" className="ml-auto text-xs">{all.length}</Badge>
       </CardHeader>
       <CardContent className="space-y-2 pt-0">
+        <QueueSearch value={find} onChange={setFind} shown={rows.length} />
         {q.isLoading && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading…</p>}
-        {!q.isLoading && rows.length === 0 && (
+        {!q.isLoading && all.length === 0 && (
           <p className="text-xs text-muted-foreground">Nobody is waiting. Mothers appear here when the front desk checks them in for "Antenatal".</p>
         )}
         {rows.map((r) => {
@@ -82,13 +89,14 @@ export function AntenatalQueue({ onOpen, onBook }: {
               ) : (
                 <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">Not booked for ANC yet</Badge>
               )}
+              {ended(r) && <Badge variant="secondary" className="gap-1 text-xs"><CheckCircle2 className="h-3 w-3" />Doctor done</Badge>}
               {r.recorded_today && <Badge variant="secondary" className="gap-1 text-xs"><CheckCircle2 className="h-3 w-3" />Seen today</Badge>}
               {r.owed > 0 && <Badge variant="outline" className="border-amber-400 text-xs text-amber-700">₦{Number(r.owed).toLocaleString()} to pay</Badge>}
               <div className="ml-auto flex gap-1.5">
                 <VisitServicesButton encounterId={r.encounter_id} patient={r.patient_name ?? "the patient"} payerType={r.payer_type} />
                 <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => void openDoctor({ id: r.encounter_id, status: r.status, patient_id: r.patient_id,
                   mrn: r.mrn, patient_name: r.patient_name, queue_number: r.queue_number, doctor_id: r.doctor_id })}>
-                  <Stethoscope className="h-3.5 w-3.5" />Doctor
+                  <Stethoscope className="h-3.5 w-3.5" />{ended(r) ? "Open notes" : "Doctor"}
                 </Button>
                 {r.anc ? (
                   <Button size="sm" className="h-7 text-xs" onClick={() => onOpen(r.anc, r.encounter_id)}>Open ANC record</Button>

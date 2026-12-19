@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/table";
 import {
   Activity, Users, Clock, AlertTriangle, RefreshCw, Loader2,
-  ClipboardCheck, Stethoscope, LogOut, Plus, LayoutGrid, List,
+  ClipboardCheck, CheckCircle2, Stethoscope, Plus, LayoutGrid, List,
   Syringe, PhoneCall, HeartPulse, BellRing, UserCog, FlaskConical, ScanLine, FileCheck2,
   ReceiptText, Pill, BedDouble
 } from "lucide-react";
@@ -118,7 +118,7 @@ const TRIAGE_COLORS: Record<string, string> = {
 // A lab / scan-only visit never waits for vitals or a doctor: its own words for where it is (11 Dec 2026)
 const SERVICE_ONLY_LABELS: Record<string, string> = {
   patient_registered: "Tests at cashier", triaged: "Tests at cashier", nurse_assessment: "Tests at cashier", called: "Tests at cashier",
-  consulting: "At the lab", lab_ordered: "At the lab", awaiting_results: "Results out", billing_pending: "Done - pay / discharge",
+  consulting: "At the lab", lab_ordered: "At the lab", awaiting_results: "Results out", billing_pending: "Done: at the cashier",
   pharmacy_dispensing: "At the pharmacy",
 };
 
@@ -158,7 +158,7 @@ const KANBAN_COLUMNS = [
     statuses: ["consulting"] },
   { key: "results", label: "Results", color: "border-teal-500/30 bg-teal-500/5", headerColor: "text-teal-800 dark:text-teal-300",
     statuses: ["lab_ordered", "awaiting_results"] },
-  { key: "done", label: "Pharmacy · pay · discharge", color: "border-green-500/30 bg-green-500/5", headerColor: "text-green-800 dark:text-green-400",
+  { key: "done", label: "Pharmacy and cashier", color: "border-green-500/30 bg-green-500/5", headerColor: "text-green-800 dark:text-green-400",
     statuses: ["pharmacy_dispensing", "billing_pending"] },
 ] as const;
 
@@ -509,7 +509,7 @@ export default function ClinicalQueue() {
   // The Nurse note button is there throughout; the old Triage / Call / Consult / Workspace / Generate Bill buttons
   // are gone - the front desk already triaged, the doctor is known, and bills are raised automatically.
   const startDoctor = async (enc: Encounter, tab = "notes") => {
-    const needsStart = ["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results", "billing_pending"].includes(enc.status);
+    const needsStart = ["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results"].includes(enc.status);      // an ended visit opens as it is
     if (needsStart) {
       try {
         await api.hospital.queue.consult(enc.id, { doctor_id: enc.doctor_id || undefined });
@@ -533,6 +533,13 @@ export default function ClinicalQueue() {
   const renderActions = (enc: Encounter, compact = false) => {
     const h = compact ? "h-6" : "h-8";
     const btn = cn(h, "px-2.5 text-xs font-semibold gap-1");
+    // Nothing left to do or to pay: the visit closes by itself within a minute or two; nobody has to press (client, 19 Dec 2026)
+    const Leaving = ({ enc }: { enc: Encounter }) => (
+      <Button size="sm" variant="ghost" className={cn(btn, "text-green-800 dark:text-green-300")} title="Everything is done and paid. The visit leaves the queue by itself. Press only to close it now"
+        onClick={() => { setActiveEnc(enc); setDischargeForm({ discharge_summary: "", disposition: "home" }); setDischargeOpen(true); }}>
+        <CheckCircle2 className="h-3.5 w-3.5" /> Finished, leaving the queue
+      </Button>
+    );
     // vitals -> doctor -> cashier -> services: the server no longer holds vitals or the doctor for payment (14 Oct 2026); kept for a visit it flags
     const held = !!enc.pay_first && ["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results"].includes(enc.status);
     // Client walkthrough (8 Dec 2026): a new patient shows only Vitals; once vitals are saved the patient pays at the
@@ -565,10 +572,7 @@ export default function ClinicalQueue() {
               <ReceiptText className="h-3.5 w-3.5" /> At cashier
             </Button>
           ) : (
-            <Button size="sm" className={cn(btn, "bg-green-600 text-white hover:bg-green-700")} onClick={() => { setActiveEnc(enc); setDischargeForm({ discharge_summary: "", disposition: "home" }); setDischargeOpen(true); }}
-                    title="Results are out and paid: the visit is done">
-              <LogOut className="h-3.5 w-3.5" /> Done
-            </Button>
+            <Leaving enc={enc} />
           )}
           <RemoveVisitButton encounterId={enc.id} label={`${enc.patient_name} · ${enc.queue_number ?? enc.id}`} compact />
         </div>
@@ -589,7 +593,7 @@ export default function ClinicalQueue() {
             <Syringe className="h-3.5 w-3.5" /> Vitals
           </Button>
         )}
-        {(["consulting", "lab_ordered", "pharmacy_dispensing"].includes(enc.status) || (!held && ["nurse_assessment", "called"].includes(enc.status))) && (
+        {(["consulting", "lab_ordered"].includes(enc.status) || (!held && ["nurse_assessment", "called"].includes(enc.status))) && (
           <Button size="sm" className={cn(btn, "bg-blue-600 text-white hover:bg-blue-700")} onClick={() => void startDoctor(enc)}>
             <Stethoscope className="h-3.5 w-3.5" /> Doctor
           </Button>
@@ -613,10 +617,14 @@ export default function ClinicalQueue() {
             <Stethoscope className="h-3.5 w-3.5" /> Doctor
           </Button>
         ) : (
-          <Button size="sm" className={cn(btn, "bg-green-600 text-white hover:bg-green-700")} onClick={() => { setActiveEnc(enc); setDischargeForm({ discharge_summary: "", disposition: "home" }); setDischargeOpen(true); }}>
-            <LogOut className="h-3.5 w-3.5" /> Discharge
-          </Button>
+          <Leaving enc={enc} />
         ))}
+        {enc.status === "pharmacy_dispensing" && (
+          <Button size="sm" variant="outline" className={cn(btn, "border-green-600/50 text-green-800 dark:text-green-300")} onClick={() => void startDoctor(enc)}
+                  title="The consultation is ended. The visit closes by itself once the drugs are given and paid. Press to read or add to the notes">
+            <CheckCircle2 className="h-3.5 w-3.5" /> Doctor done
+          </Button>
+        )}
         {showCare && (
           <>
             <Button size="sm" variant="outline" className={cn(btn, "border-rose-500/40 text-rose-700 hover:bg-rose-500/10 dark:text-rose-400")}

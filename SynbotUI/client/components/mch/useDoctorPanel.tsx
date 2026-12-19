@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { showPaymentNeeded } from "@/lib/pay-first";
 
-const NOT_WITH_DOCTOR = ["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results", "billing_pending"];
+const NOT_WITH_DOCTOR = ["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results"];      // an ended visit opens as it is; Resume is in the panel
 
 export interface DoctorVisit {
   id: number;

@@ -16,7 +16,7 @@ import { richToPlain } from "@/lib/rich-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  Activity, BellRing, CheckCircle2, Clock, FlaskConical, HeartPulse, Loader2, LogOut, ReceiptText, Stethoscope, Syringe, Users, Wallet,
+  Activity, BellRing, CheckCircle2, Clock, FlaskConical, HeartPulse, Loader2, ReceiptText, Stethoscope, Syringe, Users, Wallet,
 } from "lucide-react";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +34,7 @@ import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { inQueue, QueueSearch } from "@/components/clinics/QueueSearch";
 import { HistoryButton } from "@/components/shared/DepartmentHistory";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 
@@ -99,6 +100,10 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
     enabled: !!clinic, refetchInterval: 60_000,
   });
   const active: any[] = (activeQ.data?.encounters ?? []).filter((e: any) => e.status !== "discharged" && !hide?.(e));
+  // those the doctor is done with come last; a search looks in the whole queue
+  const [find, setFind] = useState("");
+  const done = (e: any) => Number(["pharmacy_dispensing", "billing_pending"].includes(e.status));
+  const listed = active.filter((e) => inQueue(e, find)).sort((a, b) => done(a) - done(b));
   const today = new Date().toDateString();
   const seenToday: any[] = (doneQ.data?.encounters ?? []).filter((e: any) => e.discharge_at && new Date(e.discharge_at).toDateString() === today && !hide?.(e));
 
@@ -141,7 +146,7 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
   const [panelEnc, setPanelEnc] = useState<any | null>(null);
   const [panelTab, setPanelTab] = useState<string | undefined>();
   const openDoctor = async (enc: any, tab = "notes") => {
-    if (["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results", "billing_pending"].includes(enc.status)) {
+    if (["patient_registered", "triaged", "nurse_assessment", "called", "awaiting_results"].includes(enc.status)) {
       try {
         await api.hospital.queue.consult(String(enc.id), { doctor_id: enc.doctor_id || undefined });
         refresh();
@@ -178,7 +183,8 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
     if (e.status === "billing_pending" && owed > 0.009)
       return <Button size="sm" variant="outline" className="h-7 gap-1 border-amber-500/60 text-xs text-amber-800" onClick={() => navigate(`/hospital/billing?patient_id=${e.patient_id}`)}><ReceiptText className="h-3.5 w-3.5" />At cashier</Button>;
     if (e.status === "billing_pending" && pending(e) === 0)
-      return <Button size="sm" className="h-7 gap-1 bg-green-600 text-xs hover:bg-green-700" onClick={() => { setDischarge({ disposition: "home", discharge_summary: "" }); setDischargeEnc(e); }}><LogOut className="h-3.5 w-3.5" />Discharge</Button>;
+      return <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs text-green-800 dark:text-green-300" title="Everything is done and paid. The visit leaves the queue by itself. Press only to close it now" onClick={() => { setDischarge({ disposition: "home", discharge_summary: "" }); setDischargeEnc(e); }}><CheckCircle2 className="h-3.5 w-3.5" />Finished, leaving the queue</Button>;
+    if (done(e)) return <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" title="The consultation is ended. Open it to read or add to it" onClick={() => void openDoctor(e)}><Stethoscope className="h-3.5 w-3.5" />Open</Button>;
     return <Button size="sm" className="h-7 gap-1 bg-blue-600 text-xs hover:bg-blue-700" onClick={() => void openDoctor(e)}><Stethoscope className="h-3.5 w-3.5" />Doctor</Button>;
   };
 
@@ -217,6 +223,8 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
         {clinicsQ.isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
       </div>}
 
+          <QueueSearch value={find} onChange={setFind} shown={listed.length + seenToday.filter((e) => inQueue(e, find)).length} />
+
           {/* the numbers on one line, so the patients are what the page opens on */}
           <Card>
             <CardContent className="grid grid-cols-3 gap-x-4 gap-y-2 px-4 py-3 xl:grid-cols-6">
@@ -242,6 +250,8 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
                 <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading…</p>
               ) : active.length === 0 ? (
                 <p className="p-4 text-sm text-muted-foreground">Nobody is waiting. Patients appear here when the front desk picks "Specialist clinic"{all ? " and the clinic" : ` and ${clinic}`}.</p>
+              ) : listed.length === 0 ? (
+                <p className="p-4 text-sm text-muted-foreground">Nobody in this queue matches “{find.trim()}”. <button type="button" className="font-medium text-primary hover:underline" onClick={() => setFind("")}>Show everybody</button></p>
               ) : (
                 <Table>
                   <TableHeader>
@@ -257,7 +267,7 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {active.map((e) => {
+                    {listed.map((e) => {
                       const st = STAGE[e.status] ?? { label: String(e.status).replace(/_/g, " "), tone: "" };
                       return (
                         <TableRow key={e.id}>
@@ -302,7 +312,7 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
             <Card>
               <CardHeader className="pb-2"><CardTitle className="text-sm">Seen today ({seenToday.length})</CardTitle></CardHeader>
               <CardContent className="space-y-1 pt-0">
-                {seenToday.map((e) => (
+                {seenToday.filter((e) => inQueue(e, find)).map((e) => (
                   // one short line per patient: the diagnosis only, the full summary on hover (walkthrough, 9 Dec 2026:
                   // the whole summary stretched the page sideways)
                   <div key={e.id} className="flex min-w-0 items-center gap-x-3 text-xs" title={e.discharge_summary ? richToPlain(e.discharge_summary) : undefined}>
