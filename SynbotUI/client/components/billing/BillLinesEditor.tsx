@@ -1,11 +1,12 @@
 /**
- * The bill's lines on the Detail tab. On an unpaid bill the cashier can take lines off, change quantities and put
- * the visit's other orders back on (e.g. the patient can only pay for 2 of the 4 tests); the total follows.
- * Saving voids the old bill and raises the corrected one (POST /bills/{id}/revise), so the books stay right.
+ * The bill's lines on the Detail tab. Edit bill lets the cashier change the bill as needed (client, 19 Dec 2026): the
+ * name, quantity and price of any line, take lines off, add any service from the price list or one typed, and put back
+ * what the visit used. Saving voids the old bill and raises the corrected one (POST /bills/{id}/revise), so the books
+ * stay right. What is taken off is either never charged, or left to bill later.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Loader2, Minus, Pencil, Plus, ReceiptText, Trash2, Undo2 } from "lucide-react";
+import { Loader2, Pencil, Plus, ReceiptText, Search, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SectionLabel } from "@/components/shared/panel-shared";
@@ -21,23 +22,30 @@ interface Props {
   onRevised: (newBillId: string) => void;
   startNow?: boolean;                // Edit bill was pressed at the top of the panel
   onStarted?: () => void;
-  onAddOther?: () => void;           // something that was never ordered: from the price list
+  onAddOther?: () => void;           // a test, scan or drug to order as well as charge
+  /** An admitted patient: what is taken off is not charged, unless said otherwise. */
+  stay?: boolean;
 }
 
+type Line = { name: string; qty: string; price: string };
+type Added = Line & { own?: boolean; raw: Record<string, any> };
+const num = (v: any) => Number(v) || 0;
 const lineTotal = (q: number, p: number) => Math.round(q * p * 100) / 100;
 
-export function BillLinesEditor({ billId, items, editable, onRevised, startNow, onStarted, onAddOther }: Props) {
+export function BillLinesEditor({ billId, items, editable, onRevised, startNow, onStarted, onAddOther, stay }: Props) {
   const { toast } = useToast();
   const [editing, setEditing] = useState(false);
-  const [qty, setQty] = useState<Record<string, number>>({});
-  const [added, setAdded] = useState<any[]>([]);
+  const [lines, setLines] = useState<Record<string, Line>>({});
+  const [added, setAdded] = useState<Added[]>([]);
+  const [never, setNever] = useState(true);       // what is taken off is not charged at all
+  const [reason, setReason] = useState("");
+  const [find, setFind] = useState("");
 
   const start = () => {
-    setQty(Object.fromEntries(items.map(it => [String(it.id), Number(it.quantity) || 1])));
-    setAdded([]);
+    setLines(Object.fromEntries(items.map((it) => [String(it.id), { name: it.description, qty: String(Number(it.quantity) || 1), price: String(Number(it.unit_price) || 0) }])));
+    setAdded([]); setReason(""); setFind(""); setNever(!!stay);
     setEditing(true);
   };
-
   useEffect(() => { if (startNow && editable && items.length) { start(); onStarted?.(); } }, [startNow, editable, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data: addable } = useQuery({
@@ -45,22 +53,47 @@ export function BillLinesEditor({ billId, items, editable, onRevised, startNow, 
     queryFn: () => api.hospital.billing.billAddable(billId),
     enabled: editing,
   });
+  const term = find.trim();
+  const { data: found, isFetching } = useQuery({
+    queryKey: ["bill-price-list", term],
+    queryFn: () => api.hospital.coverage.services({ q: term, limit: 12 }),
+    enabled: editing && term.length >= 2,
+    staleTime: 300_000,
+  });
   const canAdd = useMemo(
-    () => (addable?.items ?? []).filter((a: any) => !added.some(x => x.source === a.source && String(x.source_id) === String(a.source_id))),
+    () => (addable?.items ?? []).filter((a: any) => !added.some((x) => x.raw.source === a.source && String(x.raw.source_id) === String(a.source_id) && !!x.raw.left_off === !!a.left_off)),
     [addable, added],
   );
+  const addLine = (raw: Record<string, any>) => {
+    setAdded((xs) => [...xs, { name: raw.description, qty: String(Number(raw.quantity) || 1), price: String(Number(raw.unit_price) || 0), raw }]);
+    setFind("");
+  };
 
-  const newTotal = useMemo(() => {
-    const kept = items.reduce((s, it) => s + lineTotal(qty[String(it.id)] ?? 0, Number(it.unit_price) || 0), 0);
-    return kept + added.reduce((s, a) => s + lineTotal(Number(a.quantity) || 1, Number(a.unit_price) || 0), 0);
-  }, [items, qty, added]);
+  const line = (it: any): Line => lines[String(it.id)] ?? { name: it.description, qty: "0", price: "0" };
+  const set = (id: any, p: Partial<Line>) => setLines((s) => ({ ...s, [String(id)]: { ...s[String(id)], ...p } }));
+  const setNew = (i: number, p: Partial<Added>) => setAdded((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const newTotal = items.reduce((s, it) => s + lineTotal(num(line(it).qty), num(line(it).price)), 0) + added.reduce((s, a) => s + lineTotal(num(a.qty), num(a.price)), 0);
+  const oldTotal = items.reduce((s, it) => s + lineTotal(num(it.quantity), num(it.unit_price)), 0);
+  // an order taken off, or nights and nursing days made fewer: it is either not charged, or billed later
+  const takenOff = items.some((it) => it.source && (num(line(it).qty) <= 0 || (["room_nights", "nursing_days"].includes(it.source) && num(line(it).qty) < num(it.quantity))));
+  const cheaper = items.some((it) => num(line(it).qty) > 0 && num(line(it).price) < num(it.unit_price));
+  const needsReason = cheaper || (takenOff && never);
 
   const save = useMutation({
-    mutationFn: () => api.hospital.billing.reviseBill(billId, {
-      keep: Object.fromEntries(Object.entries(qty).filter(([, q]) => q > 0)),
-      add: added.map(({ priced, matched, ...a }) => a),
-      reason: "lines changed at the cashier",
-    }),
+    mutationFn: () => {
+      const on = items.filter((it) => num(line(it).qty) > 0);
+      return api.hospital.billing.reviseBill(billId, {
+        keep: Object.fromEntries(on.map((it) => [it.id, num(line(it).qty)])),
+        prices: Object.fromEntries(on.filter((it) => num(line(it).price) !== num(it.unit_price)).map((it) => [it.id, num(line(it).price)])),
+        names: Object.fromEntries(on.filter((it) => line(it).name.trim() && line(it).name.trim() !== it.description).map((it) => [it.id, line(it).name.trim()])),
+        add: added.filter((a) => num(a.qty) > 0).map((a) => {
+          const { priced, matched, ...raw } = a.raw;
+          return { ...raw, description: a.name.trim() || raw.description, quantity: num(a.qty), unit_price: num(a.price), own_price: !!a.own };
+        }),
+        leave_off: takenOff && never,
+        reason: reason.trim() || "lines changed at the cashier",
+      });
+    },
     onSuccess: (res: any) => {
       toast({ title: `Bill updated: ${res.bill?.bill_number ?? ""}`, description: `New total ${naira(res.bill?.subtotal ?? res.bill?.total_amount)}. The old bill was voided.` });
       setEditing(false);
@@ -68,6 +101,23 @@ export function BillLinesEditor({ billId, items, editable, onRevised, startNow, 
     },
     onError: (e: any) => toast({ title: "Could not change the bill", description: e?.message, variant: "destructive" }),
   });
+  const trySave = () => {
+    if (added.some((a) => num(a.qty) > 0 && !a.name.trim())) return toast({ title: "Name the service you added" });
+    if (needsReason && reason.trim().length < 3) return toast({ title: "Give the reason", description: cheaper ? "A price is lower than it was." : "Something is not charged.", variant: "destructive" });
+    save.mutate();
+  };
+  const row = (key: string, l: Line, change: (p: Partial<Line>) => void, off: boolean, trash: ReactNode, note?: ReactNode) => (
+    <div key={key} className={cn("grid grid-cols-[minmax(0,1fr)_4.25rem_7rem_6.5rem_2rem] items-center gap-1.5 border-b px-2 py-1.5 last:border-0", off && "bg-muted/50 opacity-60")}>
+      <div className="min-w-0">
+        <Input className={cn("h-8 text-sm", off && "line-through")} aria-label="Name on the bill" disabled={off} value={l.name} title={l.name} onChange={(e) => change({ name: e.target.value })} />
+        {note}
+      </div>
+      <Input className="h-8 px-1.5 text-center text-sm tabular-nums" aria-label={`How many: ${l.name}`} inputMode="decimal" disabled={off} value={l.qty} onChange={(e) => change({ qty: e.target.value.replace(/[^\d.]/g, "") })} />
+      <Input className="h-8 px-1.5 text-right text-sm tabular-nums" aria-label={`Price of one: ${l.name}`} inputMode="decimal" disabled={off} value={l.price} onChange={(e) => change({ price: e.target.value.replace(/[^\d.]/g, "") })} />
+      <span className="text-right text-sm font-semibold tabular-nums">{naira(lineTotal(num(l.qty), num(l.price)))}</span>
+      {trash}
+    </div>
+  );
 
   if (!items.length && !editable) return null;
   const split = items.some((it) => Number(it.covered_amount) > 0 || it.hmo_decision);      // who pays is said line by line
@@ -78,7 +128,7 @@ export function BillLinesEditor({ billId, items, editable, onRevised, startNow, 
         <SectionLabel icon={<ReceiptText className="h-3.5 w-3.5" />} label="Line items" />
         {editable && !editing && (
           <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={start}>
-            <Pencil className="h-3 w-3" /> Edit lines
+            <Pencil className="h-3 w-3" /> Edit bill
           </Button>
         )}
       </div>
@@ -100,7 +150,7 @@ export function BillLinesEditor({ billId, items, editable, onRevised, startNow, 
                     {Number(it.patient_amount) <= 0 ? "HMO covers it" : Number(it.covered_amount) > 0 ? `HMO ${naira(it.covered_amount)}, patient ${naira(it.patient_amount)}` : "Patient pays"}</span>}
                 </span>
                 <span className={cn("shrink-0 font-semibold", Number(it.unit_price) <= 0 && "text-amber-700 dark:text-amber-400")}
-                      title={Number(it.unit_price) <= 0 ? "No price on this line: Edit lines and Save to take today's price from the price list" : undefined}>
+                      title={Number(it.unit_price) <= 0 ? "No price on this line: Edit bill and Save to take today's price from the price list" : undefined}>
                   {Number(it.unit_price) > 0 ? naira(lineTotal(Number(it.quantity), Number(it.unit_price))) : "no price"}
                 </span>
               </li>
@@ -112,66 +162,85 @@ export function BillLinesEditor({ billId, items, editable, onRevised, startNow, 
           </div>
         </div>
       ) : (
-        <div className="space-y-2">
-          {items.map((it: any) => {
-            const q = qty[String(it.id)] ?? 0;
-            const off = q <= 0;
-            return (
-              <div key={it.id} className={cn("flex items-center gap-2 rounded border px-2 py-1 text-xs", off && "opacity-50 line-through")}>
-                <span className="flex-1">{it.description}{Number(it.unit_price) > 0 ? ` @ ${naira(it.unit_price)}` : it.source === "prescription" ? " (priced from pharmacy on save)" : ""}</span>
-                {!off && (
-                  <>
-                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setQty(s => ({ ...s, [it.id]: Math.max(1, q - 1) }))}><Minus className="h-3 w-3" /></Button>
-                    <Input className="h-6 w-14 text-center text-xs" inputMode="decimal" value={q}
-                      onChange={e => setQty(s => ({ ...s, [it.id]: Math.max(0, Number(e.target.value) || 0) }))} />
-                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setQty(s => ({ ...s, [it.id]: q + 1 }))}><Plus className="h-3 w-3" /></Button>
-                  </>
-                )}
-                <span className="w-20 text-right">{naira(lineTotal(q, Number(it.unit_price) || 0))}</span>
-                <Button size="icon" variant="ghost" className="h-6 w-6" title={off ? "Put back" : "Take off the bill"}
-                  onClick={() => setQty(s => ({ ...s, [it.id]: off ? Number(it.quantity) || 1 : 0 }))}>
-                  {off ? <Undo2 className="h-3 w-3" /> : <Trash2 className="h-3 w-3 text-red-600" />}
-                </Button>
-              </div>
-            );
-          })}
-          {added.map((a, i) => (
-            <div key={`a${i}`} className="flex items-center gap-2 rounded border border-dashed px-2 py-1 text-xs">
-              <span className="flex-1">{a.description} × {a.quantity} <span className="text-green-600">(added)</span></span>
-              <span className="w-20 text-right">{naira(lineTotal(Number(a.quantity) || 1, Number(a.unit_price) || 0))}</span>
-              <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setAdded(xs => xs.filter((_, j) => j !== i))}>
-                <Trash2 className="h-3 w-3 text-red-600" />
-              </Button>
+        <div className="space-y-3" data-tour-id="bill-editor">
+          <div className="overflow-hidden rounded-md border-2 border-primary/25">
+            <div className="grid grid-cols-[minmax(0,1fr)_4.25rem_7rem_6.5rem_2rem] gap-1.5 bg-primary/10 px-2 py-1.5 text-xs font-semibold text-primary">
+              <span>Service</span><span className="text-center">Qty</span><span className="text-right">Price (₦)</span><span className="text-right">Amount</span><span />
             </div>
-          ))}
+            {items.map((it: any) => {
+              const l = line(it), off = num(l.qty) <= 0 && l.qty !== "";
+              return row(`i${it.id}`, l, (p) => set(it.id, p), off,
+                <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={off ? `Put back ${it.description}` : `Take off ${it.description}`} title={off ? "Put back" : "Take off the bill"}
+                  onClick={() => set(it.id, { qty: off ? String(Number(it.quantity) || 1) : "0" })}>
+                  {off ? <Undo2 className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5 text-red-600" />}
+                </Button>);
+            })}
+            {added.map((a, i) => row(`a${i}`, a, (p) => setNew(i, { ...p, ...(p.price !== undefined ? { own: true } : {}) }), false,
+              <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Take off ${a.name}`} onClick={() => setAdded((xs) => xs.filter((_, j) => j !== i))}><Trash2 className="h-3.5 w-3.5 text-red-600" /></Button>,
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Added</span>))}
+          </div>
+
+          <div className="space-y-1.5" data-tour-id="bill-add-line">
+            <p className="text-sm font-semibold">Add a service</p>
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input className="h-9 pl-8" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Type any service: dressing, physician, ambulance…" aria-label="Add a service" />
+            </div>
+            {term.length >= 2 && (
+              <div className="max-h-56 overflow-y-auto rounded-md border">
+                {isFetching && <p className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Looking on the price list</p>}
+                {(found?.services ?? []).map((s: any) => (
+                  <button key={s.id} type="button" className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted"
+                    onClick={() => addLine({ service_id: s.id, description: s.name, category: s.category ?? "misc", quantity: 1, unit_price: Number(s.base_price) || 0 })}>
+                    <span className="min-w-0 truncate"><Plus className="mr-1 inline h-3.5 w-3.5" />{s.name}</span>
+                    <span className="shrink-0 tabular-nums">{Number(s.base_price) > 0 ? naira(s.base_price) : "no price"}</span>
+                  </button>
+                ))}
+                <button type="button" className="flex w-full items-center gap-1 border-t px-3 py-2 text-left text-sm font-medium text-primary hover:bg-muted"
+                  onClick={() => addLine({ description: term, category: "misc", quantity: 1, unit_price: 0 })}>
+                  <Plus className="h-3.5 w-3.5" /> Add “{term}” as typed, and type its price
+                </button>
+              </div>
+            )}
+            {onAddOther && (
+              <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => { setEditing(false); onAddOther(); }}>
+                A test, scan or drug to be done as well? Order it here. Save your changes first.</button>
+            )}
+          </div>
+
           {canAdd.length > 0 && (
             <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground">Not billed yet on this visit</p>
-              {canAdd.map((a: any) => (
-                <button key={`${a.source}-${a.source_id}`} type="button"
-                  className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs hover:bg-muted"
-                  onClick={() => setAdded(xs => [...xs, a])}>
-                  <span><Plus className="mr-1 inline h-3 w-3" />{a.description} × {Number(a.quantity)}</span>
-                  <span>{Number(a.unit_price) > 0 ? naira(lineTotal(Number(a.quantity) || 1, Number(a.unit_price))) : "no price"}</span>
-                </button>
-              ))}
+              <p className="text-sm font-semibold">Used on this visit, not on this bill</p>
+              <div className="divide-y rounded-md border">
+                {canAdd.map((a: any) => (
+                  <button key={`${a.source}-${a.source_id}-${a.left_off ? 1 : 0}`} type="button" className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => addLine(a)}>
+                    <span className="min-w-0 truncate"><Plus className="mr-1 inline h-3.5 w-3.5" />{a.description} × {Number(a.quantity)}{a.left_off && <span className="text-xs text-amber-700 dark:text-amber-400"> · taken off before, not charged</span>}</span>
+                    <span className="shrink-0 tabular-nums">{Number(a.unit_price) > 0 ? naira(lineTotal(Number(a.quantity) || 1, Number(a.unit_price))) : "no price"}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
-          {onAddOther && (
-            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => { setEditing(false); onAddOther(); }} title="Changes not saved here are left as they were">
-              <Plus className="h-3 w-3" /> Something else from the price list
-            </Button>
+
+          {takenOff && (
+            <div className="space-y-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm" role="radiogroup" aria-label="What you took off">
+              <p className="font-semibold">What you took off:</p>
+              <label className="flex cursor-pointer items-start gap-2"><input type="radio" className="mt-1" checked={never} onChange={() => setNever(true)} /> <span>Do not charge it. It does not come back on a later bill.</span></label>
+              <label className="flex cursor-pointer items-start gap-2"><input type="radio" className="mt-1" checked={!never} onChange={() => setNever(false)} /> <span>Bill it later. The patient has still to pay for it.</span></label>
+            </div>
           )}
-          <div className="flex items-center justify-between border-t pt-2 text-sm font-semibold">
-            <span>New total</span><span>{naira(newTotal)}</span>
+          {needsReason && (
+            <div className="space-y-1">
+              <p className="text-sm font-semibold">Reason</p>
+              <Input className="h-9" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. not used, price agreed with the doctor" aria-label="Reason for the change" />
+            </div>
+          )}
+          <div className="flex items-center justify-between border-t pt-2 text-base font-bold">
+            <span>New total{newTotal !== oldTotal && <span className="text-xs font-normal text-muted-foreground"> was {naira(oldTotal)}</span>}</span><span className="tabular-nums">{naira(newTotal)}</span>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Saving replaces this bill with a corrected one (new bill number). Lines taken off stay "not billed" and can be paid for later.
-          </p>
           <div className="flex gap-2">
             <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditing(false)} disabled={save.isPending}>Cancel</Button>
-            <Button size="sm" className="flex-1 gap-1" disabled={save.isPending || (!Object.values(qty).some(q => q > 0) && !added.length)}
-              onClick={() => save.mutate()}>
+            <Button size="sm" className="flex-1 gap-1" data-tour-id="bill-editor-save" disabled={save.isPending || !(items.some((it) => num(line(it).qty) > 0) || added.some((a) => num(a.qty) > 0))} onClick={trySave}>
               {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save bill
             </Button>
           </div>

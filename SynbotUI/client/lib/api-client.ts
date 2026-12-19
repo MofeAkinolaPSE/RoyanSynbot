@@ -1835,7 +1835,7 @@ export const api = {
       voidBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/void', 'POST', { reason }),
       // Cashier changes the lines of an unpaid bill (void and re-raise; returns the corrected bill)
-      reviseBill: (billId: number | string, p: { keep: Record<string, number>; add?: any[]; reason?: string }) =>
+      reviseBill: (billId: number | string, p: { keep: Record<string, number>; add?: any[]; prices?: Record<string, number>; names?: Record<string, string>; leave_off?: boolean; reason?: string }) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/revise', 'POST', p),
       billAddable: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/addable'),
       releaseBill: (billId: number | string, reason: string) =>

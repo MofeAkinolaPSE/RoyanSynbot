@@ -463,6 +463,48 @@ export const WALKTHROUGHS: Walkthrough[] = [
 
   // ───────────────────────────────────────────────────────────────────────────
   {
+    id: "edit-a-bill",
+    title: "The bill of a patient going home, and changing any bill",
+    summary: "Roy makes the bill from the stay. Check it, change names, quantities or prices, add services, then take the payment.",
+    roles: ["cashier", "finance", "admin", "management"],
+    homeRoute: "/hospital/billing",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "1. Let Roy make the bill",
+        body: "On Billing & Cashier, find the patient under On admission now and press Generate the bill. The bed, nursing, drugs, tests and procedures are put on it by themselves, and the bill opens for you to check.",
+        navigateTo: "/hospital/billing",
+        anchor: "billing-bills-tab",
+        action: "click",
+        cue: "Click Bills",
+      },
+      {
+        title: "2. Press Edit bill",
+        body: "It is at the top of every open bill, for outpatients too. If money was already received, give the reason: the receipt is voided, and you receive the right amount after.",
+        anchor: "billing-edit-bill",
+        action: "observe",
+      },
+      {
+        title: "3. Change what is there",
+        body: "Type over the name, the quantity or the price of any line. The bin takes a line off. Then choose: Do not charge it, and it never comes back, or Bill it later.",
+        anchor: "bill-editor",
+        action: "observe",
+      },
+      {
+        title: "4. Add a service",
+        body: "Type under Add a service and press it on the list: it joins the bill at its price, which you can change. Not on the list? Add it as typed and type its price. Anything else used on the visit is listed below, one press to add.",
+        anchor: "bill-add-line",
+        action: "observe",
+      },
+      {
+        title: "5. Save, then receive",
+        body: "A lower price, or something not charged, needs a reason. Save bill makes the corrected bill with a new number. Then press Receive. If the patient paid a deposit, press Use the deposit first.",
+        anchor: "bill-editor-save",
+        action: "observe",
+      },
+    ],
+  },
+  {
     id: "cashier-payment",
     title: "Serving a patient at the cashier",
     summary: "Take the consultation before the doctor and the orders after, print the receipt, release the services, handle HMO not-covered items.",

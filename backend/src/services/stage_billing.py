@@ -276,9 +276,11 @@ def _drug_price(conn, formulary_id: Any, drug_name: str) -> float:
     return float((r or {}).get("p") or 0)
 
 
-def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, Any]]]:
+def unbilled_order_items(conn, encounter_id: int, every: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """Everything the doctor ordered on this encounter that is not on a bill yet, priced from the tariff -
-    split by company: Royan (lab, drugs) and Scancare (scans)."""
+    split by company: Royan (lab, drugs) and Scancare (scans). What the cashier left off for good is not in it (`every`:
+    in it, marked `left_off`)."""
+    from src.services.bill_left_off import without
     billed = {(r["source"], r["source_id"]) for r in q(conn, """SELECT source, source_id FROM royan_bill_items
                      WHERE encounter_id=%s AND source IS NOT NULL""", (encounter_id,))}
     royan: List[Dict[str, Any]] = []
@@ -364,7 +366,7 @@ def unbilled_order_items(conn, encounter_id: int) -> Dict[str, List[Dict[str, An
                       "priced": l["unit_price"] > 0})
     royan += vaccines.unbilled(conn, encounter_id)
     enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
-    return {"ROYAN": _at_visit_prices(conn, enc or {}, royan), "SCANCARE": scancare}
+    return {"ROYAN": _at_visit_prices(conn, enc or {}, without(conn, encounter_id, royan, every)), "SCANCARE": without(conn, encounter_id, scancare, every)}
 
 
 def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optional[str] = None, kind: Optional[str] = None,

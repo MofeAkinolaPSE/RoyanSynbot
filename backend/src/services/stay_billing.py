@@ -58,10 +58,11 @@ def _at_visit_prices(conn, visit: Dict[str, Any], items: List[Dict[str, Any]]) -
     return priced(conn, visit, items)
 
 
-def unbilled(conn, encounter_id: int) -> Dict[str, List[Dict[str, Any]]]:
+def unbilled(conn, encounter_id: int, every: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """What this stay has run up that is on no bill yet, by company (Royan, Scancare)."""
     from src.services.stage_billing import unbilled_order_items
-    groups, stay = unbilled_order_items(conn, encounter_id), []
+    from src.services.bill_left_off import without
+    groups, stay = unbilled_order_items(conn, encounter_id, every), []
     room = _room(conn, encounter_id)
     if room and room["nights"] > room["billed"]:
         stay.insert(0, _room_item(room, room["nights"] - room["billed"]))
@@ -69,6 +70,7 @@ def unbilled(conn, encounter_id: int) -> Dict[str, List[Dict[str, Any]]]:
     nursing = nursing_item(conn, encounter_id, room)
     if nursing:
         stay.append(nursing)
+    stay = without(conn, encounter_id, stay, every)
     if stay:
         visit = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (encounter_id,)) or {}
         groups["ROYAN"] = _at_visit_prices(conn, visit, stay) + groups["ROYAN"]

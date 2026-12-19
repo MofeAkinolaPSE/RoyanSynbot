@@ -1,5 +1,5 @@
 /** One prescribed drug as the doctors read it: the order, who wrote it and any change since, with Edit, and Remove
- *  (none given yet) or Stop, for a doctor or the medical director. The first order is kept, the pharmacy is told, and the bill follows. */
+ *  (none given yet) or Stop (some of it still to come), for a doctor or the medical director. The first order is kept, the pharmacy is told, and the bill follows. */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Pill, Square, Trash2 } from "lucide-react";
@@ -39,9 +39,10 @@ export function PrescribedDrug({ rx, canDirect, onDone }: { rx: Record<string, a
       {rx.status === "discontinued" ? <Badge variant="secondary">Stopped</Badge>
         : rx.is_open && live ? <Badge className="bg-sky-600 text-white hover:bg-sky-600">Running{Number(rx.given) > 0 ? ` · ${Number(rx.given)} of ${Number(rx.quantity ?? 0)} issued` : ""}</Badge>
         : <StatusBadge status={rx.status} given={rx.given} of={rx.quantity} ward={rx.is_open} />}
-      {canDirect && (live || (rx.is_open && rx.status === "dispensed")) && (
+      {/* issued in full: nothing is left to stop. More of it, or another drug, is a new prescription (client, 19 Dec 2026) */}
+      {canDirect && live && (
         <>
-          {live && <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setEdit(true)}><Pencil className="h-3 w-3" />Edit</Button>}
+          <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs" onClick={() => setEdit(true)}><Pencil className="h-3 w-3" />Edit</Button>
           <Button size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs text-red-600" disabled={stop.isPending} onClick={() => {
             const reason = (untouched ? window.prompt(`Remove ${rx.drug_name}? The pharmacy sees the reason.`, "Written by mistake")
               : window.prompt(`Stop ${rx.drug_name}? Why (the pharmacy and nurses see this)`))?.trim();

@@ -439,6 +439,13 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 <TabsContent value="detail" className="mt-0 space-y-4">
                   {replaced}
                   <InvoiceRecalls kind="BILL" id={bill.id} />
+                  {isOpen && outstanding > 0 && items.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border bg-primary/5 px-3 py-2 text-sm" data-tour-id="bill-check-first">
+                      <span className="min-w-0 flex-1">Check the items below. Anything wrong or missing: <b>Edit bill</b>.</span>
+                      {bill.entity !== "SCANCARE" && <Button size="sm" variant="outline" className="h-8 gap-1" disabled={!!editing} onClick={() => void editBill()}><Pencil className="h-3.5 w-3.5" /> Edit bill</Button>}
+                      <Button size="sm" className="h-8" onClick={openReceive}>Receive {naira(outstanding)}</Button>
+                    </div>
+                  )}
                   {stay && stay.more > 0 && (
                     <div className="space-y-2 rounded-md border-2 border-primary/40 bg-primary/5 px-3 py-2 text-sm" data-tour-id="bill-rest-of-stay">
                       <p className="font-semibold">This stay has {naira(stay.more)} more to pay</p>
@@ -568,7 +575,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     billId={billId}
                     items={items}
                     editable={!["paid", "void"].includes(String(bill.status)) && Number(bill.amount_paid ?? 0) <= 0}
-                    startNow={editing === "now"} onStarted={() => setEditing(null)} onAddOther={() => setAdding(true)}
+                    startNow={editing === "now"} onStarted={() => setEditing(null)} onAddOther={() => setAdding(true)} stay={!!stay}
                     onRevised={(id) => { setBillId(id); invalidateAll(); }}
                   />
                   <Separator />

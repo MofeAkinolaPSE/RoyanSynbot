@@ -41,8 +41,8 @@ export function OpenStays({ term = "" }: { term?: string }) {
       const made: any[] = r?.stay_bills ?? [];
       const first = made.find((b) => b.outstanding > 0) ?? made[made.length - 1];
       toast({ title: `${s.patient_name}: the whole stay is on ${made.length === 1 ? "bill" : "bills"} ${made.map((b) => b.bill_number).join(", ")}`,
-        description: r?.unpriced?.length ? `No price yet: ${r.unpriced.join(", ")}.` : "It is in Bills now." });
-      if (first) setBill({ bill: { ...first, patient_name: s.patient_name, patient_mrn: s.patient_mrn, payer_type: s.payer_type }, receive: first.outstanding > 0 });
+        description: r?.unpriced?.length ? `No price yet: ${r.unpriced.join(", ")}.` : "Check it, press Edit bill to change anything, then Receive." });
+      if (first) setBill({ bill: { ...first, patient_name: s.patient_name, patient_mrn: s.patient_mrn, payer_type: s.payer_type }, receive: false });      // checked and edited first, then received
     },
     onError: (e: any) => toast({ title: "Could not generate the bill", description: e?.message, variant: "destructive" }),
   });
@@ -51,7 +51,7 @@ export function OpenStays({ term = "" }: { term?: string }) {
       <h3 className="flex items-center gap-2 text-sm font-semibold"><BedDouble className="h-4 w-4" /> On admission now
         <span className="ml-auto font-normal text-muted-foreground">Not billed yet: <b className="text-foreground tabular-nums">{naira(data?.total)}</b></span>
       </h3>
-      <p className="text-xs text-muted-foreground">Everything from the stay is on one bill: the bed, drugs, tests, scans and procedures. Press <b>Generate the bill</b> when the patient is going home; it moves to Bills, ready to pay. Press the row to read every item first.</p>
+      <p className="text-xs text-muted-foreground">Everything from the stay is on one bill: the bed, drugs, tests, scans and procedures. Press <b>Generate the bill</b> when the patient is going home; the bill opens for you to check, edit or add to, then receive the payment. Press the row to read every item first.</p>
       <Card>
         <CardContent className="p-0">
           {isLoading ? <div className="flex justify-center py-6"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
