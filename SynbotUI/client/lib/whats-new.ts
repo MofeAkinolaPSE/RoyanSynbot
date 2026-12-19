@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-19.9", title: "Remove a wrong or repeated test", roles: ["lab"], href: "/hospital/lab", guide: "lab-remove-test",
+    body: "Everyone in the laboratory can now do it. Open the test, press Remove test beside its order number and choose why: Ordered twice, Wrong test, Wrong patient. It leaves the list and its unpaid charge comes off the bill. A verified result is removed by the Senior Lab Attendant." },
   { date: "2026-12-19.8", title: "Change anything on a bill", roles: ["cashier", "finance"], href: "/hospital/billing", guide: "edit-a-bill",
     body: "Generate the bill opens the stay's bill for you to check. Press Edit bill: type over any name, quantity or price, take a line off, or add any service from the price list or typed. What you take off is not charged, or billed later, as you choose. A lower price needs a reason." },
   { date: "2026-12-19.8", title: "No Stop on drugs issued in full", roles: ["nurse", "doctor"], href: "/hospital/wards", guide: "guide:/hospital/wards",

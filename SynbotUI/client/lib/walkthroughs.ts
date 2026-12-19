@@ -810,7 +810,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
     id: "lab-remove-test",
     title: "Removing a lab test",
     summary: "Take a test ordered by mistake, twice or for the wrong patient off the record and off the bill.",
-    roles: ["lab_senior", "admin", "management"],
+    roles: ["lab", "lab_senior", "admin", "management"],
     homeRoute: "/hospital/lab",
     estMinutes: 1,
     steps: [
@@ -824,7 +824,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Press Remove test",
-        body: "It is beside the order number. Choose why, then press Remove test. The test and its results leave the patient's record, and an unpaid charge comes off the bill. If the bill is paid, the cashier voids the receipt first. An admin can put the test back.",
+        body: "It is beside the order number. Choose why, then press Remove test. The test and its results leave the patient's record, and an unpaid charge comes off the bill. If the bill is paid, the cashier voids the receipt first. A test with a verified result is removed by the Senior Lab Attendant. An admin can put the test back.",
         action: "observe",
         cue: "Remove test, beside the order number.",
       },

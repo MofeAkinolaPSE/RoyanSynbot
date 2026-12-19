@@ -427,7 +427,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Critical", "Alerts the doctor and the ward now. Values beyond the critical limits do it by themselves.", { anchor: "lab-critical-button", ...LOOK }),
     s("Verify", "Releases the result to the doctor. Check the patient's name and the values first. A wrong one is corrected with Amend Result, and the first is kept.", { anchor: "lab-verify-button", ...LOOK }),
     tab("History", "This patient's other results, and any changes to this one."),
-    s("Remove test", "Senior Lab Attendant, admin and management only: for a test ordered by mistake, twice or for the wrong patient. It leaves the record with its results, and an unpaid charge comes off the bill. Once the bill is paid, the cashier voids the receipt first.", "Remove test", LOOK),
+    s("Remove test", "For a wrong test, one ordered twice, or the wrong patient. Choose why. It leaves the record with its results, and an unpaid charge comes off the bill. Once the bill is paid, the cashier voids the receipt first. Once the result is verified, only the Senior Lab Attendant or an admin removes it.", "Remove test", LOOK),
   ] },
   "panel:billing": { title: "One bill", summary: "The charges, payments, claim and corrections.", steps: [
     tab("Detail", "Every charge, the HMO's share, any discount and what the patient owes."),

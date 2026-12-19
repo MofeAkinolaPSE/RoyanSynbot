@@ -1872,7 +1872,7 @@ export const api = {
         sendJson<{ ok: boolean; archive_id: number; label: string; off_bill?: string | null }>('/clinical/records/remove', 'POST', { kind, id: Number(id), reason, keep_charge: keepCharge }),
       /** The bill a lab test is on, and whether removing the test takes it off. */
       removalCharge: (orderId: number | string) =>
-        fetchRaw<{ state: 'none' | 'open' | 'settled'; bill_number?: string; amount?: number; other_lines?: number; message?: string | null }>('/clinical/records/charge?order_id=' + orderId),
+        fetchRaw<{ state: 'none' | 'open' | 'settled' | 'verified'; bill_number?: string; amount?: number; other_lines?: number; message?: string | null }>('/clinical/records/charge?order_id=' + orderId),
       removedRecordEntries: (patientId?: number | string) =>
         fetchRaw<{ removed: any[] }>('/clinical/records/removed' + (patientId ? '?patient_id=' + patientId : '')),
       restoreRecordEntry: (archiveId: number | string) =>
