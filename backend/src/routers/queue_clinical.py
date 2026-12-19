@@ -1909,7 +1909,11 @@ def end_consultation(encounter_id: int, payload: EndConsultationRequest, user=De
     the department standard's requirement that ending a consultation triggers
     workflow evaluation rather than requiring the clinician to pick a status."""
     encounter = _get_encounter(encounter_id)
-    if payload.on_paper and encounter["status"] in PRE_DOCTOR_STATUSES and not encounter.get("bed_id"):
+    if encounter["status"] in ("billing_pending", "discharged"):       # ended already: pressing it again is not an error
+        return {"ok": True, "encounter_id": encounter_id, "status": encounter["status"], "routed_to": encounter["status"],
+                "closed": encounter["status"] == "discharged" or _close_if_done(encounter_id), "routing_reason": "already ended",
+                "evidence": {}, "billing": _send_to_cashier(encounter_id, user) if encounter["status"] == "billing_pending" else None}
+    if encounter["status"] in PRE_DOCTOR_STATUSES and not encounter.get("bed_id"):
         db.table(TABLE_ENCOUNTERS).update({"status": "consulting"}).eq("id", encounter_id).execute()
         encounter = {**encounter, "status": "consulting"}
     if encounter["status"] not in ("consulting", "lab_ordered", "pharmacy_dispensing", "awaiting_results"):

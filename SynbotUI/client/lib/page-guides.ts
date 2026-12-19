@@ -153,7 +153,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Upload note", "The doctor wrote on paper: press it, choose the scanned page from this computer, then Upload. It is kept on this visit, and the pharmacy can open it.", "Upload note"),
     s("Nurse and Prompt", "Nurse opens the nursing record. Prompt puts a pop-up on the doctor's screen.", { anchor: "queue-prompt" }),
     s("Results and returns", "In the consultation the doctor presses Waits for results or Returns for results. Waiting patients keep their place and the row says how many results are back. Resume consultation carries on with the same visit."),
-    s("End consultation", "The doctor is done. With nothing left to give or pay the patient leaves the queue at once; otherwise they go to the pharmacy or the cashier and leave when that is finished. It can be ended without a note: Roy asks first."),
+    s("End consultation", "The doctor is done: press it, then Yes, end it. Nothing has to be prescribed or ordered first, and a note is not required. The patient leaves the queue at once, or after the pharmacy and the cashier. Resume consultation opens it again."),
     s("Discharge", "The button appears when everything is done and paid. At cashier means money is still owed. Patients sent home today are listed at the bottom.", "Discharged today"),
     s("Notes to finish", "A doctor's own notes that are not signed, and their visits with no note. Open the list, then Finish the note opens it where it was left, on any computer.", { anchor: "notes-to-finish" }),
     s("Visits left open", "The queue and its numbers start fresh every day at midnight. A yellow line at the top counts visits from earlier days that still owe money or wait for a result. Open them, then discharge or carry on with each one."),
@@ -292,6 +292,7 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/hospital/mch": { title: "OB-GYN and antenatal", summary: "Today's antenatal and gynaecology queues, every pregnancy on record, deliveries and babies.", steps: [
     s("Antenatal or Gynaecology", "Two queues on one page, each with how many are waiting. Press the one you want; this computer opens on it next time.", { anchor: "obgyn-queues" }),
+    s("Find a patient", "Type a name, card number, phone or ticket to find her in the queue. If she is not here today, Roy shows her from the hospital's records with Open record. Mothers the doctor is done with are at the bottom.", { anchor: "clinic-search" }),
     s("The Gynaecology queue", "The gynaecologist's patients, with the next step as a button: Vitals, Doctor, Review results, Discharge. Mothers checked in for Antenatal are under Antenatal.", { anchor: "gynaecology-queue" }),
     s("Today's antenatal queue", "Every mother checked in for Antenatal, and a pregnant patient of the gynaecologist. The same visit is on the main queue and the Gynaecology queue. Doctor opens the notes, tests and prescribing; Open ANC record records today's visit; Book ANC registers a new pregnancy.", { anchor: "antenatal-queue" }),
     s("Four lists", "Pregnant now, due in 4 weeks, visit overdue and at risk. Press one to see its mothers.", { anchor: "anc-lists" }),
@@ -313,6 +314,7 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/hospital/specialist": { title: "Specialist Clinics", summary: "Every clinic's patients on one list, or one clinic at a time.", steps: [
     s("Clinic dashboard & queue", "All clinics shows everybody. Press a clinic's name to see that one only; this computer opens on it next time. Each patient has the next step as a button, like the main queue.", "Clinic dashboard & queue"),
+    s("Find a patient", "Type a name, card number, phone or ticket. It looks in the clinic that is open, or every clinic under All clinics. Somebody not here today is found in the hospital's records, with Open record.", { anchor: "clinic-search" }),
     s("Services", "Beside each patient. Choose what the clinic is doing from the price list: it goes to the cashier straight away, and here you see when it is paid. Press Mark done when the patient has had it.", "Services"),
     s("Note templates", "The questions each specialty's note asks. Change them to suit the clinic.", "Note templates"),
     s("Clinic notes", "Notes written in these clinics.", "Clinic notes"),
@@ -406,7 +408,7 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Orders", "Order lab tests, scans, medicines or surgery. Add another makes a list. For an HMO patient, what the HMO covers is shown here."),
     tab("Prescribe", "The drug, the dose, how often and for how long. It reaches the pharmacy at once."),
     tab("Referral", "Writes the letter from the visit; check it and print."),
-    s("End consultation", "Sends the patient on: to the cashier, the pharmacy or home. Waits for results keeps their place; Returns for results lets them come back on the same visit.", { anchor: "consult-end", ...LOOK }),
+    s("End consultation", "Press it, then Yes, end it. Nothing has to be prescribed first. The patient goes on to the pharmacy, the cashier or home. Waits for results keeps their place; Returns for results lets them come back on the same visit.", { anchor: "consult-end", ...LOOK }),
     s("Request Admission", "Tells the nurses to find a bed.", "Request Admission", LOOK),
     s("Discharge", "Shows when the visit is at billing, and at any time for a patient in a bed. The summary is written from the visit for you to check. Money still owed is paid first.", "Discharge", LOOK),
   ] },

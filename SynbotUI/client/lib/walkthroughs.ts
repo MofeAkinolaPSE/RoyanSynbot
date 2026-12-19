@@ -320,7 +320,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "End the consultation",
-        body: "End consultation sends the patient to pay for what you ordered, then to lab, Scancare or the pharmacy. End - see again with results brings them back to you when every lab and scan result is in.",
+        body: "Press End consultation, then Yes, end it. Nothing has to be prescribed or ordered first. The panel closes, and the cashier, lab or pharmacy carry on. Waits for results brings the patient back to you when every result is in. To add something later, open the visit and press Resume consultation.",
         anchor: "consult-end",
         action: "observe",
         caution: true,

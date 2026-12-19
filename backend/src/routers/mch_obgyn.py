@@ -1232,7 +1232,7 @@ def antenatal_queue(user=Depends(verify_jwt)):
     with _tx() as conn:
         rows = _q(conn, """
             SELECT e.id AS encounter_id, e.queue_number, e.status, e.payer_type, e.created_at,
-                   e.visit_purpose, e.clinic_specialty, e.doctor_id, e.consulting_room, p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.date_of_birth, p.gender
+                   e.visit_purpose, e.clinic_specialty, e.doctor_id, e.consulting_room, p.id AS patient_id, p.mrn, p.phone, p.first_name, p.last_name, p.date_of_birth, p.gender
             FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
             -- checked in for Antenatal, sent to the Antenatal clinic, or seeing the gynaecologist while pregnant
             WHERE e.external_source IS NULL
