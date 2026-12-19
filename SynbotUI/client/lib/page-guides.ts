@@ -53,7 +53,7 @@ const PHARMACY_PANEL: WalkthroughStep[] = [
   s("Quantity, price and batch", "Type what you are giving. The price comes from the price list; only a pharmacist changes it. Leave the batch on FIFO, the oldest first, unless you hold another pack.", { anchor: "pharmacy-dispense-form" }),
   s("Change what is given, or not given", "Change what is given swaps the product or the quantity, keeps the doctor's order on record and corrects the bill. Not given (out of stock) takes the drug off. Every drug must be given or marked not given before an HMO patient can sign.", "Change what is given"),
   s("Give it", "Takes the stock off the shelf, puts it on the bill and moves to the next drug on the visit.", { anchor: "pharmacy-dispense-button", ...LOOK }),
-  s("What has been given", "Each time it was given is listed with who collected it, the batch and the person. Record Return takes it back; a discount is asked for there and an administrator decides. To correct a drug already given, use Change what was given.", "Record Return"),
+  s("What has been given", "Each time it was given is listed with who collected it, the batch and the person. Record Return takes it back; a discount is asked for there and an administrator decides. To correct a drug already given, press Wrong drug or amount? Change what was given. On a ward drug, press Wrong drug or amount? on that issue.", "Record Return"),
   tab("Administer", "Records that the patient has taken the dose: how much, the route, the time and a witness. Giving a drug out and the patient taking it are two different records."),
   tab("History", "Every medicine this patient has been given, whichever visit it was."),
   tab("Patient's signature", "For an HMO patient: the claims form goes to the signing tablet by itself. Only the patient signs. Then press Confirm the drugs were given as listed."),
@@ -229,7 +229,9 @@ const GUIDES: Record<string, PageGuide> = {
     s("Given or not", "A green tick beside a service means the patient has had it. An empty circle means not yet. 1 of 2 given counts them.", "table:On the bill"),
     s("The claims form", "Not signed means the HMO patient has still to sign. Press Claims form to open it for signing.", "table:Claims form"),
     s("A patient who came for one thing", "Lab, medicines or vaccine: choose it, take the payment, and the patient goes to the lab, the pharmacy or the immunisation nurse. Clinics that add their own services send them here by themselves.", "Lab, medicines or vaccine"),
-    s("Take a payment", "Receive opens the bill with the amount filled in. Choose Cash, POS or Transfer: nothing is chosen for you. A patient may pay part: the balance stays on the account.", "table:Patient Due"),
+    s("Take a payment", "Receive opens the bill with the amount filled in. Choose Full payment, Only some items or Part payment, then Cash, POS or Transfer.", "table:Patient Due"),
+    s("Only some items, or part of the money", "Only some items: untick what the patient is not taking today. What is ticked is paid in full and can be given; the rest stays to pay and is held. Part payment: type what they give; the balance stays on their account.", "table:Patient Due"),
+    s("More to pay, or Part paid", "More to pay: some items are paid in full, the others are not paid yet. Part paid: money is short on a bill. The list shows what is to pay, each with its price, and what is already paid.", "table:Payment"),
     s("Two visits to the cashier", "A private patient pays the consultation before the doctor, then pays for what the doctor ordered. HMO patients pay only what their HMO does not cover.", "table:Patient Due"),
     tab("Awaiting Generation", "Work done and not billed yet, with the names of what is waiting. Choose Inpatients or Outpatients at the top."),
     tab("Monthly billing", "Patients who are seen all month without paying. The figures at the top, then everyone with something on the tab. Press a patient: the panel shows what each visit ran up, the bills made before and what was paid. Generate the bill puts the whole month on one bill."),
@@ -285,7 +287,9 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Daily Schedule", "One day's list in order of time."),
     s("Booking", "Operations are booked from the consultation or the patient's bed (Surgery). A procedure checked in at the front desk appears here by itself."),
   ] },
-  "/hospital/mch": { title: "OB-GYN and antenatal", summary: "Today's mothers, every pregnancy on record, deliveries and babies.", steps: [
+  "/hospital/mch": { title: "OB-GYN and antenatal", summary: "Today's antenatal and gynaecology queues, every pregnancy on record, deliveries and babies.", steps: [
+    s("Antenatal or Gynaecology", "Two queues on one page, each with how many are waiting. Press the one you want; this computer opens on it next time.", { anchor: "obgyn-queues" }),
+    s("The Gynaecology queue", "The gynaecologist's patients, with the next step as a button: Vitals, Doctor, Review results, Discharge. Mothers checked in for Antenatal are under Antenatal.", { anchor: "gynaecology-queue" }),
     s("Today's antenatal queue", "Every mother checked in for Antenatal, and a pregnant patient of the gynaecologist. The same visit is on the main queue and the Gynaecology queue. Doctor opens the notes, tests and prescribing; Open ANC record records today's visit; Book ANC registers a new pregnancy.", { anchor: "antenatal-queue" }),
     s("Four lists", "Pregnant now, due in 4 weeks, visit overdue and at risk. Press one to see its mothers.", { anchor: "anc-lists" }),
     tab("Antenatal register", "Every pregnancy, with those of the old system. Search by name, hospital number or phone, and press one to open it."),
@@ -304,8 +308,8 @@ const GUIDES: Record<string, PageGuide> = {
     s("New Baby", "For a child with no record. Join them to the mother if she is our patient.", "New Baby"),
     s("Vaccine prices", "What each vaccine is billed as and its price. Those with no price are first: set them here.", "Vaccine prices"),
   ] },
-  "/hospital/specialist": { title: "Specialist Clinics", summary: "One clinic's queue, with the notes for that specialty.", steps: [
-    s("Clinic dashboard & queue", "Choose the clinic. Each patient has the next step as a button, like the main queue.", "Clinic dashboard & queue"),
+  "/hospital/specialist": { title: "Specialist Clinics", summary: "Every clinic's patients on one list, or one clinic at a time.", steps: [
+    s("Clinic dashboard & queue", "All clinics shows everybody. Press a clinic's name to see that one only; this computer opens on it next time. Each patient has the next step as a button, like the main queue.", "Clinic dashboard & queue"),
     s("Services", "Beside each patient. Choose what the clinic is doing from the price list: it goes to the cashier straight away, and here you see when it is paid. Press Mark done when the patient has had it.", "Services"),
     s("Note templates", "The questions each specialty's note asks. Change them to suit the clinic.", "Note templates"),
     s("Clinic notes", "Notes written in these clinics.", "Clinic notes"),

@@ -6,7 +6,7 @@ import { Mrn } from "@/components/shared/Mrn";
 import { BillBadge, naira } from "@/components/billing/billing-shared";
 import { cn } from "@/lib/utils";
 
-type Service = { name: string; state: "given" | "part" | "waiting" | null; payer?: string | null };
+type Service = { name: string; state: "given" | "part" | "waiting" | null; payer?: string | null; amount?: number; due?: boolean };
 const STATE = {
   given: { Icon: CheckCircle2, cls: "text-green-600 dark:text-green-400", say: "Given" },
   part: { Icon: CircleDot, cls: "text-amber-600 dark:text-amber-400", say: "Started, not finished" },
@@ -18,6 +18,23 @@ function OnBill({ bill }: { bill: any }) {
   const services: Service[] = bill.services ?? [];
   if (!services.length) return <span className="text-muted-foreground">Nothing itemised</span>;
   const mixed = services.some((s) => s.payer === "hmo" || s.payer === "staff");
+  // Some of the visit is paid and some is not (client, 19 Dec 2026): what is still to pay comes first, each with its price.
+  const due = services.filter((s) => s.due), settled = services.filter((s) => !s.due);
+  if (due.length && settled.length) return (
+    <div className="space-y-1">
+      <div>
+        <p className="font-semibold text-red-700 dark:text-red-400">To pay ({due.length})</p>
+        {due.slice(0, 4).map((s, i) => (
+          <p key={i} className="flex justify-between gap-2"><span className="line-clamp-1">{s.name}</span><span className="shrink-0 tabular-nums">{naira(s.amount)}</span></p>
+        ))}
+        {due.length > 4 && <p className="text-muted-foreground">and {due.length - 4} more</p>}
+      </div>
+      <p className="text-muted-foreground" title={settled.map((s) => s.name).join(", ")}>
+        <span className="font-semibold text-green-700 dark:text-green-400">Paid ({settled.length})</span> <span className="line-clamp-2">{settled.map((s) => s.name).join(", ")}</span>
+      </p>
+      {bill.given && <p className="text-muted-foreground">{bill.given.done} of {bill.given.of} given</p>}
+    </div>
+  );
   return (
     <div className="space-y-0.5">
       {services.slice(0, 3).map((s, i) => {
@@ -63,7 +80,9 @@ export function byVisit(bills: any[]): any[] {
     const given = g.map((b) => b.given).filter(Boolean);
     const paid = sum("amount_paid");
     return {
-      ...g[0], parts: g, services: g.flatMap((b) => b.services ?? []), given: given.length ? { done: given.reduce((n, x) => n + x.done, 0), of: given.reduce((n, x) => n + x.of, 0) } : null,
+      ...g[0], parts: g, services: g.filter((b) => b.status !== "void").flatMap((b) => (b.services ?? []).map((s: any) => ({ ...s, due: owes.includes(b) }))),
+      // paid bills and new ones together is not a part payment: that is money short on one bill
+      more: paid > 0 && owes.length > 0 && owes.every((b) => !(Number(b.amount_paid) > 0)), given: given.length ? { done: given.reduce((n, x) => n + x.done, 0), of: given.reduce((n, x) => n + x.of, 0) } : null,
       patient_balance: sum("patient_balance"), subtotal: sum("subtotal"), hmo_covered: sum("hmo_covered"), discount: sum("discount"), amount_paid: paid,
       outstanding: owes.reduce((n, b) => n + Number(b.outstanding ?? 0), 0), released_at: owes.length && owes.every((b) => b.released_at) ? owes[0].released_at : null,
       status: owes.some((b) => b.status === "disputed") ? "disputed" : owes.length ? (paid > 0 ? "partial" : "pending") : (g.find((b) => b.status !== "void") ?? g[0]).status,
@@ -77,6 +96,7 @@ export function byVisit(bills: any[]): any[] {
 const hmoPays = (b: any) => Number(b.hmo_covered) > 0 && Number(b.outstanding ?? 0) <= 0 && ["pending", "partial"].includes(String(b.status));
 const Paid = ({ b }: { b: any }) => hmoPays(b)
   ? <span className="inline-flex whitespace-nowrap rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-semibold text-violet-800 dark:text-violet-300">HMO pays</span>
+  : b.more ? <span className="inline-flex whitespace-nowrap rounded-full border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300" title="Some items are paid, the others are still to pay.">More to pay</span>
   : <BillBadge status={b.status} />;
 
 /** `claims`: the HMO's side of the bills, so the sum that stands out is what the HMO owes. */
@@ -120,7 +140,8 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
               </TableCell>
               <TableCell className="max-w-[320px] text-xs max-md:hidden"><OnBill bill={b} /></TableCell>
               <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
-                <p className={cn("text-sm font-semibold", claims ? "text-violet-800 dark:text-violet-300" : owing > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>{naira(claims ? b.hmo_covered : b.patient_balance)}</p>
+                <p className={cn("text-sm font-semibold", claims ? "text-violet-800 dark:text-violet-300" : owing > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>{naira(claims ? b.hmo_covered : owing > 0 ? owing : b.patient_balance)}</p>
+                {!claims && owing > 0 && Number(b.amount_paid) > 0 && <p>of {naira(b.patient_balance)}</p>}
                 {Number(b.subtotal) !== Number(claims ? b.hmo_covered : b.patient_balance) && <p>Total {naira(b.subtotal)}</p>}
                 {claims ? Number(b.patient_balance) > 0 && <p>Patient {naira(b.patient_balance)}</p> : Number(b.hmo_covered) > 0 && <p>HMO {naira(b.hmo_covered)}</p>}
                 {Number(b.discount) > 0 && <p>Discount {naira(b.discount)}</p>}
@@ -128,7 +149,7 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
               <TableCell className="whitespace-nowrap text-xs tabular-nums max-sm:hidden">
                 <Paid b={b} />
                 {Number(b.amount_paid) > 0 && <p className="mt-1 text-muted-foreground">{naira(b.amount_paid)} paid</p>}
-                {owing > 0 && Number(b.amount_paid) > 0 && <p className="font-medium text-red-700 dark:text-red-400">{naira(owing)} owing</p>}
+                {owing > 0 && Number(b.amount_paid) > 0 && <p className="font-medium text-red-700 dark:text-red-400">{naira(owing)} {b.more ? "to pay" : "balance"}</p>}
                 {b.released_at && owing > 0 && <p className="text-muted-foreground">Released</p>}
               </TableCell>
               <TableCell className="text-xs max-lg:hidden"><ClaimForm state={b.claim_form} /></TableCell>

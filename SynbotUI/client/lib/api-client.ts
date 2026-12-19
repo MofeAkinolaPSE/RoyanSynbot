@@ -1780,6 +1780,8 @@ export const api = {
       /** The visit's unpaid bills joined into one, to take one payment on. */
       oneBillForVisit: (encounterId: number | string, entity = 'ROYAN') =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/one-bill?entity=' + entity, 'POST', {}),
+      /** Only some items are paid for now: they get a bill of their own, the rest stay to pay on another. */
+      splitBill: (id: string, itemIds: number[]) => sendJson<{ bill: any; rest: any | null }>('/billing_hospital/bills/' + id + '/split', 'POST', { item_ids: itemIds }),
       recordPayment: (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/' + id + '/payment', 'POST', {
         ...p,
         reference: p.reference ?? p.reference_number,
@@ -2365,6 +2367,7 @@ export const api = {
       cancel:   (id: string | number, p: Record<string, any> = {}) => sendJson<any>('/pharmacy/prescriptions/' + id + '/cancel',   'POST', p),
       // pharmacy meeting (Dec 2026): the pharmacist changes what is given (the doctor's order is kept), or records it not given
       confirmRxPrice: (id: string | number) => sendJson<{ ok: boolean; unit_price: number; note?: string | null }>('/pharmacy/prescriptions/' + id + '/confirm-price', 'POST', {}),
+      changeIssue: (issueId: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/issues/' + issueId + '/change', 'POST', p),
       modifyRx: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/modify', 'POST', p),
       /** A drug the patient's HMO does not cover: the patient pays, or the HMO desk asks the HMO. */
       whoPays: (id: string | number, choice: 'patient' | 'ask_hmo', reason?: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/who-pays', 'POST', { choice, reason }),

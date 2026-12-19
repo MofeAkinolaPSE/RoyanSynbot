@@ -437,7 +437,7 @@ id: pharmacy-dispensing
 menu: Pharmacy > Dispensing
 route: /hospital/pharmacy
 roles: admin, ops, nurse, doctor, pharmacist, management
-keywords: direct sale, walk-in customer, customer from outside, over the counter, sell drugs, pharmacist prescribe, broken bottle, broken, wasted, spilled, add another drug, pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, given in part, nothing more to give, ward drugs, paper prescription, cannot discharge, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs, change what was given, wrong medicine given, amend dispensed, correct dispensing, patient vitals, weight
+keywords: wrong drug given, dispensed wrong drug, change after dispensing, modify dispensed drug, direct sale, walk-in customer, customer from outside, over the counter, sell drugs, pharmacist prescribe, broken bottle, broken, wasted, spilled, add another drug, pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, given in part, nothing more to give, ward drugs, paper prescription, cannot discharge, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs, change what was given, wrong medicine given, amend dispensed, correct dispensing, patient vitals, weight
 
 Tabs: **Prescriptions** and **Returns**.
 - Prescriptions arrive automatically when a doctor signs the note or prescribes. Open one: it opens on **Dispense** with the quantity the doctor prescribed and the drug's unit price filled in.
@@ -454,7 +454,7 @@ Tabs: **Prescriptions** and **Returns**.
 - **Inventory Workspace** opens stock.
 - Guided walkthrough: **Show me how** in the top bar.
 - **Vitals**: the patient's most recent vitals, with weight, are on the prescription's **Detail** tab.
-- **A mistake after it was given**: open the prescription and press **Change what was given**. Choose the right medicine or quantity and give the reason. Say whether what came back goes on the shelf. The bill follows, and what was given first is kept on record.
+- **A mistake after it was given** (wrong drug, wrong strength, wrong amount): open the prescription and press **Wrong drug or amount? Change what was given**. Choose the right medicine or quantity, or tick **It should not have been given at all**, and give the reason. Say whether what came back goes on the shelf. For a ward drug, press **Wrong drug or amount?** on the issue that was wrong. An unpaid bill changes by itself. If it was paid, the extra goes on a new bill, or the cashier is told what to refund. The doctor who wrote it is told, and what was given first is kept on record.
 
 ## Pharmacy: inventory and stock
 id: pharmacy-inventory
@@ -1061,7 +1061,8 @@ route: none
 roles: everyone
 keywords: part payment, pay part, sign receipt, receipt signature, signing tablet, my name on documents, remove test entry, remove training entry, image server, view images, fix images, not matched, wrong mrn on images, go live, pay an expense, one-off payment, cost of sales, journal entry, unit cost missing, read aloud
 
-- **Part payment:** the cashier receives what the patient pays. Tick "Let the patient go ahead now" to release the services; the balance stays on the bill. When the patient comes back, an amber banner at the front desk and the cashier shows what is still owed from earlier visits; collect it on that bill.
+- **Full payment, only some items, or part payment:** Receive asks which. **Only some items**: untick what the patient is not taking today; the ticked items go on a bill of their own, paid in full, and can be given; the others stay to pay and are held until paid. It is offered while nothing is paid, discounted or covered by an HMO on that bill. In the bills list, **More to pay** means some items are paid in full and the others are not paid yet; **Part paid** means money is short on a bill. The receipt says PART PAYMENT or PAID IN FULL.
+- **Part payment:** choose Part payment and type what the patient pays. Tick "Let the patient go ahead now" to release the services; the balance stays on the bill. When the patient comes back, an amber banner at the front desk and the cashier shows what is still owed from earlier visits; collect it on that bill.
 - **Patient signs the receipt:** after Receive payment, choose Send to signing tablet (a tablet at the cashier open on `#/signing-tablet?station=cashier`), Sign on this screen, or Skip. The signature prints on the receipt.
 - **My name on documents:** My workspace › My signature › "Show my name on receipts and reports". The signature and role always print on receipts and scan reports. Lab reports print with no names, roles or signature lines; switch on **Lab staff names** on the report to put them on.
 - **Removing a training or filler entry from a real patient (admin and management only):** open the visit story or the scan and press Remove (test entry), with a reason. For a lab test press **Remove test** (see Laboratory): its unpaid charge comes off the bill too. It disappears from the record, queues and reports; it is kept and can be put back from "Removed from this record" in the visit story. A bill that charged a scan, note or prescription is not changed: revise the bill.
@@ -1082,6 +1083,10 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Full, some items, or part payment**: Receive on Billing & Cashier asks what the patient is paying for; the bills list shows what is to pay and what is paid, item by item.
+- **Both queues on OB-GYN and antenatal**: the page has two buttons, Antenatal and Gynaecology, each with its count; press one to see that queue and work from it. Mothers checked in for Antenatal are under Antenatal.
+- **All clinics on one list**: Specialist Clinics opens on All clinics, everybody in any clinic today with the clinic's name; press a clinic for its patients only. Visits left open from earlier days are on Queue & Flow, not here.
+- **Wrong drug given?** The pharmacy can correct any drug after it was given, ward drugs too, or take it back altogether. The bill, the stock and the books follow, and the doctor and the cashier are told.
 - **Direct sale or prescription** at the pharmacy: sell to a customer from outside with just a name, or add medicines for any patient, private, HMO or staff.
 - **Vaccine prices put right**: vaccines given together are charged as one item, as the hospital always has (newborn **BCG-HBV-OPV**, **PENTA-PCV-IPV** at 6, 10 and 14 weeks, the 9 month set). The front desk can change the vaccines before billing, and a child already on a visit is billed too.
 - **Edit or remove a prescribed medicine** wherever a doctor prescribes: the consultation panel, the note's plan, the patient page. The pharmacy is told and the bill follows.

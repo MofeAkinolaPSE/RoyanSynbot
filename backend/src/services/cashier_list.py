@@ -117,7 +117,7 @@ def describe(conn, bills: List[Dict[str, Any]]) -> None:
     ids = [b["id"] for b in bills if b.get("id")]
     if not ids:
         return
-    items = q(conn, """SELECT i.id, i.billing_id, i.description, i.category, i.quantity, i.source, i.source_id, i.payer_type, i.hmo_decision,
+    items = q(conn, """SELECT i.id, i.billing_id, i.description, i.category, i.quantity, i.source, i.source_id, i.payer_type, i.hmo_decision, i.patient_amount,
                               (SELECT COUNT(*) FROM royan_immunisation d WHERE d.bill_item_id = i.id) AS doses
                        FROM royan_bill_items i WHERE i.billing_id = ANY(%s) ORDER BY i.id""", (ids,))
     states = _states(conn, items)
@@ -129,7 +129,7 @@ def describe(conn, bills: List[Dict[str, Any]]) -> None:
             state = "given"
         else:      # a fee (registration, consultation, the bed) is not something to hand over
             state = states.get((i["source"], str(i["source_id"]).split(":")[0])) if i["source"] else None
-        by_bill.setdefault(i["billing_id"], []).append({"name": i["description"], "state": state, "payer": i["payer_type"]})
+        by_bill.setdefault(i["billing_id"], []).append({"name": i["description"], "state": state, "payer": i["payer_type"], "amount": float(i["patient_amount"] or 0)})
     visits = {r["id"]: r for r in q(conn, """SELECT id, clinic_specialty, visit_purpose, queue_number, claim_signed_at FROM royan_encounters WHERE id = ANY(%s)""",
                                     (list({b["encounter_id"] for b in bills if b.get("encounter_id")}) or [-1],))}
     monthly = members(conn, list({b["patient_id"] for b in bills if b.get("patient_id")}))

@@ -36,7 +36,7 @@ export const OPEN_BILL_STATUSES = ["pending", "partial", "disputed"] as const;
 
 export function BillBadge({ status }: { status?: string }) {
   const s = status ?? "pending";
-  return <Badge variant="outline" className={cn("text-xs capitalize", BILL_STATUS_COLORS[s] ?? BILL_STATUS_COLORS.pending)}>{s.replace(/_/g, " ")}</Badge>;
+  return <Badge variant="outline" className={cn("text-xs capitalize", BILL_STATUS_COLORS[s] ?? BILL_STATUS_COLORS.pending)}>{s === "partial" ? "Part paid" : s.replace(/_/g, " ")}</Badge>;
 }
 
 // Matches CLAIM_STATUS_ALLOWED exactly — "pending" (invalid, 422s

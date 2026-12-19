@@ -488,15 +488,15 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Record Payment",
-        body: "The amount owed is filled in. Choose Cash, POS, Transfer or Card (nothing is chosen for you) and save, then Receipt or Print Invoice for the patient. Once paid, the doctor, lab, Scancare and the pharmacy can serve them.",
+        body: "Press Receive. Full payment is chosen and the amount is filled in. Choose Cash, POS, Transfer or Card (nothing is chosen for you) and save, then Receipt or Print Invoice for the patient. Once paid, the doctor, lab, Scancare and the pharmacy can serve them.",
         anchor: "billing-record-payment",
         action: "observe",
         caution: true,
         cue: "This records real money. Look, do not press during training.",
       },
       {
-        title: "Part payment",
-        body: "If the patient can only pay part and must be seen now, Release services lets lab, scan and pharmacy go ahead; the balance stays on their account.",
+        title: "Only some items, or part payment",
+        body: "Only some items: untick what the patient is not taking today. The ticked items are paid in full and can be given; the rest stays to pay and is held. Part payment: type what they give. Tick Let the patient go ahead now and lab, scan and pharmacy can serve them; the balance stays on their account.",
       },
       {
         title: "HMO patients",
@@ -1081,11 +1081,11 @@ export const WALKTHROUGHS: Walkthrough[] = [
     steps: [
       {
         title: "Who is waiting",
-        body: "Today's antenatal queue lists every mother checked in for Antenatal, and a pregnant patient of the gynaecologist: weeks pregnant today, due date, G/P, risks, today's blood pressure and her last visit. The same visit is on the main queue and on the Gynaecology queue. A mother not yet booked shows Not booked for ANC yet.",
+        body: "The page has two queues, Antenatal and Gynaecology, each with its count. Antenatal lists every mother checked in for Antenatal, and a pregnant patient of the gynaecologist: weeks pregnant today, due date, G/P, risks, today's blood pressure and her last visit. The same visit is on the main queue and on the Gynaecology queue. A mother not yet booked shows Not booked for ANC yet.",
         navigateTo: "/hospital/mch",
         anchor: "antenatal-queue",
         action: "click",
-        cue: "Click a mother's row",
+        cue: "Press Antenatal",
       },
       {
         title: "Book ANC for a new mother",
@@ -1157,11 +1157,11 @@ export const WALKTHROUGHS: Walkthrough[] = [
     steps: [
       {
         title: "Clinic dashboard & queue",
-        body: "The first tab. Clinics with patients today are tabs with their count; any other clinic is in the picker. The front desk sends patients here by choosing Specialist clinic and the clinic.",
+        body: "The first tab. All clinics is one list of everybody. Beside it, each clinic with patients today has its count; any other is under Another clinic. The clinic you press is open next time too. The front desk sends patients here by choosing Specialist clinic and the clinic.",
         navigateTo: "/hospital/specialist",
       },
       {
-        title: "Six numbers for the clinic",
+        title: "The numbers on one line",
         body: "Waiting, with the doctor, after the doctor (results, pharmacy, cashier), seen today, longest wait (with the average) and money owed now.",
       },
       {

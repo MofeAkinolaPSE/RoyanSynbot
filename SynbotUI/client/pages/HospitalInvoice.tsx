@@ -507,6 +507,7 @@ export function Receipt({ bill, items, receipts, r, company, patientName }: {
           {row(`Paid now (${method(r.payment_method)})`, naira(r.amount), true)}
           {r.reference && row("Reference", r.reference)}
           {row("Balance", naira(balance), true)}
+          {!voided && <p className="mt-0.5 border border-gray-700 px-1 text-center font-bold tracking-wide">{balance > 0 ? "PART PAYMENT" : "PAID IN FULL"}</p>}
         </div>
 
         {r.amount_in_words && (

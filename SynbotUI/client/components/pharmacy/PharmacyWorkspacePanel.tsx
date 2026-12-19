@@ -93,6 +93,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [signNow, setSignNow] = useState(false);
   const [changeOpen, setChangeOpen] = useState(false);
+  const [wrongIssue, setWrongIssue] = useState<any | null>(null);      // one issue of a ward drug to correct
   const [story, setStory] = useState<number | null>(null);      // a past visit opened from the History tab
   // brands by payer (pharmacy meeting, Dec 2026): the dispense refused a product this patient's payer does not get
   const [brandAlert, setBrandAlert] = useState<{ message: string; alternatives: any[] } | null>(null);
@@ -532,7 +533,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                         <p className="text-xs text-muted-foreground">{rx.original_order ? (canAmend ? "Given (changed by the pharmacy)" : "Giving (changed by the pharmacy)") : canAmend ? "Given" : "Prescribed"}</p>
                         <p className="font-medium">{orderLine(rx)}</p>
                         {rx.original_order && <p className="text-xs text-muted-foreground mt-0.5">Doctor wrote: {orderLine(rx.original_order)}</p>}
-                        {changes.some((c) => c.kind === "amended_after_dispense") && (
+                        {changes.some((c) => ["amended_after_dispense", "taken_back"].includes(c.kind)) && (
                           <button type="button" className="mt-0.5 text-xs font-medium text-amber-700 underline dark:text-amber-400" onClick={() => setTab("detail")}>
                             Changed after it was given: see who and why
                           </button>
@@ -540,7 +541,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                       </div>
                       {canAmend && (
                         <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setChangeOpen(true)}>
-                          <PenLine className="h-3.5 w-3.5" /> Change what was given
+                          <PenLine className="h-3.5 w-3.5" /> Wrong drug or amount? Change what was given
                         </Button>
                       )}
                       {canChange && (
@@ -603,6 +604,11 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                                 <Button size="sm" variant="ghost" className="h-6 px-2 text-xs gap-1"
                                   onClick={() => { setDiscountRowId(d.id); setDiscountForm({ amount: "", discount_type: "staff", reason: "" }); }}>
                                   <Percent className="h-3 w-3" /> Request Discount
+                                </Button>
+                              )}
+                              {returnable > 0 && isOpen && !d.external_source && (
+                                <Button size="sm" variant="outline" className="h-6 gap-1 px-2 text-xs" onClick={() => setWrongIssue({ ...d, net: returnable })}>
+                                  <PenLine className="h-3 w-3" /> Wrong drug or amount?
                                 </Button>
                               )}
                               {returnable > 0 && (
@@ -941,7 +947,12 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
           }} />
       )}
       <RxChangeDialog rx={rx} open={changeOpen} onOpenChange={(o) => { setChangeOpen(o); if (!o) setChangeTo(null); }} onDone={afterChange} partlyGiven={totalDispensed > 0 && isOpen} givenQty={totalDispensed}
-        bill={data?.bill ?? null} currentPrice={data?.unit_price ? Number(data.unit_price) : undefined} initialDrug={changeTo} />
+        bill={data?.bill ?? null} currentPrice={data?.unit_price ? Number(data.unit_price) : undefined} initialDrug={changeTo} canTakeBack={totalDispensed > 0 && !isOpen} />
+      {wrongIssue && (
+        <RxChangeDialog open issueId={Number(wrongIssue.id)} canTakeBack partlyGiven={false} givenQty={wrongIssue.net}
+          rx={{ ...rx, original_order: null, drug_name: wrongIssue.drug_name, quantity: wrongIssue.net, unit: wrongIssue.unit }}
+          onOpenChange={(o) => { if (!o) setWrongIssue(null); }} onDone={afterChange} />
+      )}
       {/* The visit's drugs are all given: the HMO patient signs the claims form now (walkthrough, 9 Dec 2026) */}
       <Dialog open={signNow} onOpenChange={setSignNow}>
         <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
@@ -1035,7 +1046,7 @@ function PharmacyChanges({ rx, changes }: { rx: Record<string, any>; changes: an
       {changes.map((c) => (
         <div key={c.id} className="mt-1.5 border-t border-amber-300/50 pt-1.5">
           <p className="font-medium">
-            {c.kind === "not_given" ? "Not given" : c.kind === "amended_after_dispense" ? "Changed after it was given" : "Changed by the pharmacy"}
+            {c.kind === "taken_back" ? "Given by mistake, taken back" : c.kind === "not_given" ? "Not given" : c.kind === "amended_after_dispense" ? "Changed after it was given" : "Changed by the pharmacy"}
             <span className="font-normal text-muted-foreground"> · {c.changed_by_name ?? "staff"} · {c.changed_at ? new Date(c.changed_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span>
           </p>
           {changedFields(c.before, c.after).map((t) => <p key={t}>{t}</p>)}
