@@ -2,6 +2,7 @@ import { CardNumberPrompt, Mrn, setCardNumber } from "@/components/shared/Mrn";
 import { CardDates, CardRenewalPrompt } from "@/components/shared/PatientCard";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { showPaymentNeeded } from "@/lib/pay-first";
+import { VisitDrugs } from "@/components/pharmacy/PrescribedDrug";
 import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/shared/OrderLines";
 import { openScannedNote, ScannedNoteDialog } from "@/components/patient/ScannedNotes";
 import { UploadedNotes } from "@/components/patient/UploadedNotes";
@@ -3362,12 +3363,13 @@ export default function PatientProfile() {
       </Dialog>
       {/* ── Prescribe Dialog ──────────────────────────────────────────── */}
       <Dialog open={rxOpen} onOpenChange={setRxOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Write Prescription</DialogTitle>
             <DialogDescription>Prescribe medication for {fullName}</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
+            <VisitDrugs rxs={activeMeds} title="Prescribed already, not given yet" />
             <div className="space-y-1">
               <Label>Drug Name *</Label>
               <Input
@@ -3437,6 +3439,11 @@ export default function PatientProfile() {
             )}
             <AddAnother label="Add another medicine" disabled={!rxForm.drug_name.trim() || !rxForm.frequency.trim()} onClick={() => { setRxList((l) => [...l, rxForm]); blankRx(); }} />
             <OrderLines title="Medicines to prescribe" onRemove={(i) => setRxList((l) => l.filter((_, x) => x !== i))}
+              onEdit={(i) => {
+                const f = rxList[i], now = rxForm;
+                setRxList((l) => [...l.filter((_, x) => x !== i), ...(now.drug_name.trim() && now.frequency.trim() ? [now] : [])]);
+                setRxForm(f); setDrugSearch("");
+              }}
               lines={rxList.map((f) => [f.drug_name, f.dosage, f.frequency, f.duration, f.route].filter(Boolean).join(" · "))} />
           </div>
           <DialogFooter>

@@ -140,14 +140,18 @@ def purpose_services(conn, p: Dict[str, Any]) -> List[Dict[str, Any]]:
                       ORDER BY name""", (p.get("service_category"), p.get("service_category"), p.get("service_name_like")))
 
 
-def _package_item(conn, encounter: Dict[str, Any], p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """A booking fee paid once in a window (ANC: once per pregnancy), then the follow-up item."""
-    if not p.get("initial_service_id"):
+def _package_item(conn, encounter: Dict[str, Any], p: Dict[str, Any], kind: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """A booking fee paid once in a window (ANC: once per pregnancy), then the follow-up item. The front desk says which it is
+    (client, 19 Dec 2026); left alone, a mother who paid the booking or is on the antenatal register already is a follow-up."""
+    if not p.get("initial_service_id") or kind == "other":
         return None
-    booked = q1(conn, """SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
+    booked = kind in ("follow_up", "review") if kind in ("initial", "follow_up", "review") else q1(conn, """SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
                          WHERE i.patient_id=%s AND i.service_id=%s AND b.status <> 'void' AND i.source_id <> %s
                            AND b.billed_at > now() - (%s || ' days')::interval LIMIT 1""",
-                (encounter["patient_id"], p["initial_service_id"], str(encounter["id"]), str(p.get("follow_up_days") or 280)))
+                (encounter["patient_id"], p["initial_service_id"], str(encounter["id"]), str(p.get("follow_up_days") or 280))) or (p["code"] == "antenatal" and q1(conn, """
+                         SELECT 1 FROM royan_anc_records WHERE patient_id = %s AND status = 'active' AND ended_on IS NULL
+                            AND encounter_id IS DISTINCT FROM %s AND COALESCE(booked_on, created_at::date) > current_date - %s LIMIT 1""",
+                (encounter["patient_id"], encounter["id"], int(p.get("follow_up_days") or 280))))
     svc = _service(conn, p.get("follow_up_service_id") if booked else p["initial_service_id"]) or _service(conn, p["initial_service_id"])
     if not svc:
         return None
@@ -179,7 +183,7 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
                       "category": "consultation", "quantity": 1, "unit_price": c["unit_price"],
                       "source": "consultation", "source_id": str(encounter["id"])})
     if not q1(conn, "SELECT 1 FROM royan_bill_items WHERE source='visit_package' AND source_id=%s", (str(encounter["id"]),)):
-        pkg = _package_item(conn, encounter, p)
+        pkg = _package_item(conn, encounter, p, kind)
         if pkg:
             items.append(pkg)
     if service_ids:

@@ -178,7 +178,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Pick the visit type",
-        body: "Doctor consultation, Specialist clinic (then choose the clinic - its own fee applies), Antenatal, Immunisation, Procedure (then pick from the short list, e.g. circumcision or wound dressing), Lab test only or Scan only. You never pick tests, scans or vaccines here: the lab, Scancare or the nurse add them.",
+        body: "Doctor consultation, Specialist clinic (then choose the clinic - its own fee applies), Antenatal first visit or follow-up (each has its own price), Immunisation, Procedure (then pick from the short list, e.g. circumcision or wound dressing), Lab test only or Scan only. You never pick tests, scans or vaccines here: the lab, Scancare or the nurse add them.",
         anchor: "frontdesk-visit-type",
         action: "observe",
         cue: "What the patient came for decides the bill.",
@@ -393,7 +393,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Doctors and the medical director: change, stop, advise",
-        body: "Every medicine prescribed is listed with the dose and who wrote it. A doctor or the medical director can Change it or Stop it with a reason: the first order is kept, and the pharmacy and the team are told. Advise the team puts your advice on top of the panel and rings the people treating.",
+        body: "Every medicine prescribed is listed with the dose and who wrote it. A doctor or the medical director can Edit it, or Remove or Stop it, with a reason: the first order is kept, and the pharmacy and the team are told. Advise the team puts your advice on top of the panel and rings the people treating.",
         anchor: "emergency-advice",
       },
       {
@@ -542,7 +542,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Write the whole note from the keyboard",
         body:
-          "Enter goes to the next section: Subjective, Objective, Assessment, Plan. Alt and the down arrow, or Tab, or the Next box button, goes to the next box inside a section. Shift+Enter starts a new line. Alt+1 to 4 jump to a section; Alt+M medicine, Alt+L lab, Alt+R scan, Alt+G diagnosis, Alt+T templates. From the Plan it lands on Sign note, and Enter again signs.",
+          "Enter starts a new line in the same box. The ` key, just above Tab, goes to the next section: Subjective, Objective, Assessment, Plan. Tab goes to the next box, Shift+Tab back. Alt+1 to 4 jump to a section; Alt+M medicine, Alt+L lab, Alt+R scan, Alt+G diagnosis, Alt+T templates. From the Plan it lands on Sign note, and Enter again signs.",
         anchor: "soap-keyboard",
         action: "observe",
         cue: "Enter on the finished plan goes to Sign note; Enter again signs.",

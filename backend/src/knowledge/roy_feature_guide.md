@@ -148,7 +148,7 @@ roles: admin, ops, receptionist, management, nurse
 keywords: card renewal, renew card, card expired, new card number, registration expired, dressing, wound dressing, change hmo, change who pays, wrong hmo, shows private, monthly billing, front desk, reception, check in, check-in, checkin, register visit, register encounter, issue ticket, ticket, queue number, walk-in, walk in, arrival, arrived, new visit, display board, queue display, tv screen, doctor on seat, which doctor, assign room, consulting room, room board, pharmacy approval, approve drug, priority, assign a doctor, doctor to a room, doctors today, on seat, visit type, purpose of visit, specialist clinic, antenatal, immunisation visit, procedure, circumcision, lab test only, scan only, rhs, staff patient, royan staff, staff scheme, consultation fee, how much, registration fee, complaint, log a complaint, patient complaint, unhappy patient, emergency, emergency button, accident patient, booked today, appointment patient arrived, other visit, no charge, free visit, card number, back for result, results returning
 
 1. Search for the patient by name, phone or MRN. Try more than one spelling before deciding they are new; **New patient** at the top opens registration.
-2. Pick the patient, then the **visit type**: General consultation, **Specialist clinic** (choose the clinic, so its own fee applies), **Antenatal**, **Immunisation**, **Dressing** (choose major or minor), **Procedure** (e.g. circumcision - booked on today's theatre list, already billed), **Lab test only** or **Scan only**. The fee for that visit is shown before you issue the ticket; new patients also pay registration where the visit type says so (set by Finance on the Fee Schedule).
+2. Pick the patient, then the **visit type**: General consultation, **Specialist clinic** (choose the clinic, so its own fee applies), **Antenatal: first visit** or **Antenatal: follow-up** (each has its own price), **Immunisation**, **Dressing** (choose major or minor), **Procedure** (e.g. circumcision - booked on today's theatre list, already billed), **Lab test only** or **Scan only**. The fee for that visit is shown before you issue the ticket; new patients also pay registration where the visit type says so (set by Finance on the Fee Schedule).
 3. Choose the **Payer**: **Private**, **Monthly billing** (nothing to pay today; one bill at the end of the month), **HMO / Insurance** (the membership number is filled from their record), or **RHS (Staff)** for Royan Hospital staff - billed to the staff scheme, never paid at the till.
 4. **Doctor** (optional): doctors on seat today with their room and how many are waiting. Choosing a doctor fills in their consulting room. Leave it empty to send the patient to triage first.
 5. Set the **Priority** (**Normal**, **Urgent** or **Emergency**) and the chief complaint, then **Register Encounter & Issue Ticket**.
@@ -265,7 +265,7 @@ keywords: emergency, emergency button, accident, unknown patient, unidentified p
 5. Give medicines first and write them after: **Prescribe**, **Drug given**, or **Items from the pharmacy**.
 6. **Say who this is**: find the patient if they have been here before (everything done moves to their record), or type a new patient's details. The visit is billed then.
 7. **End the emergency**: choose how it ended. The visit carries on in the queue. **To fill in when it settles** lists what is still missing; it never stops anybody.
-- The **medical director** and the doctors see every medicine prescribed, with the dose and who wrote it. **Change** and **Stop** ask for a reason; the first order is kept and the pharmacy and the team are told. **Advise** puts advice on top of the panel and rings the people treating. The same Change and Stop are on a ward patient's drugs.
+- The **medical director** and the doctors see every medicine prescribed, with the dose and who wrote it. **Edit** and **Stop** (**Remove** when none was given yet) ask for a reason; the first order is kept and the pharmacy and the team are told. **Advise** puts advice on top of the panel and rings the people treating. The same buttons are on a ward patient's drugs and wherever a doctor prescribes.
 - The medical director needs the doctor role, or the management role with the job title Medical Director (or Chief Medical Director). Other managers see the emergency but cannot change medicines.
 - An emergency is never held for payment.
 - Admin and management change the kinds and suggestions at the bottom of the Emergencies page, with the medical director's approval.
@@ -283,7 +283,8 @@ Write the sections in order: Subjective, Objective, Assessment, Plan. A section 
 3. **Assessment**: click **Add diagnosis** and search in words (for example "malaria"). The ICD-10 code fills itself. You never type a code. This unlocks Plan.
 4. **Plan**: write the plan and use the order bar: **Medication**, **Allergy**, **Immunisation**, **Lab**, **Radiology**, **Procedure**. Orders go out when you sign, or at once with **Send now**.
 5. Click **Sign note**. The note saves first, then the orders go out. You can still change your own note afterwards (**Modify this note**).
-- From the keyboard: **Enter** goes to the next section (Subjective, Objective, Assessment, Plan), then Sign note. **Tab**, **Alt+down arrow** or the **Next box** button goes to the next box inside a section. **Shift+Enter** starts a new line. **Alt+1** to **Alt+4** jump to a section; **Alt+M** medicine, **Alt+L** lab, **Alt+R** scan, **Alt+G** diagnosis, **Alt+T** templates.
+- **Wrong medicine?** Before it is sent, the pencil edits it and the X takes it off. After it is sent it is listed under the order bar (and on the **Prescribe** tab, the **Orders** tab and the patient page's **Prescribe** window) with **Edit** and **Remove**: the pharmacy is told and the bill follows. Once some was given, it is **Stop** instead, and the pharmacy records what comes back.
+- From the keyboard: **Enter** starts a new line in the same box. The **`** key (above Tab) goes to the next section: Subjective, Objective, Assessment, Plan, then Sign note. **Tab** goes to the next box and on into the next section, **Shift+Tab** back; **Alt+down arrow** stays inside the section. **Alt+1** to **Alt+4** jump to a section; **Alt+M** medicine, **Alt+L** lab, **Alt+R** scan, **Alt+G** diagnosis, **Alt+T** templates.
 - Every section has a **Template** button. Your own templates are listed first. To make one, click **New template** in that window.
 - If Objective or Plan is locked, the section says why: no chief complaint, or no diagnosis yet.
 - Guided walkthrough: the **Help** button on the note.
@@ -1071,7 +1072,7 @@ keywords: part payment, pay part, sign receipt, receipt signature, signing table
 - **Unit costs that were missing (9 Dec 2026):** 205 pharmacy batches imported from HOPE as one opening total per drug had no unit cost; they now carry the average cost of the HOPE batches behind that total. Two drugs had no cost anywhere (Dicynone 250mg, Olanzapine 5mg): enter theirs in Stock > Unit costs. Urology's store items without a cost (instruments, gowns, disinfectants, and HOPE's TEST PRODUCT rows) had none in HOPE either: enter them on the item's Pricing tab.
 - **Read aloud:** every Show me how walkthrough has a speaker button at the top of its card; switched on, each step is read out as it opens (remembered on that computer).
 
-## What is new (18 December 2026)
+## What is new (19 December 2026)
 id: whats-new
 menu: What's new (top bar of every page)
 route: none
@@ -1079,6 +1080,9 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Edit or remove a prescribed medicine** wherever a doctor prescribes: the consultation panel, the note's plan, the patient page. The pharmacy is told and the bill follows.
+- **Enter in the SOAP note is a new line** again. The **`** key above Tab goes to the next section, **Tab** to the next box.
+- **Antenatal: first visit / Antenatal: follow-up** are two choices at the front desk, each with its own price.
 - **Antenatal register filled**: the old system's pregnancies, visits, deliveries and babies are on OB-GYN and antenatal; each opens a panel where everything can be corrected, and the doctor orders tests and prescribes. Antenatal patients are on the main queue, the Gynaecology queue and the antenatal queue.
 - **Prices brought up to date**: services charged to patients who pay for themselves are at the hospital's own price as it stood in December 2026 (some had been higher).
 - **Old HMOs switched off**: an HMO not billed in 2026 is no longer offered, and a patient still written on one counts as paying for themselves until the front desk says who pays. On HMO Desk & Coverage, the HMO list, **Switched off** shows them; **Details**, then press **Inactive**, switches one on again and its patients return to it.

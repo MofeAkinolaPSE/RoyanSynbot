@@ -225,8 +225,9 @@ export default function FrontDesk() {
   const missingChoice = (purpose?.needs_specialty && specialty === "auto") ? "Choose the specialist clinic"
     : (purpose?.desk_service_ids?.length && deskServiceIds.length === 0) ? (purposeCode === "dressing" ? "Choose the dressing" : "Choose the procedure")
     : null;
-  const choosePurpose = (code: string) => {
+  const choosePurpose = (code: string, kind = "auto") => {
     setPurposeCode(code);
+    setVisitKind(kind);
     setDeskServiceIds([]);
     const p = purposes.find((x) => x.code === code);
     // The visit type sets the department and the likely care setting; both can still be changed (walkthrough, 8 Dec 2026).
@@ -473,15 +474,18 @@ export default function FrontDesk() {
                 <div className="space-y-1.5">
                   <Label data-tour-id="frontdesk-visit-type">Visit type</Label>
                   <div className="flex flex-wrap gap-1.5">
-                    {purposes.map((p) => (
+                    {/* Antenatal is two visits with two prices, so it is two choices (client, 19 Dec 2026) */}
+                    {purposes.flatMap((p) => p.code === "antenatal"
+                      ? [{ ...p, key: "anc1", kind: "initial", label: `${p.label}: first visit` }, { ...p, key: "anc2", kind: "follow_up", label: `${p.label}: follow-up` }]
+                      : [{ ...p, key: p.code, kind: "auto" }]).map((p) => (
                       <button
-                        key={p.code}
+                        key={p.key}
                         type="button"
                         title={p.description ?? undefined}
-                        onClick={() => choosePurpose(p.code)}
+                        onClick={() => choosePurpose(p.code, p.kind)}
                         className={cn(
                           "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                          purposeCode === p.code
+                          purposeCode === p.code && (p.code !== "antenatal" || visitKind === p.kind)
                             ? "border-primary bg-primary text-primary-foreground shadow-sm"
                             : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10",
                         )}

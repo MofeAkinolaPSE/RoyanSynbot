@@ -100,11 +100,11 @@ export function SoapSectionShell({
           {children}
           <div className="flex justify-end gap-2">
             {/* the cursor stays in the note: pressing this must not count as leaving the box */}
-            {onNextBox && <Button type="button" size="sm" variant="ghost" className="gap-1" title="Alt + ↓" onMouseDown={(e) => e.preventDefault()} onClick={onNextBox}>
+            {onNextBox && <Button type="button" size="sm" variant="ghost" className="gap-1" title="Tab" onMouseDown={(e) => e.preventDefault()} onClick={onNextBox}>
               Next box <ArrowDown className="h-3.5 w-3.5" />
             </Button>}
             {onNext && state.status === "complete" && (
-              <Button type="button" size="sm" variant="outline" className="gap-1" title="Enter" onClick={onNext}>
+              <Button type="button" size="sm" variant="outline" className="gap-1" title="The ` key, above Tab" onClick={onNext}>
                 Continue to {nextLabel} <ChevronRight className="h-3.5 w-3.5" />
               </Button>
             )}

@@ -1,5 +1,6 @@
+import { useState } from "react";
 import {
-  FlaskConical, Pill, Scan, ShieldAlert, Syringe, Stethoscope, X, AlertTriangle, Loader2, Send,
+  Pencil, FlaskConical, Pill, Scan, ShieldAlert, Syringe, Stethoscope, X, AlertTriangle, Loader2, Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -66,6 +67,7 @@ export function PlanOrderBar({
   openKind: OrderKind | null;
   onOpenKind: (kind: OrderKind | null) => void;
 }) {
+  const [editing, setEditing] = useState<DraftOrder | null>(null);
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-3 gap-1.5">
@@ -97,14 +99,16 @@ export function PlanOrderBar({
                 {o.kind}
               </Badge>
               <span className="min-w-0 flex-1 truncate">{o.label}</span>
-              {o.sent ? <span className="shrink-0 font-semibold text-green-700 dark:text-green-400">Sent</span> : <button
+              {o.sent ? <span className="shrink-0 font-semibold text-green-700 dark:text-green-400">Sent</span> : <>
+              {o.edit && <button type="button" aria-label={`Edit ${o.label}`} title="Edit" onClick={() => setEditing(o)} className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"><Pencil className="h-3.5 w-3.5" /></button>}
+              <button
                 type="button"
                 aria-label={`Remove ${o.label}`}
                 onClick={() => onRemove(o.tempId)}
                 className="shrink-0 text-muted-foreground hover:text-destructive"
               >
-                <X className="h-3 w-3" />
-              </button>}
+                <X className="h-3.5 w-3.5" />
+              </button></>}
             </div>
           ))}
           {onSend && orders.some((o) => !o.sent) && (
@@ -133,7 +137,13 @@ export function PlanOrderBar({
           allergies={allergies}
           // the dialog stays open so several items go in one after another (walkthrough, 8 Dec 2026)
           onStage={(o) => onAdd(o)}
+          onUnstage={onRemove}
         />
+      )}
+      {editing && (
+        <OrderDialog key={editing.tempId} kind={editing.kind} open initial={editing} patientSex={patientSex} allergies={allergies}
+          onOpenChange={(v) => !v && setEditing(null)}
+          onStage={(o) => { onRemove(editing.tempId); onAdd(o); }} />
       )}
     </div>
   );

@@ -32,6 +32,8 @@ export interface DraftOrder {
   payload: Record<string, unknown>;
   /** Sent from the plan before the note was signed: signing does not send it again. */
   sent?: boolean;
+  /** What was picked and typed, so the form can open again on it. */
+  edit?: { picked: any; form: Record<string, string> };
 }
 
 export interface SoapDraft {

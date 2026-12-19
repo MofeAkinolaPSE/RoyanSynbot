@@ -633,6 +633,7 @@ def prescription_not_given(prescription_id: int, payload: NotGivenRequest, user=
 
 class DiscontinueRequest(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500)
+    remove: bool = False      # written by mistake and none given: it leaves the list instead of showing as stopped
 
 
 class OpenRequest(BaseModel):
@@ -663,12 +664,19 @@ def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, 
         _only_prescribers(user)
     if rx["status"] in ("cancelled", "returned", "discontinued"):
         raise HTTPException(status_code=409, detail=f"Prescription is already '{rx['status']}'")
+    if payload.remove:
+        from src.fin.db import q1 as _q1, tx as _tx
+        with _tx() as conn:
+            given = _q1(conn, "SELECT 1 FROM royan_dispensing WHERE prescription_id = %s LIMIT 1", (prescription_id,))
+        if given or rx["status"] != "pending":
+            raise HTTPException(status_code=409, detail="Some of it was already given, so it cannot be removed. Stop it instead; the pharmacy records what comes back.")
+    done, word = ("cancelled", "Removed") if payload.remove else ("discontinued", "Stopped")
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     db.table(TABLE_PRESCRIPTIONS).update({
-        "status": "discontinued", "discontinued_at": now, "discontinued_by": user.get("sub"),
+        "status": done, "discontinued_at": now, "discontinued_by": user.get("sub"),
         "discontinue_reason": payload.reason.strip(),
     }).eq("id", prescription_id).execute()
-    audit_event("prescription_discontinued", {"drug": rx.get("drug_name"), "reason": payload.reason.strip()},
+    audit_event("prescription_removed" if payload.remove else "prescription_discontinued", {"drug": rx.get("drug_name"), "reason": payload.reason.strip()},
                 actor_id=user.get("sub"), subject_type="prescription", subject_id=str(prescription_id))
     who = ""
     try:
@@ -676,12 +684,12 @@ def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, 
         who = f" for {(pt[0].get('first_name') or '')} {(pt[0].get('last_name') or '')}".rstrip() if pt else ""
     except Exception:
         pass
-    _notify_pharmacy(f"Stopped by the {by}: {rx.get('drug_name')}{who}", payload.reason.strip(), prescription_id, user.get("sub"), rx.get("prescribed_by") if by == "nurse" else None)
+    _notify_pharmacy(f"{word} by the {by}: {rx.get('drug_name')}{who}", payload.reason.strip(), prescription_id, user.get("sub"), rx.get("prescribed_by") if by == "nurse" else None)
     if rx.get("encounter_id"):
         realtime_hub.publish("encounter_updates", {"event": "prescription_discontinued", "encounter_id": rx["encounter_id"],
                                                    "prescription_id": prescription_id, "drug_name": rx.get("drug_name")})
         from src.services.emergency import drug_changed
-        drug_changed(rx["encounter_id"], user, f"{rx.get('drug_name')} stopped. {payload.reason.strip()}")
+        drug_changed(rx["encounter_id"], user, f"{rx.get('drug_name')} {word.lower()}. {payload.reason.strip()}")
         _advance_after_pharmacy(rx["encounter_id"])
     bill_note = None
     if rx["status"] == "pending" and not rx.get("is_open"):
@@ -692,7 +700,7 @@ def discontinue_prescription(prescription_id: int, payload: DiscontinueRequest, 
             logger.exception("bill after stopping prescription %s: %s", prescription_id, exc)
             bill_note = "The bill could not be changed - the cashier takes it off."
     invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
-    return {"ok": True, "status": "discontinued", "bill_note": bill_note}
+    return {"ok": True, "status": done, "bill_note": bill_note}
 
 
 @router.post("/encounters/{encounter_id}/finish-drugs",
