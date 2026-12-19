@@ -36,6 +36,16 @@ def balance(conn, entity_id: str, patient_id: Any) -> Decimal:
     return money(row["v"])
 
 
+def balances(conn, patient_ids: List[int]) -> Dict[int, float]:
+    """What is on several patients' cards at once, at the hospital (read only: nobody gets a customer record by it)."""
+    if not patient_ids:
+        return {}
+    from src.fin.context import resolve_entity
+    return {int(r["patient_id"]): float(r["v"]) for r in q(conn, """
+        SELECT c.patient_id, SUM(r.amount + r.wht_amount - r.amount_allocated) AS v FROM fin_customer_receipts r JOIN fin_customers c ON c.id = r.customer_id
+        WHERE r.legal_entity_id = %s AND r.status = 'POSTED' AND c.patient_id = ANY(%s) GROUP BY 1""", (resolve_entity(conn, None), list(patient_ids)))}
+
+
 def statement(conn, entity_id: str, patient_id: Any, limit: int = 50) -> Dict[str, Any]:
     """Card balance plus a combined list of loads (receipts) and spends (allocations to bills)."""
     cid = customer_id_for(conn, patient_id)

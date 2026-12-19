@@ -10,9 +10,8 @@ import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/repor
 
 /**
  * Royan's printed documents, laid out like the forms the hospital already uses (finance meeting, 10 Oct 2026):
- *   /hospital/billing/:billId/invoice            the invoice (bill)
+ *   /hospital/billing/:billId/invoice            the invoice: every bill of that visit, each service once
  *   /hospital/billing/:billId/invoice?receipt=ID the receipt for one payment
- *   /hospital/billing/:billId/invoice?visit=1    every bill of that visit on one invoice
  *   /hospital/billing/:billId/invoice?claims=1   the HMO claims form for the visit
  * A Scancare bill prints on Scancare's letterhead - it is Scancare's sale, in Scancare's books.
  */
@@ -139,7 +138,8 @@ export default function HospitalInvoice() {
   // The HMO desk opens this straight from a visit (no bill): /hospital/encounter/:id/claims-form.
   const claims = searchParams.get("claims") === "1" || !!encounterId;
 
-  const wholeVisit = searchParams.get("visit") === "1";
+  // Every invoice, old or new and wherever it is opened from, is the whole visit in the one layout (client, 19 Dec 2026).
+  const wholeVisit = !receiptPaymentId;
   const { data, isLoading, error } = useQuery({
     queryKey: ["hospital-invoice", billId, wholeVisit, !!receiptPaymentId],
     queryFn: () => api.hospital.billing.getInvoice(billId!, wholeVisit, !receiptPaymentId),
@@ -163,6 +163,8 @@ export default function HospitalInvoice() {
   // The letterhead this document prints on. Defaults to the one the document belongs to; the user can override it at
   // print time (null = follow the document). Declared here, before the early returns, so the hook order stays stable.
   const [brandOverride, setBrandOverride] = useState<Brand | null>(null);
+  // The invoice says each service and its sum; the items in it print only when asked for (client, 19 Dec 2026).
+  const [withItems, setWithItems] = useState(false);
 
   if (claims) {
     if (claimsQ.isLoading) return <Loading />;
@@ -186,8 +188,8 @@ export default function HospitalInvoice() {
     return <Receipt bill={bill} items={items ?? []} receipts={receipts} r={r} company={company} patientName={patientName} card={data.card} />;
   }
 
-  // Every item by itself under its heading, with the day it was used, so the patient can check what they are charged for
-  // (client, 17 Dec 2026).
+  // With "Show each item": every item under its heading, with the day it was used, so the patient can check what they are
+  // charged for (client, 17 Dec 2026).
   type Line = { label: string; code?: string; more?: string; on?: string; rate: number; qty: number; amount: number; pays?: string; head?: boolean };
   let line = 0;
   // an HMO patient can pay for one service themselves: each line says whose it is (client, 17 Dec 2026)
@@ -213,10 +215,22 @@ export default function HospitalInvoice() {
   };
   const grouped = laid(items ?? [], true);
   const card = data.card as { before: number; used: number; now: number } | null;
-  const owing = num(bill.outstanding);
+  // An inpatient: the deposit and what was paid on admission are the amount paid; OPD's money is said apart (client, 19 Dec 2026).
+  const stay = data.stay_paid as { opd: number; deposit: number; total: number; balance: number; left: number; payments: any[] } | null;
+  const owing = stay ? stay.balance : num(bill.outstanding), paid = stay ? stay.total : num(bill.amount_paid);
   const billNumbers = String(bill.bill_number ?? "").split(", ");
   const regId = `${company === "SCANCARE" ? "SC" : "RO"}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
   const cell = "border border-gray-500 px-2 py-1";
+  const sumRow = (label: string, value: string) => (
+    <tr className="break-inside-avoid"><td className={cell} colSpan={5}><span className="float-right">{label}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{value}</td></tr>
+  );
+  const services = (lines: Line[]) => lines.filter((g) => g.head).map((g, i) => (
+    <tr key={i} className="break-inside-avoid">
+      <td className={`${cell} text-center`}>{i + 1}</td>
+      <td className={cell} colSpan={4}>{g.label}</td>
+      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
+    </tr>
+  ));
   const rowsOf = (lines: Line[]) => lines.map((g, i) => g.head ? (
     <tr key={i} className="break-after-avoid bg-gray-50 font-semibold">
       <td className={cell} colSpan={5}>{g.label}</td>
@@ -237,7 +251,9 @@ export default function HospitalInvoice() {
 
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
-      <Toolbar label="Print invoice" brand={company} onBrand={setBrandOverride} />
+      <Toolbar label="Print invoice" brand={company} onBrand={setBrandOverride}>
+        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={withItems} onChange={(e) => setWithItems(e.target.checked)} />Show each item</label>
+      </Toolbar>
       <Sheet>
         <Letterhead company={company} />
         <div className="border border-gray-500 mb-3">
@@ -267,10 +283,12 @@ export default function HospitalInvoice() {
           <thead className="bg-gray-100">
             <tr className="whitespace-nowrap">
               <th className={`${cell} text-center`}>S/N</th>
-              <th className={`${cell} text-left`}>Date</th>
-              <th className={`${cell} text-left`}>Item</th>
-              <th className={`${cell} text-right`}>Rate (₦)</th>
-              <th className={`${cell} text-center`}>Qty</th>
+              {withItems ? <>
+                <th className={`${cell} text-left`}>Date</th>
+                <th className={`${cell} text-left`}>Item</th>
+                <th className={`${cell} text-right`}>Rate (₦)</th>
+                <th className={`${cell} text-center`}>Qty</th>
+              </> : <th className={`${cell} text-left`} colSpan={4}>Service</th>}
               <th className={`${cell} text-right`}>Amount (₦)</th>
             </tr>
           </thead>
@@ -278,7 +296,7 @@ export default function HospitalInvoice() {
             <tr><td className={`${cell} font-semibold italic`} colSpan={6}>{admitted ? "Inpatient Charges" : "Outpatient Charges"}</td></tr>
             {grouped.length === 0 ? (
               <tr><td colSpan={6} className={`${cell} text-center text-gray-500`}>No charges recorded</td></tr>
-            ) : rowsOf(grouped)}
+            ) : withItems ? rowsOf(grouped) : services(grouped)}
             <tr className="font-semibold">
               <td className={cell} colSpan={5}><span className="float-right">Total</span></td>
               <td className={`${cell} text-right whitespace-nowrap`}>{naira(bill.total_amount)}</td>
@@ -292,8 +310,10 @@ export default function HospitalInvoice() {
             {(num(bill.hmo_covered) > 0 || num(bill.discount) > 0) && (
               <tr className="font-semibold"><td className={cell} colSpan={5}><span className="float-right">Patient pays</span></td><td className={`${cell} text-right`}>{naira(bill.patient_due ?? bill.patient_balance)}</td></tr>
             )}
-            <tr className="break-inside-avoid"><td className={cell} colSpan={5}><span className="float-right">Amount Paid</span></td><td className={`${cell} text-right whitespace-nowrap`}>{num(bill.amount_paid) > 0 ? "-" : ""}{naira(bill.amount_paid)}</td></tr>
+            {stay && stay.opd > 0 && sumRow("Paid at OPD, before admission", `-${naira(stay.opd)}`)}
+            {sumRow(stay ? "Amount Paid (deposit and on admission)" : "Amount Paid", `${paid > 0 ? "-" : ""}${naira(paid)}`)}
             <tr className="break-inside-avoid bg-gray-100 text-base font-bold"><td className={cell} colSpan={5}><span className="float-right">{owing > 0 ? "Balance to pay" : "Balance"}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{naira(owing)}</td></tr>
+            {stay && stay.left > 0 && sumRow("Deposit left over, on the patient card", naira(stay.left))}
           </tbody>
         </table>
 
@@ -303,7 +323,16 @@ export default function HospitalInvoice() {
             <p className="font-semibold">{amountInWords}</p>
             {billNumbers.length > 1 && <p className="mt-2 text-xs text-gray-600">Covers bills {billNumbers.join(", ")}</p>}
           </div>
-          {card && (
+          {stay && paid > 0 && (
+            <table className="min-w-[270px] border-collapse text-sm">
+              <tbody>
+                <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>What was paid on admission</td></tr>
+                {stay.deposit > 0 && <tr><td className={cell}>Deposit (patient card)</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(stay.deposit)}</td></tr>}
+                {stay.payments.map((p, i) => <tr key={i}><td className={cell}>{day(p.at)}, {method(p.method)}</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(p.amount)}</td></tr>)}
+              </tbody>
+            </table>
+          )}
+          {card && !stay && (
             <table className="min-w-[270px] border-collapse text-sm">
               <tbody>
                 <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>Patient Card</td></tr>

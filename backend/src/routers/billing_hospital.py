@@ -1375,6 +1375,17 @@ def _explain_lines(items: list[dict]) -> list[dict]:
     return out
 
 
+_BILL_SUMS = (("consultation_fee", "consultation", None), ("ward_charges", "ward", None), ("lab_charges", "lab", None), ("pharmacy_charges", "pharmacy", None),
+              ("procedure_charges", "procedure", None), ("miscellaneous", "misc", "Hospital Services"))
+
+
+def _lines_from_sums(bill: dict) -> list[dict]:
+    """A bill of the old system has no items, only a sum for each kind of charge: those are its lines on the invoice."""
+    return [{"description": heading or f"{category.capitalize()} charges", "heading": heading, "category": category, "quantity": 1, "unit_price": _num(bill.get(column)),
+             "gross_amount": _num(bill.get(column)), "covered_amount": 0.0, "patient_amount": _num(bill.get(column)), "used_at": bill.get("billed_at")}
+            for column, category, heading in _BILL_SUMS if _num(bill.get(column)) > 0]
+
+
 def _card_on_invoice(bill: dict, payments: list[dict]) -> Optional[dict]:
     """The patient's card beside the bill (client, 19 Dec 2026): what is on it now and what these bills took from it.
     None when there is nothing to say, or the bill is Scancare's (the card is for the hospital)."""
@@ -1401,7 +1412,7 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     the print layout needs in one request rather than the frontend stitching
     together bill + patient + encounter + payments itself."""
     bill = _bill_with_amounts(_get_bill(bill_id))
-    ids = [bill_id]
+    ids, each = [bill_id], [bill]
 
     patient = db.table(TABLE_PATIENTS).select("*").eq("id", bill.get("patient_id")).limit(1).execute()
     patient_row = patient.data[0] if patient.data else {}
@@ -1416,15 +1427,16 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
             admitted = _encounter_admitted(encounter_row)
     # A stay prints whole: every bill of this company on it, not only the one that was opened (client, 17 Dec 2026). So does
     # an outpatient visit when its one invoice is asked for (client, 18 Dec 2026).
-    if (admitted or visit) and bill.get("encounter_id") and bill.get("status") != "void":
+    # A month's bill is an invoice by itself: it holds several visits.
+    if (admitted or (visit and not bill.get("monthly_bill_at"))) and bill.get("encounter_id") and bill.get("status") != "void":
         all_of = [_bill_with_amounts(b) for b in db.table(TABLE_BILLING).select("*").eq("encounter_id", bill["encounter_id"])
                   .eq("entity", bill.get("entity") or "ROYAN").order("id").execute().data or [] if b.get("status") != "void"]
         if len(all_of) > 1:
-            ids = [b["id"] for b in all_of]
+            ids, each = [b["id"] for b in all_of], all_of
             bill = {**bill, "bill_number": ", ".join(b["bill_number"] for b in all_of),
                     **{k: round(sum(_num(b.get(k)) for b in all_of), 2)
                        for k in ("total_amount", "discount", "hmo_covered", "patient_balance", "patient_due", "amount_paid", "outstanding")}}
-        if admitted and so_far:
+        if admitted and so_far and not encounter_row.get("external_source"):      # a stay of the old system is closed: its bill is as it was
             # What the stay has used since is on the same invoice, under the same headings and in the one total (client, 19 Dec
             # 2026: two totals, and the balance left the bed and the nursing out). It is billed when the money is taken.
             from src.services import stay_billing
@@ -1438,11 +1450,18 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     payments = db.table(TABLE_PAYMENTS).select("*").in_("billing_id", ids).order("received_at").execute()
 
     people = _people([bill.get("billed_by")] + [p.get("received_by") for p in (payments.data or [])])
+    itemised = {i["billing_id"] for i in items.data or []}
+    plain = [line for b in each if b["id"] not in itemised for line in _lines_from_sums(b)]
+    card, stay_paid = _card_on_invoice(bill, payments.data or []), None
+    if admitted and so_far and not encounter_row.get("external_source") and bill.get("status") != "void" and (bill.get("entity") or "ROYAN") == "ROYAN":
+        from src.services import stay_billing
+        stay_paid = stay_billing.paid_on_stay(int(bill["encounter_id"]), payments.data or [], (card or {}).get("now") or 0.0, _num(bill.get("outstanding")))
     return {
         "bill": bill,
-        "items": _explain_lines([*(items.data or []), *open_items]),
+        "stay_paid": stay_paid,
+        "items": [*_explain_lines([*(items.data or []), *open_items]), *plain],
         "payments": payments.data or [],
-        "card": _card_on_invoice(bill, payments.data or []),
+        "card": card,
         "patient": patient_row,
         "encounter": {**encounter_row, "admitted": admitted} if encounter_row else None,
         "not_billed": round(sum(_num(i["gross_amount"]) for i in open_items), 2),      # of the total, what is on no bill yet

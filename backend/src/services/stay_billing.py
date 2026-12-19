@@ -152,7 +152,11 @@ def running_bill(encounter_id: int) -> Dict[str, Any]:
               for k, label, about in KINDS if (mine := [x for x in lines if x["kind"] == k])]
     total = round(sum(x["total"] for x in lines), 2)
     on_bills = round(sum(x["total"] for x in lines if x["state"] != "open"), 2)
-    return {"groups": groups, "total": total, "on_bills": on_bills, "not_billed": round(total - on_bills, 2), "paid": round(paid, 2),
+    from src.fin import wallet
+    with tx() as conn:
+        pid = (q1(conn, "SELECT patient_id FROM royan_encounters WHERE id = %s", (encounter_id,)) or {}).get("patient_id")
+        deposit = wallet.balances(conn, [pid]).get(pid, 0.0) if pid else 0.0
+    return {"deposit": round(deposit, 2), "groups": groups, "total": total, "on_bills": on_bills, "not_billed": round(total - on_bills, 2), "paid": round(paid, 2),
             "bills": stay_bills(encounter_id), "hmo_covered": float(owed["hmo"]), "discount": float(owed["discount"]), "asked": asked,
             "asked_total": round(sum(a["total"] for a in asked), 2),
             "no_room_rate": any(x["kind"] == "room" and not x["priced"] for x in lines)}
@@ -181,7 +185,10 @@ def open_stays() -> List[Dict[str, Any]]:
                          WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') p ON TRUE
                     WHERE b.encounter_id = ANY(%s) AND b.status NOT IN ('void', 'waived', 'written_off') GROUP BY 1""",
                     ([s["encounter_id"] for s in stays],))}
+        from src.fin import wallet
+        cards = wallet.balances(conn, [s["patient_id"] for s in stays])
         for s in stays:
+            s["deposit"] = round(cards.get(s["patient_id"], 0.0), 2)
             s["to_pay"] = round(owed.get(int(s["encounter_id"]), 0.0), 2)
     return stays
 
@@ -209,6 +216,38 @@ def stay_bills(encounter_id: int) -> List[Dict[str, Any]]:
         for k in ("patient_balance", "hmo_covered", "amount_paid", "outstanding"):
             r[k] = round(float(r[k] or 0), 2)
     return rows
+
+
+def came_in(conn, encounter_id: int) -> Optional[dt.datetime]:
+    """When the patient was admitted: the bed's time, a stay carried over from Hope, or (bed freed since) the nights billed."""
+    return q1(conn, """SELECT LEAST(
+        (SELECT min(admitted_at) FROM royan_beds WHERE current_encounter_id = %(e)s),
+        (SELECT min(COALESCE(first_admitted_at, admitted_at))::timestamptz FROM royan_ward_stay_history WHERE encounter_id = %(e)s),
+        (SELECT to_timestamp(min(split_part(source_id, ':', 3)::bigint)) FROM royan_bill_items
+          WHERE source = %(room)s AND source_id LIKE %(e)s || ':%%' AND split_part(source_id, ':', 3) ~ '^[0-9]+$')) AS at""",
+              {"e": str(encounter_id), "room": ROOM})["at"]
+
+
+def paid_on_stay(encounter_id: int, payments: List[Dict[str, Any]], on_card: float, outstanding: float) -> Dict[str, Any]:
+    """What an inpatient has paid, as the cashier reads it (client, 19 Dec 2026): the deposit (money put on the patient card)
+    and what was paid on admission count together; what was paid at OPD before the admission stands apart. The deposit still
+    on the card is taken off the balance, though it is drawn only when the bill is settled."""
+    with tx() as conn:
+        since = came_in(conn, encounter_id)
+    def at(p):
+        v = p["received_at"]
+        v = v if isinstance(v, dt.datetime) else dt.datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        return v if v.tzinfo else v.replace(tzinfo=dt.timezone.utc)
+    stand = [p for p in payments if (p.get("status") or "posted") != "void" and p.get("payment_method") not in ("waiver", "hmo")]
+    before = [p for p in stand if since and p.get("received_at") and at(p) < since]
+    during = [p for p in stand if p not in before]
+    drawn = sum(float(p["amount"]) for p in during if p.get("payment_method") == "wallet")
+    direct = [p for p in during if p.get("payment_method") != "wallet"]
+    deposit = round(on_card + drawn, 2)
+    return {"opd": round(sum(float(p["amount"]) for p in before), 2), "deposit": deposit,
+            "payments": [{"at": p["received_at"], "method": p["payment_method"], "amount": float(p["amount"]), "receipt_number": p.get("receipt_number")} for p in direct],
+            "total": round(deposit + sum(float(p["amount"]) for p in direct), 2),
+            "balance": round(max(outstanding - on_card, 0), 2), "left": round(max(on_card - outstanding, 0), 2)}
 
 
 def open_items(encounter_id: int, entity: str = "ROYAN") -> List[Dict[str, Any]]:

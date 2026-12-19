@@ -614,7 +614,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   </div>
                   {bill.entity !== "SCANCARE" && bill.patient_id && walletData && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm" data-tour-id="billing-patient-card">
-                      <span className="flex items-center gap-1.5"><Wallet className="h-4 w-4 text-primary" />Patient card <b className="tabular-nums">{naira(walletBalance)}</b>
+                      <span className="flex items-center gap-1.5"><Wallet className="h-4 w-4 text-primary" />{stay ? "Deposit (patient card)" : "Patient card"} <b className="tabular-nums">{naira(walletBalance)}</b>
                         {walletBalance > 0 && outstanding > 0 && <span className="text-xs text-muted-foreground">{walletBalance >= outstanding ? `${naira(walletBalance - outstanding)} left after this bill` : `${naira(outstanding - walletBalance)} still to pay after it`}</span>}
                       </span>
                       {walletBalance > 0 && isOpen && outstanding > 0
@@ -622,7 +622,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                             const all = walletBalance >= outstanding;
                             setPaymentFormOpen(true); setLater([]); setHow(all ? "full" : "part");
                             setPaymentForm((f) => ({ ...f, payment_method: "wallet", amount: all ? "" : String(walletBalance) }));
-                          }}>Pay from the card</Button>
+                          }}>{stay ? "Use the deposit" : "Pay from the card"}</Button>
                         : <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setTab("account")}>Open the card</Button>}
                     </div>
                   )}
