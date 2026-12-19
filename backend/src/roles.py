@@ -28,9 +28,9 @@ ROLE_CATALOG: List[Dict[str, Any]] = [
      "about": "Dispensing and the pharmacy's pages like a pharmacist; selling prices, drug details and the HMO brand lists are "
               "the pharmacist's. A lower price for a patient is a discount request an admin approves."},
     {"key": "lab", "label": "Laboratory", "team": "Laboratory",
-     "about": "Lab worklist: samples, results and verification."},
+     "about": "Lab worklist: samples, results and verification. Removes a wrong or repeated test that has no verified result yet."},
     {"key": "lab_senior", "label": "Senior Lab Attendant", "team": "Laboratory",
-     "about": "Everything the Laboratory role does, and may remove a test: the order and its results leave the patient's record "
+     "about": "Everything the Laboratory role does, and may remove a test even after its result is verified: the order and its results leave the patient's record "
               "and the charge comes off the bill. Laboratory is ticked with it."},
     {"key": "radiology", "label": "Radiology", "team": "Radiology",
      "about": "Imaging worklist and report entry."},

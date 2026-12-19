@@ -1,5 +1,5 @@
-"""Taking an entry off a patient's record (walkthrough, 9 Dec 2026): admin and management, and the laboratory's senior
-attendant for a lab test (client, 18 Dec 2026).
+"""Taking an entry off a patient's record (walkthrough, 9 Dec 2026): admin and management, and the laboratory for a
+lab test: a wrong one or one ordered twice (client, 19 Dec 2026). A verified result is taken off by the Senior Lab Attendant.
 
   POST /clinical/records/remove           {kind, id, reason}  archive the entry and everything under it, then delete it
   GET  /clinical/records/charge?order_id=  the bill a lab test is on, and whether it can come off
@@ -29,7 +29,9 @@ from src.middleware import require_role
 
 router = APIRouter(prefix="/clinical/records", tags=["Clinical records - removing test entries"])
 ROLES = ("admin", "management")
-LAB_REMOVERS = (*ROLES, "lab_senior")
+LAB_SENIORS = (*ROLES, "lab_senior")
+LAB_REMOVERS = (*LAB_SENIORS, "lab")
+VERIFIED = "This test has a verified result, which the doctor may have read. The Senior Lab Attendant or an admin removes it. A wrong value is corrected with Amend Result."
 
 # kind -> (table, label sql, [(child table, fk column, [(grandchild table, fk column)])]); parents first, children after
 KINDS: Dict[str, Dict[str, Any]] = {
@@ -75,6 +77,13 @@ _SETTLED = {"paid": "Money was received on bill {b}. The cashier voids the recei
             "claimed": "Bill {b} was already claimed from the HMO. Finance withdraws the claim first, then the test can be removed."}
 
 
+def _kept_for_senior(conn, order_id: int, user: Dict[str, Any]) -> bool:
+    """A verified result is part of the patient's record: the rest of the laboratory cannot take it off."""
+    from src.fin.db import q1
+    return not (set(user.get("roles") or []) & set(LAB_SENIORS)) and bool(
+        q1(conn, "SELECT 1 AS x FROM royan_lab_results WHERE lab_order_id = %s AND verified_at IS NOT NULL LIMIT 1", (order_id,)))
+
+
 def removal_message(charge: Dict[str, Any]) -> str:
     return _SETTLED.get(charge.get("why") or "", "Bill {b} is settled. Finance changes the bill first, then the test can be removed."
                         ).format(b=charge.get("bill_number"))
@@ -98,6 +107,8 @@ def _take_off_bill(charge: Dict[str, Any], label: str, user: Dict[str, Any]) -> 
 def removal_charge(order_id: int, user=Depends(require_role(*LAB_REMOVERS))):
     from src.fin.db import tx
     with tx() as conn:
+        if _kept_for_senior(conn, order_id, user):
+            return {"state": "verified", "message": VERIFIED}
         c = lab_charge(conn, order_id)
     return {**c, "message": removal_message(c) if c["state"] == "settled" else None}
 
@@ -119,7 +130,7 @@ def remove_record(body: RemoveBody, user=Depends(require_role(*LAB_REMOVERS))):
     from src.fin.db import ex, q1, tx
     boss = bool(set(user.get("roles") or []) & set(ROLES))
     if not boss and (body.kind != "lab" or body.keep_charge):
-        raise HTTPException(status_code=403, detail="The Senior Lab Attendant removes lab tests; admin or management removes this")
+        raise HTTPException(status_code=403, detail="The laboratory removes lab tests; admin or management removes this")
     k = KINDS[body.kind]
     table = k["table"]
     who = user.get("name") or user.get("email") or user.get("sub")
@@ -129,6 +140,8 @@ def remove_record(body: RemoveBody, user=Depends(require_role(*LAB_REMOVERS))):
             order = q1(conn, "SELECT test_name FROM royan_lab_orders WHERE id = %s", (body.id,))
             if not order:
                 raise HTTPException(status_code=404, detail="That test is not on the record (already removed?)")
+            if _kept_for_senior(conn, body.id, user):
+                raise HTTPException(status_code=403, detail=VERIFIED)
             charge = lab_charge(conn, body.id)
         if charge["state"] == "settled" and not body.keep_charge:
             raise HTTPException(status_code=409, detail=removal_message(charge))

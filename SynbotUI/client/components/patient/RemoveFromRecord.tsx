@@ -1,6 +1,6 @@
 /**
- * Taking an entry off a patient's record (walkthrough, 9 Dec 2026): admin and management, and the Senior Lab Attendant for
- * a lab test (client, 18 Dec 2026), which also comes off its unpaid bill.
+ * Taking an entry off a patient's record (walkthrough, 9 Dec 2026): admin and management, and the laboratory for a lab test
+ * (client, 19 Dec 2026; a verified result only the Senior Lab Attendant), which also comes off its unpaid bill.
  *
  * A real patient was used for training and filler tests landed on their record. Remove takes the entry (and its
  * results) out of every list and report; it is kept whole with who removed it and why, and can be put back.
@@ -21,7 +21,7 @@ const WHAT: Record<RemovableKind, string> = { lab: "lab test and its results", s
 
 export function useCanRemoveRecords(kind?: RemovableKind) {
   const { roles } = useAuth();
-  return roles.some((r) => ROLES.includes(r) || (kind === "lab" && r === "lab_senior"));
+  return roles.some((r) => ROLES.includes(r) || (kind === "lab" && (r === "lab" || r === "lab_senior")));
 }
 const LAB_REASONS = ["Ordered by mistake", "Ordered twice", "Wrong patient", "Wrong test"];
 
@@ -37,7 +37,7 @@ export function RemoveFromRecordButton({ kind, id, label, onRemoved, className }
   const [keepCharge, setKeepCharge] = useState(false);
   const bill = useQuery({ queryKey: ["removal-charge", String(id)], queryFn: () => api.hospital.billing.removalCharge(id), enabled: open && lab, staleTime: 0 });
   const c = bill.data;
-  const blocked = lab && (!c || (c.state === "settled" && !keepCharge));
+  const blocked = lab && (!c || c.state === "verified" || (c.state === "settled" && !keepCharge));
   const m = useMutation({
     mutationFn: () => api.hospital.billing.removeRecordEntry(kind, id, reason.trim(), keepCharge),
     onSuccess: (r) => {
@@ -65,10 +65,10 @@ export function RemoveFromRecordButton({ kind, id, label, onRemoved, className }
                 {bill.isError ? <p className="text-red-700">{(bill.error as any)?.message || "Could not check the bill."}</p>
                   : !c ? <p className="text-muted-foreground">Checking the bill…</p>
                   : c.state === "open" ? <p className="rounded-md border px-3 py-2">₦{Number(c.amount ?? 0).toLocaleString()} comes off bill {c.bill_number}{c.other_lines ? "; the other charges stay." : ", which is then void."}</p>
-                  : c.state === "settled" ? (
+                  : c.state === "settled" || c.state === "verified" ? (
                     <div className="space-y-2 rounded-md border border-amber-400 bg-amber-50 px-3 py-2 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
                       <p>{c.message}</p>
-                      {boss && <label className="flex items-center gap-2"><input type="checkbox" checked={keepCharge} onChange={(e) => setKeepCharge(e.target.checked)} />Remove the test and leave the bill as it is</label>}
+                      {boss && c.state === "settled" && <label className="flex items-center gap-2"><input type="checkbox" checked={keepCharge} onChange={(e) => setKeepCharge(e.target.checked)} />Remove the test and leave the bill as it is</label>}
                     </div>
                   ) : <p className="text-muted-foreground">It is not on any bill.</p>}
                 <div className="flex flex-wrap gap-1.5">{LAB_REASONS.map((r) => (

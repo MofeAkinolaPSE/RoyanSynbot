@@ -436,7 +436,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Order #{order.id} · Ordered {elapsed(order.ordered_at)} ago
-                    {/* admin, management and the Senior Lab Attendant take a test off the record and its bill (client, 18 Dec 2026) */}
+                    {/* the laboratory takes a wrong test, or one ordered twice, off the record and its bill (client, 19 Dec 2026) */}
                     <RemoveFromRecordButton kind="lab" id={order.id} label={order.test_name ?? `Lab order #${order.id}`} onRemoved={onClose}
                       className="ml-2 h-6 gap-1 px-2 text-xs text-red-600 hover:bg-red-50 hover:text-red-700" />
                   </p>
