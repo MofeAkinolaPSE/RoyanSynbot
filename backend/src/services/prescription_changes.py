@@ -16,8 +16,9 @@ The bill follows:
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, List
 
 from fastapi import HTTPException
 
@@ -25,6 +26,8 @@ from src.constants import TABLE_PRESCRIPTIONS
 from src.db import audit_event, db
 
 FIELDS = ("drug_name", "formulary_id", "dosage", "frequency", "duration", "route", "quantity", "unit", "special_instructions")
+logger = logging.getLogger(__name__)
+
 ROUTES = ("oral", "iv", "im", "sc", "topical", "inhaled", "sublingual", "rectal", "other")
 
 
@@ -59,6 +62,19 @@ def _follow_bill(rx_id: int, after: Optional[Dict[str, Any]], user: Dict[str, An
     if not line:
         return "Not billed yet - the cashier bills it as changed." if after else "It was not billed yet."
     old_amount = float(line["quantity"] or 0) * float(line["unit_price"] or 0)
+    if line["has_payment"] or line["status"] == "paid":
+        # changed before, after it was paid: a difference nobody paid yet is dropped and worked out again, one paid counts
+        from src.fin.db import q, tx
+        with tx() as conn:
+            extra = q(conn, """SELECT b.id, b.status, i.quantity * i.unit_price AS amount,
+                                      EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void') AS has_payment
+                               FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                               WHERE i.source = 'prescription_change' AND i.source_id LIKE %s AND b.status <> 'void'""", (f"{rx_id}:%",))
+        for e in extra:
+            if e["has_payment"] or e["status"] == "paid":
+                old_amount += float(e["amount"] or 0)
+            else:
+                void_bill(int(e["id"]), VoidRequest(reason=f"Changed again: {why}"), user)
     new_price = _price(after.get("formulary_id"), after.get("drug_name")) if after else 0.0
     new_amount = float(after.get("quantity") or 0) * new_price if after else 0.0
     if not line["has_payment"] and line["status"] not in ("paid",):
@@ -75,6 +91,7 @@ def _follow_bill(rx_id: int, after: Optional[Dict[str, Any]], user: Dict[str, An
                                                                      add=add, reason=f"Pharmacy: {why}"), user)
         return f"Bill {line['bill_number']} revised: now {out['bill'].get('bill_number')} (unpaid)."
     diff = round(new_amount - old_amount, 2)
+    _name_on_paid_line(line, after)
     if diff > 0.009:
         out = create_coverage_bill(line["encounter_id"], int(line["patient_id"]),
                                    [{"description": f"{after['drug_name']} - difference (changed from {line['description']})",
@@ -83,9 +100,40 @@ def _follow_bill(rx_id: int, after: Optional[Dict[str, Any]], user: Dict[str, An
                                    user, stage="services", notes=f"Pharmacy change: {why}")
         return f"Bill {line['bill_number']} was already paid: extra bill {out['bill'].get('bill_number')} for ₦{diff:,.2f}."
     if diff < -0.009:
-        return (f"Bill {line['bill_number']} was already paid: ₦{-diff:,.2f} less than paid - refund it or keep it as "
-                "credit at the cashier.")
+        tell(None, f"₦{-diff:,.2f} to refund or keep as credit", f"Bill {line['bill_number']}: {line['description']} "
+             + (f"was changed to {after['drug_name']} x {float(after['quantity']):g}" if after else "came back") + f" after it was paid. This is the total for this medicine, counting any earlier change. {why}", user, ("cashier",),
+             bill_id=line["billing_id"])
+        return (f"Bill {line['bill_number']} was already paid: ₦{-diff:,.2f} less than paid in all - refund it or keep it as "
+                "credit at the cashier, who has been told.")
     return f"Bill {line['bill_number']} unchanged (same amount)."
+
+
+def _name_on_paid_line(line: Dict[str, Any], after: Optional[Dict[str, Any]]) -> None:
+    """A paid bill keeps its amounts; the line says what the patient has in the end, and what it was."""
+    from src.fin.db import ex, tx
+    text = str(line["description"] or "")
+    was = text.split(" (was ", 1)[1].split(")")[0] if " (was " in text else text
+    if after is None:
+        now = f"{text} (came back)"
+    else:
+        now = f"{after['drug_name']} (was {was})" if (after.get("drug_name") or "").lower() != was.lower() else was
+    if now != text:
+        with tx() as conn:
+            ex(conn, "UPDATE royan_bill_items SET description = %s WHERE id = %s", (now[:500], line["item_id"]))
+
+
+def tell(rx: Optional[Dict[str, Any]], title: str, body: str, user: Dict[str, Any], roles: tuple = (), bill_id: Any = None) -> None:
+    """The doctor who wrote it (rx), and these roles, hear of a change. Never stops the change itself."""
+    try:
+        from src.fin.db import q, tx
+        from src.services.staff_workspace import notify
+        with tx() as conn:
+            ids = [r["id"] for r in q(conn, "SELECT id::text AS id FROM royan_users WHERE is_active AND (roles && %s::text[] OR id::text = %s)",
+                                      (list(roles), str((rx or {}).get("prescribed_by") or "")))]
+            notify(conn, ids, "prescription_changed", "action", title, body, link_type="bill" if bill_id else "prescription",
+                   link_id=str(bill_id or (rx or {}).get("id") or ""), actor=user.get("sub"))
+    except Exception as exc:
+        logger.warning("Could not tell staff about a changed drug: %s", exc)
 
 
 def _record(rx_id: int, kind: str, reason: str, before: Dict[str, Any], after: Optional[Dict[str, Any]], bill_note: str,
@@ -203,7 +251,145 @@ def amend_given(rx: Dict[str, Any], changes: Dict[str, Any], reason: str, user: 
             {**after, "put_back": put_back if restock else [], "given": issued, "restocked": restock}, bill_note, user)
     audit_event("prescription_amended_after_dispense", {"before": before, "after": after, "reason": reason, "bill": bill_note, "restocked": restock},
                 actor_id=user.get("sub"), subject_type="prescription", subject_id=str(rx["id"]))
+    if stock_moves:
+        tell(rx, f"Changed after it was given: {before['drug_name']}", f"Now {after['drug_name']} x {after['quantity']:g}. {reason}", user)
     return {"ok": True, "before": before, "after": after, "bill_note": bill_note}
+
+
+def take_back(rx: Dict[str, Any], reason: str, user: Dict[str, Any], restock: bool = True) -> Dict[str, Any]:
+    """Given by mistake, and nothing is given in its place (client, 19 Dec 2026): all of it comes back, the charge goes, and the
+    prescription is closed as returned. What was given, by whom and why it came back stay on record."""
+    from src.fin.db import ex, q, tx
+    if rx.get("external_source"):
+        raise HTTPException(status_code=409, detail="This was given in Hope - its record is kept as it was")
+    if rx.get("is_open"):
+        raise HTTPException(status_code=409, detail="A ward drug is given shift by shift - change the issue that was wrong")
+    if rx.get("status") not in ("dispensed", "partially_dispensed"):
+        raise HTTPException(status_code=409, detail="None of it has been given")
+    if not {str(r).lower() for r in user.get("roles") or []} & {"pharmacist", "admin"}:
+        raise HTTPException(status_code=403, detail="It has been given: only the pharmacist can take it back")
+    before, me = _snapshot(rx), user.get("sub") or "pharmacy"
+    bill_note = _follow_bill(int(rx["id"]), None, user, reason)
+    put_back: List[Dict[str, Any]] = []
+    with tx() as conn:
+        rows = q(conn, """SELECT d.*, COALESCE((SELECT SUM(r.quantity_returned) FROM royan_sales_returns r WHERE r.dispensing_id = d.id), 0) AS returned
+                          FROM royan_dispensing d WHERE d.prescription_id = %s AND d.quantity_dispensed > 0 ORDER BY d.id FOR UPDATE OF d""", (rx["id"],))
+        for r in rows:
+            put_back += _back(conn, r, float(r["quantity_dispensed"]) - float(r["returned"]), me, reason, restock)
+        ex(conn, """UPDATE royan_prescriptions SET status = 'returned', not_given_reason = %s, modified_at = now(), modified_by = %s, modification_reason = %s,
+                     original_order = COALESCE(original_order, %s::jsonb) WHERE id = %s""", (reason, me, reason, json.dumps(before, default=str), rx["id"]))
+    _to_books(put_back, [], me)
+    _record(int(rx["id"]), "taken_back", reason, {**before, "given": [{"drug_name": r["drug_name"], "quantity": float(r["quantity_dispensed"]),
+            "batch_number": r["batch_number"], "dispensed_at": r["dispensed_at"], "dispensed_by": r["dispensed_by"]} for r in rows]}, None, bill_note, user)
+    audit_event("prescription_taken_back", {"drug": rx.get("drug_name"), "reason": reason, "bill": bill_note, "restocked": restock},
+                actor_id=user.get("sub"), subject_type="prescription", subject_id=str(rx["id"]))
+    tell(rx, f"Given by mistake and taken back: {before['drug_name']}", reason, user)
+    return {"ok": True, "before": before, "after": None, "bill_note": bill_note}
+
+
+def _back(conn, r: Dict[str, Any], back: float, me: str, reason: str, restock: bool) -> List[Dict[str, Any]]:
+    """This much of one issue comes back: off the issue, and on the shelf it left unless it cannot be used again."""
+    from src.fin.db import ex
+    if back <= 1e-9:
+        return []
+    left = float(r["quantity_dispensed"]) - back
+    ex(conn, """UPDATE royan_dispensing SET quantity_dispensed = %s, discount = LEAST(discount, %s * COALESCE(unit_cost, 0)),
+                        amended_at = now(), amended_by = %s, amend_reason = %s WHERE id = %s""", (left, left, me, reason, r["id"]))
+    if not restock:
+        return []
+    if r.get("batch_id"):
+        ex(conn, "UPDATE royan_inventory_batches SET quantity_on_hand = quantity_on_hand + %s, updated_at = now() WHERE id = %s", (back, r["batch_id"]))
+    return [{"dispensing_id": r["id"], "quantity": back, "drug_name": r["drug_name"], "batch_number": r["batch_number"]}]
+
+
+def _to_books(put_back: List[Dict[str, Any]], issued: List[Dict[str, Any]], me: str) -> None:
+    from src.fin.integrations import after_commit
+    stamp = f"{datetime.now(timezone.utc).timestamp():.0f}"
+    for b in put_back:
+        after_commit("DISPENSE_CHANGE", f"{b['dispensing_id']}-{stamp}", me, payload=b)
+    for r in issued:
+        after_commit("DISPENSING", r["id"], me)
+
+
+def change_issue(issue_id: int, formulary_id: Optional[int], quantity: float, reason: str, user: Dict[str, Any], restock: bool = True) -> Dict[str, Any]:
+    """One issue of a ward drug was wrong (client, 19 Dec 2026): another quantity, none at all (0), or another drug. The bill
+    goes first. Another drug is written as its own ward drug, already given, so the nurse's count, the bill and the next
+    issue stay right; the doctor's order stays, and only a doctor or a nurse stops it."""
+    from src.constants import TABLE_PRESCRIPTIONS
+    from src.fin.db import ex, q1, tx
+    from src.services.pharmacy_inventory_service import apply_fefo_deduction
+    from src.services.ward_drugs import take_off_bill
+    with tx() as conn:
+        d = q1(conn, """SELECT d.*, COALESCE((SELECT SUM(r.quantity_returned) FROM royan_sales_returns r WHERE r.dispensing_id = d.id), 0) AS returned
+                        FROM royan_dispensing d WHERE d.id = %s""", (issue_id,))
+        rx = q1(conn, "SELECT * FROM royan_prescriptions WHERE id = %s", (d["prescription_id"],)) if d else None
+        sent = q1(conn, """SELECT b.bill_number FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                           JOIN royan_insurance_claims c ON c.billing_id = b.id AND c.status IN ('submitted', 'approved', 'paid')
+                           WHERE i.source = 'rx_issue' AND i.source_id = %s AND b.status <> 'void' LIMIT 1""", (str(issue_id),))
+    if not d or not rx:
+        raise HTTPException(status_code=404, detail="That issue was not found")
+    if d.get("external_source") or rx.get("external_source"):
+        raise HTTPException(status_code=409, detail="This was given in Hope - its record is kept as it was")
+    if not rx.get("is_open"):
+        raise HTTPException(status_code=409, detail="This is not a ward drug - use Change what was given")
+    if sent:
+        raise HTTPException(status_code=409, detail=f"The HMO claim for bill {sent['bill_number']} has already been sent. Ask the HMO desk first.")
+    net = float(d["quantity_dispensed"]) - float(d["returned"])
+    if net <= 1e-9:
+        raise HTTPException(status_code=409, detail="All of this issue came back already")
+    was_fid = d.get("formulary_id") or rx.get("formulary_id")
+    swapped = bool(formulary_id) and int(formulary_id) != int(was_fid or 0) and quantity > 0
+    if not swapped and abs(quantity - net) < 1e-9:
+        raise HTTPException(status_code=422, detail="Nothing was changed")
+    new = _merged(_snapshot(rx), {"formulary_id": int(formulary_id), "quantity": quantity}) if swapped else {}
+    back = net if swapped else max(0.0, net - quantity)
+    need = quantity if swapped else max(0.0, quantity - net)
+    me = user.get("sub") or "pharmacy"
+    notes = take_off_bill({int(issue_id): back}, reason, user) if back > 1e-9 else []
+    fid = int(formulary_id) if swapped else was_fid
+    name = new["drug_name"] if swapped else d["drug_name"]
+    price = _price(fid, name) if swapped else float(d.get("unit_cost") or 0)
+    stand_in = str(rx.get("notes") or "").startswith("Given in place of ")      # nobody ordered it: none left, it closes
+    put_back: List[Dict[str, Any]] = []
+    issued: List[Dict[str, Any]] = []
+    rx_id = int(rx["id"])
+    if swapped:
+        row = {k: rx.get(k) for k in ("encounter_id", "patient_id", "prescribed_by", "frequency", "duration", "patient_pays", "paper_prescriber") if rx.get(k) is not None}
+        rx_id = int(db.table(TABLE_PRESCRIPTIONS).insert({**row, "drug_name": name, "formulary_id": fid, "dosage": new.get("dosage") or rx.get("dosage"),
+            "route": new.get("route") or "other", "quantity": quantity, "unit": new.get("unit") or rx.get("unit"), "is_open": True, "status": "dispensed",
+            "notes": f"Given in place of {d['drug_name']}: {reason}"}).execute().data[0]["id"])
+    taken = (apply_fefo_deduction(fid, need) if fid else []) if need > 1e-9 else []
+    short = need - sum(float(t["quantity_taken"]) for t in taken)
+    if short > 0.0001 and taken:
+        taken[-1]["quantity_taken"] = float(taken[-1]["quantity_taken"]) + short
+    with tx() as conn:
+        put_back = _back(conn, d, back, me, reason, restock)
+        for t in (taken or [{"quantity_taken": need}]) if need > 1e-9 else []:
+            issued.append(q1(conn, """INSERT INTO royan_dispensing (prescription_id, patient_id, drug_name, quantity_dispensed, unit, unit_cost, batch_number,
+                                          expiry_date, formulary_id, batch_id, dispensed_by, dispensed_at, collected_by, notes)
+                                      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id, drug_name, quantity_dispensed, batch_number""",
+                             (rx_id, rx["patient_id"], name, t["quantity_taken"], new.get("unit") or d.get("unit") or "unit", price, t.get("batch_number"),
+                              t.get("expiry_date"), fid, t.get("batch_id"), me, d["dispensed_at"], d.get("collected_by"), f"Changed after it was given: {reason}")))
+        if rx["status"] in ("dispensed", "partially_dispensed"):        # where the doctor's order stands now
+            have = float(q1(conn, """SELECT COALESCE(SUM(x.quantity_dispensed - COALESCE((SELECT SUM(r.quantity_returned) FROM royan_sales_returns r
+                                                WHERE r.dispensing_id = x.id), 0)), 0) AS n FROM royan_dispensing x WHERE x.prescription_id = %s""", (rx["id"],))["n"])
+            ex(conn, "UPDATE royan_prescriptions SET status = %s, modified_at = now(), modified_by = %s WHERE id = %s",
+               ("returned" if have <= 1e-9 and stand_in else "pending" if have <= 1e-9 else "dispensed" if have >= float(rx.get("quantity") or 0) - 1e-9 else "partially_dispensed", me, rx["id"]))
+    _to_books(put_back, issued, me)
+    before = {**_snapshot(rx), "drug_name": d["drug_name"], "quantity": net}
+    after = {**before, **({"drug_name": name, "unit": new.get("unit")} if swapped else {}), "quantity": quantity, "restocked": restock, "put_back": put_back, "given": issued}
+    note = " ".join(notes) or "It was not on a bill yet: the bill takes it as changed."
+    if need > 1e-9 and notes:
+        note += f" {name} x {need:g} goes on the next bill."
+    for rid in {int(rx["id"]), rx_id}:
+        _record(rid, "taken_back" if quantity <= 0 else "amended_after_dispense", reason, before, None if quantity <= 0 else after, note, user)
+    audit_event("ward_issue_changed", {"issue": issue_id, "before": before["drug_name"], "was": net, "after": name, "now": quantity, "reason": reason, "bill": note, "restocked": restock},
+                actor_id=user.get("sub"), subject_type="prescription", subject_id=str(rx["id"]))
+    paid = [n for n in notes if "already has a payment" in n]
+    if paid:
+        tell(None, "A ward drug was changed after it was paid", f"{' '.join(paid)} {reason}", user, ("cashier",))
+    tell(rx, f"Ward drug corrected: {d['drug_name']}", (f"{name} x {quantity:g} was given instead." if swapped else f"{quantity:g} given, not {net:g}.") + f" {reason}", user)
+    return {"ok": True, "before": before, "after": after, "bill_note": note, "still_ordered": rx["drug_name"] if (swapped or quantity <= 0) and not stand_in and rx["status"] != "discontinued" else None}
 
 
 def modify(rx: Dict[str, Any], changes: Dict[str, Any], reason: str, user: Dict[str, Any], restock: bool = True) -> Dict[str, Any]:

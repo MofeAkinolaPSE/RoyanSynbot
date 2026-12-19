@@ -529,8 +529,16 @@ class PrescriptionModify(BaseModel):
     reason: str = Field(..., min_length=3, max_length=500)
     # after it was given: what came back can be given to someone else (back on the shelf), or not
     restock: bool = True
+    take_back: bool = False     # given by mistake and nothing in its place: all of it comes back
 
     model_config = {"extra": "ignore"}
+
+
+class IssueChange(BaseModel):
+    formulary_id: Optional[int] = None                  # another drug was the right one
+    quantity: float = Field(..., ge=0, le=100000)       # 0: it should not have been given
+    reason: str = Field(..., min_length=3, max_length=500)
+    restock: bool = True
 
 
 class GivenLine(BaseModel):
@@ -596,7 +604,13 @@ def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=
     by = "nurse" if _ward_nurse(user, rx) else "doctor"
     if by != "nurse":
         _only_prescribers(user, "pharmacist")
-    out = prescription_changes.modify(rx, payload.model_dump(exclude={"reason", "restock"}), payload.reason.strip(), user, payload.restock)
+    if payload.take_back:
+        out = prescription_changes.take_back(rx, payload.reason.strip(), user, payload.restock)
+        if rx.get("encounter_id"):
+            _advance_after_pharmacy(rx["encounter_id"])
+        invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+        return out
+    out = prescription_changes.modify(rx, payload.model_dump(exclude={"reason", "restock", "take_back"}), payload.reason.strip(), user, payload.restock)
     if "pharmacist" not in (user.get("roles") or []):
         names = {"drug_name": "now", "dosage": "dose", "frequency": "frequency", "duration": "duration", "route": "route", "quantity": "quantity",
                  "special_instructions": "instructions"}
@@ -611,6 +625,14 @@ def modify_prescription(prescription_id: int, payload: PrescriptionModify, user=
             drug_changed(rx["encounter_id"], user, f"{line}. {payload.reason.strip()}")
     if rx.get("encounter_id"):
         _advance_after_pharmacy(rx["encounter_id"])      # the quantity cut to what was given: nothing is left to give
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+    return out
+
+
+@router.post("/issues/{issue_id}/change", dependencies=[Depends(require_role("pharmacist", "admin"))])
+def change_ward_issue(issue_id: int, payload: IssueChange, user=Depends(verify_jwt)):
+    """One issue of a ward drug was the wrong drug, the wrong amount, or should not have been given."""
+    out = prescription_changes.change_issue(issue_id, payload.formulary_id, payload.quantity, payload.reason.strip(), user, payload.restock)
     invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
     return out
 

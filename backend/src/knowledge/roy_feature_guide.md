@@ -437,7 +437,7 @@ id: pharmacy-dispensing
 menu: Pharmacy > Dispensing
 route: /hospital/pharmacy
 roles: admin, ops, nurse, doctor, pharmacist, management
-keywords: direct sale, walk-in customer, customer from outside, over the counter, sell drugs, pharmacist prescribe, broken bottle, broken, wasted, spilled, add another drug, pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, given in part, nothing more to give, ward drugs, paper prescription, cannot discharge, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs, change what was given, wrong medicine given, amend dispensed, correct dispensing, patient vitals, weight
+keywords: wrong drug given, dispensed wrong drug, change after dispensing, modify dispensed drug, direct sale, walk-in customer, customer from outside, over the counter, sell drugs, pharmacist prescribe, broken bottle, broken, wasted, spilled, add another drug, pharmacy, dispense, dispensing, prescription queue, prescriptions, pending dispense, partially dispensed, given in part, nothing more to give, ward drugs, paper prescription, cannot discharge, override, allergy warning, drug interaction, return, returns, drug return, discount, request discount, signature, administer, all drugs, every drug on the visit, other drugs, change what was given, wrong medicine given, amend dispensed, correct dispensing, patient vitals, weight
 
 Tabs: **Prescriptions** and **Returns**.
 - Prescriptions arrive automatically when a doctor signs the note or prescribes. Open one: it opens on **Dispense** with the quantity the doctor prescribed and the drug's unit price filled in.
@@ -454,7 +454,7 @@ Tabs: **Prescriptions** and **Returns**.
 - **Inventory Workspace** opens stock.
 - Guided walkthrough: **Show me how** in the top bar.
 - **Vitals**: the patient's most recent vitals, with weight, are on the prescription's **Detail** tab.
-- **A mistake after it was given**: open the prescription and press **Change what was given**. Choose the right medicine or quantity and give the reason. Say whether what came back goes on the shelf. The bill follows, and what was given first is kept on record.
+- **A mistake after it was given** (wrong drug, wrong strength, wrong amount): open the prescription and press **Wrong drug or amount? Change what was given**. Choose the right medicine or quantity, or tick **It should not have been given at all**, and give the reason. Say whether what came back goes on the shelf. For a ward drug, press **Wrong drug or amount?** on the issue that was wrong. An unpaid bill changes by itself. If it was paid, the extra goes on a new bill, or the cashier is told what to refund. The doctor who wrote it is told, and what was given first is kept on record.
 
 ## Pharmacy: inventory and stock
 id: pharmacy-inventory
@@ -1082,6 +1082,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Wrong drug given?** The pharmacy can correct any drug after it was given, ward drugs too, or take it back altogether. The bill, the stock and the books follow, and the doctor and the cashier are told.
 - **Direct sale or prescription** at the pharmacy: sell to a customer from outside with just a name, or add medicines for any patient, private, HMO or staff.
 - **Vaccine prices put right**: vaccines given together are charged as one item, as the hospital always has (newborn **BCG-HBV-OPV**, **PENTA-PCV-IPV** at 6, 10 and 14 weeks, the 9 month set). The front desk can change the vaccines before billing, and a child already on a visit is billed too.
 - **Edit or remove a prescribed medicine** wherever a doctor prescribes: the consultation panel, the note's plan, the patient page. The pharmacy is told and the bill follows.

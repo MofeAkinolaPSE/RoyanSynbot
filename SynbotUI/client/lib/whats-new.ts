@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-19.3", title: "Wrong drug given? Correct it", roles: ["pharmacist", "pharm_tech", "cashier", "doctor"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
+    body: "Open the prescription and press Wrong drug or amount? Change what was given. Pick the right drug or quantity, or say it should not have been given at all. It now works for ward drugs too. The stock and the bill follow. If it was paid, the cashier is told what to refund or collect, and the doctor is told." },
   { date: "2026-12-19.2", title: "Direct sale at the pharmacy", roles: ["pharmacist", "pharm_tech", "cashier"], href: "/hospital/pharmacy", guide: "dispensing",
     body: "Press Direct sale or prescription on the Dispensing page. Sell to a customer from outside with just a name, or pick any patient, private, HMO or staff, and add their medicines. The cashier takes the money, then you dispense as usual." },
   { date: "2026-12-19.2", title: "Vaccine prices put right", roles: ["receptionist", "cashier", "nurse", "ops"], href: "/hospital/immunisation", guide: "guide:/hospital/immunisation",
