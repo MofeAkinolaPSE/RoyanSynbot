@@ -57,6 +57,19 @@ export function ClaimBadge({ status }: { status?: string }) {
   return <Badge variant="outline" className={cn("text-xs capitalize", CLAIM_STATUS_COLORS[s] ?? CLAIM_STATUS_COLORS.submitted)}>{s.replace(/_/g, " ")}</Badge>;
 }
 
+/** The room of an inpatient's bill: where, the price a night, and the nights so far (client, 19 Dec 2026). */
+export function RoomLine({ room, className }: { room?: { label: string; rate: number; nights: number; not_billed: number; here: boolean } | null; className?: string }) {
+  if (!room) return null;
+  const n = (x: number) => `${x} night${x === 1 ? "" : "s"}`;
+  return (
+    <div className={className}>
+      <p className="font-semibold">{room.label}</p>
+      <p>{room.rate > 0 ? <><b>{naira(room.rate)}</b> a night · {n(room.nights)}{room.here ? " so far" : ""} = {naira(room.rate * room.nights)}</> : "No price a night set for this room"}</p>
+      {room.not_billed > 0 && room.rate > 0 && <p className="text-amber-700 dark:text-amber-400">{n(room.not_billed)} ({naira(room.rate * room.not_billed)}) not on the bill yet: Receive adds it</p>}
+    </div>
+  );
+}
+
 export const PAYMENT_METHODS = ["pos", "cash", "transfer", "card", "wallet", "hmo", "waiver"] as const;
 export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   pos: "POS", cash: "Cash", transfer: "Bank transfer", card: "Card (online)", wallet: "Patient card", hmo: "Move to HMO", waiver: "Waiver",

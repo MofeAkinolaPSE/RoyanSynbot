@@ -65,7 +65,8 @@ export function OpenStays({ term = "" }: { term?: string }) {
                 {stays.map((s) => (
                   <TableRow key={s.encounter_id} className="cursor-pointer" onClick={() => setOpen(s)}>
                     <TableCell><div className="text-sm font-medium">{s.patient_name} {s.monthly && <MonthlyTag />}</div><div className="font-mono text-xs text-muted-foreground"><Mrn v={s.patient_mrn} /></div></TableCell>
-                    <TableCell className="text-sm">{s.ward} · bed {s.bed_number}</TableCell>
+                    <TableCell className="text-sm">{s.room?.label ?? `${s.ward} · bed ${s.bed_number}`}
+                      {s.room && <div className="text-xs text-muted-foreground">{s.room.rate > 0 ? `${naira(s.room.rate)} a night · ${s.room.nights} night${s.room.nights === 1 ? "" : "s"}` : "no price a night"}</div>}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{s.admitted_at ? new Date(s.hope_admitted_at ?? s.admitted_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}</TableCell>
                     <TableCell className="text-sm uppercase">{s.payer_type ?? "—"}</TableCell>
                     <TableCell className="text-right"><div className="text-sm font-semibold tabular-nums">{naira(s.not_billed)}</div>
