@@ -323,6 +323,10 @@
   table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td .whitespace-nowrap:not(button, a, .tabular-nums, .font-mono) { white-space: normal !important; }
   table[data-fit="tight"] > * > tr > :is(td, th), table[data-fit="tight"] > * > tr > :is(td, th) *:not(svg, svg *) { white-space: normal !important; min-width: 0; }
   table[data-fit="tight"] > * > tr > td .flex:not(.flex-col) { flex-wrap: wrap; }
+  /* the words in a button stay on one line: wrapped, they ran out over its edges (management, 19 Dec 2026) */
+  table[data-fit="tight"] > * > tr > td :is(button, a).inline-flex.whitespace-nowrap,
+  table[data-fit="tight"] > * > tr > td :is(button, a).inline-flex.whitespace-nowrap *:not(svg, svg *) { white-space: nowrap !important; }
+  table[data-fit="stack"] > * > tr > td :is(button, a).inline-flex.whitespace-nowrap { height: auto; min-height: 2rem; }
 
   table[data-fit="stack"] > thead { display: none; }
   table[data-fit="stack"] > tbody > tr:has(> [data-blank]):not(:has(> :not([data-blank]))) { display: none !important; }   /* an empty line of a form */
@@ -359,6 +363,13 @@
   .flex-wrap > * { max-width: 100%; }
   .flex-wrap > :not([class*="min-w-["], .flex-1) { min-width: 0; }
   .flex-wrap > .flex-1:not([class*="min-w-["]) { min-width: min(100%, 9rem); }   /* words keep room; what follows drops below */
+}
+/* What is in a dialog never runs out over its edge (management, 19 Dec 2026). */
+@media screen { :is([role="dialog"], [role="alertdialog"]).grid > * { min-width: 0; } }
+/* A button as wide as its column grows taller when its words do not fit, at any size of screen. */
+@media screen {
+  :is(button, a).inline-flex.whitespace-nowrap.w-full { white-space: normal; height: auto; min-height: 2.25rem; }
+  :is(button, a).inline-flex.whitespace-nowrap.w-full:is(.h-6, .h-7, .h-8) { min-height: 1.75rem; }
 }
 /* Columns of a set width squeeze the rest on a small screen: there the words set the widths. */
 @media screen and (max-width: 1279px) { table.table-fixed { table-layout: auto; } }

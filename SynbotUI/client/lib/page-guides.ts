@@ -134,7 +134,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Clinical and contact", "Allergies, problems, last vitals, HMO and contact details. No allergy listed means none was recorded, not that there is none: ask.", "Clinical"),
     tab("Cover Sheet", "The patient's story in order: visits, results, notes and drugs, latest first. Story opens a whole visit on one page."),
     tab("Visits", "Every visit, with what was done on it."),
-    tab("Notes", "All clinical and nursing notes, old ones included. Print this note prints one; the writer can modify a signed note, and the first version is kept."),
+    tab("Notes", "All clinical and nursing notes, old ones included. Outpatient and Inpatient keep them apart; under Inpatient, choose a stay by its dates to read only that admission, such as an operation and the days after it. Print this note prints one; the writer can modify a signed note, and the first version is kept."),
     tab("Labs", "Every result with its trend. View report opens the printed sheet."),
     s("Meds, Orders, Surgery and Consent", "Past and present medicines; tests and scans ordered; operations; and consent forms to print and sign.", "Orders"),
     s("Actions", "Order a test, prescribe, book an appointment, write a letter, upload a document or scan a paper note. Anything you order goes to that department at once.", "Actions: order, prescribe, book"),

@@ -61,7 +61,9 @@ import { cn } from "@/lib/utils";
 import { FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS } from "@/lib/clinical-options";
 import { RecordDetailPanel, type RecordDetail } from "@/components/patient/RecordDetailPanel";
 import { NoteActions, noteState } from "@/components/soap/NoteActions";
-import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
+import { cleanNoteText, isInpatientNote, isNursingNote, printNotes, stayDates } from "@/lib/note-text";
+import { SettingTag, WritingFor } from "@/components/soap/CareSetting";
+import { Segmented } from "@/components/shared/Segmented";
 import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
 import { PatientImages } from "@/components/radiology/PatientImages";
@@ -376,6 +378,8 @@ export default function PatientProfile() {
   const [recordDetail, setRecordDetail] = useState<RecordDetail | null>(null);
   // Notes tab: doctors' and nurses' notes are two records, read (and printed) apart.
   const [noteKind, setNoteKind] = useState<"all" | "doctor" | "nursing">("all");
+  const [noteSetting, setNoteSetting] = useState<"all" | "outpatient" | "inpatient">("all");
+  const [noteStay, setNoteStay] = useState("all");
   // Clinical records open in the same workspace panels the worklists use, so a
   // result looks identical whether reached from the chart or from Laboratory.
   const [labPanelOrder, setLabPanelOrder] = useState<any | null>(null);
@@ -769,6 +773,14 @@ export default function PatientProfile() {
     const full = new Map<string, any>((ownNotes?.notes ?? []).map((n: any) => [String(n.id), n]));
     return (Array.isArray(data?.clinical_notes) ? data.clinical_notes : []).map((n: any) => ({ ...n, ...(full.get(String(n.id)) ?? {}) }));
   }, [data?.clinical_notes, ownNotes]);
+  const inSetting = (n: any) => noteSetting === "all" || (noteSetting === "inpatient") === isInpatientNote(n);
+  const inStay = (n: any) => noteSetting !== "inpatient" || noteStay === "all" || n.stay?.key === noteStay;
+  const notesHere = encNotes.filter((n) => inSetting(n) && inStay(n));   // the doctors' and nurses' counts follow the choice above them
+  const noteStays = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const n of encNotes) if (isInpatientNote(n) && n.stay) m.set(n.stay.key, { ...n.stay, n: (m.get(n.stay.key)?.n ?? 0) + 1 });
+    return [...m.values()].sort((a, b) => String(b.from).localeCompare(String(a.from)));
+  }, [encNotes]);
 
   // ── Roles (for notes write access) ───────────────────────────────────────────
   const { roles } = useAuth();
@@ -2308,12 +2320,27 @@ export default function PatientProfile() {
           {/* ── Tab: Notes ── */}
           {mainTab === "notes" && (
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2" data-tour-id="notes-setting">
+                <Segmented size="sm" label="Outpatient or inpatient notes" value={noteSetting} onChange={(v) => { setNoteSetting(v); setNoteStay("all"); }}
+                  options={[{ value: "all", label: `Outpatient and inpatient (${encNotes.length})` },
+                    { value: "outpatient", label: `Outpatient (${encNotes.filter((n) => !isInpatientNote(n)).length})` },
+                    { value: "inpatient", label: `Inpatient (${encNotes.filter(isInpatientNote).length})` }]} />
+                {noteSetting === "inpatient" && noteStays.length > 0 && (
+                  <Select value={noteStay} onValueChange={setNoteStay}>
+                    <SelectTrigger className="h-8 w-auto min-w-[15rem] text-sm" aria-label="Which stay"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Every stay ({noteStays.length})</SelectItem>
+                      {noteStays.map((s) => <SelectItem key={s.key} value={s.key}>{[stayDates(s), s.ward].filter(Boolean).join(", ")} ({s.n} note{s.n === 1 ? "" : "s"})</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex rounded-md border bg-muted p-0.5" role="tablist">
                   {([
-                    ["all", "All notes", encNotes.length],
-                    ["doctor", "Doctors' notes", encNotes.filter((n: any) => !isNursingNote(n)).length],
-                    ["nursing", "Nurses' notes", encNotes.filter((n: any) => isNursingNote(n)).length],
+                    ["all", "All notes", notesHere.length],
+                    ["doctor", "Doctors' notes", notesHere.filter((n: any) => !isNursingNote(n)).length],
+                    ["nursing", "Nurses' notes", notesHere.filter((n: any) => isNursingNote(n)).length],
                   ] as const).map(([k, label, count]) => (
                     <button key={k} type="button" role="tab" aria-selected={noteKind === k} onClick={() => setNoteKind(k)}
                       className={cn("rounded px-3 py-1 text-xs font-medium transition-colors",
@@ -2324,8 +2351,9 @@ export default function PatientProfile() {
                 </div>
                 <div className="flex items-center gap-2">
                 <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" disabled={!patient?.mrn}
-                  onClick={() => patient?.mrn && printNotes(patient.mrn, noteKind === "all" ? {} : { kind: noteKind })}>
-                  <Printer className="h-3 w-3" /> Print {noteKind === "nursing" ? "nurses' notes" : noteKind === "doctor" ? "doctors' notes" : "notes"}
+                  onClick={() => patient?.mrn && printNotes(patient.mrn, { kind: noteKind === "all" ? undefined : noteKind, setting: noteSetting === "all" ? undefined : noteSetting,
+                    stay: noteSetting === "inpatient" && noteStay !== "all" ? noteStay : undefined })}>
+                  <Printer className="h-3 w-3" /> Print {noteSetting === "all" ? "" : `${noteSetting} `}{noteKind === "nursing" ? "nurses' notes" : noteKind === "doctor" ? "doctors' notes" : "notes"}
                 </Button>
                 {isDoctor && hasActiveEnc && (
                   <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={() => setNoteOpen(true)}>
@@ -2338,15 +2366,15 @@ export default function PatientProfile() {
                   JSON-in-content convention for notes written before the
                   structured columns existed. */}
               <RecordTable
-                rows={encNotes.filter((n: any) => noteKind === "all" || (noteKind === "nursing") === isNursingNote(n))}
+                rows={notesHere.filter((n: any) => noteKind === "all" || (noteKind === "nursing") === isNursingNote(n))}
                 rowKey={(n: any, i: number) => n.id ?? i}
                 emptyIcon={<NotebookPen className="h-6 w-6" />}
-                emptyLabel="No progress notes yet"
+                emptyLabel={noteSetting === "all" ? "No progress notes yet" : `No ${noteSetting} notes`}
                 accent={(n: any) => (noteState(n) === "unsigned" ? "border-l-amber-500" : undefined)}
                 onRowClick={(n: any) => {
                   const soap = noteSoap(n);
                   setRecordDetail({
-                    title: `${isNursingNote(n) ? "Nurse's" : "Doctor's"} ${(n.note_type ?? "note").replace(/_/g, " ")} note`,
+                    title: `${n.care_setting ? (isInpatientNote(n) ? "Inpatient: " : "Outpatient: ") : ""}${isNursingNote(n) ? "nurse's" : "doctor's"} ${(n.note_type ?? "note").replace(/_/g, " ")} note`,
                     actions: patient?.mrn ? (
                       <div className="flex w-full flex-wrap gap-2">
                         <NoteActions strong note={n} onChanged={() => setRecordDetail(null)} />
@@ -2383,6 +2411,7 @@ export default function PatientProfile() {
                       rows: [
                         ["Author", n.author_name],
                         ["Written", n.created_at ? fmtDateTime(n.created_at) : null],
+                        ["Stay on the ward", n.stay ? [stayDates(n.stay), n.stay.ward].filter(Boolean).join(", ") : null],
                         ["Signed by", n.signed_by ? (n.signed_by_name ?? n.signed_by) : null],
                         ["Signed at", n.signed_at ? fmtDateTime(n.signed_at) : null],
                       ],
@@ -2400,6 +2429,7 @@ export default function PatientProfile() {
                                            : "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300")}>
                           {isNursingNote(n) ? "Nurse" : "Doctor"}
                         </Badge>
+                        <div><SettingTag note={n} /></div>
                         <div className="text-[11px] capitalize text-muted-foreground">{(n.note_type ?? "note").replace(/_/g, " ")}</div>
                       </div>
                     ),
@@ -2625,7 +2655,7 @@ export default function PatientProfile() {
             onClick={() => setDocUploadOpen(true)}
           >
             <Upload className="h-3.5 w-3.5" />
-            Upload doctor's note or document
+            Upload a note
           </Button>
 
           <Button
@@ -3554,6 +3584,7 @@ export default function PatientProfile() {
             </DialogDescription>
           </DialogHeader>
 
+          {data?.active_encounter && <WritingFor inpatient={data.active_encounter.encounter_type === "inpatient" || !!data.active_encounter.bed_id} where={data.active_encounter.department} />}
           {data?.active_encounter ? (
             <SoapNoteComposer
               encounterId={data.active_encounter.id}

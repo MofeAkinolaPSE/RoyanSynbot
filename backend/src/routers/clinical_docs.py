@@ -1303,7 +1303,7 @@ def list_patient_notes(
         query = (
             db.table(TABLE_ENCOUNTER_NOTES)
             .select("id,encounter_id,note_type,note_title,content,subjective,objective,"
-                    "assessment,plan,icd10_codes,author_id,author_name,signed_by,signed_at,created_at,corrected_at,corrected_by,correction_reason,external_source")
+                    "assessment,plan,icd10_codes,author_id,author_name,signed_by,signed_at,created_at,corrected_at,corrected_by,correction_reason,external_source,care_setting")
             .eq("patient_id", patient_id)
         )
         if note_type:
@@ -1332,6 +1332,8 @@ def list_patient_notes(
                     n.setdefault("addenda", [])
 
         from src.routers.queue_clinical import mark_mine
+        from src.services.note_stays import attach_stays
+        attach_stays(patient_id, notes)
         return {"notes": mark_mine(notes, user), "count": len(notes), "signatures": attach_signatures(notes)}
     except Exception as exc:
         logger.error("Patient note listing failed: %s", exc)

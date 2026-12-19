@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { WritingFor } from "@/components/soap/CareSetting";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -357,6 +358,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
             {/* ── Vitals ── */}
             {/* ── Nursing notes ── */}
             <TabsContent value="notes" className="mt-0 space-y-3">
+              <WritingFor inpatient={initialEncounter.encounter_type === "inpatient" || !!initialEncounter.bed_id} where={initialEncounter.department} />
               <SignatureReminder />
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">

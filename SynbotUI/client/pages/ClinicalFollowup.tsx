@@ -1273,10 +1273,10 @@ function NewFollowup({ onClose, onCreated }: { onClose: () => void; onCreated: (
               <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, MRN or phone…" className="pl-8" /></div>
             {searchQ.isFetching && <div className="flex justify-center py-3"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>}
             {results.length > 0 && (
-              <ul className="divide-y rounded-md border">
+              <ul className="max-h-[50vh] divide-y overflow-y-auto rounded-md border">
                 {results.slice(0, 12).map((p) => (
-                  <li key={p.patient_id}><button onClick={() => setPicked(p)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50">
-                    <span className="truncate">{p.name}</span><span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>
+                  <li key={p.patient_id}><button onClick={() => setPicked(p)} className="flex w-full flex-wrap items-center justify-between gap-x-3 px-3 py-2 text-left text-sm hover:bg-muted/50">
+                    <span className="min-w-0 break-words">{p.name}</span><span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>
                   </button></li>
                 ))}
               </ul>

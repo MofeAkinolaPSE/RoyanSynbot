@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-19.93", title: "Inpatient and outpatient notes, told apart", roles: ["doctor", "nurse"], href: "/hospital/patients", guide: "guide:/hospital/patients/:mrn",
+    body: "Every note now says Inpatient or Outpatient, doctors' and nurses', old ones from Hope too. On a patient's Notes tab press Inpatient, then choose the stay by its dates: the operation note and the ward's notes of that stay come together, and print together. When you write a note, the line above it says which it will be." },
   { date: "2026-12-19.92", title: "An inpatient's room and its price on the bill", roles: ["cashier", "finance"], href: "/hospital/billing", guide: "guide:/hospital/billing",
     body: "Every inpatient on the cashier's page now shows the room and bed, the price a night, the nights so far and what they come to. Nights not on the bill yet are said, and Receive adds them." },
   { date: "2026-12-19.91", title: "End consultation, one press and Yes", roles: ["doctor"], href: "/hospital/queue", guide: "guide:/hospital/queue",

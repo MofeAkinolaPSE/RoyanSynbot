@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cleanNoteText, isNursingNote, printNotes } from "@/lib/note-text";
+import { SettingTag } from "@/components/soap/CareSetting";
 import { summariseSoap } from "@/lib/soap-format";
 import { cn } from "@/lib/utils";
 import { Addenda, NoteActions, noteState } from "./NoteActions";
@@ -28,7 +29,7 @@ export function LastNoteCard({ note, thisVisit, encounterId, signatures, patient
     <section className="rounded-lg border-2 border-blue-500/30 bg-blue-500/5 p-3" data-tour-id="last-note">
       <div className="mb-1.5 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-semibold">{note.mine ? "Your last note" : "Last note"}{thisVisit ? "" : " (an earlier visit)"}</p>
+          <p className="text-sm font-semibold">{note.mine ? "Your last note" : "Last note"}{thisVisit ? "" : " (an earlier visit)"} <SettingTag note={note} /></p>
           <p className="text-xs text-muted-foreground">{[note.author_name, at(note.created_at), { signed: "signed", unsigned: "not signed yet", hope: "from Hope" }[noteState(note)], note.corrected_at && `modified ${at(note.corrected_at)}`].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="flex gap-1.5">
