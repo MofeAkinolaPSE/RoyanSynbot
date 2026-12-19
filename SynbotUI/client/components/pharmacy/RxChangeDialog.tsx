@@ -41,8 +41,8 @@ export function changedFields(before: Record<string, any> | null | undefined, af
  * (the doctor wrote one the pharmacy does not stock, or the generic is given as a brand), the quantity, the dose.
  * The doctor's order is kept and shown; the bill follows (an unpaid bill is revised, a paid one gets the difference).
  */
-export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, givenQty = 0, bill, currentPrice, initialDrug }: {
-  rx: Record<string, any>; open: boolean; onOpenChange: (o: boolean) => void; onDone: () => void; partlyGiven: boolean;
+export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, givenQty = 0, bill, currentPrice, initialDrug, usualReason = "" }: {
+  rx: Record<string, any>; open: boolean; onOpenChange: (o: boolean) => void; onDone: (res?: any) => void; partlyGiven: boolean;
   /** How much the patient already has: above zero, this corrects something given (stock comes back, a reason is kept). */
   givenQty?: number;
   /** The drug's line on the bill (prescription_changes.bill_state): paid or not, for how much. */
@@ -51,6 +51,8 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, gi
   currentPrice?: number;
   /** Open with this product already picked (the "Give this instead" on the brands box). */
   initialDrug?: any | null;
+  /** Filled in as the reason, to leave or type over (a doctor correcting their own order). */
+  usualReason?: string;
 }) {
   const [told, setTold] = useState(false);
   const { toast } = useToast();
@@ -66,7 +68,7 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, gi
     setF({
       dosage: rx.dosage ?? "", frequency: rx.frequency ?? "", duration: rx.duration ?? "", route: rx.route ?? "",
       quantity: rx.quantity != null ? String(Number(rx.quantity)) : "", unit: rx.unit ?? "",
-      special_instructions: rx.special_instructions ?? "", reason: "",
+      special_instructions: rx.special_instructions ?? "", reason: usualReason,
     });
   }, [open, rx.id, initialDrug?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -97,7 +99,7 @@ export function RxChangeDialog({ rx, open, onOpenChange, onDone, partlyGiven, gi
       const res = await api.hospital.pharmacy.modifyRx(rx.id, body);
       toast({ title: "Changed - the doctor's order is kept", description: res?.bill_note });
       onOpenChange(false);
-      onDone();
+      onDone(res);
     } catch (e: any) {
       toast({ title: "Could not change it", description: e?.message, variant: "destructive" });
     } finally {

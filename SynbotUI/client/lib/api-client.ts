@@ -2370,7 +2370,7 @@ export const api = {
       whoPays: (id: string | number, choice: 'patient' | 'ask_hmo', reason?: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/who-pays', 'POST', { choice, reason }),
       notGiven: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/not-given', 'POST', { reason }),
       // open (inpatient) prescriptions: only the doctor stops one; open / one-off before anything is given
-      discontinue: (id: string | number, reason: string) => sendJson<any>('/pharmacy/prescriptions/' + id + '/discontinue', 'POST', { reason }),
+      discontinue: (id: string | number, reason: string, remove = false) => sendJson<any>('/pharmacy/prescriptions/' + id + '/discontinue', 'POST', { reason, remove }),
       // a ward patient's drugs: issue several to one nurse, the nurse confirms what was given, the pharmacist closes them
       wardDrugs: (encounterId: string | number) => fetchRaw<any>('/pharmacy/encounters/' + encounterId + '/ward-drugs'),
       dischargeSteps: (encounterId: string | number) => fetchRaw<any>('/pharmacy/encounters/' + encounterId + '/discharge-steps'),

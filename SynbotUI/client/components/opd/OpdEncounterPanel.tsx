@@ -44,6 +44,7 @@ import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { PastVisits, usePastVisits } from "@/components/opd/PastVisits";
 import { visitDate } from "@/lib/visit-date";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
+import { VisitDrugs } from "@/components/pharmacy/PrescribedDrug";
 import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/shared/OrderLines";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoCover } from "@/components/hmo/HmoCover";
@@ -245,6 +246,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["opd-panel-encounter", encounterId] });
     void qc.invalidateQueries({ queryKey: ["opd-panel-notes", encounterId] });
+    void qc.invalidateQueries({ queryKey: ["stay-drugs"] });
     void qc.invalidateQueries({ queryKey: ["clinical-queue"] });
     void qc.invalidateQueries({ queryKey: ["doctor-ready-queue"] });
     void qc.invalidateQueries({ queryKey: ["doctor-encounters"] });
@@ -499,11 +501,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   // ordered alongside lab and radiology (Oct 2026), not only from the note's plan.
   const prescribeForm = (
     <div className="space-y-3">
-      {prescriptions.length > 0 && (
-        <ul className="text-xs text-muted-foreground space-y-0.5">
-          {prescriptions.slice(0, 4).map((r: any) => <li key={r.id}>· {r.drug_name} {r.dosage} — {r.status}</li>)}
-        </ul>
-      )}
+      <VisitDrugs encounterId={encounterId} ward={!!encounter?.bed_id} />
       <div className="space-y-1">
         <Label>Drug Name *</Label>
         <Input value={rxForm.drug_name} onChange={e => { setRxForm(f => ({ ...f, drug_name: e.target.value })); setDrugSearch(e.target.value); }} placeholder="e.g. Amoxicillin 500mg" />
@@ -588,6 +586,11 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       </div>
       <AddAnother label="Add another medicine" disabled={!rxReady(rxForm) || rxMut.isPending} onClick={() => { setRxList((l) => [...l, rxForm]); clearRx(); }} />
       <OrderLines title="Medicines to prescribe" onRemove={(i) => setRxList((l) => l.filter((_, x) => x !== i))}
+        onEdit={(i) => {   // back into the form; what was being typed takes its place on the list
+          const f = rxList[i], now = rxForm;
+          setRxList((l) => [...l.filter((_, x) => x !== i), ...(rxReady(now) ? [now] : [])]);
+          setRxForm(f); setRxDoses([]); setDrugSearch("");
+        }}
         lines={rxList.map((f) => [f.drug_name, doseText(f), f.frequency, f.duration, f.route, `${f.quantity} ${f.unit}`].filter(Boolean).join(" · "))} />
       <Button className="w-full" disabled={!rxCount || (!!rxForm.drug_name.trim() && !rxReady(rxForm)) || rxMut.isPending} onClick={() => rxMut.mutate()}>
         {rxMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{rxCount > 1 ? `Write ${rxCount} prescriptions` : "Write prescription"}
@@ -795,14 +798,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                             <Badge variant="outline" className="h-4 px-1.5 text-xs capitalize">{String(o.status ?? "ordered").replace(/_/g, " ")}</Badge>
                           </li>
                         ))}
-                        {prescriptions.map((p: any) => (
-                          <li key={`p${p.id}`} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
-                            <span className="min-w-0 truncate">💊 {p.drug_name}{[p.dosage, p.frequency, p.duration].filter(Boolean).length ? ` · ${[p.dosage, p.frequency, p.duration].filter(Boolean).join(" ")}` : ""}</span>
-                            <Badge variant="outline" className="h-4 shrink-0 px-1.5 text-xs capitalize">{String(p.status ?? "prescribed").replace(/_/g, " ")}</Badge>
-                          </li>
-                        ))}
                       </ul>
                     )}
+                    <VisitDrugs encounterId={encounterId} ward={!!encounter?.bed_id} title="Medicines" className="mt-2" />
                     <Button variant="link" size="sm" className="h-auto p-0 mt-1 text-xs" onClick={() => setTab("results")}>Results and images →</Button>
                   </section>
                 </TabsContent>

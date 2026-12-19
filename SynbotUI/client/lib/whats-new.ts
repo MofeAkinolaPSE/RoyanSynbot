@@ -18,6 +18,12 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-19", title: "Edit or remove a medicine you prescribed", roles: ["doctor", "nurse", "pharmacist", "pharm_tech"], href: "/hospital/queue", guide: "soap-note",
+    body: "Wrong medicine or dose? It is listed where you prescribe: the Prescribe and Orders tabs, the plan of the note and the patient page. Press Edit or Remove. The pharmacy is told and the bill follows. If some was already given, it is Stop instead." },
+  { date: "2026-12-19", title: "Enter is a new line in the SOAP note", roles: ["doctor", "physiotherapist"], guide: "soap-note",
+    body: "Enter now always starts a new line in the box you are in. To move without the mouse, press the ` key just above Tab: it goes to the next section, S, O, A, P. Tab goes to the next box and Shift+Tab goes back." },
+  { date: "2026-12-19", title: "Antenatal: first visit or follow-up", roles: ["receptionist", "cashier", "ops", "nurse"], href: "/hospital/front-desk",
+    body: "The front desk now picks Antenatal: first visit or Antenatal: follow-up, and the bill takes the right price. The price shows before the ticket is issued." },
   { date: "2026-12-18.8", title: "The antenatal register is filled", roles: ["doctor", "nurse"], href: "/hospital/mch", guide: "antenatal-queue",
     body: "Every pregnancy from the old system is there, with its visits, blood tests, risks, delivery and baby. Press a mother to open her panel: record the visit, correct anything, order tests and prescribe. Four lists show who is pregnant now, due soon, late for a visit or at risk." },
   { date: "2026-12-18.8", title: "Antenatal patients on three queues", roles: ["doctor", "nurse", "receptionist", "ops"], href: "/hospital/mch", guide: "antenatal-queue",
@@ -90,8 +96,6 @@ export const WHATS_NEW: NewThing[] = [
     body: "When tests are still out, the doctor presses Waits for results (the patient stays) or Returns for results (the patient goes home and comes back). The queue shows how many are back. Resume consultation carries on with the same visit." },
   { date: "2026-12-18", title: "Change a signed note freely", roles: ["doctor", "nurse", "physiotherapist"], guide: "note-addendum",
     body: "Open your note and press Modify this note. Change any part, even one line, and save. The reason is optional. What it said before is kept." },
-  { date: "2026-12-18", title: "The Enter key in the SOAP note", roles: ["doctor", "physiotherapist"], guide: "soap-note",
-    body: "Enter now goes to the next section: S, O, A, P. For the next box inside a section press Tab, Alt and the down arrow, or the Next box button. Shift and Enter starts a new line." },
   { date: "2026-12-18", title: "Diagnosis beside the patient", roles: ["doctor", "nurse", "physiotherapist"], href: "/hospital/queue", guide: "guide:/hospital/queue",
     body: "Press a patient on the queue: the side panel shows the diagnosis, and Open the notes and continue takes you straight into the consultation." },
   { date: "2026-12-18", title: "The queue starts fresh every day", roles: CLINIC, href: "/hospital/queue", guide: "guide:/hospital/queue",

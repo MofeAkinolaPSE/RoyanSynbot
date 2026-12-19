@@ -57,7 +57,7 @@ def _follow_bill(rx_id: int, after: Optional[Dict[str, Any]], user: Dict[str, An
                                               revise_bill, void_bill, VoidRequest)
     line = _bill_line(rx_id)
     if not line:
-        return "Not billed yet - the cashier bills it as changed."
+        return "Not billed yet - the cashier bills it as changed." if after else "It was not billed yet."
     old_amount = float(line["quantity"] or 0) * float(line["unit_price"] or 0)
     new_price = _price(after.get("formulary_id"), after.get("drug_name")) if after else 0.0
     new_amount = float(after.get("quantity") or 0) * new_price if after else 0.0

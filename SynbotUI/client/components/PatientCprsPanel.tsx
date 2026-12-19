@@ -1,3 +1,4 @@
+import { VisitDrugs } from "@/components/pharmacy/PrescribedDrug";
 import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -244,26 +245,7 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
                 {prescriptions.length === 0 ? (
                   <p className="text-xs text-muted-foreground">No active prescriptions.</p>
                 ) : (
-                  <ul className="space-y-1.5">
-                    {prescriptions.map((rx: any, i: number) => (
-                      <li key={rx.id ?? i} className="flex items-center justify-between text-sm">
-                        <span className="text-foreground truncate">
-                          {rx.drug_name ?? rx.medication_name ?? rx.name ?? "Medication"}
-                          {rx.dosage ? ` ${rx.dosage}` : ""}
-                        </span>
-                        <Badge
-                          className={cn(
-                            "text-xs shrink-0",
-                            rx.status === "active" || rx.status === "pending"
-                              ? "bg-blue-100 text-blue-700 hover:bg-blue-100"
-                              : "bg-slate-100 text-slate-600 hover:bg-slate-100"
-                          )}
-                        >
-                          {rx.status ?? "—"}
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
+                  <VisitDrugs rxs={prescriptions} title="Latest" ward={!!activeEncounter?.bed_id} />
                 )}
               </section>
             </div>

@@ -25,6 +25,7 @@ import { PatientContextStrip } from "./PatientContextStrip";
 import { SmartPhraseTextarea } from "./SmartPhraseTextarea";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { HelpHint } from "@/components/help/HelpHint";
+import { VisitDrugs } from "@/components/pharmacy/PrescribedDrug";
 import { prescribeAsking } from "@/components/shared/OrderLines";
 
 /**
@@ -139,18 +140,19 @@ export function SoapNoteComposer({
   };
 
   // ---- The whole note from the keyboard (asked for 12 Dec 2026) ----
-  // Enter goes to the next section, S to O to A to P (client, 18 Dec 2026), whichever box it is pressed in; from the Plan it
-  // lands on Sign note, so a second Enter signs. Alt+Down (or Tab) goes to the next box of the section, Alt+Up back. Shift+Enter is a new line. It is the same for
+  // Enter is a new line in the same box, always (client, 19 Dec 2026; for one day it changed section and the doctors did not
+  // want it). Two single keys move: the ` key above Tab goes to the next section, S to O to A to P, and Tab to the next box,
+  // running on into the next section. From the Plan both land on Sign note, where Enter signs. Shift+Tab goes back. ~ still types. It is the same for
   // everybody: a button that changed it was kept per computer, so one press on a shared one turned it off for every
   // doctor after (client, 17 Dec 2026).
   const signRef = useRef<HTMLButtonElement>(null);
   const boxesOf = (sec: string) =>
     Array.from(composerRef.current?.querySelectorAll<HTMLElement>(`[data-soap-section="${sec}"] :is(input, textarea)`) ?? []);
-  const goTo = (sec: (typeof SECTION_ORDER)[number]) => {
+  const goTo = (sec: (typeof SECTION_ORDER)[number], last = false) => {
     setExpanded(sec);
     // the section is drawn first, then its first box takes the cursor
     setTimeout(() => {
-      const box = boxesOf(sec)[0];
+      const boxes = boxesOf(sec), box = boxes[last ? boxes.length - 1 : 0];
       box?.focus({ preventScroll: true });
       box?.closest("[data-soap-section]")?.scrollIntoView({ block: "start", behavior: "smooth" }); // the sign bar covers the foot of the panel
     }, 30);
@@ -176,6 +178,16 @@ export function SoapNoteComposer({
     to?.focus();
     to?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
+  const onward = (sec: (typeof SECTION_ORDER)[number]) => {
+    const following = SECTION_ORDER[SECTION_ORDER.indexOf(sec) + 1];
+    if (following) { goTo(following); return; }
+    if (!gate.canSign) {   // something needed is still empty: go there instead of to a button that cannot be pressed
+      if (missing[0] && missing[0] !== sec) goTo(missing[0]);
+      return;
+    }
+    signRef.current?.focus();
+    signRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
   const onKeys = (e: React.KeyboardEvent) => {
     const el = e.target as HTMLElement;
     // dialogs opened from the note pass their keys up here too: those are not ours
@@ -192,18 +204,16 @@ export function SoapNoteComposer({
       e.preventDefault();
       return;
     }
-    if (e.key !== "Enter" || e.shiftKey || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
+    const section = e.code === "Backquote" && !e.shiftKey, tab = e.key === "Tab";
+    if (!(section || tab) || e.ctrlKey || e.metaKey || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return;
     const sec = el.closest("[data-soap-section]")?.getAttribute("data-soap-section") as (typeof SECTION_ORDER)[number] | null;
     if (!sec) return;
     e.preventDefault();
-    const following = SECTION_ORDER[SECTION_ORDER.indexOf(sec) + 1];
-    if (following) { goTo(following); return; }
-    if (!gate.canSign) {   // something needed is still empty: go there instead of to a button that cannot be pressed
-      if (missing[0] && missing[0] !== sec) goTo(missing[0]);
-      return;
-    }
-    signRef.current?.focus();
-    signRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (section) { onward(sec); return; }
+    const boxes = boxesOf(sec), to = boxes.indexOf(el) + (e.shiftKey ? -1 : 1);
+    if (boxes[to]) moveBox(e.shiftKey ? -1 : 1);
+    else if (!e.shiftKey) onward(sec);
+    else if (sec !== "s") goTo(SECTION_ORDER[SECTION_ORDER.indexOf(sec) - 1], true);
   };
 
   /**
@@ -446,7 +456,7 @@ export function SoapNoteComposer({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground" data-tour-id="soap-keyboard">
-        <b className="text-foreground">Enter: next section</b> (S, O, A, P), then Sign note · <b className="text-foreground">Alt+↓ or Tab: next box</b> · Shift+Enter: new line · Alt+1 to 4: any section · Alt+M medicine · Alt+L lab · Alt+R scan · Alt+G diagnosis · Alt+T template
+        <b className="text-foreground">Enter: new line</b> · <b className="text-foreground"><kbd className="rounded border bg-background px-1.5">`</kbd> (the key above Tab): next section</b>, S to O to A to P, then Sign note · <b className="text-foreground">Tab: next box</b>, Shift+Tab back · Alt+1 to 4: any section · Alt+M medicine · Alt+L lab · Alt+R scan · Alt+G diagnosis · Alt+T template
       </p>
 
       {/* ── S ─────────────────────────────────────────────────────────────── */}
@@ -478,7 +488,8 @@ export function SoapNoteComposer({
       >
         <div>
           <FieldLabel required>Chief complaint</FieldLabel>
-          <Input
+          <Textarea
+            rows={2}
             data-tour-id="soap-chief-complaint"
             value={draft.subjective.chief_complaint}
             onChange={(e) => dispatch({ type: "setChiefComplaint", value: e.target.value })}
@@ -657,7 +668,6 @@ export function SoapNoteComposer({
               placeholder="Or type a diagnosis in your own words, then Enter"
               value={freeDx}
               onChange={(e) => setFreeDx(e.target.value)}
-              // with nothing typed, Enter moves on like in every other box
               onKeyDown={(e) => { if (e.key === "Enter" && freeDx.trim()) { e.preventDefault(); addFreeDx(); } }}
             />
             <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={!freeDx.trim()} onClick={addFreeDx}>
@@ -713,6 +723,14 @@ export function SoapNoteComposer({
           onOpenKind={setOrderKind}
         />
         </div>
+        <VisitDrugs encounterId={encounterId} title="Medicines sent on this visit" onChanged={(rx, did, after) => {
+          // the note lists what was sent: it follows the change
+          const o = draft.plan.orders.find((x) => x.sent && x.kind === "medication" && x.payload?.name === rx.drug_name);
+          if (!o) return;
+          dispatch({ type: "removeOrder", tempId: o.tempId });
+          if (did === "edited" && after) dispatch({ type: "addOrder", order: { ...o, payload: { ...o.payload, name: after.drug_name },
+            label: [after.drug_name, after.dosage, after.route, after.frequency, after.duration && `x${after.duration}`].filter(Boolean).join(" ") } });
+        }} />
         <div>
           <FieldLabel>Plan</FieldLabel>
           <SmartPhraseTextarea

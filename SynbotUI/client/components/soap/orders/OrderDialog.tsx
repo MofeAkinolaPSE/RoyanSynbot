@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Loader2, Search } from "lucide-react";
+import { X, AlertTriangle, Loader2, Search } from "lucide-react";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -50,6 +50,8 @@ export function OrderDialog({
   open,
   onOpenChange,
   onStage,
+  onUnstage,
+  initial,
   patientSex,
   allergies,
 }: {
@@ -57,13 +59,17 @@ export function OrderDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onStage: (order: DraftOrder) => void;
+  /** Take one just added off the plan again. */
+  onUnstage?: (tempId: string) => void;
+  /** Editing one already on the plan: the form opens on it and it is replaced. */
+  initial?: DraftOrder | null;
   patientSex?: string | null;
   allergies?: string[] | null;
 }) {
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<any | null>(null);
-  const [form, setForm] = useState<Record<string, string>>({});
-  const [added, setAdded] = useState<Array<{ name: string; detail: string }>>([]);
+  const [picked, setPicked] = useState<any | null>(initial?.edit?.picked ?? null);
+  const [form, setForm] = useState<Record<string, string>>(initial?.edit?.form ?? {});
+  const [added, setAdded] = useState<Array<{ tempId: string; name: string; detail: string }>>([]);
   const [openAdded, setOpenAdded] = useState<number | null>(null);   // items put on the plan while this dialog is open
 
   const set = (k: string, v: string) => setForm((f) => {
@@ -154,8 +160,10 @@ export function OrderDialog({
 
   const stage = () => {
     if (!picked) return;
+    const tempId = `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     onStage({
-      tempId: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      tempId,
+      edit: { picked, form },
       kind,
       label,
       payload: {
@@ -165,7 +173,8 @@ export function OrderDialog({
         catalog_id: picked.id, name: nameOf(picked), ...(picked.service_id ? { service_id: picked.service_id } : {}),
       },
     });
-    setAdded((a) => [...a, { name: nameOf(picked), detail: label || nameOf(picked) }]);
+    if (initial) { onOpenChange(false); return; }
+    setAdded((a) => [...a, { tempId, name: nameOf(picked), detail: label || nameOf(picked) }]);
     setPicked(null);
     setForm({});
     setQuery("");
@@ -360,7 +369,9 @@ export function OrderDialog({
             <p className="mb-1 font-medium text-green-700 dark:text-green-400">Added to the plan ({added.length}) - click one for its details:</p>
             <ol className="space-y-0.5">
               {added.map((a, i) => (
-                <li key={i}>
+                <li key={a.tempId}>
+                  {onUnstage && <button type="button" aria-label={`Remove ${a.name}`} title="Remove" className="float-right rounded p-0.5 text-muted-foreground hover:text-destructive"
+                          onClick={() => { onUnstage(a.tempId); setOpenAdded(null); setAdded((l) => l.filter((x) => x.tempId !== a.tempId)); }}><X className="h-3.5 w-3.5" /></button>}
                   <button type="button" title={a.detail} className="text-left hover:underline"
                           onClick={() => setOpenAdded(openAdded === i ? null : i)}>
                     {i + 1}. {a.name}
@@ -374,7 +385,7 @@ export function OrderDialog({
         {stillNeeded && <p className="shrink-0 text-right text-xs font-medium text-amber-800 dark:text-amber-300">Still needed: {stillNeeded}</p>}
         <DialogFooter className="shrink-0">
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>{added.length ? "Done" : "Cancel"}</Button>
-          <Button size="sm" onClick={stage} disabled={!canStage}>{added.length ? "Add another to plan" : "Add to plan"}</Button>
+          <Button size="sm" onClick={stage} disabled={!canStage}>{initial ? "Save the change" : added.length ? "Add another to plan" : "Add to plan"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
