@@ -153,6 +153,7 @@ keywords: card renewal, renew card, card expired, new card number, registration 
 4. **Doctor** (optional): doctors on seat today with their room and how many are waiting. Choosing a doctor fills in their consulting room. Leave it empty to send the patient to triage first.
 5. Set the **Priority** (**Normal**, **Urgent** or **Emergency**) and the chief complaint, then **Register Encounter & Issue Ticket**.
 - **Emergency**: the red **Emergency** button, then **Call the team now**. The patient does not have to be known or registered. See the emergency section.
+- **Remove the registration fee**: when it is on the bill for the visit, tick **Do not charge the registration fee** under the bill, before the ticket is issued. The total drops, the consultation stays, and who ticked it is in the audit log. It is also in **Open Encounter** on the queue and on the patient's page. Already billed: the cashier takes it off with **Edit bill**.
 - **Booked today** lists patients with an appointment who are not in yet: **Check in** opens the visit with their doctor and bills the consultation.
 - **Who pays when**: a private outpatient pays the consultation at the cashier after vitals and before the doctor (the queue shows **Pay first at cashier**), then pays for what the doctor ordered afterwards.
 - **Lab test only / Scan only**: the patient goes straight to the lab or Scancare, who add the tests and send them to the cashier.
@@ -1105,6 +1106,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Leave off the registration fee**: a tick at check-in, Do not charge the registration fee.
 - **Recheck vitals**: on the queue, for a patient whose visit is open since an earlier day or who is back for a result.
 - **Part cash, part POS or transfer**: when receiving a payment, Paid in more than one way takes each part under its own method, on one receipt.
 - **Patients referred** (Scancare): admin and management can Remove a wrong or repeated scan or test.

@@ -1,5 +1,6 @@
 import { DurationInput } from "@/components/shared/DurationInput";
 import { CardNumberPrompt, Mrn, setCardNumber } from "@/components/shared/Mrn";
+import { RegistrationFee } from "@/components/frontdesk/RegistrationFee";
 import { CardDates, CardRenewalPrompt } from "@/components/shared/PatientCard";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { showPaymentNeeded } from "@/lib/pay-first";
@@ -540,10 +541,12 @@ export default function PatientProfile() {
 
   // Open encounter mutation
   const [earlierVisit, setEarlierVisit] = useState<EarlierVisit | null>(null);
+  const [noReg, setNoReg] = useState(false);      // the registration fee left off
+  useEffect(() => { setNoReg(false); }, [encounterOpen, mrn]);
   const openEncMut = useMutation({
     mutationFn: (earlier: "close" | void) => api.hospital.queue.open({
       patient_id: patient?.mrn ?? patient?.id,
-      ...encounterForm, ask_earlier: true, earlier_visit: earlier || undefined,
+      ...encounterForm, no_registration: noReg || undefined, ask_earlier: true, earlier_visit: earlier || undefined,
     }),
     onSuccess: (res: any) => {
       if (res?.earlier_visit) { setEncounterOpen(false); setEarlierVisit(res.earlier_visit); return; }
@@ -3293,6 +3296,7 @@ export default function PatientProfile() {
               serviceName="Consultation"
               category="consultation"
             />
+            {!hasActiveEnc && <RegistrationFee patientId={patient.id} checked={noReg} onChange={setNoReg} />}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEncounterOpen(false)}>Cancel</Button>

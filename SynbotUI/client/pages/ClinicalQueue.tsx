@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { ResultsReturns } from "@/components/frontdesk/ResultsReturns";
 import { vitalsParts, vitalsWhen, type Vitals } from "@/lib/vitals";
+import { RegistrationFee } from "@/components/frontdesk/RegistrationFee";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { PatientCprsPanel } from "@/components/PatientCprsPanel";
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
@@ -419,6 +420,7 @@ export default function ClinicalQueue() {
   // result fills patient_id (the MRN the backend expects) behind the scenes.
   const [openEncQuery, setOpenEncQuery] = useState("");
   const [openEncPatient, setOpenEncPatient] = useState<any | null>(null);
+  const [noReg, setNoReg] = useState(false);      // the registration fee left off
   const [debouncedOpenEncQuery, setDebouncedOpenEncQuery] = useState("");
   useEffect(() => {
     const t = setTimeout(() => setDebouncedOpenEncQuery(openEncQuery.trim()), 350);
@@ -431,6 +433,7 @@ export default function ClinicalQueue() {
   });
   const openEncResults: any[] = Array.isArray(openEncSearch) ? openEncSearch : (openEncSearch?.patients ?? []);
   const selectOpenEncPatient = (p: any) => {
+    setNoReg(false);
     setOpenEncPatient(p);
     setOpenEncForm(f => ({ ...f, patient_id: p.mrn }));
     setOpenEncQuery("");
@@ -438,7 +441,7 @@ export default function ClinicalQueue() {
 
   const [earlierVisit, setEarlierVisit] = useState<EarlierVisit | null>(null);
   const openEncMut = useMutation({
-    mutationFn: (earlier: "close" | void) => api.hospital.queue.open({ ...openEncForm, ask_earlier: true, earlier_visit: earlier || undefined }),
+    mutationFn: (earlier: "close" | void) => api.hospital.queue.open({ ...openEncForm, no_registration: noReg || undefined, ask_earlier: true, earlier_visit: earlier || undefined }),
     onSuccess: (res: any) => {
       if (res?.earlier_visit) { setOpenEncOpen(false); setEarlierVisit(res.earlier_visit); return; }
       setEarlierVisit(null);
@@ -1154,6 +1157,7 @@ export default function ClinicalQueue() {
               <Label>Department</Label>
               <Input value={openEncForm.department} onChange={e => setOpenEncForm(f => ({ ...f, department: e.target.value }))} placeholder="e.g. Cardiology" />
             </div>
+            {!openEncActiveEncounter && <RegistrationFee patientId={openEncPatient?.id} checked={noReg} onChange={setNoReg} />}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setOpenEncOpen(false); setOpenEncPatient(null); setOpenEncQuery(""); }}>Cancel</Button>
