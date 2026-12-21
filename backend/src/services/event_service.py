@@ -68,6 +68,13 @@ def emit_clinical_event(
         )
         event_type = "SYSTEM_EVENT"
 
+    if patient_id:   # the patient's summary is kept for 5 minutes: what was just recorded (vitals above all) shows at once
+        try:
+            from src.services.patient_context import invalidate_patient_context
+            invalidate_patient_context(patient_id)
+        except Exception:
+            logger.warning("Patient summary not refreshed for %s", patient_id)
+
     try:
         from src.db import db
         conn = db.pool.getconn()

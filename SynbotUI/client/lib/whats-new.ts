@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.9", title: "Vitals in view while you write", roles: ["doctor", "nurse"], href: "/hospital/queue", guide: "guide:/hospital/queue",
+    body: "The latest vitals now show at the top when you open a patient on the queue, and stay at the top of the Doctor panel while you read and write notes. If they were not taken today, the date says so. In the note, under General examination, press Put the vitals in this note to add them." },
+  { date: "2026-12-21.9", title: "Change a price where you see it", roles: ["pharmacist"], href: "/hospital/pharmacy/inventory", guide: "guide:/hospital/pharmacy/inventory",
+    body: "On Inventory, press the price on a drug's card to change it. Open the drug and press Price to see each batch on the shelf with its cost and its margin at today's price, and to give one batch its own price. Price changes lists who changed it, when, and from what." },
   { date: "2026-12-21.8", title: "Quality pages lead to each other", roles: ["quality_assurance"], href: "/quality/dashboard", guide: "qa-start",
     body: "Click a line on the QA Dashboard and the record itself opens: the incident, the audit, the repair or the feedback. Raise a corrective action from an incident, an infection event, a repair or a staff observation; its From link takes you back. Infection Control now lists every event recorded." },
   { date: "2026-12-21.7", title: "Quality & Compliance: start here", roles: ["quality_assurance"], href: "/quality/dashboard", guide: "qa-start",

@@ -19,10 +19,10 @@ import { BatchEditDialog } from "@/components/pharmacy/BatchEditDialog";
 import { BatchTakeOutDialog } from "@/components/pharmacy/BatchTakeOutDialog";
 import { BinCard } from "@/components/pharmacy/BinCard";
 import { DispensingTrendChart } from "@/components/pharmacy/DispensingTrendChart";
-import { HelpHint } from "@/components/help/HelpHint";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { cn } from "@/lib/utils";
 import { DrugPrice, useSetDrugPrice } from "@/components/pharmacy/DrugPrice";
+import { PriceHistory, ShelfPrices } from "@/components/pharmacy/ShelfPrices";
 import { DrugDetailsDialog } from "@/components/pharmacy/DrugDetailsDialog";
 
 const INVENTORY_WRITE_ROLES = ["pharmacist", "admin"];
@@ -135,9 +135,11 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
     enabled: tab === "pricing",
     staleTime: 300_000,
   });
-  const allRates: any[] = ratesData?.rates ?? [];
+  // a price set in Roy has no batch: it belongs to Price changes, not to the old software's list
+  const allRates: any[] = (ratesData?.rates ?? []).filter((r: any) => r.batch_number || r.expiry_date || r.purchase_price != null || !r.is_active);
   const inDate = allRates.filter((r) => !r.expiry_date || new Date(r.expiry_date) >= new Date());
   const [oldPrices, setOldPrices] = useState(false);
+  const [hopePrices, setHopePrices] = useState(false);
   const rates = oldPrices ? allRates : inDate;
   const risk = data?.risk;
   const demand = data?.demand ?? { current_window_qty: 0, prior_window_qty: 0, direction: "stable", confidence: "no_recent_demand" };
@@ -271,7 +273,10 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                 {/* ── Pricing (migrated per-batch rates) ── */}
                 <TabsContent value="pricing" className="mt-0 space-y-2">
                   {priceBox}
-                  {ratesLoading ? (
+                  <ShelfPrices name={drugName} batches={batches} price={data?.selling_price ?? null} canEdit={canPrice} />
+                  <PriceHistory formularyId={formularyId} />
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setHopePrices((v) => !v)}>{hopePrices ? "Hide" : "Show"} the prices from the old software</Button>
+                  {!hopePrices ? null : ratesLoading ? (
                     <p className="text-xs text-muted-foreground">Loading…</p>
                   ) : allRates.length === 0 ? (
                     <p className="text-xs italic text-muted-foreground">
@@ -280,7 +285,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                   ) : (
                     <>
                       <p className="text-xs text-muted-foreground">
-                        Prices on the old software, batch by batch. Cost is what Royan paid; Price is what one sold for.
+                        What one sold for on the old software, for reference. They do not change what is charged now, unless you press Use this price.
                         {rates.length === 0 && " None of them is still in date."}
                       </p>
                       <div className="overflow-x-auto rounded-md border">
@@ -290,7 +295,6 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                               <th className="px-2 py-1.5">Batch</th>
                               <th className="px-2 py-1.5 text-right">Cost</th>
                               <th className="px-2 py-1.5 text-right">Price</th>
-                              <th className="px-2 py-1.5 text-right">Margin <HelpHint id="pharmacy-batch-margin" side="left" align="end" /></th>
                               <th className="px-2 py-1.5">Expiry</th>
                               {canPrice && <th className="w-[1%]" />}
                             </tr>
@@ -306,16 +310,6 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                                   </td>
                                   <td className="px-2 py-1.5 text-right tabular-nums">
                                     {r.mrp != null ? `₦${Number(r.mrp).toLocaleString()}` : "—"}
-                                  </td>
-                                  <td className="px-2 py-1.5 text-right tabular-nums">
-                                    {r.margin != null ? (
-                                      <span className={r.margin > 0 ? "text-green-600 dark:text-green-400" : "text-red-600"}>
-                                        ₦{Number(r.margin).toLocaleString()}
-                                        {r.margin_pct != null && (
-                                          <span className="ml-1 text-xs text-muted-foreground">{r.margin_pct}%</span>
-                                        )}
-                                      </span>
-                                    ) : "—"}
                                   </td>
                                   <td className={`px-2 py-1.5 ${expired ? "text-red-600" : "text-muted-foreground"}`}>
                                     {r.expiry_date ?? "—"}

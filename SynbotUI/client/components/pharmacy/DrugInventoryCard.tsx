@@ -2,6 +2,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Boxes, Syringe, Package, Truck, TrendingUp, TrendingDown, PackagePlus } from "lucide-react";
+import { CardPrice } from "@/components/pharmacy/DrugPrice";
 import { RiskTierBadge } from "@/components/pharmacy/pharmacy-shared";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +24,8 @@ export interface DrugCard {
   batch_count: number;
   nearest_expiry?: string | null;
   selling_price?: number | null;
+  /** the dearest unit on the shelf */
+  shelf_cost?: number | null;
   expired_qty?: number;
   expired_on?: string | null;
   stock_value: number;
@@ -38,12 +41,14 @@ function daysUntil(iso?: string | null): number | null {
   return Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000);
 }
 
-export function DrugInventoryCard({ card, onOpen, onReorder, onRefill }: {
+export function DrugInventoryCard({ card, onOpen, onReorder, onRefill, canPrice = false }: {
   card: DrugCard;
   onOpen: (card: DrugCard) => void;
   onReorder: (card: DrugCard) => void;
   /** When set, a quick "Refill" button receives a new batch straight away (pharmacist/admin only). */
   onRefill?: (card: DrugCard) => void;
+  /** Pharmacists and admin change the price on the card itself. */
+  canPrice?: boolean;
 }) {
   const Icon = CATEGORY_ICON[card.category ?? "drug"] ?? Boxes;
   const expiryDays = daysUntil(card.nearest_expiry);
@@ -77,9 +82,7 @@ export function DrugInventoryCard({ card, onOpen, onReorder, onRefill }: {
             {card.batch_count ? <>in stock · {card.batch_count} batch{card.batch_count === 1 ? "" : "es"}</>
               : card.expired_qty ? `to sell · ${card.expired_qty.toLocaleString()} expired ${card.expired_on ?? ""}` : "left"}
           </span>
-          <span className={cn("ml-auto text-sm font-semibold tabular-nums", card.selling_price == null && "text-red-600 dark:text-red-400")}>
-            {card.selling_price != null ? `₦${card.selling_price.toLocaleString()}` : "No price"}
-          </span>
+          <CardPrice formularyId={card.formulary_id} name={card.drug_name} price={card.selling_price ?? null} cost={card.shelf_cost ?? null} canEdit={canPrice} />
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">

@@ -235,6 +235,25 @@ def get_drug_rates(formulary_id: int, user=Depends(verify_jwt)):
         return {"rates": [], "count": 0}
 
 
+@router.get("/inventory/drugs/{formulary_id}/price-history")
+def drug_price_history(formulary_id: int, user=Depends(verify_jwt)):
+    """Every change of what a drug (or one batch of it) sells for: who, when, from what to what, and why if below cost."""
+    from src.fin.db import q, tx
+    with tx() as conn:
+        rows = q(conn, """
+            SELECT e.id, e.created_at AS at, e.actor_name, e.actor_id, e.before_state->>'price' AS before, e.after_state->>'price' AS after,
+                   e.reason, b.batch_number AS batch,
+                   (SELECT s.full_name FROM royan_staff s JOIN royan_users u ON u.id = s.user_id
+                     WHERE u.id::text = e.actor_id OR lower(u.email) = lower(e.actor_id) LIMIT 1) AS staff
+              FROM fin_audit_events e
+              LEFT JOIN royan_inventory_batches b ON e.entity_type = 'batch' AND b.id::text = e.entity_id
+             WHERE (e.action = 'SELLING_PRICE_SET' AND e.entity_type = 'drug' AND e.entity_id = %s)
+                OR (e.action = 'BATCH_SELLING_PRICE_SET' AND e.entity_type = 'batch' AND b.formulary_id = %s)
+             ORDER BY e.created_at DESC LIMIT 100""", (str(formulary_id), formulary_id))
+    return {"changes": [{"id": str(r["id"]), "at": r["at"], "by": r["staff"] or r["actor_name"] or r["actor_id"], "before": r["before"],
+                         "after": r["after"], "reason": r["reason"], "batch": r["batch"]} for r in rows]}
+
+
 def _books_receipt(formulary_id, batch, batch_number, quantity, unit_cost, supplier, expiry_date, user, free: bool = False) -> Optional[dict]:
     """Roy Books: stock the pharmacy receives is valued into the books (DR stock / CR goods
     received not invoiced) in its own transaction; the supplier's bill later clears it. Returns the posting outcome
