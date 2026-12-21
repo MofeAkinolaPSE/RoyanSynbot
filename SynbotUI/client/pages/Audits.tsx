@@ -3,7 +3,7 @@
  * Plan an audit from a template, grade each criterion with the evidence, complete it with a summary; raise a corrective
  * action for each non-conformity; write the audit up in the report library. Opened with ?audit=<id> from elsewhere.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, CheckCircle2, ClipboardList, FileText, Loader2, Plus, Search, ShieldAlert, Trash2, TriangleAlert } from "lucide-react";
@@ -140,12 +140,27 @@ function AuditSheet({ id, onClose }: { id: string | null; onClose: () => void })
   const [recs, setRecs] = useState("");
   const [dirty, setDirty] = useState(false);
   const [reopenNote, setReopenNote] = useState<string | null>(null);
+  const rev = useRef(0);          // goes up with every change: a save only settles what it carried (quality, 21 Dec 2026)
+  const shown = useRef("");
   useEffect(() => {
     if (!a) return;
+    const same = shown.current === `${a.id}:${a.status}`;
+    if (same && dirty) return;    // graded further while the page was saving: never put back what was there before
+    shown.current = `${a.id}:${a.status}`;
     setRes(a.results ?? {}); setSummary(a.summary ?? ""); setRecs(a.recommendations ?? ""); setDirty(false);
   }, [a?.id, a?.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
   const after = (r: any) => { qc.setQueryData(["audits", "one", id], r); qc.invalidateQueries({ queryKey: ["audits", "list"] }); setDirty(false); };
-  const save = useMutation({ mutationFn: () => api.qaAudits.save(id!, { results: res, summary, recommendations: recs }), onSuccess: after, onError: (e) => toast.error(errText(e)) });
+  type Saving = { id: string; rev: number; body: any };
+  const save = useMutation({
+    mutationFn: (v: Saving) => api.qaAudits.save(v.id, v.body),
+    onSuccess: (r: any, v) => {
+      qc.setQueryData(["audits", "one", v.id], r); qc.invalidateQueries({ queryKey: ["audits", "list"] });
+      if (rev.current === v.rev) setDirty(false);
+    },
+    onError: (e) => toast.error(errText(e)),
+  });
+  const saveNow = () => save.mutate({ id: id!, rev: rev.current, body: { results: res, summary, recommendations: recs } });
+  const close = () => { if (dirty && a?.can_edit) saveNow(); onClose(); };
   const complete = useMutation({
     mutationFn: async () => { if (dirty) await api.qaAudits.save(id!, { results: res, summary, recommendations: recs }); return api.qaAudits.complete(id!, { summary, recommendations: recs }); },
     onSuccess: (r) => { after(r); toast.success("Audit completed"); }, onError: (e) => toast.error(errText(e)),
@@ -158,10 +173,10 @@ function AuditSheet({ id, onClose }: { id: string | null; onClose: () => void })
   // autosave grading every few seconds of quiet
   useEffect(() => {
     if (!dirty || !a?.can_edit) return;
-    const t = setTimeout(() => save.mutate(), 2500);
+    const t = setTimeout(saveNow, 2500);
     return () => clearTimeout(t);
   }, [res, summary, recs, dirty]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setOne = (cid: string, patch: any) => { setRes((r) => ({ ...r, [cid]: { ...(r[cid] ?? {}), ...patch } })); setDirty(true); };
+  const setOne = (cid: string, patch: any) => { rev.current += 1; setRes((r) => ({ ...r, [cid]: { ...(r[cid] ?? {}), ...patch } })); setDirty(true); };
   const crit: any[] = a?.criteria ?? [];
   const sections = useMemo(() => {
     const m = new Map<string, any[]>();
@@ -177,7 +192,7 @@ function AuditSheet({ id, onClose }: { id: string | null; onClose: () => void })
   }, [res, crit, graded]);
   const editable = !!a?.can_edit;
   return (
-    <DetailSheet size="wide" open={!!id} onOpenChange={(o) => !o && onClose()} icon={ClipboardList}
+    <DetailSheet size="wide" open={!!id} onOpenChange={(o) => !o && close()} icon={ClipboardList}
                  title={a ? `${a.ref ?? "Audit"}: ${a.audit_title}` : "Audit"}
                  description={a ? [a.type_label, a.department, `${STATUS[a.status]} · ${d(a.scheduled_date)}`].filter(Boolean).join(" · ") : undefined}>
       {q.isLoading || !a ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /> : (
@@ -263,22 +278,22 @@ function AuditSheet({ id, onClose }: { id: string | null; onClose: () => void })
               <div className="space-y-2">
                 <div className="space-y-1">
                   <Label>Summary</Label>
-                  {editable ? <Textarea rows={3} value={summary} onChange={(e) => { setSummary(e.target.value); setDirty(true); }} placeholder="Overall finding of the audit" />
+                  {editable ? <Textarea rows={3} value={summary} onChange={(e) => { rev.current += 1; setSummary(e.target.value); setDirty(true); }} placeholder="Overall finding of the audit" />
                     : <p className="whitespace-pre-wrap text-sm">{a.summary || "-"}</p>}
                 </div>
                 <div className="space-y-1">
                   <Label>Recommendations</Label>
-                  {editable ? <Textarea rows={3} value={recs} onChange={(e) => { setRecs(e.target.value); setDirty(true); }} />
+                  {editable ? <Textarea rows={3} value={recs} onChange={(e) => { rev.current += 1; setRecs(e.target.value); setDirty(true); }} />
                     : <p className="whitespace-pre-wrap text-sm">{a.recommendations || "-"}</p>}
                 </div>
               </div>
 
               {editable && (
                 <div className="flex flex-wrap gap-2 border-t pt-3">
-                  <Button onClick={() => complete.mutate()} disabled={complete.isPending || graded < crit.length}>
+                  <Button onClick={() => complete.mutate()} disabled={complete.isPending || save.isPending || graded < crit.length}>
                     {complete.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}<CheckCircle2 className="mr-1 h-4 w-4" />Complete the audit
                   </Button>
-                  <Button variant="outline" onClick={() => save.mutate()} disabled={save.isPending || !dirty}>Save</Button>
+                  <Button variant="outline" onClick={saveNow} disabled={save.isPending || !dirty}>Save</Button>
                   {graded < crit.length && <span className="self-center text-xs text-muted-foreground">{crit.length - graded} criterion(s) still to grade</span>}
                 </div>
               )}

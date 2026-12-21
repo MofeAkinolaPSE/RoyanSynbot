@@ -456,7 +456,7 @@ export default function QADashboard() {
               sub: `Last ${days === 365 ? "12 months" : `${days} days`}${t.resolved.inspections_done ? ` · ${t.resolved.inspections_done} inspection(s) done` : ""}`,
               onClick: () => setPick({ tile: "resolved" }) },
             { label: "Inspections due", value: t.inspections.count, icon: ClipboardCheck, tone: t.inspections.overdue ? "danger" : "default",
-              sub: t.inspections.count ? `${t.inspections.overdue} overdue · next ${t.inspections.ahead} days` : `None in the next ${t.inspections.ahead} days`,
+              sub: t.inspections.count ? `${t.inspections.overdue} overdue · next ${t.inspections.ahead} days` : t.resolved.inspections_done ? `${t.resolved.inspections_done} done in the last ${days} days` : `None in the next ${t.inspections.ahead} days`,
               onClick: () => setPick({ tile: "inspections" }) },
             { label: "Open complaints", value: t.complaints.count, icon: MessageSquareWarning, tone: t.complaints.overdue ? "danger" : t.complaints.count ? "warning" : "success",
               sub: `${t.complaints.overdue} overdue · ${t.complaints.high} high priority · ${t.complaints.received} received in ${days === 365 ? "12 months" : `${days} days`}`,
