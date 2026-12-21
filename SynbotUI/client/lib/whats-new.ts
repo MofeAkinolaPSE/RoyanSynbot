@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.92", title: "The same drug, added up", roles: ["pharmacist"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
+    body: "On Dispensing, Drugs on this visit shows a drug prescribed several times as one line with the total issued. Press the line to see each time: how many, when and which nurse collected it." },
   { date: "2026-12-21.91", title: "Void all and discharge", roles: ["finance", "management", "ops", "cashier"], href: "/hospital/billing", guide: "guide:/hospital/billing",
     body: "Void bill only corrects a bill: a patient in a bed is billed again at discharge. When nothing should be charged, admin, finance or management opens the bill and presses Void all and discharge. The unpaid bills are voided, the patient is discharged and the bed is free, in one step. What was already paid stays. The bill shows who did it and why, and finance and management are told." },
   { date: "2026-12-21.9", title: "Vitals in view while you write", roles: ["doctor", "nurse"], href: "/hospital/queue", guide: "guide:/hospital/queue",

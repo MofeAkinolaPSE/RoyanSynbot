@@ -579,7 +579,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                               <span className="text-muted-foreground">{elapsed(d.dispensed_at)} ago</span>
                             </div>
                             <div className="text-muted-foreground">
-                              {[d.batch_number && `Batch ${d.batch_number}`, d.expiry_date && `Exp ${d.expiry_date}`, `by ${d.dispensed_by}`].filter(Boolean).join(" · ")}
+                              {[d.batch_number && `Batch ${d.batch_number}`, d.expiry_date && `Exp ${d.expiry_date}`, `by ${d.dispensed_by_name ?? (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(d.dispensed_by)) ? "the pharmacy" : d.dispensed_by)}`].filter(Boolean).join(" · ")}
                             </div>
                             {d.posted_after && <p className="text-amber-600">Emergency - given {new Date(d.dispensed_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, posted after</p>}
                             {d.counselling_given && <p className="text-green-500">Counselling given</p>}
