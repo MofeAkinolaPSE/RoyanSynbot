@@ -10,6 +10,7 @@ import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DetailSheet } from "@/components/workspace/DetailSheet";
+import { RaiseCapaButton } from "@/pages/CAPA";
 import { MED_ERROR_TYPES, MED_STAGES } from "@/components/quality/MedicationIncidentSheet";
 import { api } from "@/lib/api-client";
 
@@ -83,6 +84,7 @@ export function IncidentSheet({ id, onClose, onRecall }: { id: string | null; on
               </div>
             </div>
           )}
+          <RaiseCapaButton kind="incident" id={i.id} />
           <p className="text-xs text-muted-foreground">Reported {D(i.created_at)}. <Link className="text-primary hover:underline" to={`/reports/new?type=incident&kind=incident&id=${i.id}`}>Write the incident report</Link></p>
         </div>
       )}

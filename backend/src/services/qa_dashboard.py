@@ -143,8 +143,9 @@ FROM royan_qa_capas k
 KIND_LABEL = {"incident": "Incident", "repair": "Repair", "servicing": "Equipment servicing", "audit": "Facility audit",
               "complaint": "Complaint", "feedback": "Poor feedback", "finding": "Inspection finding",
               "inspection": "Inspection", "round": "Inspection round", "capa": "Corrective action"}
-LINKS = {"incident": "/hospital/quality", "repair": "/hospital/audits-maintenance", "servicing": "/hospital/audits-maintenance",
-         "audit": "/hospital/audits-maintenance", "complaint": "/quality/dashboard?complaint={id}", "feedback": "/hospital/engagement",
+LINKS = {"incident": "/hospital/quality?incident={id}", "repair": "/hospital/audits-maintenance?tab=maintenance",
+         "servicing": "/hospital/audits-maintenance?tab=maintenance",
+         "audit": "/quality/audits?audit={id}", "complaint": "/quality/dashboard?complaint={id}", "feedback": "/hospital/engagement?tab=feedback",
          "finding": "/quality/inspections?tab=findings&finding={id}", "inspection": "/quality/inspections?inspection={id}",
          "round": "/quality/inspections", "capa": "/quality/capa?capa={id}"}
 

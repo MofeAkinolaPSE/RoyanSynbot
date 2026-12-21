@@ -22,6 +22,7 @@ import { useColors } from "@/components/executive/StockPayersPanel";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { RaiseCapaButton } from "@/pages/CAPA";
 import { toast } from "sonner";
 
 const d = (v?: string | null) => (v ? new Date(v.length <= 10 ? v + "T00:00:00" : v).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "-");
@@ -456,7 +457,7 @@ export default function Monitoring() {
                     <TableRow key={r.id}><TableCell className="whitespace-nowrap text-sm">{d(r.observed_on)}</TableCell><TableCell className="text-sm">{r.name ?? "-"}</TableCell><TableCell className="text-sm">{r.department ?? "-"}</TableCell>
                       <TableCell className="text-sm">{r.category_label}{r.details && <div className="text-xs text-muted-foreground">{r.details}</div>}</TableCell>
                       <TableCell className="text-sm"><Rag r={r.compliant ? "green" : "red"}>{r.compliant ? "Yes" : "No"}</Rag></TableCell>
-                      <TableCell className="text-sm">{r.compliant ? "-" : r.action_label}</TableCell><TableCell className="text-sm">{r.observer_name}</TableCell></TableRow>))}</TableBody></Table>
+                      <TableCell className="text-sm">{r.compliant ? "-" : r.action_label}{!r.compliant && <RaiseCapaButton kind="observation" id={r.id} label="Corrective action" className="ml-2 h-7 text-xs" />}</TableCell><TableCell className="text-sm">{r.observer_name}</TableCell></TableRow>))}</TableBody></Table>
               )}</CardContent></Card>
           </TabsContent>
 

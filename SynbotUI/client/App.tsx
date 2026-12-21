@@ -118,6 +118,10 @@ const queryClient = new QueryClient({
   },
 });
 
+// Quality: work done on one page counts at once on the next (an inspection submitted, then the dashboard opened).
+for (const k of ["qa-dashboard", "qa-issues", "qa-monitoring", "mon-observations", "qi-today", "qi-findings", "qi-history", "capa", "audits",
+  "quality-incidents", "quality-stats", "infection-stats", "infection-list"]) queryClient.setQueryDefaults([k], { staleTime: 0 });
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <ThemeProvider attribute="class" defaultTheme="light" disableTransitionOnChange>

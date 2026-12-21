@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,6 +27,7 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { RequestToFinanceButton } from "@/pages/FinanceRequests";
+import { RaiseCapaButton } from "@/pages/CAPA";
 
 // Small, per-file helper duplication (matches Compliance.tsx's own
 // statusBadge/severityBadge shape, extended for this schema's vocab).
@@ -183,6 +184,7 @@ export default function AuditsMaintenance() {
 
   // Reports go through the one sequence (reportGUide.md s12): review the record, then write.
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
 
   return (
     <motion.div className="p-6 space-y-6" {...motionTransitions.fadeInUp}>
@@ -233,7 +235,7 @@ export default function AuditsMaintenance() {
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue="audits">
+      <Tabs value={params.get("tab") === "maintenance" ? "maintenance" : "audits"} onValueChange={(v) => setParams(v === "maintenance" ? { tab: v } : {}, { replace: true })}>
         <TabsList className="bg-muted border border-border">
           <TabsTrigger value="audits">Audits</TabsTrigger>
           <TabsTrigger value="maintenance">Maintenance</TabsTrigger>
@@ -269,14 +271,20 @@ export default function AuditsMaintenance() {
                         <TableCell>{statusBadge(a.status)}</TableCell>
                         <TableCell>
                           <div className="flex gap-1">
-                            {a.status === "scheduled" && (
+                            {a.status !== "completed" && a.criteria?.length > 0 && (
+                              <Button size="sm" variant="outline" className="h-6 text-xs px-2 border-border"
+                                onClick={() => navigate(`/quality/audits?audit=${a.id}`)}>
+                                <ClipboardList className="w-3 h-3 mr-1" /> Grade it
+                              </Button>
+                            )}
+                            {a.status === "scheduled" && !a.criteria?.length && (
                               <Button size="sm" variant="outline" className="h-6 text-xs px-2 border-border"
                                 disabled={startMutation.isPending}
                                 onClick={() => startMutation.mutate(a.id)}>
                                 <PlayCircle className="w-3 h-3 mr-1" /> Start
                               </Button>
                             )}
-                            {a.status === "in_progress" && (
+                            {a.status === "in_progress" && !a.criteria?.length && (
                               <Button size="sm" className="h-6 text-xs px-2 bg-green-700 hover:bg-green-600"
                                 onClick={() => { setCompleteAuditId(a.id); setAuditCompleteForm({ ...emptyAuditComplete }); }}>
                                 <CheckCircle2 className="w-3 h-3 mr-1" /> Complete
@@ -345,6 +353,7 @@ export default function AuditsMaintenance() {
                             {["corrective", "emergency"].includes(m.maintenance_type) && (
                               <RequestToFinanceButton sourceType="maintenance" sourceId={m.id} label="Request to finance" className="h-6 px-2 text-xs" />
                             )}
+                            <RaiseCapaButton kind="repair" id={m.id} label="Corrective action" className="h-6 px-2 text-xs" />
                             {m.status === "pending" && (
                               <Button size="sm" className="h-6 text-xs px-2 bg-green-700 hover:bg-green-600"
                                 onClick={() => { setCompleteTaskId(m.id); setTaskCompleteForm({ ...emptyMaintenanceComplete }); }}>

@@ -6,7 +6,7 @@
  * request's thread. ?request=<id> opens one; ?new=1&source_type&source_id starts one from a repair, CAPA, finding or audit.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2, CircleHelp, Clock, FileText, HandCoins, Loader2, Paperclip, Plus, Search, Send, Trash2, Truck, X,
@@ -362,7 +362,7 @@ function RequestSheet({ id, meta, onClose, onEdit }: { id: number | null; meta: 
             {r.delivered_at && <div><dt className="text-muted-foreground">Delivered</dt><dd>{d(r.delivered_at)}</dd></div>}
             {r.source_label && (
               <div className="sm:col-span-3"><dt className="text-muted-foreground">Raised from</dt>
-                <dd>{meta?.sources?.[r.source_type] ?? r.source_type}: {r.source_link ? <a className="underline underline-offset-2" href={r.source_link}>{r.source_label}</a> : r.source_label}</dd></div>
+                <dd>{meta?.sources?.[r.source_type] ?? r.source_type}: {r.source_link ? <Link className="underline underline-offset-2" to={r.source_link}>{r.source_label}</Link> : r.source_label}</dd></div>
             )}
           </dl>
           {r.decision_note && r.status === "rejected" && (

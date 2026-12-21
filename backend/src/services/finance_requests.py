@@ -194,7 +194,7 @@ def get(user, rid: int) -> Dict[str, Any]:
 def _source_link(t: Optional[str], i: Optional[str]) -> Optional[str]:
     if not t or not i:
         return None
-    return {"maintenance": "/quality/audits-maintenance", "capa": f"/quality/capa?capa={i}",
+    return {"maintenance": "/hospital/audits-maintenance?tab=maintenance", "capa": f"/quality/capa?capa={i}",
             "finding": f"/quality/inspections?finding={i}", "audit": f"/quality/audits?audit={i}"}.get(t)
 
 
