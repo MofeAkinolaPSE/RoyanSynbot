@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.7", title: "Quality & Compliance: start here", roles: ["quality_assurance"], href: "/quality/dashboard", guide: "qa-start",
+    body: "A short guide to the quality pages: what each is for, how they join the rest of the hospital, and what to do each day, week and month. Press Show me. Every quality page now also explains itself, part by part, under Show me how." },
   { date: "2026-12-21.6", title: "Inspect, straight from the checklist", roles: ["quality_assurance"], href: "/quality/inspections", guide: "qa-inspections",
     body: "On Inspections, press Inspect beside a checklist or a round, say where you are, and answer Pass, Fail or N/A on each item. Your answers are kept if you stop: press Continue on the Today tab. Press Submit inspection at the end: it then counts on the page and on the QA Dashboard. Edit questions only changes what a checklist asks." },
   { date: "2026-12-21.5", title: "Nursing notes: Save, Edit, Save and sign", roles: ["nurse"], href: "/hospital/nurse", guide: "nursing-record",

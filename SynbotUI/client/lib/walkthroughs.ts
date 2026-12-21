@@ -2203,6 +2203,77 @@ export const WALKTHROUGHS: Walkthrough[] = [
 
   // ─── Quality & Safety (8.1-8.7) ────────────────────────────────────────────
   {
+    id: "qa-start",
+    title: "Quality & Compliance: start here",
+    summary: "How the quality pages fit together, how they join the rest of the hospital, and what to do each day, week and month.",
+    roles: ["quality_assurance", "admin", "management", "ops"],
+    homeRoute: "/quality/dashboard",
+    estMinutes: 5,
+    steps: [
+      {
+        title: "The idea in one line",
+        body:
+          "Find a problem, give it to someone, check that it is fixed, and stop it from coming back. Every page in Quality & Compliance does one part of that.",
+        navigateTo: "/quality/dashboard",
+      },
+      {
+        title: "Where the problems come from",
+        body:
+          "From the whole hospital, by themselves. Nurses and doctors report incidents and infections. The front desk and you log complaints. Staff report broken equipment. Patients answer feedback forms. All of it lands on this dashboard, so you do not have to collect it.",
+        anchor: "qa-kpis",
+        action: "observe",
+        cue: "Each number opens its list.",
+      },
+      {
+        title: "Every day: inspect",
+        body:
+          "Open Inspections, press Start an inspection, answer each item and press Submit inspection. Each Fail becomes a finding. If you do not submit, it is not counted.",
+        navigateTo: "/quality/inspections",
+        anchor: "inspections-tabs",
+        action: "click",
+        cue: "Click Today: what is due, and what you have not finished.",
+      },
+      {
+        title: "Every day: follow the findings",
+        body:
+          "On Findings, say who will fix each one. When they say it is fixed, go and look, then close it. If it needs money, press Request to finance: it goes straight to the finance team.",
+      },
+      {
+        title: "When it keeps coming back: a corrective action",
+        body:
+          "Give it an owner and a deadline. Roy reminds them, and tells management when it is late. You decide at the end whether it worked.",
+        navigateTo: "/quality/capa",
+        anchor: "capa-raise",
+        action: "observe",
+        cue: "You can also raise one from an incident, a complaint, a finding or an audit.",
+      },
+      {
+        title: "Every week: look at the departments",
+        body:
+          "Monitoring rates each department green, amber or red. Talk to the ones in red. Record an observation when you see a dress code, ID card or hand washing problem.",
+        navigateTo: "/quality/monitoring",
+        anchor: "monitoring-tabs",
+        action: "observe",
+        cue: "Start with Department scorecards.",
+      },
+      {
+        title: "Every month: audit, training, policies, report",
+        body:
+          "Do the planned audits. Check who needs training. Look at policies due for review. Then open QA reports on the dashboard and pick Monthly QA: Roy writes it from the records.",
+        navigateTo: "/quality/audits",
+        anchor: "audits-tabs",
+        action: "observe",
+        cue: "Plan an audit puts it on the calendar.",
+      },
+      {
+        title: "If you are lost",
+        body:
+          "Press Show me how at the top of any page: it explains that page part by part, and nothing is saved. Or ask Roy with the round button at the bottom right, for example: how do I do an inspection?",
+      },
+    ],
+  },
+
+  {
     id: "qa-dashboard",
     title: "The QA Dashboard and complaints",
     summary: "The hospital's quality position on one page - pending and resolved issues, inspections due, complaints - and how to log a complaint and run the QA reports.",

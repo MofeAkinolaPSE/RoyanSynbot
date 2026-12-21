@@ -895,6 +895,22 @@ keywords: workflow, automation, reliability, reliability console, errors, system
 - **Agent Stack** (admin, management): the background agents and what each monitors.
 - **Settings** (admin): profile, preferences and notifications.
 
+## Quality & Compliance: how it fits together
+id: quality-overview
+menu: Quality & Compliance
+route: /quality/dashboard
+roles: quality_assurance, admin, management, ops
+keywords: quality overview, how does quality work, compliance team, what does quality do, quality officer, difference between audit and inspection, finding, corrective action, start with quality, quality daily work
+
+The idea: find a problem, give it to someone, check that it is fixed, and stop it from coming back.
+- **Where problems come from**: incidents and infections reported by nurses and doctors, faults reported by staff, complaints, patients' feedback, and the team's own inspections and audits. They reach the QA Dashboard by themselves.
+- **Every day**: Inspections (choose a checklist and a place, answer every item, press **Submit inspection**; it is not counted before), then Findings (say who fixes it, check it, close it).
+- **Every week**: Monitoring, department by department (green, amber, red).
+- **Every month**: planned audits, training that has expired, policies due for review, and the Monthly QA report from **QA reports**.
+- **Inspection or audit?** An inspection is a quick regular look at a place. An audit is planned and asks for evidence against a standard.
+- **Finding or corrective action?** A finding is one thing to fix. A corrective action changes why it keeps happening, with an owner and a deadline.
+- **Show me how**, then **Quality & Compliance: start here**, goes through all of it on screen.
+
 ## QA Dashboard and the complaints register
 id: qa-dashboard
 menu: Quality & Compliance > QA Dashboard
