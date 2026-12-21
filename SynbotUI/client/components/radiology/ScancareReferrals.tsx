@@ -9,6 +9,7 @@
  *   ReferringDoctors   the doctors (with bank details), each doctor's dues for a period, Mark paid, the rate
  */
 import { Mrn } from "@/components/shared/Mrn";
+import { RemoveFromRecordButton, useCanRemoveRecords } from "@/components/patient/RemoveFromRecord";
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, ChevronDown, ChevronRight, Loader2, Pencil, Plus, Search, Stethoscope, UserPlus, X } from "lucide-react";
@@ -28,7 +29,7 @@ import { cn } from "@/lib/utils";
 
 const naira = (v: unknown) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
 const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—");
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+const iso = (d: Date) => d.toLocaleDateString("en-CA");      // the day here: in UTC the 1st began on the 30th
 const monthStart = () => { const d = new Date(); return iso(new Date(d.getFullYear(), d.getMonth(), 1)); };
 
 const REBATE_LABEL: Record<string, string> = { due: "to pay now", paid: "paid to the doctor", "awaiting payment": "when the client pays", "not billed": "not billed yet" };
@@ -228,6 +229,7 @@ export function ReferredPatients() {
   });
   const rows: any[] = data?.rows ?? [];
   const t = data?.totals ?? {};
+  const canRemove = useCanRemoveRecords();      // admin and management take a wrong or repeated line off (client, 21 Dec 2026)
   const by = data?.by_source ?? {};
   return (
     <div className="space-y-4">
@@ -260,10 +262,11 @@ export function ReferredPatients() {
             <TableHeader><TableRow>
               <TableHead>Patient</TableHead><TableHead>Scan or test</TableHead><TableHead>Referred by</TableHead>
               <TableHead className="text-right">Price</TableHead><TableHead className="text-right">Paid</TableHead><TableHead className="text-right">Rebate</TableHead>
+              {canRemove && <TableHead className="w-24" />}
             </TableRow></TableHeader>
             <TableBody>
               {rows.length === 0 ? (
-                <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">No Scancare scans or tests in this period.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={canRemove ? 7 : 6} className="py-10 text-center text-muted-foreground">No Scancare scans or tests in this period.</TableCell></TableRow>
               ) : rows.map((r) => (
                 <TableRow key={`${r.kind}-${r.order_id}`}>
                   <TableCell>
@@ -277,6 +280,7 @@ export function ReferredPatients() {
                   <TableCell className="text-right tabular-nums">{naira(r.amount)}{!r.bill_id && <div className="text-xs text-amber-700 dark:text-amber-300">not billed yet</div>}</TableCell>
                   <TableCell className="text-right tabular-nums">{naira(r.paid)}</TableCell>
                   <TableCell className="text-right"><Rebate r={r} /></TableCell>
+                  {canRemove && <TableCell className="text-right">{!r.rebate_payment_id && <RemoveFromRecordButton short kind={r.kind} id={r.order_id} label={`${r.test_name || r.modality}, ${r.patient_name || r.mrn}`} />}</TableCell>}
                 </TableRow>
               ))}
               {rows.length > 0 && (
@@ -285,6 +289,7 @@ export function ReferredPatients() {
                   <TableCell className="text-right tabular-nums">{naira(t.amount)}</TableCell>
                   <TableCell className="text-right tabular-nums">{naira(t.paid)}</TableCell>
                   <TableCell className="text-right tabular-nums">{naira(t.total_rebate)}</TableCell>
+                  {canRemove && <TableCell />}
                 </TableRow>
               )}
             </TableBody>

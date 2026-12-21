@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.94", title: "Part cash, part POS or transfer", roles: ["cashier", "finance", "radiology", "receptionist"], href: "/hospital/scancare-billing", guide: "guide:/hospital/scancare-billing",
+    body: "When somebody pays one bill in two ways, press Paid in more than one way under Payment Method. Choose each way and type the first amount; the last line is the rest. One receipt prints, and the end of day counts the cash, POS and transfer separately. The hospital's cashier has it too." },
+  { date: "2026-12-21.93", title: "Remove a wrong line from Patients referred", roles: ["management"], href: "/hospital/scancare/referrals", guide: "guide:/hospital/scancare/referrals",
+    body: "Admin and management press Remove beside a scan or test that is wrong or was entered twice, and say why. Its unpaid charge comes off the bill. It is kept with your name, and can be put back from the patient's record." },
   { date: "2026-12-21.92", title: "The same drug, added up", roles: ["pharmacist"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
     body: "On Dispensing, Drugs on this visit shows a drug prescribed several times as one line with the total issued. Press the line to see each time: how many, when and which nurse collected it." },
   { date: "2026-12-21.91", title: "Void all and discharge", roles: ["finance", "management", "ops", "cashier"], href: "/hospital/billing", guide: "guide:/hospital/billing",

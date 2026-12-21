@@ -1789,6 +1789,9 @@ export const api = {
         ...p,
         reference: p.reference ?? p.reference_number,
       }),
+      /** One payment made in more than one way (part cash, part POS): one receipt, each part counted under its own method. */
+      recordPaymentsTogether: (id: string, parts: { payment_method: string; amount: number; reference?: string }[]) =>
+        sendJson<any>('/billing_hospital/bills/' + id + '/payments', 'POST', { parts }),
       waiveBill:     (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/' + id + '/waive', 'POST', p),
       createClaim:   (p: Record<string, any>) => sendJson<any>('/billing_hospital/claims', 'POST', {
         ...p,
@@ -1877,8 +1880,8 @@ export const api = {
       removeRecordEntry: (kind: 'lab' | 'scan' | 'note' | 'prescription', id: number | string, reason: string, keepCharge = false) =>
         sendJson<{ ok: boolean; archive_id: number; label: string; off_bill?: string | null }>('/clinical/records/remove', 'POST', { kind, id: Number(id), reason, keep_charge: keepCharge }),
       /** The bill a lab test is on, and whether removing the test takes it off. */
-      removalCharge: (orderId: number | string) =>
-        fetchRaw<{ state: 'none' | 'open' | 'settled' | 'verified'; bill_number?: string; amount?: number; other_lines?: number; message?: string | null }>('/clinical/records/charge?order_id=' + orderId),
+      removalCharge: (orderId: number | string, kind: 'lab' | 'scan' = 'lab') =>
+        fetchRaw<{ state: 'none' | 'open' | 'settled' | 'verified'; bill_number?: string; amount?: number; other_lines?: number; message?: string | null }>('/clinical/records/charge?kind=' + kind + '&order_id=' + orderId),
       removedRecordEntries: (patientId?: number | string) =>
         fetchRaw<{ removed: any[] }>('/clinical/records/removed' + (patientId ? '?patient_id=' + patientId : '')),
       restoreRecordEntry: (archiveId: number | string) =>

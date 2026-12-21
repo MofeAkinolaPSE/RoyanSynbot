@@ -28,6 +28,7 @@ import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/components/AuthProvider";
 import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
+import { NO_WAY, PaidWays, waysProblem, withRest, type PaidWay } from "@/components/billing/PaidWays";
 import { cn } from "@/lib/utils";
 import { CorrectionPen } from "@/components/billing/CorrectionPen";
 import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
@@ -143,6 +144,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const [later, setLater] = useState<number[]>([]);      // the items left for later
   useEffect(() => { setHow("full"); setLater([]); }, [billId]);
 
+  // Part cash, part POS or transfer (Scancare, 21 Dec 2026): null = one way
+  const [ways, setWays] = useState<PaidWay[] | null>(null);
+  useEffect(() => { setWays(null); }, [billId, paymentFormOpen]);
+
   const paymentMut = useMutation({
     mutationFn: async () => {
       const amount = entered, left = Math.max(outstanding - entered, 0);
@@ -152,7 +157,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
         on = String(r.bill.id);
         setBillId(on);
       }
-      const res = await api.hospital.billing.recordPayment(on, {
+      const res = ways ? await api.hospital.billing.recordPaymentsTogether(on, withRest(ways, amount).map((p) => ({ ...p, reference: p.reference || undefined })))
+        : await api.hospital.billing.recordPayment(on, {
         amount, payment_method: paymentForm.payment_method, reference: paymentForm.reference || undefined,
       });
       return { ...res, on, left };
@@ -356,10 +362,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const cardUsable = bill.entity !== "SCANCARE" && walletBalance > 0;
   const [newMoney, setNewMoney] = useState(false);
   useEffect(() => { setNewMoney(false); }, [billId, paymentForm.payment_method, paymentFormOpen]);
-  const askNew = cardUsable && ["cash", "pos", "transfer", "card"].includes(paymentForm.payment_method);
+  const askNew = cardUsable && (ways ? ways.every((w) => w.payment_method && w.payment_method !== "wallet") : ["cash", "pos", "transfer", "card"].includes(paymentForm.payment_method));
   const payFromCard = () => {
     const all = walletBalance >= outstanding;
-    setPaymentFormOpen(true); setLater([]); setHow(all ? "full" : "part");
+    setWays(null); setPaymentFormOpen(true); setLater([]); setHow(all ? "full" : "part");
     setPaymentForm((f) => ({ ...f, payment_method: "wallet", amount: all ? "" : String(walletBalance) }));
   };
   const twice = cardUsable && !["void", "waived", "written_off"].includes(String(status))
@@ -381,6 +387,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const entered = how === "full" ? outstanding
     : how === "items" ? Math.round(items.filter((i: any) => !later.includes(i.id)).reduce((n: number, i: any) => n + lineDue(i), 0) * 100) / 100
     : Number(paymentForm.amount || 0);
+  const waysWrong = ways ? waysProblem(ways, entered, walletBalance) : "";
 
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -651,7 +658,9 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                               <TableCell className="text-xs">{PAYMENT_METHOD_LABELS[p.payment_method] ?? p.payment_method}</TableCell>
                               {/* The hospital's number, not the payer's — see
                                   the receipt_number column comment. */}
-                              <TableCell className="font-mono text-xs">{p.receipt_number ?? "—"}</TableCell>
+                              <TableCell className="font-mono text-xs">{p.receipt_number ?? "—"}
+                                {!voided && p.paid_with && payments.some((x: any) => x.id !== p.id && x.paid_with === p.paid_with && (x.status ?? "posted") !== "void")
+                                  && <span className="block font-sans text-muted-foreground">one receipt with the other part</span>}</TableCell>
                               <TableCell className="text-xs text-muted-foreground">{p.reference ?? "—"}</TableCell>
                               <TableCell className="text-xs text-muted-foreground">{p.received_by_name ?? p.received_by ?? "—"}</TableCell>
                               <TableCell className="w-[140px] whitespace-nowrap">
@@ -768,7 +777,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                         )}
                       </div>
                       )}
-                      <div className="space-y-1">
+                      {ways ? <PaidWays ways={ways} onChange={setWays} total={entered} card={cardUsable} wrong={waysWrong} /> : <div className="space-y-1">
                         <Label>Payment Method</Label>
                         <Select value={paymentForm.payment_method} onValueChange={v => setPaymentForm(f => ({ ...f, payment_method: v }))}>
                           <SelectTrigger aria-label="Payment method"><SelectValue placeholder="Choose: cash, POS, transfer…" /></SelectTrigger>
@@ -782,7 +791,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                             {entered > walletBalance ? " — not enough on the card" : ". It will be drawn down by this payment."}
                           </p>
                         )}
-                      </div>
+                        <Button type="button" size="sm" variant="outline" className="h-8 w-full gap-1.5 text-xs" data-tour-id="billing-two-ways" onClick={() => setWays([NO_WAY, NO_WAY])}>
+                          <Plus className="h-3.5 w-3.5" /> Paid in more than one way (part cash, part POS or transfer)
+                        </Button>
+                      </div>}
                       {askNew && (
                         <div className="space-y-2 rounded-md border-2 border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm">
                           <p><b>{naira(walletBalance)}</b> is already on the patient's card. Use it first.</p>
@@ -793,16 +805,16 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                           </label>
                         </div>
                       )}
-                      <div className="space-y-1">
+                      {!ways && <div className="space-y-1">
                         <Label>{paymentForm.payment_method === "pos" ? "POS slip / terminal reference" : "Reference"}</Label>
                         <Input value={paymentForm.reference} onChange={e => setPaymentForm(f => ({ ...f, reference: e.target.value }))}
                           placeholder="Optional - the receipt number is issued automatically" />
-                      </div>
+                      </div>}
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" className="flex-1" onClick={() => { setPaymentFormOpen(false); setPaymentForm({ ...emptyPayment }); }}>Cancel</Button>
                         <Button size="sm" className="flex-1 gap-1.5"
-                          disabled={gather.isPending || (askNew && !newMoney) || !(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
-                          onClick={() => paymentForm.payment_method ? paymentMut.mutate() : toast({ title: "Choose how it was paid", description: "Cash, POS, transfer or the patient card. The end of day counts it under that." })}>
+                          disabled={gather.isPending || (askNew && !newMoney) || !(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (ways ? !!waysWrong : paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
+                          onClick={() => ways || paymentForm.payment_method ? paymentMut.mutate() : toast({ title: "Choose how it was paid", description: "Cash, POS, transfer or the patient card. The end of day counts it under that." })}>
                           {paymentMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Confirm {entered > 0 ? naira(entered) : ""} received
                         </Button>
                       </div>

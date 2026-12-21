@@ -250,7 +250,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Find a client", "Type a name, hospital number, card number, phone or bill number. Paid bills are found too.", { anchor: "billing-search" }),
     s("A client at the desk", "New bill for a client: choose the scans or lab tests and who sent them. The payment opens by itself. Register client is for somebody new.", "New bill for a client"),
     tab("Bills", "Scancare's bills only: what is on each, what has been done, what is owed and what is paid."),
-    s("Take a payment", "Receive opens the bill with the amount filled in. Choose Cash, POS or Transfer. The receipt opens to print.", "table:Patient Due"),
+    s("Take a payment", "Receive opens the bill with the amount filled in. Choose Cash, POS or Transfer. A client paying part cash and part POS or transfer: press Paid in more than one way, choose each way and type the amounts; the last line is the rest. One receipt opens to print, and the end of day counts each part where it belongs.", "table:Patient Due"),
     tab("HMO Claims", "Scancare's bills that an HMO pays, signed or not."),
     tab("Patient Account", "One client's bills, payments and balance together."),
     tab("Awaiting Generation", "Scans with no Scancare bill yet. Press Bill study, then take the payment under Bills. If the order only says X-RAY, press Choose and bill and pick the study that was done."),
@@ -281,6 +281,7 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/hospital/scancare/referrals": { title: "Patients referred", summary: "The clients sent to Scancare, and by whom.", steps: [
     s("The clients", "Each client with the doctor who sent them. The doctor earns the rebate only when they are entered here or at registration."),
+    s("A wrong or repeated line (admin, management)", "Press Remove at the end of the line and say why. The scan or test leaves the record and its unpaid charge comes off the bill. If money was received, the cashier voids the receipt first, or you leave the bill as it is. It can be put back from the patient's record."),
   ] },
   "/hospital/scancare/doctors": { title: "Referring doctors & rebates", summary: "The doctors who send clients, and what each is owed.", steps: [
     s("The doctors", "What each doctor's clients were charged and paid for scans and lab tests, the total rebate, what is to pay now and what comes when clients pay. Press a doctor to see every client behind the figure."),
