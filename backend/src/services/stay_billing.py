@@ -248,7 +248,7 @@ def voided_hint(encounter_id: int) -> str:
     with tx() as conn:
         if not q1(conn, "SELECT 1 AS x FROM royan_billing WHERE encounter_id = %s AND status = 'void' LIMIT 1", (encounter_id,)):
             return ""
-    return " If nothing should be charged for this stay, an admin, finance or management opens the bill on Billing & Cashier and presses Cancel whole stay."
+    return " If nothing should be charged for this stay, an admin, finance or management opens the bill on Billing & Cashier and presses Void all and discharge."
 
 
 def _joinable(conn, encounter_id: int, entity: str) -> List[int]:

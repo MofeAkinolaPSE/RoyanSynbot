@@ -249,11 +249,11 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const cancelStayMut = useMutation({
     mutationFn: (reason: string) => api.hospital.billing.cancelStay(bill.encounter_id, reason),
     onSuccess: (res: any) => {
-      toast({ title: bill.inpatient ? "Stay cancelled" : "Visit cancelled", description: `Nothing is charged and the patient is discharged.${res.beds_freed ? " The bed is free." : ""}` });
+      toast({ title: "Bills voided, patient discharged", description: `Nothing is charged.${res.beds_freed ? " The bed is free." : ""}` });
       invalidateAll();
       void qc.invalidateQueries();
     },
-    onError: (e: any) => toast({ title: "Could not cancel it", description: e.message, variant: "destructive" }),
+    onError: (e: any) => toast({ title: "Could not void and discharge", description: e.message, variant: "destructive" }),
   });
   const releaseMut = useMutation({
     mutationFn: (reason: string) => api.hospital.billing.releaseBill(billId, reason),
@@ -265,13 +265,13 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
     if (reason && reason.trim().length >= 3) voidPaymentMut.mutate({ id: p.id, reason: reason.trim() });
   };
   const askVoidBill = async () => {
-    const reason = await askText(`Void bill ${bill.bill_number ?? "#" + bill.id}?\nThe invoice is reversed in Roy Books and its orders can be billed again.${bill.visit_open && bill.inpatient ? "\nThis corrects the bill only: the patient stays in the bed and is billed again at discharge. To charge nothing and discharge the patient, use Cancel whole stay." : ""} Give the reason.`);
+    const reason = await askText(`Void bill ${bill.bill_number ?? "#" + bill.id}?\nThe invoice is reversed in Roy Books and its orders can be billed again.${bill.visit_open && bill.inpatient ? "\nThis corrects the bill only: the patient stays in the bed and is billed again at discharge. To charge nothing and discharge the patient, use Void all and discharge." : ""} Give the reason.`);
     if (reason && reason.trim().length >= 3) voidBillMut.mutate(reason.trim());
   };
   const canCancelStay = !!bill.visit_open && !!bill.encounter_id && roles.some((r) => ["admin", "finance", "management"].includes(r));
   const stayWord = bill.inpatient ? "stay" : "visit";
   const askCancelStay = async () => {
-    const reason = await askText(`Cancel this patient's whole ${stayWord}?\nEvery unpaid bill on it is voided and nothing on it is charged again. The patient is discharged${bill.inpatient ? " and the bed is freed" : ""}. The notes and the drugs given stay on the record. Give the reason.`);
+    const reason = await askText(`Void all bills and discharge this patient?\nEvery unpaid bill on this ${stayWord} is voided and nothing on it is charged again. The patient is discharged${bill.inpatient ? " and the bed is freed" : ""}. The notes and the drugs given stay on the record. Give the reason.`);
     if (reason && reason.trim().length >= 3) cancelStayMut.mutate(reason.trim());
   };
   const askRelease = async () => {
@@ -442,7 +442,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 {canCancelStay && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 text-xs text-red-600" data-tour-id="billing-cancel-stay" disabled={cancelStayMut.isPending} onClick={askCancelStay}
                     title="Charge nothing, discharge the patient and free the bed">
-                    <Ban className="h-3 w-3" /> Cancel whole {stayWord}
+                    <Ban className="h-3 w-3" /> Void all and discharge
                   </Button>
                 )}
               </div>

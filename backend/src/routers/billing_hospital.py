@@ -876,7 +876,7 @@ def cancel_stay(encounter_id: int, payload: VoidRequest, user=Depends(require_ro
         paid = q(conn, """SELECT DISTINCT b.bill_number FROM royan_payments p JOIN royan_billing b ON b.id = p.billing_id
                           WHERE b.encounter_id = %s AND b.status <> 'void' AND COALESCE(p.status, 'posted') <> 'void'""", (encounter_id,))
         if paid:
-            raise HTTPException(status_code=409, detail=f"Money was received on {', '.join(r['bill_number'] for r in paid)}. Void the receipt first, then cancel the stay.")
+            raise HTTPException(status_code=409, detail=f"Money was received on {', '.join(r['bill_number'] for r in paid)}. Void the receipt first, then press Void all and discharge.")
         claimed = q(conn, """SELECT DISTINCT b.bill_number FROM royan_insurance_claims c JOIN royan_billing b ON b.id = c.billing_id
                              WHERE b.encounter_id = %s AND b.status <> 'void' AND COALESCE(c.status, '') NOT IN ('rejected', 'draft')""", (encounter_id,))
         if claimed:

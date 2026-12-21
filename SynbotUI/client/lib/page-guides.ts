@@ -497,7 +497,7 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Corrections", "What was changed on the bill."),
     s("Release services", "Lets the lab, Scancare and the pharmacy go ahead before the bill is fully paid.", "Release services", LOOK),
     s("Void bill", "For a wrong bill. It asks why, and the bill stays on record. An inpatient stays in the bed and is billed again at discharge.", "Void bill", LOOK),
-    s("Cancel whole stay", "For admin, finance and management. Nothing is charged for the stay, the patient is discharged and the bed is free. Money already received is voided first."),
+    s("Void all and discharge", "For admin, finance and management. Nothing is charged for the stay, the patient is discharged and the bed is free. Money already received is voided first."),
   ] },
   "panel:radiology": { title: "Working a scan", summary: "From the request to the final report.", steps: [
     tab("Detail", "The client, the scan and the images."),
