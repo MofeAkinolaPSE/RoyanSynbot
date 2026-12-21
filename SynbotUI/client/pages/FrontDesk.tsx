@@ -25,7 +25,8 @@ import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { useNavigate, useLocation } from "react-router-dom";
-import { ResultsReturns, useResultsReturn } from "@/components/frontdesk/ResultsReturns";
+import { EarlierVisitChoice } from "@/components/frontdesk/EarlierVisit";
+import { ResultsReturns } from "@/components/frontdesk/ResultsReturns";
 import { ResultsWaitingQueue } from "@/components/frontdesk/ResultsWaitingQueue";
 import { CONSULTING_ROOMS } from "@/components/frontdesk/ConsultingRoomBoard";
 import { DoctorPicker, RoomBoard, useDoctorsToday } from "@/components/frontdesk/DoctorsToday";
@@ -173,7 +174,9 @@ export default function FrontDesk() {
   });
   const activeEncounter = activeEncCheck?.active_encounter;
   const resultsVisit = activeEncCheck?.results_visit;
-  const backForResults = useResultsReturn(() => { setSelectedPatient(null); setShowForm(false); });
+  // still open from before: the desk says whether to go on with it or to close it (client, 21 Dec 2026)
+  const [closeEarlier, setCloseEarlier] = useState<number | null>(null);
+  const mustChoose = !!resultsVisit && !activeEncounter && closeEarlier !== resultsVisit.id;
 
   // Insurance on file. royan_patient_insurance was empty until the Phase D load
   // and now covers 18,124 patients, so this is the first time the desk can see
@@ -260,6 +263,8 @@ export default function FrontDesk() {
         membership_id: payerType !== "private" ? (membershipId.trim() || undefined) : undefined,
         payer_hmo_id: payerType === "staff" && (staffSchemeId || staffSchemes[0]?.id) ? Number(staffSchemeId || staffSchemes[0]?.id) : undefined,
         priority,
+        ask_earlier: true,
+        earlier_visit: resultsVisit && closeEarlier === resultsVisit.id ? "close" : undefined,
         doctor_id: doctorId || undefined,
         consulting_room: room || undefined,
         consultation_specialty: specialty === "auto" ? undefined : specialty,
@@ -269,7 +274,14 @@ export default function FrontDesk() {
         extra_charges: validExtras.length ? validExtras.map((x) => ({ kind: x.kind, description: x.description.trim(), amount: Number(x.amount) })) : undefined,
       }),
     onSuccess: (data) => {
+      if (data?.earlier_visit) {      // opened on another computer meanwhile: the question shows above
+        void qc.invalidateQueries({ queryKey: ["fd-active-encounter-check"] });
+        toast({ title: "An earlier visit is still open", description: "Continue it, or close it and start a new visit." });
+        return;
+      }
       const enc = data?.encounter ?? data;
+      setCloseEarlier(null);
+      void qc.invalidateQueries({ queryKey: ["results-returns"] });
       setShowForm(false);
       void qc.invalidateQueries({ queryKey: ["fd-kpis"] });
       void qc.invalidateQueries({ queryKey: ["fd-dept-queue"] });
@@ -458,13 +470,8 @@ export default function FrontDesk() {
               <CardContent className="space-y-4">
                 {/* part payment: what is still owed from earlier visits, shown when the patient comes back */}
                 {monthly ? <MonthlyStrip patientId={selectedPatient.id} /> : <OwedBanner patientId={selectedPatient?.id} label="Balance owed from earlier visits - collect at the cashier" />}
-                {resultsVisit && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-teal-500/40 bg-teal-500/10 px-3 py-2 text-sm">
-                    <span>This patient was to come back for results from {new Date(resultsVisit.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}
-                      {resultsVisit.consulting_doctor ? ` (${resultsVisit.consulting_doctor})` : ""}: {resultsVisit.status === "awaiting_results" ? "they are ready" : "not all are out yet"}.</span>
-                    <Button size="sm" disabled={backForResults.isPending} onClick={() => backForResults.mutate(resultsVisit.id)}>Back for the results</Button>
-                  </div>
-                )}
+                {resultsVisit && !activeEncounter && <EarlierVisitChoice visit={resultsVisit} closing={!mustChoose} busy={openEncounterMut.isPending}
+                  onNew={() => setCloseEarlier(resultsVisit.id)} onContinued={() => { setSelectedPatient(null); setShowForm(false); }} />}
                 {activeEncounter && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
                     <span className="min-w-0 flex-1">This patient is already on a visit: <strong>{activeEncounter.queue_number ?? `#${activeEncounter.id}`}</strong>{" "}
@@ -808,13 +815,13 @@ export default function FrontDesk() {
                 <Button
                   data-tour-id="frontdesk-register"
                   className="w-full"
-                  disabled={openEncounterMut.isPending || !!activeEncounter || !!missingChoice}
+                  disabled={openEncounterMut.isPending || !!activeEncounter || mustChoose || !!missingChoice}
                   title={missingChoice ?? undefined}
                   onClick={() => openEncounterMut.mutate()}
                 >
                   {openEncounterMut.isPending
                     ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Registering…</>
-                    : activeEncounter ? "Already on the queue" : "Register Encounter & Issue Ticket"
+                    : activeEncounter ? "Already on the queue" : mustChoose ? "Choose above: continue the earlier visit, or start a new one" : "Register Encounter & Issue Ticket"
                   }
                 </Button>
               </CardContent>

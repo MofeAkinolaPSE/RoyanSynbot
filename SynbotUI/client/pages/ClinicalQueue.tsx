@@ -31,6 +31,7 @@ import { ResultsReturns } from "@/components/frontdesk/ResultsReturns";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { PatientCprsPanel } from "@/components/PatientCprsPanel";
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
+import { EarlierVisitDialog, type EarlierVisit } from "@/components/frontdesk/EarlierVisit";
 import { ScannedNoteDialog } from "@/components/patient/ScannedNotes";
 import { Share2, Upload } from "lucide-react";
 import { NotesToFinish } from "@/components/soap/NotesToFinish";
@@ -179,7 +180,7 @@ export const WAITING_FILTER = "waiting";
 // WAITING_STATUSES), so a tile saying "2 waiting" opens a list of exactly those 2 (walkthrough, 10 Dec 2026).
 export const WAITING_STATUSES = ["patient_registered", "triaged", "nurse_assessment", "called"];
 // After the doctor: at the lab, Scancare, pharmacy or cashier, or results back
-export const SERVICE_STATUSES = ["lab_ordered", "awaiting_results", "pharmacy_dispensing", "billing_pending"];
+export const SERVICE_STATUSES = ["awaiting_results", "pharmacy_dispensing", "billing_pending"];
 
 export default function ClinicalQueue() {
   const qc = useQueryClient();
@@ -320,7 +321,8 @@ export default function ClinicalQueue() {
   const find = useFind("Find a patient: name, MRN, card or queue number");
   const encounters: Encounter[] = find.term ? find.only(allEncounters)
     : filter === WAITING_FILTER ? allEncounters.filter((e) => WAITING_STATUSES.includes(e.status))
-      : filter === "all" ? allEncounters
+      // waiting for a result, a patient is not on the queue: they come back to it by themselves when it is out (client, 21 Dec 2026)
+      : filter === "all" ? allEncounters.filter((e) => earlier || e.status !== "lab_ordered")
       : allEncounters.filter((e) => e.status === filter);
   // the hospital-wide counts (the same numbers the Workstation and the register show): how many were left open earlier
   const { data: pulse } = useQuery({ queryKey: ["dashboard-hospital"], queryFn: api.dashboard.hospitalStatus, refetchInterval: 30_000 });
@@ -430,9 +432,12 @@ export default function ClinicalQueue() {
     setOpenEncQuery("");
   };
 
+  const [earlierVisit, setEarlierVisit] = useState<EarlierVisit | null>(null);
   const openEncMut = useMutation({
-    mutationFn: () => api.hospital.queue.open(openEncForm),
+    mutationFn: (earlier: "close" | void) => api.hospital.queue.open({ ...openEncForm, ask_earlier: true, earlier_visit: earlier || undefined }),
     onSuccess: (res: any) => {
+      if (res?.earlier_visit) { setOpenEncOpen(false); setEarlierVisit(res.earlier_visit); return; }
+      setEarlierVisit(null);
       if (res?.already_active) {
         toast({
           title: "Patient already on the queue",
@@ -738,8 +743,8 @@ export default function ClinicalQueue() {
           <Clock className="h-4 w-4 shrink-0" />
           <span className="flex-1">
             {earlier
-              ? "Showing visits from earlier days that were never finished. Finish or discharge each one; they are not counted on today's queue."
-              : `${leftOpen} visit${leftOpen === 1 ? " was" : "s were"} left open from earlier days. ${leftOpen === 1 ? "It is" : "They are"} not on today's queue or in its counts - discharge or continue ${leftOpen === 1 ? "it" : "them"}.`}
+              ? "Visits from earlier days. Roy closes the finished ones by itself, and sets aside those waiting for a result under Coming back for results."
+              : `${leftOpen} visit${leftOpen === 1 ? " was" : "s were"} left open from earlier days, not on today's queue. Roy closes or sets aside ${leftOpen === 1 ? "it" : "them"} by itself.`}
           </span>
           <Button size="sm" variant={earlier ? "default" : "outline"} onClick={() => { setEarlier((v) => !v); setFilter("all"); }}>
             {earlier ? "Back to today's queue" : `Show ${leftOpen === 1 ? "it" : "them"}`}
@@ -752,10 +757,10 @@ export default function ClinicalQueue() {
       {queueKind === "opd" && (
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: earlier ? "Open from earlier days" : "On the queue", value: allEncounters.length, icon: <Users className="h-4 w-4" />, color: "text-blue-400" },
+          { label: earlier ? "Open from earlier days" : "On the queue", value: allEncounters.length - (earlier ? 0 : counts.lab_ordered ?? 0), icon: <Users className="h-4 w-4" />, color: "text-blue-400" },
           { label: "Waiting (before the doctor)", value: WAITING_STATUSES.reduce((n, st) => n + (counts[st] ?? 0), 0), icon: <Clock className="h-4 w-4" />, color: "text-amber-600" },
           { label: "With doctor", value: counts.consulting ?? 0, icon: <Stethoscope className="h-4 w-4" />, color: "text-blue-600" },
-          { label: `At lab, Scancare, pharmacy or cashier${counts.awaiting_results ? ` · ${counts.awaiting_results} results back` : ""}`,
+          { label: `Results back, pharmacy or cashier${counts.awaiting_results ? ` · ${counts.awaiting_results} results back` : ""}`,
             value: SERVICE_STATUSES.reduce((n, st) => n + (counts[st] ?? 0), 0), icon: <FlaskConical className="h-4 w-4" />, color: "text-teal-600" },
         ].map(k => (
           <Card key={k.label}>
@@ -813,6 +818,14 @@ export default function ClinicalQueue() {
         ))}
       </div>
 
+      )}
+
+      {queueKind === "opd" && !earlier && filter === "all" && !find.term && (counts.lab_ordered ?? 0) > 0 && (
+        <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground" data-tour-id="queue-waiting-results">
+          <FlaskConical className="h-4 w-4 shrink-0 text-teal-600" />
+          {counts.lab_ordered} patient{counts.lab_ordered === 1 ? " is" : "s are"} waiting for test results and not on this list. They come back to it by themselves when the results are out.
+          <button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => setFilter("lab_ordered")}>Show {counts.lab_ordered === 1 ? "them" : "all"}</button>
+        </p>
       )}
 
       {/* ── Kanban Board View ─────────────────────────────────────────────── */}
@@ -1066,6 +1079,7 @@ export default function ClinicalQueue() {
       )}
 
       {/* ── Open Encounter Dialog ──────────────────────────────────────── */}
+      <EarlierVisitDialog visit={earlierVisit} busy={openEncMut.isPending} onNew={() => openEncMut.mutate("close")} onClose={() => setEarlierVisit(null)} />
       <Dialog open={openEncOpen} onOpenChange={setOpenEncOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

@@ -4,6 +4,7 @@ import { StaffNameInput } from "@/components/shared/StaffNameInput";
 import { showPaymentNeeded } from "@/lib/pay-first";
 import { VisitDrugs } from "@/components/pharmacy/PrescribedDrug";
 import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/shared/OrderLines";
+import { EarlierVisitDialog, type EarlierVisit } from "@/components/frontdesk/EarlierVisit";
 import { openScannedNote, ScannedNoteDialog } from "@/components/patient/ScannedNotes";
 import { UploadedNotes } from "@/components/patient/UploadedNotes";
 import { ConsentDialog, consentPrintUrl, consentTitle } from "@/components/patient/ConsentDialog";
@@ -537,12 +538,15 @@ export default function PatientProfile() {
   const timeline = data?.timeline ?? [];
 
   // Open encounter mutation
+  const [earlierVisit, setEarlierVisit] = useState<EarlierVisit | null>(null);
   const openEncMut = useMutation({
-    mutationFn: () => api.hospital.queue.open({
+    mutationFn: (earlier: "close" | void) => api.hospital.queue.open({
       patient_id: patient?.mrn ?? patient?.id,
-      ...encounterForm,
+      ...encounterForm, ask_earlier: true, earlier_visit: earlier || undefined,
     }),
     onSuccess: (res: any) => {
+      if (res?.earlier_visit) { setEncounterOpen(false); setEarlierVisit(res.earlier_visit); return; }
+      setEarlierVisit(null);
       if (res?.already_active) {
         toast({
           title: "Encounter already open",
@@ -3235,6 +3239,8 @@ export default function PatientProfile() {
       )}
 
       {/* ── Existing Encounter Dialog ──────────────────────────────────────────── */}
+      <EarlierVisitDialog visit={earlierVisit} busy={openEncMut.isPending} onNew={() => openEncMut.mutate("close")}
+        onClose={() => { setEarlierVisit(null); void qc.invalidateQueries({ queryKey: ["patient-profile", mrn] }); }} />
       <Dialog open={encounterOpen} onOpenChange={setEncounterOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

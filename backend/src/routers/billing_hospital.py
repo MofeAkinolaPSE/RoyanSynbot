@@ -2445,6 +2445,7 @@ class VisitService(BaseModel):
     detail: Optional[str] = Field(None, max_length=120, description="said on the bill after the name: 6 hours, or the consultant")
     asked_by: Optional[str] = Field(None, max_length=120)
     used_on: Optional[dt.date] = None
+    unit_price: Optional[float] = Field(None, ge=0, le=100_000_000, description="the price for this patient, when it is not the list price")
 
 
 class VisitServicesAdd(BaseModel):
@@ -2475,7 +2476,8 @@ def add_visit_services(encounter_id: int, payload: VisitServicesAdd, user=Depend
             items = [i for i in unbilled_order_items(conn, encounter_id)["ROYAN"] if i["source"] == "inpatient_line" and i["source_id"] in mine]
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    audit_event("clinic_services_added", {"encounter_id": encounter_id, "services": [i["description"] for i in items]},
+    audit_event("clinic_services_added", {"encounter_id": encounter_id, "services": [i["description"] for i in items],
+                                          "prices": {str(s.service_id): s.unit_price for s in payload.services if s.unit_price is not None}},
                 actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
     priced = [{k: v for k, v in i.items() if k != "priced"} for i in items if i["priced"]]
     bill = None
@@ -2531,6 +2533,31 @@ def visit_service_done(encounter_id: int, line_id: int, user=Depends(verify_jwt)
     if not row:
         raise HTTPException(status_code=404, detail="That service is not on this visit")
     return {"ok": True, **row}
+
+
+class EncounterChargeChange(BaseModel):
+    quantity: float = Field(..., gt=0, le=1000)
+    unit_price: float = Field(..., ge=0, le=100_000_000)
+
+
+@router.patch("/encounters/{encounter_id}/charges/{charge_id}")
+def change_encounter_charge(encounter_id: int, charge_id: int, payload: EncounterChargeChange, user=Depends(verify_jwt)):
+    """How many, and the price, of a charge that is on no bill yet: oxygen, a meal, a specialist, any service (the admin
+    manager, 21 Dec 2026). What it was before, and who changed it, are kept. On a bill already: the cashier's Edit bill."""
+    from src.fin.db import ex as _ex, q1 as _q1, tx as _tx
+    with _tx() as conn:
+        l = _q1(conn, "SELECT id, description, quantity, unit_price FROM royan_inpatient_bill_lines WHERE id = %s AND encounter_id = %s FOR UPDATE", (charge_id, encounter_id))
+        if not l:
+            raise HTTPException(status_code=404, detail="That charge is not on this stay")
+        if _q1(conn, "SELECT 1 AS x FROM royan_bill_items WHERE source = 'inpatient_line' AND source_id = %s", (str(charge_id),)):
+            raise HTTPException(status_code=409, detail="This charge is already on a bill. The cashier changes it with Edit bill.")
+        _ex(conn, "UPDATE royan_inpatient_bill_lines SET quantity = %s, unit_price = %s, total = %s WHERE id = %s",
+            (payload.quantity, payload.unit_price, round(payload.quantity * payload.unit_price, 2), charge_id))
+    audit_event("encounter_charge_changed", {"encounter_id": encounter_id, "charge_id": charge_id, "what": l["description"],
+                                             "from": [float(l["quantity"]), float(l["unit_price"])], "to": [payload.quantity, payload.unit_price]},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    invalidate_cache_tags("billing", "hospital")
+    return {"ok": True}
 
 
 @router.delete("/encounters/{encounter_id}/charges/{charge_id}")

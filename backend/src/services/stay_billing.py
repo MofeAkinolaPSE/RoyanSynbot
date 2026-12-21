@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Optional
 
 from src.fin.db import ex, q, q1, tx
 
-DAY = 86400
 ROOM, LINE = "room_nights", "inpatient_line"
 
 
@@ -19,12 +18,29 @@ class StayError(ValueError):
     """Something the ward can put right; shown to them as it is."""
 
 
+LAGOS = dt.timezone(dt.timedelta(hours=1))      # no summer time
+
+
 def nights_between(start: dt.datetime, end: dt.datetime) -> int:
-    """A bed is charged for the night as soon as the patient is in it: 1 up to 24 hours, then 2, and so on. A start still
-    to come (tonight was paid for in the bed they moved from) is no night yet."""
+    """A bed is charged for the night as soon as the patient is in it, and for another at every 12 noon after that day (the
+    admin manager, 21 Dec 2026; until then every 24 hours from the admission). A start still to come (tonight was paid for
+    in the bed they moved from) is no night yet."""
     if end < start:
         return 0
-    return max(1, -(-int((end - start).total_seconds()) // DAY))
+    a, b = start.astimezone(LAGOS), end.astimezone(LAGOS)
+    return max(1, (b.date() - a.date()).days + (1 if b.hour >= 12 else 0))
+
+
+def nursing_days(start: dt.datetime, end: dt.datetime) -> int:
+    """The daily nursing fee: the day they came in, and another at every 12 midnight (the admin manager, 21 Dec 2026)."""
+    return (end.astimezone(LAGOS).date() - start.astimezone(LAGOS).date()).days + 1
+
+
+def night_starts(start: dt.datetime, nights: int) -> dt.datetime:
+    """When the night after so many nights begins: the start itself, or 12 noon that many days later."""
+    if not nights:
+        return start
+    return dt.datetime.combine(start.astimezone(LAGOS).date() + dt.timedelta(days=nights), dt.time(12), LAGOS)
 
 
 def _room(conn, encounter_id: int) -> Optional[Dict[str, Any]]:
@@ -37,7 +53,8 @@ def _room(conn, encounter_id: int) -> Optional[Dict[str, Any]]:
     if not b:
         return None
     now = dt.datetime.now(dt.timezone.utc)
-    b["nights"] = nights_between(b["admitted_at"], min(now, b["discharge_at"]) if b["discharge_at"] else now)
+    until = min(now, b["discharge_at"]) if b["discharge_at"] else now
+    b["nights"], b["nursing_days"] = nights_between(b["admitted_at"], until), nursing_days(b["admitted_at"], until)
     b["key"] = f"{encounter_id}:{b['id']}:{int(b['admitted_at'].timestamp())}"
     b["billed"] = int(q1(conn, """SELECT COALESCE(SUM(i.quantity), 0) AS n FROM royan_bill_items i JOIN royan_billing l ON l.id = i.billing_id
                                   WHERE i.source = %s AND i.source_id LIKE %s AND l.status <> 'void'""", (ROOM, b["key"] + ":%"))["n"])
@@ -111,14 +128,14 @@ def summary(encounter_id: int) -> Dict[str, Any]:
 
 
 KINDS = [   # how the stay's bill is laid out, and what each part is in plain words
-    ("room", "Bed and room", "Each night in the bed, at the ward's nightly rate"),
+    ("room", "Bed and room", "Each night in the bed; a new night is added at 12 noon"),
     ("pharmacy", "Drugs", "What the pharmacy has given this patient"),
     ("lab", "Laboratory tests", "Tests ordered on this stay"),
     ("imaging", "Scans (Scancare)", "Scans ordered on this stay, billed by Scancare"),
     ("procedure", "Surgery and procedures", "Booked in theatre or on the ward"),
     ("immunisation", "Vaccines", "Vaccines given on this stay"),
     ("consultation", "Doctors' fees", "Consultations and reviews"),
-    ("nursing", "Nursing care", "The daily nursing fee: ward rounds, nursing and giving medicines"),
+    ("nursing", "Nursing care", "The daily nursing fee; a new day is added at 12 midnight"),
     ("support", "Oxygen and equipment", "Oxygen, nebuliser, phototherapy and the like"),
     ("meals", "Meals", "Breakfast, lunch, dinner"),
     ("consumable", "Consumables", "Items used for this patient"),
@@ -354,7 +371,7 @@ def move_bed(bed_id: int, to_bed_id: int, user: Dict[str, Any]) -> Dict[str, Any
         enc = int(old["current_encounter_id"])
         start, room = old["admitted_at"], _room(conn, enc)
         if room and room["id"] == bed_id:
-            full = int((dt.datetime.now(dt.timezone.utc) - start).total_seconds() // DAY)
+            full = max(room["nights"] - 1, 0)        # the night running now is charged at the new bed
             rest = full - room["billed"]
             if rest > 0:
                 visit = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (enc,)) or {}
@@ -363,7 +380,7 @@ def move_bed(bed_id: int, to_bed_id: int, user: Dict[str, Any]) -> Dict[str, Any
                             VALUES (%s, %s, %s, 'ward', %s, %s, %s, %s, %s)""",
                    (enc, old["current_patient_id"], item["description"], rest, item["unit_price"], rest * item["unit_price"], start, user.get("sub")))
             # tonight was already billed in the old bed: the new bed starts with the next night
-            start = start + dt.timedelta(days=max(full, room["billed"]))
+            start = night_starts(start, max(full, room["billed"]))
         ex(conn, """UPDATE royan_beds SET status = 'occupied', current_patient_id = %s, current_encounter_id = %s, admitted_at = %s, notes = %s
                     WHERE id = %s""", (old["current_patient_id"], enc, start, old.get("notes"), to_bed_id))
         ex(conn, """UPDATE royan_beds SET status = 'available', current_patient_id = NULL, current_encounter_id = NULL, admitted_at = NULL, notes = NULL
