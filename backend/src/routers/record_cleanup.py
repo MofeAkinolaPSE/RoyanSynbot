@@ -2,7 +2,7 @@
 lab test: a wrong one or one ordered twice (client, 19 Dec 2026). A verified result is taken off by the Senior Lab Attendant.
 
   POST /clinical/records/remove           {kind, id, reason}  archive the entry and everything under it, then delete it
-  GET  /clinical/records/charge?order_id=  the bill a lab test is on, and whether it can come off
+  GET  /clinical/records/charge?order_id=&kind=  the bill a lab test or a scan is on, and whether it can come off
   GET  /clinical/records/removed?patient_id=                   what was removed from a patient's record
   POST /clinical/records/removed/{id}/restore                  put it back, exactly as it was
 
@@ -13,8 +13,8 @@ A dispensed prescription cannot be removed (stock has moved): return the drug fi
 
 A lab test leaves finance with it: an unpaid charge comes off its bill (the bill is raised again without it, or voided
 when it was the only line), so Roy Books reverses it. Once money was received, or the claim went to the HMO, the test stays
-until the cashier has voided the receipt; admin and management may remove it and leave the bill as it is. For the other
-kinds the bill is not touched.
+until the cashier has voided the receipt; admin and management may remove it and leave the bill as it is. A scan is the same
+(Scancare's Patients referred, client, 21 Dec 2026), by admin and management. For a note or a prescription the bill is not touched.
 """
 from __future__ import annotations
 
@@ -55,8 +55,12 @@ class RemoveBody(BaseModel):
     keep_charge: bool = False           # admin and management: leave a settled bill as it is
 
 
-def lab_charge(conn, order_id: int) -> Dict[str, Any]:
-    """The live bill a lab test is on. state: none | open (it can come off) | settled (money received, waived or claimed)."""
+ORDER_SOURCE = {"lab": "lab_order", "scan": "radiology_order"}
+THING = {"lab": "test", "scan": "scan"}
+
+
+def order_charge(conn, kind: str, order_id: int) -> Dict[str, Any]:
+    """The live bill a lab test or a scan is on. state: none | open (it can come off) | settled (money received, waived or claimed)."""
     from src.fin.db import q1
     r = q1(conn, """
         SELECT i.id AS item_id, i.billing_id AS bill_id, b.bill_number, b.status, i.quantity * i.unit_price AS amount,
@@ -64,7 +68,7 @@ def lab_charge(conn, order_id: int) -> Dict[str, Any]:
                EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void') AS paid,
                EXISTS (SELECT 1 FROM royan_insurance_claims c WHERE c.billing_id = b.id AND COALESCE(c.status, '') NOT IN ('rejected', 'draft')) AS claimed
         FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
-        WHERE i.source = 'lab_order' AND i.source_id = %s AND b.status <> 'void' ORDER BY i.id DESC LIMIT 1""", (str(order_id),))
+        WHERE i.source = %s AND i.source_id = %s AND b.status <> 'void' ORDER BY i.id DESC LIMIT 1""", (ORDER_SOURCE[kind], str(order_id)))
     if not r:
         return {"state": "none"}
     why = ("claimed" if r["claimed"] else "paid" if r["paid"] or r["status"] in ("paid", "partial") else
@@ -73,8 +77,8 @@ def lab_charge(conn, order_id: int) -> Dict[str, Any]:
             "bill_number": r["bill_number"], "amount": float(r["amount"] or 0), "other_lines": int(r["other_lines"])}
 
 
-_SETTLED = {"paid": "Money was received on bill {b}. The cashier voids the receipt first, then the test can be removed.",
-            "claimed": "Bill {b} was already claimed from the HMO. Finance withdraws the claim first, then the test can be removed."}
+_SETTLED = {"paid": "Money was received on bill {b}. The cashier voids the receipt first, then the {t} can be removed.",
+            "claimed": "Bill {b} was already claimed from the HMO. Finance withdraws the claim first, then the {t} can be removed."}
 
 
 def _kept_for_senior(conn, order_id: int, user: Dict[str, Any]) -> bool:
@@ -84,16 +88,16 @@ def _kept_for_senior(conn, order_id: int, user: Dict[str, Any]) -> bool:
         q1(conn, "SELECT 1 AS x FROM royan_lab_results WHERE lab_order_id = %s AND verified_at IS NOT NULL LIMIT 1", (order_id,)))
 
 
-def removal_message(charge: Dict[str, Any]) -> str:
-    return _SETTLED.get(charge.get("why") or "", "Bill {b} is settled. Finance changes the bill first, then the test can be removed."
-                        ).format(b=charge.get("bill_number"))
+def removal_message(charge: Dict[str, Any], kind: str = "lab") -> str:
+    return _SETTLED.get(charge.get("why") or "", "Bill {b} is settled. Finance changes the bill first, then the {t} can be removed."
+                        ).format(b=charge.get("bill_number"), t=THING[kind])
 
 
-def _take_off_bill(charge: Dict[str, Any], label: str, user: Dict[str, Any]) -> None:
+def _take_off_bill(charge: Dict[str, Any], label: str, user: Dict[str, Any], kind: str = "lab") -> None:
     """The bill without this line: raised again with the others, or voided when it was the only one. The books follow."""
     from src.fin.db import q, tx
     from src.routers.billing_hospital import BillReviseRequest, VoidRequest, revise_bill, void_bill
-    why = f"Lab test removed: {label}"[:200]
+    why = f"{'Lab test' if kind == 'lab' else 'Scan'} removed: {label}"[:200]
     with tx() as conn:
         keep = {int(r["id"]): float(r["quantity"] or 1) for r in q(conn, "SELECT id, quantity FROM royan_bill_items WHERE billing_id = %s AND id <> %s",
                                                                    (charge["bill_id"], charge["item_id"]))}
@@ -104,13 +108,13 @@ def _take_off_bill(charge: Dict[str, Any], label: str, user: Dict[str, Any]) -> 
 
 
 @router.get("/charge")
-def removal_charge(order_id: int, user=Depends(require_role(*LAB_REMOVERS))):
+def removal_charge(order_id: int, kind: str = Query("lab", pattern="^(lab|scan)$"), user=Depends(require_role(*LAB_REMOVERS))):
     from src.fin.db import tx
     with tx() as conn:
-        if _kept_for_senior(conn, order_id, user):
+        if kind == "lab" and _kept_for_senior(conn, order_id, user):
             return {"state": "verified", "message": VERIFIED}
-        c = lab_charge(conn, order_id)
-    return {**c, "message": removal_message(c) if c["state"] == "settled" else None}
+        c = order_charge(conn, kind, order_id)
+    return {**c, "message": removal_message(c, kind) if c["state"] == "settled" else None}
 
 
 def _cols(conn, table: str) -> set:
@@ -135,18 +139,20 @@ def remove_record(body: RemoveBody, user=Depends(require_role(*LAB_REMOVERS))):
     table = k["table"]
     who = user.get("name") or user.get("email") or user.get("sub")
     charge: Dict[str, Any] = {"state": "none"}
-    if body.kind == "lab":
+    if body.kind in ORDER_SOURCE:
         with tx() as conn:
-            order = q1(conn, "SELECT test_name FROM royan_lab_orders WHERE id = %s", (body.id,))
+            order = q1(conn, f"SELECT test_name, rebate_payment_id FROM {table} WHERE id = %s", (body.id,))
             if not order:
-                raise HTTPException(status_code=404, detail="That test is not on the record (already removed?)")
-            if _kept_for_senior(conn, body.id, user):
+                raise HTTPException(status_code=404, detail=f"That {THING[body.kind]} is not on the record (already removed?)")
+            if body.kind == "lab" and _kept_for_senior(conn, body.id, user):
                 raise HTTPException(status_code=403, detail=VERIFIED)
-            charge = lab_charge(conn, body.id)
+            if order["rebate_payment_id"]:
+                raise HTTPException(status_code=409, detail=f"The referring doctor was already paid their rebate on this {THING[body.kind]}, so it stays on the record.")
+            charge = order_charge(conn, body.kind, body.id)
         if charge["state"] == "settled" and not body.keep_charge:
-            raise HTTPException(status_code=409, detail=removal_message(charge))
+            raise HTTPException(status_code=409, detail=removal_message(charge, body.kind))
         if charge["state"] == "open":
-            _take_off_bill(charge, order["test_name"] or f"order {body.id}", user)
+            _take_off_bill(charge, order["test_name"] or f"order {body.id}", user, body.kind)
     with tx() as conn:
         row = q1(conn, f"SELECT to_jsonb(t) AS j, {k['label']} AS label FROM {table} t WHERE id = %s FOR UPDATE", (body.id,))
         if not row:

@@ -459,10 +459,13 @@ export function Receipt({ bill, items, receipts, r, company, patientName, card }
   const [showName, setShowName] = useState(() => r.received_by_person?.show_name !== false);
   const standing = receipts.filter((p: any) => (p.status ?? "posted") !== "void");
   const at = new Date(r.received_at).getTime();
-  const previous = standing.filter((p: any) => p.id !== r.id && (new Date(p.received_at).getTime() < at || (new Date(p.received_at).getTime() === at && p.id < r.id)))
+  // part cash, part POS or transfer: one receipt for the whole payment (Scancare, 21 Dec 2026)
+  const together = r.paid_with && (r.status ?? "posted") !== "void" ? standing.filter((p: any) => p.paid_with === r.paid_with) : [r];
+  const now = together.reduce((n: number, p: any) => n + num(p.amount), 0);
+  const previous = standing.filter((p: any) => !together.some((x: any) => x.id === p.id) && (new Date(p.received_at).getTime() < at || (new Date(p.received_at).getTime() === at && p.id < r.id)))
     .reduce((n: number, p: any) => n + num(p.amount), 0);
   const totalBill = num(bill.patient_due ?? bill.patient_balance);
-  const totalPaid = previous + num(r.amount);
+  const totalPaid = previous + now;
   const balance = Math.max(totalBill - totalPaid, 0);
   const voided = (r.status ?? "posted") === "void";
   const slip = paper === "slip";
@@ -501,7 +504,7 @@ export function Receipt({ bill, items, receipts, r, company, patientName, card }
 
         <div className="mb-1.5 flex items-center justify-between">
           <h2 className={`${slip ? "text-sm" : "text-base"} font-bold tracking-[0.25em]`}>RECEIPT</h2>
-          <span className="font-mono font-semibold">{r.receipt_number ?? `#${r.id}`}</span>
+          <span className="text-right font-mono font-semibold">{together.map((p: any) => p.receipt_number ?? `#${p.id}`).join(", ")}</span>
         </div>
 
         <div className={`grid ${slip ? "grid-cols-1 gap-0.5" : "grid-cols-2 gap-x-8 gap-y-0"} mb-1.5`}>
@@ -538,8 +541,11 @@ export function Receipt({ bill, items, receipts, r, company, patientName, card }
           {row("Total bill", naira(totalBill), true)}
           {previous > 0 && row("Paid before", naira(previous))}
           <div className="my-0.5 border-t border-gray-700" />
-          {row(`Paid now (${method(r.payment_method)})`, naira(r.amount), true)}
-          {r.reference && row("Reference", r.reference)}
+          {together.map((p: any) => <Fragment key={p.id}>
+            {row(together.length > 1 ? method(p.payment_method) : `Paid now (${method(p.payment_method)})`, naira(p.amount), together.length === 1)}
+            {p.reference && row("Reference", p.reference)}
+          </Fragment>)}
+          {together.length > 1 && row("Paid now", naira(now), true)}
           {row("Balance", naira(balance), true)}
           {card && row("On the patient card now", naira(card.now))}
           {!voided && <p className="mt-0.5 border border-gray-700 px-1 text-center font-bold tracking-wide">{balance > 0 ? "PART PAYMENT" : "PAID IN FULL"}</p>}

@@ -94,6 +94,17 @@ class PaymentCreate(BaseModel):
     model_config = {"extra": "ignore"}
 
 
+class PaymentPart(BaseModel):
+    payment_method: str
+    amount: float = Field(..., gt=0)
+    reference: Optional[str] = None
+
+
+class PaymentsTogether(BaseModel):
+    parts: list[PaymentPart] = Field(..., min_length=2, max_length=5)
+    notes: Optional[str] = None
+
+
 class ClaimCreate(BaseModel):
     billing_id: Optional[int] = None
     bill_id: Optional[int] = None
@@ -765,6 +776,32 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
         event_data={"amount": payload.amount, "method": payload.payment_method, "bill_status": new_status},
     )
     return {"ok": True, "payment": (result.data or [data])[0], "bill_status": new_status}
+
+
+@router.post("/bills/{bill_id}/payments")
+def record_payments_together(bill_id: int, payload: PaymentsTogether, user=Depends(verify_jwt)):
+    """One payment made in more than one way: part cash, part POS or transfer (Scancare, 21 Dec 2026). Each way is a payment
+    of its own, so the end of day and the books count it where it belongs; they print on one receipt. The parts are checked
+    before the first one is recorded, so half a payment is never left behind."""
+    bill = _get_bill(bill_id)
+    if bill["status"] in ("paid", "waived", "written_off", "void"):
+        raise HTTPException(status_code=409, detail=f"Bill is already '{bill['status']}'")
+    if any(p.payment_method not in ("cash", "pos", "transfer", "card", "wallet") for p in payload.parts):
+        raise HTTPException(status_code=422, detail="Choose how each part was paid: cash, POS, transfer or the patient card.")
+    if sum(p.payment_method == "wallet" for p in payload.parts) > 1:
+        raise HTTPException(status_code=422, detail="Put the patient card on one line only.")
+    before = db.table(TABLE_PAYMENTS).select("amount,status").eq("billing_id", bill_id).execute().data or []
+    owed = round(_num(bill.get("patient_balance")) - sum(_num(p.get("amount")) for p in before if (p.get("status") or "posted") != "void"), 2)
+    total = round(sum(p.amount for p in payload.parts), 2)
+    if total > owed + 0.01:
+        raise HTTPException(status_code=409, detail=f"The parts add up to \u20a6{total:,.2f}, more than the \u20a6{owed:,.2f} to pay.")
+    # the patient card first: once the bill itself is in order, it is the only one that can still be refused
+    done = [record_payment(bill_id, PaymentCreate(amount=p.amount, payment_method=p.payment_method, reference=p.reference, notes=payload.notes), user)
+            for p in sorted(payload.parts, key=lambda p: p.payment_method != "wallet")]
+    ids = [d["payment"]["id"] for d in done if d["payment"].get("id")]
+    if ids:
+        db.table(TABLE_PAYMENTS).update({"paid_with": ids[0]}).in_("id", ids).execute()
+    return {"ok": True, "payment": done[0]["payment"], "payments": [d["payment"] for d in done], "bill_status": done[-1]["bill_status"]}
 
 
 def _refresh_bill_status(bill_id: int) -> str:
@@ -1660,11 +1697,19 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
         # Scancare), and each receipt's amount in words ("Received with thanks from ... the sum of ...").
         "company": bill.get("entity") or "ROYAN",
         "doctor": (encounter_row or {}).get("consulting_doctor"),
-        "receipts": [{**p, "amount_in_words": naira_in_words(p.get("amount") or 0.0),
+        # paid in more than one way: the one receipt says the whole sum in words
+        "receipts": [{**p, "amount_in_words": naira_in_words(sum(_num(x.get("amount")) for x in _paid_with(p, payments.data or []))),
                       "received_by_person": people.get(str(p.get("received_by") or "")),
                       "patient_signature": _patient_receipt_signature(p)} for p in (payments.data or [])],
         "signatories": _signatories(bill, payments.data or [], people),
     }
+
+
+def _paid_with(p: dict, payments: list) -> list:
+    """The payments that print on one receipt with this one (part cash, part POS); itself when it stands alone."""
+    if not p.get("paid_with") or (p.get("status") or "posted") == "void":
+        return [p]
+    return [x for x in payments if x.get("paid_with") == p["paid_with"] and (x.get("status") or "posted") != "void"]
 
 
 def visit_diagnoses(conn, encounter_id: int) -> list[dict]:
