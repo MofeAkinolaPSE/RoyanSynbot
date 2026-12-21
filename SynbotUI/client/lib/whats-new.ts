@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.95", title: "Recheck vitals", roles: ["nurse", "doctor", "ops"], href: "/hospital/queue", guide: "guide:/hospital/queue",
+    body: "A patient whose visit has been open since an earlier day, or who is back for a result, has Recheck vitals on the queue. The nurse takes the vitals again, the doctor sees the new ones at once, and the patient keeps their place. Nothing is charged for it." },
   { date: "2026-12-21.94", title: "Part cash, part POS or transfer", roles: ["cashier", "finance", "radiology", "receptionist"], href: "/hospital/scancare-billing", guide: "guide:/hospital/scancare-billing",
     body: "When somebody pays one bill in two ways, press Paid in more than one way under Payment Method. Choose each way and type the first amount; the last line is the rest. One receipt prints, and the end of day counts the cash, POS and transfer separately. The hospital's cashier has it too." },
   { date: "2026-12-21.93", title: "Remove a wrong line from Patients referred", roles: ["management"], href: "/hospital/scancare/referrals", guide: "guide:/hospital/scancare/referrals",
