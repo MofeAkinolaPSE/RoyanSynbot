@@ -651,10 +651,13 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
             unchecked = []
     stay = None
     if bill.get("encounter_id"):
-        from src.fin.db import tx as _tx
+        from src.fin.db import q1 as _one, tx as _tx
         from src.services.stay_billing import rooms_of
         with _tx() as _c:
             bill["room"] = rooms_of(_c, [bill["encounter_id"]]).get(bill["encounter_id"])
+            _e = _one(_c, """SELECT status <> 'discharged' AND external_source IS NULL AS open, bed_id IS NOT NULL OR encounter_type = 'inpatient' AS inpatient,
+                                    charges_voided_reason AS cancelled FROM royan_encounters WHERE id = %s""", (bill["encounter_id"],)) or {}
+            bill.update({"visit_open": bool(_e.get("open")), "inpatient": bool(_e.get("inpatient")), "stay_cancelled": _e.get("cancelled")})
     if bill.get("encounter_id") and bill.get("status") in ("pending", "partial", "disputed", "paid"):
         from src.services import stay_billing
         stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)
@@ -854,6 +857,55 @@ def void_bill(bill_id: int, payload: VoidRequest, user=Depends(require_role("adm
     _audit("bill_voided", {"bill_number": bill.get("bill_number"), "reason": payload.reason}, user, "bill", bill_id)
     books = post_to_books("BILL_VOID", bill_id, user.get("sub"))
     return {"ok": True, "bill_id": bill_id, "books": books}
+
+
+@router.post("/encounters/{encounter_id}/cancel-stay")
+def cancel_stay(encounter_id: int, payload: VoidRequest, user=Depends(require_role("admin", "finance", "management"))):
+    """The whole stay (or visit) is charged nothing and ends now: every bill on it is voided, nothing on it is billed again,
+    the patient is discharged and the bed is free (client, 21 Dec 2026). Voiding a bill only corrects it: Discharge billed
+    the stay again. The clinical record stays, and drugs already given stay out of stock. Money received is voided first."""
+    from src.fin.db import ex, q, q1, tx
+    who = user.get("email") or user.get("sub")
+    reason = payload.reason.strip()
+    with tx() as conn:
+        enc = q1(conn, "SELECT id, patient_id, status, bed_id, queue_number, external_source FROM royan_encounters WHERE id = %s FOR UPDATE", (encounter_id,))
+        if not enc:
+            raise HTTPException(status_code=404, detail="Visit not found")
+        if enc["external_source"]:
+            raise HTTPException(status_code=409, detail="A visit from the old software is history and cannot be cancelled here")
+        paid = q(conn, """SELECT DISTINCT b.bill_number FROM royan_payments p JOIN royan_billing b ON b.id = p.billing_id
+                          WHERE b.encounter_id = %s AND b.status <> 'void' AND COALESCE(p.status, 'posted') <> 'void'""", (encounter_id,))
+        if paid:
+            raise HTTPException(status_code=409, detail=f"Money was received on {', '.join(r['bill_number'] for r in paid)}. Void the receipt first, then press Void all and discharge.")
+        claimed = q(conn, """SELECT DISTINCT b.bill_number FROM royan_insurance_claims c JOIN royan_billing b ON b.id = c.billing_id
+                             WHERE b.encounter_id = %s AND b.status <> 'void' AND COALESCE(c.status, '') NOT IN ('rejected', 'draft')""", (encounter_id,))
+        if claimed:
+            raise HTTPException(status_code=409, detail=f"{', '.join(r['bill_number'] for r in claimed)} was already claimed from the HMO. Finance withdraws the claim first.")
+        # said first, so nothing can bill the stay again while its bills are being voided
+        ex(conn, """UPDATE royan_encounters SET charges_voided_at = now(), charges_voided_by = %s, charges_voided_reason = %s WHERE id = %s""",
+           (who, reason[:500], encounter_id))
+        ex(conn, "UPDATE royan_emergencies SET visit_billed = true WHERE encounter_id = %s AND NOT visit_billed", (encounter_id,))
+        bills = [r["id"] for r in q(conn, "SELECT id FROM royan_billing WHERE encounter_id = %s AND status <> 'void' ORDER BY id", (encounter_id,))]
+    for bid in bills:       # the normal way, so Roy Books reverses each invoice
+        void_bill(bid, VoidRequest(reason=f"Stay cancelled: {reason}"[:200]), user)
+    with tx() as conn:
+        if enc["status"] != "discharged":
+            ex(conn, """UPDATE royan_encounters SET status = 'discharged', discharge_at = now(), discharge_by = %s, updated_at = now(),
+                               discharge_summary = COALESCE(NULLIF(trim(discharge_summary), ''), %s) WHERE id = %s""",
+               (user.get("sub") or "system", f"Stay cancelled, nothing charged: {reason}"[:1000], encounter_id))
+        beds = ex(conn, """UPDATE royan_beds SET status = 'available', current_patient_id = NULL, current_encounter_id = NULL, admitted_at = NULL,
+                                  notes = NULL, updated_at = now() WHERE current_encounter_id = %s""", (encounter_id,))
+        ex(conn, "UPDATE royan_appointments SET status = 'completed' WHERE encounter_id = %s AND status IN ('arrived', 'booked', 'confirmed')", (encounter_id,))
+    try:
+        from src.services.hope_inpatients import close_stay
+        close_stay(encounter_id)
+        from src.services.realtime import realtime_hub
+        realtime_hub.publish("encounter_updates", {"event": "encounter_discharged", "encounter_id": encounter_id, "queue_number": enc["queue_number"]})
+    except Exception as exc:
+        logger.warning("After cancelling stay %s: %s", encounter_id, exc)
+    invalidate_cache_tags("billing", "hospital", "wards", "queue", "patient_flow", "encounters", "executive", f"patient:{enc['patient_id']}")
+    _audit("stay_cancelled", {"reason": reason, "bills_voided": bills, "beds_freed": beds}, user, "encounter", encounter_id)
+    return {"ok": True, "encounter_id": encounter_id, "bills_voided": len(bills), "beds_freed": beds}
 
 
 class BillReviseRequest(BaseModel):

@@ -2124,7 +2124,8 @@ def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depen
         bill_stay(encounter_id, user)
     owed = _outstanding_by_encounter([encounter_id]).get(encounter_id, 0.0)
     if owed > 0.009:
-        raise HTTPException(status_code=409, detail=f"₦{owed:,.2f} is still unpaid on this visit - the patient pays at the cashier before discharge.")
+        from src.services.stay_billing import voided_hint
+        raise HTTPException(status_code=409, detail=f"₦{owed:,.2f} is still unpaid on this visit - the patient pays at the cashier before discharge.{voided_hint(encounter_id)}")
 
     now = datetime.now(timezone.utc).isoformat()
     updates = {

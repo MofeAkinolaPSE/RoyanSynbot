@@ -634,7 +634,7 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
         # The consultation paid before admission is not the stay's bill: whatever the stay ran up and is on no bill yet
         # (nights, ward charges, drugs issued) is billed now, because the nights are gone once the bed is free.
         from src.services.emergency import settle
-        from src.services.stay_billing import bill_stay
+        from src.services.stay_billing import bill_stay, voided_hint
         settle(int(encounter_id), user)
         raised = bill_stay(int(encounter_id), user)["bills"]
         active_bills += raised
@@ -648,7 +648,7 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
             made = f"The stay is now billed ({', '.join(x['bill_number'] for x in raised)}). " if raised else ""
             raise HTTPException(
                 status_code=409,
-                detail=f"{made}₦{owed:,.2f} is still unpaid on this stay - the patient pays at the cashier before discharge.",
+                detail=f"{made}₦{owed:,.2f} is still unpaid on this stay - the patient pays at the cashier before discharge.{voided_hint(int(encounter_id))}",
             )
 
     # Close the linked encounter first, so the queue and the bed never disagree.
