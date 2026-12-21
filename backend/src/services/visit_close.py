@@ -9,12 +9,18 @@ A visit is finished when nothing ordered is still to be done, nothing is owed, a
   - the doctor did not press End consultation, but signed the note after the last result, and everything ordered was given
     and paid an hour ago (client, 19 Dec 2026: finished patients stayed on the queue waiting for somebody to press Done);
   - what the clinic charged was marked done, for a procedure or a dressing;
-  - the visit was left open from an earlier day with nothing outstanding: the queue starts fresh every day (18 Dec 2026).
+  - the visit is from an earlier day: the queue starts fresh every day (18 Dec 2026).
+A visit from an earlier day never stays on the queue (client, 21 Dec 2026: 77 had piled up, because a test still out, a
+result not read or a bill not paid held each of them for ever). One of two things happens to it, by itself:
+  - a test is still out, the doctor has not read the result, or an operation is booked: it is set aside under "Coming back
+    for results" (results_plan 'returning'), and goes on from where it stopped when the patient is back. Set aside, it closes
+    three days after the doctor signed a note on the last result, or after 30 days;
+  - anything else: it is closed, and says why. What is owed stays with the cashier: a bill does not need an open visit.
 Where the doctor did not end the consultation, an HMO patient's visit also waits 15 minutes for the signature on the
 claims form; after that the form stays on the HMO desk to be signed. What was given and is on no bill yet is billed here, so
 the patient shows as owing at the cashier, or leaves when the HMO pays. Never closed here: a patient in a
-bed, an emergency in its first three days, one who is coming back for a result, one whose results the doctor has not
-read yet (for three days), and anybody who owes (except a patient on monthly billing, who pays at the end of the month).
+bed, an emergency in its first three days, and on the day itself anybody who owes (except a patient on monthly billing, who
+pays at the end of the month) or still has a test out.
 """
 from __future__ import annotations
 
@@ -32,6 +38,7 @@ SELECT e.id, e.patient_id, e.status, e.clinic_sent_at IS NOT NULL AS sent_on, e.
        GREATEST(COALESCE(e.results_returned_at, e.created_at), e.created_at) < {start} AS earlier_day,
        now() - GREATEST(e.created_at, e.updated_at, rx.last_at, lab.last_at, scan.last_at, bill.last_at, svc.last_at, note.at) AS quiet,
        note.at IS NOT NULL AND note.at >= COALESCE(lab.back_at, note.at) AND note.at >= COALESCE(scan.back_at, note.at) AS noted, e.paused_at IS NOT NULL AS paused,
+       note.at IS NOT NULL AS any_note, COALESCE(lab.back_at, scan.back_at) IS NOT NULL AS results_back, e.results_plan = 'returning' AS set_aside,
        COALESCE(svc.n, 0) AS services, COALESCE(svc.waiting, 0) AS services_waiting,
        e.claim_signature_url IS NOT NULL OR rx.signed AS signed,
        COALESCE(rx.n, 0) AS drugs, COALESCE(rx.waiting, 0) AS drugs_waiting, COALESCE(lab.n, 0) + COALESCE(scan.n, 0) AS tests,
@@ -62,27 +69,50 @@ LEFT JOIN LATERAL (SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE l.done_at IS NUL
 LEFT JOIN LATERAL (SELECT max(COALESCE(n.signed_at, n.created_at)) AS at FROM royan_encounter_notes n
                    WHERE n.encounter_id = e.id AND n.note_type NOT IN ('nursing', 'handover')) note ON true
 WHERE e.external_source IS NULL AND e.status NOT IN ('discharged', 'cancelled') AND e.bed_id IS NULL
-  AND COALESCE(e.encounter_type, 'outpatient') NOT IN ('inpatient', 'emergency')
-  AND e.results_plan IS DISTINCT FROM 'returning'
+  AND COALESCE(e.encounter_type, 'outpatient') <> 'inpatient'
   AND NOT EXISTS (SELECT 1 FROM royan_beds b WHERE b.current_encounter_id = e.id OR b.current_patient_id = e.patient_id)
-  AND NOT (COALESCE(e.arrival_priority, '') = 'emergency' AND e.created_at > now() - interval '3 days')
+  AND NOT ((COALESCE(e.arrival_priority, '') = 'emergency' OR e.encounter_type = 'emergency') AND e.created_at > now() - interval '3 days')
   AND (%(id)s::bigint IS NULL OR e.id = %(id)s)
 ORDER BY e.id""".replace("{start}", QUEUE_START_SQL)
+
+PRE_DOCTOR = ("patient_registered", "triaged", "nurse_assessment", "called")
+WITH_DOCTOR = ("consulting", "lab_ordered", "awaiting_results")
+SET_ASIDE_DAYS = 30
+
+
+def _naira(v: Any) -> str:
+    return f"₦{float(v):,.2f}".removesuffix(".00")
+
+
+def next_day(v: Dict[str, Any]) -> tuple:
+    """What becomes of a visit from an earlier day, or one set aside: ('aside', why), ('close', why) or ('leave', None)."""
+    ended = v["status"] in ("billing_pending", "pharmacy_dispensing") or (v["visit_purpose"] or "") in _SERVICE     # nothing for a doctor to read out
+    # a note signed after the last result; a test done elsewhere has no result here, so the patient still brings it
+    read = v["noted"] and v["results_back"] and v["quiet"].total_seconds() >= (3 * 86400 if v["set_aside"] else 3600)
+    if v["set_aside"] and v["age"].total_seconds() > SET_ASIDE_DAYS * 86400:
+        return "close", f"The patient did not come back in {SET_ASIDE_DAYS} days"
+    if v["tests_waiting"]:
+        why = "waiting for a test result"
+    elif v["theatre"]:
+        why = "an operation is booked"
+    elif v["tests"] and not ended and not read and v["status"] in WITH_DOCTOR:
+        why = "the doctor has not read the result yet"
+    else:
+        owes = float(v["owed"]) > 0.009 and not v["monthly"]
+        seen = v["any_note"] or v["drugs"] or v["tests"] or v["services"] or v["anc"] or v["vaccines"] or v["status"] not in PRE_DOCTOR
+        return "close", ("Finished on an earlier day" if seen else "Left without being seen") + (f"; {_naira(v['owed'])} is still to pay at the cashier" if owes else "")
+    return ("leave", None) if v["set_aside"] else ("aside", why)
+
 
 _SERVICE = {"lab": "Lab test", "scan": "Scan", "investigation": "Lab and scan", "pharmacy": "Medicines"}
 
 
 def why_finished(v: Dict[str, Any]) -> Optional[str]:
-    """The sentence the visit closes with, or None while it is still going on."""
-    hours, quiet = v["age"].total_seconds() / 3600, v["quiet"].total_seconds() / 60
+    """The sentence today's visit closes with, or None while it is still going on (an earlier day's: next_day)."""
+    quiet = v["quiet"].total_seconds() / 60
     if (float(v["owed"]) > 0.009 and not v["monthly"]) or v["tests_waiting"] or v["theatre"]:
         return None
     status, purpose = v["status"], v["visit_purpose"] or "consultation"
-    if v["earlier_day"]:       # nothing is owed or still to be done
-        unread = status in ("consulting", "lab_ordered", "awaiting_results") and v["tests"]     # results the doctor may not have read
-        if hours >= 72 or not unread:
-            return "Nothing was left to do or to pay on this visit from an earlier day"
-        return None
     if v["drugs_waiting"]:
         return None
     if v["sent_on"] and status in ("patient_registered", "triaged", "nurse_assessment", "called"):
@@ -115,25 +145,74 @@ def _not_billed(conn, encounter_id: int) -> bool:
     return any(i["quantity"] * i["unit_price"] > 0 for g in unbilled_order_items(conn, encounter_id).values() for i in g)
 
 
+def _set_aside(v: Dict[str, Any], why: str) -> bool:
+    """Off the queue until the patient is back; a result that comes in meanwhile is told to the doctor as ever."""
+    from src.db import audit_event
+    with tx() as conn:
+        done = q(conn, """UPDATE royan_encounters SET results_plan = 'returning', review_after_results = true, results_called_at = NULL, updated_at = now(),
+                                 status = CASE WHEN status <> 'consulting' THEN status WHEN %s THEN 'lab_ordered' WHEN %s THEN 'awaiting_results' ELSE status END
+                          WHERE id = %s AND status = %s AND results_plan IS DISTINCT FROM 'returning' RETURNING id""",
+                 (bool(v["tests_waiting"]), bool(v["tests"]), v["id"], v["status"]))
+    if done:
+        audit_event("encounter_set_aside_by_system", {"why": why, "from": v["status"]}, actor_id="system", subject_type="encounter", subject_id=str(v["id"]))
+    return bool(done)
+
+
+def close_for_new(encounter_id: int, actor: str) -> bool:
+    """The desk opens a new visit instead of going on with this one (client, 21 Dec 2026). Tests still out go on, and their
+    results reach the record; what is owed stays with the cashier."""
+    from src.db import audit_event
+    from src.services.stage_billing import bill_orders
+    with tx() as conn:
+        waiting = q(conn, "SELECT 1 AS x FROM royan_prescriptions WHERE encounter_id = %s AND status = 'pending' LIMIT 1", (encounter_id,))
+        unbilled = not waiting and _not_billed(conn, encounter_id)
+    if unbilled:
+        try:
+            bill_orders(encounter_id, {"sub": actor})
+        except Exception:
+            log.exception("billing visit %s before it is closed", encounter_id)
+    with tx() as conn:
+        done = q(conn, """UPDATE royan_encounters SET status = 'discharged', discharge_at = now(), discharge_by = %s, updated_at = now(),
+                                 discharge_summary = COALESCE(NULLIF(discharge_summary, ''), 'Closed at the front desk: the patient came back for a new visit.')
+                          WHERE id = %s AND status <> 'discharged' AND bed_id IS NULL RETURNING id""", (actor, encounter_id))
+        if done:
+            ex(conn, "UPDATE royan_appointments SET status = 'completed' WHERE encounter_id = %s AND status IN ('arrived', 'booked', 'confirmed')", (encounter_id,))
+    if done:
+        audit_event("encounter_closed_for_new_visit", {}, actor_id=actor, subject_type="encounter", subject_id=str(encounter_id))
+    return bool(done)
+
+
 def sweep(encounter_id: Optional[int] = None) -> List[int]:
-    """Close every finished outpatient visit (or the one given). Returns the visits closed."""
+    """Close every finished outpatient visit (or the one given), and set aside those of an earlier day that wait for a
+    result. Returns the visits closed."""
     from src.cache import invalidate_cache_tags
     from src.db import audit_event
     from src.services.realtime import realtime_hub
-    closed = []
+    closed, aside = [], 0
     with tx() as conn:
         visits = q(conn, _OPEN, {"id": encounter_id})
     for v in visits:
-        why = why_finished(v)
+        old = v["earlier_day"] or v["set_aside"]
+        what, why = next_day(v) if old else ("close", why_finished(v))
         if not why:
             continue
         try:
+            if what == "aside":
+                aside += _set_aside(v, why)
+                continue
             with tx() as conn:
                 unbilled = not v["monthly"] and _not_billed(conn, v["id"])      # monthly billing: it is on the tab
-            if unbilled:       # it goes to the cashier now: the patient pays, or the HMO does and the next look closes the visit
+            if unbilled and not (old and v["drugs_waiting"]):       # medicines never collected are not charged
+                # it goes to the cashier now: the patient pays, or the HMO does and the next look closes the visit
                 from src.services.stage_billing import bill_orders
-                bill_orders(v["id"], {"sub": "system"})
-                continue
+                try:
+                    bill_orders(v["id"], {"sub": "system"})
+                except Exception:
+                    if not old:
+                        raise
+                    log.exception("billing visit %s of an earlier day", v["id"])       # it stays on the cashier's list of what is not billed
+                if not old:
+                    continue
             with tx() as conn:
                 done = q(conn, """UPDATE royan_encounters SET status = 'discharged', discharge_at = now(), discharge_by = 'system', updated_at = now(),
                                          discharge_summary = COALESCE(NULLIF(discharge_summary, ''), %s)
@@ -148,6 +227,8 @@ def sweep(encounter_id: Optional[int] = None) -> List[int]:
         audit_event("encounter_closed_by_system", {"why": why, "from": v["status"]}, actor_id="system", subject_type="encounter", subject_id=str(v["id"]))
         realtime_hub.publish("encounter_updates", {"event": "encounter_discharged", "encounter_id": v["id"], "queue_number": v["queue_number"],
                                                    "department": v["department"]})
-    if closed:
+    if aside:
+        realtime_hub.publish("encounter_updates", {"event": "results_plan", "count": aside})
+    if closed or aside:
         invalidate_cache_tags("hospital", "queue", "encounters", "patient_flow", "billing")
     return closed

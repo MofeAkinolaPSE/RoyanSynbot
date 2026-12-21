@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
-import { CheckCircle2, CircleDashed, CircleDot, FileSignature, ReceiptText } from "lucide-react";
+import { CheckCircle2, ChevronDown, CircleDashed, CircleDot, FileSignature, ReceiptText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Mrn } from "@/components/shared/Mrn";
-import { BillBadge, naira, RoomLine } from "@/components/billing/billing-shared";
+import { BillBadge, naira, RoomCell } from "@/components/billing/billing-shared";
 import { cn } from "@/lib/utils";
 
 type Service = { name: string; state: "given" | "part" | "waiting" | null; payer?: string | null; amount?: number; due?: boolean };
@@ -13,43 +14,66 @@ const STATE = {
   waiting: { Icon: CircleDashed, cls: "text-muted-foreground", say: "Not given yet" },
 } as const;
 
-/** What is on a bill, each with whether the patient has had it. A fee has no tick: there is nothing to hand over. */
+/** What is on a bill, each with whether the patient has had it. A fee has no tick: there is nothing to hand over. More than
+ *  three, and the row says how many and opens them when asked (client, 21 Dec 2026): the panel has them all too. */
 function OnBill({ bill }: { bill: any }) {
+  const [open, setOpen] = useState(false);
   const services: Service[] = bill.services ?? [];
   if (!services.length) return <span className="text-muted-foreground">Nothing itemised</span>;
   const mixed = services.some((s) => s.payer === "hmo" || s.payer === "staff");
   // Some of the visit is paid and some is not (client, 19 Dec 2026): what is still to pay comes first, each with its price.
-  const due = services.filter((s) => s.due), settled = services.filter((s) => !s.due);
-  if (due.length && settled.length) return (
+  const due = services.filter((s) => s.due), settled = services.filter((s) => !s.due), both = due.length > 0 && settled.length > 0;
+  const long = services.length > 3;
+  const row = (s: Service, i: number) => {
+    const st = s.state ? STATE[s.state] : null;
+    return (
+      <li key={i} className="flex items-start gap-1.5" title={st?.say}>
+        {st ? <st.Icon aria-label={st.say} className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", st.cls)} /> : <span className="w-3.5 shrink-0" />}
+        <span className={cn("min-w-0 flex-1", !open && "line-clamp-1")}>{s.name}</span>
+        {mixed && s.payer === "private" && <span className="shrink-0 font-medium text-sky-700 dark:text-sky-300">patient pays</span>}
+        {both && s.due && <span className="shrink-0 tabular-nums">{naira(s.amount)}</span>}
+      </li>
+    );
+  };
+  return (
     <div className="space-y-1">
-      <div>
-        <p className="font-semibold text-red-700 dark:text-red-400">To pay ({due.length})</p>
-        {due.slice(0, 4).map((s, i) => (
-          <p key={i} className="flex justify-between gap-2"><span className="line-clamp-1">{s.name}</span><span className="shrink-0 tabular-nums">{naira(s.amount)}</span></p>
-        ))}
-        {due.length > 4 && <p className="text-muted-foreground">and {due.length - 4} more</p>}
-      </div>
-      <p className="text-muted-foreground" title={settled.map((s) => s.name).join(", ")}>
-        <span className="font-semibold text-green-700 dark:text-green-400">Paid ({settled.length})</span> <span className="line-clamp-2">{settled.map((s) => s.name).join(", ")}</span>
-      </p>
+      {long && (
+        <p className="flex flex-wrap items-center gap-x-2">
+          <span className="font-semibold">{services.length} items</span>
+          {both && <span><span className="font-semibold text-red-700 dark:text-red-400">{due.length} to pay</span>, <span className="text-green-700 dark:text-green-400">{settled.length} paid</span></span>}
+        </p>
+      )}
+      {(!long || open) && (both ? (
+        <>
+          <p className="font-semibold text-red-700 dark:text-red-400">To pay</p><ul className="space-y-0.5">{due.map(row)}</ul>
+          <p className="font-semibold text-green-700 dark:text-green-400">Paid</p><ul className="space-y-0.5 text-muted-foreground">{settled.map(row)}</ul>
+        </>
+      ) : <ul className="space-y-0.5">{services.map(row)}</ul>)}
       {bill.given && <p className="text-muted-foreground">{bill.given.done} of {bill.given.of} given</p>}
+      {long && <Fold open={open} onClick={() => setOpen(!open)} say="items" />}
     </div>
   );
+}
+
+function Fold({ open, onClick, say }: { open: boolean; onClick: () => void; say: string }) {
   return (
-    <div className="space-y-0.5">
-      {services.slice(0, 3).map((s, i) => {
-        const st = s.state ? STATE[s.state] : null;
-        return (
-          <p key={i} className="flex items-start gap-1.5" title={st?.say}>
-            {st ? <st.Icon aria-label={st.say} className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", st.cls)} /> : <span className="w-3.5 shrink-0" />}
-            <span className="line-clamp-1">{s.name}</span>
-            {mixed && s.payer === "private" && <span className="shrink-0 font-medium text-sky-700 dark:text-sky-300">patient pays</span>}
-          </p>
-        );
-      })}
-      <p className="pl-5 text-muted-foreground">
-        {[services.length > 3 ? `and ${services.length - 3} more` : null, bill.given ? `${bill.given.done} of ${bill.given.of} given` : null].filter(Boolean).join(" · ")}
-      </p>
+    <button type="button" aria-expanded={open} className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline" onClick={(e) => { e.stopPropagation(); onClick(); }}>
+      <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />{open ? `Hide ${say}` : `Show ${say}`}
+    </button>
+  );
+}
+
+/** One bill: its number. Several on the visit: how many, and their numbers when asked, each opened by itself. */
+function BillNumbers({ parts, onOpen }: { parts: any[]; onOpen: (bill: any) => void }) {
+  const [open, setOpen] = useState(false);
+  const day = (b: any) => (b.billed_at ? ` · ${new Date(b.billed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}` : "");
+  if (parts.length === 1) return <p className="text-muted-foreground">{parts[0].bill_number ?? `#${parts[0].id}`}{day(parts[0])}</p>;
+  return (
+    <div className="text-muted-foreground">
+      <Fold open={open} onClick={() => setOpen(!open)} say={`${parts.length} bills`} />
+      {open && <ul>{parts.map((x) => (
+        <li key={x.id}><button type="button" className="underline underline-offset-2 hover:text-foreground" title="Open this part by itself" onClick={(e) => { e.stopPropagation(); onOpen(x); }}>{x.bill_number ?? `#${x.id}`}</button>
+          <span className="tabular-nums"> {naira(x.patient_balance)}</span></li>))}</ul>}
     </div>
   );
 }
@@ -103,11 +127,13 @@ const Paid = ({ b }: { b: any }) => hmoPays(b)
 
 /** `claims`: the HMO's side of the bills, so the sum that stands out is what the HMO owes. */
 export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: { claims?: boolean; bills: any[]; onOpen: (bill: any, receive: boolean, parts?: any[]) => void; onMonthly?: (patientId: number) => void; empty: React.ReactNode }) {
+  const rows = byVisit(bills), rooms = rows.some((b) => b.room);      // the Room column is there when somebody listed is, or was, in a bed
   return (
     <Table className="[&_td]:px-1.5 [&_td]:py-2.5 [&_td]:align-top [&_th]:px-1.5 sm:[&_td]:px-3 sm:[&_th]:px-3">
       <TableHeader>
         <TableRow>
           <TableHead>Patient</TableHead>
+          {rooms && <TableHead className="max-lg:hidden">Room and price</TableHead>}
           <TableHead className="max-md:hidden">On the bill</TableHead>
           <TableHead className="text-right">{claims ? "HMO owes" : "Patient Due"}</TableHead>
           <TableHead className="max-sm:hidden">Payment</TableHead>
@@ -117,10 +143,10 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
       </TableHeader>
       <TableBody>
         {bills.length === 0 ? (
-          <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground"><ReceiptText className="mx-auto mb-2 h-6 w-6 opacity-30" />{empty}</TableCell></TableRow>
-        ) : byVisit(bills).map((b) => {
+          <TableRow><TableCell colSpan={7} className="py-8 text-center text-muted-foreground"><ReceiptText className="mx-auto mb-2 h-6 w-6 opacity-30" />{empty}</TableCell></TableRow>
+        ) : rows.map((b) => {
           const owing = Number(b.outstanding ?? 0);
-          const parts: any[] = b.parts, many = parts.length > 1;
+          const parts: any[] = b.parts;
           const onTab = b.monthly === "tab" && ["pending", "disputed"].includes(b.status);
           const main = parts.find((x) => Number(x.outstanding ?? 0) > 0) ?? parts[0];
           const hmo = b.payer_type === "hmo" || b.payer_type === "staff";
@@ -133,26 +159,22 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
                 <p><span className={cn("font-semibold", b.payer_type === "hmo" ? "text-violet-700 dark:text-violet-300" : b.payer_type === "staff" ? "text-sky-700 dark:text-sky-300" : "text-foreground/70")}>
                   {PAYER[b.payer_type] ?? "Private"}</span>{hmo && b.hmo_name ? ` · ${b.hmo_name}` : ""}{b.payer_type === "hmo" && b.membership_id ? ` · ${b.membership_id}` : ""}</p>
                 {b.monthly && <p><MonthlyTag />{onTab && <span className="ml-1 text-muted-foreground">on the tab</span>}</p>}
-                {seen && <p className="font-medium text-teal-700 dark:text-teal-300">{seen}</p>}
-                <RoomLine room={b.room} className="my-1 rounded border border-teal-600/30 bg-teal-500/10 px-2 py-1" />
-                <p className="text-muted-foreground">{many ? parts.map((x, i) => (
-                  <span key={x.id}>{i > 0 && ", "}<button type="button" className="underline underline-offset-2 hover:text-foreground" title={`Open this part by itself: ${naira(x.patient_balance)}`} onClick={(e) => { e.stopPropagation(); onOpen(x, false); }}>{x.bill_number ?? `#${x.id}`}</button></span>
-                )) : b.bill_number ?? `#${b.id}`}{b.billed_at ? ` · ${new Date(b.billed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}</p>
+                {seen && <p className="text-muted-foreground">{seen}</p>}
+                <BillNumbers parts={parts} onOpen={(x) => onOpen(x, false)} />
+                {b.room && <div className="mt-1 lg:hidden"><RoomCell room={b.room} /></div>}
                 <div className="mt-1 space-y-1 md:hidden"><OnBill bill={b} /></div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 lg:hidden"><span className="sm:hidden"><Paid b={b} /></span>{b.claim_form && <ClaimForm state={b.claim_form} />}</div>
               </TableCell>
+              {rooms && <TableCell className="text-xs max-lg:hidden"><RoomCell room={b.room} /></TableCell>}
               <TableCell className="max-w-[320px] text-xs max-md:hidden"><OnBill bill={b} /></TableCell>
               <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
                 <p className={cn("text-sm font-semibold", claims ? "text-violet-800 dark:text-violet-300" : owing > 0 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>{naira(claims ? b.hmo_covered : owing > 0 ? owing : b.patient_balance)}</p>
                 {!claims && owing > 0 && Number(b.amount_paid) > 0 && <p>of {naira(b.patient_balance)}</p>}
-                {Number(b.subtotal) !== Number(claims ? b.hmo_covered : b.patient_balance) && <p>Total {naira(b.subtotal)}</p>}
                 {claims ? Number(b.patient_balance) > 0 && <p>Patient {naira(b.patient_balance)}</p> : Number(b.hmo_covered) > 0 && <p>HMO {naira(b.hmo_covered)}</p>}
-                {Number(b.discount) > 0 && <p>Discount {naira(b.discount)}</p>}
               </TableCell>
               <TableCell className="whitespace-nowrap text-xs tabular-nums max-sm:hidden">
                 <Paid b={b} />
                 {Number(b.amount_paid) > 0 && <p className="mt-1 text-muted-foreground">{naira(b.amount_paid)} paid</p>}
-                {owing > 0 && Number(b.amount_paid) > 0 && <p className="font-medium text-red-700 dark:text-red-400">{naira(owing)} {b.more ? "to pay" : "balance"}</p>}
                 {b.released_at && owing > 0 && <p className="text-muted-foreground">Released</p>}
               </TableCell>
               <TableCell className="text-xs max-lg:hidden"><ClaimForm state={b.claim_form} /></TableCell>

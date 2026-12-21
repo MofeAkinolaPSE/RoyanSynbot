@@ -228,9 +228,10 @@ Each patient row shows the next action for their current stage:
 - **Prompt** (bell) alerts the patient's doctor: patient waiting, urgent result, needs attention. It pops up on the doctor's screen.
 - Open a visit for someone not yet on the queue: **Open Encounter** at the top.
 - When the patient pays: a private outpatient pays the **consultation after vitals, before the doctor**, then pays for what was ordered after the doctor; lab, Scancare and pharmacy wait for that payment before they take the sample, start the scan or dispense. HMO, RHS (staff), admitted and emergency patients are not held at the till.
-- **A new day, a fresh queue**: the list and the numbers start again at midnight. Patients who came after 6 pm stay on it past midnight. Visits from earlier days that still owe money or wait for a result are under the yellow line at the top: finish each one there.
+- **A new day, a fresh queue**: the list and the numbers start again at midnight. Patients who came after 6 pm stay on it past midnight. Visits from earlier days clear themselves. One that waits for a test result, or for the doctor to read it, moves to **Coming back for results**; press **Patient is back** when they arrive and they go on where they stopped. All the others close by themselves, and what is owed stays with the cashier. A visit in Coming back for results closes after 30 days.
 - **Leaving the queue**: when the doctor presses **End consultation** and nothing is left to give or pay, the patient leaves at once. Otherwise they leave when the pharmacy or the cashier is done. An HMO form not signed yet does not hold the queue; it stays on the HMO Desk.
-- **Waiting for results** shows on the row with how many are back.
+- **Waiting for results**: these patients are not on the list. A line says how many there are, with **Show all**. They come back by themselves when the results are out.
+- **A visit still open from before**: opening a visit for such a patient, on the Front Desk, the queue or the patient's page, asks **Continue that visit** or **Close it and start a new visit**. Tests still out go on either way.
 - **Dx** under the name is the diagnosis. Press the row: the side panel shows it, with the earlier ones, and **Open the notes and continue** goes into the consultation.
 - Specialist-clinic patients show here too, with a badge (e.g. **Specialist: Urology**); their clinic has its own queue on Specialist Clinics.
 
@@ -614,7 +615,9 @@ Tabs: **Ward Overview** and **Bed Detail**.
 - Bed status: **Mark Available**, **Mark Maintenance**, **Mark Reserved**. Sending the patient home and emptying the bed is one step: **Discharge patient** on the bed.
 - Billing the stay: on the occupied bed, **Bill for this stay so far** lists the nights, the daily nursing fee, drugs issued, tests, scans and what the ward added, and **Not billed yet** shows what is on no bill so far. **Generate bill** puts it on a bill for the cashier, or for the HMO; do it daily or whenever the family wants to pay. **Discharge patient** bills whatever is left by itself, and waits until the patient's part is paid.
 - On the bed, the doctor has **Ward round note** (write today's note, earlier notes are under it), **Prescribe**, **Order lab**, **Order scan**, **Results** and **Surgery** (search the operation, book it, and the theatre case opens). The activity page shows the whole stay: vitals, notes, drugs, tests and charges.
-- **Nursing fee** (ward rounds, nursing, giving medicines): charged by itself for every night in the bed, at the price of NURSING FEE (PER DAY) on the Fee Schedule or the payer's agreed price. An HMO with no agreed price for it pays it inside the room, so it is not added. The cashier, finance or admin presses **Stop it** or **Charge it** for one stay.
+- **The room** is charged from the moment the patient is in the bed, and a new night is added at every 12 noon after that day.
+- **Changing a price**: when adding oxygen, a specialist's visit, a meal or a service, change **Price for this patient**. Afterwards press the pencil beside the line under **Bill for this stay so far**, until it is on a bill; then the cashier uses **Edit bill**. Meals are added only when somebody chooses them.
+- **Nursing fee** (ward rounds, nursing, giving medicines): charged by itself, the day the patient came in and again at every 12 midnight, at the price of NURSING FEE (PER DAY) on the Fee Schedule or the payer's agreed price. An HMO with no agreed price for it pays it inside the room, so it is not added. The cashier, finance or admin presses **Stop it** or **Charge it** for one stay.
 - **Oxygen**: press it on the patient's bed panel, type how long (hours or days) and who asked for it. The price is per day: part of a day is charged as one day, and the hours are written on the bill.
 - **Specialist's visit**: a consultant who comes to see an admitted patient. Choose the specialty, first visit or follow-up, and type the name, also when they are from outside. The fee goes on the bill of the stay.
 - **Meals** (breakfast, lunch, dinner, liquid diet) and **Service or item** (suctioning, nebulisation, dressing, catheter and anything on the price list). Drugs, gloves, syringes and drips are asked with **Ask the pharmacy**.
@@ -1075,7 +1078,7 @@ keywords: part payment, pay part, sign receipt, receipt signature, signing table
 - **Unit costs that were missing (9 Dec 2026):** 205 pharmacy batches imported from HOPE as one opening total per drug had no unit cost; they now carry the average cost of the HOPE batches behind that total. Two drugs had no cost anywhere (Dicynone 250mg, Olanzapine 5mg): enter theirs in Stock > Unit costs. Urology's store items without a cost (instruments, gowns, disinfectants, and HOPE's TEST PRODUCT rows) had none in HOPE either: enter them on the item's Pricing tab.
 - **Read aloud:** every Show me how walkthrough has a speaker button at the top of its card; switched on, each step is read out as it opens (remembered on that computer).
 
-## What is new (19 December 2026)
+## What is new (21 December 2026)
 id: whats-new
 menu: What's new (top bar of every page)
 route: none
@@ -1083,6 +1086,11 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **The queue clears itself**: patients waiting for a test result are not on the list and come back when it is out; visits from earlier days close, or move to Coming back for results.
+- **A visit still open**: registering that patient asks to continue it or to close it and start a new one.
+- **Room at 12 noon, nursing at 12 midnight**: that is when a new night and a new day are added.
+- **Prices on the ward**: oxygen, meals, specialists and services can be changed for one patient, when adding them or with the pencil after.
+- **Bills list**: the room and its price have their own column; Show items and Show bills open the details.
 - **Inpatient and outpatient notes**: every note, doctors' and nurses', says Inpatient or Outpatient, the old ones from Hope too. To find the notes of an operation or an admission: open the patient (Patients (PCE)), Notes tab, press **Inpatient**, then choose the stay by its dates. Doctors' notes / Nurses' notes and Print follow that choice. A note is inpatient when it is written while the patient is admitted; the line above the note form says which it will be.
 - **An inpatient's room on the cashier's page**: the Bills list, the open bill and **On admission now** show the room and bed, the price a night, the nights so far and what they come to. Nights not on the bill yet are added by **Receive** (or **Generate the bill**).
 - **End consultation** (doctors): press it, then **Yes, end it**. Nothing has to be prescribed or ordered first, with a free note, the template or no note. The panel closes and the visit goes on to the pharmacy or the cashier by itself. To add something later open the patient's record, or open the visit and press **Resume consultation**.

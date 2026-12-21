@@ -14,7 +14,8 @@ import { cn } from "@/lib/utils";
 /**
  * What an admitted patient has besides drugs, tests and scans (client, 18 Dec 2026): oxygen with how long it was used, the
  * specialist who came to see them, meals, and any other service or item a doctor asked for. Each joins the bill of the stay.
- * The daily nursing fee adds itself. When a note says oxygen was used or names a specialist and the bill has nothing for
+ * The daily nursing fee adds itself; a meal is on the bill only when somebody chose it here. The price of each can be changed
+ * for this patient before it is added (the admin manager, 21 Dec 2026). When a note says oxygen was used or names a specialist and the bill has nothing for
  * it, StayPrompts asks whoever opens the patient.
  */
 type Item = { id: number; name: string; price: number };
@@ -100,7 +101,7 @@ export function NursingFeeLine({ encounterId }: { encounterId: number | string }
   if (!n || !data?.admitted) return null;
   const may = (roles ?? []).some((r: string) => ["admin", "finance", "management", "cashier"].includes(String(r).toLowerCase()));
   const says = n.why === "no_price" ? "No price is set for the daily nursing fee, so it is not charged."
-    : n.on ? `Nursing fee: ${naira(n.price)} a day, added by itself. ${n.days} day${n.days === 1 ? "" : "s"} so far.`
+    : n.on ? `Nursing fee: ${naira(n.price)} a day, added by itself at 12 midnight. ${n.days} day${n.days === 1 ? "" : "s"} so far.`
       : n.why === "stopped" ? `Nursing fee stopped for this stay${n.by ? ` by ${n.by}` : ""}.`
         : "Nursing fee not added: this HMO has no agreed price for it and pays it inside the room.";
   return (
@@ -142,6 +143,8 @@ function StayServiceDialog({ encounterId, start, from, onClose }: { encounterId:
   // meals, services
   const [meals, setMeals] = useState<number[]>([]);
   const [picked, setPicked] = useState<(Item & { qty: number })[]>([]);
+  // what was typed over the list price, by service
+  const [prices, setPrices] = useState<Record<number, string>>({});
   const [text, setText] = useState("");
   const [term, setTerm] = useState("");
   useEffect(() => { const t = setTimeout(() => setTerm(text.trim()), 250); return () => clearTimeout(t); }, [text]);
@@ -169,12 +172,13 @@ function StayServiceDialog({ encounterId, start, from, onClose }: { encounterId:
     : kind === "specialist" ? (visitItem && who.trim() ? [{ service_id: visitItem.id, quantity: 1, detail: who.trim(), name: visitItem.name, price: visitItem.price }] : [])
       : kind === "meals" ? (data?.meals ?? []).filter((m: Item) => meals.includes(m.id)).map((m: Item) => ({ service_id: m.id, quantity: 1, name: m.name, price: m.price }))
         : picked.map((p) => ({ service_id: p.id, quantity: p.qty, name: p.name, price: p.price }));
-  const total = lines.reduce((t, l) => t + l.quantity * l.price, 0);
+  const typed = (l: Line) => (prices[l.service_id] === undefined || prices[l.service_id].trim() === "" ? null : Math.max(0, Number(prices[l.service_id]) || 0));
+  const total = lines.reduce((t, l) => t + l.quantity * (typed(l) ?? l.price), 0);
   const askedBy = asked || (me ?? "");
 
   const add = useMutation({
     mutationFn: () => api.hospital.billing.addVisitServices(encounterId, lines.map((l) => ({
-      service_id: l.service_id, quantity: l.quantity, detail: l.detail, used_on: day, patient_pays: !!data?.by_hmo && patientPays,
+      service_id: l.service_id, quantity: l.quantity, detail: l.detail, used_on: day, unit_price: typed(l) ?? undefined, patient_pays: !!data?.by_hmo && patientPays,
       asked_by: kind === "meals" ? undefined : askedBy.trim() || undefined }))),
     onSuccess: (r) => {
       refresh();
@@ -236,6 +240,7 @@ function StayServiceDialog({ encounterId, start, from, onClose }: { encounterId:
               </>
             )}
 
+            {kind === "meals" && <p className="text-xs text-muted-foreground">Choose what the patient ate. Nothing is added by itself.</p>}
             {kind === "meals" && (
               <div className="grid gap-1.5 sm:grid-cols-2">
                 {(data?.meals ?? []).map((m: Item) => (
@@ -273,6 +278,21 @@ function StayServiceDialog({ encounterId, start, from, onClose }: { encounterId:
               </div>
             )}
 
+            {lines.length > 0 && (
+              <div className="space-y-1.5 rounded-md border bg-muted/40 px-3 py-2" data-tour-id="stay-price">
+                <p className="text-xs font-semibold">Price for this patient{kind === "oxygen" ? ", for each day" : ""}</p>
+                {lines.map((l) => (
+                  <div key={l.service_id} className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="min-w-0 flex-1">{l.name}{l.quantity > 1 && <span className="text-muted-foreground"> × {l.quantity}</span>}</span>
+                    <span className="text-muted-foreground">₦</span>
+                    <Input aria-label={`Price of ${l.name}`} type="number" min={0} className="h-8 w-32 text-right tabular-nums" value={prices[l.service_id] ?? String(l.price || "")}
+                      onChange={(e) => setPrices({ ...prices, [l.service_id]: e.target.value })} />
+                  </div>
+                ))}
+                <p className="text-xs text-muted-foreground">Change it if this patient pays another price. The bill keeps a record of the list price.</p>
+              </div>
+            )}
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1"><Label htmlFor="sv-day">{kind === "oxygen" ? "Day it started" : "Day"}</Label>
                 <Input id="sv-day" type="date" max={today()} value={day} onChange={(e) => setDay(e.target.value || today())} /></div>
@@ -284,7 +304,7 @@ function StayServiceDialog({ encounterId, start, from, onClose }: { encounterId:
           </div>
         )}
         <DialogFooter className="items-center gap-2 sm:justify-between">
-          <span className="text-sm">{lines.length > 0 && <>Our price: <b className="tabular-nums">{naira(total)}</b>{data?.by_hmo && <span className="block text-xs text-muted-foreground">The HMO's agreed price is used on the bill.</span>}</>}</span>
+          <span className="text-sm">{lines.length > 0 && <>Total: <b className="tabular-nums">{naira(total)}</b>{data?.by_hmo && <span className="block text-xs text-muted-foreground">The HMO's agreed price is used on the bill, unless you changed the price.</span>}</>}</span>
           <span className="flex gap-2">
             <Button variant="outline" onClick={onClose}>Cancel</Button>
             <Button disabled={!lines.length || add.isPending} onClick={() => add.mutate()}>{add.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Add to the bill</Button>

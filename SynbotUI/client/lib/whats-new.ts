@@ -18,6 +18,16 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21", title: "The queue clears itself", roles: ["doctor", "nurse", "receptionist", "ops"], href: "/hospital/queue", guide: "guide:/hospital/queue",
+    body: "Patients waiting for a test result are no longer on the queue. They come back to it by themselves when the result is out. Visits from earlier days close by themselves; one still waiting for a result, or for the doctor to read it, moves to Coming back for results. What is owed stays with the cashier." },
+  { date: "2026-12-21", title: "A visit still open: continue it or close it", roles: ["receptionist", "doctor", "nurse", "ops"], href: "/hospital/front-desk", guide: "guide:/hospital/front-desk",
+    body: "When you register a patient whose last visit was not finished, Roy shows the day, the tests not out yet and what is owed. Press Continue that visit, and they go on where they stopped. Or press Close it and start a new visit." },
+  { date: "2026-12-21", title: "Room at 12 noon, nursing at 12 midnight", roles: ["cashier", "finance", "nurse"], href: "/hospital/wards", guide: "guide:/hospital/wards",
+    body: "A new night in the room is now added at 12 noon, and a new day of the nursing fee at 12 midnight. The day the patient came in counts as the first of each. Before, both were added every 24 hours from the time of admission." },
+  { date: "2026-12-21", title: "Change the price of oxygen, meals and services", roles: ["cashier", "finance", "nurse"], href: "/hospital/wards", guide: "guide:/hospital/wards",
+    body: "When you add oxygen, a specialist, a meal or any service to a stay, the price is there to change for that patient. Afterwards press the pencil beside the line, until it is on a bill. On a bill the cashier uses Edit bill. Meals are added only when somebody chooses them." },
+  { date: "2026-12-21", title: "A lighter bills list", roles: ["cashier", "finance"], href: "/hospital/billing", guide: "guide:/hospital/billing",
+    body: "The room and its price a night have their own column. A long bill shows how many items it has and how many are to pay: press Show items or Show bills to open them there, or press the row for everything." },
   { date: "2026-12-19.93", title: "Inpatient and outpatient notes, told apart", roles: ["doctor", "nurse"], href: "/hospital/patients", guide: "guide:/hospital/patients/:mrn",
     body: "Every note now says Inpatient or Outpatient, doctors' and nurses', old ones from Hope too. On a patient's Notes tab press Inpatient, then choose the stay by its dates: the operation note and the ward's notes of that stay come together, and print together. When you write a note, the line above it says which it will be." },
   { date: "2026-12-19.92", title: "An inpatient's room and its price on the bill", roles: ["cashier", "finance"], href: "/hospital/billing", guide: "guide:/hospital/billing",

@@ -66,7 +66,7 @@ def queue_start() -> datetime:
 
 # A patient who went home until a result is out is on nobody's queue; when they come back their place counts from then.
 _NATIVE_OPEN = """e.external_source IS NULL AND e.status <> 'discharged'
-    AND (e.results_plan IS DISTINCT FROM 'returning' OR e.created_at < now() - interval '30 days')"""
+    AND e.results_plan IS DISTINCT FROM 'returning'"""
 _SINCE = "COALESCE(e.results_returned_at, e.created_at)"
 _NOT_INPATIENT = """COALESCE(e.encounter_type, '') <> 'inpatient'
     AND NOT EXISTS (SELECT 1 FROM public.royan_beds b WHERE b.current_patient_id = e.patient_id)"""
@@ -74,7 +74,9 @@ LIVE_QUEUE_SQL = f"""{_NATIVE_OPEN} AND {_SINCE} >= {QUEUE_START_SQL} AND {_NOT_
 LEFT_OPEN_SQL = f"""{_NATIVE_OPEN} AND {_SINCE} < {QUEUE_START_SQL} AND {_NOT_INPATIENT}"""
 
 WAITING_STATUSES = ("patient_registered", "triaged", "nurse_assessment", "called")      # before the doctor
-SERVICE_STATUSES = ("lab_ordered", "awaiting_results", "pharmacy_dispensing", "billing_pending")  # after the doctor
+SERVICE_STATUSES = ("awaiting_results", "pharmacy_dispensing", "billing_pending")  # after the doctor
+# Waiting for a result, a patient is not in anybody's queue: they join it again when it is out (client, 21 Dec 2026)
+ON_QUEUE_SQL = f"{LIVE_QUEUE_SQL} AND e.status <> 'lab_ordered'"
 
 
 @ttl_cache(ttl_seconds=30, ignore_kwargs=("client",), tags=("hospital", "patient_flow", "executive"))
@@ -85,7 +87,8 @@ def get_patient_flow_kpis(client: DBClient = db) -> Dict[str, Any]:
     Returns:
         patients_waiting        — on the queue before the doctor (registered, triaged, with the nurse, called)
         active_consultations    — with the doctor now
-        in_services             — at lab / Scancare / pharmacy / cashier, or waiting for results
+        in_services             — results back, at the pharmacy or at the cashier
+        waiting_results         — today's patients whose tests are not out yet: not on the queue until they are
         on_queue                — all of the above (= the number of rows on Queue & Flow)
         carried_over            — visits left open from earlier days (not on the queue; someone should close them)
         patients_seen_today     — discharged today (Lagos day)
@@ -98,6 +101,7 @@ def get_patient_flow_kpis(client: DBClient = db) -> Dict[str, Any]:
         "active_consultations":   0,
         "in_services":            0,
         "on_queue":               0,
+        "waiting_results":        0,
         "carried_over":           0,
         "patients_seen_today":    0,
         "avg_wait_minutes":       0.0,
@@ -112,12 +116,13 @@ def get_patient_flow_kpis(client: DBClient = db) -> Dict[str, Any]:
                 COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL} AND e.status = ANY(%(w)s)),
                 COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL} AND e.status = 'consulting'),
                 COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL} AND e.status = ANY(%(s)s)),
-                COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL}),
+                COUNT(*) FILTER (WHERE {ON_QUEUE_SQL}),
                 COUNT(*) FILTER (WHERE {LEFT_OPEN_SQL}),
                 COUNT(*) FILTER (WHERE e.status = 'discharged' AND (e.discharge_at AT TIME ZONE 'Africa/Lagos')::date = t.d),
                 COUNT(*) FILTER (WHERE (e.created_at AT TIME ZONE 'Africa/Lagos')::date = t.d),
                 ROUND(EXTRACT(EPOCH FROM AVG(e.triage_at - e.created_at) FILTER (
-                    WHERE e.triage_at IS NOT NULL AND (e.created_at AT TIME ZONE 'Africa/Lagos')::date = t.d)) / 60.0, 1)
+                    WHERE e.triage_at IS NOT NULL AND (e.created_at AT TIME ZONE 'Africa/Lagos')::date = t.d)) / 60.0, 1),
+                COUNT(*) FILTER (WHERE {LIVE_QUEUE_SQL} AND e.status = 'lab_ordered')
             FROM public.royan_encounters e, t
             WHERE e.external_source IS NULL
         """, {"w": list(WAITING_STATUSES), "s": list(SERVICE_STATUSES)})
@@ -126,6 +131,7 @@ def get_patient_flow_kpis(client: DBClient = db) -> Dict[str, Any]:
             (result["patients_waiting"], result["active_consultations"], result["in_services"], result["on_queue"],
              result["carried_over"], result["patients_seen_today"], result["total_encounters_today"]) = (int(v or 0) for v in row[:7])
             result["avg_wait_minutes"] = float(row[7] or 0.0)
+            result["waiting_results"] = int(row[8] or 0)
     except Exception as exc:
         logger.warning(f"get_patient_flow_kpis: SQL query failed ({exc})")
     finally:
@@ -155,7 +161,7 @@ def get_queue_by_department(client: DBClient = db) -> List[Dict[str, Any]]:
                 COUNT(*) FILTER (WHERE e.status = 'consulting') AS consulting,
                 COUNT(*) FILTER (WHERE e.status = ANY(%(s)s)) AS in_services
             FROM public.royan_encounters e
-            WHERE {LIVE_QUEUE_SQL}
+            WHERE {ON_QUEUE_SQL}
             GROUP BY 1
             ORDER BY waiting DESC
             LIMIT 100

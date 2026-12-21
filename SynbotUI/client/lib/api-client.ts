@@ -1728,6 +1728,9 @@ export const api = {
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/bill-stay', 'POST', {}),
       addEncounterCharge: (encounterId: number | string, p: Record<string, any>) =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/charges', 'POST', p),
+      /** How many, and the price, of a charge that is on no bill yet. */
+      changeEncounterCharge: (encounterId: number | string, chargeId: number | string, p: { quantity: number; unit_price: number }) =>
+        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/charges/' + chargeId, 'PATCH', p),
       removeEncounterCharge: (encounterId: number | string, chargeId: number | string) =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/charges/' + chargeId, 'DELETE', {}),
       listAdjustments: (billId: number | string) =>
@@ -1819,7 +1822,7 @@ export const api = {
       },
       // What a clinic did for the patient, from the price list: it goes to the cashier straight away
       visitServices: (encounterId: number | string) => fetchRaw<{ services: any[] }>('/billing_hospital/encounters/' + encounterId + '/services'),
-      addVisitServices: (encounterId: number | string, services: { service_id: number; quantity: number; patient_pays?: boolean; notes?: string; detail?: string; asked_by?: string; used_on?: string }[]) =>
+      addVisitServices: (encounterId: number | string, services: { service_id: number; quantity: number; patient_pays?: boolean; notes?: string; detail?: string; asked_by?: string; used_on?: string; unit_price?: number }[]) =>
         sendJson<{ bill?: any; unpriced: string[] }>('/billing_hospital/encounters/' + encounterId + '/services', 'POST', { services }),
       /** An admitted patient: the daily nursing fee, what can be added to the stay, and what the notes say that the bill does not. */
       stayServices: (encounterId: number | string) => fetchRaw<any>('/billing_hospital/encounters/' + encounterId + '/stay-services'),

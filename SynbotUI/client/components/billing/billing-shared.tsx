@@ -58,9 +58,23 @@ export function ClaimBadge({ status }: { status?: string }) {
 }
 
 /** The room of an inpatient's bill: where, the price a night, and the nights so far (client, 19 Dec 2026). */
+const nightsOf = (x: number) => `${x} night${x === 1 ? "" : "s"}`;
+
+/** The same in a list's own column: short, one fact to a line (client, 21 Dec 2026). */
+export function RoomCell({ room }: { room?: { label: string; rate: number; nights: number; not_billed: number } | null }) {
+  if (!room) return null;
+  return (
+    <div className="space-y-0.5">
+      <p className="font-medium">{room.label}</p>
+      <p className="tabular-nums">{room.rate > 0 ? <><b>{naira(room.rate)}</b> a night</> : "No price set"}</p>
+      <p className="text-muted-foreground">{nightsOf(room.nights)}{room.not_billed > 0 && room.rate > 0 && <span className="text-amber-700 dark:text-amber-400">, {room.not_billed} not billed</span>}</p>
+    </div>
+  );
+}
+
 export function RoomLine({ room, className }: { room?: { label: string; rate: number; nights: number; not_billed: number; here: boolean } | null; className?: string }) {
   if (!room) return null;
-  const n = (x: number) => `${x} night${x === 1 ? "" : "s"}`;
+  const n = nightsOf;
   return (
     <div className={className}>
       <p className="font-semibold">{room.label}</p>

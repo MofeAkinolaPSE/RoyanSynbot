@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Receipt, Loader2, Plus, X, AlertTriangle, FileText, ChevronRight, Printer } from "lucide-react";
+import { Receipt, Loader2, Pencil, Plus, X, AlertTriangle, FileText, ChevronRight, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -94,6 +94,18 @@ export function InpatientCharges({
     onError: (e: any) => toast({ title: "Could not remove", description: e?.message, variant: "destructive" }),
   });
 
+  // how many and the price of a line that is on no bill yet (the admin manager, 21 Dec 2026)
+  const [edit, setEdit] = useState<{ id: number; quantity: string; unit_price: string } | null>(null);
+  const change = useMutation({
+    mutationFn: () => api.hospital.billing.changeEncounterCharge(encounterId, edit!.id, { quantity: Number(edit!.quantity), unit_price: Number(edit!.unit_price) }),
+    onSuccess: () => {
+      setEdit(null);
+      for (const k of ["encounter-charges", "open-stays", "stay-services"]) void qc.invalidateQueries({ queryKey: [k] });
+      toast({ title: "Changed on the bill of this stay" });
+    },
+    onError: (e: any) => toast({ title: "Not changed", description: e?.message, variant: "destructive" }),
+  });
+
   const bill = useMutation({
     mutationFn: () => api.hospital.billing.billStay(encounterId),
     onSuccess: (r: any) => {
@@ -154,8 +166,8 @@ export function InpatientCharges({
               </summary>
               <ul className="border-t bg-muted/20">
                 {g.lines.map((l: any, i: number) => (
-                  <li key={i} className="flex items-start justify-between gap-2 border-b border-border/50 py-1.5 pl-9 pr-3 last:border-0">
-                    <div className="min-w-0">
+                  <li key={i} className="flex flex-wrap items-start justify-between gap-2 border-b border-border/50 py-1.5 pl-9 pr-3 last:border-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-sm">{l.description}</p>
                       {l.notes && <p className="text-xs text-muted-foreground">{l.notes}</p>}
                       <p className="text-xs text-muted-foreground">
@@ -166,11 +178,26 @@ export function InpatientCharges({
                     <div className="flex shrink-0 items-center gap-1">
                       <span className="text-sm tabular-nums">{naira(l.total)}</span>
                       {/* A night in the bed has no delete: the patient was in it. Change the stay or the rate instead. */}
+                      {l.removable_id && (
+                        <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={`Change ${l.description}`} title="Change the quantity or the price" data-tour-id="stay-change-price"
+                          onClick={() => setEdit(edit?.id === l.removable_id ? null : { id: l.removable_id, quantity: String(l.quantity), unit_price: String(l.unit_price) })}><Pencil className="h-3 w-3" /></Button>
+                      )}
                       {l.removable_id && g.kind !== "room" && (
                         <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={`Remove ${l.description}`} disabled={remove.isPending}
                           onClick={() => remove.mutate(l.removable_id)}><X className="h-3 w-3" /></Button>
                       )}
                     </div>
+                    {edit && edit.id === l.removable_id && (
+                      <form className="flex w-full flex-wrap items-end gap-2 rounded-md border bg-card px-2 py-2" onSubmit={(e) => { e.preventDefault(); change.mutate(); }}>
+                        <label className="text-xs">How many<Input type="number" min={0} step="any" className="h-8 w-20" value={edit.quantity} onChange={(e) => setEdit({ ...edit, quantity: e.target.value })} /></label>
+                        <label className="text-xs">Price each (₦)<Input autoFocus type="number" min={0} step="any" className="h-8 w-32" value={edit.unit_price} onChange={(e) => setEdit({ ...edit, unit_price: e.target.value })} /></label>
+                        <span className="pb-1.5 text-sm font-semibold tabular-nums">{naira((Number(edit.quantity) || 0) * (Number(edit.unit_price) || 0))}</span>
+                        <span className="ml-auto flex gap-1.5">
+                          <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => setEdit(null)}>Cancel</Button>
+                          <Button type="submit" size="sm" className="h-8" disabled={change.isPending || !(Number(edit.quantity) > 0) || edit.unit_price.trim() === ""}>{change.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Save</Button>
+                        </span>
+                      </form>
+                    )}
                   </li>
                 ))}
               </ul>

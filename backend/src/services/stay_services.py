@@ -70,13 +70,13 @@ def nursing(conn, encounter_id: int, room: Optional[Dict[str, Any]]) -> Dict[str
     in_room = not agreed and (bool(hmo_id) or (enc.get("payer_type") or "") == "hmo")
     out["on"], out["why"] = (said["answer"] == "on", "started" if said["answer"] == "on" else "stopped") if said else (not in_room, "hmo_room" if in_room else "daily")
     out["by"] = said["by_name"] if said else None
-    # the nights in this bed, and those already charged for beds the patient was moved from
+    # the days in this bed (one more at every midnight), and the nights already charged for beds the patient was moved from
     before = q1(conn, """SELECT (SELECT COALESCE(SUM(i.quantity), 0) FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
                                  WHERE b.encounter_id = %s AND b.status <> 'void' AND i.source = 'room_nights' AND i.source_id NOT LIKE %s)
                               + (SELECT COALESCE(SUM(l.quantity), 0) FROM royan_inpatient_bill_lines l
                                  WHERE l.encounter_id = %s AND l.category = 'ward' AND l.service_id IS NULL AND l.description ~ ' - [0-9]+ nights?') AS n""",
                 (encounter_id, room["key"] + ":%", encounter_id))
-    out["days"] = int(room["nights"] + before["n"])
+    out["days"] = max(1, int(room["nursing_days"] + before["n"]))
     # what is on the bill or the stay for it already, also typed by hand before Roy did it
     had = q1(conn, """SELECT COALESCE(SUM(n), 0) AS n, COALESCE(SUM(n) FILTER (WHERE own), 0) AS own FROM (
                         SELECT i.quantity AS n, i.source = %s AS own FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id

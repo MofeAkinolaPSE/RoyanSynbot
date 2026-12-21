@@ -226,7 +226,8 @@ def visit_services(conn, encounter_id: int) -> List[Dict[str, Any]]:
 
 
 def add_services(conn, encounter_id: int, services: List[Dict[str, Any]], actor: str) -> List[int]:
-    """Put price-list services on the visit, at the list price (the payer's price is applied when they are billed)."""
+    """Put price-list services on the visit, at the list price (the payer's price is applied when they are billed) or at the
+    price typed for this patient (client, 21 Dec 2026), which stays as typed and is said on the line."""
     enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (encounter_id,))
     if not enc:
         raise LookupError("Visit not found")
@@ -238,10 +239,12 @@ def add_services(conn, encounter_id: int, services: List[Dict[str, Any]], actor:
     out = []
     for s in services:
         f, n = found[s["service_id"]], float(s.get("quantity") or 1)
-        price = float(f["base_price"] or 0)
+        listed = float(f["base_price"] or 0)
+        price = listed if s.get("unit_price") is None else float(s["unit_price"])
+        changed = f"List price ₦{listed:,.0f}" if listed and round(price, 2) != round(listed, 2) else None
         # "OXYGEN CONSUMPTION (PER DAY) - 6 hours", "UROLOGIST CONSULTATION FIRST VISIT - Dr Example": the invoice says it
         name = " - ".join(x for x in (" ".join(f["name"].split()), " ".join((s.get("detail") or "").split())) if x)
-        notes = ". ".join(x for x in (s.get("asked_by") and f"Asked by {' '.join(s['asked_by'].split())}", s.get("notes")) if x) or None
+        notes = ". ".join(x for x in (s.get("asked_by") and f"Asked by {' '.join(s['asked_by'].split())}", changed, s.get("notes")) if x) or None
         out.append(q1(conn, """INSERT INTO royan_inpatient_bill_lines (encounter_id, patient_id, description, category, quantity, unit_price, total,
                                                                        service_id, patient_pays, added_by, notes, charged_at)
                                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,

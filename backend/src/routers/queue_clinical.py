@@ -108,6 +108,9 @@ class EncounterCreate(BaseModel):
     bill_now: bool = True
     # "Monthly billing" or "Private" pressed at check-in (client, 17 Dec 2026): puts the patient on the running tab, or takes them off
     monthly_billing: Optional[bool] = None
+    # An earlier visit is still open (client, 21 Dec 2026): ask_earlier returns it instead of opening a new one; "close" ends it first
+    ask_earlier: bool = False
+    earlier_visit: Optional[Literal["close"]] = None
 
 
 def _find_active_encounter(patient_id: int | str) -> Optional[dict]:
@@ -141,10 +144,28 @@ def _left_open(e: dict) -> bool:
 
 
 def _results_visit(patient_id: int | str) -> Optional[dict]:
-    """The visit a patient is to come back to for a result, if any (the desk offers it when they arrive)."""
-    rows = (db.table(TABLE_ENCOUNTERS).select("id,queue_number,status,created_at,consulting_doctor").eq("patient_id", patient_id)
-            .eq("results_plan", "returning").neq("status", "discharged").order("created_at", desc=True).limit(1).execute().data or [])
-    return rows[0] if rows else None
+    """The patient's visit that is still open from before, set aside until they are back, and why it is open: the desk asks
+    whether to go on with it or to close it and open a new one (client, 21 Dec 2026)."""
+    from src.fin.db import q1, tx
+    with tx() as conn:
+        v = q1(conn, """
+            SELECT e.id, e.queue_number, e.status, e.created_at, e.consulting_doctor, e.clinic_specialty, e.visit_purpose,
+                   (SELECT string_agg(o.test_name, ', ' ORDER BY o.id) FROM royan_lab_orders o WHERE o.encounter_id = e.id
+                     AND COALESCE(o.status, '') NOT IN ('resulted','sent_out','cancelled','rejected')) AS labs_out,
+                   (SELECT string_agg(o.test_name, ', ' ORDER BY o.id) FROM royan_radiology_orders o WHERE o.encounter_id = e.id
+                     AND COALESCE(o.status, '') NOT IN ('reported','completed','cancelled')) AS scans_out,
+                   EXISTS (SELECT 1 FROM royan_lab_orders o WHERE o.encounter_id = e.id AND COALESCE(o.status, '') NOT IN ('cancelled','rejected'))
+                     OR EXISTS (SELECT 1 FROM royan_radiology_orders o WHERE o.encounter_id = e.id AND COALESCE(o.status, '') <> 'cancelled') AS had_tests,
+                   (SELECT SUM(GREATEST(b.patient_balance - COALESCE(p.paid, 0), 0)) FROM royan_billing b
+                      LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') p ON true
+                     WHERE b.encounter_id = e.id AND b.status NOT IN ('void', 'waived', 'written_off')) AS owed
+              FROM royan_encounters e WHERE e.patient_id = %s AND e.results_plan = 'returning' AND e.status NOT IN ('discharged', 'cancelled')
+               AND e.external_source IS NULL ORDER BY e.created_at DESC LIMIT 1""", (patient_id,))
+    if v:
+        v["still_out"] = ", ".join(x for x in (v.pop("labs_out"), v.pop("scans_out")) if x) or None
+        v["owed"] = float(v["owed"] or 0)
+        v["ready"] = bool(v.pop("had_tests")) and not v["still_out"]
+    return v
 
 
 class TriageRequest(BaseModel):
@@ -755,6 +776,13 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
             raise HTTPException(status_code=422, detail=f"Not offered for a {p['label'].lower()} visit: service {wrong[0]}")
 
     patient_id = _resolve_patient_id(payload.patient_id)
+    if payload.ask_earlier or payload.earlier_visit:
+        before = None if _find_active_encounter(patient_id) else _results_visit(patient_id)
+        if before and not payload.earlier_visit:
+            return {"ok": False, "encounter": None, "earlier_visit": before}
+        if before:
+            from src.services.visit_close import close_for_new
+            close_for_new(int(before["id"]), user.get("sub") or "staff")
     encounter, already_active = open_encounter_for_patient(
         patient_id,
         encounter_type=payload.encounter_type,
@@ -1637,7 +1665,7 @@ def results_return(encounter_id: int, user=Depends(verify_jwt)):
         up["queue_number"] = number = f"{number}R"        # today has its own OPD-003: the returning one reads OPD-003R
     db.table(TABLE_ENCOUNTERS).update(up).eq("id", encounter_id).execute()
     bill = None
-    if other_day:
+    if other_day and enc["status"] not in PRE_DOCTOR_STATUSES:       # not seen yet: the consultation they paid for is still to come
         from src.services import stage_billing
         try:
             bill = (stage_billing.bill_result_review(encounter_id, user, today.isoformat()) or {}).get("bill")
@@ -2882,6 +2910,7 @@ def list_inpatients(user=Depends(verify_jwt)):
         logger.warning("Nursing fee on the inpatient list failed: %s", exc)
         nursing = {}
     out = []
+    from src.services.stay_billing import nights_between
     for b in beds:
         pt = patient_map.get(b.get("current_patient_id")) or {}
         enc = enc_map.get(b.get("current_encounter_id")) or {}
@@ -2895,11 +2924,8 @@ def list_inpatients(user=Depends(verify_jwt)):
                 adm = datetime.fromisoformat(str(b["admitted_at"]).replace("Z", "+00:00"))
                 if adm.tzinfo is None:
                     adm = adm.replace(tzinfo=timezone.utc)
-                elapsed = now - adm
-                # Admission on any given day occupies that night, so night one
-                # counts immediately rather than after 24 hours.
-                nights = max(1, int(elapsed.total_seconds() // 86400)
-                             + (1 if elapsed.total_seconds() % 86400 else 0))
+                # night one counts at once, the next at 12 noon
+                nights = nights_between(adm, now)
                 room_total = round(rate * nights, 2)
             except (ValueError, TypeError):
                 pass
