@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
 import { PharmacyWorkspacePanel } from "@/components/pharmacy/PharmacyWorkspacePanel";
 import { drugsInWords } from "@/components/pharmacy/VisitDrugs";
+import { groupDrugs } from "@/lib/group-drugs";
 import { StatusBadge, elapsed } from "@/components/pharmacy/pharmacy-shared";
 
 interface Prescription {
@@ -239,18 +240,20 @@ export default function PharmacyDispensing() {
                         </TableCell>
                         <TableCell>
                           <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-primary px-2 text-sm font-bold text-primary-foreground">
-                            {group.length}
+                            {groupDrugs(group).length}
                           </span>
                         </TableCell>
                         <TableCell className="text-sm">
-                          {group.map((r, i) => (
-                            <div key={r.id} className="leading-tight" title={[r.dosage ?? r.dose, r.frequency].filter(Boolean).join(" · ")}>
+                          {groupDrugs(group).map((g, i) => { const r = g.drugs[0]; return (
+                            <div key={g.key} className="leading-tight" title={[r.dosage ?? r.dose, r.frequency].filter(Boolean).join(" · ")}>
                               <span className="mr-1 text-xs font-semibold text-muted-foreground">{i + 1}.</span>
                               <span className="font-medium">{r.drug_name}</span>
-                              {r.status === "partially_dispensed" && <span className="ml-1 text-xs text-muted-foreground">(given {Number((r as any).given ?? 0)} of {Number((r as any).quantity ?? 0)})</span>}
-                              {(r as any).hmo_state && <HmoStateChip state={(r as any).hmo_state} code={(r as any).hmo_code} />}
+                              {g.drugs.length > 1 ? <span className="ml-1 text-xs text-muted-foreground">({g.drugs.length} times, {g.given > 0 ? `given ${g.given}${g.given < g.ordered ? ` of ${g.ordered}` : ""}` : `${g.ordered} in all`})</span>
+                                : r.status === "partially_dispensed" && <span className="ml-1 text-xs text-muted-foreground">(given {Number((r as any).given ?? 0)} of {Number((r as any).quantity ?? 0)})</span>}
+                              {g.drugs.filter((x, k) => x.hmo_state && g.drugs.findIndex((y) => y.hmo_state === x.hmo_state) === k)
+                                .map((x) => <HmoStateChip key={x.id} state={x.hmo_state} code={x.hmo_code} />)}
                             </div>
-                          ))}
+                          ); })}
                         </TableCell>
                         <TableCell>{group.length > 1 ? <span className="text-xs font-medium">{drugsInWords(group)}</span>
                           : <StatusBadge status={rx.status} given={(rx as any).given} of={(rx as any).quantity} ward={(rx as any).is_open} pay={(rx as any).pay_state} />}</TableCell>

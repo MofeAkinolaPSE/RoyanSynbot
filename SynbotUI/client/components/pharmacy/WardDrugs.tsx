@@ -22,6 +22,8 @@ const naira = (v: unknown) => `₦${Number(v ?? 0).toLocaleString("en-NG", { max
 const when = (v?: string | null) => (v ? new Date(v).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const CLOSED = ["cancelled", "returned", "discontinued"];
 type Id = number | string;
+/** The same drug prescribed twice stands together. */
+const byName = (a: any, b: any) => String(a.drug_name).localeCompare(String(b.drug_name)) || Number(a.id) - Number(b.id);
 
 function useWardDrugs(encounterId: Id) {
   return useQuery({ queryKey: ["ward-drugs", String(encounterId)], queryFn: () => api.hospital.pharmacy.wardDrugs(encounterId), staleTime: 0, refetchOnMount: "always" });
@@ -45,7 +47,7 @@ export function IssueDrugsDialog({ encounterId, patient, nurse: startNurse = "",
   const changed = useWardDrugsChanged();
   const { data, isLoading } = useWardDrugs(encounterId);
   const drugs: any[] = useMemo(() => (data?.drugs ?? []).filter((d: any) => d.is_open && !CLOSED.includes(d.status))
-    .sort((a: any, b: any) => Number(b.remaining > 0) - Number(a.remaining > 0)), [data]);
+    .sort((a: any, b: any) => Number(b.remaining > 0) - Number(a.remaining > 0) || byName(a, b)), [data]);
   const [nurse, setNurse] = useState(startNurse);
   const [pick, setPick] = useState<Record<string, boolean>>({});
   const [qty, setQty] = useState<Record<string, string>>({});
@@ -143,7 +145,7 @@ export function ConfirmGivenDialog({ encounterId, patient, mode, onClose, onDone
   const { toast } = useToast();
   const changed = useWardDrugsChanged();
   const { data, isLoading } = useWardDrugs(encounterId);
-  const drugs: any[] = data?.drugs ?? [];
+  const drugs: any[] = [...(data?.drugs ?? [])].sort(byName);
   const issued = drugs.filter((d) => d.is_open && d.issued > 0);
   const never = drugs.filter((d) => d.status === "pending" && !(d.issued > 0));
   const counter = drugs.filter((d) => !d.is_open && d.status === "partially_dispensed");

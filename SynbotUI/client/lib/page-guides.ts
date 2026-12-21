@@ -44,7 +44,7 @@ const BED_PANEL: WalkthroughStep[] = [
 
 const PHARMACY_PANEL: WalkthroughStep[] = [
   s("The drug you are on", "The name at the top is the drug you are giving now, with the patient, the MRN and how much has been given so far.", { anchor: "pharmacy-panel-title" }),
-  s("All the drugs on this visit", "One line says how many are to give, given in part, given or cancelled. Press it to open the list and press a drug to move to it. Press again to fold it away, so the form below has room.", { anchor: "pharmacy-visit-drugs" }),
+  s("All the drugs on this visit", "One line says how many are to give, given in part, given or cancelled. Press it to open the list and press a drug to move to it. A drug prescribed several times is one line with its total; press it to see each time, how many, when and which nurse collected. Press again to fold it away, so the form below has room.", { anchor: "pharmacy-visit-drugs" }),
   s("The patient is going home", "Nothing more to give closes the ward drugs given in part. What was issued stays on the bill and nothing is added. Press it when the ward says the patient is being discharged.", { anchor: "pharmacy-finish-drugs", ...LOOK }),
   tab("Detail", "The patient, the most recent vitals with the weight, what the doctor wrote, the full-course quantity, who prescribed it and every change made since. Check the dose against the weight here."),
   tab("Dispense", "Opens ready to use: the selling price is filled in, and the quantity too unless it is a ward drug taken shift by shift."),

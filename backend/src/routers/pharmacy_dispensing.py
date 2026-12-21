@@ -263,6 +263,9 @@ def _attach_hmo_state(rxs: list) -> None:
                        (SELECT COALESCE(SUM(y.patient_balance), 0) FROM royan_bill_items x JOIN royan_billing y ON y.id = x.billing_id
                          WHERE x.source = 'prescription_change' AND x.source_id LIKE p.id::text || ':%%' AND y.status NOT IN ('void', 'paid', 'waived')) AS extra_due,
                        (SELECT COALESCE(SUM(d.quantity_dispensed), 0) FROM royan_dispensing d WHERE d.prescription_id = p.id) AS given,
+                       (SELECT json_agg(json_build_object('at', d.dispensed_at, 'to', d.collected_by, 'quantity', d.quantity_dispensed
+                                   - COALESCE((SELECT SUM(t.quantity_returned) FROM royan_sales_returns t WHERE t.dispensing_id = d.id), 0)) ORDER BY d.dispensed_at)
+                          FROM royan_dispensing d WHERE d.prescription_id = p.id AND d.quantity_dispensed > 0) AS issues,
                        i.hmo_decision, i.hmo_approval_status, i.hmo_approval_code, b.bill_number,
                        (SELECT c.authorisation_code FROM royan_insurance_claims c WHERE c.billing_id = b.id
                          ORDER BY c.id DESC LIMIT 1) AS authorisation_code
@@ -279,6 +282,7 @@ def _attach_hmo_state(rxs: list) -> None:
         for rx in rxs:
             s = by.get(int(rx["id"])) or {}
             rx["given"] = float(s.get("given") or 0)
+            rx["issues"] = [i for i in (s.get("issues") or []) if float(i["quantity"] or 0) > 0]      # each issue, less what came back
             rx["payer"] = rx.get("payer_type") or (s.get("payer_type") or "private").lower()
             rx["inpatient"] = (s.get("encounter_type") or "outpatient") != "outpatient" or bool(s.get("in_bed"))
             # a private patient's drug: "Submitted for payment" once its price is confirmed, "Paid" when the cashier has the money
