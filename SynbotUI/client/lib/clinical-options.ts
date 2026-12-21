@@ -1,11 +1,17 @@
 export const FREQUENCY_OPTIONS = [
   { value: "once daily", label: "Once daily" },
+  { value: "at night", label: "At night (nocte)" },
+  { value: "in the morning", label: "In the morning" },
   { value: "twice daily", label: "Twice daily" },
+  { value: "morning and night", label: "Morning and night" },
   { value: "three times daily", label: "Three times daily" },
   { value: "four times daily", label: "Four times daily" },
   { value: "every 8 hours", label: "Every 8 hours" },
   { value: "every 6 hours", label: "Every 6 hours" },
   { value: "every 12 hours", label: "Every 12 hours" },
+  { value: "every 4 hours", label: "Every 4 hours" },
+  { value: "every other day", label: "Every other day" },
+  { value: "once weekly", label: "Once a week" },
   { value: "as needed", label: "As needed (PRN)" },
   { value: "stat", label: "Stat (immediately)" },
 ];
@@ -26,21 +32,25 @@ export const ROUTE_OPTIONS = [
  * while drug name and frequency were pickers — an inconsistency that produced
  * "5/7", "5 days", "five days" and "5d" for the same instruction.
  *
- * Free text is still allowed alongside these (see DURATION_OPTIONS usage): the
- * lists cover the common cases, not every case, and blocking an unusual course
- * length would be worse than the inconsistency.
+ * A course can be any length ("6 days", client 21 Dec 2026): the number is typed, its unit picked, and every
+ * screen writes it the same way (components/shared/DurationInput.tsx).
  */
-export const DURATION_OPTIONS = [
-  { value: "3 days", label: "3 days" },
-  { value: "5 days", label: "5 days" },
-  { value: "7 days", label: "7 days" },
-  { value: "10 days", label: "10 days" },
-  { value: "14 days", label: "14 days" },
-  { value: "1 month", label: "1 month" },
-  { value: "3 months", label: "3 months" },
+export const DURATION_UNITS = [
+  { value: "day", label: "days" },
+  { value: "week", label: "weeks" },
+  { value: "month", label: "months" },
   { value: "ongoing", label: "Ongoing / repeat" },
   { value: "single dose", label: "Single dose" },
 ];
+/** "6 days" -> { n: "6", unit: "day" }; "ongoing" and "single dose" have no number. */
+export function splitDuration(v?: string): { n: string; unit: string } {
+  const d = (v ?? "").toLowerCase().trim();
+  if (d === "ongoing" || d === "single dose") return { n: "", unit: d };
+  const m = d.match(/^(\d*)\s*(day|week|month)?/);
+  return { n: m?.[1] ?? "", unit: m?.[2] ?? "day" };
+}
+export const joinDuration = (n: string, unit: string) =>
+  unit === "ongoing" || unit === "single dose" ? unit : Number(n) > 0 ? `${Number(n)} ${unit}${Number(n) === 1 ? "" : "s"}` : "";
 
 /** Dispensing units. Mirrors royan_drug_formulary.unit. */
 export const UNIT_OPTIONS = [
@@ -81,8 +91,11 @@ export const DOSE_FORM_OPTIONS = [
  */
 export function dosesPerDay(frequency?: string): number | null {
   switch ((frequency ?? "").toLowerCase().trim()) {
-    case "once daily": return 1;
-    case "twice daily": return 2;
+    case "once daily": case "at night": case "in the morning": return 1;
+    case "every other day": return 1 / 2;
+    case "once weekly": return 1 / 7;
+    case "every 4 hours": return 6;
+    case "twice daily": case "morning and night": return 2;
     case "three times daily": return 3;
     case "four times daily": return 4;
     case "every 12 hours": return 2;
@@ -126,7 +139,7 @@ export function computeDispenseQuantity(frequency?: string, duration?: string, u
   if (!perDay || !days) return null;
   // tablets per dose x doses a day x days, e.g. 2 x 3 x 5 = 30
   const each = Number(perDose) > 0 ? Number(perDose) : 1;
-  return Math.max(1, Math.ceil(each * perDay * days));
+  return Math.max(1, Math.ceil(each * perDay * days - 1e-9));
 }
 
 /** How many tablets / capsules make one dose. */

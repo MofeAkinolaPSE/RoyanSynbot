@@ -2296,7 +2296,7 @@ export const api = {
         sendJson<any>('/queue/encounters/' + encounterId + '/notes/' + noteId + '/addendum', 'POST', p),
       // Amend = correct the note in place (marked Corrected; the wording before is kept in its history)
       correctNote: (encounterId: number | string, noteId: number | string,
-                    p: { subjective?: string; objective?: string; assessment?: string; plan?: string; content?: string; reason?: string }) =>
+                    p: { subjective?: string; objective?: string; assessment?: string; plan?: string; content?: string; reason?: string; sign?: boolean }) =>
         sendJson<any>('/queue/encounters/' + encounterId + '/notes/' + noteId + '/correct', 'POST', p),
       listProblems: (patientId: number | string, status?: string) =>
         fetchRaw<any>('/clinical/patients/' + patientId + '/problems' + (status ? '?status=' + encodeURIComponent(status) : '')),
@@ -3240,7 +3240,7 @@ export const api = {
       if (p?.checklist_id) qs.set('checklist_id', String(p.checklist_id));
       return fetchRaw<any>('/quality/inspections' + (qs.toString() ? '?' + qs.toString() : ''));
     },
-    start: (p: { round_id?: number; checklist_id?: number; area?: string; department?: string }) => sendJson<any>('/quality/inspections', 'POST', p),
+    start: (p: { round_id?: number; checklist_id?: number; area?: string; department?: string; repeat?: string }) => sendJson<any>('/quality/inspections', 'POST', p),
     get: (id: number | string) => fetchRaw<any>('/quality/inspections/' + id),
     save: (id: number | string, p: { results?: any[]; notes?: string }) => sendJson<any>('/quality/inspections/' + id, 'PUT', p),
     submit: (id: number | string, p: { results?: any[]; notes?: string }) => sendJson<any>('/quality/inspections/' + id + '/submit', 'POST', p),

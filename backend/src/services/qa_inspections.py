@@ -49,7 +49,8 @@ def checklists(include_inactive: bool = False) -> Dict[str, Any]:
     with tx() as c:
         rows = q(c, f"""SELECT k.id, k.code, k.name, k.area_type, k.description, k.items, k.active, k.updated_at,
                                (SELECT COUNT(*) FROM royan_qa_rounds r WHERE r.checklist_id=k.id AND r.active) AS rounds,
-                               (SELECT COUNT(*) FROM royan_qa_inspections i WHERE i.checklist_id=k.id AND i.status='submitted') AS inspections
+                               (SELECT COUNT(*) FROM royan_qa_inspections i WHERE i.checklist_id=k.id AND i.status='submitted') AS inspections,
+                               (SELECT COUNT(*) FROM royan_qa_inspections i WHERE i.checklist_id=k.id AND i.status='draft') AS in_progress
                         FROM royan_qa_checklists k {'' if include_inactive else 'WHERE k.active'} ORDER BY k.id""")
     return {"checklists": rows, "area_types": AREA_TYPES}
 
@@ -185,7 +186,19 @@ def update_round(user, rid: int, body: Dict[str, Any]) -> Dict[str, Any]:
 
 def start(user, body: Dict[str, Any]) -> Dict[str, Any]:
     """Open a draft for a round (or for any checklist and area). An unfinished draft for the same round is reopened,
-    so two people never fill in the same round twice."""
+    so two people never fill in the same round twice.
+
+    Started from the checklist, it belongs to the round of that checklist and place when there is one, so the round stops
+    being due; `repeat` (daily, weekly, monthly) sets that round up on the way (quality, 21 Dec 2026)."""
+    area, cid, repeat = str(body.get("area") or "").strip(), body.get("checklist_id"), body.get("repeat")
+    if not body.get("round_id") and cid and area:
+        find = "SELECT id FROM royan_qa_rounds WHERE checklist_id=%s AND lower(area)=lower(%s) AND active"
+        with tx() as c:
+            r = q1(c, find, (cid, area))
+        if not r and repeat in FREQ_DAYS and _manager(user):
+            r = add_round(user, {"checklist_id": cid, "area": area, "department": body.get("department"), "frequency": repeat})
+        if r:
+            body = {**body, "round_id": r["id"]}
     with tx() as c:
         rnd = None
         if body.get("round_id"):

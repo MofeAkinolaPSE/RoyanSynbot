@@ -1,3 +1,4 @@
+import { DurationInput } from "@/components/shared/DurationInput";
 import { hasUnsignedDraft } from "@/hooks/use-soap-draft";
 import { Mrn } from "@/components/shared/Mrn";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
@@ -27,7 +28,7 @@ import { showVisitHold } from "@/lib/pay-first";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, PER_DOSE_OPTIONS,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, UNIT_OPTIONS, PER_DOSE_OPTIONS,
 } from "@/lib/clinical-options";
 import { encounterStatusLabel, ENCOUNTER_STATUS_COLORS } from "@/lib/encounter-status";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
@@ -547,12 +548,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
         </div>
         <div className="space-y-1">
           <Label>Duration</Label>
-          <Select value={rxForm.duration} onValueChange={v => setRxForm(f => withAutoQty({ ...f, duration: v }))}>
-            <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
-            <SelectContent>
-              {DURATION_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <DurationInput value={rxForm.duration} onChange={v => setRxForm(f => withAutoQty({ ...f, duration: v }))} />
         </div>
         <div className="space-y-1">
           <Label>Route *</Label>
