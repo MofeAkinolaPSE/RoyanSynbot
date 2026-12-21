@@ -181,7 +181,7 @@ def waiting(conn, *, term: Optional[str] = None, clinic: Optional[str] = None, l
             SELECT e.id, e.patient_id, e.queue_number, e.department, e.chief_complaint, e.status, e.created_at, e.visit_purpose, e.clinic_specialty,
                    e.payer_type, p.mrn AS patient_mrn, trim(concat_ws(' ', p.first_name, p.last_name)) AS patient_name
               FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
-             WHERE e.external_source IS NULL AND e.created_at > now() - interval '30 days'
+             WHERE e.external_source IS NULL AND e.charges_voided_at IS NULL AND e.created_at > now() - interval '30 days'
                AND coalesce(e.encounter_type, 'outpatient') = 'outpatient' AND e.bed_id IS NULL
                AND coalesce(e.status, '') NOT IN ('cancelled', 'removed') {extra}
                -- a patient on monthly billing is on that list, with the whole month

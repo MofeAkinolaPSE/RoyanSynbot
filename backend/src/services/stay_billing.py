@@ -104,8 +104,10 @@ def rooms_of(conn, encounter_ids: List[int]) -> Dict[int, Dict[str, Any]]:
 
 def unbilled(conn, encounter_id: int, every: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """What this stay has run up that is on no bill yet, by company (Royan, Scancare)."""
-    from src.services.stage_billing import unbilled_order_items
+    from src.services.stage_billing import not_charged, unbilled_order_items
     from src.services.bill_left_off import without
+    if not_charged(conn, encounter_id):
+        return {"ROYAN": [], "SCANCARE": []}
     groups, stay = unbilled_order_items(conn, encounter_id, every), []
     room = _room(conn, encounter_id)
     if room and room["nights"] > room["billed"]:
@@ -239,6 +241,14 @@ def open_stays() -> List[Dict[str, Any]]:
             s["deposit"] = round(cards.get(s["patient_id"], 0.0), 2)
             s["to_pay"] = round(owed.get(int(s["encounter_id"]), 0.0), 2)
     return stays
+
+
+def voided_hint(encounter_id: int) -> str:
+    """Said when Discharge finds a stay unpaid whose bill was voided: a void corrects a bill, it does not cancel the stay."""
+    with tx() as conn:
+        if not q1(conn, "SELECT 1 AS x FROM royan_billing WHERE encounter_id = %s AND status = 'void' LIMIT 1", (encounter_id,)):
+            return ""
+    return " If nothing should be charged for this stay, an admin, finance or management opens the bill on Billing & Cashier and presses Cancel whole stay."
 
 
 def _joinable(conn, encounter_id: int, entity: str) -> List[int]:

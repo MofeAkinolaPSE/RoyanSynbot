@@ -276,11 +276,19 @@ def _drug_price(conn, formulary_id: Any, drug_name: str) -> float:
     return float((r or {}).get("p") or 0)
 
 
+def not_charged(conn, encounter_id: Any) -> bool:
+    """The stay was cancelled (billing_hospital.cancel_stay): nothing on it is ever billed again, by anybody or anything."""
+    r = q1(conn, "SELECT charges_voided_at FROM royan_encounters WHERE id=%s", (encounter_id,))
+    return bool(r and r["charges_voided_at"])
+
+
 def unbilled_order_items(conn, encounter_id: int, every: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """Everything the doctor ordered on this encounter that is not on a bill yet, priced from the tariff -
     split by company: Royan (lab, drugs) and Scancare (scans). What the cashier left off for good is not in it (`every`:
     in it, marked `left_off`)."""
     from src.services.bill_left_off import without
+    if not_charged(conn, encounter_id):
+        return {"ROYAN": [], "SCANCARE": []}
     billed = {(r["source"], r["source_id"]) for r in q(conn, """SELECT source, source_id FROM royan_bill_items
                      WHERE encounter_id=%s AND source IS NOT NULL""", (encounter_id,))}
     royan: List[Dict[str, Any]] = []
@@ -377,7 +385,7 @@ def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optio
     from src.routers.billing_hospital import create_coverage_bill
     with tx() as conn:
         enc = q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (encounter_id,))
-        if not enc:
+        if not enc or enc.get("charges_voided_at"):
             return None
         if as_purpose:
             enc = {**enc, "visit_purpose": as_purpose}
@@ -404,7 +412,7 @@ def bill_result_review(encounter_id: int, user: Dict[str, Any], on: str) -> Opti
     key = f"{encounter_id}:review:{on}"
     with tx() as conn:
         enc = q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (encounter_id,))
-        if not enc or q1(conn, "SELECT 1 AS x FROM royan_bill_items WHERE source='consultation' AND source_id=%s", (key,)):
+        if not enc or enc.get("charges_voided_at") or q1(conn, "SELECT 1 AS x FROM royan_bill_items WHERE source='consultation' AND source_id=%s", (key,)):
             return None
         c = consultation_quote(conn, enc, enc.get("clinic_specialty"), "review")
         items = _at_visit_prices(conn, enc, [

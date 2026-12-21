@@ -240,10 +240,20 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const voidBillMut = useMutation({
     mutationFn: (reason: string) => api.hospital.billing.voidBill(billId, reason),
     onSuccess: (res: any) => {
-      toast({ title: "Bill voided", description: `Its orders can be billed again (Send to cashier).${booksNote(res)}` });
+      toast({ title: "Bill voided", description: `${bill.visit_open && bill.inpatient ? "The patient is still in the bed, and the stay is billed again at discharge." : "Its orders can be billed again (Send to cashier)."}${booksNote(res)}` });
       invalidateAll();
     },
     onError: (e: any) => toast({ title: "Could not void the bill", description: e.message, variant: "destructive" }),
+  });
+  // Void corrects a bill; this ends the stay with nothing charged (client, 21 Dec 2026)
+  const cancelStayMut = useMutation({
+    mutationFn: (reason: string) => api.hospital.billing.cancelStay(bill.encounter_id, reason),
+    onSuccess: (res: any) => {
+      toast({ title: bill.inpatient ? "Stay cancelled" : "Visit cancelled", description: `Nothing is charged and the patient is discharged.${res.beds_freed ? " The bed is free." : ""}` });
+      invalidateAll();
+      void qc.invalidateQueries();
+    },
+    onError: (e: any) => toast({ title: "Could not cancel it", description: e.message, variant: "destructive" }),
   });
   const releaseMut = useMutation({
     mutationFn: (reason: string) => api.hospital.billing.releaseBill(billId, reason),
@@ -255,8 +265,14 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
     if (reason && reason.trim().length >= 3) voidPaymentMut.mutate({ id: p.id, reason: reason.trim() });
   };
   const askVoidBill = async () => {
-    const reason = await askText(`Void bill ${bill.bill_number ?? "#" + bill.id}?\nThe invoice is reversed in Roy Books and its orders can be billed again. Give the reason.`);
+    const reason = await askText(`Void bill ${bill.bill_number ?? "#" + bill.id}?\nThe invoice is reversed in Roy Books and its orders can be billed again.${bill.visit_open && bill.inpatient ? "\nThis corrects the bill only: the patient stays in the bed and is billed again at discharge. To charge nothing and discharge the patient, use Cancel whole stay." : ""} Give the reason.`);
     if (reason && reason.trim().length >= 3) voidBillMut.mutate(reason.trim());
+  };
+  const canCancelStay = !!bill.visit_open && !!bill.encounter_id && roles.some((r) => ["admin", "finance", "management"].includes(r));
+  const stayWord = bill.inpatient ? "stay" : "visit";
+  const askCancelStay = async () => {
+    const reason = await askText(`Cancel this patient's whole ${stayWord}?\nEvery unpaid bill on it is voided and nothing on it is charged again. The patient is discharged${bill.inpatient ? " and the bed is freed" : ""}. The notes and the drugs given stay on the record. Give the reason.`);
+    if (reason && reason.trim().length >= 3) cancelStayMut.mutate(reason.trim());
   };
   const askRelease = async () => {
     const reason = await askText("Release services on a part-paid bill?\nThe patient may go to lab / scan / pharmacy now; the balance stays on their account. Give the reason.", "Part payment accepted");
@@ -421,6 +437,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 {status !== "void" && standingPayments.length === 0 && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 text-xs text-red-600" disabled={voidBillMut.isPending} onClick={askVoidBill}>
                     <Ban className="h-3 w-3" /> Void bill
+                  </Button>
+                )}
+                {canCancelStay && (
+                  <Button size="sm" variant="outline" className="h-7 gap-1 text-xs text-red-600" data-tour-id="billing-cancel-stay" disabled={cancelStayMut.isPending} onClick={askCancelStay}
+                    title="Charge nothing, discharge the patient and free the bed">
+                    <Ban className="h-3 w-3" /> Cancel whole {stayWord}
                   </Button>
                 )}
               </div>

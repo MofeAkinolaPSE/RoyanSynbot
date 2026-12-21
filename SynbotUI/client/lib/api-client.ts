@@ -1837,6 +1837,9 @@ export const api = {
         sendJson<any>('/billing_hospital/payments/' + paymentId + '/from-card', 'POST', {}),
       voidBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/void', 'POST', { reason }),
+      /** Charge nothing for the stay or visit, discharge the patient and free the bed (admin, finance, management). */
+      cancelStay: (encounterId: number | string, reason: string) =>
+        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/cancel-stay', 'POST', { reason }),
       // Cashier changes the lines of an unpaid bill (void and re-raise; returns the corrected bill)
       reviseBill: (billId: number | string, p: { keep: Record<string, number>; add?: any[]; prices?: Record<string, number>; names?: Record<string, string>; leave_off?: boolean; reason?: string }) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/revise', 'POST', p),
