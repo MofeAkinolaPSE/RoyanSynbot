@@ -2474,6 +2474,9 @@ export const api = {
         // the only view of actual margin per batch.
         drugRates: (formularyId: number | string) =>
           fetchRaw<any>('/pharmacy/inventory/drugs/' + formularyId + '/rates'),
+        /** Who changed what this drug sells for, and when. */
+        priceHistory: (formularyId: number | string) =>
+          fetchRaw<any>('/pharmacy/inventory/drugs/' + formularyId + '/price-history'),
         addDrug: (p: Record<string, any>) => sendJson<any>('/pharmacy/inventory/drugs', 'POST', p),
         updateDrug: (formularyId: number | string, p: Record<string, any>) => sendJson<any>('/pharmacy/inventory/drugs/' + formularyId, 'PATCH', p),
         brandLists: (hmoId?: number | string) => fetchRaw<any>('/pharmacy/inventory/brand-lists' + (hmoId ? '?hmo_id=' + hmoId : '')),

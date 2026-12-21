@@ -94,9 +94,9 @@ export const HELP_HINTS: HelpHint[] = [
   },
   {
     id: "pharmacy-batch-margin",
-    title: "Where these prices come from",
+    title: "Margin",
     body:
-      "Cost and selling price are per batch, carried over from the old system's purchase records, so margin can differ between two batches of the same drug. Batches past their expiry date are marked in red and should not be dispensed.",
+      "What is made on one: what it sells at today, less what this batch cost. The share is of the selling price. Two batches bought at different costs have different margins at the same price.",
   },
   // ----------------------------------------------------------------- billing
   {

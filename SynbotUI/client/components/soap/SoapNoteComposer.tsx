@@ -57,6 +57,8 @@ export interface SoapNoteComposerProps {
   /** Antenatal patients only; the context strip hides it when absent. */
   obstetric?: { gravida?: number | null; para?: number | null; lmp?: string | null; ga_weeks?: number | null } | null;
   latestVitalsId?: number | null;
+  /** The latest vitals in words, put into the examination with one press. */
+  vitalsLine?: string;
   department?: string;
   /** Caller invalidates its own queries here. */
   onSigned?: (note: unknown) => void;
@@ -78,6 +80,7 @@ export function SoapNoteComposer({
   genotype,
   obstetric,
   latestVitalsId,
+  vitalsLine,
   onSigned,
   onDirtyChange,
   resume,
@@ -550,7 +553,13 @@ export function SoapNoteComposer({
           {/* General first, then systemic — the order the MD described:
               "General examination, no pallor, no jaundice... Then chest,
               respiratory system, cardiovascular system." */}
-          <FieldLabel>General examination</FieldLabel>
+          <div className="mb-1 flex items-center justify-between">
+            <FieldLabel className="mb-0">General examination</FieldLabel>
+            {vitalsLine && !draft.objective.general.includes(vitalsLine) && (
+              <button type="button" className="text-xs font-semibold text-primary hover:underline"
+                onClick={() => dispatch({ type: "appendTo", field: "general", text: vitalsLine })}>Put the vitals in this note</button>
+            )}
+          </div>
           <SmartPhraseTextarea
             data-tour-id="soap-objective-general"
             rows={3}

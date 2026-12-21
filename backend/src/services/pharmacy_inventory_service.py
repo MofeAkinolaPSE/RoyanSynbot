@@ -593,9 +593,9 @@ def _formulary_names(f: Dict[str, Any]) -> List[str]:
     return [n for n in [f.get("generic_name"), f.get("brand_name"), f.get("code")] if n]
 
 
-@ttl_cache(ttl_seconds=30, tags=_CACHE_TAGS)
 def selling_prices(formulary_ids: List[int]) -> Dict[int, float]:
-    """What each drug sells for today (one of them): the pharmacy's price in use, as the bill charges it."""
+    """What each drug sells for today (one of them): the pharmacy's price in use, as the bill charges it.
+    Never cached: the shared cache turns the drug ids into text, and every card then read "No price" (21 Dec 2026)."""
     rows = _q("""SELECT DISTINCT ON (formulary_id) formulary_id, COALESCE(NULLIF(mrp, 0), NULLIF(sale_price, 0)) AS price
                    FROM royan_pharmacy_item_rates WHERE formulary_id = ANY(%s) AND is_active
                     AND COALESCE(NULLIF(mrp, 0), NULLIF(sale_price, 0)) IS NOT NULL
@@ -646,6 +646,7 @@ def list_drug_cards(
     live = "b.quantity_on_hand > 0 AND COALESCE(b.status, 'AVAILABLE') = 'AVAILABLE' AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)"
     agg_rows = _q(f"""
         SELECT f.id AS formulary_id, 0 AS total_qty, 0 AS batch_count, NULL::date AS nearest_expiry, 0 AS stock_value,
+               NULL::numeric AS shelf_cost,
                COALESCE(SUM(b.quantity_on_hand) FILTER (WHERE b.expiry_date < CURRENT_DATE), 0) AS expired_qty,
                MAX(b.expiry_date) FILTER (WHERE b.quantity_on_hand > 0) AS expired_on,
                (SELECT MAX(d.dispensed_at) FROM public.{TABLE_DISPENSING} d WHERE d.formulary_id = f.id) AS last_dispensed_at
@@ -660,6 +661,7 @@ def list_drug_cards(
                COUNT(*) AS batch_count,
                MIN(b.expiry_date) AS nearest_expiry,
                SUM(b.quantity_on_hand * b.unit_cost) AS stock_value,
+               MAX(b.unit_cost) FILTER (WHERE b.unit_cost > 0 AND NOT COALESCE(b.is_free, false)) AS shelf_cost,
                MAX(dd.last_dispensed_at) AS last_dispensed_at
         FROM public.{TABLE_INVENTORY_BATCHES} b
         LEFT JOIN (
@@ -712,6 +714,7 @@ def list_drug_cards(
             "batch_count": int(agg["batch_count"] or 0),
             "nearest_expiry": agg["nearest_expiry"].isoformat() if agg.get("nearest_expiry") else None,
             "selling_price": prices.get(f["id"]),
+            "shelf_cost": float(agg["shelf_cost"]) if agg.get("shelf_cost") else None,
             "expired_qty": float(agg.get("expired_qty") or 0),
             "expired_on": agg["expired_on"].isoformat() if agg.get("expired_on") else None,
             "stock_value": round(float(agg["stock_value"] or 0), 2),

@@ -52,6 +52,8 @@ import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { HmoCover } from "@/components/hmo/HmoCover";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
 import { DischargeSteps } from "@/components/wards/DischargeSteps";
+import { VitalsStrip } from "@/components/shared/VitalsStrip";
+import { vitalsText } from "@/lib/vitals";
 import { StayActivity } from "@/components/wards/StayActivity";
 import { DoseChips } from "@/components/pharmacy/DoseChips";
 import { doseGuide, doseText, isCounted, quantityToSend } from "@/lib/dose-guide";
@@ -642,6 +644,8 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   )}
                 </div>
               </div>
+              {/* The latest vitals stay in view on every tab, the notes first of all (doctors, 21 Dec 2026) */}
+              <VitalsStrip className="mt-3" vitals={latestVitals} onOpen={() => setTab("vitals")} />
             </SheetHeader>
 
             {/* Tabs */}
@@ -728,8 +732,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     {latestVitals && (
                       <Button variant="link" size="sm" className="h-auto p-0 mt-1 text-xs gap-1"
                         onClick={() => {
-                          const summary = `Vitals: BP ${latestVitals.bp_systolic ?? "—"}/${latestVitals.bp_diastolic ?? "—"}, Temp ${latestVitals.temperature ?? "—"}°C, Pulse ${latestVitals.pulse ?? "—"}bpm, SpO2 ${latestVitals.spo2 ?? "—"}%, RR ${latestVitals.respiratory_rate ?? "—"}`;
+                          const summary = vitalsText(latestVitals);
                           setNoteForm(f => ({ ...f, content: (f.content ? f.content + "\n" : "") + summary }));
+                          setNoteMode("quick");  // the words land in the quick note, so it is the one shown
                           setTab("notes");
                         }}>
                         <Copy className="h-3 w-3" /> Insert into note
@@ -917,6 +922,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       bloodGroup={patient?.blood_group}
                       genotype={patient?.genotype}
                       latestVitalsId={latestVitals?.id ?? null}
+                      vitalsLine={vitalsText(latestVitals)}
                       department={encounter?.department}
                       resume={resumeNote}
                       onSigned={() => { invalidateAll(); void qc.invalidateQueries({ queryKey: ["notes-to-finish"] }); setTab("orders"); }}

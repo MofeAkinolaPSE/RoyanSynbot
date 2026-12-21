@@ -70,7 +70,7 @@ const EMPTY_REORDER_FORM = { formulary_id: "", drug_name: "", requested_qty: "",
 export default function Inventory() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { roles } = useAuth();
+  const { roles, isPharmTech } = useAuth();
   const canWrite = roles.some(r => INVENTORY_WRITE_ROLES.includes(r) || r === "admin");
 
   const [tab, setTab] = useState("stock");
@@ -445,7 +445,7 @@ export default function Inventory() {
             {stock === "out" && <p className="text-sm text-muted-foreground">These cannot be sold: none is left, or what is left has expired. Press Receive when new stock comes. If the date on the pack is later than ours, open the drug and correct it under Stock.</p>}
             <div data-tour-id="inventory-stock-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {cards.map(card => (
-                <DrugInventoryCard key={card.formulary_id} card={card}
+                <DrugInventoryCard key={card.formulary_id} card={card} canPrice={canWrite && !isPharmTech}
                   onOpen={c => { setPanelInitialTab(undefined); setOpenDrugId(c.formulary_id); }}
                   onReorder={openReorder}
                   onRefill={canWrite ? c => { setPanelInitialTab("receive"); setOpenDrugId(c.formulary_id); } : undefined} />

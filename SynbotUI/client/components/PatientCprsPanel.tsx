@@ -14,6 +14,7 @@ import {
 import { api } from "@/lib/api-client";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
+import { VitalsStrip } from "@/components/shared/VitalsStrip";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
 import { ENCOUNTER_STATUS_COLORS, encounterStatusLabel } from "@/lib/encounter-status";
 import { PANEL_WIDTH } from "@/components/shared/panel-shared";
@@ -107,6 +108,8 @@ export function PatientCprsPanel({ patientMrn, encounterId, onClose }: PatientCp
             </SheetHeader>
 
             <div className="divide-y divide-border">
+              {/* The latest vitals, before anything else (doctors, 21 Dec 2026) */}
+              <section className="px-5 py-3"><VitalsStrip vitals={(data?.vitals ?? [])[0]} /></section>
               {/* Diagnosis, and straight into the notes (client, 18 Dec 2026) */}
               <section className="space-y-2 px-5 py-3">
                 <div className="flex items-center gap-2">
