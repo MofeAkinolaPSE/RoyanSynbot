@@ -171,6 +171,7 @@ keywords: card renewal, renew card, card expired, new card number, registration 
 - **Card number**: the number on the patient's hospital card. Type it when registering or on **Edit Patient Info**. If it is missing, Roy asks for it when the patient arrives. It shows beside the MRN everywhere, and you can search by it.
 - **Who pays shows everywhere**: the payer chosen here is what the lab, Scancare, pharmacy, queue and clinics show, with the HMO's name. An HMO patient who pays for this visit themselves still shows the HMO, with **paying privately** beside it. A patient with several HMOs on file shows the main one: **Change who pays** picks the right one, and what is billed from then follows.
 - **Back for a result**: a patient who went home to wait for a result and comes back goes on with the same visit, not a new one, and pays the result review fee.
+- **Recheck vitals** (Queue & Flow): shown for a patient whose visit has been open since an earlier day, or who is back for a result. Press it, type the new vitals, save. The last vitals are shown above the form. The doctor sees the new ones at once, the patient stays at the same step and nothing is charged. The button is green until the vitals are taken that day.
 
 ## PCE / Patients: finding or registering a patient
 id: patients
@@ -1104,6 +1105,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Recheck vitals**: on the queue, for a patient whose visit is open since an earlier day or who is back for a result.
 - **Part cash, part POS or transfer**: when receiving a payment, Paid in more than one way takes each part under its own method, on one receipt.
 - **Patients referred** (Scancare): admin and management can Remove a wrong or repeated scan or test.
 - **The same drug, added up** (pharmacy): on Dispensing, Drugs on this visit shows a drug prescribed several times as one line with its total; press it for each time.

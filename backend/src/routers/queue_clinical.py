@@ -1524,6 +1524,11 @@ def list_encounters(
             c = stage_billing.visit_clearance(e["id"], desk_only=back)
             if not c["ok"]:
                 e["pay_first"] = {"owed": c.get("owed", e["amount_owed"]), "bills": c.get("bills", []), "reason": c["reason"]}
+    try:
+        from src.services import vitals_recheck
+        vitals_recheck.attach(encounters)
+    except Exception as exc:
+        logger.warning("Vitals recheck could not be read: %s", exc)
     return {"encounters": encounters, "count": len(encounters)}
 
 

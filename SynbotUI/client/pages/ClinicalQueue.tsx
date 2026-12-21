@@ -28,6 +28,7 @@ import {
   ReceiptText, Pill, BedDouble
 } from "lucide-react";
 import { ResultsReturns } from "@/components/frontdesk/ResultsReturns";
+import { vitalsParts, vitalsWhen, type Vitals } from "@/lib/vitals";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { PatientCprsPanel } from "@/components/PatientCprsPanel";
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
@@ -55,6 +56,8 @@ import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/Disc
 import { RemoveVisitButton } from "@/components/patient/RemoveFromRecord";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+const NO_VITALS = { bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "" };
+
 interface Encounter {
   id: string;
   clinic_specialty?: string | null;   // item 3.4: the specialist clinic chosen at the desk
@@ -64,6 +67,7 @@ interface Encounter {
   results_plan?: "waiting" | "returning" | null;   // waiting for a result: stays here, or comes back for it
   results_called_at?: string | null;               // the doctor has read it and called them in
   results_returned_at?: string | null;             // back on another day
+  vitals_recheck?: { due: boolean; last?: Vitals | null } | null;   // open since an earlier day, or back for a result
   status: string;
   department?: string;
   encounter_type?: string;
@@ -456,6 +460,7 @@ export default function ClinicalQueue() {
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
+  const openVitals = (enc: Encounter) => { setVitalsForm(NO_VITALS); setVitalsEnc(enc); setVitalsOpen(true); };      // never the last patient's figures
   const vitalsMut = useMutation({
     mutationFn: async () => {
       if (!vitalsEnc) throw new Error("No encounter selected");
@@ -470,13 +475,14 @@ export default function ClinicalQueue() {
         respiratory_rate: vitalsForm.respiratory_rate ? Number(vitalsForm.respiratory_rate) : undefined,
         weight:           vitalsForm.weight           ? Number(vitalsForm.weight)           : undefined,
       });
-      return api.hospital.queue.nursingDone(vitalsEnc.id);
+      // taken again: the visit stays at the step it is on (nurses, 21 Dec 2026)
+      return vitalsEnc.vitals_recheck ? null : api.hospital.queue.nursingDone(vitalsEnc.id);
     },
     onSuccess: () => {
-      toast({ title: "Vitals confirmed — patient ready for doctor" });
+      toast(vitalsEnc?.vitals_recheck ? { title: "Vitals rechecked", description: "The doctor sees them now. The patient keeps their place." } : { title: "Vitals confirmed — patient ready for doctor" });
       setVitalsOpen(false);
       setVitalsEnc(null);
-      setVitalsForm({ bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "" });
+      setVitalsForm(NO_VITALS);
       void qc.invalidateQueries({ queryKey: ["clinical-queue"] });
     },
     onError: (e: any) => toast({ title: "Error recording vitals", description: e.message, variant: "destructive" }),
@@ -595,8 +601,15 @@ export default function ClinicalQueue() {
           </Button>
         )}
         {needsVitals && (
-          <Button size="sm" className={cn(btn, "bg-teal-600 text-white hover:bg-teal-700")} data-tour-id="queue-vitals" onClick={() => { setVitalsEnc(enc); setVitalsOpen(true); }}>
+          <Button size="sm" className={cn(btn, "bg-teal-600 text-white hover:bg-teal-700")} data-tour-id="queue-vitals" onClick={() => openVitals(enc)}>
             <Syringe className="h-3.5 w-3.5" /> Vitals
+          </Button>
+        )}
+        {enc.vitals_recheck && !needsVitals && (
+          <Button size="sm" variant={enc.vitals_recheck.due ? "default" : "outline"} className={cn(btn, enc.vitals_recheck.due && "bg-teal-600 text-white hover:bg-teal-700")}
+                  data-tour-id="queue-recheck-vitals" onClick={() => openVitals(enc)}
+                  title={enc.vitals_recheck.due ? "Not taken since the patient came back. The visit stays where it is" : `Taken ${vitalsWhen(enc.vitals_recheck.last)}. Press to take them again`}>
+            <Syringe className="h-3.5 w-3.5" /> Recheck vitals
           </Button>
         )}
         {(["consulting", "lab_ordered"].includes(enc.status) || (!held && ["nurse_assessment", "called"].includes(enc.status))) && (
@@ -1349,12 +1362,15 @@ export default function ClinicalQueue() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <HeartPulse className="h-4 w-4 text-teal-400" /> Record Vitals
+              <HeartPulse className="h-4 w-4 text-teal-400" /> {vitalsEnc?.vitals_recheck ? "Recheck vitals" : "Record Vitals"}
             </DialogTitle>
             <DialogDescription>
               {vitalsEnc?.queue_number ?? String(vitalsEnc?.id ?? "").slice(0, 8)} — {vitalsEnc?.patient_name ?? "Patient"}
             </DialogDescription>
           </DialogHeader>
+          {vitalsEnc?.vitals_recheck?.last && (
+            <p className="rounded-md border px-3 py-2 text-xs"><span className="font-medium">Last taken {vitalsWhen(vitalsEnc.vitals_recheck.last)}:</span> {vitalsParts(vitalsEnc.vitals_recheck.last).map((v) => `${v.label} ${v.value}`).join(", ")}</p>
+          )}
           <div className="grid grid-cols-2 gap-3 py-2">
             <div className="space-y-1">
               <Label>BP Systolic (mmHg)</Label>
@@ -1396,7 +1412,7 @@ export default function ClinicalQueue() {
             <Button variant="outline" onClick={() => { setVitalsOpen(false); setVitalsEnc(null); }}>Cancel</Button>
             <Button
               className="bg-teal-600 hover:bg-teal-700"
-              disabled={vitalsMut.isPending}
+              disabled={vitalsMut.isPending || (!!vitalsEnc?.vitals_recheck && !Object.values(vitalsForm).some(Boolean))}
               onClick={() => vitalsMut.mutate()}
             >
               {vitalsMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
