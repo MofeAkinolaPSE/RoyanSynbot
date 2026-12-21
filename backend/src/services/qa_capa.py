@@ -85,10 +85,10 @@ def source(source_type: str, source_id: str, item: Optional[str] = None) -> Dict
                                  o.department, replace(o.category, '_', ' ') || ': ' || COALESCE(o.details, '') AS problem, 'medium' AS sev
                           FROM royan_qa_staff_observations o LEFT JOIN royan_staff s ON s.id=o.staff_id WHERE o.id::text=%s""",
         "infection": """SELECT 'Infection ' || to_char(COALESCE(onset_date, created_at::date), 'DD Mon YYYY') || ': ' || event_type AS label, ward AS department,
-                               event_type || COALESCE(' - ' || pathogen, '') || COALESCE('. ' || notes, '') AS problem,
+                               'Infection event: ' || event_type || COALESCE(' - ' || pathogen, '') || COALESCE('. ' || notes, '') AS problem,
                                CASE WHEN healthcare_associated THEN 'high' ELSE 'medium' END AS sev FROM royan_infection_control WHERE id::text=%s""",
         "feedback": """SELECT 'Feedback: ' || f.title || ', rated ' || COALESCE(r.rating::text, '-') AS label, NULL AS department,
-                              COALESCE(r.comment, 'Low rating') AS problem, 'medium' AS sev
+                              'Patient feedback: ' || COALESCE(NULLIF(r.comment, ''), 'low rating') AS problem, 'medium' AS sev
                        FROM royan_feedback_responses r JOIN royan_feedback_forms f ON f.id=r.form_id WHERE r.id::text=%s""",
     }[source_type]
     with tx() as c:

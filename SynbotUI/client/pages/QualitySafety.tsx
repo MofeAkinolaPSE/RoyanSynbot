@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { RaiseCapaButton } from "@/pages/CAPA";
 import { IncidentSheet } from "@/components/quality/IncidentSheet";
 import { MedicationIncidentSheet } from "@/components/quality/MedicationIncidentSheet";
 import { NewRecallSheet } from "@/components/recalls/RecallWorkspace";
@@ -189,6 +190,8 @@ export default function QualitySafety() {
     queryKey: ["infection-stats"],
     queryFn: () => api.quality.infectionStats(),
   });
+  const { data: infectionList } = useQuery({ queryKey: ["infection-list"], queryFn: () => api.quality.listInfections() });
+  const infections: any[] = infectionList?.events ?? [];
 
   const { data: hefamaaData, refetch: refetchHefamaa } = useQuery({
     queryKey: ["hefamaa-list"],
@@ -250,6 +253,7 @@ export default function QualitySafety() {
       setInfectionOpen(false);
       setInfectionForm({ ...emptyInfection });
       qc.invalidateQueries({ queryKey: ["infection-stats"] });
+      qc.invalidateQueries({ queryKey: ["infection-list"] });
       qc.invalidateQueries({ queryKey: ["quality-stats"] });
     },
     onError: () => toast({ title: "Failed to log infection event", variant: "destructive" }),
@@ -323,7 +327,7 @@ export default function QualitySafety() {
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue="incidents">
+      <Tabs value={params.get("tab") ?? "incidents"} onValueChange={(v) => { const p = new URLSearchParams(params); v === "incidents" ? p.delete("tab") : p.set("tab", v); setParams(p, { replace: true }); }}>
         <TabsList className="bg-muted border border-border">
           <TabsTrigger value="incidents">Incidents</TabsTrigger>
           <TabsTrigger value="infection">Infection Control</TabsTrigger>
@@ -462,6 +466,29 @@ export default function QualitySafety() {
               </CardContent>
             </Card>
           </div>
+          <Card className="mt-4 border-border">
+            <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Infection events recorded</CardTitle></CardHeader>
+            <CardContent>
+              {infections.length === 0 ? <p className="text-sm text-muted-foreground">None recorded yet. Log Infection adds one.</p> : (
+                <Table>
+                  <TableHeader><TableRow>{["Date", "Infection", "Ward", "Organism", "Caught in hospital", "Notes", ""].map((h) => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
+                  <TableBody>
+                    {infections.map((e) => (
+                      <TableRow key={e.id}>
+                        <TableCell className="whitespace-nowrap">{e.onset_date}</TableCell>
+                        <TableCell>{e.event_type}</TableCell>
+                        <TableCell>{e.ward || "-"}</TableCell>
+                        <TableCell>{e.pathogen || "-"}{e.antibiotic_resistant ? " (resistant)" : ""}</TableCell>
+                        <TableCell>{e.healthcare_associated ? "Yes" : "No"}</TableCell>
+                        <TableCell className="max-w-xs whitespace-pre-line">{e.notes || "-"}</TableCell>
+                        <TableCell><RaiseCapaButton kind="infection" id={e.id} label="Corrective action" className="h-7 text-xs" /></TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* HEFAMAA Tab */}

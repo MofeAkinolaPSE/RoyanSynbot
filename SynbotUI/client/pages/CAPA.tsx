@@ -7,7 +7,7 @@
  * ?new=1&source_type=<type>&source_id=<id> to raise one from the complaint, finding or incident that caused it.
  */
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, Clock, Loader2, Plus, Search, ShieldAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,10 +44,12 @@ const SOURCE_LINK: Record<string, (id: string) => string> = {
   complaint: (id) => `/quality/dashboard?complaint=${id}`,
   finding: (id) => `/quality/inspections?tab=findings&finding=${id}`,
   inspection: (id) => `/quality/inspections?inspection=${id}`,
-  incident: () => "/hospital/quality",
-  repair: () => "/hospital/audits-maintenance",
-  audit: () => "/hospital/audits-maintenance",
-  feedback: () => "/hospital/engagement",
+  incident: (id) => `/hospital/quality?incident=${id}`,
+  infection: () => "/hospital/quality?tab=infection",
+  repair: () => "/hospital/audits-maintenance?tab=maintenance",
+  audit: (id) => `/quality/audits?audit=${id}`,
+  observation: () => "/quality/monitoring?tab=staff",
+  feedback: () => "/hospital/engagement?tab=feedback",
 };
 const errText = (e: any) => e?.message || "Something went wrong";
 const plusDays = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
@@ -321,7 +323,7 @@ function CapaSheet({ id, onClose }: { id: number | null; onClose: () => void }) 
             <div><dt className="text-muted-foreground">Department</dt><dd>{c.department || "-"}</dd></div>
             {c.source_label && (
               <div className="sm:col-span-3"><dt className="text-muted-foreground">Raised from</dt>
-                <dd>{c.source_type_label}: {link ? <a className="underline underline-offset-2" href={link}>{c.source_label}</a> : c.source_label}</dd></div>
+                <dd>{c.source_type_label}: {link ? <Link className="underline underline-offset-2" to={link}>{c.source_label}</Link> : c.source_label}</dd></div>
             )}
           </dl>
 

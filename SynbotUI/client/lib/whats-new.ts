@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.8", title: "Quality pages lead to each other", roles: ["quality_assurance"], href: "/quality/dashboard", guide: "qa-start",
+    body: "Click a line on the QA Dashboard and the record itself opens: the incident, the audit, the repair or the feedback. Raise a corrective action from an incident, an infection event, a repair or a staff observation; its From link takes you back. Infection Control now lists every event recorded." },
   { date: "2026-12-21.7", title: "Quality & Compliance: start here", roles: ["quality_assurance"], href: "/quality/dashboard", guide: "qa-start",
     body: "A short guide to the quality pages: what each is for, how they join the rest of the hospital, and what to do each day, week and month. Press Show me. Every quality page now also explains itself, part by part, under Show me how." },
   { date: "2026-12-21.6", title: "Inspect, straight from the checklist", roles: ["quality_assurance"], href: "/quality/inspections", guide: "qa-inspections",

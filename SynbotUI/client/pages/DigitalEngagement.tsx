@@ -1,5 +1,6 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -57,7 +58,8 @@ export default function DigitalEngagement() {
   const [sendForm, setSendForm] = useState({ channel: "sms", recipient: "", message: "", subject: "", patient_id: "" });
 
   // Item 4.5: the page opens on bulk messages; the old typed-numbers bulk dialog is replaced by campaigns.
-  const [tab, setTab] = useState("bulk");
+  const [params] = useSearchParams();  // ?tab=feedback: links from the QA dashboard and corrective actions
+  const [tab, setTab] = useState(params.get("tab") || "bulk");
   const inboxUnread = useInboxUnread();
 
   // Appointment reminder trigger

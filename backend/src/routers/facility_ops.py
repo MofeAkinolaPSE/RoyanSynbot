@@ -205,6 +205,8 @@ def complete_audit(audit_id: str, payload: AuditComplete, user=Depends(require_r
     audit = _get_audit(audit_id)
     if audit["status"] != "in_progress":
         raise HTTPException(status_code=409, detail=f"Cannot complete an audit in '{audit['status']}' status")
+    if audit.get("criteria"):  # planned on Quality audits: the score comes from the grades
+        raise HTTPException(status_code=409, detail="This audit has criteria to grade. Open it on Audits (Quality & Compliance) and complete it there.")
     updates = _clean(payload.model_dump(exclude_none=True))
     updates["status"] = "completed"
     updates["completed_at"] = _now()
