@@ -106,6 +106,7 @@ class EncounterCreate(BaseModel):
     service_ids: Optional[list[int]] = None
     extra_charges: Optional[list[ExtraCharge]] = None
     bill_now: bool = True
+    no_registration: bool = False               # the desk ticked "Do not charge the registration fee" (21 Dec 2026)
     # "Monthly billing" or "Private" pressed at check-in (client, 17 Dec 2026): puts the patient on the running tab, or takes them off
     monthly_billing: Optional[bool] = None
     # An earlier visit is still open (client, 21 Dec 2026): ask_earlier returns it instead of opening a new one; "close" ends it first
@@ -822,10 +823,14 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
             from src.services import stage_billing
             bill = stage_billing.bill_front_desk(int(encounter["id"]), user, specialty=payload.consultation_specialty,
                                                  kind=payload.visit_kind, service_ids=payload.service_ids,
+                                                 include_registration=False if payload.no_registration else None,
                                                  extras=[x.model_dump() for x in payload.extra_charges or []])
         except Exception as exc:   # the patient is still on the queue; the cashier can bill from the encounter
             logger.exception("Front-desk bill failed for encounter %s: %s", encounter.get("id"), exc)
             bill = {"error": "The bill could not be created - the cashier can raise it from the encounter."}
+        if payload.no_registration:
+            audit_event("registration_not_charged", {"patient_id": encounter.get("patient_id"), "queue_number": encounter.get("queue_number")},
+                        actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter["id"]))
     if payload.bill_now and already_active and encounter.get("id") and (payload.visit_purpose == "immunisation" or payload.service_ids):
         # already here for something else: the vaccines (or the service picked) go on that visit, billed now. It used to say
         # "already on the queue" and bill nothing, so the cashier had nothing to take (client, 19 Dec 2026).

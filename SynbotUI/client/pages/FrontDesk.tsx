@@ -1,5 +1,6 @@
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
+import { NoRegistrationTick } from "@/components/frontdesk/RegistrationFee";
 import { CardRenewalPrompt } from "@/components/shared/PatientCard";
 import { HmoCover } from "@/components/hmo/HmoCover";
 import { MonthlyStrip, MonthlyTag } from "@/components/billing/MonthlyBilling";
@@ -250,6 +251,11 @@ export default function FrontDesk() {
     enabled: !!selectedPatient?.id && showForm,
   });
   const quote = quoteQ.data;
+  // The registration fee can be left off (front desk, 21 Dec 2026)
+  const regFee = Number((quote?.lines ?? []).find((l: any) => l.source === "registration")?.amount ?? 0);
+  const [noReg, setNoReg] = useState(false);
+  useEffect(() => { setNoReg(false); }, [selectedPatient?.id, showForm]);
+  const leftOff = noReg ? regFee : 0;
 
   const openEncounterMut = useMutation({
     mutationFn: () =>
@@ -270,6 +276,7 @@ export default function FrontDesk() {
         consultation_specialty: specialty === "auto" ? undefined : specialty,
         visit_kind: visitKind === "auto" ? undefined : visitKind,
         visit_purpose: purposeCode,
+        no_registration: leftOff > 0 || undefined,
         service_ids: deskServiceIds.length ? deskServiceIds : undefined,
         extra_charges: validExtras.length ? validExtras.map((x) => ({ kind: x.kind, description: x.description.trim(), amount: Number(x.amount) })) : undefined,
       }),
@@ -748,7 +755,7 @@ export default function FrontDesk() {
                   {quoteQ.isLoading ? <p className="text-xs text-muted-foreground">Working out the fee…</p> : quote && (
                     <div className="space-y-0.5 text-xs">
                       {(quote.lines ?? []).map((l: any, i: number) => (
-                        <div key={i} className="flex justify-between">
+                        <div key={i} className={cn("flex justify-between", noReg && l.source === "registration" && "text-muted-foreground line-through")}>
                           <span>{l.description}{l.source === "registration" ? " (new patient)" : ""}{l.entity === "SCANCARE" ? " · ScanCare bill" : ""}{l.not_covered ? " · not covered, the patient pays" : ""}</span>
                           <span>₦{Number(l.amount).toLocaleString()}</span>
                         </div>
@@ -767,7 +774,8 @@ export default function FrontDesk() {
                             : "Nothing to pay at the desk yet."}
                         </p>
                       )}
-                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>{payerType !== "private" ? "Bill for this visit" : onTab ? "Goes on the monthly bill" : "To pay at the cashier"}</span><span>₦{(Number(quote.total ?? 0) + extrasTotal).toLocaleString()}</span></div>
+                      <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>{payerType !== "private" ? "Bill for this visit" : onTab ? "Goes on the monthly bill" : "To pay at the cashier"}</span><span>₦{(Number(quote.total ?? 0) - leftOff + extrasTotal).toLocaleString()}</span></div>
+                      {regFee > 0 && <NoRegistrationTick amount={regFee} checked={noReg} onChange={setNoReg} />}
                       {payerType === "hmo" && <p className="text-muted-foreground">HMO patient: the bill goes to the HMO for what the plan covers.</p>}
                       {payerType === "staff" && <p className="text-muted-foreground">RHS (staff): the bill goes to the staff scheme at its own prices.</p>}
                       {purposeCode === "immunisation" && (quote.lines ?? []).some((l: any) => l.source === "vaccine_due") && <p className="text-muted-foreground">These are the vaccines due now. {payerType === "private" && !onTab ? "The patient pays at the cashier, then goes to the nurse." : "The patient goes straight to the nurse."} If they came for another vaccine, they tell the cashier, who changes the bill.</p>}

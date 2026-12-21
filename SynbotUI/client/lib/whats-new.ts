@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.96", title: "Leave off the registration fee", roles: ["receptionist", "nurse", "ops", "cashier"], href: "/hospital/front-desk", guide: "guide:/hospital/front-desk",
+    body: "When a patient is checked in and the registration fee is on the bill, tick Do not charge the registration fee. The total drops and the consultation stays. It works for private, HMO and staff patients, and your name is kept with it." },
   { date: "2026-12-21.95", title: "Recheck vitals", roles: ["nurse", "doctor", "ops"], href: "/hospital/queue", guide: "guide:/hospital/queue",
     body: "A patient whose visit has been open since an earlier day, or who is back for a result, has Recheck vitals on the queue. The nurse takes the vitals again, the doctor sees the new ones at once, and the patient keeps their place. Nothing is charged for it." },
   { date: "2026-12-21.94", title: "Part cash, part POS or transfer", roles: ["cashier", "finance", "radiology", "receptionist"], href: "/hospital/scancare-billing", guide: "guide:/hospital/scancare-billing",
