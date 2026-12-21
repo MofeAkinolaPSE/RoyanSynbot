@@ -338,7 +338,7 @@ The person who wrote a note can change it after signing:
 2. **Notes to finish**, at the top of **Queue & Flow** and of **My Dashboard**, counts your unsigned notes, and your visits of the last 14 days with no note. Press **Open the list**.
 3. Press **Finish the note** (or **Write the note**). It opens where you left it, on any computer, also when the patient has gone home. Then press **Sign note**.
 - Only you see what is in your unsigned note. Others see only that you have one.
-- A note marked unsigned in the record has **Complete and sign** for the person who wrote it.
+- A note marked unsigned in the record has **Edit** and **Sign** for the person who wrote it.
 - Guided walkthrough: **Show me how** in the top bar.
 
 ## Creating your own note templates
@@ -1087,6 +1087,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Nursing notes**: Save keeps the note unsigned to finish later; Edit changes it, Sign signs it as it stands; Save and sign does both at once.
 - **Prescribing**: Frequency has At night (nocte), In the morning, Morning and night, Every 4 hours, Every other day and Once a week; Duration takes any number of days, weeks or months, typed (6 days). On the ward's drug chart a night dose is due at 9 pm and a morning one at 8 am.
 - **Receipts and invoices**: they open at once in their new tab; when the server is slow the page says so, with Try again and Sign in. The invoice prints in slightly smaller letters.
 - **Pharmacy**: a confirmed price turns To give into Submitted for payment, then Paid, give it; the pharmacy adds its own suppliers with Add a new supplier.

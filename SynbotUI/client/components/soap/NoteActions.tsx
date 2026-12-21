@@ -38,6 +38,16 @@ export function NoteActions({ note, encounterId, onChanged, className, strong }:
   const refresh = useNotesChanged();
   const [open, setOpen] = useState<"modify" | "add" | null>(null);
   const visit = note?.encounter_id ?? encounterId;
+  const { toast } = useToast();
+  // the writer's own note, saved and not signed yet: signed as it stands, in one press (client, 21 Dec 2026)
+  const sign = useMutation({
+    mutationFn: () => api.hospital.clinical.correctNote(visit!, note.id, { sign: true }),
+    onSuccess: (r: any) => {
+      toast(r?.signed ? { title: "Note signed" } : { title: "Not signed", description: "Your login is not linked to a staff record. Ask an administrator to link it.", variant: "destructive" });
+      refresh(); onChanged?.();
+    },
+    onError: (e: any) => toast({ title: "Not signed", description: e?.message ?? "Please try again.", variant: "destructive" }),
+  });
   if (!note?.id || !visit) return null;
   const clinician = (roles ?? []).some((r: string) => CLINICIANS.includes(String(r).toLowerCase()));
   if (!note.mine && !clinician) return null;
@@ -47,11 +57,16 @@ export function NoteActions({ note, encounterId, onChanged, className, strong }:
   return (
     <span className={cn("inline-flex flex-wrap gap-1.5", className)} onClick={(e) => e.stopPropagation()}>
       {(note.can_modify ?? note.mine) && (
-        <Button type="button" size="sm" variant={strong || unsigned ? "default" : "outline"} className={size} data-tour-id="note-amend-button" onClick={() => setOpen("modify")}>
-          {unsigned ? <FileSignature className="h-3.5 w-3.5" /> : <PenLine className="h-3.5 w-3.5" />} {unsigned ? "Complete and sign" : strong ? "Modify this note" : "Modify"}
+        <Button type="button" size="sm" variant={strong && !unsigned ? "default" : "outline"} className={size} data-tour-id="note-amend-button" onClick={() => setOpen("modify")}>
+          <PenLine className="h-3.5 w-3.5" /> {unsigned ? "Edit" : strong ? "Modify this note" : "Modify"}
         </Button>
       )}
-      {clinician && (
+      {unsigned && note.mine && (
+        <Button type="button" size="sm" className={size} disabled={sign.isPending} onClick={() => sign.mutate()}>
+          {sign.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSignature className="h-3.5 w-3.5" />} Sign
+        </Button>
+      )}
+      {clinician && !(unsigned && note.mine) && (
         <Button type="button" size="sm" variant="outline" className={cn(size, "bg-card")} data-tour-id="note-addendum-button" onClick={() => setOpen("add")}>
           <FilePlus2 className="h-3.5 w-3.5" /> Add addendum
         </Button>

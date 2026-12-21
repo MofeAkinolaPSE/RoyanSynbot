@@ -239,6 +239,7 @@ class EncounterNoteCreate(BaseModel):
     icd10_codes: Optional[list[str]] = None
     vitals_id: Optional[int] = None
     signed_by: Optional[str] = None      # staff.id override; auto-resolved from the acting user if omitted
+    sign: bool = True                    # False: saved to be finished later, not signed yet (nursing notes, client, 21 Dec 2026)
 
     model_config = {"extra": "ignore"}
 
@@ -2205,7 +2206,7 @@ def add_encounter_note(encounter_id: int, payload: EncounterNoteCreate, user=Dep
     if not content:
         raise HTTPException(status_code=422, detail="Note must have content or at least one SOAP field")
 
-    signed_by = _resolve_staff_id_for_user(user)   # whoever writes it signs it, never another name
+    signed_by = _resolve_staff_id_for_user(user) if payload.sign else None   # whoever writes it signs it, never another name
 
     data = {
         "encounter_id": encounter_id,
@@ -2360,6 +2361,7 @@ class NoteCorrection(BaseModel):
     plan: Optional[str] = None
     content: Optional[str] = None
     reason: Optional[str] = None      # said only if the writer wants to (client, 18 Dec 2026)
+    sign: bool = True                 # False keeps a note not signed yet as it is; a signed one is always signed again
 
     model_config = {"extra": "ignore"}
 
@@ -2384,7 +2386,8 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
     now = datetime.now(timezone.utc).isoformat()
     # a note saved without a signature is completed here: saving it signs it (client, 18 Dec 2026)
     # and whoever changes a note signs it as it now reads, one from Hope too (client, 18 Dec 2026)
-    staff_id = _resolve_staff_id_for_user(user) if changes or (not note.get("signed_at") and not note.get("external_source")) else None
+    unfinished = not note.get("signed_at") and not note.get("external_source")
+    staff_id = None if unfinished and not payload.sign else _resolve_staff_id_for_user(user) if changes or (not note.get("signed_at") and not note.get("external_source")) else None
     sign = {"signed_by": staff_id, "signed_at": now} if staff_id else {}
     if not changes:
         if not sign:
@@ -2394,6 +2397,12 @@ def correct_note(encounter_id: int, note_id: int, payload: NoteCorrection, user=
         audit_event("clinical_note_signed", {"note_id": note_id, "encounter_id": encounter_id}, actor_id=user.get("sub"),
                     subject_type="encounter", subject_id=str(encounter_id))
         return {"ok": True, "signed": True}
+    if unfinished and note.get("mine") and not note.get("corrected_at"):   # the writer still writing it: nothing to mark as modified
+        db.table(TABLE_ENCOUNTER_NOTES).update({**changes, **sign}).eq("id", note_id).execute()
+        invalidate_patient_context(note["patient_id"])
+        audit_event("clinical_note_signed" if sign else "clinical_note_saved", {"note_id": note_id, "encounter_id": encounter_id, "fields": sorted(changes)},
+                    actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+        return {"ok": True, "signed": bool(sign)}
     reason = (payload.reason or "").strip() or ("Modified by the writer" if note.get("mine") else f"Modified by {who}")
     before = {k: note.get(k) for k in fields if note.get(k)}
     try:

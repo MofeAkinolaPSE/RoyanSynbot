@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.5", title: "Nursing notes: Save, Edit, Save and sign", roles: ["nurse"], href: "/hospital/nurse", guide: "nursing-record",
+    body: "Save keeps your nursing note without signing it. It stays under Nursing record, marked unsigned, with Edit to change it and Sign to finish it. Save and sign does both at once." },
   { date: "2026-12-21.4", title: "Night doses, and any number of days", roles: ["doctor", "nurse", "pharmacist"], href: "/hospital/queue", guide: "guide:/hospital/queue",
     body: "When you prescribe, Frequency now has At night, In the morning, Morning and night, Every 4 hours, Every other day and Once a week. For Duration, type any number, for example 6, and choose days, weeks or months. The quantity is worked out from both. On the ward, a night dose is due at 9 in the evening." },
   { date: "2026-12-21.3", title: "Receipts and invoices open at once", roles: ["cashier", "finance", "receptionist", "pharmacist", "ops"], href: "/hospital/billing", guide: "guide:/hospital/billing",

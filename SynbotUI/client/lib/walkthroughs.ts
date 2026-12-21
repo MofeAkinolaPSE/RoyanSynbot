@@ -1243,12 +1243,12 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Notes",
       },
       {
-        title: "Write your note and click Save note",
+        title: "Write your note, then Save or Save and sign",
         body:
-          "Type your observation in your own words. Nursing notes do not have to follow the Subjective-Objective-Assessment-Plan order. Nothing is saved until you click Save note.",
+          "Type your observation in your own words. Nursing notes do not have to follow the Subjective-Objective-Assessment-Plan order. Save keeps the note so you can edit it and sign it later. Save and sign finishes it.",
         anchor: "nursing-note-input",
         action: "observe",
-        cue: "You can type here. Nothing is saved until you click Save note.",
+        cue: "You can type here. Nothing is saved until you click Save or Save and sign.",
       },
       {
         title: "Use the Flowsheet for hourly observations",

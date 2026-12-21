@@ -50,13 +50,15 @@ export function AddendumDialog({
   const changed = keys.filter((k) => (text[k] ?? "") !== was(k));
 
   const mut = useMutation({
-    mutationFn: () =>
+    mutationFn: (sign: boolean) =>
       api.hospital.clinical.correctNote(encounterId, note.id, {
         ...Object.fromEntries(changed.map((k) => [k, text[k]])),
         reason: reason.trim() || undefined,
+        sign,
       }),
-    onSuccess: (r: any) => {
-      if ((unsigned || note?.external_source) && !r?.signed) toast({ title: "Saved, but not signed", description: "Your login is not linked to a staff record. Ask an administrator to link it, then save the note again.", variant: "destructive" });
+    onSuccess: (r: any, sign) => {
+      if (!sign) toast({ title: "Note saved", description: "It is not signed yet." });
+      else if ((unsigned || note?.external_source) && !r?.signed) toast({ title: "Saved, but not signed", description: "Your login is not linked to a staff record. Ask an administrator to link it, then save the note again.", variant: "destructive" });
       else toast(unsigned ? { title: "Note signed" } : { title: "Note modified", description: "It is marked as modified; what it said before is kept in its history." });
       setReason("");
       onAdded?.();
@@ -66,7 +68,7 @@ export function AddendumDialog({
       toast({ title: "Could not save the note", description: e?.message ?? "Please try again.", variant: "destructive" }),
   });
 
-  const title = unsigned ? "Complete the note" : "Modify note";
+  const title = unsigned ? "Edit the note" : "Modify note";
   const close = () => {
     if (mut.isPending || (changed.length > 0 && !window.confirm("Close without saving? Your changes to this note will be lost."))) return;
     onOpenChange(false);
@@ -112,8 +114,11 @@ export function AddendumDialog({
               {changed.length ? `Changed: ${changed.map((k) => LABEL[k]).join(", ")}` : "Nothing changed yet"}
             </p>
             <Button variant="outline" onClick={close}>Cancel</Button>
+            {unsigned && (
+              <Button variant="outline" disabled={mut.isPending} onClick={() => changed.length ? mut.mutate(false) : toast({ title: "Nothing has been changed yet" })}>Save</Button>
+            )}
             {/* never greyed out: a button that cannot be pressed does not say why (client, 18 Dec 2026) */}
-            <Button disabled={mut.isPending} onClick={() => changed.length || unsigned ? mut.mutate() : toast({ title: "Nothing has been changed yet", description: "Edit any part of the note, then press Save and sign." })}>
+            <Button disabled={mut.isPending} onClick={() => changed.length || unsigned ? mut.mutate(true) : toast({ title: "Nothing has been changed yet", description: "Edit any part of the note, then press Save and sign." })}>
               {mut.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />} Save and sign
             </Button>
           </div>
@@ -121,7 +126,7 @@ export function AddendumDialog({
       >
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <p className="text-sm text-muted-foreground">
-            {unsigned ? "Finish the note, then save and sign it." : "Saving puts your name on the note as its signer. What it said before is kept."}
+            {unsigned ? "Save keeps the note to finish later. Save and sign puts your name on it." : "Saving puts your name on the note as its signer. What it said before is kept."}
           </p>
           {keys.map((k) => {
             const s = SOAP_SECTIONS.find((x) => x.title.toLowerCase() === k);

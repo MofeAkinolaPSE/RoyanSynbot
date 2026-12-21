@@ -61,7 +61,7 @@ export const HELP_HINTS: HelpHint[] = [
     id: "note-unsigned",
     title: "Saved, but not signed",
     body:
-      "The note was stored but carries no signature, because this login is not yet linked to a staff record. Ask an administrator to link your account, then press Complete and sign. Until then it is a draft in the eyes of the record.",
+      "The note is on the record but nobody has signed it yet. The writer presses Edit to change it, or Sign to put their name on it. If Sign does not work, this login is not linked to a staff record: ask an administrator to link it.",
   },
   {
     id: "diagnosis-code-readonly",

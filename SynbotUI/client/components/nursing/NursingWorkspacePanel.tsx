@@ -160,12 +160,16 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
     // deliberately UNGATED — the strict S->O->A->P sequence applies to a
     // doctor's SOAP consultation only. A nurse recording an observation must
     // not be forced through a diagnosis.
-    mutationFn: () => api.hospital.queue.addNote(String(encounterId), {
+    // Save keeps the note to edit and sign later; Save and sign finishes it (client, 21 Dec 2026).
+    mutationFn: (sign: boolean) => api.hospital.queue.addNote(String(encounterId), {
       note_type: "nursing",
       content: noteDraft.trim(),
+      sign,
     }),
-    onSuccess: () => {
-      toast({ title: "Note signed and saved" });
+    onSuccess: (r: any, sign) => {
+      if (!sign) toast({ title: "Note saved", description: "It is not signed yet. Press Edit or Sign on it below." });
+      else if (r?.note?.signed_at) toast({ title: "Note signed and saved" });
+      else toast({ title: "Saved, but not signed", description: "Your login is not linked to a staff record. Ask an administrator to link it, then press Sign.", variant: "destructive" });
       void qc.invalidateQueries({ queryKey: ["stay-activity"] });
       setNoteDraft("");
       void qc.invalidateQueries({ queryKey: ["nursing-panel-notes", patientId] });
@@ -373,15 +377,15 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                   placeholder="Observation, intervention, handover detail…"
                   className="text-sm"
                 />
-                <Button
-                  size="sm"
-                  className="w-full"
-                  disabled={!noteDraft.trim() || noteMut.isPending}
-                  onClick={() => noteMut.mutate()}
-                >
-                  {noteMut.isPending && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
-                  Sign and save
-                </Button>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button size="sm" variant="outline" disabled={!noteDraft.trim() || noteMut.isPending} onClick={() => noteMut.mutate(false)}>
+                    Save
+                  </Button>
+                  <Button size="sm" disabled={!noteDraft.trim() || noteMut.isPending} onClick={() => noteMut.mutate(true)}>
+                    {noteMut.isPending && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+                    Save and sign
+                  </Button>
+                </div>
               </div>
 
               <div className="space-y-1.5">
