@@ -3,17 +3,14 @@ import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { canViewByRoles, isPageHidden, resolveRouteRoles } from "@/lib/nav-access";
 import { ChooseOwnPassword } from "./ChooseOwnPassword";
+import { WaitingPage } from "./WaitingPage";
 
 const ProtectedRoute = ({ children }: PropsWithChildren) => {
-  const { isAuthenticated, isLoading, roles, mustChangePassword, hiddenPages } = useAuth();
+  const { isAuthenticated, isLoading, waitingFor, roles, mustChangePassword, hiddenPages } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
-    return (
-      <div className="pw-page-surface min-h-screen flex items-center justify-center text-muted-foreground">
-        Loading…
-      </div>
-    );
+    return <WaitingPage why={waitingFor} />;
   }
 
   if (!isAuthenticated) {

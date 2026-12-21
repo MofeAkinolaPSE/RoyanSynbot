@@ -9,6 +9,8 @@ import { usePresenceHeartbeat } from "@/hooks/use-presence-heartbeat";
 type AuthContextValue = {
   isAuthenticated: boolean;
   isLoading: boolean;
+  /** While opening: what went wrong on the last try, shown on the waiting page (null = nothing yet). */
+  waitingFor: string | null;
   roles: string[];
   /** A pharmacy technician (pharmacy meeting, Dec 2026): works the pharmacy as a pharmacist - "pharmacist" is in roles
    *  for the pages - but does not set prices, edit drugs or the brand lists. */
@@ -43,11 +45,14 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
   const [roles, setRoles] = useState<string[]>(authClient.getRoles());
   const [mustChangePassword, setMustChange] = useState(authClient.mustChangePassword());
 
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);   // why opening is taking long, in words
+
   const queryClient = useQueryClient();
   usePresenceHeartbeat(isAuthenticated && !roles.includes("signing_tablet"));
 
   useEffect(() => {
     let active = true;
+    authClient.shareSession();
     const controller = new AbortController();
 
     const onAuthExpired = () => {
@@ -71,9 +76,18 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
         let ok = false;
         // Roy was closed without signing out and the computer left: the next person to open it signs in as themselves.
         if (idleNow().out) await authClient.logout();
-        for (let wait = 1000; active; wait = Math.min(wait * 2, 10_000)) {
-          try { ok = await authClient.refresh(controller.signal); break; } catch { await new Promise((r) => setTimeout(r, wait)); }
+        // A receipt, an invoice or a form opened from Roy: the tab it came from hands over the session (client, 21 Dec 2026).
+        const given = authClient.sessionFromAnotherTab(controller.signal);
+        const pause = (ms: number) => new Promise<false>((r) => setTimeout(() => r(false), ms));
+        ok = await Promise.race([given, pause(400)]);
+        for (let wait = 1000; active && !ok; wait = Math.min(wait * 2, 5_000)) {
+          try { ok = await Promise.race([given, authClient.refresh(controller.signal)]); break; }
+          catch (err) {
+            if (active) setWaitingFor(err instanceof Error && !/fetch/i.test(err.message) ? err.message : "The server cannot be reached.");
+            ok = await Promise.race([given, pause(wait)]);
+          }
         }
+        ok = ok || authClient.isAuthenticated();
         if (!active) return;
         const roleList = authClient.getRoles();
         setIsAuthenticated(ok || authClient.isAuthenticated());
@@ -101,11 +115,13 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
     () => ({
       isAuthenticated,
       isLoading,
+      waitingFor,
       login: async (email: string, password: string) => {
         await authClient.login(email, password);
         touch();
         queryClient.clear();   // never show what a previous login fetched in this browser
         setIsAuthenticated(true);
+        setIsLoading(false);   // signed in by hand while the page was still trying to renew
         const roleList = authClient.getRoles();
         setRoles(roleList);
         setMustChange(authClient.mustChangePassword());
@@ -143,7 +159,7 @@ const AuthProvider = ({ children }: PropsWithChildren) => {
       // read with the roles: both come from the same sign-in / refresh response
       hiddenPages: isAuthenticated ? authClient.getHiddenPages() : [],
     }),
-    [isAuthenticated, isLoading, roles, mustChangePassword, queryClient],
+    [isAuthenticated, isLoading, waitingFor, roles, mustChangePassword, queryClient],
   );
 
   return (

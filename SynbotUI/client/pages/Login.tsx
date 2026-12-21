@@ -14,7 +14,8 @@ const FEATURES = [
 ] as const;
 
 const Login = () => {
-  const { login, isLoading } = useAuth();
+  const { login } = useAuth();
+  const [busy, setBusy] = useState(false);   // this sign-in only: never held up by a page still trying to renew
   const [email, setEmail]     = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw]   = useState(false);
@@ -25,11 +26,14 @@ const Login = () => {
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
+    setBusy(true);
     try {
       await login(email, password);
       navigate("/", { replace: true });
     } catch (e: any) {
       setError(/temporary password/i.test(e?.message ?? "") ? e.message : "Invalid email or password. Please try again.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -307,14 +311,14 @@ const Login = () => {
 
               <Button
                 type="submit"
-                disabled={isLoading}
+                disabled={busy}
                 className="mt-1 w-full border-0 font-semibold text-white"
                 style={{
                   background: "linear-gradient(90deg, #13A7E0 0%, #1957A3 100%)",
                   boxShadow: "0 0 0 1px rgba(201,162,75,0.35), 0 8px 24px rgba(19,167,224,0.18)",
                 }}
               >
-                {isLoading ? (
+                {busy ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     Signing in…

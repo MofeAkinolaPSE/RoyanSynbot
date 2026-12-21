@@ -11,13 +11,88 @@ type TokenResponse = {
   hidden_pages?: string[];   // pages unticked from their roles' template on User Access
 };
 
-class AuthClient {
+/** Renewing the sign-in never waits on one request for longer than this: it is given up and sent again. */
+export const RENEW_LIMIT_MS = 12_000;
+const LOGOUT_LIMIT_MS = 5_000;
+const CHANNEL = "roy-session";
+const SIGNED_IN_AS = "roy-signed-in-as";
+
+/** fetch with a time limit. A request that hangs used to leave a new tab at "Loading…" for ever (client, 21 Dec 2026). */
+async function fetchWithin(ms: number, url: string, init: RequestInit): Promise<Response> {
+  const own = new AbortController();
+  const outer = init.signal;
+  const stop = () => own.abort();
+  if (outer?.aborted) own.abort();
+  outer?.addEventListener("abort", stop);
+  let late = false;
+  const timer = setTimeout(() => { late = true; own.abort(); }, ms);
+  try {
+    return await fetch(url, { ...init, signal: own.signal });
+  } catch (err) {
+    if (late) throw new Error(`The server did not answer in ${Math.round(ms / 1000)} seconds.`);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    outer?.removeEventListener("abort", stop);
+  }
+}
+
+const tokenPart = (token: string | null, key: string): any => {
+  try { return JSON.parse(atob(token!.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))[key]; } catch { return null; }
+};
+
+export class AuthClient {
   private accessToken: string | null = null;
   private roles: string[] = [];
   private mustChange = false;   // item 5.2: signed in with a temporary password
   private hiddenPages: string[] = [];
   private refreshPromise: Promise<boolean> | null = null;
   private lastAuthError: string | null = null;
+  private channel: BroadcastChannel | null = null;
+
+  /**
+   * Receipts, invoices and forms open in a new tab, which starts with no session in memory. The Roy tab it was opened
+   * from (or any other open one) hands it over at once, so printing does not wait on the server renewing the sign-in.
+   * It passes between this browser's own Roy tabs only and is never written down.
+   */
+  shareSession(): void {
+    if (this.channel || typeof BroadcastChannel === "undefined") return;
+    this.channel = new BroadcastChannel(CHANNEL);
+    this.channel.addEventListener("message", (e: MessageEvent) => {
+      const { ask, to, session } = (e.data ?? {}) as { ask?: string; to?: string; session?: TokenResponse };
+      if (ask) {
+        const left = Number(tokenPart(this.accessToken, "exp") ?? 0) - Date.now() / 1000;
+        if (!this.accessToken || left < 60) return;
+        // someone else signed in since, in another tab: that one answers
+        let latest: string | null = null;
+        try { latest = localStorage.getItem(SIGNED_IN_AS); } catch { /* private window */ }
+        if (latest && latest !== this.getSubject()) return;
+        this.channel?.postMessage({ to: ask, session: {
+          access_token: this.accessToken, token_type: "bearer", expires_in: Math.floor(left), roles: this.roles,
+          must_change_password: this.mustChange, hidden_pages: this.hiddenPages,
+        } satisfies TokenResponse });
+      } else if (to && session) this.waiting.get(to)?.(session);
+    });
+  }
+  private waiting = new Map<string, (s: TokenResponse) => void>();
+
+  /** The session of another open Roy tab. Settles only when one answers; asks again every second until `stop`. */
+  sessionFromAnotherTab(stop: AbortSignal): Promise<true> {
+    return new Promise((resolve) => {
+      if (!this.channel || stop.aborted) return;
+      const me = `${Date.now()}-${Math.random()}`;
+      const ask = () => this.channel?.postMessage({ ask: me });
+      const again = setInterval(ask, 1000);
+      const end = () => { clearInterval(again); this.waiting.delete(me); };
+      stop.addEventListener("abort", end);
+      this.waiting.set(me, (session) => {
+        end();
+        if (!this.accessToken) this.applyTokenResponse(session);
+        resolve(true);
+      });
+      ask();
+    });
+  }
 
   getAccessToken(): string | null {
     return this.accessToken;
@@ -106,9 +181,9 @@ class AuthClient {
       let res: Response;
       // Only the server saying "no such session" signs a person out. Busy or restarting (429, 5xx) is waited out.
       for (let wait = 500; ; wait *= 2) {
-        res = await fetch(apiUrl("/refresh"), { method: "POST", credentials: "include", signal });
+        res = await fetchWithin(RENEW_LIMIT_MS, apiUrl("/refresh"), { method: "POST", credentials: "include", signal });
         if (res.status !== 429 && res.status < 500) break;
-        if (wait > 8000) throw new Error("Roy is busy. Please try again in a moment.");
+        if (wait > 8000) throw new Error(`The server is busy (${res.status}).`);
         await new Promise((r) => setTimeout(r, wait + Math.random() * 300));
       }
       if (!res.ok) {
@@ -138,7 +213,7 @@ class AuthClient {
 
   async logout(): Promise<void> {
     try {
-      await fetch(apiUrl("/logout"), {
+      await fetchWithin(LOGOUT_LIMIT_MS, apiUrl("/logout"), {
         method: "POST",
         credentials: "include", // sends the refresh cookie so the server can revoke it and clear it
       });
@@ -154,6 +229,7 @@ class AuthClient {
     this.roles = Array.isArray(data.roles) ? data.roles : [];
     this.mustChange = !!data.must_change_password;
     this.hiddenPages = Array.isArray(data.hidden_pages) ? data.hidden_pages : [];
+    try { const me = this.getSubject(); if (me) localStorage.setItem(SIGNED_IN_AS, me); } catch { /* private window */ }
     if (typeof data.idle_minutes === "number") setIdleMinutes(data.idle_minutes);
     this.lastAuthError = null;
   }

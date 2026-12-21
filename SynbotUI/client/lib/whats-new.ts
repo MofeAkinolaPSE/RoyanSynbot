@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.3", title: "Receipts and invoices open at once", roles: ["cashier", "finance", "receptionist", "pharmacist", "ops"], href: "/hospital/billing", guide: "guide:/hospital/billing",
+    body: "A receipt or an invoice opens straight away in its new tab. If the server is slow, the page says so and has a Try again button. The invoice prints in slightly smaller letters, so more fits on a page." },
   { date: "2026-12-21.2", title: "Submitted for payment, then Paid", roles: ["pharmacist", "pharm_tech"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
     body: "Once you confirm the price of a private patient's drug, To give changes to Submitted for payment, in blue. When the cashier has received the money it turns green: Paid, give it. The list of prescriptions says the same, so you see who has paid without opening them." },
   { date: "2026-12-21.2", title: "The pharmacy adds its own suppliers", roles: ["pharmacist", "store", "finance"], href: "/procurement", guide: "procurement-by-store",

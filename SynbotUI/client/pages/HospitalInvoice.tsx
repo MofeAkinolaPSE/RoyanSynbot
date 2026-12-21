@@ -2,7 +2,8 @@ import { Fragment, useState, type ReactNode } from "react";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Loader2, Printer, ArrowLeft } from "lucide-react";
+import { Printer, ArrowLeft } from "lucide-react";
+import { WaitingPage } from "@/components/WaitingPage";
 import { api } from "@/lib/api-client";
 import { books } from "@/lib/books-api";
 import { naira, fmtDate } from "@/components/billing/billing-shared";
@@ -94,13 +95,16 @@ export function Message({ text }: { text: string }) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background text-muted-foreground">
       <p>{text}</p>
-      <Button variant="outline" onClick={() => navigate(-1)}>Go back</Button>
+      <div className="flex gap-2">
+        <Button onClick={() => window.location.reload()}>Try again</Button>
+        <Button variant="outline" onClick={() => navigate(-1)}>Go back</Button>
+      </div>
     </div>
   );
 }
 
-export const Sheet = ({ children, narrow }: { children: ReactNode; narrow?: boolean }) => (
-  <div className={`${narrow ? "max-w-[720px]" : "max-w-[820px]"} mx-auto bg-white text-black my-6 print:my-0 shadow-lg print:shadow-none rounded-md print:rounded-none border print:border-0 p-8 print:p-6`}>
+export const Sheet = ({ children, narrow, tight }: { children: ReactNode; narrow?: boolean; tight?: boolean }) => (
+  <div className={`${narrow ? "max-w-[720px]" : "max-w-[820px]"} mx-auto bg-white text-black my-6 print:my-0 shadow-lg print:shadow-none rounded-md print:rounded-none border print:border-0 ${tight ? "p-6 print:p-1" : "p-8 print:p-6"}`}>
     {children}
   </div>
 );
@@ -220,7 +224,7 @@ export default function HospitalInvoice() {
   const owing = stay ? stay.balance : num(bill.outstanding), paid = stay ? stay.total : num(bill.amount_paid);
   const billNumbers = String(bill.bill_number ?? "").split(", ");
   const regId = `${company === "SCANCARE" ? "SC" : "RO"}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
-  const cell = "border border-gray-500 px-2 py-1";
+  const cell = "border border-gray-500 px-1.5 py-0.5";
   const sumRow = (label: string, value: string) => (
     <tr className="break-inside-avoid"><td className={cell} colSpan={5}><span className="float-right">{label}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{value}</td></tr>
   );
@@ -241,8 +245,8 @@ export default function HospitalInvoice() {
       <td className={`${cell} text-center`}>{(line += 1)}</td>
       <td className={`${cell} whitespace-nowrap`}>{g.on}</td>
       <td className={`${cell} break-words`}><span className="uppercase">{g.label}</span>
-        {(g.more || g.code) && <span className="block text-xs text-gray-600">{[g.more, g.code && `Code ${g.code}`].filter(Boolean).join(" · ")}</span>}
-        {g.pays && <span className="block text-xs text-gray-600">{g.pays}</span>}</td>
+        {(g.more || g.code) && <span className="block text-[0.75rem] leading-tight text-gray-600">{[g.more, g.code && `Code ${g.code}`].filter(Boolean).join(" · ")}</span>}
+        {g.pays && <span className="block text-[0.75rem] leading-tight text-gray-600">{g.pays}</span>}</td>
       <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.rate)}</td>
       <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>{g.qty}</td>
       <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
@@ -254,11 +258,11 @@ export default function HospitalInvoice() {
       <Toolbar label="Print invoice" brand={company} onBrand={setBrandOverride}>
         <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={withItems} onChange={(e) => setWithItems(e.target.checked)} />Show each item</label>
       </Toolbar>
-      <Sheet>
-        <Letterhead company={company} />
+      <Sheet tight>
+        <Letterhead company={company} compact />
         <div className="border border-gray-500 mb-3">
-          <p className="text-center text-sm font-semibold border-b border-gray-500 py-1">Patient Information</p>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 px-3 py-2.5 text-sm">
+          <p className="text-center text-[0.85rem] leading-snug font-semibold border-b border-gray-500 py-0.5">Patient Information</p>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-0.5 px-2 py-1.5 text-[0.85rem] leading-snug">
             <div><span className="text-gray-600">Name :</span> <span className="font-semibold uppercase">{patientName}</span></div>
             <div><span className="text-gray-600">Registration ID :</span> <span className="font-mono">{regId}</span></div>
             <div><span className="text-gray-600">Address :</span> <span className="uppercase">{patient?.address ?? "—"}</span></div>
@@ -271,7 +275,7 @@ export default function HospitalInvoice() {
         </div>
 
         {/* Fixed column widths: the item column takes the slack; date, rate, qty and amount never wrap. */}
-        <table className="w-full table-fixed border-collapse text-sm mb-3">
+        <table className="w-full table-fixed border-collapse text-[0.85rem] leading-snug mb-3">
           <colgroup>
             <col className="w-[7%]" />
             <col className="w-[11%]" />
@@ -312,19 +316,19 @@ export default function HospitalInvoice() {
             )}
             {stay && stay.opd > 0 && sumRow("Paid at OPD, before admission", `-${naira(stay.opd)}`)}
             {sumRow(stay ? "Amount Paid (deposit and on admission)" : "Amount Paid", `${paid > 0 ? "-" : ""}${naira(paid)}`)}
-            <tr className="break-inside-avoid bg-gray-100 text-base font-bold"><td className={cell} colSpan={5}><span className="float-right">{owing > 0 ? "Balance to pay" : "Balance"}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{naira(owing)}</td></tr>
+            <tr className="break-inside-avoid bg-gray-100 text-[0.95rem] font-bold"><td className={cell} colSpan={5}><span className="float-right">{owing > 0 ? "Balance to pay" : "Balance"}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{naira(owing)}</td></tr>
             {stay && stay.left > 0 && sumRow("Deposit left over, on the patient card", naira(stay.left))}
           </tbody>
         </table>
 
-        <div className="mb-8 flex break-inside-avoid items-start justify-between gap-6 text-sm">
+        <div className="mb-4 flex break-inside-avoid items-start justify-between gap-6 text-[0.85rem] leading-snug">
           <div>
             <p className="text-gray-600">Amount Chargeable (in words)</p>
             <p className="font-semibold">{amountInWords}</p>
-            {billNumbers.length > 1 && <p className="mt-2 text-xs text-gray-600">Covers bills {billNumbers.join(", ")}</p>}
+            {billNumbers.length > 1 && <p className="mt-2 text-[0.75rem] leading-tight text-gray-600">Covers bills {billNumbers.join(", ")}</p>}
           </div>
           {stay && paid > 0 && (
-            <table className="min-w-[270px] border-collapse text-sm">
+            <table className="min-w-[270px] border-collapse text-[0.85rem] leading-snug">
               <tbody>
                 <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>What was paid on admission</td></tr>
                 {stay.deposit > 0 && <tr><td className={cell}>Deposit (patient card)</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(stay.deposit)}</td></tr>}
@@ -333,7 +337,7 @@ export default function HospitalInvoice() {
             </table>
           )}
           {card && !stay && (
-            <table className="min-w-[270px] border-collapse text-sm">
+            <table className="min-w-[270px] border-collapse text-[0.85rem] leading-snug">
               <tbody>
                 <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>Patient Card</td></tr>
                 <tr><td className={cell}>On the card before this bill</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(card.before)}</td></tr>
@@ -345,16 +349,16 @@ export default function HospitalInvoice() {
           )}
         </div>
 
-        <div className="space-y-6 text-sm">
-          <div className="border border-gray-500 px-4 pt-2 pb-2 text-center">
+        <div className="space-y-6 text-[0.85rem] leading-snug">
+          <div className="border border-gray-500 px-4 py-1.5 text-center">
             <p className="font-bold">For {companyOf(company).name}</p>
             {/* only the cashier signs (client, 17 Dec 2026) */}
-            <div className="mx-auto mt-3 w-56 text-xs">
+            <div className="mx-auto mt-1.5 w-56 text-[0.75rem] leading-tight">
               <Signatory label="Cashier" person={data.signatories?.cashier} />
             </div>
           </div>
         </div>
-        {bill.status === "void" && <p className="mt-6 text-center text-lg font-bold text-red-600">VOID — {bill.void_reason}</p>}
+        {bill.status === "void" && <p className="mt-6 text-center text-base font-bold text-red-600">VOID — {bill.void_reason}</p>}
       </Sheet>
     </div>
   );
@@ -440,11 +444,7 @@ function Signatory({ label, person, hideName }: {
 }
 
 export function Loading() {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-    </div>
-  );
+  return <WaitingPage />;
 }
 
 /** Royan's receipt: what was billed, this payment, what was paid before it, and what is left.
