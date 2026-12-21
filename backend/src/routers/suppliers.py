@@ -64,6 +64,7 @@ def list_suppliers(request: Request):
 def create_supplier(request: Request, payload: Supplier):
     verify_jwt(request, required_role='admin')
     s = payload.dict()
+    s.pop('current_balance', None)      # what we owe is worked out from the bills in the books; the table has no such column
     s['created_at'] = dt.datetime.utcnow().isoformat() + 'Z'
     try:
         resp = db.table('suppliers').insert(s).execute()

@@ -200,6 +200,34 @@ def store_suppliers(search: Optional[str] = None, user=Depends(verify_jwt)):
     return _run(fn, user)
 
 
+# who may put a new supplier on the list: those who receive what they bring
+SUPPLIER_ADDERS = (MOVERS - {"nurse", "doctor"}) | {"pharm_tech"}
+
+
+@router.post("/suppliers", status_code=201)
+def add_store_supplier(payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    """The pharmacy (or a store) adds a supplier (pharmacy, 21 Dec 2026). One already there under the same name, however it is
+    spelt with spaces, dots or capitals, is returned instead. Bank details are Finance's to add."""
+    from src.db import audit_event
+    if not {str(r).lower() for r in (user.get("roles") or [])} & SUPPLIER_ADDERS:
+        raise HTTPException(status_code=403, detail="Your role cannot add a supplier")
+    f = {k: " ".join(str(payload.get(k) or "").split())[:300] or None for k in ("name", "phone", "contact_name", "contact_email", "payment_terms", "address")}
+    if len(f["name"] or "") < 2:
+        raise HTTPException(status_code=422, detail="Type the supplier's name")
+
+    def fn(conn, ctx):
+        there = q1(conn, r"""SELECT id, name FROM suppliers WHERE regexp_replace(lower(name), '[^a-z0-9]', '', 'g') = regexp_replace(lower(%s), '[^a-z0-9]', '', 'g')
+                             AND regexp_replace(lower(name), '[^a-z0-9]', '', 'g') <> '' ORDER BY created_at LIMIT 1""", (f["name"],))
+        if there:
+            return {"supplier": there, "existed": True}
+        return {"existed": False, "supplier": q1(conn, """INSERT INTO suppliers (name, phone, contact_name, contact_email, payment_terms, address, status)
+            VALUES (%(name)s, %(phone)s, %(contact_name)s, %(contact_email)s, %(payment_terms)s, %(address)s, 'active') RETURNING id, name""", f)}
+    out = _run(fn, user)
+    if not out["existed"]:
+        audit_event("create_supplier", {"supplier": f["name"]}, actor_id=user.get("sub"), subject_type="supplier", subject_id=str(out["supplier"]["id"]))
+    return out
+
+
 # ── Supplier invoices recorded at receipt (item 6.1) ───────────────────────
 from fastapi import File, UploadFile                     # noqa: E402
 from fastapi.responses import Response                   # noqa: E402

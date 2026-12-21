@@ -39,13 +39,13 @@ export function PriceCheckDialog({ rxId, canEdit, onClose, onDone }: {
   const confirm = useMutation({
     mutationFn: async () => {
       const changed = Math.abs(price - start) > 0.009;
-      if (paid && !changed) return { unit_price: start };
+      if (paid && !changed) return api.hospital.pharmacy.confirmRxPrice(rxId, true);
       if (changed && Math.abs(price - list) > 0.009 && !(await setPrice.mutateAsync(price))) return null;
       return api.hospital.pharmacy.confirmRxPrice(rxId);
     },
     onSuccess: (r: any) => {
       if (!r) return;
-      if (r.note) toast({ title: `${rx.drug_name}: ${naira(r.unit_price)} each`, description: r.note });
+      toast({ title: `${rx.drug_name}: ${naira(r.unit_price)} each`, description: r.note ?? (paid && !(Number(bill?.extra_due) > 0) ? "Paid already. You can give it." : "Submitted for payment.") });
       void qc.invalidateQueries();
       onDone(Number(r.unit_price));
     },

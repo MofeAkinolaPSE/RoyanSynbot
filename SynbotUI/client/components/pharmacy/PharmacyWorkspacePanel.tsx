@@ -356,7 +356,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                   <div className="flex flex-wrap items-center gap-2 mt-1">
                     <span className="text-xs text-muted-foreground">{rx.patient_name ?? `Patient ID ${rx.patient_id}`}</span>
                     {rx.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={rx.patient_mrn} /></Badge>}
-                    <StatusBadge status={status} given={totalDispensed} of={rx.quantity} ward={rx.is_open} />
+                    <StatusBadge status={status} given={totalDispensed} of={rx.quantity} ward={rx.is_open} pay={visitDrugs.find((d) => String(d.id) === rxId)?.pay_state} />
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Rx #{rx.id} · Prescribed {elapsed(rx.prescribed_at)} ago</p>
                   {hmoBill && (

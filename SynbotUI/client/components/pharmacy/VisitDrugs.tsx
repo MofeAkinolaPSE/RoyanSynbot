@@ -11,7 +11,8 @@ const OVER = ["cancelled", "returned", "discontinued"];
 export function drugsInWords(drugs: any[]): string {
   const n = (f: (d: any) => boolean) => drugs.filter(f).length;
   const ward = drugs.some((d) => d.is_open);
-  return ([[n((d) => (d.status ?? "pending") === "pending"), "to give"], [n((d) => d.status === "partially_dispensed"), ward ? "issued in part" : "given in part"],
+  const waits = (pay: string | null) => n((d) => (d.status ?? "pending") === "pending" && (d.pay_state ?? null) === pay);
+  return ([[waits(null), "to give"], [waits("submitted"), "submitted for payment"], [waits("paid"), "paid, to give"], [n((d) => d.status === "partially_dispensed"), ward ? "issued in part" : "given in part"],
     [n((d) => d.status === "dispensed"), ward ? "issued in full" : "given"], [n((d) => d.status === "discontinued"), "stopped"],
     [n((d) => ["cancelled", "returned"].includes(d.status)), "cancelled"]] as [number, string][])
     .filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`).join(", ");
@@ -64,7 +65,7 @@ export function VisitDrugs({ drugs, currentId, encounterId, patient, nurse, onPi
                 </button>
                 {onCheckPrice && !d.is_open && (d.status ?? "pending") === "pending" ? (
                   <button type="button" className="mr-3 shrink-0 rounded hover:ring-2 hover:ring-primary/40" title="Check the price, then give it"
-                    onClick={() => onCheckPrice(d)}><StatusBadge status={d.status} given={d.given} of={d.quantity} ward={d.is_open} /></button>
+                    onClick={() => onCheckPrice(d)}><StatusBadge status={d.status} given={d.given} of={d.quantity} ward={d.is_open} pay={d.pay_state} /></button>
                 ) : <span className="mr-3 shrink-0"><StatusBadge status={d.status} given={d.given} of={d.quantity} ward={d.is_open} /></span>}
               </li>
             );

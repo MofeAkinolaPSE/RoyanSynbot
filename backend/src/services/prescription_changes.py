@@ -406,6 +406,8 @@ def modify(rx: Dict[str, Any], changes: Dict[str, Any], reason: str, user: Dict[
     upd = {k: after[k] for k in FIELDS if after.get(k) != before.get(k)}
     upd.update({"modified_at": datetime.now(timezone.utc).isoformat(), "modified_by": user.get("sub") or "pharmacy",
                 "modification_reason": reason})
+    if after.get("formulary_id") != before.get("formulary_id") or after.get("drug_name") != before.get("drug_name"):
+        upd.update({"price_confirmed_at": None, "price_confirmed_by": None})        # another drug has another price to check
     if not rx.get("original_order"):
         upd["original_order"] = before
     if rx.get("status") == "partially_dispensed":     # the quantity cut to what was given: it is all given
