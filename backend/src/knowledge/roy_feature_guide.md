@@ -1087,6 +1087,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Receipts and invoices**: they open at once in their new tab; when the server is slow the page says so, with Try again and Sign in. The invoice prints in slightly smaller letters.
 - **Pharmacy**: a confirmed price turns To give into Submitted for payment, then Paid, give it; the pharmacy adds its own suppliers with Add a new supplier.
 - **The queue clears itself**: patients waiting for a test result are not on the list and come back when it is out; visits from earlier days close, or move to Coming back for results.
 - **A visit still open**: registering that patient asks to continue it or to close it and start a new one.
