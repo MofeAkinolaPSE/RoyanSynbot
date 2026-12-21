@@ -25,6 +25,7 @@ COUNTED = {"tablet", "capsule", "suppository", "sachet", "ampoule", "vial", "inj
 SOON = timedelta(minutes=30)          # a dose may be given this long before its time
 LATE = timedelta(minutes=60)          # and counts as late this long after it
 UNDO = timedelta(minutes=30)
+LAGOS = timezone(timedelta(hours=1))
 ROUTES = {"oral", "iv", "im", "sc", "topical", "inhaled", "sublingual", "rectal"}
 NOT_GIVEN = {"refused": "Patient refused", "held": "Held", "not_available": "Not available", "omitted": "Missed"}
 
@@ -47,12 +48,33 @@ def how_often(frequency: Optional[str]) -> Tuple[str, Optional[float]]:
         return "regular", float(m.group(1))
     if re.search(r"week", t):
         return "regular", 168.0
+    if re.search(r"every other day|alternate day", t):
+        return "regular", 48.0
+    if re.search(r"morning and (at )?(night|evening)", t):
+        return "regular", 12.0
     for pat, h in ((r"\b(qds|qid)\b|four times|\b4 times|\b4x", 6), (r"\b(tds|tid)\b|three times|thrice|\b3 times|\b3x", 8),
                    (r"\b(bd|bid)\b|twice|two times|\b2 times|\b2x|12 hourly", 12),
                    (r"\b(od|daily|nocte|mane|dly)\b|once|every day|at night|morning|bedtime|\b1x", 24)):
         if re.search(pat, t):
             return "regular", float(h)
     return "unknown", None
+
+
+def time_of_day(frequency: Optional[str]) -> Optional[int]:
+    """The hour a once-a-day drug belongs to: 21 for a night dose, 8 for a morning one, None when any time will do."""
+    if how_often(frequency) != ("regular", 24.0):
+        return None
+    t = (frequency or "").lower()
+    return 21 if re.search(r"night|nocte|bedtime|evening", t) else 8 if re.search(r"morning|\bmane\b", t) else None
+
+
+def at_its_hour(base: datetime, hour: int) -> datetime:
+    """The first `hour` o'clock (Lagos) from `base`; one that passed less than three hours ago is still today's."""
+    here = base.astimezone(LAGOS)
+    slot = here.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if slot < here - timedelta(hours=3):
+        slot += timedelta(days=1)
+    return max(slot, here)
 
 
 def per_dose(dosage: Optional[str], unit: Optional[str]) -> Optional[float]:
@@ -129,6 +151,9 @@ def _row(r: Dict[str, Any], issues: List[Dict[str, Any]], doses: List[Dict[str, 
     elif kind == "regular":
         # a dose refused or held has had its turn: the next one is due at its own time
         due = doses[-1]["at"] + timedelta(hours=hours) if doses else issues[0]["dispensed_at"]
+        hour = time_of_day(r["frequency"])
+        if hour is not None:                                     # a night dose is due at night, whenever it was issued
+            due = at_its_hour(doses[-1]["at"] + timedelta(hours=12) if doses else due, hour)
         state = "late" if now > due + LATE and doses else "due" if now >= due - SOON else "later"
     else:
         state = "needed"

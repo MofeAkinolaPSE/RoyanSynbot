@@ -1087,6 +1087,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Prescribing**: Frequency has At night (nocte), In the morning, Morning and night, Every 4 hours, Every other day and Once a week; Duration takes any number of days, weeks or months, typed (6 days). On the ward's drug chart a night dose is due at 9 pm and a morning one at 8 am.
 - **Receipts and invoices**: they open at once in their new tab; when the server is slow the page says so, with Try again and Sign in. The invoice prints in slightly smaller letters.
 - **Pharmacy**: a confirmed price turns To give into Submitted for payment, then Paid, give it; the pharmacy adds its own suppliers with Add a new supplier.
 - **The queue clears itself**: patients waiting for a test result are not on the list and come back when it is out; visits from earlier days close, or move to Coming back for results.

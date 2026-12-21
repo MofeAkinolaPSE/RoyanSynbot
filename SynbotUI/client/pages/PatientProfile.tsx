@@ -1,3 +1,4 @@
+import { DurationInput } from "@/components/shared/DurationInput";
 import { CardNumberPrompt, Mrn, setCardNumber } from "@/components/shared/Mrn";
 import { CardDates, CardRenewalPrompt } from "@/components/shared/PatientCard";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
@@ -59,7 +60,7 @@ import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS } from "@/lib/clinical-options";
+import { FREQUENCY_OPTIONS, ROUTE_OPTIONS } from "@/lib/clinical-options";
 import { RecordDetailPanel, type RecordDetail } from "@/components/patient/RecordDetailPanel";
 import { NoteActions, noteState } from "@/components/soap/NoteActions";
 import { cleanNoteText, isInpatientNote, isNursingNote, printNotes, stayDates } from "@/lib/note-text";
@@ -3449,12 +3450,7 @@ export default function PatientProfile() {
               </div>
               <div className="space-y-1">
                 <Label>Duration</Label>
-                <Select value={rxForm.duration} onValueChange={v => setRxForm(f => ({ ...f, duration: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
-                  <SelectContent>
-                    {DURATION_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <DurationInput value={rxForm.duration} onChange={v => setRxForm(f => ({ ...f, duration: v }))} />
               </div>
               <div className="space-y-1">
                 <Label>Route</Label>

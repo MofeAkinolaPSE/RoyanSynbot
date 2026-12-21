@@ -13,8 +13,9 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { DurationInput } from "@/components/shared/DurationInput";
 import {
-  FREQUENCY_OPTIONS, ROUTE_OPTIONS, DURATION_OPTIONS, UNIT_OPTIONS, PER_DOSE_OPTIONS,
+  FREQUENCY_OPTIONS, ROUTE_OPTIONS, UNIT_OPTIONS, PER_DOSE_OPTIONS,
 } from "@/lib/clinical-options";
 import { doseGuide, doseText, isCounted, quantityToSend } from "@/lib/dose-guide";
 import { DoseChips } from "@/components/pharmacy/DoseChips";
@@ -285,7 +286,7 @@ export function OrderDialog({
                 </div>
                 <div>
                   <FieldLabel>Duration</FieldLabel>
-                  <PickOne value={form.duration} onChange={(v) => set("duration", v)} options={DURATION_OPTIONS} />
+                  <DurationInput value={form.duration} onChange={(v) => set("duration", v)} />
                 </div>
                 {isCounted(form.unit) && (
                   <div>
