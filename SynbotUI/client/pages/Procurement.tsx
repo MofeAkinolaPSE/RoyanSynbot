@@ -12,6 +12,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Boxes, Building2, Package, ShoppingCart, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { AddSupplierDialog } from "@/components/stores/AddSupplier";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -179,6 +180,7 @@ function RaiseDialog({ item, onClose, onDone }: { item: Dict | null; onClose: ()
 function Suppliers() {
   const [search, setSearch] = useState("");
   const [show, setShow] = useState("active");
+  const [adding, setAdding] = useState(false);
   const q = useQuery({ queryKey: ["procurement", "suppliers"], queryFn: () => api.stores.suppliers() });
   const d: Dict = q.data ?? {};
   const rows: Dict[] = useMemo(() => (d.suppliers ?? []).filter((s: Dict) =>
@@ -192,6 +194,8 @@ function Suppliers() {
         { label: "We owe suppliers", value: d.owed ? M(d.owed) : "—", icon: Truck, sub: d.owed ? `${M(d.overdue)} past due` : "supplier bills start in Roy Books at go-live" },
         { label: "Suppliers on record", value: N((d.suppliers ?? []).length), icon: Building2 },
       ]} />
+      <div className="flex justify-end"><Button size="sm" data-tour-id="add-supplier" onClick={() => setAdding(true)}>Add supplier</Button></div>
+      <AddSupplierDialog open={adding} name={search} onClose={() => setAdding(false)} onAdded={(s) => { setShow(""); setSearch(s.name); }} />
       <FilterBar search={{ value: search, onChange: setSearch, placeholder: "Search supplier" }}
         selects={[{ label: "Show", value: show, onChange: setShow, placeholder: "All suppliers",
           options: [{ value: "active", label: "Bought from in 12 months" }, { value: "owe", label: "We owe" }, { value: "orders", label: "Orders open" }] }]} />

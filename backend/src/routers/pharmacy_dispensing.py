@@ -258,7 +258,10 @@ def _attach_hmo_state(rxs: list) -> None:
         from src.fin.db import q as _q, tx as _tx
         with _tx() as conn:
             rows = _q(conn, """
-                SELECT p.id, e.payer_type, e.encounter_type, e.bed_id IS NOT NULL AS in_bed,
+                SELECT p.id, e.payer_type, e.encounter_type, e.bed_id IS NOT NULL AS in_bed, p.price_confirmed_at,
+                       b.status AS bill_status, b.released_at IS NOT NULL AS released,
+                       (SELECT COALESCE(SUM(y.patient_balance), 0) FROM royan_bill_items x JOIN royan_billing y ON y.id = x.billing_id
+                         WHERE x.source = 'prescription_change' AND x.source_id LIKE p.id::text || ':%%' AND y.status NOT IN ('void', 'paid', 'waived')) AS extra_due,
                        (SELECT COALESCE(SUM(d.quantity_dispensed), 0) FROM royan_dispensing d WHERE d.prescription_id = p.id) AS given,
                        i.hmo_decision, i.hmo_approval_status, i.hmo_approval_code, b.bill_number,
                        (SELECT c.authorisation_code FROM royan_insurance_claims c WHERE c.billing_id = b.id
@@ -278,6 +281,10 @@ def _attach_hmo_state(rxs: list) -> None:
             rx["given"] = float(s.get("given") or 0)
             rx["payer"] = rx.get("payer_type") or (s.get("payer_type") or "private").lower()
             rx["inpatient"] = (s.get("encounter_type") or "outpatient") != "outpatient" or bool(s.get("in_bed"))
+            # a private patient's drug: "Submitted for payment" once its price is confirmed, "Paid" when the cashier has the money
+            if rx["payer"] == "private" and not rx.get("is_open") and (rx.get("status") or "pending") == "pending" and s.get("bill_number"):
+                paid = s.get("bill_status") in ("paid", "waived") or s.get("released")
+                rx["pay_state"] = "paid" if paid and float(s.get("extra_due") or 0) <= 0.009 else "submitted" if s.get("price_confirmed_at") else None
             if rx["payer"] != "hmo":
                 continue
             if s.get("hmo_decision") == "not_covered" and s.get("hmo_approval_status") != "approved":
@@ -407,8 +414,8 @@ def _price_check(rx: dict, formulary_id) -> dict:
 
 
 @router.post("/prescriptions/{prescription_id:int}/confirm-price", dependencies=[Depends(require_role("pharmacist", "pharm_tech", "admin"))])
-def confirm_price(prescription_id: int, user=Depends(verify_jwt)):
-    """The price was checked: the drug goes on the bill at it, or the bill already made follows it (an unpaid one is revised, a
+def confirm_price(prescription_id: int, keep: bool = Query(False, description="already paid for, and the price stays as it was paid"), user=Depends(verify_jwt)):
+    """The price was checked: it now reads "Submitted for payment", and "Paid" once the cashier has the money. The drug goes on the bill at it, or the bill already made follows it (an unpaid one is revised, a
     paid one gets an extra bill for the difference)."""
     from src.services import stage_billing
     rx = _get_prescription(prescription_id)
@@ -423,11 +430,14 @@ def confirm_price(prescription_id: int, user=Depends(verify_jwt)):
         raise HTTPException(status_code=422, detail="This drug has no price yet.")
     bill = prescription_changes.bill_state(prescription_id) or {}
     note = None
-    if bill.get("unit_price") is None:
+    if keep and bill.get("paid"):
+        price = bill["unit_price"]
+    elif bill.get("unit_price") is None:
         stage_billing.bill_one("prescription", prescription_id, user)
         note = "Sent to the cashier for payment."
     elif abs(bill["unit_price"] - price) > 0.009:
         note = prescription_changes._follow_bill(prescription_id, {**rx, "formulary_id": fid}, user, "price corrected")
+    db.table(TABLE_PRESCRIPTIONS).update({"price_confirmed_at": dt.datetime.now(dt.timezone.utc).isoformat(), "price_confirmed_by": user.get("sub")}).eq("id", prescription_id).execute()
     audit_event("prescription_price_confirmed", {"price": price, "billed_before": bill.get("unit_price"), "note": note},
                 actor_id=user.get("sub"), subject_type="prescription", subject_id=str(prescription_id))
     return {"ok": True, "unit_price": price, "note": note}

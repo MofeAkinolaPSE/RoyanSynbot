@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { AddSupplierDialog } from "@/components/stores/AddSupplier";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -270,6 +271,7 @@ function ReceiveDialog({ reorder, onClose, onDone }: { reorder: Dict | null; onC
   const blank = () => ({ quantity: reorder?.requested_qty != null ? String(reorder.requested_qty) : "", unit_cost: "", batch_number: "", manufacture_date: "", expiry_date: "", supplier_invoice_number: "", invoice_amount: "", bill_date: today() });
   const [f, setF] = useState(blank);
   const [supplierId, setSupplierId] = useState("");
+  const [addingSupplier, setAddingSupplier] = useState(false);
   const [supplierText, setSupplierText] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -326,7 +328,8 @@ function ReceiveDialog({ reorder, onClose, onDone }: { reorder: Dict | null; onC
               </div>
             )}
             {supplierId && <p className="text-[11px] text-emerald-600 dark:text-emerald-400">On the supplier list.</p>}
-            {!supplierId && supplierText.trim().length >= 2 && <p className="text-[11px] text-amber-600">Not picked from the list - Finance will add the supplier.</p>}
+            {!supplierId && <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setAddingSupplier(true)}>Add a new supplier</button>}
+            <AddSupplierDialog open={addingSupplier} name={supplierText} onClose={() => setAddingSupplier(false)} onAdded={(s) => { setSupplierId(s.id); setSupplierText(s.name); }} />
           </div>
           <div className="space-y-1"><Label className="text-xs">Invoice no.</Label><Input value={f.supplier_invoice_number} onChange={(e) => setF({ ...f, supplier_invoice_number: e.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs">Invoice date</Label><Input type="date" value={f.bill_date} onChange={(e) => setF({ ...f, bill_date: e.target.value })} /></div>

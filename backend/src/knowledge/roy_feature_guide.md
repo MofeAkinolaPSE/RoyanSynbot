@@ -468,7 +468,7 @@ Tabs: **Stock**, **Consumables**, **Trending**, **Stock orders**, **Expired & ex
 - **Expired & expiring** lists every batch that expires in the next 30 days (the **Warning / expiring soon** card opens it), anything running low, then stock already past its date, which is written off with **Dispose**. Click a row to open the drug and its batches.
 - **Only stock that can be sold is listed**: on the shelf and in date. **Expired or finished** holds the rest; press **Receive** there when new stock comes. If a drug is listed as expired but the pack has a later date, open it, **Stock**, **Edit** and correct the date.
 - **Nothing out of stock is given out**: a medicine with none on the shelf in date cannot be sold over the counter, dispensed or issued to a ward. Searches name it under **Not in stock**; a doctor still finds it, marked not in stock. If it is on the shelf, **Receive** it or correct its count and expiry date here, then try again.
-- **Checking the price before payment** (private patients): open the prescription and press **To give** beside the drug under **Drugs on this visit**. It shows the selling price, what the patient pays, the cost, the stock and the bill. Press **Price is right**, or type another price and press **Save price and continue**: the drug goes to the cashier at that price, a bill already made follows it, and it becomes the drug's price from then on. A pharmacy technician can confirm but not change it.
+- **Checking the price before payment** (private patients): open the prescription and press **To give** beside the drug under **Drugs on this visit**. It shows the selling price, what the patient pays, the cost, the stock and the bill. Press **Price is right**, or type another price and press **Save price and continue**: the drug goes to the cashier at that price, a bill already made follows it, and it becomes the drug's price from then on. A pharmacy technician can confirm but not change it. **To give** then becomes **Submitted for payment** (blue), and **Paid, give it** (green) when the cashier has the money.
 - **Whose price**: when the HMO pays, its own price for the drug; when the patient pays for the visit themselves, even an HMO member, Royan's selling price.
 - **Selling price**: open the drug and press **Change price**, or type **Selling price, for one** when receiving stock. On **Price**, **Use this price** takes one from an earlier batch in date. New bills charge the new price.
 - **Missing expiry dates**: on that tab press **Add the dates**, type the date on the pack and **Save**. To correct any batch (expiry, date made, batch number, shelf) open the drug, **Stock**, then **Edit** on the batch. **Take out** removes stock that was given away, returned to the supplier, expired or damaged, with the reason. Pharmacists and admin only.
@@ -480,7 +480,7 @@ Tabs: **Stock**, **Consumables**, **Trending**, **Stock orders**, **Expired & ex
 - **Unit costs** tab: each batch's unit cost (what we paid) beside the drug's selling price (what we charge), with the margin; type a new figure and Save. See Roy Books > Stock for what each does in the books.
 - The cards at the top are shortcuts: Critical, Warning / expiring soon and Pending Reorders open what they count.
 - **Add Drug** registers a new drug with its first batch. **Refill** on a drug's card opens **Receive Stock** for a delivery: batch, quantity, dates; **Fill from last delivery** copies the supplier and price.
-- **Supplier's invoice** on a delivery: pick the supplier (or type the name - Finance adds it), invoice number, date and amount, and attach a photo or scan (PDF, JPG, PNG, up to 10 MB). It goes to Finance (Purchases & Payables > From the stores) so the supplier is paid for what arrived.
+- **Supplier's invoice** on a delivery: pick the supplier, or press **Add a new supplier** under the box when they are not on the list, invoice number, date and amount, and attach a photo or scan (PDF, JPG, PNG, up to 10 MB). It goes to Finance (Purchases & Payables > From the stores) so the supplier is paid for what arrived.
 - Batches and expiry dates are on each item. Per-batch cost, sale price and margin are on the drug's **Pricing** tab; demand over 30 days, 90 days or a year on **Trend**.
 - What to reorder: **Pharmacy > Pharmacy procurement**. What was requested and where it has got to: the **Stock orders** tab. When it arrives press **Record arrival**; receiving it closes the order.
 - Vaccines are counted in the Immunisation department store, not here.
@@ -849,6 +849,7 @@ Tabs on Pharmacy procurement: **Reorder plan**, **Stock orders**, **By store**, 
 - Press **Request** on a drug and it appears on **Stock orders** (also on Pharmacy > Inventory). An order goes Requested, Approved, With supplier, Received. **Record arrival** opens the receiving form; the order closes by itself when the stock is received.
 - **By store**: pick a store for its shelf value, spend, open orders and latest deliveries. Click a delivery for what came in, the supplier, the invoice (with its photo) and the bill in the books, then where the stock went - which patients, under which payer, at what cost and what was charged.
 - **Data checks**: records that look wrong (e.g. a delivery dated in the future, a drug that expired before it arrived, an invoice waiting over a week, stock received with no cost). Each shows on the delivery it is about; fix the record and it clears.
+- **Add a supplier** (pharmacy, stores, laboratory, finance): on the **Suppliers** tab press **Add supplier**, or press **Add a new supplier** while receiving stock. Only the name is needed; Finance adds the bank details.
 - **Supplier records** (admin and ops): **Add Supplier**, then **Create**. Performance: **View Metrics**.
 
 ## Patient Relations (HMO and corporate payers)
@@ -1086,6 +1087,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Pharmacy**: a confirmed price turns To give into Submitted for payment, then Paid, give it; the pharmacy adds its own suppliers with Add a new supplier.
 - **The queue clears itself**: patients waiting for a test result are not on the list and come back when it is out; visits from earlier days close, or move to Coming back for results.
 - **A visit still open**: registering that patient asks to continue it or to close it and start a new one.
 - **Room at 12 noon, nursing at 12 midnight**: that is when a new night and a new day are added.

@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.2", title: "Submitted for payment, then Paid", roles: ["pharmacist", "pharm_tech"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
+    body: "Once you confirm the price of a private patient's drug, To give changes to Submitted for payment, in blue. When the cashier has received the money it turns green: Paid, give it. The list of prescriptions says the same, so you see who has paid without opening them." },
+  { date: "2026-12-21.2", title: "The pharmacy adds its own suppliers", roles: ["pharmacist", "store", "finance"], href: "/procurement", guide: "procurement-by-store",
+    body: "When you receive stock and the supplier is not on the list, press Add a new supplier under the Supplier box. Only the name is needed. You can also add one on Pharmacy procurement, on the Suppliers tab. A supplier already there is found by name, so nobody is on the list twice." },
   { date: "2026-12-21", title: "The queue clears itself", roles: ["doctor", "nurse", "receptionist", "ops"], href: "/hospital/queue", guide: "guide:/hospital/queue",
     body: "Patients waiting for a test result are no longer on the queue. They come back to it by themselves when the result is out. Visits from earlier days close by themselves; one still waiting for a result, or for the doctor to read it, moves to Coming back for results. What is owed stays with the cashier." },
   { date: "2026-12-21", title: "A visit still open: continue it or close it", roles: ["receptionist", "doctor", "nurse", "ops"], href: "/hospital/front-desk", guide: "guide:/hospital/front-desk",

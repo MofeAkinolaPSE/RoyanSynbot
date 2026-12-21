@@ -2371,7 +2371,7 @@ export const api = {
       dispense: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/dispense', 'POST',  p),
       cancel:   (id: string | number, p: Record<string, any> = {}) => sendJson<any>('/pharmacy/prescriptions/' + id + '/cancel',   'POST', p),
       // pharmacy meeting (Dec 2026): the pharmacist changes what is given (the doctor's order is kept), or records it not given
-      confirmRxPrice: (id: string | number) => sendJson<{ ok: boolean; unit_price: number; note?: string | null }>('/pharmacy/prescriptions/' + id + '/confirm-price', 'POST', {}),
+      confirmRxPrice: (id: string | number, keep = false) => sendJson<{ ok: boolean; unit_price: number; note?: string | null }>('/pharmacy/prescriptions/' + id + '/confirm-price' + (keep ? '?keep=true' : ''), 'POST', {}),
       changeIssue: (issueId: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/issues/' + issueId + '/change', 'POST', p),
       modifyRx: (id: string | number, p: Record<string, any>) => sendJson<any>('/pharmacy/prescriptions/' + id + '/modify', 'POST', p),
       /** A drug the patient's HMO does not cover: the patient pays, or the HMO desk asks the HMO. */

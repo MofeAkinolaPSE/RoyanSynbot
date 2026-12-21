@@ -25,8 +25,11 @@ const RX_WORDS: Record<string, string> = { pending: "To give", partially_dispens
 
 /** Where a drug stands, in words; given / of say how much when it is given in part. A ward drug is issued to a nurse:
  *  what the patient received is confirmed apart, so it never says "given" (client, 17 Dec 2026). */
-export function StatusBadge({ status, given, of, ward }: { status?: string; given?: number | string | null; of?: number | string | null; ward?: boolean }) {
+export function StatusBadge({ status, given, of, ward, pay }: { pay?: string | null; status?: string; given?: number | string | null; of?: number | string | null; ward?: boolean }) {
   const s = status ?? "pending";
+  // its price is confirmed and it waits at the cashier, or it is paid for and can be given (pharmacy, 21 Dec 2026)
+  if (s === "pending" && pay) return <Badge variant="outline" className={cn("shrink-0 whitespace-nowrap text-xs", pay === "paid" ? RX_STATUS_COLORS.dispensed : "border-sky-500/40 bg-sky-500/20 text-sky-800 dark:text-sky-300")}>
+    {pay === "paid" ? "Paid, give it" : "Submitted for payment"}</Badge>;
   const cls = RX_STATUS_COLORS[s] ?? RX_STATUS_COLORS.pending;
   return <Badge variant="outline" className={cn("shrink-0 whitespace-nowrap text-xs", cls)}>
     {s === "partially_dispensed" && Number(given) > 0 ? `${ward ? "Issued" : "Given"} ${Number(given)} of ${Number(of ?? 0)}` : ward && s === "dispensed" ? "Issued in full" : RX_WORDS[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ")}

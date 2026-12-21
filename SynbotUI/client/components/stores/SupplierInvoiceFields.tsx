@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AddSupplierDialog } from "@/components/stores/AddSupplier";
 import { api } from "@/lib/api-client";
 
 /** free: received free of charge (a trial or donation, pharmacy meeting Dec 2026) - no invoice, nil cost, and what is
@@ -83,6 +84,7 @@ export function SupplierInvoiceFields({ value, onChange, goods, kindAbove }: { v
   const set = (p: Partial<InvoiceState>) => onChange({ ...value, ...p });
   const [search, setSearch] = useState(value.supplier_name);
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   useEffect(() => { setSearch(value.supplier_name); }, [value.supplier_name]);
   const sup = useQuery({
     queryKey: ["store-suppliers", search],
@@ -128,7 +130,9 @@ export function SupplierInvoiceFields({ value, onChange, goods, kindAbove }: { v
           </div>
         )}
         {value.supplier_id ? <p className="text-[11px] text-emerald-600 dark:text-emerald-400">On the supplier list.</p>
-          : value.supplier_name.trim().length >= 2 ? <p className="text-[11px] text-amber-600">Not picked from the list - Finance will add the supplier.</p> : null}
+          : <button type="button" className="text-xs font-medium text-primary hover:underline" data-tour-id="add-supplier" onClick={() => setAdding(true)}>
+              {value.supplier_name.trim().length >= 2 ? `Not on the list? Add ${value.supplier_name.trim()} as a new supplier` : "Add a new supplier"}</button>}
+        <AddSupplierDialog open={adding} name={value.supplier_name} onClose={() => setAdding(false)} onAdded={(s) => { set({ supplier_id: s.id, supplier_name: s.name }); setOpen(false); }} />
       </div>
       {!free && <>
       <div className="space-y-1">

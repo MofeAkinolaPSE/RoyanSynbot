@@ -253,7 +253,7 @@ export default function PharmacyDispensing() {
                           ))}
                         </TableCell>
                         <TableCell>{group.length > 1 ? <span className="text-xs font-medium">{drugsInWords(group)}</span>
-                          : <StatusBadge status={rx.status} given={(rx as any).given} of={(rx as any).quantity} ward={(rx as any).is_open} />}</TableCell>
+                          : <StatusBadge status={rx.status} given={(rx as any).given} of={(rx as any).quantity} ward={(rx as any).is_open} pay={(rx as any).pay_state} />}</TableCell>
                         <TableCell className="text-xs text-muted-foreground">{elapsed(rx.prescribed_at)}</TableCell>
                       </TableRow>
                     ); })}
