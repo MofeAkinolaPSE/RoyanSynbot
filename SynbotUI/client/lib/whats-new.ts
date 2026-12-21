@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-21.6", title: "Inspect, straight from the checklist", roles: ["quality_assurance"], href: "/quality/inspections", guide: "qa-inspections",
+    body: "On Inspections, press Inspect beside a checklist or a round, say where you are, and answer Pass, Fail or N/A on each item. Press Submit inspection at the end: the inspection then counts on the page and on the QA Dashboard. Edit questions only changes what a checklist asks." },
   { date: "2026-12-21.5", title: "Nursing notes: Save, Edit, Save and sign", roles: ["nurse"], href: "/hospital/nurse", guide: "nursing-record",
     body: "Save keeps your nursing note without signing it. It stays under Nursing record, marked unsigned, with Edit to change it and Sign to finish it. Save and sign does both at once." },
   { date: "2026-12-21.4", title: "Night doses, and any number of days", roles: ["doctor", "nurse", "pharmacist"], href: "/hospital/queue", guide: "guide:/hospital/queue",

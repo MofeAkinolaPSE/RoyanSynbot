@@ -172,7 +172,7 @@ function InspectionSheet({ id, onClose }: { id: string | null; onClose: () => vo
                      <span className="text-sm text-muted-foreground">{answered} of {total} answered{save.isPending ? " · saving…" : dirty ? "" : " · saved"}</span>
                      <div className="flex gap-2">
                        <Button variant="ghost" disabled={discard.isPending} onClick={() => { if (confirm("Discard this draft? The answers and photos are deleted.")) discard.mutate(); }}>Discard</Button>
-                       <Button disabled={submit.isPending || answered < total} onClick={() => submit.mutate()}>
+                       <Button disabled={submit.isPending} onClick={() => answered < total ? toast.error(`${total - answered} item${total - answered === 1 ? " is" : "s are"} not answered yet`, { description: "Press Pass, Fail or N/A on each, or Mark the rest as passed. Then submit." }) : submit.mutate()}>
                          {submit.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Submit inspection
                        </Button>
                      </div>
@@ -358,11 +358,11 @@ function FindingSheet({ id, onClose, manager, onInspection }: { id: string | nul
 // Start an inspection that is not on a round
 // ---------------------------------------------------------------------------
 
-function StartDialog({ open, onClose, onStarted }: { open: boolean; onClose: () => void; onStarted: (id: string) => void }) {
+function StartDialog({ open, checklistId, onClose, onStarted }: { open: boolean; checklistId?: string; onClose: () => void; onStarted: (id: string) => void }) {
   const ks = useQuery({ queryKey: ["qi-checklists"], queryFn: () => api.qaInspections.checklists(), enabled: open });
   const ar = useQuery({ queryKey: ["qi-areas"], queryFn: () => api.qaInspections.areas(), enabled: open, staleTime: 600_000 });
   const [f, setF] = useState<{ checklist_id: string; area: string; department: string }>({ checklist_id: "", area: "", department: "" });
-  useEffect(() => { if (open) setF({ checklist_id: "", area: "", department: "" }); }, [open]);
+  useEffect(() => { if (open) setF({ checklist_id: checklistId ?? "", area: "", department: "" }); }, [open, checklistId]);
   const go = useMutation({
     mutationFn: () => api.qaInspections.start({ checklist_id: Number(f.checklist_id), area: f.area, department: f.department || undefined }),
     onSuccess: (r: any) => { onClose(); onStarted(String(r.id)); },
@@ -390,7 +390,7 @@ function StartDialog({ open, onClose, onStarted }: { open: boolean; onClose: () 
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button disabled={!f.checklist_id || !f.area.trim() || go.isPending} onClick={() => go.mutate()}>{go.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Start</Button>
+          <Button disabled={go.isPending} onClick={() => !f.checklist_id ? toast.error("Choose a checklist first") : !f.area.trim() ? toast.error("Write where you are inspecting") : go.mutate()}>{go.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Start</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -401,7 +401,7 @@ function StartDialog({ open, onClose, onStarted }: { open: boolean; onClose: () 
 // Set-up: rounds and checklists (QA and admin)
 // ---------------------------------------------------------------------------
 
-function ChecklistEditor({ checklist, onClose }: { checklist: any | null; onClose: () => void }) {
+function ChecklistEditor({ checklist, onClose, onInspect }: { checklist: any | null; onClose: () => void; onInspect: (checklistId: string) => void }) {
   const qc = useQueryClient();
   const isNew = checklist && !checklist.id;
   const [name, setName] = useState("");
@@ -416,16 +416,21 @@ function ChecklistEditor({ checklist, onClose }: { checklist: any | null; onClos
   }, [checklist]);
   const save = useMutation({
     mutationFn: () => api.qaInspections.saveChecklist(checklist?.id ?? null, { name, area_type: areaType, description: desc, items, active }),
-    onSuccess: () => { toast.success("Checklist saved"); invalidateAll(qc); onClose(); },
+    onSuccess: () => { toast.success("Questions saved", { description: "This is not an inspection. To do one, press Inspect beside the checklist." }); invalidateAll(qc); onClose(); },
     onError: (e: any) => toast.error("Not saved", { description: e?.message }),
   });
   const upd = (i: number, p: any) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...p } : x)));
   const move = (i: number, by: number) => setItems((xs) => { const ys = [...xs]; const [x] = ys.splice(i, 1); ys.splice(i + by, 0, x); return ys; });
   return (
-    <DetailSheet size="wide" open={!!checklist} onOpenChange={(o) => !o && onClose()} icon={ClipboardList} title={isNew ? "New checklist" : `Edit: ${checklist?.name ?? ""}`}
+    <DetailSheet size="wide" open={!!checklist} onOpenChange={(o) => !o && onClose()} icon={ClipboardList} title={isNew ? "New checklist" : `Edit the questions: ${checklist?.name ?? ""}`}
                  description="Changes apply to inspections started from now on; past inspections keep the questions they were asked."
                  footer={<div className="flex gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button>
-                   <Button disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save checklist</Button></div>}>
+                   <Button disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save the questions</Button></div>}>
+      {/* taken for the inspection itself, and every Safety box ticked as an answer (client, 21 Dec 2026) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
+        <span>Here you change the questions only. Nothing on this page counts as an inspection.</span>
+        {!isNew && checklist?.active && <Button size="sm" onClick={() => { onClose(); onInspect(String(checklist.id)); }}><Play className="mr-1 h-4 w-4" />Do an inspection</Button>}
+      </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1 sm:col-span-2"><label className="text-xs text-muted-foreground">Name</label><Input value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className="space-y-1"><label className="text-xs text-muted-foreground">For</label>
@@ -435,7 +440,7 @@ function ChecklistEditor({ checklist, onClose }: { checklist: any | null; onClos
         <div className="space-y-1 sm:col-span-3"><label className="text-xs text-muted-foreground">Description</label><Input value={desc} onChange={(e) => setDesc(e.target.value)} /></div>
       </div>
       <Table>
-        <TableHeader><TableRow><TableHead className="w-40">Section</TableHead><TableHead>Item</TableHead><TableHead className="w-20">Safety</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead className="w-40">Section</TableHead><TableHead>Item</TableHead><TableHead className="w-28">Safety item?</TableHead><TableHead className="w-28" /></TableRow></TableHeader>
         <TableBody>
           {items.map((it, i) => (
             <TableRow key={i}>
@@ -460,7 +465,7 @@ function ChecklistEditor({ checklist, onClose }: { checklist: any | null; onClos
   );
 }
 
-function Setup() {
+function Setup({ onInspect, onStartRound }: { onInspect: (checklistId: string) => void; onStartRound: (roundId: number) => void }) {
   const qc = useQueryClient();
   const rq = useQuery({ queryKey: ["qi-rounds", "all"], queryFn: () => api.qaInspections.rounds(true) });
   const kq = useQuery({ queryKey: ["qi-checklists", "all"], queryFn: () => api.qaInspections.checklists(true) });
@@ -498,12 +503,12 @@ function Setup() {
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="daily">Daily</SelectItem><SelectItem value="weekly">Weekly</SelectItem><SelectItem value="monthly">Monthly</SelectItem></SelectContent>
             </Select>
-            <Button disabled={!nr.checklist_id || !nr.area.trim() || add.isPending} onClick={() => add.mutate()}><Plus className="mr-1 h-4 w-4" />Add round</Button>
+            <Button disabled={add.isPending} onClick={() => !nr.checklist_id ? toast.error("Choose a checklist first") : !nr.area.trim() ? toast.error("Write where, for example Ground Floor ward") : add.mutate()}><Plus className="mr-1 h-4 w-4" />Add round</Button>
           </div>
           {(rq.data?.rounds ?? []).length === 0 ? <p className="text-sm text-muted-foreground">No rounds yet. Add one for each ward, toilet block and department to be inspected.</p> : (
             <Table>
               <TableHeader><TableRow><TableHead>Where</TableHead><TableHead>Checklist</TableHead><TableHead>Department</TableHead><TableHead>How often</TableHead>
-                <TableHead>Last inspected</TableHead><TableHead>Next due</TableHead><TableHead>In use</TableHead></TableRow></TableHeader>
+                <TableHead>Last inspected</TableHead><TableHead>Next due</TableHead><TableHead>In use</TableHead><TableHead /></TableRow></TableHeader>
               <TableBody>
                 {(rq.data?.rounds ?? []).map((r: any) => (
                   <TableRow key={r.id} className={cn(!r.active && "opacity-50")}>
@@ -519,6 +524,7 @@ function Setup() {
                     <TableCell className="text-sm">{r.last_on ? <>{d(r.last_on)} · <ScoreBadge score={r.last_score} /></> : "Never"}</TableCell>
                     <TableCell className={cn("text-sm", r.overdue && "font-medium text-red-700 dark:text-red-300")}>{r.active ? (r.done ? d(r.due_on) : r.overdue ? `Overdue since ${d(r.due_on)}` : "Today") : "-"}</TableCell>
                     <TableCell><input type="checkbox" checked={r.active} onChange={(e) => upd.mutate({ id: r.id, p: { active: e.target.checked } })} aria-label="In use" /></TableCell>
+                    <TableCell className="text-right">{r.active && <Button size="sm" onClick={() => onStartRound(r.id)}><Play className="mr-1 h-3.5 w-3.5" />Inspect</Button>}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -535,20 +541,23 @@ function Setup() {
               <TableHead className="text-right">Rounds</TableHead><TableHead className="text-right">Inspections</TableHead><TableHead /></TableRow></TableHeader>
             <TableBody>
               {ks.map((k) => (
-                <TableRow key={k.id} className={cn("cursor-pointer", !k.active && "opacity-50")} onClick={() => setEdit(k)}>
+                <TableRow key={k.id} className={cn(k.active && "cursor-pointer", !k.active && "opacity-50")} onClick={() => k.active && onInspect(String(k.id))}>
                   <TableCell><span className="font-medium">{k.name}</span><div className="text-xs text-muted-foreground">{k.description}</div></TableCell>
                   <TableCell className="text-right tabular-nums">{k.items.length}</TableCell>
                   <TableCell className="text-right tabular-nums">{k.items.filter((i: any) => i.critical).length}</TableCell>
                   <TableCell className="text-right tabular-nums">{k.rounds}</TableCell>
                   <TableCell className="text-right tabular-nums">{k.inspections}</TableCell>
-                  <TableCell className="text-right text-sm text-primary">{k.active ? "Edit" : "Stopped"}</TableCell>
+                  <TableCell className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                    {k.active ? <Button size="sm" onClick={() => onInspect(String(k.id))}><Play className="mr-1 h-3.5 w-3.5" />Inspect</Button> : <span className="text-sm text-muted-foreground">Stopped</span>}
+                    <Button size="sm" variant="outline" className="ml-2" onClick={() => setEdit(k)}>Edit questions</Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
-      <ChecklistEditor checklist={edit} onClose={() => setEdit(null)} />
+      <ChecklistEditor checklist={edit} onClose={() => setEdit(null)} onInspect={onInspect} />
     </div>
   );
 }
@@ -565,6 +574,7 @@ export default function Inspections() {
   const tab = params.get("tab") ?? "today";
   const setParam = (k: string, v: string | null) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }); };
   const [startOpen, setStartOpen] = useState(false);
+  const [startWith, setStartWith] = useState<string | undefined>();   // the checklist Inspect was pressed on
   const [fStatus, setFStatus] = useState("open");
   const [fSearch, setFSearch] = useState("");
   const [from, setFrom] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
@@ -585,7 +595,7 @@ export default function Inspections() {
     <div className="space-y-6 p-4 md:p-6">
       <PageHeader icon={ClipboardCheck} title="Inspections"
                   subtitle="Daily ward, toilet and department inspections against standard checklists, with photos, and every finding followed until it is fixed"
-                  actions={<Button onClick={() => setStartOpen(true)}><Play className="mr-1 h-4 w-4" />Start an inspection</Button>} />
+                  actions={<Button onClick={() => { setStartWith(undefined); setStartOpen(true); }}><Play className="mr-1 h-4 w-4" />Start an inspection</Button>} />
 
       {t && (
         <KpiStrip tourId="inspections-kpis" items={[
@@ -730,13 +740,13 @@ export default function Inspections() {
           </Card>
         </TabsContent>
 
-        {manager && <TabsContent value="setup" className="mt-4"><Setup /></TabsContent>}
+        {manager && <TabsContent value="setup" className="mt-4"><Setup onInspect={(k) => { setStartWith(k); setStartOpen(true); }} onStartRound={(r) => start.mutate(r)} /></TabsContent>}
       </Tabs>
 
       <InspectionSheet id={params.get("inspection")} onClose={() => setParam("inspection", null)} />
       <FindingSheet id={params.get("finding")} onClose={() => setParam("finding", null)} manager={manager}
                     onInspection={(iid) => { const p = new URLSearchParams(params); p.delete("finding"); p.set("inspection", iid); setParams(p, { replace: true }); }} />
-      <StartDialog open={startOpen} onClose={() => setStartOpen(false)} onStarted={(iid) => setParam("inspection", iid)} />
+      <StartDialog open={startOpen} checklistId={startWith} onClose={() => setStartOpen(false)} onStarted={(iid) => setParam("inspection", iid)} />
     </div>
   );
 }
