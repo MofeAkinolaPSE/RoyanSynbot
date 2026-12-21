@@ -249,7 +249,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const cancelStayMut = useMutation({
     mutationFn: (reason: string) => api.hospital.billing.cancelStay(bill.encounter_id, reason),
     onSuccess: (res: any) => {
-      toast({ title: "Bills voided, patient discharged", description: `Nothing is charged.${res.beds_freed ? " The bed is free." : ""}` });
+      toast({ title: "Bills voided, patient discharged", description: [
+        `${naira(res.not_charged)} is not charged.`, res.beds_freed ? "The bed is free." : "",
+        res.kept?.length ? `Left as it is: ${res.kept.map((k: any) => `${k.bill_number} (${k.why})`).join(", ")}.` : "",
+        "Finance and management are told."].filter(Boolean).join(" ") });
       invalidateAll();
       void qc.invalidateQueries();
     },
@@ -271,7 +274,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const canCancelStay = !!bill.visit_open && !!bill.encounter_id && roles.some((r) => ["admin", "finance", "management"].includes(r));
   const stayWord = bill.inpatient ? "stay" : "visit";
   const askCancelStay = async () => {
-    const reason = await askText(`Void all bills and discharge this patient?\nEvery unpaid bill on this ${stayWord} is voided and nothing on it is charged again. The patient is discharged${bill.inpatient ? " and the bed is freed" : ""}. The notes and the drugs given stay on the record. Give the reason.`);
+    const reason = await askText(`Void all bills and discharge this patient?\nEvery unpaid bill on this ${stayWord} is voided and nothing on it is charged again. What was already paid stays, with its receipt. The patient is discharged${bill.inpatient ? " and the bed is freed" : ""}. The notes and the drugs given stay on the record. Give the reason.`);
     if (reason && reason.trim().length >= 3) cancelStayMut.mutate(reason.trim());
   };
   const askRelease = async () => {
@@ -460,6 +463,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  {bill.stay_voided && (
+                    <div className="rounded-md border-2 border-red-500/40 bg-red-500/5 px-3 py-2 text-sm" data-tour-id="bill-stay-voided">
+                      <p className="font-semibold">Bills voided and patient discharged</p>
+                      <p className="text-xs text-muted-foreground">By {bill.stay_voided.by ?? "-"}, {new Date(bill.stay_voided.at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}. Reason: {bill.stay_voided.reason}</p>
+                    </div>
+                  )}
                   {replaced}
                   <InvoiceRecalls kind="BILL" id={bill.id} />
                   {isOpen && outstanding > 0 && items.length > 0 && (
