@@ -8,6 +8,7 @@ import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { BookAppointmentDialog, refreshAppointments } from "./BookAppointmentDialog";
+import { lineAmount, registrationLine, TakeOffRegistration } from "@/components/frontdesk/RegistrationFee";
 import { isoDay } from "./days";
 
 /** What to tell the patient once they are checked in: ticket, doctor, room, and what to pay. */
@@ -26,6 +27,7 @@ export function BookedToday() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [book, setBook] = useState(false);
+  const [justIn, setJustIn] = useState<{ name: string; bill: any; amount: number } | null>(null);   // registration fee charged at check-in
   const today = isoDay(new Date());
   const q = useQuery({
     queryKey: ["booked-today", today], refetchInterval: 60_000,
@@ -39,6 +41,8 @@ export function BookedToday() {
       refreshAppointments(qc);
       for (const k of ["fd-hospital-status", "doctors-today", "clinical-queue"]) void qc.invalidateQueries({ queryKey: [k] });
       toast({ title: `${a.patient_name ?? "Patient"} checked in`, description: arrivedMessage(r) });
+      const reg = registrationLine((r as any)?.bill?.items);
+      setJustIn(reg && (r as any).bill?.bill ? { name: a.patient_name ?? "Patient", bill: (r as any).bill.bill, amount: lineAmount(reg) } : null);
     },
     onError: (e: any) => toast({ title: "Could not check in", description: e.message, variant: "destructive" }),
   });
@@ -50,6 +54,13 @@ export function BookedToday() {
         <Button size="sm" variant="outline" className="ml-auto h-7 gap-1 text-xs" onClick={() => setBook(true)}><CalendarPlus className="h-3.5 w-3.5" />Book</Button>
       </CardHeader>
       <CardContent className="max-h-72 space-y-1.5 overflow-y-auto pt-0">
+        {justIn && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs">
+            <span className="min-w-0 flex-1">{justIn.name}: registration fee ₦{justIn.amount.toLocaleString()} on bill {justIn.bill.bill_number}</span>
+            <TakeOffRegistration billId={justIn.bill.id} amount={justIn.amount} className="bg-card" onDone={() => setJustIn(null)} />
+            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setJustIn(null)}>Keep it</Button>
+          </div>
+        )}
         {waiting.length === 0 && <p className="text-xs text-muted-foreground">{q.isLoading ? "Loading..." : "Nobody is waiting to be checked in."}</p>}
         {waiting.map((a) => (
           <div key={a.id} className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm">

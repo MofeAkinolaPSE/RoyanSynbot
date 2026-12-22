@@ -75,6 +75,7 @@ import { RecordTable, CellStack, type RecordColumn } from "@/components/patient/
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { ChangePayerDialog } from "@/components/shared/ChangePayer";
+import { AttendedBy } from "@/components/patient/AttendedBy";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1311,6 +1312,7 @@ export default function PatientProfile() {
                   {encounterStatusLabel(data.active_encounter!.status)}
                 </strong>
                 {data.active_encounter!.department && ` · ${data.active_encounter.department}`}
+                <AttendedBy encounterId={data.active_encounter!.id} />
               </span>
               <Button size="sm" variant="outline" className="ml-auto h-7 gap-1 border-blue-500/40 bg-background text-xs"
                 onClick={() => setStoryEncounterId(Number(data.active_encounter!.id))}>
@@ -1329,6 +1331,7 @@ export default function PatientProfile() {
                 </strong>
                 {data.last_encounter.department && ` · ${data.last_encounter.department}`}
                 {data.last_encounter.created_at && ` · ${fmtDate(data.last_encounter.created_at)}`}
+                {data.last_encounter.id && <AttendedBy encounterId={data.last_encounter.id} />}
               </span>
               {data.last_encounter.id && (
                 <Button size="sm" variant="outline" className="ml-auto h-7 gap-1 bg-background text-xs"

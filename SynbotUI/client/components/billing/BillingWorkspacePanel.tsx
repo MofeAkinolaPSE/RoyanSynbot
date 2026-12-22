@@ -31,6 +31,7 @@ import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { NO_WAY, PaidWays, waysProblem, withRest, type PaidWay } from "@/components/billing/PaidWays";
 import { cn } from "@/lib/utils";
 import { CorrectionPen } from "@/components/billing/CorrectionPen";
+import { lineAmount, registrationLine, TakeOffRegistration } from "@/components/frontdesk/RegistrationFee";
 import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
 import { books } from "@/lib/books-api";
 import { askConfirm, askText } from "@/lib/ask";
@@ -422,6 +423,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     title="Take an item off, change how many, or add one">
                     {editing === "opening" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Pencil className="h-3 w-3" />} Edit bill
                   </Button>
+                )}
+                {!["void", "paid", "waived", "written_off"].includes(String(status)) && standingPayments.length === 0 && registrationLine(items) && (
+                  <TakeOffRegistration billId={bill.id} amount={lineAmount(registrationLine(items))}
+                    onDone={(nb) => { if (nb) setBillId(String(nb.id)); invalidateAll(); }} />
                 )}
                 <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
                   onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>

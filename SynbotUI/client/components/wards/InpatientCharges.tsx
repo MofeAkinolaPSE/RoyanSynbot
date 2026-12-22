@@ -10,6 +10,7 @@ import {
 import { SectionLabel } from "@/components/shared/panel-shared";
 import { NursingFeeLine, StayPrompts, StayServiceButtons } from "@/components/wards/StayServices";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
+import { RemoveFromRecordButton } from "@/components/patient/RemoveFromRecord";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 
@@ -181,6 +182,11 @@ export function InpatientCharges({
                       {l.removable_id && (
                         <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={`Change ${l.description}`} title="Change the quantity or the price" data-tour-id="stay-change-price"
                           onClick={() => setEdit(edit?.id === l.removable_id ? null : { id: l.removable_id, quantity: String(l.quantity), unit_price: String(l.unit_price) })}><Pencil className="h-3 w-3" /></Button>
+                      )}
+                      {/* a test ordered wrongly: the nurse takes it off, and its charge with it (client, 22 Dec 2026) */}
+                      {l.lab_order_id && (
+                        <RemoveFromRecordButton kind="lab" id={l.lab_order_id} label={l.description} short className="h-6 px-1.5 text-xs"
+                          onRemoved={() => { for (const k of ["encounter-charges", "open-stays", "hospital-bills"]) void qc.invalidateQueries({ queryKey: [k] }); }} />
                       )}
                       {l.removable_id && g.kind !== "room" && (
                         <Button size="icon" variant="ghost" className="h-6 w-6" aria-label={`Remove ${l.description}`} disabled={remove.isPending}

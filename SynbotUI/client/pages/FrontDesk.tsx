@@ -1,6 +1,6 @@
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
-import { NoRegistrationTick } from "@/components/frontdesk/RegistrationFee";
+import { lineAmount, NoRegistrationTick, registrationLine, TakeOffRegistration } from "@/components/frontdesk/RegistrationFee";
 import { CardRenewalPrompt } from "@/components/shared/PatientCard";
 import { HmoCover } from "@/components/hmo/HmoCover";
 import { MonthlyStrip, MonthlyTag } from "@/components/billing/MonthlyBilling";
@@ -854,8 +854,14 @@ export default function FrontDesk() {
                   <div className="rounded-md border bg-background px-3 py-2 text-left text-sm">
                     <p className="font-medium">Bill {issuedTicket.bill.bill.bill_number} · ₦{Number(issuedTicket.bill.bill.patient_balance ?? 0).toLocaleString()} {thisOnTab ? "on the monthly tab" : "to pay"}</p>
                     <p className="text-xs text-muted-foreground">{thisOnTab ? "Monthly billing: nothing to pay today. The patient goes straight in." : issuedTicket.encounter?.encounter_type === "emergency" ? "Emergency: the doctor sees the patient first. Pay when they can." : "Send the patient to the cashier before the doctor."}</p>
-                    <Button size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs"
-                      onClick={() => window.open(`#/hospital/billing/${issuedTicket.bill.bill.id}/invoice`, "_blank")}>Print invoice</Button>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-xs"
+                        onClick={() => window.open(`#/hospital/billing/${issuedTicket.bill.bill.id}/invoice`, "_blank")}>Print invoice</Button>
+                      {registrationLine(issuedTicket.bill.items) && (
+                        <TakeOffRegistration billId={issuedTicket.bill.bill.id} amount={lineAmount(registrationLine(issuedTicket.bill.items))}
+                          onDone={(nb) => setIssuedTicket((t) => t && ({ ...t, bill: nb ? { ...t.bill, bill: nb, items: (t.bill.items ?? []).filter((i: any) => i.source !== "registration") } : { ...t.bill, bill: null, error: "Registration fee taken off: nothing to pay." } }))} />
+                      )}
+                    </div>
                   </div>
                 )}
                 {(issuedTicket.bill?.also ?? []).map((b: any) => b?.bill && (

@@ -1667,6 +1667,9 @@ export const api = {
       listNotes:    (id: string) => fetchRaw<any>('/queue/encounters/' + id + '/notes'),
       /** Everything recorded on one encounter, newest first (vitals, notes, drugs, labs, scans, charges…). */
       activity:     (id: string | number) => fetchRaw<any>('/queue/encounters/' + id + '/activity'),
+      /** The front desk officer and the nurses who attended to the patient on this visit (22 Dec 2026). */
+      attendedBy:   (id: string | number) => fetchRaw<{ front_desk: { name: string; title?: string | null; at?: string | null } | null;
+                      nurses: { name: string; title?: string | null; did: string[]; at?: string | null }[] }>('/queue/encounters/' + id + '/attended-by'),
       /** Results I have seen ("lab:12" -> when), for the given kind:id keys. */
       resultsSeen:  (keys: string[]) => fetchRaw<{ seen: Record<string, string> }>('/clinical/results/seen?ids=' + encodeURIComponent(keys.join(','))),
       /** Mark results seen by me: they leave my "Results back". */
@@ -1846,6 +1849,9 @@ export const api = {
       // Cashier changes the lines of an unpaid bill (void and re-raise; returns the corrected bill)
       reviseBill: (billId: number | string, p: { keep: Record<string, number>; add?: any[]; prices?: Record<string, number>; names?: Record<string, string>; leave_off?: boolean; reason?: string }) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/revise', 'POST', p),
+      /** The registration fee off an unpaid bill, any visit, any time (22 Dec 2026); returns the bill as it now is, or none when it was the only line. */
+      takeOffRegistration: (billId: number | string, reason?: string) =>
+        sendJson<{ ok: boolean; old_bill_id: number; bill: any | null }>('/billing_hospital/bills/' + billId + '/no-registration', 'POST', { reason }),
       billAddable: (billId: number | string) => fetchRaw<any>('/billing_hospital/bills/' + billId + '/addable'),
       releaseBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/release', 'POST', { reason }),

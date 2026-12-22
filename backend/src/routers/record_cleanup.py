@@ -30,7 +30,7 @@ from src.middleware import require_role
 router = APIRouter(prefix="/clinical/records", tags=["Clinical records - removing test entries"])
 ROLES = ("admin", "management")
 LAB_SENIORS = (*ROLES, "lab_senior")
-LAB_REMOVERS = (*LAB_SENIORS, "lab")
+LAB_REMOVERS = (*LAB_SENIORS, "lab", "nurse")     # nurses: a test ordered wrongly on the ward (client, 22 Dec 2026)
 VERIFIED = "This test has a verified result, which the doctor may have read. The Senior Lab Attendant or an admin removes it. A wrong value is corrected with Amend Result."
 
 # kind -> (table, label sql, [(child table, fk column, [(grandchild table, fk column)])]); parents first, children after
@@ -88,6 +88,16 @@ def _kept_for_senior(conn, order_id: int, user: Dict[str, Any]) -> bool:
         q1(conn, "SELECT 1 AS x FROM royan_lab_results WHERE lab_order_id = %s AND verified_at IS NOT NULL LIMIT 1", (order_id,)))
 
 
+STARTED = "The laboratory has started this test (a result is in). The laboratory or an admin removes it."
+
+
+def _started_for_nurse(conn, order_id: int, user: Dict[str, Any]) -> bool:
+    """A nurse takes off a test ordered wrongly, before the laboratory has put a result on it."""
+    from src.fin.db import q1
+    return not (set(user.get("roles") or []) & {*LAB_SENIORS, "lab"}) and bool(
+        q1(conn, "SELECT 1 AS x FROM royan_lab_results WHERE lab_order_id = %s LIMIT 1", (order_id,)))
+
+
 def removal_message(charge: Dict[str, Any], kind: str = "lab") -> str:
     return _SETTLED.get(charge.get("why") or "", "Bill {b} is settled. Finance changes the bill first, then the {t} can be removed."
                         ).format(b=charge.get("bill_number"), t=THING[kind])
@@ -113,6 +123,8 @@ def removal_charge(order_id: int, kind: str = Query("lab", pattern="^(lab|scan)$
     with tx() as conn:
         if kind == "lab" and _kept_for_senior(conn, order_id, user):
             return {"state": "verified", "message": VERIFIED}
+        if kind == "lab" and _started_for_nurse(conn, order_id, user):
+            return {"state": "verified", "message": STARTED}
         c = order_charge(conn, kind, order_id)
     return {**c, "message": removal_message(c, kind) if c["state"] == "settled" else None}
 
@@ -134,7 +146,7 @@ def remove_record(body: RemoveBody, user=Depends(require_role(*LAB_REMOVERS))):
     from src.fin.db import ex, q1, tx
     boss = bool(set(user.get("roles") or []) & set(ROLES))
     if not boss and (body.kind != "lab" or body.keep_charge):
-        raise HTTPException(status_code=403, detail="The laboratory removes lab tests; admin or management removes this")
+        raise HTTPException(status_code=403, detail="The laboratory or a nurse removes lab tests; admin or management removes this")
     k = KINDS[body.kind]
     table = k["table"]
     who = user.get("name") or user.get("email") or user.get("sub")
@@ -146,6 +158,8 @@ def remove_record(body: RemoveBody, user=Depends(require_role(*LAB_REMOVERS))):
                 raise HTTPException(status_code=404, detail=f"That {THING[body.kind]} is not on the record (already removed?)")
             if body.kind == "lab" and _kept_for_senior(conn, body.id, user):
                 raise HTTPException(status_code=403, detail=VERIFIED)
+            if body.kind == "lab" and _started_for_nurse(conn, body.id, user):
+                raise HTTPException(status_code=403, detail=STARTED)
             if order["rebate_payment_id"]:
                 raise HTTPException(status_code=409, detail=f"The referring doctor was already paid their rebate on this {THING[body.kind]}, so it stays on the record.")
             charge = order_charge(conn, body.kind, body.id)
