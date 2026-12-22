@@ -368,6 +368,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                   onIssued={(n) => { collector.set(String(encounterId), n); setDispenseForm((f) => ({ ...f, collected_by: n })); }}
                   onDone={() => { invalidateAll(); if (hmoBill) setSignNow(true); }}
                   onCheckPrice={data?.price_check?.private && payFirstRoles.some((r) => ["pharmacist", "pharm_tech", "admin"].includes(r)) ? setCheckPrice : undefined}
+                  canSend={payFirstRoles.some((r) => ["pharmacist", "pharm_tech", "admin"].includes(r))}
                   onPick={onSwitch ? (d) => onSwitch({ ...initialRx, ...d }) : undefined} />
               )}
             </SheetHeader>

@@ -332,11 +332,19 @@
   table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td:not(.tabular-nums, .text-right, .font-mono),
   table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td .whitespace-nowrap:not(button, a, .tabular-nums, .font-mono) { white-space: normal !important; }
   table[data-fit="tight"] > * > tr > :is(td, th), table[data-fit="tight"] > * > tr > :is(td, th) *:not(svg, svg *) { white-space: normal !important; min-width: 0; }
-  table[data-fit="tight"] > * > tr > td .flex:not(.flex-col) { flex-wrap: wrap; }
+  table[data-fit="tight"] > * > tr > td .flex:not(.flex-col, [role="combobox"]) { flex-wrap: wrap; }
   /* the words in a button stay on one line: wrapped, they ran out over its edges (management, 19 Dec 2026) */
   table[data-fit="tight"] > * > tr > td :is(button, a).inline-flex.whitespace-nowrap,
   table[data-fit="tight"] > * > tr > td :is(button, a).inline-flex.whitespace-nowrap *:not(svg, svg *) { white-space: nowrap !important; }
   table[data-fit="stack"] > * > tr > td :is(button, a).inline-flex.whitespace-nowrap { height: auto; min-height: 2rem; }
+  /* a pill, a queue or bill number, a count and a picker stay whole when a table wraps: wrapped, "Results ready - doctor
+     review" became a blob, OPD-062 split in two and the nurse's name fell under its arrow (client, 22 Dec 2026) */
+  table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td :is(.rounded-full:not(.whitespace-normal), .font-mono, [role="combobox"], button.whitespace-nowrap),
+  table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td :is(.rounded-full:not(.whitespace-normal), .font-mono, [role="combobox"], button.whitespace-nowrap) *:not(svg, svg *),
+  table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td.font-mono { white-space: nowrap !important; }
+  table:is([data-fit="snug"], [data-fit="tight"]) > tbody > tr > td [role="combobox"] > span { overflow: hidden; text-overflow: ellipsis; }
+  /* the queue's buttons go one under another rather than squeezing the other columns */
+  table[data-fit="tight"] > * > tr > td .queue-actions { grid-template-columns: max-content; }
 
   table[data-fit="stack"] > thead { display: none; }
   table[data-fit="stack"] > tbody > tr:has(> [data-blank]):not(:has(> :not([data-blank]))) { display: none !important; }   /* an empty line of a form */

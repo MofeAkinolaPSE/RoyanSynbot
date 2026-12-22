@@ -242,6 +242,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
         void qc.invalidateQueries({ queryKey: ["hospital-unbilled-encounters"] });
       }
       if (r?.unpriced?.length) toast({ title: "No price on file", description: `${r.unpriced.join(", ")}: the cashier sets the price.` });
+      if (r?.with_pharmacy?.length) toast({ title: "Drugs go to the pharmacy first", description: `${r.with_pharmacy.join(", ")}: the pharmacy checks them and sends them to the cashier.` });
     } catch (e: any) {
       toast({ title: "Ordered, but not billed yet", description: `${e?.message ?? "Billing failed"}. The cashier will see it under Awaiting Generation.`, variant: "destructive" });
     }
@@ -439,6 +440,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
           : res.routed_to === "lab_ordered" ? "You are done. The tests go on; the results come to you."
           : "You are done. The visit closes by itself when it is paid.", billed && `Sent to the cashier: ${billed}.`,
           unpriced.length ? `No price for: ${unpriced.join(", ")} - the cashier must add it.` : "",
+          res.billing?.with_pharmacy?.length ? `Drugs go to the pharmacy first (${res.billing.with_pharmacy.join(", ")}): the pharmacy checks them and sends them to the cashier.` : "",
           res.billing?.error].filter(Boolean).join(" "),
       });
       invalidateAll();

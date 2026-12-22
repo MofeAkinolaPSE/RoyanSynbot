@@ -289,6 +289,9 @@ def _attach_hmo_state(rxs: list) -> None:
             if rx["payer"] == "private" and not rx.get("is_open") and (rx.get("status") or "pending") == "pending" and s.get("bill_number"):
                 paid = s.get("bill_status") in ("paid", "waived") or s.get("released")
                 rx["pay_state"] = "paid" if paid and float(s.get("extra_due") or 0) <= 0.009 else "submitted" if s.get("price_confirmed_at") else None
+            # a private patient's drug not on a bill yet: the pharmacy checks it and sends it to the cashier (22 Dec 2026)
+            rx["to_send"] = bool(rx["payer"] == "private" and not rx.get("is_open") and not rx.get("external_source")
+                                 and (rx.get("status") or "pending") == "pending" and not s.get("bill_number"))
             if rx["payer"] != "hmo":
                 continue
             if s.get("hmo_decision") == "not_covered" and s.get("hmo_approval_status") != "approved":
@@ -303,6 +306,12 @@ def _attach_hmo_state(rxs: list) -> None:
                 state = "not_billed"
             rx["hmo_state"] = state
             rx["hmo_code"] = s.get("hmo_approval_code") or s.get("authorisation_code")
+        send = [rx for rx in rxs if rx.get("to_send")]
+        if send:
+            from src.services.stage_billing import _drug_price
+            with _tx() as conn:
+                for rx in send:
+                    rx["unit_price"] = round(_drug_price(conn, rx.get("formulary_id"), rx.get("drug_name") or ""), 2)
     except Exception as exc:
         logger.warning("prescription HMO state failed: %s", exc)
 
@@ -445,6 +454,46 @@ def confirm_price(prescription_id: int, keep: bool = Query(False, description="a
     audit_event("prescription_price_confirmed", {"price": price, "billed_before": bill.get("unit_price"), "note": note},
                 actor_id=user.get("sub"), subject_type="prescription", subject_id=str(prescription_id))
     return {"ok": True, "unit_price": price, "note": note}
+
+
+@router.post("/encounters/{encounter_id:int}/send-drugs", dependencies=[Depends(require_role("pharmacist", "pharm_tech", "admin"))])
+def send_drugs_to_cashier(encounter_id: int, user=Depends(verify_jwt)):
+    """The pharmacy has checked a private patient's drugs (client, 22 Dec 2026): what is still to give and not on a bill goes
+    to the cashier together, on one bill, as the pharmacy left it (a changed drug as changed; one not given stays off), and
+    the cashier is told. Each one then reads "Submitted for payment", and "Paid, give it" once the patient has paid."""
+    from src.fin.db import ex as _ex, q as _q, q1 as _q1, tx as _tx
+    from src.services import stage_billing
+    find = """SELECT p.id, p.drug_name FROM royan_prescriptions p
+              WHERE p.encounter_id = %s AND p.external_source IS NULL AND NOT COALESCE(p.is_open, false)
+                AND COALESCE(p.status, 'pending') = 'pending'
+                AND NOT EXISTS (SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                                WHERE i.source = 'prescription' AND i.source_id = p.id::text AND b.status <> 'void')
+              ORDER BY p.id"""
+    with _tx() as conn:
+        rows = _q(conn, find, (encounter_id,))
+    if not rows:
+        raise HTTPException(status_code=409, detail="No drug of this visit is waiting to go to the cashier.")
+    out = stage_billing.bill_these("prescription", [r["id"] for r in rows], user) or {}
+    with _tx() as conn:
+        left = {int(r["id"]) for r in _q(conn, find, (encounter_id,))}
+        sent = [r for r in rows if int(r["id"]) not in left]
+        if sent:
+            _ex(conn, """UPDATE royan_prescriptions SET price_confirmed_at = now(), price_confirmed_by = %s
+                         WHERE id = ANY(%s) AND price_confirmed_at IS NULL""", (str(user.get("sub") or ""), [int(r["id"]) for r in sent]))
+        who = _q1(conn, """SELECT TRIM(CONCAT_WS(' ', pt.first_name, pt.last_name)) AS name FROM royan_encounters e
+                           JOIN royan_patients pt ON pt.id = e.patient_id WHERE e.id = %s""", (encounter_id,)) or {}
+    if not sent:
+        raise HTTPException(status_code=422, detail=f"No price yet for {out.get('unpriced') or 'these drugs'}: set the price first.")
+    bill = out.get("bill") or {}
+    due = float(bill.get("patient_balance") or bill.get("patient_due") or 0)
+    prescription_changes.tell(None, f"Drugs ready for payment: {who.get('name') or 'a patient'}",
+                              f"The pharmacy checked {len(sent)} drug{'' if len(sent) == 1 else 's'}" + (f": bill {bill.get('bill_number')}, ₦{due:,.2f}" if bill.get("bill_number") else "")
+                              + ". Take the payment, then the patient collects them at the pharmacy.", user, ("cashier",), bill_id=bill.get("id"))
+    audit_event("drugs_sent_to_cashier", {"encounter_id": encounter_id, "drugs": [r["drug_name"] for r in sent], "bill": bill.get("bill_number"),
+                                          "unpriced": out.get("unpriced")}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+    return {"ok": True, "sent": [r["drug_name"] for r in sent], "bill_id": bill.get("id"), "bill_number": bill.get("bill_number"),
+            "amount": due, "unpriced": out.get("unpriced")}
 
 
 def _cover(rx: dict, formulary_id) -> dict:

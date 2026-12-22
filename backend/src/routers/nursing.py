@@ -133,6 +133,9 @@ def record_vitals(payload: VitalsCreate, user=Depends(verify_jwt)):
         raise HTTPException(status_code=500, detail="Failed to save vitals")
 
     row = (result.data or [data])[0]
+    if payload.encounter_id:
+        from src.services import nurse_assign
+        nurse_assign.take(payload.encounter_id, user)    # the nurse taking vitals is the patient's nurse, if nobody is (22 Dec 2026)
     audit_event(
         "vitals_recorded",
         {"pain_score": payload.pain_score, "spo2": payload.spo2},

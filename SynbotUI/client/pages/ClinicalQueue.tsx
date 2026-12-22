@@ -128,12 +128,15 @@ const SERVICE_ONLY_LABELS: Record<string, string> = {
   pharmacy_dispensing: "At the pharmacy",
 };
 
+/** Short words on the queue's pills; the line under the pill says the rest (client, 22 Dec 2026). */
+const QUEUE_LABELS: Record<string, string> = { awaiting_results: "Results ready", billing_pending: "Pay & discharge" };
+
 function StatusBadge({ status, purpose }: { status: string; purpose?: string | null }) {
   const serviceOnly = ["lab", "scan", "investigation", "pharmacy"].includes(purpose ?? "");
   const cls = STATUS_COLORS[status] ?? "bg-slate-500/20 text-slate-700 dark:text-slate-300 border-slate-500/30";
   return (
-    <Badge variant="outline" className={cn("text-xs font-semibold whitespace-nowrap", cls)}>
-      {(serviceOnly && SERVICE_ONLY_LABELS[status]) || encounterStatusLabel(status)}
+    <Badge variant="outline" className={cn("text-xs font-semibold whitespace-nowrap", cls)} title={encounterStatusLabel(status)}>
+      {(serviceOnly && SERVICE_ONLY_LABELS[status]) || QUEUE_LABELS[status] || encounterStatusLabel(status)}
     </Badge>
   );
 }
@@ -463,7 +466,13 @@ export default function ClinicalQueue() {
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
-  const openVitals = (enc: Encounter) => { setVitalsForm(NO_VITALS); setVitalsEnc(enc); setVitalsOpen(true); };      // never the last patient's figures
+  const openVitals = (enc: Encounter) => {
+    setVitalsForm(NO_VITALS); setVitalsEnc(enc); setVitalsOpen(true);      // never the last patient's figures
+    // the nurse taking vitals is named as the patient's nurse by herself, when nobody is (client, 22 Dec 2026)
+    if (!enc.assigned_nurse_id) {
+      void api.hospital.queue.takePatient(enc.id).then((r: any) => { if (r?.assigned) void qc.invalidateQueries({ queryKey: ["clinical-queue"] }); }).catch(() => undefined);
+    }
+  };
   const vitalsMut = useMutation({
     mutationFn: async () => {
       if (!vitalsEnc) throw new Error("No encounter selected");
@@ -546,8 +555,9 @@ export default function ClinicalQueue() {
   const isServiceOnly = (enc: Encounter) => ["lab", "scan", "investigation", "pharmacy"].includes(enc.visit_purpose ?? "");
   const renderActions = (enc: Encounter, compact = false) => {
     const h = compact ? "h-6" : "h-8";
-    const btn = cn(h, "gap-1 px-2 text-xs font-semibold", !compact && "w-full justify-start");
-    const rowOf = compact ? "flex flex-wrap items-center gap-1" : "grid w-max max-w-full grid-cols-2 items-center gap-1";
+    const btn = cn(compact ? h : "h-7", "gap-1 px-2 text-xs font-semibold", !compact && "w-full justify-start");
+    // two side by side; one under another when the queue has to wrap (global.css .queue-actions, 22 Dec 2026)
+    const rowOf = compact ? "flex flex-wrap items-center gap-1" : "queue-actions grid w-max max-w-full grid-cols-2 items-center gap-1";
     // Nothing left to do or to pay: the visit closes by itself within a minute or two; nobody has to press (client, 19 Dec 2026)
     const Leaving = ({ enc }: { enc: Encounter }) => (
       <Button size="sm" variant="ghost" className={cn(btn, "text-green-800 dark:text-green-300")} title="Everything is done and paid. The visit leaves the queue by itself. Press only to close it now"
@@ -918,9 +928,7 @@ export default function ClinicalQueue() {
                 <TableRow>
                   <TableHead className="whitespace-nowrap">Queue #</TableHead>
                   <TableHead className="min-w-[9rem] whitespace-nowrap">Patient</TableHead>
-                  <TableHead className="whitespace-nowrap">Payer</TableHead>
-                  <TableHead className="whitespace-nowrap">Visit</TableHead>
-                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap">Visit and status</TableHead>
                   <TableHead className="whitespace-nowrap">Nurse</TableHead>
                   <TableHead className="whitespace-nowrap">Labs / Rad / Rx</TableHead>
                   <TableHead className="sticky right-0 bg-card whitespace-nowrap">Actions</TableHead>
@@ -935,10 +943,10 @@ export default function ClinicalQueue() {
                   >
                     <TableCell className="font-mono text-xs font-bold text-primary">
                       {enc.queue_number ?? String(enc.id).slice(0, 8)}
-                      <div className="font-sans font-normal text-muted-foreground" title="Came in, and how long ago"><span className="font-medium text-foreground">{cameIn(enc.results_returned_at ?? enc.created_at)}</span><span className="block">{waitMins(enc.results_returned_at ?? enc.created_at)} ago</span></div>
+                      <div className="whitespace-nowrap font-sans font-normal text-muted-foreground" title="Came in, and how long ago"><span className="font-medium text-foreground">{cameIn(enc.results_returned_at ?? enc.created_at)}</span><span className="block">{waitMins(enc.results_returned_at ?? enc.created_at)} ago</span></div>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <div className="text-sm leading-tight">
+                    <TableCell className="min-w-[10rem] max-w-[15rem]">
+                      <div className="text-sm font-medium leading-tight">
                         {enc.patient_name || enc.mrn || (enc.patient_id ? String(enc.patient_id).slice(0, 8) : "—")}
                       </div>
                       {(enc.age_display || enc.gender) && (
@@ -947,8 +955,7 @@ export default function ClinicalQueue() {
                         </div>
                       )}
                       {enc.diagnosis && <div className="max-w-[190px] truncate text-xs font-medium text-sky-800 dark:text-sky-300" title={`Diagnosis: ${enc.diagnosis}`}>Dx: {enc.diagnosis}</div>}
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1">
                       {/* what the patient came for, when it is not a doctor's consultation (items 2.2 / 2.3) */}
                       {((enc.visit_purpose && enc.visit_purpose !== "consultation") || enc.clinic_specialty) && (
                         <Badge variant="outline" className="mr-1 text-xs whitespace-nowrap border-violet-400 text-violet-800 dark:text-violet-300">
@@ -962,9 +969,10 @@ export default function ClinicalQueue() {
                       {(enc as any).clinic_sent_from && <div className="max-w-[220px] truncate text-xs text-muted-foreground" title={(enc as any).clinic_sent_reason ?? undefined}>Sent by {(enc as any).clinic_sent_from}{(enc as any).clinic_sent_reason ? `: ${(enc as any).clinic_sent_reason}` : ""}</div>}
                       {/* the payer chosen at the front desk wins (the backend falls back to the policy for old visits) */}
                       <PayerTag row={enc} member />
+                      </div>
                     </TableCell>
-                    <TableCell className="text-xs whitespace-nowrap"><div className="capitalize">{enc.encounter_type ?? "—"}</div><div className="text-muted-foreground">{enc.department ?? ""}</div></TableCell>
                     <TableCell>
+                      <div className="mb-0.5 text-xs text-muted-foreground"><span className="capitalize">{enc.encounter_type ?? "—"}</span>{enc.department ? ` · ${enc.department}` : ""}</div>
                       <div className="flex items-center gap-1">
                         <StatusBadge status={enc.status} purpose={enc.visit_purpose} />
                         {enc.paused_at && <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-500 border-amber-500/30">Paused</Badge>}
@@ -998,7 +1006,7 @@ export default function ClinicalQueue() {
                         value={enc.assigned_nurse_id ?? "__none"}
                         onValueChange={v => assignNurseMut.mutate({ encId: enc.id, nurseId: v === "__none" ? null : v })}
                       >
-                        <SelectTrigger className="h-7 w-[140px] text-xs gap-1">
+                        <SelectTrigger className="h-7 w-[140px] text-xs gap-1" data-tour-id="queue-nurse">
                           <UserCog className="h-3 w-3 shrink-0 text-muted-foreground" />
                           <SelectValue placeholder="Assign nurse">
                             {enc.assigned_nurse_name ?? "Unassigned"}
@@ -1028,7 +1036,7 @@ export default function ClinicalQueue() {
                           <div className="space-y-0.5">
                             <button
                               className={cn(
-                                "flex items-center gap-1 rounded px-1 -mx-1",
+                                "flex items-center gap-1 whitespace-nowrap rounded px-1 -mx-1",
                                 labReady ? "text-green-700 dark:text-green-400 font-medium hover:bg-green-500/10 cursor-pointer" : "text-muted-foreground",
                               )}
                               disabled={!(enc.lab_order_count ?? 0)}
@@ -1039,7 +1047,7 @@ export default function ClinicalQueue() {
                             </button>
                             <button
                               className={cn(
-                                "flex items-center gap-1 rounded px-1 -mx-1",
+                                "flex items-center gap-1 whitespace-nowrap rounded px-1 -mx-1",
                                 radReady ? "text-green-700 dark:text-green-400 font-medium hover:bg-green-500/10 cursor-pointer" : "text-muted-foreground",
                               )}
                               disabled={!(enc.radiology_order_count ?? 0)}
@@ -1050,7 +1058,7 @@ export default function ClinicalQueue() {
                             </button>
                             <button
                               className={cn(
-                                "flex items-center gap-1 rounded px-1 -mx-1",
+                                "flex items-center gap-1 whitespace-nowrap rounded px-1 -mx-1",
                                 rxReady ? "text-green-700 dark:text-green-400 font-medium hover:bg-green-500/10 cursor-pointer" : "text-muted-foreground",
                               )}
                               disabled={!(enc.prescription_count ?? 0)}

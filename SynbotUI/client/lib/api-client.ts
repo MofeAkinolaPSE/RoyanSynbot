@@ -1666,6 +1666,7 @@ export const api = {
       nursingDone:  (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/nurse-done', 'POST', {}),
       callPatient:  (id: string | number, room?: string) => sendJson<any>('/queue/encounters/' + id + '/call', 'POST', { room }),
       assignNurse:  (id: string | number, nurseId: string | null) => sendJson<any>('/queue/encounters/' + id + '/assign-nurse', 'PATCH', { nurse_id: nurseId }),
+      takePatient:  (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/take-patient', 'POST', {}),
       /** A note while it is written: saved on the server, so it can be finished on any computer. */
       noteDraft: (id: string | number) => fetchRaw<{ mine: { draft: any; saved_at: string } | null; others: { name: string; saved_at: string }[] }>('/queue/encounters/' + id + '/note-draft'),
       saveNoteDraft: (id: string | number, p: { draft: any; missing: string[] }) => sendJson<{ saved_at: string }>('/queue/encounters/' + id + '/note-draft', 'PUT', p),
@@ -2537,6 +2538,7 @@ export const api = {
       },
       // Sales on Return (SOR)
       createReturn: (p: Record<string, any>) => sendJson<any>('/pharmacy/returns', 'POST', p),
+      sendDrugs: (encounterId: string | number) => sendJson<any>('/pharmacy/encounters/' + encounterId + '/send-drugs', 'POST', {}),
       salesReturn: (id: string | number, p: { quantity: number; reason: string; restock: boolean; dispensing_id?: number }) =>
         sendJson<any>('/pharmacy/prescriptions/' + id + '/sales-return', 'POST', p),
       listReturns: (params?: { patient_id?: number | string; dispensing_id?: number | string }) => {

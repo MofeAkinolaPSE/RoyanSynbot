@@ -18,6 +18,12 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-22.93", title: "The queue stays one steady table, and the nurse is named automatically", roles: ["nurse", "doctor", "receptionist", "admin", "management"], href: "/hospital/queue", guide: "guide:/hospital/queue",
+    body: "The queue no longer jumps between a table and stacked rows as the minutes tick by: it keeps one layout and only changes when the window changes size. Badges such as Results ready stay on one line, and the payer sits with the patient's name. A nurse who presses Vitals, or saves vitals, is put down as the patient's nurse automatically when nobody is named yet; choose another name in the Nurse column to change it." },
+  { date: "2026-12-22.92", title: "Print a receipt again, any time", roles: ["cashier", "finance", "admin", "management"], href: "/hospital/billing", guide: "guide:/hospital/billing",
+    body: "Every paid bill has Receipt in the list, and Print receipt beside Invoice and at the bottom of the bill (with several payments, choose which). The patient's account has Print beside each receipt." },
+  { date: "2026-12-22.91", title: "Private patients' drugs: the pharmacy checks them before the cashier", roles: ["pharmacist", "pharm_tech", "cashier", "doctor", "admin"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
+    body: "When the doctor prescribes for a private patient, the drugs go to the pharmacy first, not to the cashier. The pharmacists are told. Open the patient: Not sent to the cashier yet lists them. Check each one, change any that needs it, then press Send to the cashier: one bill, and the cashier is told. The cashier sees which drugs are still with the pharmacy. HMO, company and ward drugs go as before." },
   { date: "2026-12-22.9", title: "User Access: Show me how", roles: ["admin"], href: "/admin/users", guide: "guide:/admin/users",
     body: "On User Access, press Show me how: Roy lights up each button in turn: New user, the Prices column, Password, Deactivate, then Edit, with Changing prices, the roles and pages, and the reason before Save changes." },
   { date: "2026-12-22.8", title: "Sales return at the pharmacy", roles: ["pharmacist", "admin", "cashier"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",

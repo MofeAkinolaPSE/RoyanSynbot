@@ -1777,6 +1777,8 @@ def triage_encounter(encounter_id: int, payload: TriageRequest, user=Depends(ver
     }
     db.table(TABLE_ENCOUNTERS).update(updates).eq("id", encounter_id).execute()
     audit_event("encounter_triaged", {"level": triage_level}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    from src.services import nurse_assign
+    nurse_assign.take(encounter_id, user)          # the nurse triaging is the patient's nurse, if nobody is (22 Dec 2026)
     return {"ok": True, "encounter_id": encounter_id, "status": "triaged"}
 
 
@@ -1788,6 +1790,8 @@ def nurse_assessment_done(encounter_id: int, user=Depends(verify_jwt)):
     # vitals are never held for payment; the hold is before the doctor (_hold_until_paid on call / consult)
     now = datetime.now(timezone.utc).isoformat()
     db.table(TABLE_ENCOUNTERS).update({"status": "nurse_assessment", "nurse_done_at": now}).eq("id", encounter_id).execute()
+    from src.services import nurse_assign
+    nurse_assign.take(encounter_id, user)
     invalidate_cache_tags("hospital", "queue", "patient_flow", "encounters")
     audit_event("nurse_assessment_done", {}, actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
     realtime_hub.publish("encounter_updates", {
@@ -1797,6 +1801,15 @@ def nurse_assessment_done(encounter_id: int, user=Depends(verify_jwt)):
         "department": encounter.get("department"),
     })
     return {"ok": True, "encounter_id": encounter_id, "status": "nurse_assessment"}
+
+
+@router.post("/encounters/{encounter_id}/take-patient")
+def take_patient(encounter_id: int, user=Depends(verify_jwt)):
+    """A nurse opens Vitals for a patient nobody is assigned to: she is named as the patient's nurse straight away, so she
+    does not pick her own name (client, 22 Dec 2026). Anyone else, or a patient another nurse has: nothing changes."""
+    from src.services import nurse_assign
+    me = nurse_assign.take(encounter_id, user)
+    return {"ok": True, "assigned": bool(me), "assigned_nurse_id": (me or {}).get("id"), "assigned_nurse_name": (me or {}).get("full_name")}
 
 
 @router.patch("/encounters/{encounter_id}/assign-nurse")
