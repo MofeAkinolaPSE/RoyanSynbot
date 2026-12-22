@@ -1069,6 +1069,8 @@ def _who(user: dict) -> str:
 @router.put("/scancare/prices", dependencies=[Depends(require_role(*PRICE_EDITORS))])
 def set_scancare_prices(payload: PriceChanges, user=Depends(verify_jwt)):
     """Scancare changes its own prices. The next invoice charges the new one; invoices already raised keep theirs."""
+    from src.services.grants import SCANCARE, require_prices
+    require_prices(user, SCANCARE)      # unless switched off for them on User Access (22 Dec 2026)
     from src.fin.db import ex as _ex, q1 as _q1, tx as _tx
     from src.services.coverage import scancare_price_list
     own = scancare_price_list()
@@ -1107,6 +1109,8 @@ class NewScan(BaseModel):
 @router.post("/scancare/scans", status_code=201, dependencies=[Depends(require_role(*PRICE_EDITORS))])
 def add_scan(payload: NewScan, user=Depends(verify_jwt)):
     """A scan Scancare starts to offer: on the list for the doctors and the counter, at this price."""
+    from src.services.grants import SCANCARE, require_prices
+    require_prices(user, SCANCARE)      # unless switched off for them on User Access (22 Dec 2026)
     from src.fin.db import q1 as _q1, tx as _tx
     name = " ".join(payload.name.split())
     with _tx() as conn:

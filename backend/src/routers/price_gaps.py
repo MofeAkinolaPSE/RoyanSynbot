@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from src.db import audit_event
 from src.fin.db import ex, plain, q, q1, tx
-from src.middleware import require_role
+from src.middleware import require_role, verify_jwt
 
 router = APIRouter(prefix="/coverage/prices", tags=["Prices"])
 SET = ("admin", "finance", "management", "cashier", "hmo")
@@ -26,7 +26,11 @@ _LIST = """
       SELECT 'service' AS kind, s.id, s.name, s.category, s.base_price AS price,
              (SELECT count(*) FROM royan_bill_items i WHERE i.service_id = s.id AND i.unit_price = 0 AND i.created_at > now() - interval '30 days') AS asked
         FROM royan_service_catalog s
-       WHERE COALESCE(s.is_active, true) AND s.category NOT IN ('lab', 'pharmacy') AND s.service_code <> 'WARD-DAY'
+       WHERE COALESCE(s.is_active, true) AND s.service_code NOT IN ('WARD-DAY', 'PHARM-GENERIC')
+         -- every service on the list shows (22 Dec 2026): those filed as lab or pharmacy were hidden, yet "Add a service" found
+         -- them ("HISTOLOGY is already on the price list") and nobody could see or price them. A test the laboratory's own list
+         -- has by the same name shows once, from that list.
+         AND NOT (s.category = 'lab' AND EXISTS (SELECT 1 FROM royan_lab_catalog c WHERE c.is_active AND upper(trim(c.name)) = upper(trim(s.name))))
       UNION ALL
       SELECT 'lab', c.id, c.name, 'lab', c.base_price,
              (SELECT count(*) FROM royan_lab_orders o WHERE o.test_name = c.name AND o.external_source IS NULL AND o.ordered_at > now() - interval '30 days')
@@ -58,7 +62,7 @@ class Price(BaseModel):
 
 
 @router.put("/{kind}/{item_id}")
-def set_price(kind: Literal["service", "lab"], item_id: int, payload: Price, user=Depends(require_role(*SET, "lab", "lab_senior"))):
+def set_price(kind: Literal["service", "lab"], item_id: int, payload: Price, user=Depends(verify_jwt)):
     from src.services.grants import require_prices
     require_prices(user, ("lab", "lab_senior") if kind == "lab" else ())      # 22 Dec 2026: no longer every cashier
     table = "royan_service_catalog" if kind == "service" else "royan_lab_catalog"
@@ -85,14 +89,15 @@ class NewService(BaseModel):
 
 
 @router.post("", status_code=201)
-def add_service(payload: NewService, user=Depends(require_role(*SET))):
+def add_service(payload: NewService, user=Depends(verify_jwt)):
     from src.services.grants import require_prices
     require_prices(user)
     name = " ".join(payload.name.split())
     with tx() as conn:
         same = q1(conn, "SELECT id, name, base_price FROM royan_service_catalog WHERE upper(regexp_replace(trim(name), '\\s+', ' ', 'g')) = upper(%s) AND COALESCE(is_active, true)", (name,))
         if same:
-            raise HTTPException(status_code=409, detail=f"{same['name']} is already on the price list" + (f" at ₦{float(same['base_price']):,.0f}." if float(same["base_price"] or 0) else ": set its price in the list."))
+            raise HTTPException(status_code=409, detail=f"{same['name']} is already on the price list" + (f" at ₦{float(same['base_price']):,.0f}" if float(same["base_price"] or 0) else ", with no price yet")
+                                + ". It is shown below: change its price there.")
         row = q1(conn, """INSERT INTO royan_service_catalog (service_code, name, category, base_price)
                           VALUES ('SVC-' || to_char(clock_timestamp(), 'YYMMDDHH24MISSMS'), %s, %s, %s) RETURNING id, name""", (name, payload.category, payload.price))
         ex(conn, "INSERT INTO royan_service_price_changes (service_id, old_price, new_price, reason, changed_by) VALUES (%s, NULL, %s, 'New service', %s)",

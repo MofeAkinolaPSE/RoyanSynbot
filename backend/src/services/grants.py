@@ -1,12 +1,15 @@
 """Admin features given to a person, whatever their roles (client, 22 Dec 2026).
 
 The admin gives a feature to whoever he chooses on User Access (a lab attendant, a cashier, the MD...), and takes it
-away again, with a reason kept in the audit log. An admin has every feature. Stored on royan_users.grants (migration
-366); checked against the database each time, so a change applies at once, without signing in again.
+away again, with a reason kept in the audit log. Stored on royan_users.grants (migration 366); checked against the
+database each time, so a change applies at once, without signing in again.
 
-  prices   changing a price: the price lists (services, consultation fees, doctors' fees, ward and room rates, the fee
-           schedule, prices missing from the list) and a price typed on a bill or a charge. Departments keep their own
-           lists as before: the laboratory its tests, Scancare its scans, the pharmacy its drugs.
+Changing prices, two switches on every person's page:
+  all prices    the price lists (services, consultation and doctors' fees, ward and room rates, the fee schedule, prices
+                missing from the list), a price typed on a bill or a charge, and every department's list. An admin has
+                it unless switched off ("no_prices"); anybody else only when given it ("prices").
+  own prices    a department's own list: the laboratory its tests, Scancare its scans, the pharmacy its drugs, vaccines,
+                store stock, the HMO desk its tariffs. On for those roles unless switched off ("no_own_prices").
 """
 from __future__ import annotations
 
@@ -15,13 +18,25 @@ from typing import Any, Dict, Iterable, List
 from fastapi import HTTPException
 
 GRANTS: List[Dict[str, str]] = [
-    {"key": "prices", "label": "Can change prices",
-     "about": "Change prices on the price lists (services, consultation and doctors' fees, ward and room rates, the fee "
-              "schedule) and type a price on a bill or a charge. Admins always can. The laboratory keeps its own test prices."},
+    {"key": "prices", "label": "Can change all prices",
+     "about": "The price lists (services, consultation and doctors' fees, ward and room rates, the fee schedule), a price "
+              "typed on a bill or a charge, and every department's own list."},
 ]
-KEYS = {g["key"] for g in GRANTS}
-PRICES_DENIED = ("Only an admin, or someone given Can change prices on User Access, changes a price. "
-                 "Ask an admin to change it, or to give you the permission.")
+OFF_ALL, OFF_OWN = "no_prices", "no_own_prices"
+KEYS = {g["key"] for g in GRANTS} | {OFF_ALL, OFF_OWN}
+
+# a department's own price list, and the roles that keep it (as before 22 Dec 2026)
+LAB = ("lab", "lab_senior")
+SCANCARE = ("radiology", "ops")
+PHARMACY = ("pharmacist",)
+VACCINES = ("nurse", "ops", "store", "stores", "pharmacist", "pharmacy")
+STORES = ("pharmacist", "pharmacy", "lab", "lab_tech", "laboratory", "nurse", "doctor", "ops", "store", "stores")
+HMO = ("hmo",)
+OWN_LISTS = [(LAB, "laboratory test prices"), (SCANCARE, "Scancare's scan prices"), (PHARMACY, "drug selling prices"),
+             (VACCINES, "vaccine prices"), (STORES, "department stock prices"), (HMO, "HMO tariffs")]
+
+PRICES_DENIED = ("Your account cannot change this price. An admin gives Can change prices on User Access, "
+                 "or changes it for you.")
 
 
 def _roles(user: Dict[str, Any]) -> set:
@@ -37,22 +52,41 @@ def of(user_id: Any) -> List[str]:
     return [g for g in (r or {}).get("grants") or [] if g in KEYS]
 
 
-def has(user: Dict[str, Any], key: str) -> bool:
-    if "admin" in _roles(user):
-        return True
+def _mine(user: Dict[str, Any]) -> List[str]:
     try:
-        return key in of(user.get("sub"))
-    except Exception:          # no column yet (before migration 366): only admins
-        return False
+        return of(user.get("sub"))
+    except Exception:          # no column yet (before migration 366): roles alone decide
+        return []
 
 
-def mine(user: Dict[str, Any]) -> List[str]:
-    return sorted(KEYS) if "admin" in _roles(user) else of(user.get("sub"))
+def all_prices(roles: Iterable[str], grants: Iterable[str]) -> bool:
+    r, g = {str(x).lower() for x in roles}, set(grants)
+    return (OFF_ALL not in g) if "admin" in r else ("prices" in g)
+
+
+def own_lists(roles: Iterable[str]) -> List[str]:
+    r = {str(x).lower() for x in roles}
+    return [label for keep, label in OWN_LISTS if r & set(keep)]
+
+
+def own_prices(roles: Iterable[str], grants: Iterable[str]) -> bool:
+    return bool(own_lists(roles)) and OFF_OWN not in set(grants)
+
+
+def has(user: Dict[str, Any], key: str) -> bool:
+    return key == "prices" and all_prices(_roles(user), _mine(user))
+
+
+def mine(user: Dict[str, Any]) -> Dict[str, Any]:
+    g, r = _mine(user), _roles(user)
+    return {"grants": g, "prices": all_prices(r, g), "own_prices": own_prices(r, g), "own_lists": own_lists(r)}
 
 
 def require_prices(user: Dict[str, Any], own: Iterable[str] = ()) -> None:
-    """Refuse a price change unless the person is an admin, has Can change prices, or holds a role whose own list it is."""
-    if _roles(user) & {r.lower() for r in own} or has(user, "prices"):
+    """Refuse a price change unless the person may change all prices, or holds a role whose own list it is and that
+    has not been switched off for them."""
+    g, r = _mine(user), _roles(user)
+    if all_prices(r, g) or (r & {x.lower() for x in own} and OFF_OWN not in set(g)):
         return
     raise HTTPException(status_code=403, detail=PRICES_DENIED)
 

@@ -8,11 +8,11 @@ import { api } from "@/lib/api-client";
 
 export type GrantKey = "prices";
 
-export function useGrant(key: GrantKey, alsoRoles: string[] = []): boolean {
+export function useGrant(key: GrantKey): boolean {
   const { roles } = useAuth();
-  const admin = roles.includes("admin") || roles.some((r) => alsoRoles.includes(r));
-  const { data } = useQuery({ queryKey: ["my-grants"], queryFn: () => api.staff.myGrants(), staleTime: 60_000, enabled: !admin });
-  return admin || !!data?.grants?.includes(key);
+  const { data } = useQuery({ queryKey: ["my-grants"], queryFn: () => api.staff.myGrants(), staleTime: 60_000 });
+  // an admin has it unless switched off; until the answer comes, an admin is shown the boxes and the server decides
+  return data ? !!data[key] : roles.includes("admin");
 }
 
-export const PRICE_LOCKED = "Only an admin, or someone given Can change prices on User Access, changes a price.";
+export const PRICE_LOCKED = "Your account cannot change prices. An admin gives Can change prices on User Access.";

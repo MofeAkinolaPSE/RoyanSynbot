@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { canChangeAllPrices, canChangeOwnPrices, ownPriceLists, pricesWord, switchPrices } from "@/lib/price-access";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -122,11 +123,11 @@ export default function AdminUsers() {
           <div className="overflow-x-auto">
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Person</TableHead><TableHead>Team · unit</TableHead><TableHead>Roles</TableHead>
+                <TableHead>Person</TableHead><TableHead>Team · unit</TableHead><TableHead>Roles</TableHead><TableHead>Prices</TableHead>
                 <TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {rows.length === 0 && <TableRow><TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">No users match.</TableCell></TableRow>}
+                {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">No users match.</TableCell></TableRow>}
                 {rows.map((u) => (
                   <TableRow key={u.id}>
                     <TableCell>
@@ -142,6 +143,13 @@ export default function AdminUsers() {
                     <TableCell>
                       <div className="flex flex-wrap gap-1">{u.roles.map((r) => <Badge key={r} variant={r === "admin" ? "default" : "secondary"} className="text-xs">{labelOf(r)}</Badge>)}</div>
                       {!!u.hidden_pages?.length && <div className="mt-1 text-xs text-muted-foreground">{u.hidden_pages.length} page{u.hidden_pages.length > 1 ? "s" : ""} unticked from the role</div>}
+                    </TableCell>
+                    <TableCell>
+                      {/* who can change prices, switched in Edit (22 Dec 2026) */}
+                      <button type="button" className="text-left" onClick={() => setEditing(u)} title="Change in Edit: Changing prices">
+                        <Badge variant="outline" className={cn("whitespace-nowrap text-xs", pricesWord(u.roles, u.grants ?? []) === "All prices" ? "border-amber-500/50 text-amber-700 dark:text-amber-400"
+                          : pricesWord(u.roles, u.grants ?? []) === "Own list" ? "border-sky-500/40 text-sky-700 dark:text-sky-400" : "text-muted-foreground")}>{pricesWord(u.roles, u.grants ?? [])}</Badge>
+                      </button>
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline" className={u.is_active ? "border-emerald-500/40 text-emerald-600" : "text-muted-foreground"}>
@@ -387,6 +395,34 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
     <DetailSheet open={!!user} onOpenChange={(o) => !o && onClose()} title="Edit user" icon={Shield}
                  description={user ? `${user.full_name || user.email} · ${user.email}` : undefined}
                  footer={<Button disabled={!canSave || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Saving..." : "Save changes"}</Button>}>
+      {/* Changing prices, for every person (client, 22 Dec 2026): who has it today can be switched off, and anybody given it.
+          Checked by the server at once, without signing in again. */}
+      <div className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3" data-tour-id="grant-prices">
+        <Label>Changing prices</Label>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Can change all prices</p>
+            <p className="text-xs text-muted-foreground">
+              The price lists (services, consultation and doctors' fees, ward and room rates, the fee schedule), a price typed on a
+              bill or a charge, and every department's list. {isAdmin ? "On for an admin unless switched off here." : "Off: they bill at the list's price."}
+            </p>
+          </div>
+          <Switch aria-label="Can change all prices" checked={canChangeAllPrices(roles, grantsList)}
+            onCheckedChange={(v) => setGrantsWanted(switchPrices(roles, grantsList, "all", v))} />
+        </div>
+        {ownPriceLists(roles).length > 0 && (
+          <div className="flex items-start justify-between gap-3 border-t pt-2">
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Can change their department's own prices</p>
+              <p className="text-xs text-muted-foreground">Their role keeps: {ownPriceLists(roles).join(", ")}. Switch off to stop them changing these too.</p>
+            </div>
+            <Switch aria-label="Can change their department's own prices" checked={canChangeOwnPrices(roles, grantsList)}
+              onCheckedChange={(v) => setGrantsWanted(switchPrices(roles, grantsList, "own", v))} />
+          </div>
+        )}
+        {grantsChanged && <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Changes when you press Save changes (give the reason below).</p>}
+      </div>
+
       <div className="space-y-3 rounded-lg border p-3">
         <Label>Details</Label>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -449,24 +485,6 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
           })}
         </div>
         <p className="text-xs text-muted-foreground">{opensBooks ? "The menu and the company switch show only what is on here." : "None of their roles opens the finance books, so these switches only matter once they have the Finance, Auditor or Management role."}</p>
-      </div>
-
-      {/* Admin features for this person, whatever their roles (client, 22 Dec 2026). Checked by the server at once. */}
-      <div className="space-y-1.5">
-        <Label>Admin features</Label>
-        <div className="flex items-start justify-between gap-3 rounded-lg border p-3" data-tour-id="grant-prices">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">Can change prices</p>
-            <p className="text-xs text-muted-foreground">
-              Change prices on the price lists (services, consultation and doctors' fees, ward and room rates, the fee schedule)
-              and type a price on a bill or a charge. {isAdmin ? "An admin always can." : "Without it, a cashier or anyone else bills at the list's price."}
-              {" "}The laboratory keeps its own test prices.
-              {grantsChanged && <span className={cn("ml-1 font-medium", grantsList.includes("prices") ? "text-emerald-600" : "text-red-600")}>{grantsList.includes("prices") ? "Will turn ON" : "Will turn OFF"}</span>}
-            </p>
-          </div>
-          <Switch checked={isAdmin || grantsList.includes("prices")} disabled={isAdmin}
-            onCheckedChange={(v) => setGrantsWanted(v ? [...grantsList.filter((g) => g !== "prices"), "prices"] : grantsList.filter((g) => g !== "prices"))} />
-        </div>
       </div>
 
       {/* Module entitlement: gated separately from roles, enforced server-side. */}

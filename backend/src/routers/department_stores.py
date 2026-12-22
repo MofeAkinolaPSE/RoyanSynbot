@@ -161,6 +161,8 @@ def save_test_items(payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt
 def store_prices(stock_id: int, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
     """Unit cost (revalues the batch in the books once the store is there) and selling price of a batch."""
     _can_move(user)
+    from src.services.grants import STORES, require_prices
+    require_prices(user, STORES)      # unless switched off for them on User Access (22 Dec 2026)
     return _run(lambda c, x: dept_stock.set_prices(c, x, stock_id, payload), user)
 
 

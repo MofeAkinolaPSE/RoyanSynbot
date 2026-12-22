@@ -1068,6 +1068,8 @@ def set_batch_unit_cost(ops_batch_id: int, request: Request, payload: Dict[str, 
 @router.post("/inventory/items/{formulary_id}/selling-price")
 def set_selling_price(formulary_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
     """The price a drug sells at (revenue); its unit cost stays on the batches (cost of sales)."""
+    from src.services.grants import PHARMACY, require_prices
+    require_prices(request.state.user, PHARMACY)      # unless switched off for them on User Access (22 Dec 2026)
     out = _run(request, lambda c, x: hospital.set_selling_price(c, x, formulary_id, payload.get("price"), payload.get("reason"),
                                                                 allow_below_cost=bool(payload.get("allow_below_cost"))))
     _pharmacy_prices_changed()
@@ -1083,6 +1085,8 @@ def _pharmacy_prices_changed() -> None:
 @router.post("/inventory/batches/{ops_batch_id}/selling-price")
 def set_batch_selling_price(ops_batch_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
     """A promo / near-expiry batch sold at its own price (empty: the drug's normal price)."""
+    from src.services.grants import PHARMACY, require_prices
+    require_prices(request.state.user, PHARMACY)
     out = _run(request, lambda c, x: hospital.set_batch_selling_price(c, x, ops_batch_id, payload.get("price"), payload.get("reason")))
     _pharmacy_prices_changed()
     return out
