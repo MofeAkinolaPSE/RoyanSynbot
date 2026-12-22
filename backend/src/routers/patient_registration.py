@@ -218,7 +218,7 @@ def _patient_card(patient: dict) -> dict:
         # never be reported as their current encounter.
         active = (
             db.table(TABLE_ENCOUNTERS)
-            .select("id,status,department,encounter_type,created_at,triage_level")
+            .select("id,status,department,encounter_type,created_at,triage_level,payer_type")
             .eq("patient_id", patient_id)
             .neq("status", "discharged")
             .is_("external_source", None)

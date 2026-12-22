@@ -3045,6 +3045,62 @@ _NURSING = [
 ]
 
 
+class VisitPayer(BaseModel):
+    payer: str = Field(..., pattern="^(private|hmo)$")
+    reason: Optional[str] = Field(None, max_length=300)
+
+
+@router.post("/encounters/{encounter_id}/payer")
+def change_visit_payer(encounter_id: int, payload: VisitPayer,
+                       user=Depends(require_role("admin", "management", "ops", "receptionist", "cashier", "finance", "hmo"))):
+    """An HMO patient pays for this visit themselves, or the other way round (client, 22 Dec 2026: the HMO does not cover
+    it, or the patient would rather pay; they were registering the patient a second time as private). The patient and
+    their HMO stay as they are on file: only this visit changes, with no new registration and no registration fee.
+    Its bills not paid yet are raised again for the new payer; a bill with money on it stays as it is; what is ordered
+    from now is billed to the new payer."""
+    from src.fin.db import q as _q, tx as _tx
+    from src.routers.billing_hospital import BillReviseRequest, revise_bill
+    from src.services.coverage import get_active_patient_insurance
+    enc = (db.table(TABLE_ENCOUNTERS).select("id,patient_id,status,payer_type,payer_hmo_id,membership_id,external_source,queue_number")
+           .eq("id", encounter_id).limit(1).execute().data or [None])[0]
+    if not enc or enc.get("external_source"):
+        raise HTTPException(status_code=404, detail="Visit not found")
+    if enc.get("status") in ("discharged", "cancelled"):
+        raise HTTPException(status_code=409, detail="This visit is closed. Open a new one with the payer you want.")
+    policy = get_active_patient_insurance(int(enc["patient_id"]))
+    now = enc.get("payer_type") or ("hmo" if policy else "private")
+    if now == payload.payer:
+        raise HTTPException(status_code=409, detail=f"This visit is already {'paid by the patient' if now == 'private' else 'billed to the HMO'}")
+    if payload.payer == "hmo" and not policy:
+        raise HTTPException(status_code=422, detail="No HMO is on file for this patient. Add it with Change who pays on the patient's page.")
+    member = (policy or {}).get("membership_id") if payload.payer == "hmo" else None
+    db.table(TABLE_ENCOUNTERS).update({"payer_type": payload.payer, "payer_hmo_id": None, "membership_id": member}).eq("id", encounter_id).execute()
+    why = (payload.reason or "").strip() or ("The patient pays for this visit" if payload.payer == "private" else "The HMO pays for this visit")
+    with _tx() as conn:
+        bills = _q(conn, """SELECT b.id, b.bill_number FROM royan_billing b WHERE b.encounter_id = %s AND b.status IN ('pending', 'disputed')
+                            ORDER BY b.id""", (encounter_id,))
+        paid = {r["billing_id"] for r in _q(conn, """SELECT DISTINCT billing_id FROM royan_payments WHERE billing_id = ANY(%s)
+                                                    AND COALESCE(status, 'posted') <> 'void'""", ([b["id"] for b in bills],))} if bills else set()
+    again, kept = [], []
+    for b in bills:
+        if b["id"] in paid:
+            kept.append(b["bill_number"])
+            continue
+        lines = db.table("royan_bill_items").select("id,quantity").eq("billing_id", b["id"]).execute().data or []
+        try:
+            out = revise_bill(int(b["id"]), BillReviseRequest(keep={int(i["id"]): float(i.get("quantity") or 1) for i in lines},
+                                                             reason=f"Who pays changed: {why}"[:300]), user)
+            again.append({"old": b["bill_number"], "old_id": b["id"], "bill": out.get("bill")})
+        except HTTPException as exc:
+            kept.append(b["bill_number"])
+            logger.warning("visit payer: bill %s kept: %s", b["bill_number"], exc.detail)
+    audit_event("visit_payer_changed", {"from": now, "to": payload.payer, "reason": why, "queue_number": enc.get("queue_number"),
+                                        "bills_raised_again": [a["old"] for a in again], "bills_kept": kept},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    invalidate_cache_tags("hospital", "patient_flow", "queue", "encounters", "billing")
+    return {"ok": True, "payer": payload.payer, "bills": again, "kept": kept}
+
+
 @router.get("/encounters/{encounter_id}/attended-by")
 def encounter_attended_by(encounter_id: int, user=Depends(verify_jwt)):
     """Who attended to the patient on this visit, filled in by itself from what they did (client, 22 Dec 2026): the front
