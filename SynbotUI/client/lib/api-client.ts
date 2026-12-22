@@ -1628,6 +1628,9 @@ export const api = {
         sendJson<any>('/queue/encounters/' + id + '/send-to-clinic', 'POST', p),
       /** Today's specialist clinic patients, whose doctors may write on paper. */
       paperClinic: () => fetchRaw<{ patients: any[] }>('/queue/paper-clinic'),
+      /** This visit only: the patient pays, or back to their HMO (22 Dec 2026). Bills not paid yet are raised again. */
+      changeVisitPayer: (encounterId: string | number, payer: 'private' | 'hmo', reason?: string) =>
+        sendJson<{ ok: boolean; payer: 'private' | 'hmo'; bills: { old: string; old_id: number; bill: any }[]; kept: string[] }>('/queue/encounters/' + encounterId + '/payer', 'POST', { payer, reason }),
       getActiveEncounter: (patientId: string | number) =>
         fetchRaw<{ active_encounter: any | null; results_visit?: any | null }>('/queue/patients/' + patientId + '/active-encounter'),
       list: (params?: { status?: string; department?: string; doctor?: string; patient_id?: number; active_only?: boolean; exclude_inpatients?: boolean; clinic?: string; limit?: number; within_hours?: number; older_than_hours?: number }) => {

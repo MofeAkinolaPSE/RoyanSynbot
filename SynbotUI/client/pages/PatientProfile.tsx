@@ -76,6 +76,7 @@ import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/Disc
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { ChangePayerDialog } from "@/components/shared/ChangePayer";
 import { AttendedBy } from "@/components/patient/AttendedBy";
+import { VisitPayerSwitch } from "@/components/shared/VisitPayer";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -1314,7 +1315,10 @@ export default function PatientProfile() {
                 {data.active_encounter!.department && ` · ${data.active_encounter.department}`}
                 <AttendedBy encounterId={data.active_encounter!.id} />
               </span>
-              <Button size="sm" variant="outline" className="ml-auto h-7 gap-1 border-blue-500/40 bg-background text-xs"
+              <VisitPayerSwitch encounterId={data.active_encounter!.id} className="ml-auto"
+                payerType={data.active_encounter!.payer_type ?? (insurance?.hmo_name || patient?.hmo_provider ? "hmo" : "private")}
+                hasHmo={!!(insurance?.hmo_name || patient?.hmo_provider)} />
+              <Button size="sm" variant="outline" className="h-7 gap-1 border-blue-500/40 bg-background text-xs"
                 onClick={() => setStoryEncounterId(Number(data.active_encounter!.id))}>
                 <BookOpen className="h-3.5 w-3.5" /> Story
               </Button>

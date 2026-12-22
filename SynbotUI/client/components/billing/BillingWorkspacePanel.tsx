@@ -31,6 +31,7 @@ import { SectionLabel, PANEL_WIDTH } from "@/components/shared/panel-shared";
 import { NO_WAY, PaidWays, waysProblem, withRest, type PaidWay } from "@/components/billing/PaidWays";
 import { cn } from "@/lib/utils";
 import { CorrectionPen } from "@/components/billing/CorrectionPen";
+import { VisitPayerSwitch } from "@/components/shared/VisitPayer";
 import { lineAmount, registrationLine, TakeOffRegistration } from "@/components/frontdesk/RegistrationFee";
 import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
 import { books } from "@/lib/books-api";
@@ -427,6 +428,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 {!["void", "paid", "waived", "written_off"].includes(String(status)) && standingPayments.length === 0 && registrationLine(items) && (
                   <TakeOffRegistration billId={bill.id} amount={lineAmount(registrationLine(items))}
                     onDone={(nb) => { if (nb) setBillId(String(nb.id)); invalidateAll(); }} />
+                )}
+                {isHmo && bill.encounter_id && ["pending", "disputed"].includes(String(status)) && standingPayments.length === 0 && (
+                  <VisitPayerSwitch encounterId={bill.encounter_id} payerType="hmo"
+                    onDone={(r) => { const nb = r.bills.find((b) => b.old_id === Number(bill.id))?.bill; if (nb) setBillId(String(nb.id)); invalidateAll(); }} />
                 )}
                 <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
                   onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>

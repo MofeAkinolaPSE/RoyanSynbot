@@ -541,6 +541,37 @@ def _place(payload: LabOrderCreate, user: dict, bill: bool = True) -> dict:
     return out
 
 
+def _attach_prices(orders: list) -> None:
+    """What each test costs, shown when the lab points at it (client, 22 Dec 2026): the amount on its bill, or the price
+    list's when it is not billed yet. One query for the whole queue."""
+    ids = [int(o["id"]) for o in orders if str(o.get("id") or "").isdigit()]
+    if not ids:
+        return
+    try:
+        from src.fin.db import q as _q, tx as _tx
+        with _tx() as conn:
+            rows = _q(conn, """SELECT o.id, bl.gross_amount AS billed, bl.bill_number, c.base_price
+                               FROM royan_lab_orders o
+                               LEFT JOIN LATERAL (SELECT i.gross_amount, b.bill_number FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                                                  WHERE i.source = 'lab_order' AND i.source_id = o.id::text AND b.status <> 'void'
+                                                  ORDER BY i.id DESC LIMIT 1) bl ON TRUE
+                               LEFT JOIN LATERAL (SELECT base_price FROM royan_lab_catalog lc
+                                                  WHERE lc.is_active AND (lc.id = o.catalog_id OR lc.code = o.test_code
+                                                        OR upper(lc.name) = upper(o.test_name) OR upper(lc.abbreviation) = upper(o.test_name))
+                                                  ORDER BY (lc.id = o.catalog_id) DESC LIMIT 1) c ON TRUE
+                               WHERE o.id = ANY(%s)""", (ids,))
+        got = {int(r["id"]): r for r in rows}
+        for o in orders:
+            r = got.get(int(o["id"])) if str(o.get("id") or "").isdigit() else None
+            if not r:
+                continue
+            amount = r["billed"] if r["billed"] is not None else r["base_price"]
+            o["price"] = float(amount) if amount is not None else None
+            o["price_bill"] = r["bill_number"]
+    except Exception as exc:  # the price is a nicety; the queue must still load
+        logger.warning("lab order prices failed: %s", exc)
+
+
 def _payment(order_id: int) -> dict:
     """The pay-first answer for a test: {ok, reason, bill_number} - private outpatients pay before any of the work."""
     from src.services.stage_billing import clearance
@@ -681,6 +712,7 @@ def list_lab_orders(
 
     from src.services.who_pays import attach as _who_pays
     _who_pays(orders)
+    _attach_prices(orders)
 
     # "Req. By" on the worklist is a name, not a raw JWT sub.
     attach_staff_names(orders, {"ordered_by": "ordered_by_name"})

@@ -5,6 +5,7 @@ import { CardRenewalPrompt } from "@/components/shared/PatientCard";
 import { HmoCover } from "@/components/hmo/HmoCover";
 import { MonthlyStrip, MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { ChangePayerDialog } from "@/components/shared/ChangePayer";
+import { VisitPayerSwitch } from "@/components/shared/VisitPayer";
 import { Segmented } from "@/components/shared/Segmented";
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -481,10 +482,14 @@ export default function FrontDesk() {
                   onNew={() => setCloseEarlier(resultsVisit.id)} onContinued={() => { setSelectedPatient(null); setShowForm(false); }} />}
                 {activeEncounter && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-                    <span className="min-w-0 flex-1">This patient is already on a visit: <strong>{activeEncounter.queue_number ?? `#${activeEncounter.id}`}</strong>{" "}
-                      ({String(activeEncounter.status).replace(/_/g, " ")}). Another test or service goes on the same visit, paid by the patient or by the HMO.</span>
+                    <span className="min-w-0 basis-full">This patient is already on a visit: <strong>{activeEncounter.queue_number ?? `#${activeEncounter.id}`}</strong>{" "}
+                      ({String(activeEncounter.status).replace(/_/g, " ")}). Another test or service goes on the same visit, paid by the patient or by the HMO.
+                      {["hmo", "staff"].includes(activeEncounter.payer_type) && " If the HMO does not cover it or the patient would rather pay, do not register them again: press Pay privately for this visit."}</span>
                     <Button size="sm" onClick={() => setAdding(true)}>Add a test or service</Button>
                     <Button size="sm" variant="outline" className="bg-card" onClick={() => setSending(true)}>Send to another clinic</Button>
+                    {/* the HMO does not cover it, or the patient would rather pay: switch this visit, never register again (client, 22 Dec 2026) */}
+                    <VisitPayerSwitch encounterId={activeEncounter.id} payerType={activeEncounter.payer_type ?? (primaryPolicy ? "hmo" : "private")} hasHmo={!!primaryPolicy}
+                      className="h-9 text-sm" onDone={() => void qc.invalidateQueries({ queryKey: ["fd-active-encounter-check"] })} />
                   </div>
                 )}
                 {sending && activeEncounter && <SendToClinicDialog visit={{ ...activeEncounter, patient_name: selectedPatient?.full_name ?? ([selectedPatient?.first_name, selectedPatient?.last_name].filter(Boolean).join(" ") || null) }}
@@ -857,6 +862,9 @@ export default function FrontDesk() {
                     <div className="mt-1 flex flex-wrap gap-1.5">
                       <Button size="sm" variant="ghost" className="h-7 px-2 text-xs"
                         onClick={() => window.open(`#/hospital/billing/${issuedTicket.bill.bill.id}/invoice`, "_blank")}>Print invoice</Button>
+                      <VisitPayerSwitch encounterId={issuedTicket.encounter?.id} payerType={issuedTicket.encounter?.payer_type} hasHmo={!!primaryPolicy}
+                        onDone={(r) => setIssuedTicket((t) => t && ({ ...t, encounter: { ...t.encounter, payer_type: r.payer },
+                          bill: r.bills.find((b) => b.old_id === t.bill?.bill?.id)?.bill ? { ...t.bill, bill: r.bills.find((b) => b.old_id === t.bill?.bill?.id)!.bill } : t.bill }))} />
                       {registrationLine(issuedTicket.bill.items) && (
                         <TakeOffRegistration billId={issuedTicket.bill.bill.id} amount={lineAmount(registrationLine(issuedTicket.bill.items))}
                           onDone={(nb) => setIssuedTicket((t) => t && ({ ...t, bill: nb ? { ...t.bill, bill: nb, items: (t.bill.items ?? []).filter((i: any) => i.source !== "registration") } : { ...t.bill, bill: null, error: "Registration fee taken off: nothing to pay." } }))} />
