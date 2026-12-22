@@ -184,8 +184,8 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/hospital/lab": { title: "Laboratory", summary: "From the order to the verified result, the templates and the lab's stock.", steps: [
     tab("Order Queue", "Every test ordered, urgent ones first. Press a row to open it."),
-    s("Read a row", "Patient, outpatient (OPD) or inpatient (IPD) with the bed, who pays, the test, who asked, how urgent, the sample and how long it has waited. Awaiting payment means a private patient has not paid: no sample until they do.", "table:Order #"),
-    s("Working a test", "Open it, then: Collect Specimen, Record Result, and Verify. The result's lines, units and ranges are already there; type only the values, with the down and up arrow keys to move between them. The doctor sees nothing until it is verified.", "table:Order #"),
+    s("Read a row", "The patient with their age and sex, hospital number and order number; outpatient (OPD) or inpatient (IPD) with the bed, and who pays; the test and its sample; who asked; how urgent and where it stands; how long it has waited. Point at the test to see what it costs. Awaiting payment means a private patient has not paid: no sample until they do.", "table:Patient"),
+    s("Working a test", "Open it, then: Collect Specimen, Record Result, and Verify. The result's lines, units and ranges are already there; type only the values, with the down and up arrow keys to move between them. The doctor sees nothing until it is verified.", "table:Patient"),
     s("Order tests", "For a patient who comes straight to the lab. Add every test they need, then order them together: it opens the visit and puts them on one bill to pay at the cashier.", "Order tests"),
     s("Find by date", "Choose From and To to see every test of those days, finished ones too. The History tab goes back ten years.", "Order Queue"),
     tab("History", "Every test done before, with search and dates."),

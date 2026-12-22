@@ -1108,6 +1108,7 @@ keywords: what's new, whats new, what is new, new features, new update, updates,
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
 - **Take off the registration fee at any time**: Take off registration fee on the ticket just issued, after Check in on Booked today, or on the bill at Billing & Cashier, for any patient and visit until money is received. The rest of the bill stays; it is not charged on the next visit.
 - **Nurses remove a wrongly ordered test**: on the ward's Charges, Remove beside the test takes it off the record and the bill, until the laboratory puts a result on it.
+- **Lab Order Queue**: age and sex beside each patient's name; point at a test to see what it costs (on its bill, or the price list's when not billed yet).
 - **Who attended**: the patient's page names the front desk officer who checked the patient in and each nurse who attended on that visit, filled in by itself.
 - **Leave off the registration fee**: a tick at check-in, Do not charge the registration fee.
 - **Recheck vitals**: on the queue, for a patient whose visit is open since an earlier day or who is back for a result.

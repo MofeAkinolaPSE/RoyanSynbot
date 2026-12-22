@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-22.4", title: "Lab queue: age, sex and the cost of a test", roles: ["lab", "lab_senior", "management", "admin"], href: "/hospital/lab", guide: "guide:/hospital/lab",
+    body: "The Order Queue shows each patient's age and sex beside the name (babies in months or days). Point at a test to see what it costs: the amount on its bill, or the price list's when it is not billed yet. The queue has fewer, fuller columns, so it stays a table on a laptop instead of turning into cards." },
   { date: "2026-12-22.3", title: "Who attended, on the patient's page", roles: [...CLINIC, "cashier", "management", "admin"], href: "/hospital/patients", guide: "guide:/hospital/patients/:mrn",
     body: "Under Active encounter (or the last visit) the patient's page names the front desk officer who checked the patient in and each nurse who attended: vitals, drugs given, nursing notes or the chart. Nobody types it: Roy fills it in from what was done." },
   { date: "2026-12-22.2", title: "Nurses remove a wrongly ordered test", roles: ["nurse", "ops"], href: "/hospital/wards", guide: "guide:/hospital/wards",

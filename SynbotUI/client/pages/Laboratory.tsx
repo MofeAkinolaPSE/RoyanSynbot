@@ -37,9 +37,20 @@ import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { LabCatalogTab } from "@/components/lab/LabCatalogTab";
 import { ResultTemplatesTab } from "@/components/lab/ResultTemplatesTab";
 import { TestItemsTab } from "@/components/lab/TestItemsTab";
+import { ageSex } from "@/lib/age";
 import {
   StatusBadge, UrgencyBadge, elapsed, URGENCY_LEFT_BORDER,
 } from "@/components/lab/lab-shared";
+
+/** What the tests on a row cost, for pointing at them: each one's price, on its bill or from the price list. */
+function testCost(group: { test_name?: string; price?: number | null; price_bill?: string | null }[]): string {
+  const naira = (n: number) => `₦${n.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+  const line = (o: (typeof group)[number]) =>
+    `${group.length > 1 ? `${o.test_name}: ` : ""}${o.price == null ? "no price set" : naira(o.price)}${o.price != null ? (o.price_bill ? ` (on bill ${o.price_bill})` : " (price list, not billed yet)") : ""}`;
+  const priced = group.filter((o) => o.price != null);
+  const total = priced.reduce((s, o) => s + Number(o.price), 0);
+  return [...group.map(line), group.length > 1 && priced.length ? `Total: ${naira(total)}` : ""].filter(Boolean).join("\n");
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface LabOrder {
@@ -71,6 +82,8 @@ interface LabOrder {
   patient_dob?: string;
   patient_blood_group?: string;
   patient_phone?: string;
+  price?: number | null;        // on its bill, or the price list's
+  price_bill?: string | null;
 }
 
 interface TurnaroundStat {
@@ -486,22 +499,18 @@ export default function Laboratory() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-[90px]">Order #</TableHead>
                       <TableHead>Patient</TableHead>
-                      <TableHead className="w-[1%] whitespace-nowrap">OPD / IPD</TableHead>
-                      <TableHead className="w-[130px]">Payer</TableHead>
+                      <TableHead className="w-[1%] whitespace-nowrap">Visit and payer</TableHead>
                       <TableHead>Test</TableHead>
                       <TableHead className="w-[120px]">Req. By</TableHead>
-                      <TableHead className="w-[90px]">Urgency</TableHead>
                       <TableHead className="w-[130px]">Status</TableHead>
-                      <TableHead className="w-[80px]">Sample</TableHead>
                       <TableHead className="w-[80px]">Elapsed</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {visitGroups.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={10} className="py-12 text-center text-muted-foreground">
+                        <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
                           <FlaskConical className="mx-auto mb-2 h-6 w-6 opacity-30" />
                           {searchTerm || from || to ? "No orders match" : "No orders in queue"}
                         </TableCell>
@@ -517,30 +526,29 @@ export default function Laboratory() {
                           order.is_critical && "bg-red-500/5 hover:bg-red-500/10",
                         )}
                       >
-                        {/* Order # */}
-                        <TableCell className="font-mono text-xs text-muted-foreground">
-                          #{group[0].id}{group.length > 1 && <span className="ml-1 font-sans">(+{group.length - 1})</span>}
-                        </TableCell>
-
-                        {/* Patient */}
+                        {/* Patient: name, age and sex (lab, 22 Dec 2026), number, order */}
                         <TableCell>
                           <div className="flex flex-col gap-0.5">
                             <span className="text-sm font-medium leading-tight">
                               {order.patient_name ?? <span className="text-muted-foreground italic text-xs">ID {order.patient_id}</span>}
+                              {ageSex(order.patient_dob, order.patient_gender) && (
+                                <span className="ml-1.5 whitespace-nowrap text-xs font-semibold text-foreground/80" data-tour-id="lab-age-sex">{ageSex(order.patient_dob, order.patient_gender)}</span>
+                              )}
                             </span>
-                            {order.patient_mrn && (
-                              <span className="font-mono text-xs text-muted-foreground"><Mrn v={order.patient_mrn} /></span>
-                            )}
+                            <span className="text-xs text-muted-foreground">
+                              {order.patient_mrn && <span className="font-mono"><Mrn v={order.patient_mrn} /> · </span>}
+                              <span className="font-mono">#{group[0].id}</span>{group.length > 1 && <span className="ml-1">(+{group.length - 1})</span>}
+                            </span>
                           </div>
                         </TableCell>
 
-                        <TableCell><CareTag row={order} /></TableCell>
-
-                        {/* Payer: what the front desk chose for the visit */}
-                        <TableCell><PayerTag row={order} member /></TableCell>
-
-                        {/* Test */}
+                        {/* OPD / IPD and who pays: what the front desk chose for the visit */}
                         <TableCell>
+                          <div className="flex flex-col items-start gap-1"><CareTag row={order} /><PayerTag row={order} member /></div>
+                        </TableCell>
+
+                        {/* Test: pointing at it shows what it costs (lab, 22 Dec 2026) */}
+                        <TableCell title={testCost(group)}>
                           <div className="flex flex-col gap-0.5">
                             <span className="text-sm font-medium leading-tight">
                               {group.length > 1
@@ -549,8 +557,12 @@ export default function Laboratory() {
                               {order.is_critical && <InlineWarning message="Critical" severity="critical" className="ml-2" />}
                               {order.urgency === "stat" && !order.is_critical && <InlineWarning message="STAT" severity="warning" className="ml-2" />}
                             </span>
-                            {order.loinc_code && (
-                              <span className="font-mono text-xs text-muted-foreground">LOINC: {order.loinc_code}</span>
+                            {(order.sample_type || order.loinc_code) && (
+                              <span className="text-xs text-muted-foreground">
+                                {order.sample_type && <span className="capitalize">Sample: {order.sample_type}</span>}
+                                {order.sample_type && order.loinc_code && " · "}
+                                {order.loinc_code && <span className="font-mono">LOINC: {order.loinc_code}</span>}
+                              </span>
                             )}
                           </div>
                         </TableCell>
@@ -560,12 +572,10 @@ export default function Laboratory() {
                           {(order as any).ordered_by_name ?? order.ordered_by ?? "—"}
                         </TableCell>
 
-                        {/* Urgency */}
-                        <TableCell><UrgencyBadge urgency={order.urgency} /></TableCell>
-
-                        {/* Status */}
+                        {/* Status, with how urgent */}
                         <TableCell>
-                          <div className="flex flex-col gap-1">
+                          <div className="flex flex-col items-start gap-1">
+                            <UrgencyBadge urgency={order.urgency} />
                             <StatusBadge status={order.status} />
                             {group.length > 1 && (
                               <span className="text-xs text-muted-foreground">
@@ -584,10 +594,6 @@ export default function Laboratory() {
                           </div>
                         </TableCell>
 
-                        {/* Sample type */}
-                        <TableCell className="text-xs text-muted-foreground capitalize">
-                          {order.sample_type ?? "—"}
-                        </TableCell>
 
                         {/* Elapsed */}
                         <TableCell className="text-xs text-muted-foreground">
