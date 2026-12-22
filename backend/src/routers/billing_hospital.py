@@ -1383,6 +1383,74 @@ def update_claim_status(claim_id: int, payload: ClaimStatusUpdate, user=Depends(
     return {"ok": True, "claim_id": claim_id, "status": payload.status, "books": books}
 
 
+# HMO month-end claims (client meeting, 22 Dec 2026): each HMO's patients and bills for the month, to send at once.
+_HMO_MONTH_READ = ("auditor", "hmo", "admin", "finance", "management")
+_HMO_MONTH_SEND = ("hmo", "admin", "finance", "management")
+_MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+_COMPANIES = "^(ROYAN|SCANCARE|UROLOGY)$"
+
+
+class HmoMonthSend(BaseModel):
+    month: str = Field(..., pattern=_MONTH)
+    entity: str = Field("ROYAN", pattern=_COMPANIES)
+    include_unsigned: bool = False
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class HmoMonthTakeBack(BaseModel):
+    month: str = Field(..., pattern=_MONTH)
+    entity: str = Field("ROYAN", pattern=_COMPANIES)
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+def _hmo_month(fn, *args):
+    from src.fin.db import tx as _tx
+    try:
+        with _tx() as conn:
+            return fn(conn, *args)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/hmo-month")
+def hmo_month_summary(month: str = Query(..., pattern=_MONTH), entity: str = Query("ROYAN", pattern=_COMPANIES),
+                      user=Depends(require_role(*_HMO_MONTH_READ))):
+    """Each HMO's month: patients, visits, what it owes, what is signed for and sent; and what is still not sent
+    from the months before."""
+    from src.services import hmo_month
+    return _hmo_month(hmo_month.summary, month, entity)
+
+
+@router.get("/hmo-month/{hmo_id}")
+def hmo_month_lines(hmo_id: int, month: str = Query(..., pattern=_MONTH), entity: str = Query("ROYAN", pattern=_COMPANIES),
+                    user=Depends(require_role(*_HMO_MONTH_READ))):
+    """One HMO's schedule for the month: a line per visit (0: bills that do not say which HMO)."""
+    from src.services import hmo_month
+    return _hmo_month(hmo_month.lines, month, entity, hmo_id)
+
+
+@router.post("/hmo-month/{hmo_id}/send")
+def hmo_month_send(hmo_id: int, payload: HmoMonthSend, user=Depends(require_role(*_HMO_MONTH_SEND))):
+    """Mark the month as sent to the HMO: a claim for each bill not claimed yet (signed visits, unless asked)."""
+    from src.services import hmo_month
+    out = _hmo_month(hmo_month.send, payload.month, payload.entity, hmo_id, payload.include_unsigned, payload.note)
+    _audit("hmo_month_claims_sent", {"month": payload.month, "entity": payload.entity, "sent": out["sent"], "amount": out["amount"],
+                                     "include_unsigned": payload.include_unsigned, "note": payload.note}, user, "hmo", hmo_id)
+    return out
+
+
+@router.post("/hmo-month/{hmo_id}/take-back")
+def hmo_month_take_back(hmo_id: int, payload: HmoMonthTakeBack, user=Depends(require_role(*_HMO_MONTH_SEND))):
+    """Undo Mark as sent: the month's claims the HMO has not answered yet are removed, with the reason audited."""
+    from src.services import hmo_month
+    out = _hmo_month(hmo_month.take_back, payload.month, payload.entity, hmo_id)
+    _audit("hmo_month_claims_taken_back", {"month": payload.month, "entity": payload.entity, **out, "reason": payload.reason},
+           user, "hmo", hmo_id)
+    return out
+
+
 @router.get("/stats")
 def billing_stats(
     entity: Optional[str] = Query(None, description="ROYAN or SCANCARE — scope the KPIs to one company, matching the worklist"),

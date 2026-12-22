@@ -674,7 +674,7 @@ id: hmo
 menu: Roy Books > HMO & Coverage
 route: /hospital/hmo
 roles: admin, auditor, finance, hmo, management
-keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, pre-authorisation, preauthorization, approval, hmo rules, nhis, hmo desk, not covered, covered, hmo approval, request approval, authorisation code, authorization code, claims form, claim form, services check, hmo declined, hmo approved, hmo price, hmo terms, hmo code, what does the hmo pay, hmo own name
+keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, pre-authorisation, preauthorization, approval, hmo rules, nhis, hmo desk, not covered, covered, hmo approval, request approval, authorisation code, authorization code, claims form, claim form, services check, hmo declined, hmo approved, hmo price, hmo terms, hmo code, what does the hmo pay, hmo own name, month-end claims, month end claims, end of month claims, monthly claims, submit claims, send claims to hmo, claims schedule, claims list, hmo bills for the month, mark as sent, take back claims
 
 - **Once the patient signs, the claim is settled.** Nobody confirms it again: the visit moves to **Signed** on the HMO Desk with what was billed and what the HMO owes.
 - **Earlier visits not signed for**: when the patient signs, those visits are listed with a tick on each. The same signature goes on the ones left ticked.
@@ -696,6 +696,7 @@ keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, p
 - **HMO bills use the HMO's agreed price** for consultations, procedures, lab tests and rooms; with no agreed price, our list price. Drugs are at the pharmacy's price and scans at Scancare's. **Not covered** in the terms: the patient pays, at our list price, and it stays off the claim.
 - **What the HMO covers** for one patient: the front desk form (HMO / Insurance), the doctor's **Orders** tab, the HMO Desk and the patient's HMO page. It lists what is not covered; type a service to see its price.
 - **Only the patient signs the claims form.** The pharmacist's confirmation is a click: who and when is kept on record, and nothing of theirs prints on the form.
+- **Month-end claims** (HMO Desk & Coverage > **Month-end claims**): choose the month and the company (Royan, Scancare or Urology) to see every HMO's patients, visits and what it owes. Open an HMO for its list: date, patient, card number, diagnosis, services, bill, authorisation code and amount. **Print the list** (on the letterhead, with a total and signature lines), **Download for Excel**, **Print the claims forms**, then **Mark as sent** (only visits the patient signed for, unless you tick the others too). The claims then follow under Billing & Cashier > HMO Claims > **Claims sent** (approved, paid). **Take back** undoes Mark as sent while the HMO has not answered. **Not sent from earlier months** lists what is left from before. A visit counts in the month the patient came.
 
 ## Quality & Safety
 id: quality-safety
@@ -1132,6 +1133,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Month-end claims**: HMO Desk & Coverage > **Month-end claims** puts together each HMO's month (patients, bills, total) to print, download for Excel and mark as sent.
 - **Sign in with the username alone**: an admin switches it on for a person at User Access > **Edit** > **Signing in**; that person can then type just the part of their email before the @ when signing in.
 - **Urology follow-up**: **Add** on a follow-up takes several tests at once: **Ordered at Royan** (they complete by themselves when the result is ready) or **Done elsewhere** (enter the result when it comes), each with **Result expected by**; late ones show **Late**. New lists: **Unable to reach** and stents **Due today**. The doctor is emailed when every result is in. **Add to follow-up** is on the patient's page and the urology dashboard.
 - **The Urology department**: a **Urology** folder in the menu (for people given the Urology department on User Access) with its **Dashboard**, **Follow-up & stents**, **Billing & cashier** and **Urology Books**. Urology has its own bills (URB-) and receipts (URR-), like Scancare; patients keep their Royan number, with the Urology tag when registered there. Register and arrive patients on the dashboard or at the main front desk; urology changes its own prices on **Urology's prices**.

@@ -1823,6 +1823,14 @@ export const api = {
         return fetchRaw<any>('/billing_hospital/claims' + (qs.toString() ? '?' + qs : ''));
       },
       updateClaim: (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/claims/' + id, 'PATCH', p),
+      /** HMO month-end claims (22 Dec 2026): each HMO's month, one HMO's schedule, mark it sent, take it back. */
+      hmoMonth: (month: string, entity: string) => fetchRaw<any>(`/billing_hospital/hmo-month?month=${month}&entity=${entity}`),
+      hmoMonthLines: (hmoId: number, month: string, entity: string) =>
+        fetchRaw<any>(`/billing_hospital/hmo-month/${hmoId}?month=${month}&entity=${entity}`),
+      hmoMonthSend: (hmoId: number, p: { month: string; entity: string; include_unsigned: boolean; note?: string }) =>
+        sendJson<any>(`/billing_hospital/hmo-month/${hmoId}/send`, 'POST', p),
+      hmoMonthTakeBack: (hmoId: number, p: { month: string; entity: string; reason: string }) =>
+        sendJson<any>(`/billing_hospital/hmo-month/${hmoId}/take-back`, 'POST', p),
       getStats: (params?: { entity?: string }) => {
         const qs = new URLSearchParams();
         if (params?.entity && params.entity !== 'ALL') qs.set('entity', params.entity);

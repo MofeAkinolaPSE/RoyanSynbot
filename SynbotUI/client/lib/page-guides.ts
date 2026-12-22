@@ -292,6 +292,8 @@ const GUIDES: Record<string, PageGuide> = {
     s("When the patient signs", "The claim is settled: billed, signed and what the HMO owes. Nobody confirms it again. Earlier visits never signed for are offered with the same signature.", "HMO Desk"),
     s("Claims history", "Any patient's older visits, by name, card number or date.", "Claims history"),
     tab("Claims forms", "Every form for a day, by HMO, with who has signed. Tick the ones you want and print them together."),
+    tab("Month-end claims", "Each HMO's month: patients, visits and what it owes. Choose the month and the company (Royan, Scancare or Urology)."),
+    s("Send an HMO its month", "Open an HMO: Print the list (on the letterhead), Download for Excel, Print the claims forms, then Mark as sent. Sent claims follow under Billing & Cashier > HMO Claims > Claims sent; Take back undoes a mistake.", { anchor: "hmo-month-hmos" }),
     tab("Patients", "Everyone under cover, or only those attended to between two dates."),
     tab("HMOs", "The HMOs we work with. Search by name or code and press one to see what it pays for each service. Details has its contacts and plans. Add HMO adds one."),
     tab("HMO terms and cover", "Choose an HMO on the left: every service, what that HMO pays, its own name and code, and what it does not cover. The pencil changes one. Special rules (part payment, limits) are below."),

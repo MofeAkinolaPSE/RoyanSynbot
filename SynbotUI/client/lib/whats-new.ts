@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-22.991", title: "Month-end claims for each HMO", roles: ["hmo", "finance", "admin", "management", "auditor"], href: "/hospital/hmo?tab=month",
+    body: "HMO Desk & Coverage has a Month-end claims tab: every HMO's patients, visits and what it owes for the month, for Royan, Scancare or Urology. Open an HMO for its list (date, patient, card number, diagnosis, services, bill, authorisation code, amount): Print the list on the letterhead, Download for Excel, Print the claims forms, then Mark as sent. The claims then follow under Billing & Cashier > HMO Claims > Claims sent. Not sent from earlier months shows what is left from before." },
   { date: "2026-12-22.99", title: "Sign in with the username alone, for whoever the admin chooses", roles: ["admin"], href: "/admin/users",
     body: "User Access > Edit has a Signing in box. Switch on Sign in with the username alone and press Save changes with a reason: that person can type just the part of their email before the @ on the sign-in page, with the same password. Everyone else still signs in with their email." },
   { date: "2026-12-22.98", title: "Urology follow-up: several tests at once, and Royan's results complete by themselves", roles: ["doctor", "nurse", "receptionist", "admin", "management"], href: "/clinical-followup",

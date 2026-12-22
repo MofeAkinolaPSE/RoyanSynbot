@@ -109,6 +109,78 @@ export const Sheet = ({ children, narrow, tight }: { children: ReactNode; narrow
   </div>
 );
 
+/** One HMO's month-end claims list on the company's letterhead, to send with the claims forms (HMO Desk & Coverage >
+ *  Month-end claims, client meeting 22 Dec 2026). */
+export function HmoMonthPrint() {
+  const [params] = useSearchParams();
+  const hmo = Number(params.get("hmo") ?? 0), month = params.get("month") ?? "", entity = params.get("entity") ?? "ROYAN";
+  const [notSentOnly, setNotSentOnly] = useState(false);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["hmo-month-lines", hmo, month, entity],
+    queryFn: () => api.hospital.billing.hmoMonthLines(hmo, month, entity),
+    enabled: /^\d{4}-\d{2}$/.test(month),
+  });
+  if (!/^\d{4}-\d{2}$/.test(month)) return <Message text="No month was chosen." />;
+  if (isLoading) return <Loading />;
+  if (error || !data) return <Message text="Couldn't load the claims list." />;
+  const lines: any[] = (data.lines ?? []).filter((l: any) => !notSentOnly || l.state !== "sent");
+  const label = new Date(`${month}-01T12:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  const total = lines.reduce((n, l) => n + Number(l.hmo_share ?? 0), 0);
+  const people = new Set(lines.map((l) => l.patient_id)).size;
+  return (
+    <div className="min-h-screen bg-slate-100 print:bg-white">
+      <style>{`@page { size: A4 landscape; margin: 10mm; }`}</style>
+      <Toolbar label="Print the list">
+        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={notSentOnly} onChange={(e) => setNotSentOnly(e.target.checked)} /> Only the ones not sent yet</label>
+      </Toolbar>
+      <div className="mx-auto my-6 max-w-[1100px] rounded-md border bg-white p-8 text-black shadow-lg print:my-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
+        <Letterhead company={entity} compact />
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold uppercase">HMO claims for {label}</h2>
+            <p className="text-sm">To: <span className="font-semibold">{data.hmo?.name}</span></p>
+          </div>
+          <p className="text-sm">Date: {new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</p>
+        </div>
+        <p className="mb-3 text-sm">
+          Below {people === 1 ? "is the enrollee" : `are the ${people} enrollees`} attended to on {lines.length} visit{lines.length === 1 ? "" : "s"} in {label},
+          with the services given and the amount claimed for each. Total claimed: <span className="font-bold">{naira(total)}</span>.
+        </p>
+        <table className="w-full border-collapse text-xs leading-snug">
+          <thead><tr className="border-y-2 border-gray-800 text-left">
+            <th className="px-1 py-1">S/N</th><th className="px-1 py-1">Date</th><th className="px-1 py-1">Enrollee</th><th className="px-1 py-1">Card no.</th>
+            <th className="px-1 py-1">Hospital no.</th><th className="px-1 py-1">Diagnosis</th><th className="px-1 py-1">Services</th>
+            <th className="px-1 py-1">Bill no.</th><th className="px-1 py-1">Auth. code</th><th className="px-1 py-1 text-right">Amount</th>
+          </tr></thead>
+          <tbody>
+            {lines.map((l, i) => (
+              <tr key={l.n} className="break-inside-avoid border-b border-gray-300 align-top">
+                <td className="px-1 py-1">{i + 1}</td>
+                <td className="whitespace-nowrap px-1 py-1">{new Date(l.at).toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", day: "2-digit", month: "short", year: "numeric" })}</td>
+                <td className="px-1 py-1 font-semibold">{l.patient_name}</td>
+                <td className="px-1 py-1">{l.card ?? ""}</td>
+                <td className="whitespace-nowrap px-1 py-1">{l.mrn ?? ""}</td>
+                <td className="px-1 py-1">{l.diagnosis}</td>
+                <td className="px-1 py-1">{(l.services ?? []).join(", ")}</td>
+                <td className="px-1 py-1">{String(l.bills ?? "").split(", ").map((b: string) => <div key={b} className="whitespace-nowrap">{b}</div>)}</td>
+                <td className="whitespace-nowrap px-1 py-1">{l.auth_codes}</td>
+                <td className="whitespace-nowrap px-1 py-1 text-right">{naira(l.hmo_share)}</td>
+              </tr>
+            ))}
+            <tr className="border-y-2 border-gray-800 font-bold">
+              <td className="px-1 py-1.5" colSpan={9}>Total claimed</td><td className="whitespace-nowrap px-1 py-1.5 text-right">{naira(total)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <div className="mt-10 grid grid-cols-2 gap-10 text-sm">
+          <div><div className="border-b border-gray-800 pb-6" /><p className="mt-1">Prepared by (name, signature and date)</p></div>
+          <div><div className="border-b border-gray-800 pb-6" /><p className="mt-1">Approved by (name, signature and date)</p></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Several visits' claims forms one after another, each on its own page (HMO Desk > Claims forms by day). */
 export function ClaimsFormsPrint() {
   const [params] = useSearchParams();
