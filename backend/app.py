@@ -820,6 +820,36 @@ async def _keep_slow_lists_ready():
 
 
 @app.on_event("startup")
+async def _urology_books():
+    """Urology's bills post to its own company in Roy Books (code CLF, called Urology; migration 367, 22 Dec 2026).
+    Once Roy Books is live here, make sure that company exists, so a urology bill never waits for its books."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    def _work():
+        from src.fin.db import q1, tx
+        from src.fin.context import system_context
+        from src.fin import hospital
+        with tx() as conn:
+            if q1(conn, "SELECT 1 AS x FROM fin_legal_entities WHERE code = 'CLF'"):
+                return
+            if not q1(conn, "SELECT 1 AS x FROM fin_settings WHERE cutover_date IS NOT NULL LIMIT 1"):
+                return      # Roy Books is not live on this server
+            hospital.ensure_clinical_entity(conn, system_context(conn, actor="system"))
+
+    async def _later():
+        await asyncio.sleep(20)
+        try:
+            await asyncio.to_thread(_work)
+        except Exception:
+            logging.getLogger(__name__).exception("could not set up urology's books")
+
+    asyncio.get_event_loop().create_task(_later())
+
+
+@app.on_event("startup")
 async def _bring_in_antenatal_records():
     """After the update of 18 Dec 2026: the old system's pregnancies are read out of its notes, bills and results, once."""
     from src.services.leader import is_leader

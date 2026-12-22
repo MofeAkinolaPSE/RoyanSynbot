@@ -1050,14 +1050,29 @@ keywords: department store, department stores, store, stores, lab store, ward st
 - **In the books**: finance puts a counted store in the books (Roy Books > Stock); from then every movement posts automatically.
 - Guided walkthrough: **Show me how** > Receive, use and count stock.
 
+## Urology department (desk, bills and books)
+id: urology-desk
+menu: Urology > Dashboard, Follow-up & stents, Billing & cashier, Urology Books (only for accounts given the Urology department)
+route: /urology, /hospital/urology-billing, /finance/books?company=CLF
+roles: everyone
+keywords: urology, urology department, urology desk, urology dashboard, urologist, urology patient, urology tag, urology bill, urology receipt, URB, URR, urology billing, urology cashier, urology books, urology prices, arrive at urology, register at urology
+
+- Urology runs like Scancare: every patient keeps the same Royan hospital number; a patient registered at urology carries the **Urology** tag. Urology has its own bills (**URB-**) and receipts (**URR-**) and its own books (**Urology Books**, company CLF), apart from the hospital's and Scancare's.
+- Switched on per person on **User Access** (**Urology department**), not a role. Even an administrator sees it only once it is on for their account.
+- **Dashboard** (/urology): **Today** (arrived, not seen yet, with the doctor, results to read, seen), **Urology's money today** (billed, taken, still owed) and **Follow-up & stents** (overdue stents, stents due this week, awaiting and overdue investigations, ready for doctor review, patients to contact, unable to reach, completed this week). Each follow-up box opens its list. **Today's patients** lists every urology patient, red until the doctor begins and green after.
+- **Register a patient** (new patients, with the urology tag) and **Arrive a patient** (patient, who pays, doctor with urology doctors first, what they came for). The main front desk does both too: tick **A urology patient** when registering, and choose the Urology clinic when arriving.
+- What urology bills: the urology consultations and urology's procedures and services go on urology's bill; the registration fee and everything else (lab, scans, drugs) stay on the hospital's. The patient card is for hospital services, so urology bills are paid directly.
+- **Urology's prices** (tab on the dashboard): urology's services at the prices already on the list. Whoever has the Urology department types a new price and presses Save; new bills use it. An admin (or **Can change all prices**) chooses **Which services are urology's**.
+- **Billing & cashier** (/hospital/urology-billing): the hospital's cashier page for urology's own bills: Bills, HMO Claims, Patient Account, Awaiting Generation (urology visits) and End of day. On the hospital's Billing & Cashier, **Urology bills** is a choice in the company list.
+
 ## Clinical Follow-up (granted module)
 id: clinical-followup
-menu: Clinical Follow-up (only for accounts it is switched on for)
+menu: Urology > Follow-up & stents (only for accounts given the Urology department)
 route: /clinical-followup
 roles: everyone
 keywords: clinical follow-up, follow up, follow-up episode, call back, call-back, ready for call back, outstanding investigations, stent, stents, stent registry, stent removal, ureteral stent
 
-- Switched on per person on **User Access** - not a role. Even an administrator sees it only once it is turned on for their account.
+- Now part of the **Urology department** (Urology > Follow-up & stents), switched on per person on **User Access** - not a role. Even an administrator sees it only once it is turned on for their account.
 - **Follow-ups**: an episode is one planned follow-up that depends on several investigations. It stays **Waiting** until every required test is final, then moves to **Ready** for call-back by itself. **New follow-up** starts one. **Contact early…** needs a reason and is recorded; **Log contact**, **Complete**, **Notify patient**.
 - **Stent registry**: each stent with side, size, insertion and planned removal; due-soon and overdue stents are flagged.
 - Settings (admin): stent reminder days, signed off clinically.
@@ -1112,6 +1127,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **The Urology department**: a **Urology** folder in the menu (for people given the Urology department on User Access) with its **Dashboard**, **Follow-up & stents**, **Billing & cashier** and **Urology Books**. Urology has its own bills (URB-) and receipts (URR-), like Scancare; patients keep their Royan number, with the Urology tag when registered there. Register and arrive patients on the dashboard or at the main front desk; urology changes its own prices on **Urology's prices**.
 - **Take off the registration fee at any time**: Take off registration fee on the ticket just issued, after Check in on Booked today, or on the bill at Billing & Cashier, for any patient and visit until money is received. The rest of the bill stays; it is not charged on the next visit.
 - **Nurses remove a wrongly ordered test**: on the ward's Charges, Remove beside the test takes it off the record and the bill, until the laboratory puts a result on it.
 - **Changing prices**: only an admin, or someone given **Can change all prices** on User Access, changes a price: the price lists and a price typed on a bill or a charge. Cashiers bill at the list's price. The **Prices** column on User Access shows each login: All prices, Own list or No. Press it (or Edit): **Changing prices** is the first box. Switch **Can change all prices** off or on, for anyone including admins; laboratory, pharmacy, Scancare, store and vaccine staff also have **Can change their department's own prices**, on to start with. Press **Save changes** with a reason. Finance and management have all prices to start with.

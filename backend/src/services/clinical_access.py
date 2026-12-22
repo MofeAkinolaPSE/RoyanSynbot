@@ -98,7 +98,7 @@ def require_clinical_access(request: Request) -> Dict[str, Any]:
     user_id = payload.get("sub")
     with tx() as conn:
         if not is_granted(conn, user_id):
-            raise HTTPException(status_code=403, detail="Clinical Follow-up access is not enabled for your account")
+            raise HTTPException(status_code=403, detail="The Urology department is not open to your account. An admin gives it on User Access.")
         scope = resolve_scope(conn, user_id)
         # The module's own books (resolved here as the normal role; the clinical_app role never reads finance tables).
         clf = q1(conn, "SELECT id FROM fin_legal_entities WHERE code='CLF' LIMIT 1")

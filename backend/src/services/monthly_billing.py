@@ -177,7 +177,7 @@ def generate(patient_id: int, user: Dict[str, Any], upto: Optional[dt.date] = No
             raise LookupError("This patient is not on monthly billing")
         tab = _tab(conn, patient_id, upto).get(int(patient_id))
     made: List[Dict[str, Any]] = []
-    for entity in ("ROYAN", "SCANCARE") if tab else ():
+    for entity in ("ROYAN", "SCANCARE", "UROLOGY") if tab else ():
         lines = [x for x in tab["lines"] if x["entity"] == entity]
         if not lines:
             continue

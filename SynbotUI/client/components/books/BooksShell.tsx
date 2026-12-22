@@ -31,7 +31,7 @@ export const COMPANIES = [
   { code: "RHL", label: "Royan Hospital", books: "Roy Books" },
   { code: "SCN", label: "Scancare", books: "Scancare Books" },
   // The Clinical Follow-up module keeps its own books: its service charges post here, never mixed with RHL/SCN.
-  { code: "CLF", label: "Clinical Follow-up", books: "Clinical Follow-up Books" },
+  { code: "CLF", label: "Urology", books: "Urology Books" },
 ];
 
 export function currentCompany(): string {

@@ -41,7 +41,7 @@ import { DiscountApprovalsCard } from "@/components/billing/DiscountApprovalsCar
 import { CashierDayPanel } from "@/components/billing/CashierDayPanel";
 import { OwedBanner } from "@/components/billing/OwedBanner";
 import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
-import { FlaskConical, Search, UserPlus, X } from "lucide-react";
+import { FlaskConical, Lock, Search, UserPlus, X } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Bill {
@@ -94,8 +94,9 @@ interface UnbilledEncounter {
 const CLINICS = [["", "Every clinic"], ["specialist", "Specialist clinics (all)"], ["immunisation", "Immunisation"], ["antenatal", "Antenatal"], ["lab_pharmacy", "Lab or medicines only"]];
 
 // ─── Component ────────────────────────────────────────────────────────────────
-/** The hospital's Billing & Cashier; with `scancare`, the same page for Scancare's own bills (client, 17 Dec 2026). */
-export default function HospitalBilling({ inBooks = false, scancare = false, embedded = false }: { inBooks?: boolean; scancare?: boolean; embedded?: boolean } = {}) {
+/** The hospital's Billing & Cashier; with `scancare`, the same page for Scancare's own bills (client, 17 Dec 2026); with
+ *  `urology`, the same page for the Urology department's own bills (URB-, client, 22 Dec 2026). */
+export default function HospitalBilling({ inBooks = false, scancare = false, urology = false, embedded = false }: { inBooks?: boolean; scancare?: boolean; urology?: boolean; embedded?: boolean } = {}) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const patientIdFilter = Number(searchParams.get("patient_id") ?? 0) || undefined;
@@ -120,7 +121,9 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   // Walkthrough (8 Dec 2026): the cashier works the bills still to collect; a paid bill moves to "Paid today" below.
   const [billFilter, setBillFilter]     = useState(() => (searchParams.get("status") === "all" ? "all" : "open"));
   // Royan and Scancare are separate companies: the hospital's bills by default, Scancare's on request
-  const [company, setCompany]           = useState(scancare ? "SCANCARE" : "ROYAN");
+  const [company, setCompany]           = useState(scancare ? "SCANCARE" : urology ? "UROLOGY" : "ROYAN");
+  // Urology's cashier is part of the Urology department: the same per-person switch as its dashboard
+  const uroAccess = useQuery({ queryKey: ["cf-access"], queryFn: () => api.clinicalFollowup.access(), enabled: urology, staleTime: 60_000 });
   // Bills is what patients pay; HMO Claims is what the HMOs pay (client, 18 Dec 2026)
   const [hmoView, setHmoView]           = useState<"hmo_to_sign" | "hmo_signed" | "hmo_all" | "sent">("hmo_to_sign");
   const [hmoName, setHmoName]           = useState("");
@@ -138,7 +141,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   const [typed, setTyped] = useState(searchParams.get("q") ?? "");
   const [term, setTerm] = useState(typed.trim());
   useEffect(() => { const t = setTimeout(() => setTerm(typed.trim().length >= 2 ? typed.trim() : ""), 300); return () => clearTimeout(t); }, [typed]);
-  const [clinic, setClinic] = useState("");
+  const [clinic, setClinic] = useState(urology ? "urology" : "");
   // Scancare's own walk-in: true, or a client just registered
   const [scancareWalkIn, setScancareWalkIn] = useState<boolean | any>(false);
   const [registering, setRegistering] = useState(false);
@@ -220,10 +223,10 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   const unbilled: UnbilledEncounter[] = (Array.isArray(unbilledData?.encounters) ? unbilledData.encounters as UnbilledEncounter[] : [])
     .slice().sort((a, b) => String(a.patient_name ?? "").localeCompare(String(b.patient_name ?? "")));     // by name, as they are looked for
   // Came only for a test and nothing chosen yet (registered at the front desk as lab / scan only)
-  const { data: staysData } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000, enabled: !scancare });
+  const { data: staysData } = useQuery({ queryKey: ["open-stays"], queryFn: () => api.hospital.billing.openStays(), refetchInterval: 60_000, enabled: !scancare && !urology });
   const { data: scansData } = useQuery({ queryKey: ["scancare-overview", "unbilled"], queryFn: () => api.hospital.radiology.scancareOverview(), refetchInterval: 60_000, enabled: scancare });
   const stayCount: number = (staysData?.stays ?? []).filter((s: any) => s.items > 0).length;
-  const { data: monthlyData } = useMonthlyAccounts(!scancare);
+  const { data: monthlyData } = useMonthlyAccounts(!scancare && !urology);
   const monthlyCount: number = (monthlyData?.accounts ?? []).filter((a: any) => a.items > 0).length;
   const [waitingKind, setWaitingKind] = useState<"all" | "inpatient" | "outpatient">("all");
   const shows = (k: string) => waitingKind === "all" || waitingKind === k;
@@ -271,8 +274,8 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               </div>
             </div>
   );
-  const companyChoice = !scancare && <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
-                <option value="ROYAN">Royan Hospital bills</option><option value="SCANCARE">Scancare bills</option><option value="ALL">Both companies</option>
+  const companyChoice = !scancare && !urology && <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
+                <option value="ROYAN">Royan Hospital bills</option><option value="SCANCARE">Scancare bills</option><option value="UROLOGY">Urology bills</option><option value="ALL">All companies</option>
               </select>;
 
   const body = (
@@ -310,7 +313,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               );
             })()}
           </span>
-          <BackButton fallback={scancare ? "/hospital/scancare-billing" : "/hospital/billing"} className="h-7 text-xs text-muted-foreground hover:text-foreground">All Bills</BackButton>
+          <BackButton fallback={scancare ? "/hospital/scancare-billing" : urology ? "/hospital/urology-billing" : "/hospital/billing"} className="h-7 text-xs text-muted-foreground hover:text-foreground">All Bills</BackButton>
         </div>
       )}
 
@@ -320,12 +323,13 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">
-                {patientIdFilter ? "Patient Billing" : scancare ? "Scancare Billing & Cashier" : "Hospital Billing"}
+                {patientIdFilter ? "Patient Billing" : scancare ? "Scancare Billing & Cashier" : urology ? "Urology Billing & Cashier" : "Hospital Billing"}
               </h1>
               <ShowMeHow only={["edit-a-bill", "cashier-payment"]} />
             </div>
             <p className="text-sm text-muted-foreground">
-              {patientIdFilter ? "Bills, payments and claims for this patient" : scancare ? "Scancare's own bills, payments and claims, apart from the hospital's" : "Bills, payments, and HMO claims management"}
+              {patientIdFilter ? "Bills, payments and claims for this patient" : scancare ? "Scancare's own bills, payments and claims, apart from the hospital's"
+                : urology ? "Urology's own bills (URB-), payments and claims, apart from the hospital's" : "Bills, payments, and HMO claims management"}
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => { void refetchBills(); void refetchClaims(); void refetchHmo(); void refetchUnbilled(); }} disabled={billingFetching} className="gap-2">
@@ -368,6 +372,12 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           <Button size="sm" variant="outline" className="ml-auto h-8 gap-1.5" onClick={() => setRegistering(true)}><UserPlus className="h-3.5 w-3.5" /> Register client</Button>
           <Button size="sm" className="h-8 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" onClick={() => setScancareWalkIn(true)}><FilePlus2 className="h-3.5 w-3.5" /> New bill for a client</Button>
         </div>
+      ) : urology ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-500/30 bg-teal-500/5 px-3 py-2.5">
+          <span className="text-sm font-medium">A patient at the desk?</span>
+          <span className="text-xs text-muted-foreground">Register or arrive them on the urology dashboard. The urology consultation, procedures and items come here on urology's own bill.</span>
+          <Button size="sm" className="ml-auto h-8 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" onClick={() => navigate("/urology")}>Open the urology desk</Button>
+        </div>
       ) : !patientIdFilter && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-teal-500/30 bg-teal-500/5 px-3 py-2.5">
           <FlaskConical className="h-4 w-4 text-teal-600" />
@@ -397,7 +407,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
             value={typed} onChange={(e) => { setTyped(e.target.value); if (!["bills", "claims", "unbilled", "monthly"].includes(tab)) setTab("bills"); }} />
           {typed && <button type="button" aria-label="Clear the search" className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" onClick={() => setTyped("")}><X className="h-4 w-4" /></button>}
         </div>
-        {!scancare && (
+        {!scancare && !urology && (
           <select aria-label="Clinic" className="h-10 rounded-md border bg-background px-3 text-sm" value={clinic} onChange={(e) => setClinic(e.target.value)}>
             {CLINICS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
@@ -424,7 +434,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
               <span className="rounded-full bg-red-500/20 text-red-700 dark:text-red-400 text-xs font-semibold px-1.5 py-0.5">{awaiting}</span>
             )}
           </TabsTrigger>
-          {!scancare && !patientIdFilter && <TabsTrigger value="monthly" className="gap-1.5" data-tour-id="billing-monthly-tab">
+          {!scancare && !urology && !patientIdFilter && <TabsTrigger value="monthly" className="gap-1.5" data-tour-id="billing-monthly-tab">
             Monthly billing{monthlyCount > 0 && <span className="rounded-full bg-indigo-500/20 px-1.5 py-0.5 text-xs font-semibold text-indigo-800 dark:text-indigo-300">{monthlyCount}</span>}
           </TabsTrigger>}
           {scancare && <TabsTrigger value="report" data-tour-id="scancare-report-tab">Daily sales report</TabsTrigger>}
@@ -639,7 +649,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           </>}
           </>}
         </TabsContent>
-        {!scancare && <TabsContent value="monthly"><MonthlyBilling term={term} openPatient={monthlyPatient} /></TabsContent>}
+        {!scancare && !urology && <TabsContent value="monthly"><MonthlyBilling term={term} openPatient={monthlyPatient} /></TabsContent>}
         {/* Search any patient and read their whole account, including bills
             from before go-live. The Bills worklist deliberately hides those. */}
         <TabsContent value="history" className="space-y-4">
@@ -678,7 +688,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
           billing work off the screen. Rooms first: the charge resolves
           bed -> room -> ward, so the room rate is what almost every bed bills
           at, and the ward card sets the fallback for rooms with none. */}
-      {!scancare && <div className="space-y-3 pt-2">
+      {!scancare && !urology && <div className="space-y-3 pt-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Rate configuration
         </p>
@@ -690,5 +700,16 @@ export default function HospitalBilling({ inBooks = false, scancare = false, emb
   );
   // Inside Finance, render within the Roy Books shell so switching Control Tower ↔ Billing & Cashier stays in the
   // same frame (it used to jump out to a standalone page). Cashiers still open /hospital/billing on its own.
+  if (urology && uroAccess.isSuccess && !uroAccess.data?.granted) {
+    return (
+      <div className="mx-auto max-w-lg py-16">
+        <Card><CardContent className="flex flex-col items-center gap-3 p-8 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted"><Lock className="h-6 w-6 text-muted-foreground" /></div>
+          <p className="text-lg font-semibold">The Urology department is not open to your account</p>
+          <p className="text-sm text-muted-foreground">An admin gives it to each person on User Access.</p>
+        </CardContent></Card>
+      </div>
+    );
+  }
   return inBooks ? <BooksShell title="Billing & Cashier">{body}</BooksShell> : body;
 }

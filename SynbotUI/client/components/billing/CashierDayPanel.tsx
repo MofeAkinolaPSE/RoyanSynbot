@@ -73,10 +73,10 @@ function EntitySplit({ byEntity }: { byEntity: Dict }) {
   const ents = Object.keys(byEntity ?? {});
   if (ents.length < 2) return null;
   return (
-    <div className="grid gap-2 text-xs sm:grid-cols-2">
+    <div className={`grid gap-2 text-xs ${ents.length > 2 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
       {ents.map((e) => (
         <div key={e} className="rounded-md border px-3 py-2">
-          <p className="font-medium">{e === "SCANCARE" ? "Scancare" : "Royan Hospital"}</p>
+          <p className="font-medium">{e === "SCANCARE" ? "Scancare" : e === "UROLOGY" ? "Urology" : "Royan Hospital"}</p>
           <p className="text-muted-foreground">{METHODS.filter((m) => N(byEntity[e][m.key]) > 0).map((m) => `${m.label} ${money(byEntity[e][m.key])}`).join(" · ") || "Nothing"}</p>
         </div>
       ))}

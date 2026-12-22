@@ -143,7 +143,7 @@ def _run(source_type: str, source_id: Any, fn: Callable, *, actor: str, automati
 
 # Which company's books an operational record belongs to. Scancare (imaging) is a separate business with its own
 # books; a hospital bill carries its company (royan_billing.entity), and a payment / discount / waiver follows its bill.
-ENTITY_CODES = {"ROYAN": None, "SCANCARE": "SCN"}
+ENTITY_CODES = {"ROYAN": None, "SCANCARE": "SCN", "UROLOGY": "CLF"}    # urology: its own company (migration 367)
 _BILL_SOURCES = ("BILL", "BILL_DISCOUNT", "BILL_WAIVER", "BILL_WRITEOFF", "BILL_VOID")
 _PAYMENT_SOURCES = ("PAYMENT", "PAYMENT_VOID")
 
@@ -232,8 +232,8 @@ def _post_claim_payment(conn, ctx, s, payload, claim_id):
         "customer_id": inv["customer_id"], "receipt_date": d, "method": "TRANSFER", "bank_account_id": bank_id, "amount": amount,
         "reference": c.get("authorisation_code"), "notes": f"HMO claim {ref} paid ({c.get('hmo_provider') or 'HMO'})",
         # the hospital's receipt series (RHR- / Scancare SCR-), not a separate Roy Books series
-        "receipt_number": q1(conn, "SELECT generate_scancare_receipt_number() AS n" if _bill(conn, c["billing_id"]).get("entity") == "SCANCARE"
-                             else "SELECT generate_receipt_number() AS n")["n"],
+        "receipt_number": q1(conn, "SELECT %s() AS n" % {"SCANCARE": "generate_scancare_receipt_number", "UROLOGY": "generate_urology_receipt_number"}
+                             .get(_bill(conn, c["billing_id"]).get("entity"), "generate_receipt_number"))["n"],
         "allocations": [{"invoice_id": str(inv["id"]), "amount": amount}], "confirm_duplicate": True,
         "source_type": "CLAIM_PAYMENT", "source_id": str(c["id"])})
     return ("POSTED", ref, d, "RECEIPT", str(r["id"]), f"Receipt {r['receipt_number']} from the HMO")

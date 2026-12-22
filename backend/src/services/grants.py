@@ -77,9 +77,24 @@ def has(user: Dict[str, Any], key: str) -> bool:
     return key == "prices" and all_prices(_roles(user), _mine(user))
 
 
+def urology_prices(user: Dict[str, Any]) -> bool:
+    """Urology's own service prices (client, 22 Dec 2026): whoever was given the Urology department on User Access,
+    unless their own prices were switched off."""
+    if OFF_OWN in set(_mine(user)):
+        return False
+    try:
+        from src.fin.db import tx
+        from src.services.clinical_access import is_granted
+        with tx() as conn:
+            return is_granted(conn, str(user.get("sub") or ""))
+    except Exception:
+        return False
+
+
 def mine(user: Dict[str, Any]) -> Dict[str, Any]:
     g, r = _mine(user), _roles(user)
-    return {"grants": g, "prices": all_prices(r, g), "own_prices": own_prices(r, g), "own_lists": own_lists(r)}
+    lists = own_lists(r) + (["urology's service prices"] if urology_prices(user) else [])
+    return {"grants": g, "prices": all_prices(r, g), "own_prices": own_prices(r, g) or "urology's service prices" in lists, "own_lists": lists}
 
 
 def require_prices(user: Dict[str, Any], own: Iterable[str] = ()) -> None:

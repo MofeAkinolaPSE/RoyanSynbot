@@ -1050,6 +1050,7 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
 
 
 def _billing_company(conn, entity_id: str) -> str:
-    """royan_billing.entity for a legal entity: Scancare's books (code SCN) hold SCANCARE bills, everything else ROYAN."""
+    """royan_billing.entity for a legal entity: Scancare's books (code SCN) hold SCANCARE bills, urology's (CLF) UROLOGY
+    bills, everything else ROYAN."""
     r = q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,))
-    return "SCANCARE" if (r or {}).get("code") == "SCN" else "ROYAN"
+    return {"SCN": "SCANCARE", "CLF": "UROLOGY"}.get((r or {}).get("code"), "ROYAN")

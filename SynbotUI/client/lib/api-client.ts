@@ -696,6 +696,8 @@ export const api = {
     /** Role-scoped landing summary (403 if not entitled). */
     summary: () => fetchRaw<any>("/clinical-followup/summary"),
     dashboard: () => fetchRaw<any>("/clinical-followup/dashboard"),
+    /** The urology desk (22 Dec 2026): today's urology patients, urology's money today, and the follow-up tiles. */
+    urologyToday: () => fetchRaw<any>("/clinical-followup/urology/today"),
     patients: {
       search: (q: string) => fetchRaw<{ patients: any[] }>(`/clinical-followup/patients/search?q=${encodeURIComponent(q)}`),
       summary: (id: number | string) => fetchRaw<any>(`/clinical-followup/patients/${id}/summary`),
@@ -2057,11 +2059,12 @@ export const api = {
         fetchRaw<any>('/coverage/hmos/' + hmo_id + '/plans' + (activeOnly ? '' : '?active_only=false')),
       createPlan: (hmo_id: number | string, p: Record<string, any>) =>
         sendJson<any>('/coverage/hmos/' + hmo_id + '/plans', 'POST', p),
-      services: (params?: { category?: string; q?: string; limit?: number } | string) => {
+      services: (params?: { category?: string; q?: string; limit?: number; company?: 'UROLOGY' } | string) => {
         // Legacy call sites passed a bare category string.
         const p = typeof params === 'string' ? { category: params } : (params ?? {});
         const qs = new URLSearchParams();
         if (p.category) qs.set('category', p.category);
+        if (typeof params !== 'string' && params?.company) qs.set('company', params.company);
         if (p.q) qs.set('q', p.q);
         if (p.limit) qs.set('limit', String(p.limit));
         const s = qs.toString();

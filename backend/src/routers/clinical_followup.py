@@ -31,6 +31,16 @@ def get_access(request: Request):
     return access.access_state(request)
 
 
+# ─── The urology department's day (client, 22 Dec 2026) ──────────────────────
+@router.get("/urology/today")
+def urology_today(ctx: Dict[str, Any] = Ctx):
+    """Today's urology patients in the order they came, the day's money on urology's own bills, and the follow-up
+    dashboard of the minutes (stents overdue and due this week, investigations awaited and overdue, ready for the
+    doctor, patients to call, unable to reach, completed this week)."""
+    from src.services import urology
+    return urology.today(ctx)
+
+
 # ─── Gated landing summary (proves server-side enforcement) ──────────────────
 @router.get("/summary")
 def get_summary(ctx: Dict[str, Any] = Depends(access.require_clinical_access)):

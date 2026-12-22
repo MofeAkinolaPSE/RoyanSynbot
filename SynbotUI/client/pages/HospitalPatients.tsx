@@ -105,6 +105,8 @@ export default function HospitalPatients() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
   const [payer, setPayer] = useState<Payer>(EMPTY_PAYER);
+  // The main front desk registers urology patients too (22 Dec 2026): the same Royan number, with the urology tag
+  const [uroTag, setUroTag] = useState(false);
   const [cprsMrn, setCprsMrn] = useState<string | null>(null);
 
   // Hospital KPIs
@@ -159,7 +161,7 @@ export default function HospitalPatients() {
   useEffect(() => { if (fromFrontDesk) setDialogOpen(true); }, [fromFrontDesk]);
   const registerMut = useMutation({
     mutationFn: async () => {
-      const body = { ...form, ...payerFields(payer) } as any;
+      const body = { ...form, ...payerFields(payer), ...(uroTag && { registered_entity: "UROLOGY" }) } as any;
       const r: any = await api.hospital.patients.register(body);
       if (!r?.duplicate) return r;   // someone like them is on file: say who, and register only when told to
       const who = (r.matches ?? []).map((m: any) => `${m.name} (${m.mrn})${m.date_of_birth ? `, born ${m.date_of_birth}` : ""}`).join("\n");
@@ -172,6 +174,7 @@ export default function HospitalPatients() {
       setDialogOpen(false);
       setForm({ ...emptyForm });
       setPayer(EMPTY_PAYER);
+      setUroTag(false);
       void qc.invalidateQueries({ queryKey: ["patients-search"] });
       if (fromFrontDesk && res?.patient?.id) navigate("/hospital/front-desk", { state: { prefillPatient: res.patient } });
     },
@@ -288,7 +291,7 @@ export default function HospitalPatients() {
                     onClick={() => setCprsMrn(p.mrn)}
                   >
                     <TableCell className="font-mono text-xs font-semibold text-primary"><Mrn v={p.mrn} /></TableCell>
-                    <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}</TableCell>
+                    <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}{(p as any).registered_entity === "UROLOGY" && <Badge variant="outline" className="ml-1.5 border-teal-600/50 text-[10px] text-teal-700 dark:text-teal-300">Urology</Badge>}</TableCell>
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
                     <TableCell className="text-sm">
@@ -353,7 +356,7 @@ export default function HospitalPatients() {
                     onClick={() => setCprsMrn(p.mrn)}
                   >
                     <TableCell className="font-mono text-xs font-semibold text-primary"><Mrn v={p.mrn} /></TableCell>
-                    <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}</TableCell>
+                    <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}{(p as any).registered_entity === "UROLOGY" && <Badge variant="outline" className="ml-1.5 border-teal-600/50 text-[10px] text-teal-700 dark:text-teal-300">Urology</Badge>}</TableCell>
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
                     <TableCell className="text-sm">{p.phone || "—"}</TableCell>
@@ -455,6 +458,10 @@ export default function HospitalPatients() {
             <div className="col-span-2 space-y-1">
               <Label>Who pays</Label>
               <PayerChooser value={payer} onChange={setPayer} monthly />
+              <label className="flex items-center gap-2 pt-1 text-sm">
+                <input type="checkbox" className="h-4 w-4" checked={uroTag} onChange={(e) => setUroTag(e.target.checked)} />
+                A urology patient <span className="text-xs text-muted-foreground">(the urology tag; they keep the same hospital number)</span>
+              </label>
             </div>
             <div className="space-y-1">
               <Label>Next of Kin Name</Label>

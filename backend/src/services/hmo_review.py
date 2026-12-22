@@ -248,7 +248,7 @@ def off_price(encounter_id: int) -> List[Dict[str, Any]]:
     out = []
     with tx() as conn:
         enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
-        for bid in _joinable(conn, encounter_id, "ROYAN") if enc else []:
+        for bid in [b for ent in ("ROYAN", "UROLOGY") for b in _joinable(conn, encounter_id, ent)] if enc else []:
             rows = q(conn, "SELECT * FROM royan_bill_items WHERE billing_id=%s ORDER BY id", (bid,))
             was = [_f(r["unit_price"]) for r in rows]
             lines = [{"description": r["description"], "now": w, "hmo_price": _f(r["unit_price"])}
@@ -281,7 +281,7 @@ def price_sweep() -> int:
     with tx() as conn:
         visits = [int(r["encounter_id"]) for r in q(conn, """
             SELECT DISTINCT b.encounter_id FROM royan_billing b JOIN royan_encounters e ON e.id = b.encounter_id
-            WHERE b.external_source IS NULL AND b.entity = 'ROYAN' AND b.status IN ('pending', 'disputed') AND b.billed_at > now() - interval '60 days'
+            WHERE b.external_source IS NULL AND b.entity IN ('ROYAN', 'UROLOGY') AND b.status IN ('pending', 'disputed') AND b.billed_at > now() - interval '60 days'
               AND b.billed_at < now() - interval '2 minutes' AND e.external_source IS NULL
               AND (e.payer_type IN ('hmo', 'staff') OR EXISTS (SELECT 1 FROM royan_patient_insurance i WHERE i.patient_id = e.patient_id AND i.is_primary AND i.status = 'active'))
               AND NOT EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void')""")]

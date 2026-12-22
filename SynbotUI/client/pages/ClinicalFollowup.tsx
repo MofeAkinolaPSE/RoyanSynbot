@@ -1,6 +1,7 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import {
   ClipboardList, Loader2, Lock, Clock, CheckCircle2, PhoneCall, Activity, AlertTriangle,
   Plus, Search, FlaskConical, ScanLine, X, Settings as SettingsIcon, Wallet, Send, FileStack,
@@ -81,8 +82,10 @@ function Stat({ icon: Icon, label, value, tone }: { icon: any; label: string; va
 export default function ClinicalFollowup() {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const [view, setView] = useState<"episodes" | "stents">("episodes");
-  const [queue, setQueue] = useState<string>("waiting");
+  // The urology dashboard's tiles open a list straight away (?view=stents&stents=overdue, ?queue=ready), 22 Dec 2026
+  const [params] = useSearchParams();
+  const [view, setView] = useState<"episodes" | "stents">(params.get("view") === "stents" ? "stents" : "episodes");
+  const [queue, setQueue] = useState<string>(() => QUEUES.some((x) => x.key === params.get("queue")) ? params.get("queue")! : "waiting");
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
   const [newOpen, setNewOpen] = useState(false);
@@ -92,7 +95,7 @@ export default function ClinicalFollowup() {
   const finQ = useQuery({ queryKey: ["cf-finance"], queryFn: () => api.clinicalFollowup.finance.summary(), retry: false });
   const postMut = useMutation({
     mutationFn: () => api.clinicalFollowup.finance.postToLedger(),
-    onSuccess: (d: any) => { toast({ title: d.posted > 0 ? `Posted ${d.posted} charge(s) to the CLF ledger` : "Nothing new to post", description: d.posted > 0 ? `₦${Number(d.total).toLocaleString()}` : undefined }); qc.invalidateQueries({ queryKey: ["cf-finance"] }); },
+    onSuccess: (d: any) => { toast({ title: d.posted > 0 ? `Posted ${d.posted} charge(s) to Urology Books` : "Nothing new to post", description: d.posted > 0 ? `₦${Number(d.total).toLocaleString()}` : undefined }); qc.invalidateQueries({ queryKey: ["cf-finance"] }); },
     onError: (e: any) => toast({ title: "Could not post", description: e.message, variant: "destructive" }),
   });
   const denied = (dashQ.error as any)?.status === 403;
@@ -107,10 +110,10 @@ export default function ClinicalFollowup() {
       <div className="mx-auto max-w-lg py-16">
         <Card><CardContent className="flex flex-col items-center gap-3 p-8 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted"><Lock className="h-6 w-6 text-muted-foreground" /></div>
-          <p className="text-lg font-semibold">Clinical Follow-up is not enabled for your account</p>
+          <p className="text-lg font-semibold">The Urology department is not open to your account</p>
           <p className="text-sm text-muted-foreground">
-            This module is switched on per user on the User Access page. Ask an administrator to grant you access —
-            holding the admin role alone does not open it.
+            It is switched on for each person on the User Access page. Ask an administrator to give it to you.
+            Holding the admin role alone does not open it.
           </p>
         </CardContent></Card>
       </div>
@@ -123,7 +126,7 @@ export default function ClinicalFollowup() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={ClipboardList} title="Clinical Follow-up"
+      <PageHeader icon={ClipboardList} title="Urology follow-up & stents"
         subtitle={dashQ.data?.tenant?.organisation ? `${dashQ.data.tenant.organisation} · investigations, results & stents` : "Investigations, results & stents"}
         actions={<div className="flex items-center gap-2">
           <ShowMeHow only={["clinical-followup"]} />
@@ -146,14 +149,14 @@ export default function ClinicalFollowup() {
           <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
             <div className="flex items-center gap-2 text-sm">
               <ClipboardList className="h-4 w-4 text-primary" />
-              <span className="font-semibold">Clinical Follow-up Books</span>
-              <span className="text-xs text-muted-foreground">· its own company ({finQ.data.entity}), separate from Royan &amp; Scancare</span>
+              <span className="font-semibold">Follow-up charges</span>
+              <span className="text-xs text-muted-foreground">· in Urology Books ({finQ.data.entity}), apart from Royan &amp; Scancare</span>
             </div>
             <div className="flex flex-wrap items-center gap-6 text-sm">
               <div><span className="text-xs text-muted-foreground">Billed </span><span className="font-semibold tabular-nums">₦{Number(finQ.data.billed ?? 0).toLocaleString()}</span></div>
               <div><span className="text-xs text-muted-foreground">Paid </span><span className="font-semibold tabular-nums">₦{Number(finQ.data.paid ?? 0).toLocaleString()}</span></div>
               <div><span className="text-xs text-muted-foreground">Outstanding </span><span className={cn("font-semibold tabular-nums", Number(finQ.data.outstanding ?? 0) > 0 && "text-amber-600")}>₦{Number(finQ.data.outstanding ?? 0).toLocaleString()}</span></div>
-              <Button size="sm" variant="outline" className="h-8" disabled={postMut.isPending} onClick={() => postMut.mutate()} title="Post billed charges into the Clinical Follow-up general ledger">
+              <Button size="sm" variant="outline" className="h-8" disabled={postMut.isPending} onClick={() => postMut.mutate()} title="Post billed charges into Urology's books">
                 {postMut.isPending ? "Posting…" : "Post to books"}
               </Button>
             </div>
@@ -166,7 +169,7 @@ export default function ClinicalFollowup() {
         <button onClick={() => setView("stents")} className={cn("rounded px-3 py-1", view === "stents" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>Stent registry</button>
       </div>
 
-      {view === "stents" ? <StentRegistry /> : (<>
+      {view === "stents" ? <StentRegistry initial={params.get("stents") ?? undefined} /> : (<>
       <div className="flex flex-wrap items-center gap-2">
         {QUEUES.map((qd) => (
           <button key={qd.key} onClick={() => setQueue(qd.key)}
@@ -245,7 +248,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle>Clinical Follow-up settings</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Urology follow-up settings</DialogTitle></DialogHeader>
         {q.isLoading ? <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
           <div className="space-y-3 py-1">
             <div className="space-y-1"><Label className="text-xs">Stent reminder days before removal</Label>
@@ -371,7 +374,7 @@ function EpisodePanel({ episodeId, onClose }: { episodeId: number; onClose: () =
             {/* Charges — the module's own books (CLF), kept out of Royan's and Scancare's. */}
             <section>
               <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-semibold">Charges <span className="font-normal text-muted-foreground">· Clinical Follow-up Books</span></h3>
+                <h3 className="text-sm font-semibold">Charges <span className="font-normal text-muted-foreground">· Urology Books</span></h3>
                 <div className="flex gap-1.5">
                   <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setPayOpen(true)}><Wallet className="mr-1 h-3 w-3" />Record payment</Button>
                   <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setChargeOpen(true)}><Plus className="mr-1 h-3 w-3" />Record charge</Button>
@@ -952,7 +955,7 @@ function RecordCharge({ episodeId, onClose, onDone }: { episodeId: number; onClo
   const [f, setF] = useState({ description: "", amount: "" });
   const m = useMutation({
     mutationFn: () => api.clinicalFollowup.finance.addCharge(episodeId, { description: f.description.trim(), amount: Number(f.amount) || 0 }),
-    onSuccess: () => { toast({ title: "Charge recorded in the Clinical Follow-up books" }); onDone(); },
+    onSuccess: () => { toast({ title: "Charge recorded in Urology Books" }); onDone(); },
     onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
   });
   return (
@@ -962,7 +965,7 @@ function RecordCharge({ episodeId, onClose, onDone }: { episodeId: number; onClo
         <div className="space-y-3 py-1">
           <div className="space-y-1"><Label className="text-xs">Service / description</Label><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="e.g. Follow-up consultation" /></div>
           <div className="space-y-1"><Label className="text-xs">Amount (₦)</Label><Input type="number" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></div>
-          <p className="text-xs text-muted-foreground">Posts to the module's own books (Clinical Follow-up / CLF), not Royan's or Scancare's.</p>
+          <p className="text-xs text-muted-foreground">Posts to Urology Books (CLF), not Royan's or Scancare's.</p>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -984,10 +987,10 @@ const DUE_BADGE: Record<string, string> = {
   removed: "bg-slate-500/10 text-slate-600 border-slate-500/30", exchanged: "bg-slate-500/10 text-slate-600 border-slate-500/30",
 };
 
-function StentRegistry() {
+function StentRegistry({ initial }: { initial?: string }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const [filter, setFilter] = useState("in_situ");
+  const [filter, setFilter] = useState(() => STENT_FILTERS.some((f) => f.key === initial) ? initial! : "in_situ");
   const [openId, setOpenId] = useState<number | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const listQ = useQuery({ queryKey: ["cf-stents", filter], queryFn: () => api.clinicalFollowup.stents.list(filter) });
@@ -1204,7 +1207,7 @@ function PayDialog({ patientId, onClose, onDone }: { patientId: number; onClose:
               </select></div>
           </div>
           <div className="space-y-1"><Label className="text-xs">Reference</Label><Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Optional" /></div>
-          <p className="text-xs text-muted-foreground">Allocated oldest-first to this patient's posted charges, in the Clinical Follow-up books. Post charges to the books first.</p>
+          <p className="text-xs text-muted-foreground">Allocated oldest-first to this patient's posted charges, in Urology Books. Post charges to the books first.</p>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

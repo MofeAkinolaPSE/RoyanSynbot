@@ -78,6 +78,8 @@ class ServiceUpdate(BaseModel):
     category: Optional[str] = None
     base_price: Optional[float] = Field(None, ge=0)
     is_active: Optional[bool] = None
+    # who bills it: "UROLOGY" (urology's own bill and books, 22 Dec 2026) or "" for Royan
+    company: Optional[str] = Field(None, pattern="^(UROLOGY)?$")
 
 
 class PatientInsuranceCreate(BaseModel):
@@ -240,6 +242,7 @@ def list_services(
     category: Optional[str] = Query(None),
     q: Optional[str] = Query(None),
     limit: int = Query(500, ge=1, le=2000),
+    company: Optional[str] = Query(None, pattern="^UROLOGY$", description="only the services a company bills (urology's own)"),
     user=Depends(verify_jwt),
 ):
     """The service catalogue, with a count of negotiated payer rates per row.
@@ -253,6 +256,8 @@ def list_services(
         query = query.eq("category", category)
     if q:
         query = query.ilike("name", f"%{q.strip()}%")
+    if company:
+        query = query.eq("company", company)
     result = query.limit(limit).execute()
     services = result.data or []
 
@@ -426,18 +431,24 @@ def create_service(payload: ServiceCreate, user=Depends(require_role(*_TERMS_EDI
 
 @router.patch("/services/{service_id}")
 def update_service(service_id: int, payload: ServiceUpdate, user=Depends(verify_jwt)):
-    from src.services.grants import require_prices
-    require_prices(user)      # an admin or Can change prices (22 Dec 2026)
     """Price/edit an existing catalog row — the seeded rows (CONSULT-GEN etc.)
     ship with base_price=0, and there was previously no way to fix that
-    short of deleting and re-adding under a now-conflicting service_code."""
-    existing = db.table(TABLE_SERVICE_CATALOG).select("id").eq("id", service_id).limit(1).execute()
+    short of deleting and re-adding under a now-conflicting service_code.
+    An admin or Can change prices (22 Dec 2026); urology's own services also whoever has the Urology department.
+    Which company bills a service (Royan or urology) only an admin or Can change prices decides."""
+    from src.services.grants import require_prices, urology_prices
+    existing = db.table(TABLE_SERVICE_CATALOG).select("id,company").eq("id", service_id).limit(1).execute()
     if not existing.data:
         raise HTTPException(status_code=404, detail=f"Service {service_id} not found")
 
     updates = payload.model_dump(exclude_none=True)
     if not updates:
         raise HTTPException(status_code=422, detail="No fields to update")
+    if "company" in updates:
+        updates["company"] = updates["company"] or None
+        require_prices(user)
+    elif not (existing.data[0].get("company") == "UROLOGY" and urology_prices(user)):
+        require_prices(user)
 
     try:
         result = db.table(TABLE_SERVICE_CATALOG).update(updates).eq("id", service_id).execute()

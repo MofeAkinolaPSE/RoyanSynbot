@@ -150,9 +150,12 @@ def _num(value, default: float = 0.0) -> float:
         return default
 
 
+_COMPANY_NAME = {"ROYAN": "hospital", "SCANCARE": "Scancare", "UROLOGY": "Urology"}
+
+
 def _generate_bill_number(entity: str = "ROYAN") -> str:
-    """Royan bills RHB-YYYY-nnnnnn; Scancare (its own company) SCB-YYYY-nnnnnn, so neither sequence has gaps."""
-    fn = "generate_scancare_bill_number" if entity == "SCANCARE" else "generate_bill_number"
+    """Royan bills RHB-YYYY-nnnnnn; Scancare (its own company) SCB-YYYY-nnnnnn, urology URB-YYYY-nnnnnn, so no sequence has gaps."""
+    fn = {"SCANCARE": "generate_scancare_bill_number", "UROLOGY": "generate_urology_bill_number"}.get(entity, "generate_bill_number")
     result = db.rpc(fn, {}).execute()
     if result.data:
         row = result.data[0]
@@ -734,8 +737,8 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
     # Guard it here so a card payment can never exceed the balance (the books posting then
     # allocates that existing credit to this bill — see fin/wallet.py + fin/integrations.py).
     if payload.payment_method == "wallet":
-        if (bill.get("entity") or "ROYAN") == "SCANCARE":
-            raise HTTPException(status_code=409, detail="The patient card is for hospital services; a Scancare bill is paid directly.")
+        if (bill.get("entity") or "ROYAN") != "ROYAN":
+            raise HTTPException(status_code=409, detail=f"The patient card is for hospital services; a {_COMPANY_NAME.get(bill.get('entity'), 'Scancare')} bill is paid directly.")
         from src.fin.db import tx as _fin_tx
         from src.fin.context import resolve_entity as _resolve_entity
         from src.fin import wallet as _wallet
@@ -875,8 +878,8 @@ def payment_from_card(payment_id: int, user=Depends(require_role("admin", "finan
     if (p.get("status") or "posted") == "void" or p.get("external_source") or (p.get("payment_method") or "") in ("wallet", "waiver", "hmo"):
         raise HTTPException(status_code=409, detail="Only a standing cash, POS or transfer receipt can be moved to the patient card")
     bill = _get_bill(int(p["billing_id"]))
-    if (bill.get("entity") or "ROYAN") == "SCANCARE":
-        raise HTTPException(status_code=409, detail="The patient card is for hospital services; a Scancare bill is paid directly.")
+    if (bill.get("entity") or "ROYAN") != "ROYAN":
+        raise HTTPException(status_code=409, detail=f"The patient card is for hospital services; a {_COMPANY_NAME.get(bill.get('entity'), 'Scancare')} bill is paid directly.")
     if bill["status"] in ("void", "waived", "written_off") or bill.get("discount_status") == "pending":
         raise HTTPException(status_code=409, detail="This bill cannot take a payment now")
     amount = _num(p.get("amount"))
@@ -1137,7 +1140,7 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             items.append(d)
     if not items:
         raise HTTPException(status_code=422, detail="A bill needs at least one line. To cancel it entirely, void it.")
-    if (bill.get("entity") or "ROYAN") == "ROYAN" and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
+    if (bill.get("entity") or "ROYAN") in ("ROYAN", "UROLOGY") and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
         from src.services.stage_billing import _at_visit_prices
         with _tx() as conn:
             _at_visit_prices(conn, {"id": bill["encounter_id"], "patient_id": bill["patient_id"]}, [i for i in items if not i.get("own_price")])
@@ -1672,7 +1675,7 @@ def _lines_from_sums(bill: dict) -> list[dict]:
 def _card_on_invoice(bill: dict, payments: list[dict]) -> Optional[dict]:
     """The patient's card beside the bill (client, 19 Dec 2026): what is on it now and what these bills took from it.
     None when there is nothing to say, or the bill is Scancare's (the card is for the hospital)."""
-    if (bill.get("entity") or "ROYAN") == "SCANCARE" or not bill.get("patient_id"):
+    if (bill.get("entity") or "ROYAN") != "ROYAN" or not bill.get("patient_id"):
         return None
     from src.fin import wallet as _wallet
     from src.fin.context import resolve_entity as _resolve_entity
@@ -2286,7 +2289,7 @@ class DiscountDecision(BaseModel):
 def _generate_receipt_number(entity: str = "ROYAN") -> Optional[str]:
     """Hospital receipt number (Scancare's own SCR- series for Scancare bills). Best-effort: a payment must never fail
     because numbering did, but a missing number is visible rather than silently faked."""
-    fn = "generate_scancare_receipt_number" if entity == "SCANCARE" else "generate_receipt_number"
+    fn = {"SCANCARE": "generate_scancare_receipt_number", "UROLOGY": "generate_urology_receipt_number"}.get(entity, "generate_receipt_number")
     try:
         result = db.rpc(fn, {}).execute()
         if result.data:

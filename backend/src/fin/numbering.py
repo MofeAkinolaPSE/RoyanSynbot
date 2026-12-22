@@ -60,7 +60,7 @@ def last_invoice(conn, entity_id: str) -> Optional[Dict[str, Any]]:
                       ORDER BY i.created_at DESC LIMIT 1""", (entity_id,))
     # The latest hospital bill of this company (incl. the Hope history) - a bill is the hospital's invoice, whether or
     # not it has been posted to the books yet. Sage's register is no longer the reference.
-    company = "SCANCARE" if (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code") == "SCN" else "ROYAN"
+    company = {"SCN": "SCANCARE", "CLF": "UROLOGY"}.get((q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code"), "ROYAN")
     bill = q1(conn, """SELECT b.bill_number AS number, b.billed_at::date AS date, b.subtotal AS total, b.id::text AS id,
                               b.billed_at,
                               NULLIF(trim(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')), '') AS customer
@@ -87,8 +87,8 @@ def last_invoice(conn, entity_id: str) -> Optional[Dict[str, Any]]:
 def next_bill_number_preview(conn, entity_id: str) -> str:
     """The number the next hospital bill of this company will take - RHB-YYYY-nnnnnn (Royan) or SCB-YYYY-nnnnnn
     (Scancare), the same series generate_bill_number() / generate_scancare_bill_number() issue. Nothing is reserved."""
-    scn = (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code") == "SCN"
-    seq, prefix = ("scancare_bill_seq", "SCB") if scn else ("royan_bill_seq", "RHB")
+    code = (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code")
+    seq, prefix = {"SCN": ("scancare_bill_seq", "SCB"), "CLF": ("urology_bill_seq", "URB")}.get(code, ("royan_bill_seq", "RHB"))
     if not q1(conn, "SELECT to_regclass(%s) AS r", (f"public.{seq}",))["r"]:
         return next_preview(conn, entity_id, "SALES_INVOICE")
     s = q1(conn, f"SELECT last_value, is_called, to_char(now(), 'YYYY') AS y FROM public.{seq}")

@@ -269,6 +269,24 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Daily sales report", "Everything sold and received on a day: each client, service, payer and who sent them, with cash, POS and transfer totals. Choose the day or a range, then Print or Download for Excel."),
     tab("End of day", "Your takings split into Cash, POS and Transfer. Count them and press Submit my count. Accounts then review it."),
   ] },
+  // The Urology department (client, 22 Dec 2026)
+  "/urology": { title: "Urology", summary: "The urology desk: today's patients, urology's money, and the follow-ups and stents due.", steps: [
+    s("Arrive a patient", "Find the patient, choose who pays, the doctor (urology doctors first) and what they came for. The visit opens at the Urology clinic, the urology consultation goes on urology's own bill, and the patient shows on the doctor's dashboard.", { anchor: "uro-arrive" }),
+    s("Register a patient", "Somebody new gets the same Royan hospital number as everyone else, with the urology tag. Arrive them straight after. The main front desk registers and arrives urology patients too.", { anchor: "uro-register" }),
+    s("Today", "Arrived, not seen yet, with the doctor, results to read, and seen. A patient is red on the list until the doctor begins, and green from then on.", { anchor: "uro-today" }),
+    s("Urology's money today", "What urology billed today, what was taken on urology's bills, and what is still owed. Press one to open urology's cashier.", { anchor: "uro-money" }),
+    s("Follow-up & stents", "Overdue stents, stents due this week, investigations awaited or overdue, follow-ups ready for the doctor, patients to call or not reached, and those completed this week. Press a box to open that list.", { anchor: "uro-followup" }),
+    tab("Today's patients", "Every urology patient today, in the order they came: the doctor, who pays, where they are, and urology's bill. Press a patient to open their record."),
+    tab("Urology's prices", "Urology's own services and their prices. Type a new price and press Save; new bills use it. An admin also chooses which services are urology's."),
+  ] },
+  "/hospital/urology-billing": { title: "Urology Billing & Cashier", summary: "The hospital's cashier page, for urology's own bills and money.", steps: [
+    s("Find a patient", "Type a name, hospital number, card number, phone or bill number. Paid bills are found too.", { anchor: "billing-search" }),
+    tab("Bills", "Urology's bills only (URB-): what is on each, what is owed and what is paid. Its receipts are URR-."),
+    s("Take a payment", "Receive opens the bill with the amount filled in. Choose Cash, POS or Transfer. The patient card is for hospital services, so a urology bill is paid directly.", "table:Patient Due"),
+    tab("HMO Claims", "Urology's bills that an HMO pays, signed or not."),
+    tab("Awaiting Generation", "Urology visits with something ordered and not billed yet. Bill the orders puts urology's items on urology's bill."),
+    tab("End of day", "Your takings split into Cash, POS and Transfer. Count them and press Submit my count. Accounts then review it."),
+  ] },
   "/hospital/hmo": { title: "HMO Desk & Coverage", summary: "Today's HMO patients, claims forms, approvals, and each HMO's prices.", steps: [
     tab("HMO Desk", "Four boxes: On the queue now, Still to sign, Signed, and Approvals to answer. Press one to see its patients, and a patient to see the services, bills and the signature."),
     s("When the patient signs", "The claim is settled: billed, signed and what the HMO owes. Nobody confirms it again. Earlier visits never signed for are offered with the same signature.", "HMO Desk"),

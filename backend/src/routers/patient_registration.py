@@ -65,9 +65,9 @@ class PatientCreate(BaseModel):
     payer_scheme_id: Optional[int] = None
     # Pays privately, once a month: everything goes on a running tab (services/monthly_billing)
     monthly_billing: bool = False
-    # Where the patient was registered: ROYAN (hospital) or SCANCARE (its own walk-in registration). One shared
-    # record and MRN either way, so scans and images link to the same person.
-    registered_entity: Optional[str] = Field(None, pattern="^(ROYAN|SCANCARE)$")
+    # Where the patient was registered: ROYAN (hospital), SCANCARE (its own walk-in registration) or UROLOGY (the
+    # urology desk: the urology tag, 22 Dec 2026). One shared record and MRN either way.
+    registered_entity: Optional[str] = Field(None, pattern="^(ROYAN|SCANCARE|UROLOGY)$")
     external_source: Optional[str] = None
     external_id: Optional[str] = None
 

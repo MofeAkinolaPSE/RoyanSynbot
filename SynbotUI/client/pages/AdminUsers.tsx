@@ -492,10 +492,10 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
         <Label>Module access</Label>
         <div className="flex items-start justify-between gap-3 rounded-lg border p-3">
           <div className="min-w-0">
-            <p className="text-sm font-medium">Clinical Follow-up</p>
+            <p className="text-sm font-medium">Urology department</p>
             <p className="text-xs text-muted-foreground">
-              Investigations follow-up &amp; stent registry. A per-user switch — not a role. Even an admin cannot open
-              the module until it is on here.{cfChanged && <span className={cn("ml-1 font-medium", cfValue ? "text-emerald-600" : "text-red-600")}>{cfValue ? "Will turn ON" : "Will turn OFF"}</span>}
+              The urology desk and dashboard, follow-up and stents, urology's billing and cashier, Urology Books, and
+              urology's own prices. A switch for each person, not a role: even an admin cannot open it until it is on here.{cfChanged && <span className={cn("ml-1 font-medium", cfValue ? "text-emerald-600" : "text-red-600")}>{cfValue ? "Will turn ON" : "Will turn OFF"}</span>}
             </p>
           </div>
           <Switch checked={cfValue} onCheckedChange={(v) => setCfWanted(v)} disabled={grantsQ.isLoading} />

@@ -24,6 +24,7 @@ import HospitalCalendar from "./pages/HospitalCalendar";
 import ARAgingBucketDetails from "./pages/ARAgingBucketDetails";
 import HR from "./pages/HR";
 import ClinicalFollowup from "./pages/ClinicalFollowup";
+import UrologyDashboard from "./pages/UrologyDashboard";
 import Suppliers from "./pages/Suppliers";
 import AskSynbot from "./pages/AskSynbot";
 import CalendarTaskManager from "./pages/CalendarTaskManager";
@@ -178,6 +179,7 @@ const App = () => (
                 <Route path="/finance/books/setup"      element={books(<BooksSetup />)} />
                 <Route path="/hr" element={<HR />} />
                 <Route path="/clinical-followup" element={<ClinicalFollowup />} />
+                <Route path="/urology" element={<UrologyDashboard />} />
                 <Route path="/operations/suppliers" element={<Suppliers />} />
                 <Route path="/quality-control" element={<QualityControl />} />
                 <Route path="/synbot" element={<AskSynbot />} />
@@ -208,6 +210,7 @@ const App = () => (
                 <Route path="/hospital/pharmacy/inventory" element={<Inventory />} />
                 <Route path="/hospital/billing"          element={<HospitalBilling />} />
                 <Route path="/hospital/scancare-billing" element={<HospitalBilling scancare />} />
+                <Route path="/hospital/urology-billing" element={<HospitalBilling urology />} />
                 <Route path="/hospital/appointments"     element={<HospitalAppointments />} />
                 <Route path="/hospital/hmo"              element={<HMOAdmin />} />
                 <Route path="/hospital/hmo/desk"         element={<Navigate to="/hospital/hmo?tab=desk" replace />} />
