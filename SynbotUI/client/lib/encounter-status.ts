@@ -45,6 +45,16 @@ export function encounterStatusLabel(status?: string | null): string {
   return ENCOUNTER_STATUS_LABELS[status ?? ""] ?? String(status ?? "").replace(/_/g, " ");
 }
 
+/** Before the doctor: the patient has not been seen yet. */
+export const NOT_SEEN_STATUSES = ["patient_registered", "triaged", "nurse_assessment", "called"];
+
+/** A queue row's colour, as on Dr M (urology head, 22 Dec 2026): red until the doctor begins, green from then on.
+ *  A visit only for the lab, a scan or the pharmacy never sees a doctor, so it keeps no colour. */
+export function seenTint(status?: string | null, purpose?: string | null): string {
+  if (!status || ["lab", "scan", "investigation", "pharmacy", "immunisation"].includes(purpose ?? "")) return "";
+  return NOT_SEEN_STATUSES.includes(status) ? "row-not-seen" : "row-seen";
+}
+
 export const ENCOUNTER_STATUS_FALLBACK_COLOR =
   "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30";
 

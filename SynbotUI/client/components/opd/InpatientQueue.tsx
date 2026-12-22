@@ -4,7 +4,7 @@ import { useFind } from "@/components/shared/FindBox";
 import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
 import { HopeCarryOver } from "@/components/wards/HopeCarryOver";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { BedDouble, Loader2, AlertTriangle, Receipt, LogOut, BellRing } from "lucide-react";
+import { BedDouble, Loader2, AlertTriangle, Receipt, LogOut, BellRing, Stethoscope } from "lucide-react";
 import { useEmergencyPanel } from "@/components/emergency/EmergencyPanel";
 import { PromptDoctorDialog } from "@/components/opd/PromptDoctorDialog";
 import { Card } from "@/components/ui/card";
@@ -39,8 +39,12 @@ export function InpatientQueue({
   onOpen,
   onDoctorNote,
   onNurseNote,
+  viewer,
 }: {
   onOpen: (row: any) => void;
+  /** A doctor's list (My Dashboard): the patients and the ward round only. Admissions, bills, the nurse's buttons and the
+   *  quick discharge stay with the nurses (urology head, 22 Dec 2026: "none of their business"). */
+  viewer?: "doctor";
   /** Consultation note — SOAP, gated, signs and locks. */
   onDoctorNote?: (row: any) => void;
   /** Nursing note — free text, not gated on a diagnosis. */
@@ -56,6 +60,7 @@ export function InpatientQueue({
   });
 
   const rows: any[] = data?.inpatients ?? [];
+  const doctor = viewer === "doctor";
   const find = useFind("Find a patient: name, MRN, card, ward or bed");
   const shown = find.only(rows);
 
@@ -87,24 +92,24 @@ export function InpatientQueue({
 
   return (
     <div className="space-y-3">
-      <AdmissionRequestsCard onAdmitted={(r) => setOpenAfterAdmit(Number(r.encounter_id))} />
+      {!doctor && <AdmissionRequestsCard onAdmitted={(r) => setOpenAfterAdmit(Number(r.encounter_id))} />}
       {/* on the ward since before the switch: they join the list below once confirmed into their bed (client, 16 Dec 2026) */}
-      <HopeCarryOver />
+      {!doctor && <HopeCarryOver />}
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline" className="gap-1.5">
           <BedDouble className="h-3 w-3" /> {rows.length} admitted
         </Badge>
-        {Number(data?.running_total) > 0 && (
+        {!doctor && Number(data?.running_total) > 0 && (
           <Badge variant="outline" className="gap-1.5 tabular-nums">
             <Receipt className="h-3 w-3" /> {naira(data.running_total)} accrued
           </Badge>
         )}
-        {Number(data?.unpriced) > 0 && (
+        {!doctor && Number(data?.unpriced) > 0 && (
           <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400">
             {data.unpriced} in an unpriced ward
           </Badge>
         )}
-        {Number(data?.stale_beds) > 0 && (
+        {!doctor && Number(data?.stale_beds) > 0 && (
           <Badge variant="outline" className="border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400">
             {data.stale_beds} bed{data.stale_beds === 1 ? "" : "s"} held after discharge
           </Badge>
@@ -122,7 +127,7 @@ export function InpatientQueue({
                 <TableHead className="whitespace-nowrap">Payer</TableHead>
                 <TableHead className="whitespace-nowrap">Admitted</TableHead>
                 <TableHead className="whitespace-nowrap">Stay</TableHead>
-                <TableHead className="whitespace-nowrap">Running bill</TableHead>
+                {!doctor && <TableHead className="whitespace-nowrap">Running bill</TableHead>}
                 <TableHead className="whitespace-nowrap">Status</TableHead>
                 <TableHead className="whitespace-nowrap">Notes</TableHead>
               </TableRow>
@@ -130,13 +135,13 @@ export function InpatientQueue({
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={doctor ? 7 : 8} className="py-8 text-center text-muted-foreground">
                     <Loader2 className="mr-2 inline h-5 w-5 animate-spin" />Loading…
                   </TableCell>
                 </TableRow>
               ) : shown.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
+                  <TableCell colSpan={doctor ? 7 : 8} className="py-8 text-center text-muted-foreground">
                     {find.term ? "Nobody on the wards matches. " : "Nobody is currently admitted. "} Patients appear here as soon as a nurse
                     places them in a bed.
                   </TableCell>
@@ -180,7 +185,7 @@ export function InpatientQueue({
                       {r.stay_nights > r.nights && <div className="text-muted-foreground">{r.nights} charged here</div>}
                     </TableCell>
 
-                    <TableCell className="whitespace-nowrap">
+                    {!doctor && <TableCell className="whitespace-nowrap">
                       <div className="text-sm font-medium tabular-nums">{naira(r.running_total)}</div>
                       {r.needs_rate ? (
                         <div className="flex items-center gap-1 text-xs text-amber-600">
@@ -192,7 +197,7 @@ export function InpatientQueue({
                           {Number(r.other_charges) > 0 && ` + ${naira(r.other_charges)}`}
                         </div>
                       )}
-                    </TableCell>
+                    </TableCell>}
 
                     <TableCell className="whitespace-nowrap">
                       {r.encounter_closed ? (
@@ -210,6 +215,12 @@ export function InpatientQueue({
                         two records must never be one button. Discharge sits here
                         too so the stay can be ended straight from the queue. */}
                     <TableCell className="whitespace-nowrap">
+                      {doctor ? (
+                        <Button size="sm" className="h-8 gap-1.5 bg-blue-600 text-white hover:bg-blue-700" disabled={!r.encounter_id || r.encounter_closed}
+                          onClick={(e) => { e.stopPropagation(); onDoctorNote ? onDoctorNote(r) : onOpen(r); }}>
+                          <Stethoscope className="h-3.5 w-3.5" /> Ward round note
+                        </Button>
+                      ) : (
                       <div className="flex items-center gap-1.5">
                         {(onDoctorNote || onNurseNote) && (
                           <NoteEntryButtons
@@ -240,6 +251,7 @@ export function InpatientQueue({
                           Discharge
                         </Button>
                       </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))

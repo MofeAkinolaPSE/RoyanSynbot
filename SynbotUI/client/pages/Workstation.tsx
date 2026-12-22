@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { ALERT_ROLES } from "@/components/AlertBanner";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, Navigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
@@ -28,7 +28,13 @@ import { cn } from "@/lib/utils";
 
 const OPS_VIEW_ROLES: RoleKey[] = ["admin", "management", "ops", "receptionist"];
 
-export default function Workstation() {
+/** A doctor's home is their own dashboard, their clinic's queue on it, from the moment they sign in (urology head, 22 Dec 2026). */
+export default function Home() {
+  const { roles } = useAuth();
+  return resolvePrimaryRole(roles) === "doctor" ? <Navigate to="/hospital/doctor" replace /> : <Workstation />;
+}
+
+function Workstation() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { roles, hiddenPages } = useAuth();

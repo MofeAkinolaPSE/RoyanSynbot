@@ -47,7 +47,8 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { AlertBanner } from "@/components/AlertBanner";
-import { ENCOUNTER_STATUS_COLORS, encounterStatusLabel } from "@/lib/encounter-status";
+import { ENCOUNTER_STATUS_COLORS, encounterStatusLabel, seenTint } from "@/lib/encounter-status";
+import { Segmented } from "@/components/shared/Segmented";
 import { doneToday } from "@/components/shared/DoneTodayCard";
 import { InpatientQueue } from "@/components/opd/InpatientQueue";
 import { BedWorkspacePanel } from "@/components/wards/BedWorkspacePanel";
@@ -692,10 +693,27 @@ export default function ClinicalQueue() {
         encounterId={Number(sheetEnc.id)} visitLabel={[sheetEnc.clinic_specialty, sheetEnc.queue_number].filter(Boolean).join(", ")} writtenBy={sheetEnc.consulting_doctor}
         offerFinish={[...WAITING_STATUSES, "consulting"].includes(sheetEnc.status as any)} />}
       {/* Header */}
+      {/* Outpatients or inpatients: the first thing on the page, large, both sides plainly buttons (urology head, 22 Dec 2026) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented size="lg" label="Outpatients or inpatients" value={queueKind} onChange={setQueueKind}
+          options={[{ value: "opd", label: "OPD · Outpatients", icon: Users }, { value: "ipd", label: "IPD · Inpatients", icon: BedDouble }]} />
+        <div className="flex flex-wrap gap-2">
+          {queueKind !== "ipd" && (
+            <Segmented label="List or Board" value={viewMode} onChange={setViewMode}
+              options={[{ value: "table", label: "List", icon: List }, { value: "board", label: "Board", icon: LayoutGrid }]} />
+          )}
+          <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching} className="h-9 gap-2">
+            <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} /> Refresh
+          </Button>
+          <Button size="sm" onClick={() => setOpenEncOpen(true)} className="h-9 gap-2">
+            <Plus className="h-3.5 w-3.5" /> Open Encounter
+          </Button>
+        </div>
+      </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">{queueKind === "ipd" ? "IPD Workspace" : "OPD Workspace"}{clinic && queueKind !== "ipd" ? ` · ${clinic} clinic` : ""}</h1>
+            <h1 className="text-3xl font-bold tracking-tight">{queueKind === "ipd" ? "Inpatient dashboard" : "Outpatient dashboard"}{clinic && queueKind !== "ipd" ? ` · ${clinic} clinic` : ""}</h1>
             <ShowMeHow only={["journey-nurse", "journey-doctor", "journey-hospital"]} />
           </div>
           <p className="text-sm text-foreground/80">{queueKind === "ipd"
@@ -707,57 +725,6 @@ export default function ClinicalQueue() {
               <button type="button" className="text-xs text-primary underline" onClick={clearClinic}>Show everyone</button>
             </p>
           )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {/* OPD / IPD. First control on the row because it changes what the
-              whole page is about, not just how it is drawn. */}
-          <div className="flex overflow-hidden rounded-lg border border-border">
-            <button
-              onClick={() => setQueueKind("opd")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors",
-                queueKind === "opd" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              <Users className="h-3.5 w-3.5" /> OPD
-            </button>
-            <button
-              onClick={() => setQueueKind("ipd")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors",
-                queueKind === "ipd" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              <BedDouble className="h-3.5 w-3.5" /> IPD
-            </button>
-          </div>
-
-          <div className={cn("flex rounded-lg border border-border overflow-hidden", queueKind === "ipd" && "hidden")}>
-            <button
-              onClick={() => setViewMode("table")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors",
-                viewMode === "table" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              <List className="h-3.5 w-3.5" /> List
-            </button>
-            <button
-              onClick={() => setViewMode("board")}
-              className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 text-xs transition-colors",
-                viewMode === "board" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" /> Board
-            </button>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching} className="gap-2">
-            <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} /> Refresh
-          </Button>
-          <Button size="sm" onClick={() => setOpenEncOpen(true)} className="gap-2">
-            <Plus className="h-3.5 w-3.5" /> Open Encounter
-          </Button>
         </div>
       </div>
 
@@ -938,7 +905,7 @@ export default function ClinicalQueue() {
                 {encounters.map(enc => (
                   <TableRow
                     key={enc.id}
-                    className="cursor-pointer hover:bg-muted/30"
+                    className={cn("cursor-pointer hover:bg-muted/30", seenTint(enc.status, enc.visit_purpose))}
                     onClick={() => enc.mrn && setCprsMrn(enc.mrn)}
                   >
                     <TableCell className="font-mono text-xs font-bold text-primary">

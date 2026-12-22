@@ -56,7 +56,9 @@ export default function StaffWorkspace() {
   return <WorkspaceView />;
 }
 
-export function WorkspaceView({ lead = [], title }: { lead?: LeadTab[]; title?: string }) {
+/** `lean`: a doctor's dashboard, without Ask (requests to the departments): the doctors asked for the bare minimum
+ *  (urology head, 22 Dec 2026). */
+export function WorkspaceView({ lead = [], title, lean = false }: { lead?: LeadTab[]; title?: string; lean?: boolean }) {
   useWorkspaceLive();
   const [params, setParams] = useSearchParams();
   const prefsQ = useQuery({ queryKey: ["ws", "prefs"], queryFn: () => api.workspace.prefs(), staleTime: 300_000 });
@@ -111,7 +113,7 @@ export function WorkspaceView({ lead = [], title }: { lead?: LeadTab[]; title?: 
             <Button size="sm" onClick={() => setNewTask({ kind: "task" })}><ListChecks className="mr-1.5 h-4 w-4" />Task</Button>
             <Button size="sm" variant="outline" onClick={() => setNewTask({ kind: "reminder" })}><AlarmClock className="mr-1.5 h-4 w-4" />Reminder</Button>
             <Button size="sm" variant="outline" onClick={() => setNewTask({ kind: "note" })}><StickyNote className="mr-1.5 h-4 w-4" />Note</Button>
-            <Button size="sm" variant="outline" onClick={() => setAsk({})}><HandHelping className="mr-1.5 h-4 w-4" />Ask</Button>
+            {!lean && <Button size="sm" variant="outline" onClick={() => setAsk({})}><HandHelping className="mr-1.5 h-4 w-4" />Ask</Button>}
             <Button size="sm" variant="outline" onClick={() => goto("messages")}><MessageSquare className="mr-1.5 h-4 w-4" />Message</Button>
             <Button size="sm" variant="outline" onClick={() => setLeaveOpen(true)}><CalendarOff className="mr-1.5 h-4 w-4" />Leave</Button>
             <div className="relative">

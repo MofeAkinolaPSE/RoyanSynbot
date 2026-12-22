@@ -22,7 +22,10 @@ type PageGuide = { title: string; summary: string; steps: WalkthroughStep[] };
 
 // What an admitted patient's panel holds: part of the IPD guide, and the panel's own guide.
 const BED_PANEL: WalkthroughStep[] = [
-  s("The patient and the bed", "The top shows the bed, the ward and who is in it, with their latest vitals. Check the allergies before you write or give anything.", "Occupant"),
+  s("The patient and the bed", "The top says who is in the bed, the ward, how long they have been in and when they were admitted. Check the allergies before you write or give anything.", { anchor: "bed-patient" }),
+  s("Folders", "Vitals, Doctors' notes, Nursing notes, Drugs, Discharge and the rest are folders: shut, each is one line; press it to open. A doctor sees the doctor's buttons and folders only; the bill and the bed stay with the nurses.", { anchor: "bed-vitals" }),
+  s("Vitals", "The latest set, small charts of temperature, pulse, blood pressure and oxygen over the stay, and every set in the table under them.", { anchor: "bed-vitals" }),
+  s("Notes", "Each note is one line: what it is, who wrote it, when, and its first words. View more opens all of it.", { anchor: "bed-doctor-notes" }),
   s("Doctor's work", "Ward round note writes today's note with the earlier ones under it. Prescribe, Order lab, Order scan, Results and Surgery are beside it, so a round is done from here without opening another page.", "Ward round note"),
   s("Prescribe for an admitted patient", "The drug goes to the pharmacy at once as a ward drug. The nurse collects it shift by shift and each issue goes on the patient's bill by itself. Write the full quantity for the course, so the pharmacy knows when it is complete.", "Prescribe"),
   s("Nurse's work", "Record vitals, Nursing note and Nursing record (flowsheet, fluid balance, care plans, medicines given) are written against this stay.", "Record vitals"),
@@ -34,10 +37,9 @@ const BED_PANEL: WalkthroughStep[] = [
   s("Meals, and other services or items", "Meals ticks breakfast, lunch, dinner or liquid diet for the day. Service or item adds anything else a doctor asked for: suctioning, nebulisation, dressing, catheter. Drugs, gloves and syringes are asked from the pharmacy.", { anchor: "stay-meals" }),
   s("Prescribed drugs", "Every drug of this stay, in a list below the buttons: who wrote it, how much has been given, and whether it is still running. While some is still to come, a doctor or any nurse presses Edit to correct it or Stop to end it, with the reason. Issued in full has nothing left to stop: prescribe again for more. The pharmacy, and the doctor who wrote it, are told at once.", "Drugs on this stay"),
   s("What is running and what is finished", "Running means the pharmacy is still giving it, with how much so far. Dispensed means the full quantity has been given. Neither stops the bill or the discharge.", "Drugs on this stay"),
-  s("Everything done on this stay", "Activity on this stay shows the vitals, notes, drugs, tests and charges together, latest first.", "Activity on this stay"),
-  s("Going home: the steps", "Five steps, each with who does it: the nurse confirms what was given, the pharmacy closes the drugs, the bill is made, the patient pays, then Discharge. The next one is marked.", { anchor: "discharge-steps" }),
-  s("The bill so far", "The bed, the daily nursing fee, drugs given, tests, scans and procedures add up here by themselves. An HMO with no agreed price for nursing pays it inside the room, so it is not added. The cashier can stop it or charge it for one stay. Asked from the pharmacy, not given yet is listed apart: it is charged only when it is given.", "Bill for this stay so far"),
-  s("Generate the bill", "Puts the whole stay on one bill for the cashier (or the HMO): what is new joins the bill not paid yet. At the cashier the same button takes the payment. Print shows every item.", "Generate bill", LOOK),
+  s("Everything done on this stay", "Everything done on this stay shows the vitals, notes, drugs, tests and charges together, latest first.", "Everything done on this stay"),
+  s("Going home: the steps", "Five steps, each with who does it: the nurse confirms what was given, the pharmacy closes the drugs, the bill is made, the patient pays, then Discharge. The next one is marked.", { anchor: "bed-discharge" }),
+  s("The bill so far", "The bed, the daily nursing fee, drugs given, tests, scans and procedures add up here by themselves. An HMO with no agreed price for nursing pays it inside the room, so it is not added. The cashier can stop it or charge it for one stay. Asked from the pharmacy, not given yet is listed apart: it is charged only when it is given. Generate bill puts the whole stay on one bill for the cashier (or the HMO); at the cashier the same button takes the payment. Open Running bill to see it.", { anchor: "bed-bill" }),
   s("Move the patient", "Move to another bed keeps the same visit, notes and drugs. The nights so far are charged at the old bed's rate.", "Move to another bed"),
   s("Discharge", "Discharge patient writes the summary from the stay for you to check, bills whatever is left, and frees the bed. If money is owed it says how much: the patient pays at the cashier, then press it again. Drugs still running are stopped by the discharge.", "Discharge patient", LOOK),
 ];
@@ -89,14 +91,15 @@ const GUIDES: Record<string, PageGuide> = {
     s("Lab TAT", "How long results are taking.", "Lab TAT"),
     s("Pending HMO Claims", "Claims sent and not yet answered.", "Pending HMO Claims"),
   ] },
-  "/hospital/doctor": { title: "My Dashboard (doctors)", summary: "Your patients, results and appointments on one page.", steps: [
+  "/hospital/doctor": { title: "My Dashboard (doctors)", summary: "Your clinic's patients, outpatients and inpatients, worked from this page.", steps: [
     tab("My patients", "The clinical side of your day. The other tabs are your tasks, inbox and messages."),
-    s("Patients waiting for you", "Patients the front desk or the queue gave you. Call brings their number up; Begin opens the consultation. A private outpatient must pay the consultation first.", "table:Complaint"),
-    s("Today's appointments", "Everyone booked to see you today, with the time. Set your clinic hours so patients can be booked into them.", "Today's Appointments"),
-    s("Active encounters", "Patients you have started and not finished. Workspace goes back to the same consultation.", "Active Encounters"),
+    s("Outpatients or inpatients", "OPD is today's outpatients; IPD is everyone on the wards. The one you choose stays chosen.", "OPD · Outpatients"),
+    s("My clinic", "Choose your clinic once: General Practice, Urology, Gynaecology or another. Its patients are shown first; All patients shows every outpatient in the hospital.", { anchor: "doctor-clinic" }),
+    s("Your queue", "Red: not seen yet. Green: seen. Call in brings the number up on the waiting-room screen; Begin opens the consultation; Review results opens the results; Continue goes back to a consultation. Press a patient to open them. A private outpatient pays for the consultation first.", "table:Where they are"),
+    s("Inpatients", "On IPD, Ward round note opens the note for that patient. Press the row for their vitals, notes, drugs and results.", "IPD · Inpatients"),
     s("Results back", "Tests and scans you ordered that are ready to read, critical ones first. All seen clears the list once you have read them.", "Results back to read"),
     s("Requested today", "Everything you ordered today and where each one is.", "Requested today"),
-    s("Results not yet back", "Investigations you ordered that are still out, so none is forgotten.", "Investigations Outstanding"),
+    s("More for today", "Today's appointments, your open visits, tests still out and video and specialist consults: press More for today to open them.", "More for today"),
     s("Critical results find you", "When the lab saves a critical value a red pop-up appears on whatever page you are. Open it and press that you have seen it: the lab is told."),
   ] },
   "/hospital/nurse": { title: "Nursing Station", summary: "Admissions to place, vitals to take, your ward and what is urgent.", steps: [
@@ -168,7 +171,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Open Encounter", "Starts a visit for a patient already in the hospital who is not on the queue. New arrivals go through the Front Desk.", "Open Encounter"),
   ] },
   "/hospital/queue?kind=ipd": { title: "Queue & Flow: inpatients (IPD)", summary: "Everyone in a bed: their drugs, care, bill and discharge, step by step.", steps: [
-    s("This is the inpatient list", "Everyone in a bed now. A patient joins when a nurse confirms the bed, and leaves when they are discharged.", "IPD Workspace"),
+    s("This is the inpatient list", "Everyone in a bed now. A patient joins when a nurse confirms the bed, and leaves when they are discharged.", "Inpatient dashboard"),
     s("Admission requests", "Patients a doctor wants admitted. Choose the ward and bed and confirm; the patient then opens here.", "Choose ward & bed"),
     s("On the ward in Hope", "Patients who were in a bed before the change to Roy. Open each, choose their bed and press Confirm. They then join this list.", "On the ward in Hope"),
     s("The list", "Where they are, who pays, when they came in, how many nights, the running bill and where they stand.", "table:Running bill"),
@@ -485,7 +488,7 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Past visits", "Earlier visits with their notes and results."),
     tab("Vitals", "Today's vitals. You can add your own."),
     tab("Results", "Tests and scans that are back, with images. Earlier ones too."),
-    tab("Notes", "Write the note: the complaint, what you found, the diagnosis and the plan. A whole template fills it for you to edit. Send orders sends them at once. Sign at the end: you can still modify your note afterwards."),
+    tab("Notes", "The last note is one line at the top (on the ward, under the new note); View more opens it. Notes so far has this visit's notes and, with its switch, the patient's earlier outpatient (OPD) and inpatient (IPD) notes. Write the note: the complaint, what you found, the diagnosis and the plan. A whole template fills it for you to edit. Send orders sends them at once. Sign at the end: you can still modify your note afterwards."),
     tab("Orders", "Order lab tests, scans, medicines or surgery. Add another makes a list. For an HMO patient, what the HMO covers is shown here."),
     tab("Prescribe", "The drug, the dose, how often and for how long. It reaches the pharmacy at once."),
     tab("Referral", "Writes the letter from the visit; check it and print."),

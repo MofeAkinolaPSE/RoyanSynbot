@@ -346,6 +346,17 @@
   /* the queue's buttons go one under another rather than squeezing the other columns */
   table[data-fit="tight"] > * > tr > td .queue-actions { grid-template-columns: max-content; }
 
+  /* Seen or not, at a glance (urology head, 22 Dec 2026, as on Dr M): red until the doctor begins, green after. On the
+     cells, so a pinned column takes the colour too. */
+  tr.row-not-seen > td { background-color: hsl(0 85% 96.5%); }
+  tr.row-not-seen:hover > td { background-color: hsl(0 85% 93%); }
+  tr.row-not-seen > td:first-child { box-shadow: inset 4px 0 0 hsl(0 72% 51%); }
+  tr.row-seen > td { background-color: hsl(142 55% 95.5%); }
+  tr.row-seen:hover > td { background-color: hsl(142 55% 91%); }
+  tr.row-seen > td:first-child { box-shadow: inset 4px 0 0 hsl(142 71% 38%); }
+  .dark tr.row-not-seen > td { background-color: hsl(0 45% 15%); }
+  .dark tr.row-seen > td { background-color: hsl(142 40% 13%); }
+
   table[data-fit="stack"] > thead { display: none; }
   table[data-fit="stack"] > tbody > tr:has(> [data-blank]):not(:has(> :not([data-blank]))) { display: none !important; }   /* an empty line of a form */
   :where(table[data-fit="stack"]), :where(table[data-fit="stack"]) > :where(tbody, tfoot, caption),
