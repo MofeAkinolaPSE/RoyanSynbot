@@ -21,7 +21,7 @@ const WHAT: Record<RemovableKind, string> = { lab: "lab test and its results", s
 
 export function useCanRemoveRecords(kind?: RemovableKind) {
   const { roles } = useAuth();
-  return roles.some((r) => ROLES.includes(r) || (kind === "lab" && (r === "lab" || r === "lab_senior")));
+  return roles.some((r) => ROLES.includes(r) || (kind === "lab" && (r === "lab" || r === "lab_senior" || r === "nurse")));
 }
 const LAB_REASONS = ["Ordered by mistake", "Ordered twice", "Wrong patient", "Wrong test"];
 

@@ -1098,7 +1098,7 @@ keywords: part payment, pay part, sign receipt, receipt signature, signing table
 - **Unit costs that were missing (9 Dec 2026):** 205 pharmacy batches imported from HOPE as one opening total per drug had no unit cost; they now carry the average cost of the HOPE batches behind that total. Two drugs had no cost anywhere (Dicynone 250mg, Olanzapine 5mg): enter theirs in Stock > Unit costs. Urology's store items without a cost (instruments, gowns, disinfectants, and HOPE's TEST PRODUCT rows) had none in HOPE either: enter them on the item's Pricing tab.
 - **Read aloud:** every Show me how walkthrough has a speaker button at the top of its card; switched on, each step is read out as it opens (remembered on that computer).
 
-## What is new (21 December 2026)
+## What is new (22 December 2026)
 id: whats-new
 menu: What's new (top bar of every page)
 route: none
@@ -1106,6 +1106,9 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Take off the registration fee at any time**: Take off registration fee on the ticket just issued, after Check in on Booked today, or on the bill at Billing & Cashier, for any patient and visit until money is received. The rest of the bill stays; it is not charged on the next visit.
+- **Nurses remove a wrongly ordered test**: on the ward's Charges, Remove beside the test takes it off the record and the bill, until the laboratory puts a result on it.
+- **Who attended**: the patient's page names the front desk officer who checked the patient in and each nurse who attended on that visit, filled in by itself.
 - **Leave off the registration fee**: a tick at check-in, Do not charge the registration fee.
 - **Recheck vitals**: on the queue, for a patient whose visit is open since an earlier day or who is back for a result.
 - **Part cash, part POS or transfer**: when receiving a payment, Paid in more than one way takes each part under its own method, on one receipt.

@@ -896,6 +896,40 @@ def void_bill(bill_id: int, payload: VoidRequest, user=Depends(require_role("adm
     return {"ok": True, "bill_id": bill_id, "books": books}
 
 
+class NoRegistration(BaseModel):
+    reason: Optional[str] = None
+
+
+@router.post("/bills/{bill_id}/no-registration")
+def take_off_registration(bill_id: int, payload: Optional[NoRegistration] = None,
+                          user=Depends(require_role("admin", "finance", "management", "cashier", "receptionist", "ops"))):
+    """The registration fee comes off a bill not yet paid, for any patient, on any visit, whenever the hospital decides
+    (client, 22 Dec 2026: "any scenario, whenever you want to"). The rest of the bill stays; it is never charged again
+    on a later visit; who took it off is in the audit log. Money already received: the cashier voids the receipt first."""
+    bill = _get_bill(bill_id)
+    if bill["status"] in ("void", "paid", "waived", "written_off"):
+        raise HTTPException(status_code=409, detail=f"This bill is {str(bill['status']).replace('_', ' ')}; the registration fee cannot come off it")
+    lines = db.table(TABLE_BILL_ITEMS).select("id,quantity,source,unit_price,gross_amount").eq("billing_id", bill_id).order("id").execute().data or []
+    reg = [i for i in lines if i.get("source") == "registration"]
+    if not reg:
+        raise HTTPException(status_code=404, detail="There is no registration fee on this bill")
+    paid = [p for p in (db.table(TABLE_PAYMENTS).select("id,status").eq("billing_id", bill_id).execute().data or [])
+            if (p.get("status") or "posted") != "void"]
+    if paid:
+        raise HTTPException(status_code=409, detail="Money has been received on this bill - the cashier voids the receipt first, then the registration fee can come off")
+    why = ((payload.reason if payload else None) or "").strip() or "Registration fee not charged"
+    keep = {int(i["id"]): float(i.get("quantity") or 1) for i in lines if i.get("source") != "registration"}
+    if keep:
+        new_bill = revise_bill(bill_id, BillReviseRequest(keep=keep, leave_off=True, reason=why), user).get("bill")
+    else:
+        void_bill(bill_id, VoidRequest(reason=why), user)
+        new_bill = None
+    _audit("registration_not_charged", {"bill_number": bill.get("bill_number"), "patient_id": bill.get("patient_id"),
+                                        "amount": sum(_num(i.get("gross_amount") or i.get("unit_price")) for i in reg), "reason": why},
+           user, "bill", bill_id)
+    return {"ok": True, "old_bill_id": bill_id, "bill": new_bill}
+
+
 @router.post("/encounters/{encounter_id}/cancel-stay")
 def cancel_stay(encounter_id: int, payload: VoidRequest, user=Depends(require_role("admin", "finance", "management"))):
     """"Void all and discharge": nothing more is charged on the stay (or visit) and it ends now. What was not paid is voided

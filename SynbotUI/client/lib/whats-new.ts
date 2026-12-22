@@ -18,6 +18,12 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-22.3", title: "Who attended, on the patient's page", roles: [...CLINIC, "cashier", "management", "admin"], href: "/hospital/patients", guide: "guide:/hospital/patients/:mrn",
+    body: "Under Active encounter (or the last visit) the patient's page names the front desk officer who checked the patient in and each nurse who attended: vitals, drugs given, nursing notes or the chart. Nobody types it: Roy fills it in from what was done." },
+  { date: "2026-12-22.2", title: "Nurses remove a wrongly ordered test", roles: ["nurse", "ops"], href: "/hospital/wards", guide: "guide:/hospital/wards",
+    body: "On the ward, Charges lists the tests ordered on this stay. A test ordered by mistake has Remove beside it: give the reason and it leaves the record and the bill. Once the laboratory has put a result on it, the laboratory or an admin removes it." },
+  { date: "2026-12-22.1", title: "Take off the registration fee at any time", roles: ["receptionist", "cashier", "finance", "ops", "management"], href: "/hospital/front-desk", guide: "guide:/hospital/front-desk",
+    body: "Missed the tick at check-in? Press Take off registration fee on the ticket just issued, after Check in on Booked today, or on the bill at Billing & Cashier. Any patient, any visit, until money is received on the bill. The rest of the bill stays, it is not charged on the next visit, and your name is kept with it." },
   { date: "2026-12-21.96", title: "Leave off the registration fee", roles: ["receptionist", "nurse", "ops", "cashier"], href: "/hospital/front-desk", guide: "guide:/hospital/front-desk",
     body: "When a patient is checked in and the registration fee is on the bill, tick Do not charge the registration fee. The total drops and the consultation stays. It works for private, HMO and staff patients, and your name is kept with it." },
   { date: "2026-12-21.95", title: "Recheck vitals", roles: ["nurse", "doctor", "ops"], href: "/hospital/queue", guide: "guide:/hospital/queue",

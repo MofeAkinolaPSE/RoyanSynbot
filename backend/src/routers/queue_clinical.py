@@ -3035,6 +3035,82 @@ def _note_text(n: dict) -> str:
     return "\n".join(soap)
 
 
+# what each kind of nursing work is called on the patient's page
+_NURSING = [
+    ("royan_vitals", ("recorded_by",), "vitals"),
+    ("royan_triage", ("recorded_by_id", "recorded_by"), "vitals"),
+    ("royan_medication_admin", ("administered_by_id", "administered_by"), "drugs given"),
+    ("royan_nursing_flowsheet", ("recorded_by",), "chart"),
+    ("royan_nursing_care_plans", ("created_by",), "care plan"),
+]
+
+
+@router.get("/encounters/{encounter_id}/attended-by")
+def encounter_attended_by(encounter_id: int, user=Depends(verify_jwt)):
+    """Who attended to the patient on this visit, filled in by itself from what they did (client, 22 Dec 2026): the front
+    desk officer who checked them in, and every nurse who took vitals, gave a drug, wrote a nursing note or the chart."""
+    from src.fin.db import q as _q, tx as _tx
+    from src.routers.billing_hospital import _people
+    done: dict = {}         # person -> {what: set, at: latest}
+
+    def did(who, what, at):
+        w = str(who or "").strip()
+        if not w or w in ("system", "None", "front desk"):
+            return
+        if isinstance(at, str):
+            try:
+                at = datetime.fromisoformat(at)
+            except ValueError:
+                at = None
+        d = done.setdefault(w, {"what": [], "at": None})
+        if what not in d["what"]:
+            d["what"].append(what)
+        if at and (d["at"] is None or at > d["at"]):
+            d["at"] = at
+
+    E = (encounter_id,)
+    with _tx() as conn:
+        enc = (_q(conn, "SELECT registered_by, created_at, triage_by, triage_at, assigned_nurse_id FROM royan_encounters WHERE id = %s", E) or [None])[0]
+        if not enc:
+            raise HTTPException(404, "Encounter not found")
+        did(enc.get("triage_by"), "vitals", enc.get("triage_at"))
+        did(enc.get("assigned_nurse_id"), "assigned nurse", None)
+        for table, cols, what in _NURSING:
+            for r in _q(conn, f"SELECT to_jsonb(t) AS j FROM {table} t WHERE encounter_id = %s", E):
+                j = r["j"]
+                did(next((j.get(c) for c in cols if j.get(c)), None), what, j.get("recorded_at") or j.get("created_at"))
+        for n in _q(conn, "SELECT author_id, author_name, created_at FROM royan_encounter_notes WHERE encounter_id = %s AND note_type = 'nursing'", E):
+            did(n.get("author_id") or n.get("author_name"), "nursing note", n.get("created_at"))
+    desk = str(enc.get("registered_by") or "")
+    want = [w for w in [desk, *done] if w and w != "system"]
+    try:
+        names = _people(want) if want else {}
+    except Exception:  # names are a nicety; the page must still load
+        logger.exception("attended-by: staff names")
+        names = {}
+
+    def name(w):
+        n = (names.get(w) or {}).get("name") or w
+        return None if (len(n) >= 32 and "-" in n and " " not in n) else n   # an id nobody could be found for
+    nurses: dict = {}
+    for w, d in done.items():
+        n = name(w)
+        if not n:
+            continue
+        p = nurses.setdefault(n, {"name": n, "title": (names.get(w) or {}).get("title"), "did": [], "at": None})
+        p["did"] += [x for x in d["what"] if x not in p["did"]]
+        if d["at"] and (p["at"] is None or d["at"] > p["at"]):
+            p["at"] = d["at"]
+    out = sorted(nurses.values(), key=lambda p: str(p["at"] or ""))
+    for p in out:
+        p["at"] = p["at"].isoformat() if hasattr(p["at"], "isoformat") else p["at"]
+    fd = name(desk) if desk and desk not in ("system", "front desk") else None
+    return {"encounter_id": encounter_id,
+            "front_desk": {"name": fd, "title": (names.get(desk) or {}).get("title"),
+                           "at": enc["created_at"].isoformat() if enc.get("created_at") else None} if fd else None,
+            "nurses": out}
+
+
 @router.get("/encounters/{encounter_id}/activity")
 def encounter_activity(encounter_id: int, limit: int = Query(300, ge=1, le=1000), user=Depends(verify_jwt)):
     from src.fin.db import q as _q, tx as _tx

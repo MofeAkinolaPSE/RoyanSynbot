@@ -115,6 +115,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Why they have come", "General consultation, Specialist clinic, Antenatal, Immunisation, Dressing (then major or minor), Procedure, Lab test only, Scan only, or Other visit (no charge). The Consultation search also finds circumcision and dressings. The fee follows what you choose and shows before the ticket is issued.", { anchor: "frontdesk-visit-type" }),
     s("Who pays", "Private, Monthly billing, HMO / Insurance or RHS (Staff). What you choose here shows on every queue: the lab, Scancare, the pharmacy and the doctor. Change who pays corrects it. For an HMO patient the fee becomes that HMO's agreed price, and What the HMO covers tells you if a service is not covered, so the patient knows before they go in.", "Payer"),
     s("Leave off the registration fee", "Roy adds the registration fee for a patient it has not seen before. If they registered long ago or should not pay it, tick Do not charge the registration fee, under the bill. The total drops and the consultation stays. Your name is kept with it. The tick only shows when the fee would be charged.", { anchor: "no-registration-fee" }),
+    s("Take off the registration fee later", "Missed the tick? Press Take off registration fee on the ticket just issued, or after Check in on Booked today. The cashier has the same button on the bill. It works for any patient and visit until money is received; the rest of the bill stays.", { anchor: "take-off-registration" }),
     s("Doctor and room", "Doctors on seat, their room and how many are waiting. Leave it empty if any doctor will do.", { anchor: "frontdesk-doctor" }),
     s("Complaint and priority", "What the patient says is wrong, in a few words, and Normal, Urgent or Emergency.", { anchor: "frontdesk-complaint" }),
     s("Issue the ticket", "Opens the visit, bills the consultation and gives the queue number. If it says Already on the queue, they have an open visit: do not register them again.", { anchor: "frontdesk-register", ...LOOK }),
@@ -133,6 +134,7 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/hospital/patients/:mrn": { title: "The patient's chart", summary: "Everything about one patient since 2016.", steps: [
     s("Clinical and contact", "Allergies, problems, last vitals, HMO and contact details. No allergy listed means none was recorded, not that there is none: ask.", "Clinical"),
+    s("Who attended", "Under Active encounter, or the last visit: the front desk officer who checked the patient in, and each nurse who took vitals, gave drugs or wrote on the chart. Roy fills it in by itself.", { anchor: "attended-by" }),
     tab("Cover Sheet", "The patient's story in order: visits, results, notes and drugs, latest first. Story opens a whole visit on one page."),
     tab("Visits", "Every visit, with what was done on it."),
     tab("Notes", "All clinical and nursing notes, old ones included. Outpatient and Inpatient keep them apart; under Inpatient, choose a stay by its dates to read only that admission, such as an operation and the days after it. Print this note prints one; the writer can modify a signed note, and the first version is kept."),
@@ -480,7 +482,7 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Fluid Balance", "Fluids in and out, with the balance worked out."),
     tab("Care Plans", "The problem and what is to be done about it. Close it when it is resolved."),
     tab("Drug chart", "Every drug with when each dose is due. Mark each one given, or why it was missed; your name and the time are kept."),
-    tab("Charges", "The running bill. Add what the ward used if it is not already there."),
+    tab("Charges", "The running bill. Add what the ward used if it is not already there. A test ordered by mistake has Remove beside it: it leaves the record and the bill, until the laboratory puts a result on it."),
   ] },
   "panel:lab": { title: "Working a lab test", summary: "From the sample to the verified result.", steps: [
     tab("Detail", "The patient, the test, who ordered it and how far it has got."),

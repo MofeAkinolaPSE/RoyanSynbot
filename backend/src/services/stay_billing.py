@@ -156,6 +156,12 @@ def _kind(i: Dict[str, Any]) -> str:
     return c if c in {k for k, _, _ in KINDS} else "other"
 
 
+def _lab_order(i: Dict[str, Any]) -> Optional[int]:
+    """The lab test a line charges, so the ward can take off one ordered wrongly (client, 22 Dec 2026)."""
+    s = str(i.get("source_id") or "")
+    return int(s) if i.get("source") == "lab_order" and s.isdigit() else None
+
+
 def running_bill(encounter_id: int) -> Dict[str, Any]:
     """The whole stay in one list, whether it is on a bill already or not, so the ward, the doctor and the cashier read
     the same figure: what each line is, when, and where it stands. `asked` is what the pharmacy has been asked for and
@@ -163,18 +169,19 @@ def running_bill(encounter_id: int) -> Dict[str, Any]:
     from src.services.stage_billing import _drug_price
     with tx() as conn:
         lines: List[Dict[str, Any]] = []
-        for i in q(conn, """SELECT i.description, i.category, i.quantity, i.unit_price, i.gross_amount, i.source, i.created_at,
+        for i in q(conn, """SELECT i.description, i.category, i.quantity, i.unit_price, i.gross_amount, i.source, i.source_id, i.created_at,
                                    b.bill_number, b.status, b.entity FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
                             WHERE COALESCE(i.encounter_id, b.encounter_id) = %s AND b.status <> 'void' ORDER BY i.created_at, i.id""", (encounter_id,)):
             lines.append({"kind": _kind(i), "description": i["description"], "quantity": float(i["quantity"]), "unit_price": float(i["unit_price"]),
                           "total": round(float(i["gross_amount"] or 0), 2), "at": i["created_at"], "bill_number": i["bill_number"],
-                          "state": "paid" if i["status"] == "paid" else "billed", "priced": True})
+                          "state": "paid" if i["status"] == "paid" else "billed", "priced": True, "lab_order_id": _lab_order(i)})
         added = {str(r["id"]): r for r in q(conn, "SELECT id, notes, charged_at FROM royan_inpatient_bill_lines WHERE encounter_id = %s", (encounter_id,))}
         for i in (x for g in unbilled(conn, encounter_id).values() for x in g):
             own = added.get(str(i["source_id"]), {}) if i["source"] == LINE else {}
             lines.append({"kind": _kind(i), "description": i["description"], "quantity": float(i["quantity"]), "unit_price": float(i["unit_price"]),
                           "total": round(float(i["quantity"]) * float(i["unit_price"]), 2), "at": own.get("charged_at"), "notes": own.get("notes"), "bill_number": None,
-                          "state": "open", "priced": i["priced"], "removable_id": int(i["source_id"]) if i["source"] == LINE else None})
+                          "state": "open", "priced": i["priced"], "removable_id": int(i["source_id"]) if i["source"] == LINE else None,
+                          "lab_order_id": _lab_order(i)})
         asked: List[Dict[str, Any]] = []
         for p in q(conn, """SELECT p.id, p.drug_name, p.formulary_id, p.quantity, p.unit, p.prescribed_at, p.asked_by_name,
                                    COALESCE((SELECT SUM(d.quantity_dispensed) FROM royan_dispensing d WHERE d.prescription_id = p.id), 0) AS given
