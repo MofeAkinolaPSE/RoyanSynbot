@@ -41,6 +41,7 @@ type UserRecord = {
   phone?: string | null;
 };
 
+const USERNAME_LOGIN = "username_login";   // Sign in with the username alone (22 Dec 2026)
 const ATTESTATION = "I attest this access management action is authorized and policy-compliant.";
 const SPECIAL_CHARS = "!@#$%^&*()-_=+[]{};:,.?/";
 const CLINICAL = new Set(["doctor", "nurse", "pharmacist", "lab", "radiology", "physiotherapist"]);
@@ -367,6 +368,10 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
   const grantsNow = (user?.grants ?? []).slice().sort();
   const grantsList = (grantsWanted ?? grantsNow).slice().sort();
   const grantsChanged = grantsList.join() !== grantsNow.join();
+  const notUsername = (g: string) => g !== USERNAME_LOGIN;
+  const pricesChanged = grantsList.filter(notUsername).join() !== grantsNow.filter(notUsername).join();
+  const usernameOn = grantsList.includes(USERNAME_LOGIN);
+  const usernameChanged = usernameOn !== grantsNow.includes(USERNAME_LOGIN);
   const isAdmin = roles.includes("admin");
   const changed = rolesChanged || cfChanged || booksChanged || grantsChanged;
   // Detail changes on their own need no reason; role and module changes still do.
@@ -420,7 +425,25 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
               onCheckedChange={(v) => setGrantsWanted(switchPrices(roles, grantsList, "own", v))} />
           </div>
         )}
-        {grantsChanged && <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Changes when you press Save changes (give the reason below).</p>}
+        {pricesChanged && <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Changes when you press Save changes (give the reason below).</p>}
+      </div>
+
+      {/* Signing in with the username alone, for whoever the admin chooses (client, 22 Dec 2026) */}
+      <div className="space-y-2 rounded-lg border p-3" data-tour-id="grant-username">
+        <Label>Signing in</Label>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Sign in with the username alone</p>
+            <p className="text-xs text-muted-foreground">
+              {user?.email ? <>They can type just <span className="font-medium text-foreground">{user.email.split("@")[0]}</span> instead of {user.email} on the sign-in page. </>
+                : "They can type just the part of their email before the @ on the sign-in page. "}
+              The password stays the same. Off: they sign in with their email.
+            </p>
+          </div>
+          <Switch aria-label="Sign in with the username alone" checked={usernameOn}
+            onCheckedChange={(v) => setGrantsWanted([...grantsList.filter(notUsername), ...(v ? [USERNAME_LOGIN] : [])])} />
+        </div>
+        {usernameChanged && <p className="text-xs font-medium text-amber-700 dark:text-amber-400">Changes when you press Save changes (give the reason below).</p>}
       </div>
 
       <div className="space-y-3 rounded-lg border p-3">

@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-22.99", title: "Sign in with the username alone, for whoever the admin chooses", roles: ["admin"], href: "/admin/users",
+    body: "User Access > Edit has a Signing in box. Switch on Sign in with the username alone and press Save changes with a reason: that person can type just the part of their email before the @ on the sign-in page, with the same password. Everyone else still signs in with their email." },
   { date: "2026-12-22.98", title: "Urology follow-up: several tests at once, and Royan's results complete by themselves", roles: ["doctor", "nurse", "receptionist", "admin", "management"], href: "/clinical-followup",
     body: "On a follow-up, Add takes several tests at once. Ordered at Royan lists the patient's lab tests and scans from their visits (last week's are ticked); each completes by itself when the laboratory verifies the result or Scancare reports the scan. Done elsewhere: search and pick; enter each result when the patient brings it. Result expected by sets the date, and a late test shows Late in red. New lists: Unable to reach (the last call was not answered) and stents Due today. The doctor is emailed when every required result is in. Add to follow-up is on the patient's page and on the urology dashboard." },
   { date: "2026-12-22.97", title: "The Urology department: its own desk, bills and books", roles: ["doctor", "nurse", "receptionist", "cashier", "finance", "admin", "management"], href: "/urology", guide: "guide:/urology",

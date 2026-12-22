@@ -6326,7 +6326,8 @@ def set_idle_sign_out(request: Request, payload: IdleSetting):
 
 @app.post("/token", response_model=TokenResponse)
 def token(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends()):
-    username = normalize_email(form_data.username)
+    from src.services.grants import sign_in_name
+    username = sign_in_name(form_data.username)   # an email, or the username alone for whoever was given it (22 Dec 2026)
     rate_limit(request, key=f"auth:{username}")
     user = get_user_by_email(username)
     if not user or not user.get("is_active"):

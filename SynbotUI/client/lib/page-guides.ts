@@ -481,6 +481,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Sign people out when nobody has used Roy", "How long a computer may be left before the person on it is signed out.", "Sign people out when nobody has used Roy for"),
     s("Edit a person", "Opens everything about one person.", { anchor: "users-edit", action: "click", cue: "Press Edit on a person's row." }),
     s("Changing prices", "The first box. Switch Can change all prices off to stop someone changing prices, admins too, or on to allow it. Department staff also have Can change their department's own prices.", { anchor: "grant-prices" }),
+    s("Signing in", "Switch on Sign in with the username alone to let this person type just the part of their email before the @ when signing in. Their password stays the same.", { anchor: "grant-username" }),
     s("Details", "Name, sign-in email, unit, job title and phone.", "Details"),
     s("Roles and pages", "Press a role to give it or take it away; each role ticks the pages it opens. Untick a page to keep it out of their menu.", "Module access"),
     s("Reason, then Save changes", "Say why: it is kept in the audit log. Nothing changes until you press Save changes.", { anchor: "users-reason" }),
