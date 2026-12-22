@@ -6,6 +6,8 @@ import { Link } from "react-router-dom";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { NotesToFinish } from "@/components/soap/NotesToFinish";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
+import { DoctorQueue } from "@/components/doctor/DoctorQueue";
+import { BedWorkspacePanel } from "@/components/wards/BedWorkspacePanel";
 import { InvestigationList } from "@/components/doctor/MyInvestigationsCard";
 import { useMyInvestigations, type Investigation } from "@/components/doctor/use-my-investigations";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -61,7 +63,7 @@ const LAB_STATUS_COLORS: Record<string, string> = {
 
 /** My Dashboard: the doctor's patients first, then their whole workspace (day, tasks, inbox, messages). */
 export default function DoctorDashboard() {
-  return <WorkspaceView title="My Dashboard" lead={[{ key: "patients", label: "My patients", icon: Stethoscope, render: () => <DoctorPatients /> }]} />;
+  return <WorkspaceView lean title="My Dashboard" lead={[{ key: "patients", label: "My patients", icon: Stethoscope, render: () => <DoctorPatients /> }]} />;
 }
 
 function DoctorPatients() {
@@ -78,6 +80,7 @@ function DoctorPatients() {
   // user with an email claim, so this needs the untranslated sub.
   const jwtSub = authClient.getSubject() ?? "";
   const [opdPanelEnc, setOpdPanelEnc] = useState<any | null>(null);
+  const [bed, setBed] = useState<any | null>(null);   // an inpatient's bed, opened for the doctor
   const [notifyTarget, setNotifyTarget] = useState<{ patientId: number; name?: string; test?: string } | null>(null);
 
   // Encounters and appointments, however, key off the doctor's actual
@@ -139,6 +142,7 @@ function DoctorPatients() {
   // Real-time: re-fetch queue on any encounter event
   useRealtimeChannel("encounter_updates", () => {
     void qc.invalidateQueries({ queryKey: ["doctor-ready-queue"] });
+    void qc.invalidateQueries({ queryKey: ["doctor-queue"] });
     void qc.invalidateQueries({ queryKey: ["doctor-encounters", doctorStaffId] });
   });
 
@@ -148,6 +152,7 @@ function DoctorPatients() {
     onSuccess: (_, enc) => {
       toast({ title: `${enc.patient_name ?? "Patient"} called` });
       void qc.invalidateQueries({ queryKey: ["doctor-ready-queue"] });
+      void qc.invalidateQueries({ queryKey: ["doctor-queue"] });
     },
     onError: async (e: any) => {
       if (await showVisitHold(e)) return;
@@ -162,6 +167,7 @@ function DoctorPatients() {
     onSuccess: (_, enc) => {
       toast({ title: "Consultation started" });
       void qc.invalidateQueries({ queryKey: ["doctor-ready-queue"] });
+      void qc.invalidateQueries({ queryKey: ["doctor-queue"] });
       void qc.invalidateQueries({ queryKey: ["doctor-encounters", doctorStaffId] });
       if (enc.mrn) setOpdPanelEnc({ ...enc, status: "consulting" });
     },
@@ -259,118 +265,76 @@ function DoctorPatients() {
 
       <AlertBanner />
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5">
-        {kpis.map(({ label, value, icon: Icon, color, anchor }) => (
-          <Card
-            key={label}
-            role="button"
-            tabIndex={0}
-            onClick={() => scrollTo(anchor)}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); scrollTo(anchor); } }}
-            className="shadow-elevation-1 cursor-pointer transition-all hover:shadow-elevation-lg hover:-translate-y-0.5"
-          >
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className={cn("rounded-lg bg-muted p-2", color)}>
-                <Icon className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{value}</p>
-                <p className="text-xs text-muted-foreground">{label}</p>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      {/* The doctor's queue: their clinic's patients, outpatients or inpatients, worked from here (urology head, 22 Dec 2026) */}
+      <DoctorQueue
+        specialty={meData?.data?.specialty}
+        onOpen={(e, tab) => setOpdPanelEnc({ ...e, tab })}
+        onBegin={(e) => consultMut.mutate(e)}
+        onCall={(e) => callMut.mutate(e)}
+        beginning={consultMut.isPending ? consultMut.variables?.id : null}
+        calling={callMut.isPending}
+        onBed={(row, note) => setBed({ ...row, _note: !!note })}
+      />
 
-      {/* ── Ready for Consultation ─────────────────────────────────────── */}
-      {(readyForDoctor.length > 0 || true) && (
-        <Card className={readyForDoctor.length > 0 ? "border-blue-500/30" : undefined}>
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <Stethoscope className={readyForDoctor.length > 0 ? "h-4 w-4 text-blue-500" : "h-4 w-4 text-muted-foreground"} />
-              Ready for Consultation
-              {readyForDoctor.length > 0 && (
-                <span className="rounded-full bg-blue-500/20 text-blue-700 dark:text-blue-400 text-xs font-semibold px-2 py-0.5">
-                  {readyForDoctor.length}
-                </span>
-              )}
+      {/* ── My investigations: results back (until I open them), requested today, still out ── */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card id="sec-results" className={inv.back.length ? "border-emerald-500/40" : "shadow-elevation-1"}>
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <CheckCircle2 className={cn("h-4 w-4", inv.back.length ? "text-emerald-600" : "text-muted-foreground")} />
+              Results back
+              {inv.back.length > 0 && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{inv.back.length}</span>}
             </CardTitle>
-            <Button variant="ghost" size="sm" asChild className="h-7 text-xs gap-1">
-              <Link to="/hospital/queue">Full Queue <ArrowRight className="h-3 w-3" /></Link>
-            </Button>
+            {inv.back.length > 1 && (
+              <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs" disabled={inv.markSeen.isPending} onClick={() => inv.markSeen.mutate(inv.back)}>
+                <CheckCheck className="h-3.5 w-3.5" /> All seen
+              </Button>
+            )}
           </CardHeader>
           <CardContent className="p-0">
-            {readyForDoctor.length === 0 ? (
-              <p className="px-4 py-6 text-sm text-center text-muted-foreground">No patients ready — vitals pending</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-20">Queue #</TableHead>
-                    <TableHead>Patient</TableHead>
-                    <TableHead className="hidden md:table-cell">Complaint</TableHead>
-                    <TableHead className="w-14">Wait</TableHead>
-                    <TableHead className="w-56">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {readyForDoctor.map((enc: any) => {
-                    const wait = (() => {
-                      if (!enc.created_at) return "—";
-                      const mins = Math.round((Date.now() - new Date(enc.created_at).getTime()) / 60000);
-                      return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
-                    })();
-                    return (
-                      <TableRow key={enc.id} className="cursor-pointer hover:bg-muted/50" title="Open this patient's workspace" onClick={() => setOpdPanelEnc(enc)}>
-                        <TableCell className="font-mono text-xs font-bold text-primary">
-                          {enc.queue_number ?? String(enc.id).slice(0, 6)}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-0.5">
-                            <span className="text-sm font-medium">
-                              {enc.patient_name ?? <span className="text-muted-foreground italic text-xs">Unknown</span>}
-                            </span>
-                            {enc.mrn && <span className="font-mono text-xs text-muted-foreground"><Mrn v={enc.mrn} /></span>}
-                            {enc.status === "called" && <span className="w-fit rounded bg-cyan-600 px-1.5 text-xs font-semibold text-white">Called in</span>}
-                            {isEmergency(enc) && <span className="w-fit rounded bg-destructive px-1.5 text-xs font-semibold text-destructive-foreground">Emergency</span>}
-                          </div>
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell text-xs text-muted-foreground max-w-[160px] truncate">
-                          {enc.chief_complaint ?? "—"}
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          <Clock className="inline h-3 w-3 mr-1" />{wait}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            {!["triaged", "called"].includes(enc.status) && <Button size="sm" variant="outline"
-                              className="h-7 px-2 text-xs gap-1 border-cyan-500/40 text-cyan-700 dark:text-cyan-400 hover:bg-cyan-500/10"
-                              onClick={() => callMut.mutate(enc)}
-                              disabled={callMut.isPending}>
-                              <PhoneCall className="h-3 w-3" /> Call
-                            </Button>}
-                            <Button size="sm"
-                              className="h-7 px-2 text-xs gap-1 bg-blue-600 hover:bg-blue-700"
-                              onClick={() => consultMut.mutate(enc)}
-                              disabled={consultMut.isPending}>
-                              {consultMut.isPending && consultMut.variables?.id === enc.id
-                                ? <Loader2 className="h-3 w-3 animate-spin" />
-                                : <Play className="h-3 w-3" />}
-                              Begin consultation
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )}
+            <p className="border-b px-4 pb-2 text-xs text-muted-foreground">Call patient tells the front desk and the waiting room you are ready to review it. A result leaves this list once you open it or press Seen.</p>
+            <InvestigationList rows={inv.back} mode="back" limit={8} loading={inv.loading} empty="Nothing new to read."
+              onSeen={(r) => inv.markSeen.mutate([r])} actions={(r) => (
+                <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                  {r.encounterId && r.mrn && <>
+                    <Button variant="outline" size="sm" className="h-7 px-2 text-xs" title="Open the visit: results, notes and prescriptions" onClick={() => openResult(r)}>Workspace</Button>
+                    <Button size="sm" className="h-7 gap-1 bg-teal-700 px-2 text-xs text-white hover:bg-teal-800" disabled={readyMut.isPending}
+                      title="You are ready to review this result: the patient is called in, or the front desk rings them" onClick={() => readyMut.mutate(r)}>
+                      {readyMut.isPending && readyMut.variables?.key === r.key ? <Loader2 className="h-3 w-3 animate-spin" /> : <PhoneCall className="h-3 w-3" />} Call patient
+                    </Button>
+                  </>}
+                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-primary" title="Text or email the patient that this result is ready"
+                    onClick={() => { if (r.patientId) setNotifyTarget({ patientId: r.patientId, name: r.patient, test: r.label }); }}>
+                    Text
+                  </Button>
+                </span>
+              )} />
           </CardContent>
         </Card>
-      )}
 
+        <Card id="sec-today" className="shadow-elevation-1">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-base font-semibold">
+              <ListChecks className="h-4 w-4 text-blue-600" /> Requested today
+              {inv.today.length > 0 && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">{inv.today.length}</span>}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <p className="border-b px-4 pb-2 text-xs text-muted-foreground">Every lab and scan you asked for today, and where it is. Starts empty each morning.</p>
+            <InvestigationList rows={inv.today} mode="today" limit={8} loading={inv.loading} empty="You have not requested anything today." isBack={inv.isBack} />
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Everything else a doctor may want today, folded so the queue stays the page (urology head, 22 Dec 2026) */}
+      <details className="group rounded-lg border bg-card/60 p-3 shadow-sm" data-tour-id="doctor-more">
+        <summary className="cursor-pointer select-none text-base font-semibold">
+          More for today
+          <span className="ml-2 text-sm font-normal text-foreground/75">
+            appointments ({todayApts.length}), your open visits ({activeEncounters.length}), tests still out ({inv.out.length}), video and specialist consults
+          </span>
+        </summary>
+        <div className="mt-4 space-y-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Today's Appointments */}
         <Card id="sec-appointments" className="shadow-elevation-1">
@@ -515,56 +479,6 @@ function DoctorPatients() {
 
       </div>
 
-      {/* ── My investigations: results back (until I open them), requested today, still out ── */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card id="sec-results" className={inv.back.length ? "border-emerald-500/40" : "shadow-elevation-1"}>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="flex items-center gap-2 text-base font-semibold">
-              <CheckCircle2 className={cn("h-4 w-4", inv.back.length ? "text-emerald-600" : "text-muted-foreground")} />
-              Results back
-              {inv.back.length > 0 && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{inv.back.length}</span>}
-            </CardTitle>
-            {inv.back.length > 1 && (
-              <Button size="sm" variant="ghost" className="h-7 gap-1 text-xs" disabled={inv.markSeen.isPending} onClick={() => inv.markSeen.mutate(inv.back)}>
-                <CheckCheck className="h-3.5 w-3.5" /> All seen
-              </Button>
-            )}
-          </CardHeader>
-          <CardContent className="p-0">
-            <p className="border-b px-4 pb-2 text-xs text-muted-foreground">Call patient tells the front desk and the waiting room you are ready to review it. A result leaves this list once you open it or press Seen.</p>
-            <InvestigationList rows={inv.back} mode="back" limit={8} loading={inv.loading} empty="Nothing new to read."
-              onSeen={(r) => inv.markSeen.mutate([r])} actions={(r) => (
-                <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                  {r.encounterId && r.mrn && <>
-                    <Button variant="outline" size="sm" className="h-7 px-2 text-xs" title="Open the visit: results, notes and prescriptions" onClick={() => openResult(r)}>Workspace</Button>
-                    <Button size="sm" className="h-7 gap-1 bg-teal-700 px-2 text-xs text-white hover:bg-teal-800" disabled={readyMut.isPending}
-                      title="You are ready to review this result: the patient is called in, or the front desk rings them" onClick={() => readyMut.mutate(r)}>
-                      {readyMut.isPending && readyMut.variables?.key === r.key ? <Loader2 className="h-3 w-3 animate-spin" /> : <PhoneCall className="h-3 w-3" />} Call patient
-                    </Button>
-                  </>}
-                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-primary" title="Text or email the patient that this result is ready"
-                    onClick={() => { if (r.patientId) setNotifyTarget({ patientId: r.patientId, name: r.patient, test: r.label }); }}>
-                    Text
-                  </Button>
-                </span>
-              )} />
-          </CardContent>
-        </Card>
-
-        <Card id="sec-today" className="shadow-elevation-1">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base font-semibold">
-              <ListChecks className="h-4 w-4 text-blue-600" /> Requested today
-              {inv.today.length > 0 && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">{inv.today.length}</span>}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <p className="border-b px-4 pb-2 text-xs text-muted-foreground">Every lab and scan you asked for today, and where it is. Starts empty each morning.</p>
-            <InvestigationList rows={inv.today} mode="today" limit={8} loading={inv.loading} empty="You have not requested anything today." isBack={inv.isBack} />
-          </CardContent>
-        </Card>
-      </div>
-
       <Card id="sec-outstanding" className={inv.chase > 0 ? "border-red-500/40" : "shadow-elevation-1"}>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -647,6 +561,8 @@ function DoctorPatients() {
         </Card>
 
       </div>
+        </div>
+      </details>
 
       {/* ── OPD Encounter Workspace panel (inline consultation) ──────────── */}
       {opdPanelEnc && opdPanelEnc.mrn && (
@@ -660,8 +576,12 @@ function DoctorPatients() {
             status: opdPanelEnc.status,
           }}
           initialTab={opdPanelEnc.tab}
-          onClose={() => setOpdPanelEnc(null)}
+          onClose={() => { setOpdPanelEnc(null); void qc.invalidateQueries({ queryKey: ["doctor-queue"] }); }}
         />
+      )}
+      {bed && (
+        <BedWorkspacePanel bed={bed} role="doctor" initialDoctorTab={bed._note ? "notes" : undefined}
+          onClose={() => { setBed(null); void qc.invalidateQueries({ queryKey: ["inpatient-queue"] }); }} />
       )}
 
       {notifyTarget && (

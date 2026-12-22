@@ -1,4 +1,5 @@
 import { SettingTag } from "@/components/soap/CareSetting";
+import { useState } from "react";
 import { FilePlus2, Lock, Printer } from "lucide-react";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +31,8 @@ export function SignedNoteList({
   signatures,
   patientMrn,
   printKind,
+  folded = true,
+  readOnly = false,
 }: {
   notes: any[];
   encounterId: string | number;
@@ -42,7 +45,12 @@ export function SignedNoteList({
   patientMrn?: string;
   /** What "Print all" prints: this visit's notes, or the patient's nursing / doctors' notes. */
   printKind?: "visit" | "doctor" | "nursing";
+  /** Each note one line until View more (urology head, 22 Dec 2026: "too much information at once"). */
+  folded?: boolean;
+  /** Reading only (notes of an earlier visit): nothing to modify or add from here. */
+  readOnly?: boolean;
 }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   if (!notes?.length) return null;
 
   return (
@@ -60,6 +68,10 @@ export function SignedNoteList({
           {notes.map((n) => {
             const signed = !!n.signed_at;
             const addenda: any[] = n.addenda ?? [];
+            const isOpen = !folded || !!open[n.id];
+            const body = cleanNoteText(summariseSoap(n));
+            const firstLine = body.split("\n").map((l) => l.trim()).find(Boolean) ?? "—";
+            const toggle = () => setOpen((o) => ({ ...o, [n.id]: !o[n.id] }));
             return (
               <div key={n.id} className="p-2.5 text-xs">
                 <div className="mb-1 flex items-start gap-1.5">
@@ -99,7 +111,7 @@ export function SignedNoteList({
                       {n.created_at ? new Date(n.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""}
                     </p>
                   </div>
-                  <NoteActions note={n} encounterId={encounterId} onChanged={onChanged} className="shrink-0" />
+                  {!readOnly && <NoteActions note={n} encounterId={encounterId} onChanged={onChanged} className="shrink-0" />}
                   {patientMrn && (
                     <Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 gap-1 px-1.5 text-xs"
                       title="Print this note" onClick={() => printNotes(patientMrn, { note: n.id })}>
@@ -108,7 +120,15 @@ export function SignedNoteList({
                   )}
                 </div>
 
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{cleanNoteText(summariseSoap(n))}</p>
+                {!isOpen ? (
+                  <button type="button" className="flex w-full items-baseline gap-2 text-left" onClick={toggle} aria-expanded={false}>
+                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">{firstLine}</span>
+                    <span className="shrink-0 text-xs font-semibold text-primary hover:underline">View more</span>
+                  </button>
+                ) : (
+                <>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground">{body}</p>
+                {folded && <button type="button" className="mt-0.5 text-xs font-semibold text-primary hover:underline" onClick={toggle} aria-expanded>Show less</button>}
                 {n.corrected_at && (
                   <p className="mt-0.5 text-xs text-blue-700 dark:text-blue-400">
                     Modified by {n.corrected_by ?? "—"} · {new Date(n.corrected_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}{n.correction_reason ? ` · ${n.correction_reason}` : ""}
@@ -153,6 +173,8 @@ export function SignedNoteList({
                     <p className="whitespace-pre-wrap text-sm text-foreground">{cleanNoteText(a.content)}</p>
                   </div>
                 ))}
+                </>
+                )}
               </div>
             );
           })}

@@ -620,7 +620,8 @@ const SECTIONS: NavItem[] = [
       child("My Dashboard", { roles: ["doctor", "admin", "management"], showFor: ["doctor"] }),
       child("Nursing Station", { showFor: ["nurse", "physiotherapist"] }),
       child("My Workspace", { label: "Tasks, inbox & messages", hideFor: ["doctor", "nurse", "physiotherapist"] }),
-      child("Requests to finance", { hideFor: ["admin", "finance", "management", "auditor"] }),
+      // A doctor asks nobody for equipment or items (the nurses and the pharmacy do): off a doctor's menu (22 Dec 2026).
+      child("Requests to finance", { hideFor: ["admin", "finance", "management", "auditor", "doctor"] }),
       // Appointments and My Schedule are personal: a doctor sees the patients booked to them, and My
       // Schedule is your own appointments, tasks and events. The whole hospital is the Hospital Calendar.
       ...diary.map((d) => ({ ...d, roles: d.roles ?? page("Diary").roles })),

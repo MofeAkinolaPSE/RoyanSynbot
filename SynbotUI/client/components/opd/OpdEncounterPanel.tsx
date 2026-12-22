@@ -41,6 +41,7 @@ import { UploadedNotes } from "@/components/patient/UploadedNotes";
 import { SignatureReminder } from "@/components/staff/SignatureReminder";
 import { StayPrompts } from "@/components/wards/StayServices";
 import { SignedNoteList } from "@/components/soap/SignedNoteList";
+import { NotesSoFar } from "@/components/soap/NotesSoFar";
 import { LastNoteCard, lastNoteOf } from "@/components/soap/LastNoteCard";
 import { cleanNoteText, printNotes } from "@/lib/note-text";
 import { PastVisits, usePastVisits } from "@/components/opd/PastVisits";
@@ -869,24 +870,21 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                     <div>
                       <p className="text-base font-semibold">Ward round note</p>
                       <p className="text-sm text-muted-foreground">
-                        {notes.length ? "Write today's note here. The notes so far on this stay are below it." : "Write today's note here. It is the first on this stay."}
+                        {notes.length ? "Write today's note here. The last note and the notes so far are under it." : "Write today's note here. It is the first on this stay."}
                       </p>
                     </div>
                   )}
                   {admitted && !!encounter.bed_id && <StayPrompts encounterId={encounterId} />}
-                  <UploadedNotes patientId={(encounter as any).patient_id ?? (initialEncounter as any).patient_id} encounterId={encounterId} />
-                  {lastNote && <LastNoteCard key={lastNote.id} note={lastNote} thisVisit={String(lastNote.encounter_id) === String(encounterId)} encounterId={encounterId}
-                    signatures={notesData?.signatures} patientMrn={initialEncounter.mrn} onChanged={() => { invalidateAll(); void qc.invalidateQueries({ queryKey: ["past-visits-notes"] }); }} />}
-                  <div className={cn(admitted && "order-last")}>
-                  <SignedNoteList
-                    notes={notes.filter((n: any) => n.id !== lastNote?.id)}
-                    encounterId={encounterId}
-                    onChanged={invalidateAll}
-                    maxHeight="max-h-[28rem]"
-                    signatures={notesData?.signatures}
-                    patientMrn={initialEncounter.mrn}
-                    printKind="visit"
-                  />
+                  {/* An outpatient's last note stays above the new one (client, 17 Dec 2026), in one line now; on the ward the new
+                      note comes first and the last one under it (urology head, 22 Dec 2026). */}
+                  <div className={cn("flex flex-col gap-3", admitted && "order-last")}>
+                    <UploadedNotes patientId={(encounter as any).patient_id ?? (initialEncounter as any).patient_id} encounterId={encounterId} />
+                    {lastNote && <LastNoteCard key={lastNote.id} note={lastNote} thisVisit={String(lastNote.encounter_id) === String(encounterId)} encounterId={encounterId}
+                      signatures={notesData?.signatures} patientMrn={initialEncounter.mrn} onChanged={() => { invalidateAll(); void qc.invalidateQueries({ queryKey: ["past-visits-notes"] }); }} />}
+                  </div>
+                  <div className="order-last">
+                    <NotesSoFar thisVisit={notes} earlier={pastVisits.flatMap((v: any) => v.notes ?? [])} encounterId={encounterId} onChanged={invalidateAll}
+                      signatures={notesData?.signatures} patientMrn={initialEncounter.mrn} skipId={lastNote?.id} stay={admitted} />
                   </div>
 
                   {/* Two modes against one endpoint. The free-text path below is

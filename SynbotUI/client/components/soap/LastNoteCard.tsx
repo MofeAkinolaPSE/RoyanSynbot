@@ -22,7 +22,7 @@ export function LastNoteCard({ note, thisVisit, encounterId, signatures, patient
   note: any; thisVisit: boolean; encounterId: string | number; signatures?: Record<string, string>; patientMrn?: string; onChanged?: () => void;
 }) {
   const text = cleanNoteText(summariseSoap(note)) || cleanNoteText(note.content) || "";
-  const long = text.length > 420 || text.split("\n").length > 8;
+  // One line until View more (urology head, 22 Dec 2026); Copy forward in the note below brings all of it over.
   const [whole, setWhole] = useState(false);
   const signature = note.signed_by ? signatures?.[String(note.signed_by)] : undefined;
   return (
@@ -37,10 +37,11 @@ export function LastNoteCard({ note, thisVisit, encounterId, signatures, patient
           {patientMrn && <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => printNotes(patientMrn, { note: note.id })}><Printer className="h-3.5 w-3.5" /> Print</Button>}
         </div>
       </div>
-      <p className={cn("whitespace-pre-wrap text-sm leading-relaxed", long && !whole && "line-clamp-[8]")}>{text || "—"}</p>
-      {long && <button type="button" className="mt-1 text-xs font-semibold text-primary hover:underline" onClick={() => setWhole(!whole)}>{whole ? "Show less" : "View the whole note"}</button>}
-      <Addenda note={note} />
-      {signature && <img src={signature} alt={`Signature of ${note.author_name ?? "the writer"}`} className="mt-1.5 max-h-10 rounded border bg-white p-0.5" />}
+      {whole ? <p className="whitespace-pre-wrap text-sm leading-relaxed">{text || "—"}</p>
+        : <p className="truncate text-sm">{text.split("\n").map((l) => l.trim()).find(Boolean) ?? "—"}</p>}
+      <button type="button" className="mt-1 text-xs font-semibold text-primary hover:underline" onClick={() => setWhole(!whole)} aria-expanded={whole}>{whole ? "Show less" : "View more"}</button>
+      {whole && <Addenda note={note} />}
+      {whole && signature && <img src={signature} alt={`Signature of ${note.author_name ?? "the writer"}`} className="mt-1.5 max-h-10 rounded border bg-white p-0.5" />}
     </section>
   );
 }
