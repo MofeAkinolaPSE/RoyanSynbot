@@ -357,6 +357,8 @@ class RoomRateUpdate(BaseModel):
 @router.patch("/rooms/{room_id}/rate")
 def set_room_rate(room_id: int, payload: RoomRateUpdate, user=Depends(verify_jwt)):
     """Set a room's nightly rate."""
+    from src.services.grants import require_prices
+    require_prices(user)
     try:
         db.table("royan_rooms").update({"daily_rate": payload.daily_rate}).eq("id", room_id).execute()
     except Exception as exc:

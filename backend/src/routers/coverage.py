@@ -425,7 +425,9 @@ def create_service(payload: ServiceCreate, user=Depends(require_role(*_TERMS_EDI
 
 
 @router.patch("/services/{service_id}")
-def update_service(service_id: int, payload: ServiceUpdate, user=Depends(require_role("admin", "finance", "management"))):
+def update_service(service_id: int, payload: ServiceUpdate, user=Depends(verify_jwt)):
+    from src.services.grants import require_prices
+    require_prices(user)      # an admin or Can change prices (22 Dec 2026)
     """Price/edit an existing catalog row — the seeded rows (CONSULT-GEN etc.)
     ship with base_price=0, and there was previously no way to fix that
     short of deleting and re-adding under a now-conflicting service_code."""

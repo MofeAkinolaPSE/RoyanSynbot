@@ -1357,6 +1357,9 @@ def list_lab_catalog(
 @router.post("/catalog", status_code=201)
 def create_lab_catalog_entry(payload: LabCatalogEntry, user=Depends(verify_jwt)):
     """Add a test to the catalogue."""
+    if payload.base_price is not None:      # the laboratory's own prices, an admin, or Can change prices
+        from src.services.grants import require_prices
+        require_prices(user, ("lab", "lab_senior"))
     name = payload.name.strip()
     try:
         clash = db.table(TABLE_LAB_CATALOG).select("id,name").ilike("name", name).limit(1).execute().data
@@ -1389,6 +1392,9 @@ def create_lab_catalog_entry(payload: LabCatalogEntry, user=Depends(verify_jwt))
 def update_lab_catalog_entry(test_id: int, payload: LabCatalogEntry, user=Depends(verify_jwt)):
     """Correct a test's details or price."""
     row = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if "base_price" in row:                 # the laboratory's own prices, an admin, or Can change prices
+        from src.services.grants import require_prices
+        require_prices(user, ("lab", "lab_senior"))
     if not row:
         raise HTTPException(status_code=422, detail="Nothing to update")
     try:

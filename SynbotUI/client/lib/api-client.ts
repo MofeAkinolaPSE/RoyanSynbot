@@ -552,6 +552,8 @@ export const api = {
     // (and, downstream, the tour) on every reload. fetchRaw returns the
     // response body untouched.
     getMe: () => fetchRaw<{ data: any; profile_complete: boolean }>("/staff/me"),
+    /** The admin features this person has (an admin: all), e.g. prices (22 Dec 2026). */
+    myGrants: () => fetchRaw<{ grants: string[]; catalog: { key: string; label: string; about: string }[] }>("/staff/me/grants"),
     ensureProfile: (payload: Record<string, any>) =>
       sendJson<{ data: any; profile_complete: boolean }>("/staff/me/ensure-profile", "POST", payload),
     updateProfile: (payload: Record<string, any>) =>
@@ -682,6 +684,8 @@ export const api = {
     ) => sendJson<any>(`/users/${userId}/status`, "PATCH", payload),
     /** Whose books they may open: RHL (Roy Books), SCN (Scancare Books). */
     setBooks: (userId: string, companies: string[], reason: string) => sendJson<any>(`/users/${userId}/books`, "PATCH", { companies, reason }),
+    /** Admin features given to this person whatever their roles, e.g. prices (22 Dec 2026). */
+    setGrants: (userId: string, grants: string[], reason: string) => sendJson<any>(`/users/${userId}/grants`, "PATCH", { grants, reason }),
     setRoles: (userId: string, roles: string[], reason: string, hidden_pages?: string[]) =>
       sendJson<any>(`/users/${userId}/roles`, "PATCH", { roles, reason, hidden_pages }),
   },

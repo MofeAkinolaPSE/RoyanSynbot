@@ -58,7 +58,9 @@ class Price(BaseModel):
 
 
 @router.put("/{kind}/{item_id}")
-def set_price(kind: Literal["service", "lab"], item_id: int, payload: Price, user=Depends(require_role(*SET))):
+def set_price(kind: Literal["service", "lab"], item_id: int, payload: Price, user=Depends(require_role(*SET, "lab", "lab_senior"))):
+    from src.services.grants import require_prices
+    require_prices(user, ("lab", "lab_senior") if kind == "lab" else ())      # 22 Dec 2026: no longer every cashier
     table = "royan_service_catalog" if kind == "service" else "royan_lab_catalog"
     who = user.get("email") or user.get("sub") or "staff"
     with tx() as conn:
@@ -84,6 +86,8 @@ class NewService(BaseModel):
 
 @router.post("", status_code=201)
 def add_service(payload: NewService, user=Depends(require_role(*SET))):
+    from src.services.grants import require_prices
+    require_prices(user)
     name = " ".join(payload.name.split())
     with tx() as conn:
         same = q1(conn, "SELECT id, name, base_price FROM royan_service_catalog WHERE upper(regexp_replace(trim(name), '\\s+', ' ', 'g')) = upper(%s) AND COALESCE(is_active, true)", (name,))

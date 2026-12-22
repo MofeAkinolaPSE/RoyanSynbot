@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
+import { PRICE_LOCKED, useGrant } from "@/hooks/use-grants";
 import { cn } from "@/lib/utils";
 
 /**
@@ -128,6 +129,7 @@ function StayServiceDialog({ encounterId, start, from, onClose }: { encounterId:
   const { data, isLoading } = useStay(encounterId);
   const refresh = useRefresh();
   const { toast } = useToast();
+  const canPrice = useGrant("prices");      // the list's price, unless an admin or Can change prices types another
   const [kind, setKind] = useState<Kind>(start);
   const [day, setDay] = useState(from?.on ?? today());
   const [asked, setAsked] = useState("");
@@ -286,6 +288,7 @@ function StayServiceDialog({ encounterId, start, from, onClose }: { encounterId:
                     <span className="min-w-0 flex-1">{l.name}{l.quantity > 1 && <span className="text-muted-foreground"> × {l.quantity}</span>}</span>
                     <span className="text-muted-foreground">₦</span>
                     <Input aria-label={`Price of ${l.name}`} type="number" min={0} className="h-8 w-32 text-right tabular-nums" value={prices[l.service_id] ?? String(l.price || "")}
+                      disabled={!canPrice} title={canPrice ? undefined : PRICE_LOCKED}
                       onChange={(e) => setPrices({ ...prices, [l.service_id]: e.target.value })} />
                   </div>
                 ))}

@@ -47,6 +47,13 @@ def get_me(user: dict = Depends(verify_jwt)):
     return {"data": profile, "profile_complete": bool(meta.get("profile_complete"))}
 
 
+@router.get("/me/grants")
+def my_grants(user: dict = Depends(verify_jwt)):
+    """The admin features this person has (an admin: all), and what each is, for the pages to show or hide them."""
+    from src.services import grants
+    return {"grants": grants.mine(user), "catalog": grants.GRANTS}
+
+
 @router.post("/me/ensure-profile")
 def ensure_profile(body: ProfilePatch, user: dict = Depends(verify_jwt)):
     """Create the calling user's own royan_staff row if they don't have one yet.
