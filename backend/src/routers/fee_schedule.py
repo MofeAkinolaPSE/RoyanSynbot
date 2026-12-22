@@ -79,6 +79,8 @@ def list_fees(
 @router.post("", status_code=201)
 def create_fee(payload: FeeCreate, user=Depends(verify_jwt)):
     """Create a new fee schedule entry."""
+    from src.services.grants import require_prices
+    require_prices(user)
     if payload.category not in FEE_CATEGORIES:
         raise HTTPException(status_code=422, detail=f"category must be one of {sorted(FEE_CATEGORIES)}")
 
@@ -103,6 +105,8 @@ def create_fee(payload: FeeCreate, user=Depends(verify_jwt)):
 @router.patch("/{fee_id}")
 def update_fee(fee_id: int, payload: FeeUpdate, user=Depends(verify_jwt)):
     """Update a fee schedule entry."""
+    from src.services.grants import require_prices
+    require_prices(user)
     r = db.table(TABLE_FEE_SCHEDULE).select("id").eq("id", fee_id).execute()
     if not r.data:
         raise HTTPException(status_code=404, detail=f"Fee entry {fee_id} not found")

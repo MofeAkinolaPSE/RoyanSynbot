@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-22.6", title: "Changing prices: admins, and whoever they choose", roles: ["admin", "cashier", "finance", "management", "lab", "lab_senior"], href: "/admin/users",
+    body: "A price is now changed only by an admin or someone given Can change prices: on User Access, open the person and switch on Can change prices under Admin features, with a reason. It covers the price lists and a price typed on a bill or a charge. Cashiers bill at the list's price; they can still take a line off, change how many, or leave something off with a reason. The laboratory keeps its own test prices. Finance and management have it switched on to start with; an admin can turn it off." },
   { date: "2026-12-22.5", title: "An HMO patient pays privately for this visit", roles: ["receptionist", "cashier", "finance", "hmo", "ops", "management"], href: "/hospital/front-desk", guide: "guide:/hospital/front-desk",
     body: "When the HMO does not cover what the patient needs, or the patient would rather pay, press Pay privately for this visit: on Front Desk when Roy says the patient is already on a visit, on the ticket just issued, on the patient's page beside Active encounter, or on the bill at Billing & Cashier. Only this visit changes: the HMO stays on file, nothing is registered again and no registration fee is added. Bills not paid yet are raised again at the patient's price. Bill the HMO for this visit switches it back." },
   { date: "2026-12-22.4", title: "Lab queue: age, sex and the cost of a test", roles: ["lab", "lab_senior", "management", "admin"], href: "/hospital/lab", guide: "guide:/hospital/lab",

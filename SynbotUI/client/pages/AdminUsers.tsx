@@ -35,6 +35,7 @@ type UserRecord = {
   personal_email?: string | null; must_change_password?: boolean; credentials_sent_at?: string | null;
   credentials_sent_to?: string | null; password_changed_at?: string | null; temp_password_expired?: boolean;
   books_companies?: string[];   // whose books they may open: RHL, SCN (17 Dec 2026)
+  grants?: string[];            // admin features given whatever their roles, e.g. prices (22 Dec 2026)
   hidden_pages?: string[];   // pages unticked from their roles' template (7 Dec 2026)
   phone?: string | null;
 };
@@ -314,9 +315,10 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
   const [forId, setForId] = useState<string | null>(null);
   const [cfWanted, setCfWanted] = useState<boolean | null>(null);
   const [booksWanted, setBooksWanted] = useState<string[] | null>(null);
+  const [grantsWanted, setGrantsWanted] = useState<string[] | null>(null);
   const [det, setDet] = useState<Record<DetailKey, string>>(detailsOf(null));
   const original: Access = useMemo(() => ({ roles: user?.roles ?? [], hidden: user?.hidden_pages ?? [], auto: [] }), [user]);
-  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); setBooksWanted(null); setDet(detailsOf(user)); }
+  if (user && forId !== user.id) { setForId(user.id); setAccess(original); setReason(""); setCfWanted(null); setBooksWanted(null); setGrantsWanted(null); setDet(detailsOf(user)); }
   const origDet = detailsOf(user);
   const norm = (k: DetailKey, v: string) => (k === "email" || k === "personal_email" ? v.trim().toLowerCase() : v.trim());
   const detChanges = DETAIL_FIELDS.map(([k]) => k).filter((k) => norm(k, det[k]) !== norm(k, origDet[k]));
@@ -353,7 +355,12 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
   const books = (booksWanted ?? booksNow).slice().sort();
   const booksChanged = books.join() !== booksNow.join();
   const opensBooks = roles.some((r) => ["admin", "finance", "management", "auditor"].includes(r));
-  const changed = rolesChanged || cfChanged || booksChanged;
+  // admin features given to this person whatever their roles (client, 22 Dec 2026): Can change prices
+  const grantsNow = (user?.grants ?? []).slice().sort();
+  const grantsList = (grantsWanted ?? grantsNow).slice().sort();
+  const grantsChanged = grantsList.join() !== grantsNow.join();
+  const isAdmin = roles.includes("admin");
+  const changed = rolesChanged || cfChanged || booksChanged || grantsChanged;
   // Detail changes on their own need no reason; role and module changes still do.
   const canSave = (changed || detailsChanged) && detailsOk && roles.length > 0 && (!changed || !!reason.trim());
 
@@ -362,6 +369,7 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
       if (detailsChanged) await saveDetails();
       if (rolesChanged) await api.users.setRoles(user!.id, roles, reason.trim(), hiddenToSave(access));
       if (booksChanged) await api.users.setBooks(user!.id, books, reason.trim());
+      if (grantsChanged) await api.users.setGrants(user!.id, grantsList, reason.trim());
       if (cfChanged) {
         if (cfValue) await api.clinicalFollowup.admin.grant(user!.id, reason.trim());
         else await api.clinicalFollowup.admin.revoke(user!.id, reason.trim());
@@ -441,6 +449,24 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
           })}
         </div>
         <p className="text-xs text-muted-foreground">{opensBooks ? "The menu and the company switch show only what is on here." : "None of their roles opens the finance books, so these switches only matter once they have the Finance, Auditor or Management role."}</p>
+      </div>
+
+      {/* Admin features for this person, whatever their roles (client, 22 Dec 2026). Checked by the server at once. */}
+      <div className="space-y-1.5">
+        <Label>Admin features</Label>
+        <div className="flex items-start justify-between gap-3 rounded-lg border p-3" data-tour-id="grant-prices">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Can change prices</p>
+            <p className="text-xs text-muted-foreground">
+              Change prices on the price lists (services, consultation and doctors' fees, ward and room rates, the fee schedule)
+              and type a price on a bill or a charge. {isAdmin ? "An admin always can." : "Without it, a cashier or anyone else bills at the list's price."}
+              {" "}The laboratory keeps its own test prices.
+              {grantsChanged && <span className={cn("ml-1 font-medium", grantsList.includes("prices") ? "text-emerald-600" : "text-red-600")}>{grantsList.includes("prices") ? "Will turn ON" : "Will turn OFF"}</span>}
+            </p>
+          </div>
+          <Switch checked={isAdmin || grantsList.includes("prices")} disabled={isAdmin}
+            onCheckedChange={(v) => setGrantsWanted(v ? [...grantsList.filter((g) => g !== "prices"), "prices"] : grantsList.filter((g) => g !== "prices"))} />
+        </div>
       </div>
 
       {/* Module entitlement: gated separately from roles, enforced server-side. */}

@@ -6756,6 +6756,32 @@ async def set_user_books(request: Request, user_id: str, payload: UserBooksUpdat
     return {"ok": True, "user_id": user_id, "books_companies": out["after"]}
 
 
+class UserGrantsUpdate(BaseModel):
+    grants: list[str]
+    reason: str = Field(..., max_length=500)
+
+
+@app.patch("/users/{user_id}/grants")
+async def set_user_grants(request: Request, user_id: str, payload: UserGrantsUpdate):
+    """Admin features given to this person whatever their roles, e.g. Can change prices (client, 22 Dec 2026).
+    Admin only, with a reason; applies at once."""
+    require_role(request, "admin")
+    from src.services import grants
+    if not payload.reason.strip():
+        raise HTTPException(status_code=400, detail="Give a reason for the change - it is kept in the audit log")
+    try:
+        out = await run_in_threadpool(grants.save, user_id, payload.grants)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    current_sub = request.state.user.get("sub")
+    audit_event("user_grants_updated", {"admin": current_sub, "target_user_id": user_id, **out, "reason": payload.reason},
+                actor_id=current_sub, action="admin_update_user_grants", outcome="success", reason_code="access_change",
+                subject_type="user", subject_id=user_id, approval_reason=payload.reason)
+    return {"ok": True, "user_id": user_id, "grants": out["after"]}
+
+
 @app.patch("/users/{user_id}/roles")
 async def set_user_roles(request: Request, user_id: str, payload: UserRolesUpdate):
     """Change what a person can open. Admin only, reason required, cannot remove your own admin.

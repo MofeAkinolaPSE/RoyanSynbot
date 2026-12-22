@@ -11,6 +11,7 @@ import { SectionLabel } from "@/components/shared/panel-shared";
 import { NursingFeeLine, StayPrompts, StayServiceButtons } from "@/components/wards/StayServices";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { RemoveFromRecordButton } from "@/components/patient/RemoveFromRecord";
+import { PRICE_LOCKED, useGrant } from "@/hooks/use-grants";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 
@@ -46,6 +47,7 @@ export function InpatientCharges({
   onOpenBill?: (bill: any, receive: boolean) => void;
 }) {
   const qc = useQueryClient();
+  const canPrice = useGrant("prices");
   const { toast } = useToast();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ description: "", category: "misc", quantity: "1", unit_price: "" });
@@ -196,7 +198,7 @@ export function InpatientCharges({
                     {edit && edit.id === l.removable_id && (
                       <form className="flex w-full flex-wrap items-end gap-2 rounded-md border bg-card px-2 py-2" onSubmit={(e) => { e.preventDefault(); change.mutate(); }}>
                         <label className="text-xs">How many<Input type="number" min={0} step="any" className="h-8 w-20" value={edit.quantity} onChange={(e) => setEdit({ ...edit, quantity: e.target.value })} /></label>
-                        <label className="text-xs">Price each (₦)<Input autoFocus type="number" min={0} step="any" className="h-8 w-32" value={edit.unit_price} onChange={(e) => setEdit({ ...edit, unit_price: e.target.value })} /></label>
+                        <label className="text-xs" title={canPrice ? undefined : PRICE_LOCKED}>Price each (₦)<Input autoFocus={canPrice} disabled={!canPrice} type="number" min={0} step="any" className="h-8 w-32" value={edit.unit_price} onChange={(e) => setEdit({ ...edit, unit_price: e.target.value })} /></label>
                         <span className="pb-1.5 text-sm font-semibold tabular-nums">{naira((Number(edit.quantity) || 0) * (Number(edit.unit_price) || 0))}</span>
                         <span className="ml-auto flex gap-1.5">
                           <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => setEdit(null)}>Cancel</Button>

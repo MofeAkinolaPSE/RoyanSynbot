@@ -74,7 +74,7 @@ def users(limit: int = 500) -> List[Dict[str, Any]]:
         rows = q(conn, """SELECT u.id::text AS id, u.email, u.roles, u.is_active, u.created_at, u.updated_at,
                                  s.id::text AS staff_id, s.full_name, s.department AS unit, s.designation AS job_title,
                                  s.role AS staff_role, s.personal_email, s.phone, u.must_change_password, u.credentials_sent_at,
-                                 u.hidden_pages, u.books_companies,
+                                 u.hidden_pages, u.books_companies, u.grants,
                                  u.credentials_sent_to, u.password_changed_at, u.temp_password_expires_at,
                                  (u.must_change_password AND u.temp_password_expires_at < now()) AS temp_password_expired
                           FROM royan_users u
@@ -83,6 +83,7 @@ def users(limit: int = 500) -> List[Dict[str, Any]]:
     for r in rows:
         r["roles"] = list(r["roles"] or [])
         r["hidden_pages"] = list(r["hidden_pages"] or [])
+        r["grants"] = list(r.get("grants") or [])
         r["books_companies"] = default_for(r["roles"]) if r["books_companies"] is None else list(r["books_companies"])
         r["team"] = dept_for_roles([r["staff_role"]] if r["staff_role"] else r["roles"])
         r["has_profile"] = r["staff_id"] is not None

@@ -14,6 +14,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { naira } from "@/components/billing/billing-shared";
+import { PRICE_LOCKED, useGrant } from "@/hooks/use-grants";
 
 interface Props {
   billId: string;
@@ -34,6 +35,7 @@ const lineTotal = (q: number, p: number) => Math.round(q * p * 100) / 100;
 
 export function BillLinesEditor({ billId, items, editable, onRevised, startNow, onStarted, onAddOther, stay }: Props) {
   const { toast } = useToast();
+  const canPrice = useGrant("prices");      // a price is changed by an admin or Can change prices (22 Dec 2026)
   const [editing, setEditing] = useState(false);
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [added, setAdded] = useState<Added[]>([]);
@@ -113,7 +115,7 @@ export function BillLinesEditor({ billId, items, editable, onRevised, startNow, 
         {note}
       </div>
       <Input className="h-8 px-1.5 text-center text-sm tabular-nums" aria-label={`How many: ${l.name}`} inputMode="decimal" disabled={off} value={l.qty} onChange={(e) => change({ qty: e.target.value.replace(/[^\d.]/g, "") })} />
-      <Input className="h-8 px-1.5 text-right text-sm tabular-nums" aria-label={`Price of one: ${l.name}`} inputMode="decimal" disabled={off} value={l.price} onChange={(e) => change({ price: e.target.value.replace(/[^\d.]/g, "") })} />
+      <Input className="h-8 px-1.5 text-right text-sm tabular-nums" aria-label={`Price of one: ${l.name}`} inputMode="decimal" disabled={off || !canPrice} title={canPrice ? undefined : PRICE_LOCKED} value={l.price} onChange={(e) => change({ price: e.target.value.replace(/[^\d.]/g, "") })} />
       <span className="text-right text-sm font-semibold tabular-nums">{naira(lineTotal(num(l.qty), num(l.price)))}</span>
       {trash}
     </div>
@@ -196,10 +198,12 @@ export function BillLinesEditor({ billId, items, editable, onRevised, startNow, 
                     <span className="shrink-0 tabular-nums">{Number(s.base_price) > 0 ? naira(s.base_price) : "no price"}</span>
                   </button>
                 ))}
-                <button type="button" className="flex w-full items-center gap-1 border-t px-3 py-2 text-left text-sm font-medium text-primary hover:bg-muted"
-                  onClick={() => addLine({ description: term, category: "misc", quantity: 1, unit_price: 0 })}>
-                  <Plus className="h-3.5 w-3.5" /> Add “{term}” as typed, and type its price
-                </button>
+                {canPrice && (
+                  <button type="button" className="flex w-full items-center gap-1 border-t px-3 py-2 text-left text-sm font-medium text-primary hover:bg-muted"
+                    onClick={() => addLine({ description: term, category: "misc", quantity: 1, unit_price: 0 })}>
+                    <Plus className="h-3.5 w-3.5" /> Add “{term}” as typed, and type its price
+                  </button>
+                )}
               </div>
             )}
             {onAddOther && (

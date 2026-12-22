@@ -1079,6 +1079,10 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             lower = lower or new_price < old_price
     if (lower or (payload.leave_off and off)) and len((payload.reason or "").strip()) < 3:
         raise HTTPException(status_code=422, detail="Say why: a price is lower, or something is not charged.")
+    # a price typed on a line, or a line added with a price nobody's list gives: an admin or Can change prices (22 Dec 2026)
+    if any("price " in c for c in changes) or any(a.own_price or (a.service_id is None and (a.unit_price or 0) > 0) for a in payload.add):
+        from src.services.grants import require_prices
+        require_prices(user)
     changes += [f"added {a.description} x {a.quantity:g} at {a.unit_price:,.2f}" for a in payload.add]
     with _tx() as conn:
         for it in old:
@@ -2386,6 +2390,8 @@ def list_ward_rates(user=Depends(verify_jwt)):
 @router.patch("/ward-rates/{ward_id}")
 def set_ward_rate(ward_id: int, payload: WardRateUpdate, user=Depends(verify_jwt)):
     """Set a ward's nightly bed rate."""
+    from src.services.grants import require_prices
+    require_prices(user)
     try:
         db.table(TABLE_WARDS).update({"daily_rate": payload.daily_rate}).eq("id", ward_id).execute()
     except Exception as exc:
@@ -2624,6 +2630,9 @@ def add_visit_services(encounter_id: int, payload: VisitServicesAdd, user=Depend
     from src.fin.db import q1 as _q1, tx as _tx
     from src.services import cashier_list
     from src.services.stage_billing import unbilled_order_items
+    if any(s.unit_price is not None for s in payload.services):      # a price typed instead of the list's
+        from src.services.grants import require_prices
+        require_prices(user)
     try:
         with _tx() as conn:
             ids = cashier_list.add_services(conn, encounter_id, [s.model_dump() for s in payload.services], user.get("sub") or "staff")
@@ -2707,6 +2716,9 @@ def change_encounter_charge(encounter_id: int, charge_id: int, payload: Encounte
             raise HTTPException(status_code=404, detail="That charge is not on this stay")
         if _q1(conn, "SELECT 1 AS x FROM royan_bill_items WHERE source = 'inpatient_line' AND source_id = %s", (str(charge_id),)):
             raise HTTPException(status_code=409, detail="This charge is already on a bill. The cashier changes it with Edit bill.")
+        if abs(float(payload.unit_price) - float(l["unit_price"] or 0)) > 0.001:      # how many: anybody; the price: the permission
+            from src.services.grants import require_prices
+            require_prices(user)
         _ex(conn, "UPDATE royan_inpatient_bill_lines SET quantity = %s, unit_price = %s, total = %s WHERE id = %s",
             (payload.quantity, payload.unit_price, round(payload.quantity * payload.unit_price, 2), charge_id))
     audit_event("encounter_charge_changed", {"encounter_id": encounter_id, "charge_id": charge_id, "what": l["description"],
@@ -3203,9 +3215,12 @@ class TariffImport(BaseModel):
 
 
 @router.post("/consultation-tariffs/import")
-def import_consultation_tariffs(payload: TariffImport, user=Depends(require_role("admin", "finance", "management"))):
+def import_consultation_tariffs(payload: TariffImport, user=Depends(verify_jwt)):
     """Upload the consultation price list (CSV/Excel rows: specialty, initial_fee, follow_up_fee, follow_up_days).
+    An admin or Can change prices (22 Dec 2026).
     Known specialties are re-priced; new ones are added with their own catalogue items."""
+    from src.services.grants import require_prices
+    require_prices(user)
     from src.fin.db import q1 as _q1, tx as _tx
 
     def num(v):
@@ -3236,8 +3251,10 @@ def import_consultation_tariffs(payload: TariffImport, user=Depends(require_role
 
 
 @router.put("/consultation-tariffs/{tariff_id}")
-def upsert_consultation_tariff(tariff_id: str, payload: TariffUpdate, user=Depends(require_role("admin", "finance", "management"))):
+def upsert_consultation_tariff(tariff_id: str, payload: TariffUpdate, user=Depends(verify_jwt)):
     """Edit a specialty's consultation items (or create one: tariff_id='new')."""
+    from src.services.grants import require_prices
+    require_prices(user)
     from src.fin.db import q1 as _q1, tx as _tx
     prices = {"initial_price": payload.initial_price, "follow_up_price": payload.follow_up_price}
     data = {k: v for k, v in payload.model_dump(exclude=set(prices)).items() if v is not None}
@@ -3269,8 +3286,10 @@ class DoctorFee(BaseModel):
 
 
 @router.put("/doctor-fees/{doctor_id}")
-def set_doctor_fee(doctor_id: str, payload: DoctorFee, user=Depends(require_role("admin", "finance", "management"))):
+def set_doctor_fee(doctor_id: str, payload: DoctorFee, user=Depends(verify_jwt)):
     """A doctor's own specialty and consultation fee (blank fee = the specialty's tariff)."""
+    from src.services.grants import require_prices
+    require_prices(user)
     from src.fin.db import q1 as _q1, tx as _tx
     with _tx() as conn:
         row = _q1(conn, """INSERT INTO royan_doctor_consultation_fees (doctor_id, tariff_id, initial_fee, follow_up_fee, updated_by)
