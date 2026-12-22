@@ -1506,6 +1506,26 @@ def adjust_stock(item_id: int, payload: StockAdjustRequest, user=Depends(verify_
 
 # ─── Sales on Return (SOR) ─────────────────────────────────────────────────────
 
+class SalesReturn(BaseModel):
+    quantity: float = Field(..., gt=0, le=100000)
+    reason: str = Field(..., min_length=3, max_length=500)
+    restock: bool = True                 # False: opened, damaged or expired - it cannot be sold again
+    dispensing_id: Optional[int] = None  # one issue only; otherwise the latest first
+
+    model_config = {"extra": "ignore"}
+
+
+@router.post("/prescriptions/{prescription_id:int}/sales-return", dependencies=[Depends(require_role("pharmacist", "admin"))])
+def record_sales_return(prescription_id: int, payload: SalesReturn, user=Depends(verify_jwt)):
+    """The patient brings a drug back (client, 22 Dec 2026): stock, bill and books follow. See services/prescription_changes."""
+    rx = _get_prescription(prescription_id)
+    out = prescription_changes.sales_return(rx, payload.quantity, payload.reason.strip(), user, payload.restock, payload.dispensing_id)
+    if rx.get("encounter_id"):
+        _advance_after_pharmacy(rx["encounter_id"])
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+    return out
+
+
 class SalesReturnCreate(BaseModel):
     dispensing_id: int
     quantity_returned: float = Field(..., gt=0)
@@ -1515,65 +1535,18 @@ class SalesReturnCreate(BaseModel):
     model_config = {"extra": "ignore"}
 
 
-@router.post("/returns", status_code=201)
+@router.post("/returns", status_code=201, dependencies=[Depends(require_role("pharmacist", "admin"))])
 def create_sales_return(payload: SalesReturnCreate, user=Depends(verify_jwt)):
-    """Record a drug return. If restock is set, the quantity is added back
-    to the matching royan_drug_inventory row (matched by drug_name)."""
-    dispensing = db.table(TABLE_DISPENSING).select("id,patient_id,drug_name,quantity_dispensed").eq("id", payload.dispensing_id).execute()
+    """Older form of the sales return, one issue at a time: now does the same as record_sales_return."""
+    dispensing = db.table(TABLE_DISPENSING).select("id,prescription_id").eq("id", payload.dispensing_id).execute()
     if not dispensing.data:
         raise HTTPException(status_code=404, detail=f"Dispensing record {payload.dispensing_id} not found")
     disp = dispensing.data[0]
-
-    # Net against prior returns on this same dispensing record — the old
-    # check only compared against the original quantity_dispensed, so the
-    # same record could be over-returned indefinitely across multiple calls.
-    prior_returns = db.table(TABLE_SALES_RETURNS).select("quantity_returned").eq("dispensing_id", payload.dispensing_id).execute()
-    already_returned = sum(float(r.get("quantity_returned") or 0) for r in (prior_returns.data or []))
-    returnable = float(disp.get("quantity_dispensed") or 0) - already_returned
-    if payload.quantity_returned > returnable:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"quantity_returned cannot exceed the remaining returnable quantity ({returnable}); "
-                f"{already_returned} of {disp.get('quantity_dispensed')} already returned"
-            ),
-        )
-
-    data = {
-        "dispensing_id": payload.dispensing_id,
-        "patient_id": disp["patient_id"],
-        "quantity_returned": payload.quantity_returned,
-        "reason": payload.reason,
-        "restocked": payload.restock,
-        "processed_by": user.get("sub") or "system",
-    }
-    try:
-        result = db.table(TABLE_SALES_RETURNS).insert(data).execute()
-    except Exception as exc:
-        logger.error("Sales return insert failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to record sales return")
-
-    if payload.restock:
-        # Substring match, matching dispense()'s own inventory lookup — was
-        # previously an exact-match ilike, an inconsistency with no reason.
-        inv = db.table(TABLE_DRUG_INVENTORY).select("id,stock_quantity").ilike("drug_name", f"%{disp['drug_name']}%").limit(1).execute()
-        if inv.data:
-            item = inv.data[0]
-            new_qty = float(item.get("stock_quantity") or 0) + payload.quantity_returned
-            db.table(TABLE_DRUG_INVENTORY).update({"stock_quantity": new_qty}).eq("id", item["id"]).execute()
-
-    ret = result.data[0] if result.data else data
-    if ret.get("id") and payload.restock:
-        from src.fin.integrations import after_commit as post_to_books
-        post_to_books("DISPENSE_RETURN", ret["id"], user.get("sub"))
-    audit_event(
-        "sales_return_recorded",
-        {"dispensing_id": payload.dispensing_id, "quantity": payload.quantity_returned, "restocked": payload.restock},
-        actor_id=user.get("sub"),
-        subject_type="sales_return",
-        subject_id=str(ret.get("id") or ""),
-    )
-    return {"ok": True, "return": ret}
+    rx = _get_prescription(int(disp["prescription_id"]))
+    out = prescription_changes.sales_return(rx, payload.quantity_returned, (payload.reason or "").strip() or "Brought back to the pharmacy",
+                                            user, payload.restock, int(payload.dispensing_id))
+    invalidate_cache_tags("pharmacy", "billing", "hospital", "queue")
+    return {**out, "return": {"dispensing_id": payload.dispensing_id, "quantity_returned": payload.quantity_returned}}
 
 
 @router.get("/returns")

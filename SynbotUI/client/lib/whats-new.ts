@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-22.9", title: "User Access: Show me how", roles: ["admin"], href: "/admin/users", guide: "guide:/admin/users",
+    body: "On User Access, press Show me how: Roy lights up each button in turn: New user, the Prices column, Password, Deactivate, then Edit, with Changing prices, the roles and pages, and the reason before Save changes." },
+  { date: "2026-12-22.8", title: "Sales return at the pharmacy", roles: ["pharmacist", "admin", "cashier"], href: "/hospital/pharmacy", guide: "guide:/hospital/pharmacy",
+    body: "When a patient brings a drug back, the pharmacist opens the prescription and presses Sales return (on Detail, or on Dispense beside what was given). Say how many came back, whether it can be sold again, and why. It goes back on its batch, the bill is reduced when not paid yet (an HMO's too), or the cashier is told what to refund or keep as credit when it was paid. All of it back closes the prescription as returned. Who, when and why stay on the prescription." },
   { date: "2026-12-22.7", title: "Switch off price changing for anyone, and every service on the Fee Schedule", roles: ["admin", "cashier", "finance", "management", "lab", "lab_senior", "pharmacist", "radiology"], href: "/admin/users",
     body: "User Access now has a Prices column: All prices, Own list or No for every login, old and new. Press it, or Edit, and Changing prices is the first box: switch Can change all prices off (admins too) or on, and for laboratory, pharmacy, Scancare, store and vaccine staff Can change their department's own prices. Press Save changes with a reason. On the Fee Schedule, All services now shows every service, including those filed under laboratory or pharmacy (such as HISTOLOGY), so a service Roy says is already on the list can be found and its price changed there." },
   { date: "2026-12-22.6", title: "Changing prices: admins, and whoever they choose", roles: ["admin", "cashier", "finance", "management", "lab", "lab_senior"], href: "/admin/users",

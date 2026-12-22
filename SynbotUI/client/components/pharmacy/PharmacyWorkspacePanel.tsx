@@ -27,6 +27,7 @@ import {
   ExternalLink, HeartPulse, Loader2, XCircle, Percent, Ban
 } from "lucide-react";
 import { PriceCheckDialog } from "@/components/pharmacy/PriceCheckDialog";
+import { SalesReturnDialog, givenLeft, canRecordReturn } from "@/components/pharmacy/SalesReturnDialog";
 import { RxChangeDialog, orderLine, changedFields } from "@/components/pharmacy/RxChangeDialog";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -71,7 +72,6 @@ const emptyDispenseForm = { quantity_dispensed: "", batch_id: "", batch_number: 
 // the nurse collecting a visit's drugs: kept from one drug to the next, so a ward patient's ten drugs ask for the name once
 const collector = new Map<string, string>();
 const emptyAdministerForm = { dose_given: "", route: "", site: "", status: "given", omission_reason: "", witnessed_by: "", notes: "" };
-const emptyReturnForm = { quantity_returned: "", reason: "", restock: false };
 
 export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initialTab, onSwitch }: PharmacyWorkspacePanelProps) {
   const navigate = useNavigate();
@@ -87,8 +87,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   // pharmacist never applies one on their own authority.
   const [discountRowId, setDiscountRowId] = useState<number | null>(null);
   const [discountForm, setDiscountForm] = useState({ amount: "", discount_type: "staff", reason: "" });
-  const [returnRowId, setReturnRowId] = useState<string | number | null>(null);
-  const [returnForm, setReturnForm] = useState({ ...emptyReturnForm });
+  const [salesReturn, setSalesReturn] = useState<{ max: number; dispensingId?: number | string } | null>(null);
   const [signatureRowId, setSignatureRowId] = useState<string | number | null>(null);
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [signNow, setSignNow] = useState(false);
@@ -260,22 +259,6 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
       toast({ title: "Could not request it", description: e?.message, variant: "destructive" }),
   });
 
-  const returnMut = useMutation({
-    mutationFn: () => api.hospital.pharmacy.createReturn({
-      dispensing_id: returnRowId,
-      quantity_returned: Number(returnForm.quantity_returned),
-      reason: returnForm.reason || undefined,
-      restock: returnForm.restock,
-    }),
-    onSuccess: () => {
-      toast({ title: "Return recorded" });
-      setReturnRowId(null);
-      setReturnForm({ ...emptyReturnForm });
-      invalidateAll();
-    },
-    onError: (e: any) => toast({ title: "Failed to record return", description: e.message, variant: "destructive" }),
-  });
-
   const signatureMut = useMutation({
     mutationFn: () => {
       if (!signatureRowId || !signatureFile) return Promise.reject();
@@ -325,6 +308,14 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
   // after it is given it can still be corrected, with the reason (client, 17 Dec 2026); Hope's records stay as they were
   const canAmend     = status === "dispensed" && !isOpen && !rx.external_source;
   const changes: any[] = data?.changes ?? [];
+  // sales return (client, 22 Dec 2026): what is still with the patient can come back, by the pharmacist
+  const leftWithPatient = givenLeft(dispensingRecords, returnsByDispensing);
+  const canReturn = canRecordReturn(payFirstRoles) && !isOpen && !rx.external_source && leftWithPatient > 0;
+  const salesReturnButton = canReturn && (
+    <Button size="sm" variant="outline" className="gap-1.5" data-tour-id="sales-return" onClick={() => setSalesReturn({ max: leftWithPatient })}>
+      <Undo2 className="h-3.5 w-3.5" /> Sales return
+    </Button>
+  );
   const afterChange = () => {
     prefilledFor.current = null;          // the price / quantity are filled again from the changed order
     setBrandAlert(null);
@@ -394,6 +385,12 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
               <div className="flex-1 overflow-y-auto px-5 py-4">
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-4">
+                  {canReturn && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-orange-300/70 bg-orange-50/60 p-2 text-xs dark:border-orange-800 dark:bg-orange-950/20">
+                      <span>Patient brought some back? {leftWithPatient} {rx.unit ?? ""} given is still with them.</span>
+                      {salesReturnButton}
+                    </div>
+                  )}
                   {/* HMO patient: what the plan covers on this visit, per item (walkthrough, 8 Dec 2026). Nothing for private. */}
                   {rx.encounter_id && <HmoServicesCheck encounterId={rx.encounter_id} />}
                   <section>
@@ -544,6 +541,7 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                           <PenLine className="h-3.5 w-3.5" /> Wrong drug or amount? Change what was given
                         </Button>
                       )}
+                      {salesReturnButton}
                       {canChange && (
                         <div className="flex flex-wrap gap-2">
                           <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setChangeOpen(true)}>
@@ -611,10 +609,10 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                                   <PenLine className="h-3 w-3" /> Wrong drug or amount?
                                 </Button>
                               )}
-                              {returnable > 0 && (
+                              {returnable > 0 && canReturn && (
                                 <Button size="sm" variant="ghost" className="h-6 px-2 text-xs gap-1"
-                                  onClick={() => { setReturnRowId(d.id); setReturnForm({ ...emptyReturnForm }); }}>
-                                  <Undo2 className="h-3 w-3" /> Record Return
+                                  onClick={() => setSalesReturn({ max: returnable, dispensingId: d.id })}>
+                                  <Undo2 className="h-3 w-3" /> Sales return
                                 </Button>
                               )}
                               {d.signature_url ? (
@@ -662,30 +660,6 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
                                     onClick={() => discountMut.mutate()}>
                                     {discountMut.isPending && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
                                     Send for approval
-                                  </Button>
-                                </div>
-                              </div>
-                            )}
-
-                            {returnRowId === d.id && (
-                              <div className="mt-2 rounded border border-orange-500/30 bg-orange-500/5 p-2 space-y-2">
-                                <div className="grid grid-cols-2 gap-2">
-                                  <Input placeholder={`Qty (max ${returnable})`} type="number" value={returnForm.quantity_returned}
-                                    onChange={e => setReturnForm(f => ({ ...f, quantity_returned: e.target.value }))} />
-                                  <div className="flex items-center gap-1.5">
-                                    <Checkbox id={`restock-${d.id}`} checked={returnForm.restock}
-                                      onCheckedChange={v => setReturnForm(f => ({ ...f, restock: !!v }))} />
-                                    <Label htmlFor={`restock-${d.id}`} className="text-xs cursor-pointer">Restock</Label>
-                                  </div>
-                                </div>
-                                <Input placeholder="Reason (optional)" value={returnForm.reason}
-                                  onChange={e => setReturnForm(f => ({ ...f, reason: e.target.value }))} />
-                                <div className="flex gap-2">
-                                  <Button size="sm" variant="outline" className="h-6 text-xs flex-1" onClick={() => setReturnRowId(null)}>Cancel</Button>
-                                  <Button size="sm" className="h-6 text-xs flex-1"
-                                    disabled={!returnForm.quantity_returned || Number(returnForm.quantity_returned) > returnable || returnMut.isPending}
-                                    onClick={() => returnMut.mutate()}>
-                                    {returnMut.isPending && <Loader2 className="h-3 w-3 animate-spin mr-1" />}Submit
                                   </Button>
                                 </div>
                               </div>
@@ -946,6 +920,8 @@ export function PharmacyWorkspacePanel({ prescription: initialRx, onClose, initi
             else onSwitch?.({ ...initialRx, ...d });
           }} />
       )}
+      <SalesReturnDialog rx={rx} open={!!salesReturn} onOpenChange={(o) => { if (!o) setSalesReturn(null); }} max={salesReturn?.max ?? 0}
+        dispensingId={salesReturn?.dispensingId} onDone={afterChange} />
       <RxChangeDialog rx={rx} open={changeOpen} onOpenChange={(o) => { setChangeOpen(o); if (!o) setChangeTo(null); }} onDone={afterChange} partlyGiven={totalDispensed > 0 && isOpen} givenQty={totalDispensed}
         bill={data?.bill ?? null} currentPrice={data?.unit_price ? Number(data.unit_price) : undefined} initialDrug={changeTo} canTakeBack={totalDispensed > 0 && !isOpen} />
       {wrongIssue && (
@@ -1046,10 +1022,10 @@ function PharmacyChanges({ rx, changes }: { rx: Record<string, any>; changes: an
       {changes.map((c) => (
         <div key={c.id} className="mt-1.5 border-t border-amber-300/50 pt-1.5">
           <p className="font-medium">
-            {c.kind === "taken_back" ? "Given by mistake, taken back" : c.kind === "not_given" ? "Not given" : c.kind === "amended_after_dispense" ? "Changed after it was given" : "Changed by the pharmacy"}
+            {c.kind === "sales_return" ? `Sales return: ${c.after?.quantity_returned ?? ""} ${rx.unit ?? ""} came back${c.after?.restocked === false ? " (not put back on the shelf)" : ", back on the shelf"}` : c.kind === "taken_back" ? "Given by mistake, taken back" : c.kind === "not_given" ? "Not given" : c.kind === "amended_after_dispense" ? "Changed after it was given" : "Changed by the pharmacy"}
             <span className="font-normal text-muted-foreground"> · {c.changed_by_name ?? "staff"} · {c.changed_at ? new Date(c.changed_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span>
           </p>
-          {changedFields(c.before, c.after).map((t) => <p key={t}>{t}</p>)}
+          {c.kind !== "sales_return" && changedFields(c.before, c.after).map((t) => <p key={t}>{t}</p>)}
           {c.reason && <p className="text-muted-foreground">Why: {c.reason}</p>}
           {c.after?.put_back?.length > 0 && <p className="text-muted-foreground">Back on the shelf: {c.after.put_back.map((b: any) => `${b.quantity} ${b.drug_name}`).join(", ")}</p>}
           {c.kind === "amended_after_dispense" && c.after?.restocked === false && <p className="text-muted-foreground">What came back was not put back on the shelf.</p>}

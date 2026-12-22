@@ -2537,6 +2537,8 @@ export const api = {
       },
       // Sales on Return (SOR)
       createReturn: (p: Record<string, any>) => sendJson<any>('/pharmacy/returns', 'POST', p),
+      salesReturn: (id: string | number, p: { quantity: number; reason: string; restock: boolean; dispensing_id?: number }) =>
+        sendJson<any>('/pharmacy/prescriptions/' + id + '/sales-return', 'POST', p),
       listReturns: (params?: { patient_id?: number | string; dispensing_id?: number | string }) => {
         const qs = new URLSearchParams();
         if (params?.patient_id) qs.set('patient_id', String(params.patient_id));
