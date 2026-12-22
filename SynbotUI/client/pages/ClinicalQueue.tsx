@@ -898,7 +898,8 @@ export default function ClinicalQueue() {
                   <TableHead className="whitespace-nowrap">Visit and status</TableHead>
                   <TableHead className="whitespace-nowrap">Nurse</TableHead>
                   <TableHead className="whitespace-nowrap">Labs / Rad / Rx</TableHead>
-                  <TableHead className="sticky right-0 bg-card whitespace-nowrap">Actions</TableHead>
+                  {/* Solid (it covers the row as the table scrolls) but tinted like the rest of the heading. */}
+                  <TableHead className="sticky right-0 bg-card shadow-[inset_0_0_0_100vmax_hsl(var(--muted)/0.5)] whitespace-nowrap">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

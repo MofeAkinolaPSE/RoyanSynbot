@@ -31,8 +31,9 @@
        everyday app chrome (sidebar, buttons, nav), per explicit brief. */
 
     /* Dec 2026: the page is a clear blue-grey and the cards on it are white. On the old cream, white boxes, buttons
-       and pale text all ran together and staff had to squint. */
-    --background: 214 24% 90%;
+       and pale text all ran together and staff had to squint. 22 Dec: a shade darker again, so cards, buttons and
+       panels stand out more. */
+    --background: 214 26% 85%;
     --foreground: 0 0% 9%;               /* #171717 — brand text primary */
 
     --card: 0 0% 100%;                   /* #FFFFFF */
@@ -47,7 +48,7 @@
     --secondary: 213 68% 44%;            /* #2569BE — brighter support blue, closest match to the painted exterior */
     --secondary-foreground: 0 0% 100%;
 
-    --muted: 213 20% 86%;
+    --muted: 213 22% 81%;
     --muted-foreground: 215 20% 20%;     /* near-black — secondary text near-black so it reads at a glance (was #5C5C5C, too faint for clinicians) */
 
     --accent: 197 84% 48%;               /* #13A7E0 — cyan, matches the reception's accent panel almost exactly */
@@ -59,7 +60,7 @@
     --destructive: 15 100% 35%;          /* #B22D00 — muted danger */
     --destructive-foreground: 0 0% 100%;
 
-    --border: 214 17% 74%;
+    --border: 214 18% 68%;
     --input: 214 18% 56%;                /* edge of boxes to type in and plain buttons (was white: no edge at all) */
     --ring: 213 73% 37%;
 
@@ -75,15 +76,15 @@
     --radius: 0.5rem;                    /* 8px — brand spec: 6–8px card radius */
 
     --background-0: 0 0% 100%;           /* #FFFFFF */
-    --background-1: 214 24% 93%;
-    --background-2: 213 20% 88%;
-    --background-3: 214 17% 80%;
+    --background-1: 214 26% 89%;
+    --background-2: 213 22% 84%;
+    --background-3: 214 18% 76%;
 
     --gradient-primary: linear-gradient(135deg, hsl(213 73% 37%) 0%, hsl(197 84% 48%) 100%);
     --gradient-soft: linear-gradient(135deg, hsl(213 73% 37% / 0.10) 0%, hsl(197 84% 48% / 0.10) 100%);
     --gradient-gold: linear-gradient(135deg, hsl(42 58% 42%) 0%, hsl(42 45% 32%) 100%);
 
-    --shadow-elevation-1: 0 1px 4px hsl(213 73% 10% / 0.06), 0 2px 8px hsl(213 73% 10% / 0.04);
+    --shadow-elevation-1: 0 1px 4px hsl(213 73% 10% / 0.10), 0 2px 8px hsl(213 73% 10% / 0.07);
     --shadow-elevation-2: 0 4px 16px hsl(213 73% 10% / 0.08), 0 8px 24px hsl(213 73% 10% / 0.05);
     --shadow-elevation-3: 0 12px 40px hsl(213 73% 10% / 0.12), 0 20px 52px hsl(213 73% 10% / 0.07);
     --shadow-glow: 0 0 28px hsl(213 73% 37% / 0.28);

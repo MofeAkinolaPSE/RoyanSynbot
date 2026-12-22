@@ -496,13 +496,15 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                             <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={() => setAskPharmacy(true)}>
                               <Pill className="h-3.5 w-3.5" /> Ask the pharmacy
                             </Button>
-                            <StayServiceButtons encounterId={b.current_encounter_id} kinds={["oxygen", "meals", "service"]} />
+                            {/* A nurse sees no doctor's row, so the specialist's visit (a line on the bill) is here for them. */}
+                            <StayServiceButtons encounterId={b.current_encounter_id} kinds={viewer === "nurse" ? ["oxygen", "specialist", "meals", "service"] : ["oxygen", "meals", "service"]} />
                           </div>
                         </div>
                       );
                       return (
                         <div className="space-y-2">
-                          {viewer === "doctor" ? doctorRow : viewer === "nurse" || role === "nurse" ? [nurseRow, doctorRow] : [doctorRow, nurseRow]}
+                          {/* Doctors see the doctor's buttons only, nurses the nurse's only; an admin or someone who is both sees both. */}
+                          {viewer === "doctor" ? doctorRow : viewer === "nurse" ? nurseRow : role === "nurse" ? [nurseRow, doctorRow] : [doctorRow, nurseRow]}
                         </div>
                       );
                     })()}
