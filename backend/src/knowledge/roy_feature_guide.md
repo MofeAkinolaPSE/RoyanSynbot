@@ -1074,7 +1074,11 @@ keywords: clinical follow-up, follow up, follow-up episode, call back, call-back
 
 - Now part of the **Urology department** (Urology > Follow-up & stents), switched on per person on **User Access** - not a role. Even an administrator sees it only once it is turned on for their account.
 - **Follow-ups**: an episode is one planned follow-up that depends on several investigations. It stays **Waiting** until every required test is final, then moves to **Ready** for call-back by itself. **New follow-up** starts one. **Contact early…** needs a reason and is recorded; **Log contact**, **Complete**, **Notify patient**.
-- **Stent registry**: each stent with side, size, insertion and planned removal; due-soon and overdue stents are flagged.
+- **Add tests and scans** (on a follow-up, **Add**): **Ordered at Royan** lists the patient's lab tests and scans ordered on their visits (last week's are ticked); each completes by itself when the laboratory verifies the result or Scancare reports the scan. Not ordered yet: order it on the visit (Order lab or Order scan) and it shows there. **Done elsewhere**: search and pick several; each waits until its result is entered with **Result** when the patient brings it. **Result expected by** sets the date; a test past it shows **Late** in red and counts as an overdue investigation on the urology dashboard.
+- **Unable to reach**: the follow-ups whose last call was not answered or a wrong number. They stay outstanding until the patient is reached.
+- **The doctor is emailed** when every required result is final, or a final result is amended: the hospital number and the follow-up's title, never the name.
+- **Add to follow-up** on the patient's page and on the urology dashboard's list: tests and results to follow up, or a stent to remove or change.
+- **Stent registry**: each stent with side, size, insertion and planned removal; **Due today**, due-soon and overdue stents are flagged.
 - Settings (admin): stent reminder days, signed off clinically.
 
 ## Things the system does not do
@@ -1127,6 +1131,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Urology follow-up**: **Add** on a follow-up takes several tests at once: **Ordered at Royan** (they complete by themselves when the result is ready) or **Done elsewhere** (enter the result when it comes), each with **Result expected by**; late ones show **Late**. New lists: **Unable to reach** and stents **Due today**. The doctor is emailed when every result is in. **Add to follow-up** is on the patient's page and the urology dashboard.
 - **The Urology department**: a **Urology** folder in the menu (for people given the Urology department on User Access) with its **Dashboard**, **Follow-up & stents**, **Billing & cashier** and **Urology Books**. Urology has its own bills (URB-) and receipts (URR-), like Scancare; patients keep their Royan number, with the Urology tag when registered there. Register and arrive patients on the dashboard or at the main front desk; urology changes its own prices on **Urology's prices**.
 - **Take off the registration fee at any time**: Take off registration fee on the ticket just issued, after Check in on Booked today, or on the bill at Billing & Cashier, for any patient and visit until money is received. The rest of the bill stays; it is not charged on the next visit.
 - **Nurses remove a wrongly ordered test**: on the ward's Charges, Remove beside the test takes it off the record and the bill, until the laboratory puts a result on it.

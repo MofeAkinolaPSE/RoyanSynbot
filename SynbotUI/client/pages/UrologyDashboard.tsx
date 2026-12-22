@@ -23,6 +23,7 @@ import { Mrn } from "@/components/shared/Mrn";
 import { ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
 import { ArriveDialog } from "@/components/urology/ArriveDialog";
 import { UrologyPrices } from "@/components/urology/UrologyPrices";
+import { AddToFollowUp } from "@/components/urology/AddToFollowUp";
 import { encounterStatusLabel, seenTint } from "@/lib/encounter-status";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
@@ -144,7 +145,7 @@ export default function UrologyDashboard() {
           <Tile icon={FlaskConical} label="Overdue investigations" value={f.overdue_investigations ?? 0} tone={(f.overdue_investigations ?? 0) > 0 ? "bad" : "plain"} hint="Result later than expected" to="/clinical-followup?queue=waiting" />
           <Tile icon={ClipboardList} label="Ready for doctor review" value={f.ready_for_review ?? 0} tone={(f.ready_for_review ?? 0) > 0 ? "good" : "plain"} hint="Every result is in" to="/clinical-followup?queue=ready" />
           <Tile icon={PhoneCall} label="Patients to contact" value={f.to_contact ?? 0} to="/clinical-followup?queue=awaiting_contact" />
-          <Tile icon={PhoneOff} label="Unable to reach" value={f.unable_to_reach ?? 0} tone={(f.unable_to_reach ?? 0) > 0 ? "warn" : "plain"} hint="Last call not answered" to="/clinical-followup?queue=awaiting_contact" />
+          <Tile icon={PhoneOff} label="Unable to reach" value={f.unable_to_reach ?? 0} tone={(f.unable_to_reach ?? 0) > 0 ? "warn" : "plain"} hint="Last call not answered" to="/clinical-followup?queue=unreached" />
           <Tile icon={CheckCircle2} label="Completed this week" value={f.completed_week ?? 0} tone="good" to="/clinical-followup?queue=contacted" />
         </div>
       </Section>
@@ -176,7 +177,7 @@ export default function UrologyDashboard() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>Ticket</TableHead><TableHead>Patient</TableHead><TableHead>Came</TableHead><TableHead>Doctor</TableHead>
-                        <TableHead>Who pays</TableHead><TableHead>Where they are</TableHead><TableHead className="text-right">Urology bill</TableHead>
+                        <TableHead>Who pays</TableHead><TableHead>Where they are</TableHead><TableHead className="text-right">Urology bill</TableHead><TableHead className="w-0" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -204,6 +205,7 @@ export default function UrologyDashboard() {
                                 </>
                               ) : <span className="text-muted-foreground">No bill yet</span>}
                             </TableCell>
+                            <TableCell className="text-right"><AddToFollowUp patientId={v.patient_id} label="Follow-up" /></TableCell>
                           </TableRow>
                         );
                       })}

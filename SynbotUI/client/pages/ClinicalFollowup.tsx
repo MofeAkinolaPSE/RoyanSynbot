@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import {
   ClipboardList, Loader2, Lock, Clock, CheckCircle2, PhoneCall, Activity, AlertTriangle,
-  Plus, Search, FlaskConical, ScanLine, X, Settings as SettingsIcon, Wallet, Send, FileStack,
+  Plus, Search, FlaskConical, ScanLine, X, Settings as SettingsIcon, Wallet, Send, FileStack, PhoneOff,
 } from "lucide-react";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
@@ -36,6 +36,7 @@ const QUEUES = [
   { key: "waiting", label: "Waiting for results", icon: Clock },
   { key: "ready", label: "Ready for review", icon: CheckCircle2 },
   { key: "awaiting_contact", label: "Awaiting contact", icon: PhoneCall },
+  { key: "unreached", label: "Unable to reach", icon: PhoneOff },
   { key: "contacted", label: "Contacted", icon: PhoneCall },
   { key: "unassigned", label: "Unassigned", icon: AlertTriangle },
   { key: "open", label: "All open", icon: Activity },
@@ -55,6 +56,7 @@ const INV_STATUS: Record<string, string> = {
   cancelled: "text-slate-400 line-through", rejected: "text-rose-600", recollection_required: "text-rose-600",
 };
 const pretty = (s?: string) => String(s ?? "").replace(/_/g, " ");
+const shortDate = (s?: string) => (s ? new Date(s).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
 /** A one-line preview of a result for the investigation list — the full text lives in the View report. */
 const shortResult = (s?: string) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
@@ -88,7 +90,10 @@ export default function ClinicalFollowup() {
   const [queue, setQueue] = useState<string>(() => QUEUES.some((x) => x.key === params.get("queue")) ? params.get("queue")! : "waiting");
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
-  const [newOpen, setNewOpen] = useState(false);
+  // "Add to follow-up" on the patient's page and the urology queue opens here with the patient chosen (?new=, ?stent=)
+  const newFor = Number(params.get("new") ?? 0) || undefined;
+  const stentFor = Number(params.get("stent") ?? 0) || undefined;
+  const [newOpen, setNewOpen] = useState(!!newFor);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const dashQ = useQuery({ queryKey: ["cf-dashboard"], queryFn: () => api.clinicalFollowup.dashboard(), retry: false });
@@ -169,7 +174,7 @@ export default function ClinicalFollowup() {
         <button onClick={() => setView("stents")} className={cn("rounded px-3 py-1", view === "stents" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>Stent registry</button>
       </div>
 
-      {view === "stents" ? <StentRegistry initial={params.get("stents") ?? undefined} /> : (<>
+      {view === "stents" ? <StentRegistry initial={params.get("stents") ?? undefined} newFor={stentFor} /> : (<>
       <div className="flex flex-wrap items-center gap-2">
         {QUEUES.map((qd) => (
           <button key={qd.key} onClick={() => setQueue(qd.key)}
@@ -200,6 +205,8 @@ export default function ClinicalFollowup() {
                     <p className="truncate text-xs text-muted-foreground">{e.title || "Follow-up"}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
+                    {Number(e.overdue) > 0 && <Badge className="bg-rose-600 text-xs text-white hover:bg-rose-600">{e.overdue} late</Badge>}
+                    {["no_answer", "wrong_number"].includes(e.last_call) && <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Not reached</span>}
                     <span className="text-xs tabular-nums text-muted-foreground">{e.required_final}/{e.required_total} final</span>
                     <Badge variant="outline" className={cn("text-xs capitalize", EP_STATUS[e.status])}>{pretty(e.status)}</Badge>
                   </div>
@@ -213,7 +220,7 @@ export default function ClinicalFollowup() {
       </>)}
 
       {openId != null && <EpisodePanel episodeId={openId} onClose={() => { setOpenId(null); qc.invalidateQueries({ queryKey: ["cf-episodes"] }); qc.invalidateQueries({ queryKey: ["cf-dashboard"] }); }} />}
-      {newOpen && <NewFollowup onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setOpenId(id); qc.invalidateQueries({ queryKey: ["cf-episodes"] }); }} />}
+      {newOpen && <NewFollowup patientId={newFor} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setOpenId(id); qc.invalidateQueries({ queryKey: ["cf-episodes"] }); }} />}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </div>
   );
@@ -351,7 +358,13 @@ function EpisodePanel({ episodeId, onClose }: { episodeId: number; onClose: () =
                           <span className="truncate">{i.test_name}</span>
                           {i.required_for_readiness && i.membership_status === "active" && <span className="text-xs text-muted-foreground">· required</span>}
                         </p>
-                        <p className={cn("text-xs capitalize", INV_STATUS[i.status])}>{pretty(i.status)}{i.membership_status !== "active" ? ` · ${i.membership_status}` : ""}</p>
+                        <p className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className={cn("capitalize", INV_STATUS[i.status])}>{pretty(i.status)}{i.membership_status !== "active" ? ` · ${i.membership_status}` : ""}</span>
+                          {i.source_table && <Badge variant="outline" className="h-5 px-1.5 text-[11px]">{i.source_table === "royan_lab_orders" ? "Royan lab" : "Scancare"}</Badge>}
+                          {i.done_outside && <Badge variant="outline" className="h-5 px-1.5 text-[11px]">Done elsewhere</Badge>}
+                          {i.status !== "finalised" && i.expected_by && <span className="text-muted-foreground">expected by {shortDate(i.expected_by)}</span>}
+                          {i.overdue && <Badge className="h-5 bg-rose-600 px-1.5 text-[11px] text-white hover:bg-rose-600">Late</Badge>}
+                        </p>
                         {i.result_summary && <p className="truncate text-xs text-muted-foreground" title={i.result_summary}>{shortResult(i.result_summary)}</p>}
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
@@ -425,7 +438,7 @@ function EpisodePanel({ episodeId, onClose }: { episodeId: number; onClose: () =
         )}
       </SheetContent>
 
-      {addOpen && <AddInvestigation episodeId={episodeId} onClose={() => setAddOpen(false)} onDone={() => { setAddOpen(false); refresh(); }} />}
+      {addOpen && <AddInvestigation episodeId={episodeId} patientId={patient?.patient_id} onClose={() => setAddOpen(false)} onDone={() => { setAddOpen(false); refresh(); }} />}
       {patient?.patient_id && (
         <NotifyPatientDialog
           open={notifyOpen}
@@ -581,46 +594,115 @@ function WaiveDialog({ episodeId, inv, onClose, onDone }: { episodeId: number; i
   );
 }
 
-function AddInvestigation({ episodeId, onClose, onDone }: { episodeId: number; onClose: () => void; onDone: () => void }) {
+type Chosen = { key: string; type: "laboratory" | "radiology"; test_name: string; source_table?: string; source_id?: number };
+const daysFromNow = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+
+/**
+ * Add tests and scans (UroFollow minutes, 22 Dec 2026): several at once. Ordered at Royan: the patient's lab tests and
+ * scans ordered on their visits (last week's start ticked); each completes by itself when the laboratory verifies its
+ * result or Scancare reports the scan. Done elsewhere: search and pick; each waits until its result is entered by hand.
+ * Every test has the date its result is expected by, so a late one shows in red.
+ */
+function AddInvestigation({ episodeId, patientId, onClose, onDone }: { episodeId: number; patientId?: number; onClose: () => void; onDone: () => void }) {
   const { toast } = useToast();
-  const [f, setF] = useState({ type: "laboratory", test_name: "", required: true });
+  const [tab, setTab] = useState<"royan" | "outside">("royan");
+  const [kind, setKind] = useState<"laboratory" | "radiology">("laboratory");
+  const [text, setText] = useState("");
+  const [chosen, setChosen] = useState<Chosen[]>([]);
+  const [expected, setExpected] = useState(daysFromNow(7));
+  const [required, setRequired] = useState(true);
+  const ordersQ = useQuery({ queryKey: ["cf-royan-orders", patientId], queryFn: () => api.clinicalFollowup.patients.royanOrders(patientId!), enabled: !!patientId });
+  const orders: any[] = ordersQ.data?.orders ?? [];
+  const fromOrder = (o: any): Chosen => ({ key: `${o.source_table}:${o.source_id}`, type: o.type, test_name: o.test_name, source_table: o.source_table, source_id: o.source_id });
+  useEffect(() => {
+    if (!ordersQ.data) return;
+    const week = Date.now() - 7 * 864e5;
+    const recent = orders.filter((o) => !o.tracked && new Date(o.ordered_at).getTime() >= week).map(fromOrder);
+    setChosen((c) => (c.length ? c : recent));
+    if (!orders.some((o) => !o.tracked)) setTab("outside");
+  }, [ordersQ.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const has = (k: string) => chosen.some((c) => c.key === k);
+  const toggle = (c: Chosen) => setChosen((s) => (has(c.key) ? s.filter((x) => x.key !== c.key) : [...s, c]));
   const m = useMutation({
-    mutationFn: () => api.clinicalFollowup.episodes.addInvestigation(episodeId, { type: f.type, test_name: f.test_name.trim(), required_for_readiness: f.required }),
-    onSuccess: () => { toast({ title: "Investigation added" }); onDone(); },
-    onError: (e: any) => toast({ title: "Failed", description: e.message, variant: "destructive" }),
+    mutationFn: () => api.clinicalFollowup.episodes.addInvestigations(episodeId, chosen.map((c) => ({
+      type: c.type, test_name: c.test_name, source_table: c.source_table, source_id: c.source_id, done_outside: !c.source_table,
+      expected_by: expected || undefined, required_for_readiness: required }))),
+    onSuccess: (d: any) => {
+      toast({ title: `${d?.added ?? chosen.length} added to the follow-up`,
+        description: chosen.some((c) => c.source_table) ? "Royan's tests complete by themselves when their results are ready." : "Enter each result when the patient brings it." });
+      onDone();
+    },
+    onError: (e: any) => toast({ title: "Not added", description: e.message, variant: "destructive" }),
   });
+  const tabBtn = (k: "royan" | "outside", label: string) => (
+    <button onClick={() => setTab(k)} className={cn("flex-1 rounded-md border px-3 py-1.5 text-sm", tab === k ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{label}</button>
+  );
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle>Add investigation</DialogTitle></DialogHeader>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader><DialogTitle>Add tests and scans</DialogTitle></DialogHeader>
         <div className="space-y-3 py-1">
-          <div className="space-y-1">
-            <Label className="text-xs">Type</Label>
-            <div className="flex gap-2">
-              {["laboratory", "radiology"].map((t) => (
-                <button key={t} onClick={() => setF({ ...f, type: t })}
-                  className={cn("flex-1 rounded-md border px-3 py-1.5 text-sm capitalize", f.type === t ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-input bg-card font-semibold text-foreground hover:border-primary hover:bg-primary/10")}>{t}</button>
-              ))}
+          <div className="flex gap-2">{tabBtn("royan", "Ordered at Royan")}{tabBtn("outside", "Done elsewhere")}</div>
+          {tab === "royan" ? (
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">Tick the ones to follow. Each completes by itself when its result is ready. Not ordered yet? Order it on the visit (Order lab or Order scan); it then shows here.</p>
+              {ordersQ.isLoading ? <div className="flex justify-center py-4"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
+                : !orders.length ? <p className="rounded-md border px-3 py-4 text-center text-sm text-muted-foreground">No lab tests or scans ordered at Royan in the last four months.</p>
+                : <ul className="max-h-64 divide-y overflow-y-auto rounded-md border">{orders.map((o) => {
+                    const c = fromOrder(o);
+                    return (
+                      <li key={c.key}>
+                        <label className={cn("flex items-center gap-2.5 px-3 py-2 text-sm", o.tracked ? "opacity-60" : "cursor-pointer hover:bg-muted/50")}>
+                          <input type="checkbox" className="h-4 w-4" disabled={o.tracked} checked={has(c.key)} onChange={() => toggle(c)} />
+                          {o.type === "radiology" ? <ScanLine className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <FlaskConical className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
+                          <span className="min-w-0 flex-1 truncate">{o.test_name}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{shortDate(o.ordered_at)}</span>
+                          <span className={cn("shrink-0 text-xs font-medium", o.tracked ? "text-muted-foreground" : o.result_ready ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
+                            {o.tracked ? "Already followed" : o.result_ready ? "Result ready" : "Waiting"}</span>
+                        </label>
+                      </li>
+                    );
+                  })}</ul>}
             </div>
+          ) : (
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">The patient has it done elsewhere and brings the result. Pick as many as needed; enter each result with Result when it comes.</p>
+              <div className="flex gap-2">
+                {(["laboratory", "radiology"] as const).map((t) => (
+                  <button key={t} onClick={() => setKind(t)} className={cn("rounded-full border px-3 py-1 text-xs", kind === t ? "border-primary bg-primary/10 font-semibold text-primary" : "border-input bg-card text-foreground hover:border-primary")}>{t === "laboratory" ? "Lab test" : "Scan"}</button>
+                ))}
+              </div>
+              <CatalogCombobox
+                key={kind}
+                value={text}
+                onChange={setText}
+                onSelect={(o) => { const c: Chosen = { key: `out:${kind}:${o.label}`, type: kind, test_name: o.label }; if (!has(c.key)) setChosen((s) => [...s, c]); setText(""); }}
+                queryKey={`cf-add-${kind}`}
+                fetcher={(q) => kind === "laboratory" ? api.hospital.lab.searchCatalog(q) : api.hospital.clinical.searchRadiologyCatalog(q)}
+                mapResults={(d) => (d?.tests ?? []).map((t: any) => ({ id: t.id, label: t.name }))}
+                placeholder={kind === "laboratory" ? "Search lab tests (e.g. PSA)" : "Search scans (e.g. KUB ultrasound)"}
+              />
+            </div>
+          )}
+          {chosen.length > 0 && (
+            <div className="space-y-1">
+              <Label className="text-xs">Chosen ({chosen.length})</Label>
+              <div className="flex flex-wrap gap-1.5">{chosen.map((c) => (
+                <span key={c.key} className="inline-flex items-center gap-1 rounded-full border bg-muted/50 py-0.5 pl-2.5 pr-1 text-xs">
+                  {c.test_name}<span className="text-muted-foreground">· {c.source_table ? "Royan" : "elsewhere"}</span>
+                  <button aria-label={`Take off ${c.test_name}`} onClick={() => toggle(c)} className="rounded-full p-0.5 hover:bg-muted"><X className="h-3 w-3" /></button>
+                </span>
+              ))}</div>
+            </div>
+          )}
+          <div className="grid grid-cols-2 items-end gap-3">
+            <div className="space-y-1"><Label className="text-xs">Result expected by</Label><Input type="date" value={expected} onChange={(e) => setExpected(e.target.value)} /></div>
+            <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} /> Needed before the doctor reviews</label>
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">Test name</Label>
-            <CatalogCombobox
-              key={f.type}
-              value={f.test_name}
-              onChange={(v) => setF((s) => ({ ...s, test_name: v }))}
-              onSelect={(o) => setF((s) => ({ ...s, test_name: o.label }))}
-              queryKey={`cf-add-${f.type}`}
-              fetcher={(q) => f.type === "laboratory" ? api.hospital.lab.searchCatalog(q) : api.hospital.clinical.searchRadiologyCatalog(q)}
-              mapResults={(d) => (d?.tests ?? []).map((t: any) => ({ id: t.id, label: t.name }))}
-              placeholder={f.type === "laboratory" ? "Search lab tests… (e.g. PSA)" : "Search imaging… (e.g. MRI pelvis)"}
-            />
-          </div>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.required} onChange={(e) => setF({ ...f, required: e.target.checked })} /> Required before the patient is ready for review</label>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={!f.test_name.trim() || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Adding…" : "Add"}</Button>
+          <Button disabled={!chosen.length || m.isPending} onClick={() => m.mutate()}>{m.isPending ? "Adding…" : `Add ${chosen.length || ""}`.trim()}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -977,7 +1059,7 @@ function RecordCharge({ episodeId, onClose, onDone }: { episodeId: number; onClo
 }
 
 const STENT_FILTERS = [
-  { key: "in_situ", label: "In situ" }, { key: "due_soon", label: "Due soon" },
+  { key: "in_situ", label: "In situ" }, { key: "due_today", label: "Due today" }, { key: "due_soon", label: "Due soon" },
   { key: "overdue", label: "Overdue" }, { key: "removed", label: "Removed / exchanged" }, { key: "all", label: "All" },
 ] as const;
 const DUE_BADGE: Record<string, string> = {
@@ -987,12 +1069,12 @@ const DUE_BADGE: Record<string, string> = {
   removed: "bg-slate-500/10 text-slate-600 border-slate-500/30", exchanged: "bg-slate-500/10 text-slate-600 border-slate-500/30",
 };
 
-function StentRegistry({ initial }: { initial?: string }) {
+function StentRegistry({ initial, newFor }: { initial?: string; newFor?: number }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [filter, setFilter] = useState(() => STENT_FILTERS.some((f) => f.key === initial) ? initial! : "in_situ");
   const [openId, setOpenId] = useState<number | null>(null);
-  const [newOpen, setNewOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(!!newFor);
   const listQ = useQuery({ queryKey: ["cf-stents", filter], queryFn: () => api.clinicalFollowup.stents.list(filter) });
   const stents: any[] = listQ.data?.stents ?? [];
   const refresh = () => { qc.invalidateQueries({ queryKey: ["cf-stents"] }); qc.invalidateQueries({ queryKey: ["cf-dashboard"] }); };
@@ -1031,7 +1113,7 @@ function StentRegistry({ initial }: { initial?: string }) {
         </CardContent>
       </Card>
       {openId != null && <StentPanel stentId={openId} onClose={() => { setOpenId(null); refresh(); }} />}
-      {newOpen && <NewStent onClose={() => setNewOpen(false)} onDone={(id) => { setNewOpen(false); setOpenId(id); refresh(); }} />}
+      {newOpen && <NewStent patientId={newFor} onClose={() => setNewOpen(false)} onDone={(id) => { setNewOpen(false); setOpenId(id); refresh(); }} />}
     </div>
   );
 }
@@ -1136,10 +1218,11 @@ function StentExchange({ stentId, onClose, onDone }: { stentId: number; onClose:
   );
 }
 
-function NewStent({ onClose, onDone }: { onClose: () => void; onDone: (id: number) => void }) {
+function NewStent({ patientId, onClose, onDone }: { patientId?: number; onClose: () => void; onDone: (id: number) => void }) {
   const { toast } = useToast();
   const [q, setQ] = useState("");
   const [patient, setPatient] = useState<any | null>(null);
+  useChosenPatient(patientId, setPatient);
   const [f, setF] = useState({ side: "left", inserted_at: new Date().toISOString().slice(0, 10), planned_removal_at: "", size_fr: "", stent_type: "", manufacturer: "" });
   const searchQ = useQuery({ queryKey: ["cf-stent-patient", q], queryFn: () => api.clinicalFollowup.patients.search(q), enabled: q.trim().length >= 2 && !patient });
   const m = useMutation({
@@ -1218,10 +1301,17 @@ function PayDialog({ patientId, onClose, onDone }: { patientId: number; onClose:
   );
 }
 
-function NewFollowup({ onClose, onCreated }: { onClose: () => void; onCreated: (id: number) => void }) {
+/** A patient chosen before the form opened ("Add to follow-up" on the patient's page). */
+function useChosenPatient(patientId: number | undefined, set: (p: any) => void) {
+  const q = useQuery({ queryKey: ["cf-patient-summary", patientId], queryFn: () => api.clinicalFollowup.patients.summary(patientId!), enabled: !!patientId });
+  useEffect(() => { if (q.data?.patient) set(q.data.patient); }, [q.data]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function NewFollowup({ patientId, onClose, onCreated }: { patientId?: number; onClose: () => void; onCreated: (id: number) => void }) {
   const { toast } = useToast();
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<any | null>(null);
+  useChosenPatient(patientId, setPicked);
   const [title, setTitle] = useState("");
   const [registering, setRegistering] = useState(false);
   const [reg, setReg] = useState({ first_name: "", middle_name: "", last_name: "", date_of_birth: "", gender: "", phone: "" });

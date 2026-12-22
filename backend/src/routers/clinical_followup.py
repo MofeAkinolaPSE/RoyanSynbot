@@ -10,7 +10,9 @@ Phase 1 ships the gate, the tenant scope and grant management. The clinical
 workflow endpoints (episodes, investigations, readiness engine, stents) arrive
 in Phases 2–4 on top of this foundation.
 """
-from typing import Any, Dict, Optional
+import datetime as dt
+import logging
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -23,6 +25,16 @@ from src.services import clinical_followup as cf
 router = APIRouter(prefix="/clinical-followup", tags=["Clinical Follow-up"])
 
 Ctx = Depends(access.require_clinical_access)
+
+
+def _sync(ctx: Dict[str, Any]) -> None:
+    """Royan's results first: a test ordered at Royan completes by itself once its result is ready (22 Dec 2026).
+    Never stops the page."""
+    try:
+        from src.services import urology
+        urology.sync_results(ctx)
+    except Exception:
+        logging.exception("urology: syncing Royan results failed")
 
 
 # ─── Access (open: tells the UI whether to show the module) ──────────────────
@@ -38,6 +50,7 @@ def urology_today(ctx: Dict[str, Any] = Ctx):
     dashboard of the minutes (stents overdue and due this week, investigations awaited and overdue, ready for the
     doctor, patients to call, unable to reach, completed this week)."""
     from src.services import urology
+    _sync(ctx)
     return urology.today(ctx)
 
 
@@ -103,6 +116,7 @@ def create_episode(payload: EpisodeCreate, ctx: Dict[str, Any] = Ctx):
 @router.get("/episodes")
 def list_episodes(queue: str = Query("open"), q: str = Query(""), limit: int = Query(50, ge=1, le=200),
                   offset: int = Query(0, ge=0), ctx: Dict[str, Any] = Ctx):
+    _sync(ctx)
     with access.scoped_tx(ctx) as conn:
         return cf.list_episodes(conn, ctx, queue=queue, text=q, limit=limit, offset=offset)
 
@@ -114,6 +128,7 @@ def dashboard(ctx: Dict[str, Any] = Ctx):
         stents = q1(conn, """SELECT
                 COUNT(*) FILTER (WHERE status='in_situ') AS in_situ,
                 COUNT(*) FILTER (WHERE status='in_situ' AND planned_removal_at < current_date) AS overdue,
+                COUNT(*) FILTER (WHERE status='in_situ' AND planned_removal_at = current_date) AS due_today,
                 COUNT(*) FILTER (WHERE status='in_situ' AND planned_removal_at >= current_date
                                  AND planned_removal_at < current_date + INTERVAL '14 days') AS due_soon
             FROM clinical_stents WHERE organisation_id=%s AND facility_id=%s""", (ctx["organisation_id"], ctx["facility_id"]))
@@ -123,6 +138,7 @@ def dashboard(ctx: Dict[str, Any] = Ctx):
 
 @router.get("/episodes/{episode_id}")
 def get_episode(episode_id: int, ctx: Dict[str, Any] = Ctx):
+    _sync(ctx)
     with access.scoped_tx(ctx) as conn:
         return cf.get_episode(conn, ctx, episode_id)
 
@@ -134,14 +150,40 @@ class InvestigationCreate(BaseModel):
     accession_no: Optional[str] = None
     priority: Optional[str] = "routine"
     required_for_readiness: bool = True
-    source_table: Optional[str] = None
+    source_table: Optional[str] = Field(None, pattern="^(royan_lab_orders|royan_radiology_orders)$")
     source_id: Optional[int] = None
+    expected_by: Optional[dt.date] = None       # when the result should be back; late ones are flagged
+    done_outside: bool = False                  # done elsewhere: waits for the result to be entered by hand
+
+
+class InvestigationBatch(BaseModel):
+    items: List[InvestigationCreate] = Field(..., min_length=1, max_length=30)
 
 
 @router.post("/episodes/{episode_id}/investigations", status_code=201)
 def add_investigation(episode_id: int, payload: InvestigationCreate, ctx: Dict[str, Any] = Ctx):
     with access.scoped_tx(ctx) as conn:
         return cf.add_investigation(conn, ctx, episode_id, payload.model_dump())
+
+
+@router.post("/episodes/{episode_id}/investigations/batch", status_code=201)
+def add_investigations(episode_id: int, payload: InvestigationBatch, ctx: Dict[str, Any] = Ctx):
+    """Several tests and scans at once: Royan's own orders (they complete by themselves when resulted) or tests done
+    elsewhere (entered by hand when the patient brings the result)."""
+    with access.scoped_tx(ctx) as conn:
+        out = cf.add_investigations(conn, ctx, episode_id, [i.model_dump() for i in payload.items])
+    if any(i.source_table for i in payload.items):
+        _sync(ctx)
+        with access.scoped_tx(ctx) as conn:
+            out = {**cf.get_episode(conn, ctx, episode_id), "added": out.get("added")}
+    return out
+
+
+@router.get("/patients/{patient_id}/royan-orders")
+def royan_orders(patient_id: int, ctx: Dict[str, Any] = Ctx):
+    """The patient's lab tests and scans ordered at Royan in the last four months, for adding to a follow-up."""
+    from src.services import urology
+    return urology.patient_orders(ctx, patient_id)
 
 
 # ─── Investigation status & results ──────────────────────────────────────────

@@ -120,3 +120,122 @@ def today(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "money": cash,
         "followup": tiles,
     }
+
+
+# ─── Royan's own tests and scans in a follow-up (UroFollow minutes, 22 Dec 2026) ───────────────────────────────────
+# A test done at Royan is ordered the usual way (Order lab / Order scan on the visit). The follow-up then tracks that
+# order and completes it by itself when the laboratory verifies the result or Scancare reports the scan. A test done
+# elsewhere waits for its result to be entered by hand. The follow-up's own database role never reads the hospital's
+# lab and scan tables, so those are read here as the hospital, and the follow-up is written through its own role.
+
+def patient_orders(ctx: Dict[str, Any], patient_id: int) -> Dict[str, Any]:
+    """The patient's lab tests and scans ordered at Royan in the last four months, newest first, with whether each is
+    already on one of the patient's follow-ups."""
+    from src.services import clinical_access as access
+    with tx() as conn:
+        rows = q(conn, """
+            SELECT 'royan_lab_orders' AS source_table, o.id AS source_id, 'laboratory' AS type, o.test_name, o.ordered_at,
+                   o.status, EXISTS (SELECT 1 FROM royan_lab_results r WHERE r.lab_order_id = o.id AND r.verified_at IS NOT NULL) AS result_ready
+            FROM royan_lab_orders o
+            WHERE o.patient_id = %(p)s AND o.external_source IS NULL AND COALESCE(o.status, '') <> 'cancelled'
+              AND o.ordered_at > now() - interval '120 days'
+            UNION ALL
+            SELECT 'royan_radiology_orders', r.id, 'radiology', r.test_name, COALESCE(r.ordered_at, r.created_at),
+                   r.status, (r.status IN ('reported', 'completed') AND COALESCE(r.impression, r.report, r.findings) IS NOT NULL)
+            FROM royan_radiology_orders r
+            WHERE r.patient_id = %(p)s AND r.external_source IS NULL AND COALESCE(r.status, '') <> 'cancelled'
+              AND COALESCE(r.ordered_at, r.created_at) > now() - interval '120 days'
+            ORDER BY ordered_at DESC LIMIT 60""", {"p": patient_id})
+    with access.scoped_tx(ctx) as conn:
+        tracked = {(r["source_table"], int(r["source_id"])) for r in q(conn, """
+            SELECT source_table, source_id FROM clinical_investigations
+            WHERE patient_id = %s AND organisation_id = %s AND facility_id = %s AND source_id IS NOT NULL""",
+            (patient_id, ctx["organisation_id"], ctx["facility_id"]))}
+    for r in rows:
+        r["tracked"] = (r["source_table"], int(r["source_id"])) in tracked
+    return {"orders": rows}
+
+
+def _lab_summary(r: Dict[str, Any]) -> str:
+    if (r.get("result_summary") or "").strip():
+        return r["result_summary"].strip()
+    lines = []
+    for a in ((r.get("result_data") or {}).get("analytes") or []):
+        v = f"{a.get('name')}: {a.get('observed_value', '')} {a.get('unit') or ''}".strip()
+        lines.append(f"{v} ({a['reference_range']})" if a.get("reference_range") else v)
+    return "; ".join(lines) or "Result ready at Royan's laboratory"
+
+
+def sync_results(ctx: Dict[str, Any]) -> int:
+    """Complete the follow-up's Royan tests whose results are ready. Returns how many were completed."""
+    from src.services import clinical_access as access
+    from src.services import clinical_followup as cf
+    with access.scoped_tx(ctx) as conn:
+        open_ = q(conn, """SELECT id, source_table, source_id FROM clinical_investigations
+                           WHERE organisation_id = %s AND facility_id = %s AND source_id IS NOT NULL
+                             AND source_table IN ('royan_lab_orders', 'royan_radiology_orders')
+                             AND status NOT IN ('finalised', 'cancelled')""", (ctx["organisation_id"], ctx["facility_id"]))
+    if not open_:
+        return 0
+    lab_ids = [int(r["source_id"]) for r in open_ if r["source_table"] == "royan_lab_orders"]
+    rad_ids = [int(r["source_id"]) for r in open_ if r["source_table"] == "royan_radiology_orders"]
+    ready: Dict[tuple, Dict[str, Any]] = {}
+    with tx() as conn:
+        for r in q(conn, """SELECT o.id, x.result_summary, x.result_data, x.interpretation
+                            FROM royan_lab_orders o
+                            JOIN LATERAL (SELECT * FROM royan_lab_results y WHERE y.lab_order_id = o.id AND y.verified_at IS NOT NULL
+                                          ORDER BY y.verified_at DESC, y.id DESC LIMIT 1) x ON TRUE
+                            WHERE o.id = ANY(%s) AND o.status = 'resulted'""", (lab_ids or [0],)):
+            ready[("royan_lab_orders", int(r["id"]))] = {"result_summary": _lab_summary(r), "interpretation": r.get("interpretation"), "from": "royan_lab"}
+        for r in q(conn, """SELECT id, impression, report, findings FROM royan_radiology_orders
+                            WHERE id = ANY(%s) AND status IN ('reported', 'completed')
+                              AND COALESCE(impression, report, findings) IS NOT NULL""", (rad_ids or [0],)):
+            text = (r.get("impression") or "").strip() or (r.get("report") or "").strip() or (r.get("findings") or "").strip()
+            ready[("royan_radiology_orders", int(r["id"]))] = {"result_summary": text, "from": "scancare"}
+    done = 0
+    for inv in open_:
+        data = ready.get((inv["source_table"], int(inv["source_id"])))
+        if not data:
+            continue
+        with access.scoped_tx(ctx) as conn:
+            still = q1(conn, "SELECT status FROM clinical_investigations WHERE id = %s FOR UPDATE", (inv["id"],))
+            if still and still["status"] not in ("finalised", "cancelled"):
+                cf.enter_result(conn, ctx, int(inv["id"]), data, finalise=True)
+                done += 1
+    return done
+
+
+# ─── The doctor is emailed when a follow-up is ready for review (the minutes: "email notifications for now") ──────
+def email_doctors() -> Dict[str, int]:
+    """Email each follow-up's owner once when every required result is final, or a final result was amended. No
+    patient name in the email: the hospital number and the follow-up's title."""
+    import logging
+    from src.fin.db import ex
+    from src.services.messaging import send_email
+    with tx() as conn:
+        rows = q(conn, """SELECT n.id, n.event_type, n.title, u.email, p.mrn, COALESCE(NULLIF(e.title, ''), 'Follow-up') AS episode
+                          FROM clinical_notifications n
+                          JOIN royan_users u ON u.id = n.recipient_user_id
+                          JOIN clinical_followup_episodes e ON n.entity_type = 'episode' AND e.id = n.entity_id
+                          JOIN royan_patients p ON p.id = e.patient_id
+                          WHERE n.event_type IN ('all_results_ready', 'review_required') AND n.sent_at IS NULL
+                            AND n.created_at > now() - interval '2 days' AND position('@' IN COALESCE(u.email, '')) > 1
+                          ORDER BY n.id LIMIT 50""")
+    sent = failed = 0
+    for r in rows:
+        body = (f"A urology follow-up is ready for your review.\n\nHospital number: {r['mrn']}\nFollow-up: {r['episode']}\n"
+                f"Why: {r['title']}\n\nOpen Roy: Urology > Follow-up & stents > Ready for review.")
+        try:
+            send_email(r["email"], f"Urology follow-up ready for review ({r['mrn']})", body)
+        except ValueError:             # email is not set up on this server: nothing to try until it is
+            break
+        except Exception as exc:       # the server refused: tried again on the next round
+            failed += 1
+            logging.warning("urology: email to the doctor failed for notification %s: %s", r["id"], exc)
+            continue
+        with tx() as conn:
+            ex(conn, """UPDATE clinical_notifications SET sent_at = now(),
+                            delivery_status = CASE WHEN delivery_status = 'acknowledged' THEN delivery_status ELSE 'sent' END
+                        WHERE id = %s""", (r["id"],))
+        sent += 1
+    return {"sent": sent, "failed": failed}

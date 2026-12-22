@@ -96,6 +96,9 @@ def get_episode(conn, ctx: Dict[str, Any], episode_id: int) -> Dict[str, Any]:
     invs = q(conn, """SELECT ei.id AS link_id, ei.required_for_readiness, ei.membership_status, ei.reason,
                              i.id AS investigation_id, i.type, i.test_name, i.test_code, i.accession_no,
                              i.status, i.priority, i.ordered_at, i.finalised_at,
+                             i.expected_by, i.done_outside, i.source_table, i.source_id,
+                             (i.status NOT IN ('finalised', 'cancelled')
+                              AND COALESCE(i.expected_by, (i.ordered_at AT TIME ZONE 'Africa/Lagos')::date + 14) < current_date) AS overdue,
                              r.status AS result_status, r.is_final, r.result_summary, r.result_payload, r.verified_at
                       FROM clinical_episode_investigations ei
                       JOIN clinical_investigations i ON i.id = ei.investigation_id
@@ -117,7 +120,12 @@ _QUEUE_STATUS = {
     "awaiting_contact": ["awaiting_contact"], "contacted": ["contacted"],
     "open": ["draft", "waiting_for_results", "ready_for_review", "awaiting_contact", "contacted"],
     "completed": ["completed"], "cancelled": ["cancelled"],
+    "unreached": ["awaiting_contact", "contacted"],
 }
+# The last call did not reach the patient (no answer, wrong number): still outstanding, on its own list
+_LAST_CALL = """(SELECT a.outcome FROM clinical_contact_attempts a WHERE a.episode_id = e.id
+                   ORDER BY a.attempted_at DESC NULLS LAST, a.id DESC LIMIT 1)"""
+_UNREACHED = f"{_LAST_CALL} IN ('no_answer', 'wrong_number')"
 
 
 def list_episodes(conn, ctx: Dict[str, Any], *, queue: str = "open", text: str = "",
@@ -128,6 +136,8 @@ def list_episodes(conn, ctx: Dict[str, Any], *, queue: str = "open", text: str =
     where = "e.organisation_id=%s AND e.facility_id=%s AND e.status = ANY(%s)"
     if queue == "unassigned":
         where += " AND e.owner_user_id IS NULL AND e.owner_team IS NULL"
+    if queue == "unreached":
+        where += f" AND {_UNREACHED}"
     if text.strip():
         where += " AND (p.mrn ILIKE %s OR concat_ws(' ', p.first_name, p.last_name) ILIKE %s)"
         params += [f"%{text.strip()}%", f"%{text.strip()}%"]
@@ -140,7 +150,12 @@ def list_episodes(conn, ctx: Dict[str, Any], *, queue: str = "open", text: str =
                               (SELECT count(*) FROM clinical_episode_investigations ei
                                JOIN clinical_investigations i ON i.id=ei.investigation_id
                                WHERE ei.episode_id=e.id AND ei.membership_status='active' AND ei.required_for_readiness
-                                     AND i.status='finalised') AS required_final
+                                     AND i.status='finalised') AS required_final,
+                              (SELECT count(*) FROM clinical_episode_investigations ei
+                               JOIN clinical_investigations i ON i.id=ei.investigation_id
+                               WHERE ei.episode_id=e.id AND ei.membership_status='active' AND i.status NOT IN ('finalised', 'cancelled')
+                                     AND COALESCE(i.expected_by, (i.ordered_at AT TIME ZONE 'Africa/Lagos')::date + 14) < current_date) AS overdue,
+                              {_LAST_CALL} AS last_call
                        FROM clinical_followup_episodes e JOIN royan_patients p ON p.id = e.patient_id
                        WHERE {where} ORDER BY e.priority DESC, e.created_at DESC LIMIT %s OFFSET %s""",
              tuple(params + [limit, offset]))
@@ -155,35 +170,64 @@ def queue_counts(conn, ctx: Dict[str, Any]) -> Dict[str, int]:
             count(*) FILTER (WHERE status='awaiting_contact')    AS awaiting_contact,
             count(*) FILTER (WHERE status='contacted')           AS contacted,
             count(*) FILTER (WHERE status NOT IN ('completed','cancelled') AND owner_user_id IS NULL AND owner_team IS NULL) AS unassigned,
-            count(*) FILTER (WHERE status NOT IN ('completed','cancelled')) AS open_total
-        FROM clinical_followup_episodes WHERE organisation_id=%s AND facility_id=%s""", (org, fac))
+            count(*) FILTER (WHERE status NOT IN ('completed','cancelled')) AS open_total,
+            count(*) FILTER (WHERE status IN ('awaiting_contact','contacted') AND {_UNREACHED}) AS unreached
+        FROM clinical_followup_episodes e WHERE organisation_id=%s AND facility_id=%s""".replace("{_UNREACHED}", _UNREACHED), (org, fac))
     return {k: int(v or 0) for k, v in (r or {}).items()}
 
 
 # ─── Investigations ─────────────────────────────────────────────────────────
-def add_investigation(conn, ctx: Dict[str, Any], episode_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
-    e = _scoped_episode(conn, ctx, episode_id)
+ROYAN_SOURCES = ("royan_lab_orders", "royan_radiology_orders")
+
+
+def _insert_investigation(conn, ctx: Dict[str, Any], e: Dict[str, Any], data: Dict[str, Any]) -> Optional[int]:
+    """One investigation on the episode. A test ordered at Royan (source_table/source_id) completes by itself when
+    Royan's result is ready; one done elsewhere (done_outside) waits for its result to be entered by hand. Each has
+    the date its result is expected by, so a late one is flagged (UroFollow minutes, 22 Dec 2026). The same Royan
+    order twice on one episode is skipped (None)."""
     org, fac, actor = ctx["organisation_id"], ctx["facility_id"], ctx["user_id"]
     itype = (data.get("type") or "").lower()
     if itype not in ("laboratory", "radiology"):
         raise HTTPException(status_code=422, detail="type must be 'laboratory' or 'radiology'")
     if not (data.get("test_name") or "").strip():
         raise HTTPException(status_code=422, detail="test_name is required")
+    src, src_id = data.get("source_table"), data.get("source_id")
+    if src and src not in ROYAN_SOURCES:
+        raise HTTPException(status_code=422, detail="Unknown source of the test")
+    if src and src_id and q1(conn, """SELECT 1 AS x FROM clinical_episode_investigations ei
+                                     JOIN clinical_investigations i ON i.id = ei.investigation_id
+                                     WHERE ei.episode_id = %s AND i.source_table = %s AND i.source_id = %s""", (e["id"], src, src_id)):
+        return None
     inv = q1(conn, """INSERT INTO clinical_investigations
                 (organisation_id, facility_id, patient_id, encounter_id, type, test_code, test_name,
-                 accession_no, priority, status, ordered_by, source_table, source_id)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'ordered',%s::uuid,%s,%s) RETURNING id""",
+                 accession_no, priority, status, ordered_by, source_table, source_id, expected_by, done_outside)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'ordered',%s::uuid,%s,%s,%s,%s) RETURNING id""",
              (org, fac, e["patient_id"], e.get("encounter_id"), itype, data.get("test_code"),
               data["test_name"].strip(), data.get("accession_no"), data.get("priority") or "routine",
-              actor, data.get("source_table"), data.get("source_id")))
+              actor, src, src_id, data.get("expected_by"), bool(data.get("done_outside")) and not src))
     q1(conn, """INSERT INTO clinical_episode_investigations
                 (episode_id, investigation_id, required_for_readiness, added_by)
                 VALUES (%s,%s,%s,%s::uuid) RETURNING id""",
-       (episode_id, inv["id"], bool(data.get("required_for_readiness", True)), actor))
+       (e["id"], inv["id"], bool(data.get("required_for_readiness", True)), actor))
     audit(conn, actor_user_id=actor, action="investigation.add", entity_type="investigation", entity_id=inv["id"],
-          organisation_id=org, facility_id=fac, change={"episode_id": episode_id, "test": data.get("test_name")})
+          organisation_id=org, facility_id=fac, change={"episode_id": e["id"], "test": data.get("test_name"),
+                                                        "from": src or ("outside" if data.get("done_outside") else None)})
+    return inv["id"]
+
+
+def add_investigation(conn, ctx: Dict[str, Any], episode_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+    e = _scoped_episode(conn, ctx, episode_id)
+    _insert_investigation(conn, ctx, e, data)
     recompute_readiness(conn, ctx, episode_id)
     return get_episode(conn, ctx, episode_id)
+
+
+def add_investigations(conn, ctx: Dict[str, Any], episode_id: int, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Several tests and scans at once (the minutes: search, pick several, add)."""
+    e = _scoped_episode(conn, ctx, episode_id)
+    added = sum(1 for d in items if _insert_investigation(conn, ctx, e, d))
+    recompute_readiness(conn, ctx, episode_id)
+    return {**get_episode(conn, ctx, episode_id), "added": added}
 
 
 def set_investigation_status(conn, ctx, investigation_id: int, status: str) -> None:
@@ -243,7 +287,7 @@ def enter_result(conn, ctx, investigation_id: int, data: Dict[str, Any], *, fina
        (status, dt.datetime.now(dt.timezone.utc) if finalise else None, investigation_id))
     audit(conn, actor_user_id=actor, action="result.finalise" if finalise else "result.enter",
           entity_type="investigation", entity_id=investigation_id, organisation_id=org, facility_id=fac,
-          change={"status": status, "amended": was_final and finalise})
+          change={"status": status, "amended": was_final and finalise, "from": data.get("from")})
     _recompute_episodes_for_investigation(conn, ctx, investigation_id, amended=was_final and finalise)
 
 
@@ -673,7 +717,9 @@ def list_stents(conn, ctx: Dict[str, Any], *, filter: str = "in_situ", patient_i
     params: list = [DUE_SOON_DAYS, ctx["organisation_id"], ctx["facility_id"]]
     if patient_id:
         where += " AND s.patient_id=%s"; params.append(patient_id)
-    if filter == "overdue":
+    if filter == "due_today":
+        where += " AND s.status='in_situ' AND s.planned_removal_at = current_date"
+    elif filter == "overdue":
         where += " AND s.status='in_situ' AND s.planned_removal_at < current_date"
     elif filter == "due_soon":
         where += " AND s.status='in_situ' AND s.planned_removal_at >= current_date AND s.planned_removal_at < current_date + %s"; params.append(DUE_SOON_DAYS)

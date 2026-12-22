@@ -850,6 +850,29 @@ async def _urology_books():
 
 
 @app.on_event("startup")
+async def _urology_emails():
+    """Every 10 minutes: email the doctor whose urology follow-up is ready for review (UroFollow minutes, 22 Dec 2026)."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import urology
+        await asyncio.sleep(60)
+        while True:
+            try:
+                out = await asyncio.to_thread(urology.email_doctors)
+                if out.get("sent") or out.get("failed"):
+                    logging.info("urology follow-up emails: %s", out)
+            except Exception:
+                logging.exception("urology follow-up emails failed")
+            await asyncio.sleep(600)
+
+    asyncio.get_event_loop().create_task(_loop())
+
+
+@app.on_event("startup")
 async def _bring_in_antenatal_records():
     """After the update of 18 Dec 2026: the old system's pregnancies are read out of its notes, bills and results, once."""
     from src.services.leader import is_leader

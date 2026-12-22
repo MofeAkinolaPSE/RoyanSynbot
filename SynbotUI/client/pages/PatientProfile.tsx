@@ -52,6 +52,7 @@ import { api } from "@/lib/api-client";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { useToast } from "@/hooks/use-toast";
 import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
+import { AddToFollowUp } from "@/components/urology/AddToFollowUp";
 import { EmergencyButton } from "@/components/shared/EmergencyButton";
 import { CoverageQuote } from "@/components/CoverageQuote";
 import { AlertBanner } from "@/components/AlertBanner";
@@ -2641,6 +2642,9 @@ export default function PatientProfile() {
             <CalendarPlus className="h-3.5 w-3.5" />
             Book appointment
           </Button>
+
+          {/* The Urology department's follow-up of tests and stents (UroFollow minutes, 22 Dec 2026) */}
+          <AddToFollowUp patientId={patient?.id} className="w-full justify-start" />
 
           <Button
             variant="outline"

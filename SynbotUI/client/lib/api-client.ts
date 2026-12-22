@@ -701,6 +701,8 @@ export const api = {
     patients: {
       search: (q: string) => fetchRaw<{ patients: any[] }>(`/clinical-followup/patients/search?q=${encodeURIComponent(q)}`),
       summary: (id: number | string) => fetchRaw<any>(`/clinical-followup/patients/${id}/summary`),
+      /** The patient's lab tests and scans ordered at Royan (last four months), for a follow-up. */
+      royanOrders: (id: number | string) => fetchRaw<{ orders: any[] }>(`/clinical-followup/patients/${id}/royan-orders`),
     },
     staff: () => fetchRaw<{ staff: Array<{ id: string; email: string; roles: string[] }> }>("/clinical-followup/staff"),
     stents: {
@@ -727,6 +729,9 @@ export const api = {
         sendJson<any>("/clinical-followup/episodes", "POST", body),
       addInvestigation: (episodeId: number | string, body: { type: string; test_name: string; test_code?: string; required_for_readiness?: boolean; priority?: string }) =>
         sendJson<any>(`/clinical-followup/episodes/${episodeId}/investigations`, "POST", body),
+      /** Several at once (22 Dec 2026): Royan's own orders (complete by themselves) or tests done elsewhere. */
+      addInvestigations: (episodeId: number | string, items: Array<{ type: string; test_name: string; source_table?: string; source_id?: number; done_outside?: boolean; expected_by?: string; required_for_readiness?: boolean }>) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/investigations/batch`, "POST", { items }),
       review: (episodeId: number | string, body: { outcome: string; notes?: string }) =>
         sendJson<any>(`/clinical-followup/episodes/${episodeId}/review`, "POST", body),
       contact: (episodeId: number | string, body: { method: string; outcome: string; notes?: string; next_action_at?: string }) =>
