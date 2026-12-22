@@ -18,7 +18,7 @@ export function PayerTag({ row, member = false }: { row: any; member?: boolean }
   );
   if (row.payer_type === "hmo" || row.pays_privately) return (
     <>
-      <Badge variant="outline" className="max-w-[190px] whitespace-normal border-violet-400 text-left text-xs leading-tight text-violet-800 dark:text-violet-300">{hmoLabel(row)}</Badge>
+      <Badge variant="outline" className="max-w-[190px] whitespace-normal rounded-md border-violet-400 text-left text-xs leading-tight text-violet-800 dark:text-violet-300">{hmoLabel(row)}</Badge>
       {row.pays_privately ? <div className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">paying privately</div> : number}
     </>
   );

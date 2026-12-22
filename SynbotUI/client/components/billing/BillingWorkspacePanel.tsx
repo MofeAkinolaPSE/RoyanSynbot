@@ -40,6 +40,7 @@ import { InvoiceRecalls } from "@/components/recalls/RecallWorkspace";
 import { BillLinesEditor } from "@/components/billing/BillLinesEditor";
 import { OwedBanner } from "@/components/billing/OwedBanner";
 import { ReceiptSignatureDialog } from "@/components/billing/ReceiptSignatureDialog";
+import { PrintReceipt, receiptUrl } from "@/components/billing/PrintReceipt";
 import {
   fmtDate, elapsed, naira, BillBadge, ClaimBadge, DetailRow,
   PAYMENT_METHODS, PAYMENT_METHOD_LABELS, CLAIM_STATUSES, OPEN_BILL_STATUSES,
@@ -437,6 +438,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>
                   <Printer className="h-3 w-3" /> Invoice
                 </Button>
+                <PrintReceipt billId={bill.id} payments={payments} size="xs" />
                 {isHmo && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
                     onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice?claims=1`, "_blank")}>
@@ -725,6 +727,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                         : <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setTab("account")}>Open the card</Button>}
                     </div>
                   )}
+                  {isOpen && (data?.with_pharmacy ?? []).length > 0 && (
+                    <div className="rounded-md border border-sky-300 bg-sky-50 p-2 text-xs text-sky-900 dark:border-sky-700 dark:bg-sky-950/30 dark:text-sky-200">
+                      <p className="font-semibold">With the pharmacy, not on a bill yet: {(data.with_pharmacy as string[]).join(", ")}</p>
+                      <p>The pharmacy checks the drugs first (stock, strength, quantity) and sends them here on their own bill. Send the patient to the pharmacy; you are told when the drugs are ready for payment.</p>
+                    </div>
+                  )}
                   {isOpen && (data?.pharmacy_unchecked ?? []).length > 0 && (
                     <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
                       <p className="font-semibold">The pharmacy has not checked these medicines yet: {(data.pharmacy_unchecked as string[]).join(", ")}</p>
@@ -974,6 +982,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 onClick={() => window.open(`${window.location.origin}${window.location.pathname}#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>
                 <Printer className="h-3.5 w-3.5" /> Print Invoice
               </Button>
+              <PrintReceipt billId={bill.id} payments={payments} />
               <Button size="sm" variant="ghost" className="gap-1.5 ml-auto"
                 disabled={!bill.patient_mrn}
                 onClick={() => { if (bill.patient_mrn) { navigate(`/hospital/patients/${bill.patient_mrn}`); onClose(); } }}>
@@ -1048,7 +1057,11 @@ export function PatientAccount({ patientId, currentBillId }: { patientId: number
               {lines.map((l: any) => (
                 <TableRow key={l.kind + l.id} className={cn(l.void && "opacity-50 line-through", l.bill_id === currentBillId && "bg-primary/5")}>
                   <TableCell className="text-xs whitespace-nowrap">{fmtDate(l.at)}</TableCell>
-                  <TableCell className="text-xs font-mono">{l.ref}{l.kind === "receipt" && l.method ? ` · ${String(l.method).toUpperCase()}` : ""}</TableCell>
+                  <TableCell className="text-xs font-mono">{l.ref}{l.kind === "receipt" && l.method ? ` · ${String(l.method).toUpperCase()}` : ""}
+                    {l.kind === "receipt" && l.bill_id && !l.void && (
+                      <button type="button" className="ml-1.5 inline-flex items-center gap-0.5 font-sans text-primary underline" title="Print this receipt again"
+                        onClick={() => window.open(receiptUrl(l.bill_id, l.id), "_blank")}><Printer className="h-3 w-3" /> Print</button>
+                    )}</TableCell>
                   <TableCell className="text-xs">{l.company === "SCANCARE" ? "Scancare" : "Royan"}</TableCell>
                   <TableCell className="text-xs text-right">{l.debit ? naira(l.debit) : ""}</TableCell>
                   <TableCell className="text-xs text-right">{l.credit ? naira(l.credit) : ""}</TableCell>

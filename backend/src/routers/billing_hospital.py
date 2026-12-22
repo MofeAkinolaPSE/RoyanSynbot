@@ -660,6 +660,22 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
                                                                AND status = 'pending' AND modified_at IS NULL""", (rx_ids,))]
         except Exception:
             unchecked = []
+    # drugs of this visit the pharmacy has not sent to the cashier yet: the patient goes to the pharmacy first (22 Dec 2026)
+    with_pharmacy: list = []
+    if bill.get("encounter_id") and bill.get("status") not in ("void",):
+        try:
+            from src.fin.db import q as _q, tx as _tx
+            from src.services.stage_billing import pharmacy_checks_first
+            with _tx() as _c:
+                if pharmacy_checks_first(_c, bill["encounter_id"]):
+                    with_pharmacy = [r["drug_name"] for r in _q(_c, """SELECT p.drug_name FROM royan_prescriptions p
+                        WHERE p.encounter_id = %s AND p.external_source IS NULL AND NOT COALESCE(p.is_open, false)
+                          AND COALESCE(p.status, 'pending') = 'pending' AND p.price_confirmed_at IS NULL
+                          AND NOT EXISTS (SELECT 1 FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
+                                          WHERE i.source = 'prescription' AND i.source_id = p.id::text AND b.status <> 'void')
+                        ORDER BY p.id""", (bill["encounter_id"],))]
+        except Exception:
+            with_pharmacy = []
     stay = None
     if bill.get("encounter_id"):
         from src.fin.db import q1 as _one, tx as _tx
@@ -673,7 +689,7 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
         from src.services import stay_billing
         stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)
     return {"bill": bill, "items": items.data or [], "payments": pays, "claims": claims.data or [],
-            "pharmacy_unchecked": unchecked, "stay": stay, "replaced_by": _replaced_by(bill) if bill.get("status") == "void" else None}
+            "pharmacy_unchecked": unchecked, "with_pharmacy": with_pharmacy, "stay": stay, "replaced_by": _replaced_by(bill) if bill.get("status") == "void" else None}
 
 
 def _replaced_by(bill: dict) -> Optional[dict]:
@@ -1446,6 +1462,8 @@ def suggested_bill_items(encounter_id: int, user=Depends(verify_jwt)):
     from src.services.stage_billing import unbilled_order_items
     with _tx() as conn:
         groups = unbilled_order_items(conn, encounter_id)
+        from src.services.stage_billing import hold_for_pharmacy
+        groups["ROYAN"], _held = hold_for_pharmacy(conn, encounter_id, groups["ROYAN"])     # the pharmacy sends those (22 Dec 2026)
         consulted = _q1(conn, """SELECT 1 AS x FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
                                  WHERE b.encounter_id = %s AND b.status <> 'void' AND i.category = 'consultation' LIMIT 1""", (encounter_id,))
     suggested_items += [{**i, "matched": i["priced"]} for i in groups["ROYAN"]]

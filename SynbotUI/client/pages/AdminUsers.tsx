@@ -123,7 +123,7 @@ export default function AdminUsers() {
           <div className="overflow-x-auto">
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Person</TableHead><TableHead>Team · unit</TableHead><TableHead>Roles</TableHead><TableHead>Prices</TableHead>
+                <TableHead>Person</TableHead><TableHead>Team · unit</TableHead><TableHead>Roles</TableHead><TableHead data-tour-id="users-prices">Prices</TableHead>
                 <TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead>
               </TableRow></TableHeader>
               <TableBody>
@@ -158,10 +158,10 @@ export default function AdminUsers() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
-                        <Button size="sm" variant="outline" onClick={() => setEditing(u)}>Edit</Button>
+                        <Button size="sm" variant="outline" data-tour-id="users-edit" onClick={() => setEditing(u)}>Edit</Button>
                         <Button size="sm" variant="ghost" disabled={!u.is_active} data-tour-id="users-send-signin" onClick={() => setSendTarget(u)}><Mail className="mr-1 h-3.5 w-3.5" />Send sign-in details</Button>
-                        <Button size="sm" variant="ghost" onClick={() => setPasswordTarget(u)}><KeyRound className="mr-1 h-3.5 w-3.5" />Password</Button>
-                        <Button size="sm" variant="ghost" onClick={() => setStatusTarget(u)}>{u.is_active ? "Deactivate" : "Activate"}</Button>
+                        <Button size="sm" variant="ghost" data-tour-id="users-password" onClick={() => setPasswordTarget(u)}><KeyRound className="mr-1 h-3.5 w-3.5" />Password</Button>
+                        <Button size="sm" variant="ghost" data-tour-id="users-deactivate" onClick={() => setStatusTarget(u)}>{u.is_active ? "Deactivate" : "Activate"}</Button>
                         <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setDeleteTarget(u)}><Trash2 className="mr-1 h-3.5 w-3.5" />Delete</Button>
                       </div>
                     </TableCell>
@@ -187,7 +187,7 @@ export default function AdminUsers() {
 
 function ReasonField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1.5" data-tour-id="users-reason">
       <Label>Reason <span className="text-destructive">*</span></Label>
       <Textarea rows={2} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Why this change - kept in the audit log" />
     </div>

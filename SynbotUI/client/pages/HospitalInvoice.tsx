@@ -186,7 +186,11 @@ export default function HospitalInvoice() {
   const receipts: any[] = data.receipts ?? data.payments ?? [];
 
   if (receiptPaymentId) {
-    const r = receipts.find((p: any) => String(p.id) === String(receiptPaymentId));
+    // "latest": the last receipt that stands, for printing it again from a list (client, 22 Dec 2026)
+    const standing = receipts.filter((p: any) => String(p.status ?? "posted").toLowerCase() !== "void");
+    const r = receiptPaymentId === "latest"
+      ? standing.slice().sort((a: any, b: any) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime() || Number(b.id) - Number(a.id))[0]
+      : receipts.find((p: any) => String(p.id) === String(receiptPaymentId));
     // Asked for a receipt that does not exist on this bill: say so rather than quietly showing the invoice.
     if (!r) return <Message text="No payment on this bill matches that receipt." />;
     return <Receipt bill={bill} items={items ?? []} receipts={receipts} r={r} company={company} patientName={patientName} card={data.card} />;

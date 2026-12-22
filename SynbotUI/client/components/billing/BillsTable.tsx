@@ -184,6 +184,10 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
                     : ["pending", "partial"].includes(String(b.status)) && owing > 0 && <Button size="sm" className="h-7 px-2 text-xs" onClick={() => onOpen(main, true, parts)}>Receive</Button>}
                   {b.claim_form && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice?claims=1`, "_blank")}>Claims form</Button>}
                   <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => window.open(`#/hospital/billing/${b.id}/invoice${b.encounter_id ? "?visit=1" : ""}`, "_blank")}>Invoice</Button>
+                  {(parts.length ? parts : [b]).filter((x: any) => Number(x.amount_paid) > 0).map((x: any) => (
+                    <Button key={x.id} size="sm" variant="ghost" className="h-7 px-2 text-xs" title={`Print the last receipt of ${x.bill_number ?? "this bill"} again`}
+                      onClick={() => window.open(`#/hospital/billing/${x.id}/invoice?receipt=latest`, "_blank")}>Receipt{parts.length > 1 ? ` ${String(x.bill_number ?? "").slice(-4)}` : ""}</Button>
+                  ))}
                 </div>
               </TableCell>
             </TableRow>

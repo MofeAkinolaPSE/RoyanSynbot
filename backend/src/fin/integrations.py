@@ -859,7 +859,8 @@ def _post_dispense_return(conn, ctx, s, payload, return_id):
         raise FinError("INVALID_STATE_TRANSITION", f"The original dispense DISP-{r['dispensing_id']} is not in the books")
     t = inventory.restore(conn, ctx, original_txn_id=str(orig["id"]), quantity=r["quantity_returned"], txn_type="RETURN_IN",
                           txn_date=d, source_type="DISPENSE_RETURN", source_id=str(r["id"]), reference=ref,
-                          customer_id=orig["customer_id"], reason=r.get("reason") or "Returned to pharmacy")
+                          customer_id=orig["customer_id"], reason=r.get("reason") or "Returned to pharmacy",
+                          mirror=False)     # the pharmacy put it back on the batch itself (prescription_changes.sales_return)
     value = money(t["total_cost"])
     if value > 0:
         acc = rules.product_accounts(conn, ctx.entity_id, orig["sku"])

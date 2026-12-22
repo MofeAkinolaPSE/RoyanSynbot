@@ -287,6 +287,109 @@ def take_back(rx: Dict[str, Any], reason: str, user: Dict[str, Any], restock: bo
     return {"ok": True, "before": before, "after": None, "bill_note": bill_note}
 
 
+def _bill_after_return(rx_id: int, back: float, user: Dict[str, Any], why: str) -> str:
+    """The bill after a sales return: an unpaid bill (an HMO's too) is reduced at the price it was billed; a paid one keeps its
+    amounts and the cashier is told what to refund or keep as credit."""
+    from src.routers.billing_hospital import BillReviseRequest, TABLE_BILL_ITEMS, revise_bill, void_bill, VoidRequest
+    line = _bill_line(rx_id)
+    if not line:
+        return "It was not billed yet: the cashier bills only what the patient kept."
+    billed = float(line["quantity"] or 0)
+    keep_qty = max(0.0, billed - back)
+    if not line["has_payment"] and line["status"] != "paid":
+        others = [i for i in (db.table(TABLE_BILL_ITEMS).select("id,quantity").eq("billing_id", line["billing_id"]).execute().data or [])
+                  if int(i["id"]) != int(line["item_id"])]
+        if keep_qty <= 1e-9 and not others:
+            void_bill(int(line["billing_id"]), VoidRequest(reason=f"Sales return: {why}"), user)
+            return f"Bill {line['bill_number']} voided (it only charged this drug)."
+        keep = {int(i["id"]): float(i["quantity"]) for i in others}
+        if keep_qty > 1e-9:
+            keep[int(line["item_id"])] = keep_qty
+        out = revise_bill(int(line["billing_id"]), BillReviseRequest(keep=keep, leave_off=True, reason=f"Sales return: {why}"), user)
+        return f"Bill {line['bill_number']} reduced: now {out['bill'].get('bill_number')} (not paid yet)."
+    amount = round(min(back, billed) * float(line["unit_price"] or 0), 2)
+    from src.fin.db import ex, tx
+    with tx() as conn:
+        ex(conn, "UPDATE royan_bill_items SET description = %s WHERE id = %s",
+           ((f"{line['description']} ({back:g} returned)")[:500], line["item_id"]))
+    if amount > 0.009:
+        tell(None, f"₦{amount:,.2f} to refund or keep as credit",
+             f"Bill {line['bill_number']}: {back:g} of {line['description']} came back to the pharmacy after it was paid. {why}",
+             user, ("cashier",), bill_id=line["billing_id"])
+        return (f"Bill {line['bill_number']} was already paid: ₦{amount:,.2f} to refund or keep as credit at the cashier, "
+                "who has been told.")
+    return f"Bill {line['bill_number']} was already paid; nothing to refund."
+
+
+def sales_return(rx: Dict[str, Any], quantity: float, reason: str, user: Dict[str, Any], restock: bool = True,
+                 dispensing_id: Optional[int] = None) -> Dict[str, Any]:
+    """Sales return (client, 22 Dec 2026): the patient brings back some or all of a drug they were given. It goes back on the
+    batch it left (unless it cannot be sold again), the bill follows, Roy Books gets it, and who, when and why are kept.
+    All of it back: the prescription is closed as returned."""
+    from src.fin.db import ex, q, q1, tx
+    if rx.get("external_source"):
+        raise HTTPException(status_code=409, detail="This was given in Hope - its record is kept as it was")
+    if rx.get("is_open"):
+        raise HTTPException(status_code=409, detail="A ward drug is given shift by shift - press Wrong drug or amount? on the issue that came back")
+    if not {str(r).lower() for r in user.get("roles") or []} & {"pharmacist", "admin"}:
+        raise HTTPException(status_code=403, detail="Only the pharmacist records a sales return")
+    me = user.get("sub") or "pharmacy"
+    with tx() as conn:
+        rows = q(conn, """SELECT d.*, d.quantity_dispensed - COALESCE((SELECT SUM(r.quantity_returned) FROM royan_sales_returns r
+                                                                      WHERE r.dispensing_id = d.id), 0) AS net
+                          FROM royan_dispensing d WHERE d.prescription_id = %s AND d.quantity_dispensed > 0
+                          ORDER BY d.id DESC""", (rx["id"],))
+    if dispensing_id is not None:
+        rows = [r for r in rows if int(r["id"]) == int(dispensing_id)]
+    have = sum(max(0.0, float(r["net"])) for r in rows)
+    if have <= 1e-9:
+        raise HTTPException(status_code=409, detail="Nothing given on this prescription is left to come back")
+    if quantity > have + 1e-9:
+        raise HTTPException(status_code=422, detail=f"Only {have:g} {rx.get('unit') or ''} given is left to come back".replace("  ", " "))
+    # the bill first: a bill that cannot change (a claim already sent) stops it before the stock moves
+    bill_note = _bill_after_return(int(rx["id"]), quantity, user, reason)
+    made: List[Dict[str, Any]] = []
+    left = quantity
+    with tx() as conn:
+        for r in rows:
+            take = min(left, max(0.0, float(r["net"])))
+            if take <= 1e-9:
+                continue
+            left -= take
+            ret = q1(conn, """INSERT INTO royan_sales_returns (dispensing_id, patient_id, quantity_returned, reason, restocked, processed_by)
+                              VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""", (r["id"], r["patient_id"], take, reason, restock, me))
+            if restock:
+                batch = r.get("batch_id")
+                if not batch and r.get("formulary_id"):
+                    b = q1(conn, """SELECT id FROM royan_inventory_batches WHERE formulary_id = %s
+                                    ORDER BY (batch_number = %s) DESC, expiry_date DESC NULLS LAST, id DESC LIMIT 1""",
+                           (r["formulary_id"], r.get("batch_number") or ""))
+                    batch = b and b["id"]
+                if batch:
+                    ex(conn, "UPDATE royan_inventory_batches SET quantity_on_hand = quantity_on_hand + %s, updated_at = now() WHERE id = %s",
+                       (take, batch))
+            made.append({**ret, "drug_name": r["drug_name"], "batch_number": r.get("batch_number")})
+            if left <= 1e-9:
+                break
+        all_back = have - quantity <= 1e-9
+        if all_back:
+            ex(conn, """UPDATE royan_prescriptions SET status = 'returned', not_given_reason = %s, modified_at = now(), modified_by = %s,
+                        modification_reason = %s WHERE id = %s""", (f"Sales return: {reason}", me, reason, rx["id"]))
+    if restock:
+        from src.fin.integrations import after_commit
+        for m in made:
+            after_commit("DISPENSE_RETURN", m["id"], me)
+    _record(int(rx["id"]), "sales_return", reason, _snapshot(rx),
+            {"quantity_returned": quantity, "restocked": restock, "all_back": all_back,
+             "returns": [{"id": m["id"], "quantity": float(m["quantity_returned"]), "batch_number": m["batch_number"]} for m in made]},
+            bill_note, user)
+    audit_event("sales_return_recorded", {"prescription_id": rx["id"], "drug": rx.get("drug_name"), "quantity": quantity,
+                                          "restocked": restock, "reason": reason, "bill": bill_note},
+                actor_id=user.get("sub"), subject_type="prescription", subject_id=str(rx["id"]))
+    tell(rx, f"Brought back to the pharmacy: {rx.get('drug_name')}", f"{quantity:g} came back. {reason}", user)
+    return {"ok": True, "quantity": quantity, "all_back": all_back, "restocked": restock, "bill_note": bill_note}
+
+
 def _back(conn, r: Dict[str, Any], back: float, me: str, reason: str, restock: bool) -> List[Dict[str, Any]]:
     """This much of one issue comes back: off the issue, and on the shelf it left unless it cannot be used again."""
     from src.fin.db import ex

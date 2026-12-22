@@ -423,13 +423,17 @@ def bill_result_review(encounter_id: int, user: Dict[str, Any], on: str) -> Opti
 
 
 def bill_orders(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
-    """The doctor sends the patient to the cashier: one bill for what Royan provides, one for Scancare's scans."""
+    """The doctor sends the patient to the cashier: one bill for what Royan provides, one for Scancare's scans. A private
+    patient's drugs wait for the pharmacy to check them and send them (pharmacy_checks_first)."""
     from src.routers.billing_hospital import create_coverage_bill
     with tx() as conn:
         enc = q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (encounter_id,))
         if not enc:
             return {"bills": []}
         groups = unbilled_order_items(conn, encounter_id)
+        groups["ROYAN"], held = hold_for_pharmacy(conn, encounter_id, groups["ROYAN"])
+        if held and user.get("sub") != "system":
+            tell_pharmacy(conn, encounter_id, held, user.get("sub"))
     out = []
     for entity, items in groups.items():
         if not items:
@@ -437,7 +441,50 @@ def bill_orders(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
         out.append(create_coverage_bill(encounter_id, int(enc["patient_id"]), [{k: v for k, v in i.items() if k != "priced"} for i in items],
                                         user, entity=entity, stage="services",
                                         notes="Scancare imaging ordered at consultation" if entity == "SCANCARE" else "Ordered at consultation"))
-    return {"bills": out, "unpriced": [i["description"] for g in groups.values() for i in g if not i["priced"]]}
+    return {"bills": out, "unpriced": [i["description"] for g in groups.values() for i in g if not i["priced"]],
+            "with_pharmacy": [i["description"] for i in held]}
+
+
+def pharmacy_checks_first(conn, encounter_id: Any) -> bool:
+    """A private outpatient's drugs go to the pharmacy before the cashier (client, 22 Dec 2026): the pharmacist checks them
+    (stock, strength, quantity, price), then sends them to the cashier on one bill. An HMO or company pays at its own
+    price and a ward drug is billed as it is issued, so those go as before. Setting pharmacy_checks_drugs_first=off turns it off."""
+    if (_setting(conn, "pharmacy_checks_drugs_first") or "on").lower() == "off":
+        return False
+    enc = q1(conn, "SELECT patient_id, encounter_type, bed_id FROM royan_encounters WHERE id=%s", (encounter_id,))
+    if not enc or enc["bed_id"] or (enc["encounter_type"] or "outpatient") != "outpatient":
+        return False
+    from src.services.coverage import visit_payer_id
+    from src.services.monthly_billing import price_list
+    if visit_payer_id(encounter_id, enc["patient_id"]) or price_list(conn, enc["patient_id"]):
+        return False
+    return True
+
+
+def hold_for_pharmacy(conn, encounter_id: Any, items: List[Dict[str, Any]]) -> tuple:
+    """(what goes on the bill now, the drugs that wait for the pharmacy to send them)."""
+    ids = [int(i["source_id"]) for i in items if i.get("source") == "prescription" and str(i.get("source_id") or "").isdigit()]
+    if not ids or not pharmacy_checks_first(conn, encounter_id):
+        return items, []
+    sent = {str(r["id"]) for r in q(conn, "SELECT id FROM royan_prescriptions WHERE id = ANY(%s) AND price_confirmed_at IS NOT NULL", (ids,))}
+    held = [i for i in items if i.get("source") == "prescription" and str(i["source_id"]) not in sent]
+    return [i for i in items if i not in held], held
+
+
+def tell_pharmacy(conn, encounter_id: Any, held: List[Dict[str, Any]], actor: Any) -> None:
+    """The pharmacists hear that a patient's drugs are waiting for them to check and send to the cashier."""
+    try:
+        from src.services.staff_workspace import notify
+        p = q1(conn, """SELECT TRIM(CONCAT_WS(' ', pt.first_name, pt.last_name)) AS name FROM royan_encounters e
+                        JOIN royan_patients pt ON pt.id = e.patient_id WHERE e.id = %s""", (encounter_id,)) or {}
+        ids = [r["id"] for r in q(conn, "SELECT id::text AS id FROM royan_users WHERE is_active AND roles && %s::text[]",
+                                  (["pharmacist", "pharm_tech"],))]
+        names = ", ".join(i["description"] for i in held[:6]) + (f" and {len(held) - 6} more" if len(held) > 6 else "")
+        notify(conn, ids, "drugs_to_check", "action", f"Drugs to check before payment: {p.get('name') or 'a patient'}",
+               f"{names}. Check them, change any that need it, then press Send to the cashier. The patient pays after.",
+               link_type="prescription", link_id=str(held[0]["source_id"]), actor=actor)
+    except Exception:
+        log.exception("could not tell the pharmacy about drugs to check")
 
 
 def bill_one(source: str, source_id: Any, user: Dict[str, Any]) -> Dict[str, Any]:
