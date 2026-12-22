@@ -1357,6 +1357,8 @@ def set_vaccine_price(vaccine_name: str, payload: VaccinePriceSet, user=Depends(
     roles = {str(x).lower() for x in (user.get("roles") or [])}
     if not roles & _PRICE_SETTERS:
         raise HTTPException(status_code=403, detail="Your role cannot change vaccine prices")
+    from src.services.grants import VACCINES, require_prices
+    require_prices(user, VACCINES)      # unless switched off for them on User Access (22 Dec 2026)
     if payload.price is None and payload.service_id is None:
         raise HTTPException(status_code=422, detail="Give a price or the price-list item to bill it as")
     who = user.get("email") or user.get("sub") or "staff"

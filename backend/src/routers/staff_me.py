@@ -51,7 +51,7 @@ def get_me(user: dict = Depends(verify_jwt)):
 def my_grants(user: dict = Depends(verify_jwt)):
     """The admin features this person has (an admin: all), and what each is, for the pages to show or hide them."""
     from src.services import grants
-    return {"grants": grants.mine(user), "catalog": grants.GRANTS}
+    return {**grants.mine(user), "catalog": grants.GRANTS}
 
 
 @router.post("/me/ensure-profile")

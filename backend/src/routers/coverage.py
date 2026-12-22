@@ -1051,6 +1051,8 @@ def commit_tariff_import(
 ):
     """Write the rows the user reviewed. Only the three catalogue columns are
     accepted, so a crafted payload cannot write to an arbitrary column."""
+    from src.services.grants import HMO, require_prices
+    require_prices(user, HMO)      # unless switched off for them on User Access (22 Dec 2026)
     allowed = {"service_id", "lab_catalog_id", "radiology_catalog_id"}
     written = failed = 0
     for r in payload.rows:

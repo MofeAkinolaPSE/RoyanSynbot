@@ -56,7 +56,8 @@ export function ServicePriceList() {
   const [text, setText] = useState("");
   const missing = useMissingPrices();
   const { data, isLoading } = useQuery({ queryKey: ["service-price-list"], queryFn: () => api.hospital.coverage.services({ limit: 2000 }) });
-  const all: any[] = (data?.services ?? []).filter((s: any) => s.category !== "lab");      // lab tests are priced in the lab's own list
+  // every service on the list (22 Dec 2026): ones filed as lab were hidden here, so nobody could find or price them
+  const all: any[] = (data?.services ?? []).filter((s: any) => s.service_code !== "PHARM-GENERIC");
   const kinds = Array.from(new Set(all.map((s) => s.category ?? "misc"))).sort();
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = all.filter((s) => (kind === "all" || (s.category ?? "misc") === kind) && words.every((w) => `${s.name} ${s.service_code ?? ""}`.toLowerCase().includes(w)));
@@ -95,7 +96,8 @@ export function PricesToSet() {
   const add = useMutation({
     mutationFn: () => api.hospital.coverage.addService({ name: adding!.name.trim(), category: adding!.category, price: Number(adding!.price) }),
     onSuccess: (r: any) => { toast({ title: `${r.name} added to the price list` }); setAdding(null); setText(r.name); void qc.invalidateQueries({ queryKey: ["missing-prices"] }); },
-    onError: (e: any) => toast({ title: "Not added", description: e?.message, variant: "destructive" }),
+    // already on the list: show it, so its price can be changed there instead (22 Dec 2026)
+    onError: (e: any) => { toast({ title: "Not added", description: e?.message, variant: "destructive" }); if (/already on the price list/.test(String(e?.message))) { setText(adding!.name.trim()); setAdding(null); } },
   });
   return (
     <Card data-tour-id="prices-to-set">

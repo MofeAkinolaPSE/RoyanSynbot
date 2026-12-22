@@ -290,6 +290,8 @@ def _price_with_delivery(formulary_id: int, payload, user) -> Optional[dict]:
         return None
     from src.fin import hospital
     try:
+        from src.services.grants import PHARMACY, require_prices
+        require_prices(user, PHARMACY)      # the delivery is in; a price they may not set is said, not an error
         out = _fin_call(lambda c, x: hospital.set_selling_price(c, x, formulary_id, payload.selling_price, "Set with a delivery"), user)
         invalidate_cache_tags(*inv._CACHE_TAGS)
         return {"ok": True, "selling_price": out["selling_price"]}

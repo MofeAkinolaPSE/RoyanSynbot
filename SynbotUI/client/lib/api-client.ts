@@ -553,7 +553,7 @@ export const api = {
     // response body untouched.
     getMe: () => fetchRaw<{ data: any; profile_complete: boolean }>("/staff/me"),
     /** The admin features this person has (an admin: all), e.g. prices (22 Dec 2026). */
-    myGrants: () => fetchRaw<{ grants: string[]; catalog: { key: string; label: string; about: string }[] }>("/staff/me/grants"),
+    myGrants: () => fetchRaw<{ grants: string[]; prices: boolean; own_prices: boolean; own_lists: string[]; catalog: { key: string; label: string; about: string }[] }>("/staff/me/grants"),
     ensureProfile: (payload: Record<string, any>) =>
       sendJson<{ data: any; profile_complete: boolean }>("/staff/me/ensure-profile", "POST", payload),
     updateProfile: (payload: Record<string, any>) =>
