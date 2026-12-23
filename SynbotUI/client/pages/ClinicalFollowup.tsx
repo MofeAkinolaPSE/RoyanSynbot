@@ -1397,10 +1397,21 @@ function NewFollowup({ patientId, onClose, onCreated }: { patientId?: number; on
               <div className="flex flex-wrap gap-1.5" data-tour-id="cf-title-usuals">
                 {FOLLOW_UP_TITLES.map((t) => (
                   <button key={t} type="button" aria-pressed={title === t} onClick={() => setTitle(title === t ? "" : t)}
-                    className={cn("rounded-full border px-2.5 py-1 text-xs", title === t ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{t}</button>
+                    className={cn("rounded-full border px-2.5 py-1 text-xs font-semibold shadow-sm transition-colors", title === t ? "border-primary bg-primary text-primary-foreground" : "border-primary/30 bg-card hover:border-primary hover:bg-primary/10")}>{t}</button>
                 ))}
               </div>
-              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Or type your own" />
+              {/* typing your own offers the usual titles and the lab tests and scans as you go (admin, 23 Dec 2026) */}
+              <CatalogCombobox value={title} onChange={setTitle} onSelect={(o) => setTitle(o.label)} allowFreeText minChars={1}
+                queryKey="cf-title-suggest" placeholder="Or type your own (e.g. PSA, KUB scan)"
+                fetcher={async (s) => {
+                  const t = s.trim().toLowerCase();
+                  const [lab, scan] = await Promise.all([api.hospital.lab.searchCatalog(s, 8).catch(() => ({})),
+                    api.hospital.clinical.searchRadiologyCatalog(s).catch(() => ({}))]);
+                  return [...FOLLOW_UP_TITLES.filter((x) => x.toLowerCase().includes(t)).map((x) => ({ id: `t:${x}`, label: x, sublabel: "Usual" })),
+                    ...((lab as any)?.tests ?? []).map((x: any) => ({ id: `l:${x.id}`, label: `${x.name} follow-up`, sublabel: "Lab test" })),
+                    ...((scan as any)?.tests ?? []).slice(0, 8).map((x: any) => ({ id: `s:${x.id}`, label: `${x.name} follow-up`, sublabel: "Scan" }))];
+                }}
+                mapResults={(d) => d as any[]} />
             </div>
           </div>
         )}

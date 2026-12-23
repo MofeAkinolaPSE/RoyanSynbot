@@ -37,8 +37,9 @@ const STORE_ICON: Record<string, typeof Boxes> = {
 
 /** One KPI tile, the same shape as Pharmacy Inventory's metric cards. */
 function Kpi({ label, value, sub, icon, tone }: { label: string; value: React.ReactNode; sub?: string; icon: React.ReactNode; tone?: string }) {
+  // depth, so the figures stand off the page (admin, 23 Dec 2026: "it just looks white")
   return (
-    <Card>
+    <Card className="border-l-4 border-l-primary/50 bg-gradient-to-br from-card to-muted/50 shadow-sm">
       <CardContent className="px-3 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5">
         <div className="flex items-start justify-between gap-1 sm:gap-2">
           <div className="min-w-0">
@@ -175,7 +176,7 @@ function ItemCard({ g, onOpen, onReorder, onRefill }: { g: ItemGroup; onOpen: (r
   const expDays = daysUntil(g.nearest);
   const expiringSoon = expDays != null && expDays >= 0 && expDays <= 30;
   return (
-    <Card className="cursor-pointer transition-colors hover:border-primary/40 hover:bg-muted/30" onClick={() => onOpen(g.rep)}>
+    <Card className="cursor-pointer shadow-sm transition-all hover:border-primary/50 hover:bg-primary/[0.06] hover:shadow-md" onClick={() => onOpen(g.rep)}>
       <CardContent className="pt-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -478,16 +479,16 @@ function ItemList({ items, onOpen, onEdit, onReorder }: {
   items: ItemGroup[]; onOpen: (r: Dict, tab?: "detail" | "adjust") => void; onEdit: (g: ItemGroup) => void; onReorder: (g: ItemGroup) => void;
 }) {
   return (
-    <div data-tour-id="store-item-grid" className="rounded-xl border bg-card">
+    <div data-tour-id="store-item-grid" className="overflow-hidden rounded-xl border bg-card shadow-sm">
       <Table>
-        <TableHeader><TableRow>
+        <TableHeader className="bg-muted/70"><TableRow>
           <TableHead>Item</TableHead><TableHead className="text-right">On shelf</TableHead><TableHead className="text-right">Reorder at</TableHead>
           <TableHead className="text-right">Value</TableHead><TableHead>Next expiry</TableHead><TableHead />
         </TableRow></TableHeader>
         <TableBody>{items.map((g) => {
           const out = g.qty <= 0, low = g.reorder != null && g.qty <= g.reorder;
           return (
-            <TableRow key={g.name}>
+            <TableRow key={g.name} className="even:bg-muted/25 hover:bg-primary/[0.07]">
               <TableCell><button type="button" className="text-left font-semibold hover:text-primary hover:underline" onClick={() => onOpen(g.rep)}>{g.name}</button>
                 <div className="text-xs text-muted-foreground">{g.code ? `${g.code} · ` : ""}{g.batches} batch{g.batches === 1 ? "" : "es"}</div></TableCell>
               <TableCell className="text-right"><span className={cn("text-base font-bold tabular-nums", out && "text-red-600")}>{num(g.qty)}</span>
@@ -496,9 +497,9 @@ function ItemList({ items, onOpen, onEdit, onReorder }: {
               <TableCell className="text-right tabular-nums">{g.value ? naira(g.value) : "—"}</TableCell>
               <TableCell className="text-sm">{g.nearest ? fmtDate(g.nearest) : "—"}</TableCell>
               <TableCell><div className="flex flex-wrap justify-end gap-1.5">
-                {low && <Button size="sm" variant="outline" onClick={() => onReorder(g)}><Truck />Reorder</Button>}
-                <Button size="sm" variant="outline" onClick={() => onOpen(g.rep, "adjust")}><PackagePlus />Receive / Adjust</Button>
-                <Button size="sm" variant="outline" onClick={() => onEdit(g)}><Pencil />Edit</Button>
+                {low && <Button size="sm" variant="outline" className="border-amber-500/60 font-semibold text-amber-700 shadow-sm hover:bg-amber-500/10 dark:text-amber-400" onClick={() => onReorder(g)}><Truck />Reorder</Button>}
+                <Button size="sm" variant="outline" className="border-primary/50 font-semibold text-primary shadow-sm hover:bg-primary/10" onClick={() => onOpen(g.rep, "adjust")}><PackagePlus />Receive / Adjust</Button>
+                <Button size="sm" variant="outline" className="font-semibold shadow-sm hover:bg-muted" onClick={() => onEdit(g)}><Pencil />Edit</Button>
               </div></TableCell>
             </TableRow>
           );
@@ -645,11 +646,11 @@ export function StorePage({ dept }: { dept: string }) {
   const openAdd = (item?: Dict) => { setPrefillItem(item ? { item_name: String(item.item).trim(), item_code: item.item_code, unit_cost: item.unit_cost } : undefined); setAdding(true); };
 
   const views = (
-    <div className="inline-flex rounded-md border p-0.5 text-sm" role="tablist" data-tour-id="store-views">
+    <div className="inline-flex flex-wrap gap-0.5 rounded-lg border bg-muted p-1 text-sm shadow-inner" role="tablist" data-tour-id="store-views">
       {([["stock", `In stock (${groups.length})`], ["history", `Expired or finished (${gone.length})`], ["uses", "Who it was used for"],
          ...(dept === "LAB" ? [] : [["services", "What services use"]]), ["pharmacy", "At the pharmacy"]] as [View, string][]).map(([k, l]) => (
         <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
-                className={cn("rounded px-3 py-1", view === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
+                className={cn("rounded-md px-3 py-1.5 font-semibold transition-colors", view === k ? "bg-primary text-primary-foreground shadow" : "text-foreground/80 hover:bg-background hover:text-foreground hover:shadow-sm")}>{l}</button>
       ))}
     </div>
   );

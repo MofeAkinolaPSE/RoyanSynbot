@@ -489,6 +489,19 @@ export default function Laboratory() {
             </ul>
           )}
 
+          {/* a private patient's test comes onto the list once paid (lab, 23 Dec 2026) */}
+          {(ordersData?.awaiting_payment ?? []).length > 0 && (
+            <details className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm" data-tour-id="lab-awaiting-payment">
+              <summary className="cursor-pointer font-medium text-amber-800 dark:text-amber-300">
+                {ordersData.awaiting_payment.length} test{ordersData.awaiting_payment.length === 1 ? "" : "s"} waiting for payment at the cashier: they come onto the list once paid
+              </summary>
+              <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                {ordersData.awaiting_payment.map((o: any) => (
+                  <li key={o.id}>{o.patient_name ?? "Patient"} ({o.patient_mrn ?? "-"}): {o.test_name}{o.bill_number ? ` · bill ${o.bill_number}` : ""}</li>
+                ))}
+              </ul>
+            </details>
+          )}
           <Card>
             <CardContent className="p-0">
               {ordersLoading ? (

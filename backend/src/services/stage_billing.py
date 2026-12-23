@@ -207,6 +207,9 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
             items.append(pkg)
     if service_ids:
         allowed = {int(s["id"]): s for s in purpose_services(conn, p)}
+        if specialty:   # a specialist clinic with its own price list (urology, 23 Dec 2026) offers its own services
+            allowed.update({int(s["id"]): s for s in q(conn, """SELECT id, service_code, name, base_price, category
+                FROM royan_service_catalog WHERE COALESCE(is_active, true) AND company = upper(%s)""", (specialty,))})
         for sid in dict.fromkeys(int(x) for x in service_ids):
             svc = allowed.get(sid)
             if not svc:

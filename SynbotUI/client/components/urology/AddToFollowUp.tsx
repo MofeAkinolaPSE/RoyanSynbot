@@ -18,7 +18,7 @@ export function AddToFollowUp({ patientId, className, label = "Add to follow-up"
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" className={cn("gap-1.5", className)} onClick={stop} data-tour-id="add-to-followup">
+        <Button size="sm" variant="outline" className={cn("gap-1.5 border-primary/50 bg-card font-semibold text-primary shadow-sm hover:bg-primary/10 hover:shadow-md", className)} onClick={stop} data-tour-id="add-to-followup">
           <ClipboardList className="h-3.5 w-3.5" />{label}<ChevronDown className="ml-auto h-3.5 w-3.5" />
         </Button>
       </DropdownMenuTrigger>

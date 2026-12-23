@@ -722,7 +722,18 @@ def list_lab_orders(
                 o["payment"] = _payment(o["id"])
             except Exception as exc:
                 logger.info("payment check skipped for lab order %s: %s", o.get("id"), exc)
-    return {"orders": orders, "count": len(orders)}
+    # A private patient's test reaches the lab's list once it is paid (lab, 23 Dec 2026: a test the patient then would not
+    # pay for was already on the list, and was done free). Untouched ones wait apart; the search box still finds them.
+    waiting: list = []
+    if view == "active" and found is None:
+        waiting = [o for o in orders if o.get("status") == "ordered" and (o.get("payment") or {}).get("ok") is False]
+        if waiting:
+            held = {o["id"] for o in waiting}
+            orders = [o for o in orders if o["id"] not in held]
+    return {"orders": orders, "count": len(orders),
+            "awaiting_payment": [{k: o.get(k) for k in ("id", "test_name", "patient_name", "patient_mrn", "ordered_at")}
+                                 | {"bill_number": (o.get("payment") or {}).get("bill_number"), "reason": (o.get("payment") or {}).get("reason")}
+                                 for o in waiting]}
 
 
 @router.get("/orders/{order_id}")

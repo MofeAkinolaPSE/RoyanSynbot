@@ -21,6 +21,26 @@ def leave(conn, encounter_id: int, item: Dict[str, Any], quantity: float, reason
         round(quantity * float(item.get("unit_price") or 0), 2), reason, by))
 
 
+CASHIER_NOTE = "Taken off the bill at the cashier"
+
+
+def follow_lab(conn, left: List[Dict[str, Any]], back: List[Dict[str, Any]], reason: str) -> None:
+    """Lab tests taken off a bill are cancelled in the lab when no work was done on them; put back, they return."""
+    def ids(items):
+        return [int(str(i["source_id"]).split(":void:")[0]) for i in items
+                if i.get("source") == "lab_order" and str(i.get("source_id") or "").split(":void:")[0].isdigit()]
+    off, on = ids(left), ids(back)
+    if off:
+        ex(conn, """UPDATE royan_lab_orders SET status = 'cancelled', updated_at = now(),
+                           notes = concat_ws(' · ', NULLIF(notes, ''), %s)
+                     WHERE id = ANY(%s) AND status = 'ordered'
+                       AND NOT EXISTS (SELECT 1 FROM royan_lab_specimens s WHERE s.lab_order_id = royan_lab_orders.id)""",
+           (f"{CASHIER_NOTE}: {reason}"[:300], off))
+    if on:
+        ex(conn, """UPDATE royan_lab_orders SET status = 'ordered', updated_at = now()
+                     WHERE id = ANY(%s) AND status = 'cancelled' AND notes LIKE %s""", (on, f"%{CASHIER_NOTE}%"))
+
+
 def put_back(conn, encounter_id: int, item: Dict[str, Any]) -> None:
     ex(conn, "DELETE FROM royan_bill_left_off WHERE encounter_id = %s AND source = %s AND source_key = %s",
        (encounter_id, item["source"], key(item["source"], item["source_id"])))

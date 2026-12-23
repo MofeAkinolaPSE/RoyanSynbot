@@ -25,6 +25,7 @@ import ARAgingBucketDetails from "./pages/ARAgingBucketDetails";
 import HR from "./pages/HR";
 import ClinicalFollowup from "./pages/ClinicalFollowup";
 import UrologyDashboard from "./pages/UrologyDashboard";
+import UrologyStock from "./pages/UrologyStock";
 import Suppliers from "./pages/Suppliers";
 import AskSynbot from "./pages/AskSynbot";
 import CalendarTaskManager from "./pages/CalendarTaskManager";
@@ -180,6 +181,7 @@ const App = () => (
                 <Route path="/hr" element={<HR />} />
                 <Route path="/clinical-followup" element={<ClinicalFollowup />} />
                 <Route path="/urology" element={<UrologyDashboard />} />
+                <Route path="/urology/stock" element={<UrologyStock />} />
                 <Route path="/operations/suppliers" element={<Suppliers />} />
                 <Route path="/quality-control" element={<QualityControl />} />
                 <Route path="/synbot" element={<AskSynbot />} />
