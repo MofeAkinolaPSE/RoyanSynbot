@@ -3,9 +3,11 @@ name: Deploy
 # Updates the hospital server's running docker compose stack (DEPLOYMENT.md), and only after CI passes.
 # The job runs on the self-hosted runner installed on that server. Settings and secrets stay in the server's own
 # deploy/.env, which this never reads into GitHub or overwrites. All the logic is in deploy/ci-deploy.sh.
+#
+# It runs only when someone presses "Run workflow" (Actions > Deploy > Run workflow, branch main), so the hospital is
+# updated at a time chosen by a person, never in the middle of a clinic by a merge (admin, 23 Dec 2026). The repository
+# is private; a private repository on the free plan cannot ask for an approval, so this button is the approval.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,9 +27,6 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux]
     timeout-minutes: 120
-    # To require a person's approval before each deploy: GitHub > Settings > Environments > production >
-    # Required reviewers.
-    environment: production
     steps:
       - uses: actions/checkout@v4
         with:

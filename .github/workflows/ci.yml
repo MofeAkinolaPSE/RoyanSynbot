@@ -1,9 +1,11 @@
 name: CI
 
-# Pull requests run this directly. Pushes to main run it through deploy.yml, which only deploys if it passes.
+# Runs on pull requests and on every push to main. A deploy (deploy.yml, started by hand) runs it again first and only deploys if it passes.
 on:
   pull_request:
     branches: [main, master]
+  push:                       # every merge to main is checked too; the deploy itself waits for a person (deploy.yml)
+    branches: [main]
   workflow_call:
   workflow_dispatch:
 

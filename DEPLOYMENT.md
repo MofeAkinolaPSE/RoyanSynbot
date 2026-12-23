@@ -100,7 +100,7 @@ Keep all three values in a safe place (notes app, secure text file). You will pu
 
 The server's own `deploy/.env` (Step 7) is the only place settings and passwords live. The pipeline never reads them into GitHub and never overwrites that file, so there are no GitHub Secrets to add.
 
-- **Approval before each deploy (recommended):** Settings → Environments → **New environment** → `production` → tick **Required reviewers**. Without it, every push to `main` that passes the tests goes live by itself.
+- **When a deploy runs:** only when someone presses **Actions → Deploy → Run workflow** (branch `main`). A push to `main` runs the tests but never updates the hospital by itself. The repository is private, so outsiders cannot run anything on the server's runner.
 - **Live folder (optional):** the deploy finds the running stack's folder by itself. To set it by hand: Settings → Secrets and variables → Actions → **Variables** → `LIVE_DEPLOY_DIR`, e.g. `/opt/royan/deploy`.
 
 
