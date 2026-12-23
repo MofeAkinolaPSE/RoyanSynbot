@@ -1810,8 +1810,8 @@ export const api = {
         reference: p.reference ?? p.reference_number,
       }),
       /** One payment made in more than one way (part cash, part POS): one receipt, each part counted under its own method. */
-      recordPaymentsTogether: (id: string, parts: { payment_method: string; amount: number; reference?: string }[]) =>
-        sendJson<any>('/billing_hospital/bills/' + id + '/payments', 'POST', { parts }),
+      recordPaymentsTogether: (id: string, parts: { payment_method: string; amount: number; reference?: string }[], confirmCheque = false) =>
+        sendJson<any>('/billing_hospital/bills/' + id + '/payments', 'POST', { parts, confirm_cheque: confirmCheque }),
       waiveBill:     (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/' + id + '/waive', 'POST', p),
       createClaim:   (p: Record<string, any>) => sendJson<any>('/billing_hospital/claims', 'POST', {
         ...p,

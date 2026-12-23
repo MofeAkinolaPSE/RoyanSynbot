@@ -333,14 +333,15 @@ def daily_revenue(conn, e, p):
                                          SUM(amount) FILTER (WHERE payment_method='cash') AS cash,
                                          SUM(amount) FILTER (WHERE payment_method='card') AS card,
                                          SUM(amount) FILTER (WHERE payment_method='transfer') AS transfer,
-                                         SUM(amount) FILTER (WHERE payment_method NOT IN ('cash','card','transfer')) AS other
+                                         SUM(amount) FILTER (WHERE payment_method='cheque') AS cheque,
+                                         SUM(amount) FILTER (WHERE payment_method NOT IN ('cash','card','transfer','cheque')) AS other
                                   FROM royan_payments WHERE amount <= 50000000 AND received_at::date BETWEEN %s AND %s GROUP BY 1),
                             r AS (SELECT receipt_date AS d, SUM(amount) AS books FROM fin_customer_receipts
                                   WHERE legal_entity_id=%s AND status='POSTED' AND receipt_date BETWEEN %s AND %s
                                     AND COALESCE(source_type,'') <> 'PAYMENT' GROUP BY 1)
                        SELECT COALESCE(b.d, m.d, r.d) AS date, b.private, b.hmo, b.staff, b.corporate, b.total AS billed,
-                              m.cash, m.card, m.transfer, m.other, r.books AS other_receipts,
-                              COALESCE(m.cash,0)+COALESCE(m.card,0)+COALESCE(m.transfer,0)+COALESCE(m.other,0)+COALESCE(r.books,0) AS collected
+                              m.cash, m.card, m.transfer, m.cheque, m.other, r.books AS other_receipts,
+                              COALESCE(m.cash,0)+COALESCE(m.card,0)+COALESCE(m.transfer,0)+COALESCE(m.cheque,0)+COALESCE(m.other,0)+COALESCE(r.books,0) AS collected
                        FROM b FULL JOIN m ON m.d=b.d FULL JOIN r ON r.d=COALESCE(b.d, m.d)
                        ORDER BY 1 DESC""", (p["from"], p["to"], p["from"], p["to"], e, p["from"], p["to"]))
     return {"title": "Daily Revenue & Collections", "subtitle": f"{p['from']} to {p['to']} · billed by payer (Hope lines), "
@@ -348,9 +349,9 @@ def daily_revenue(conn, e, p):
             "columns": [C("date", "Date", "date"), C("private", "Private", "money"), C("hmo", "HMO", "money"),
                         C("staff", "Staff", "money"), C("corporate", "Corporate", "money"), C("billed", "Billed", "money"),
                         C("cash", "Cash", "money"), C("card", "Card / POS", "money"), C("transfer", "Transfer", "money"),
-                        C("other", "Other", "money"), C("other_receipts", "Other receipts", "money"), C("collected", "Collected", "money")],
+                        C("cheque", "Cheque", "money"), C("other", "Other", "money"), C("other_receipts", "Other receipts", "money"), C("collected", "Collected", "money")],
             "rows": rows, "totals": _tot(rows, "private", "hmo", "staff", "corporate", "billed", "cash", "card", "transfer",
-                                         "other", "other_receipts", "collected")}
+                                         "cheque", "other", "other_receipts", "collected")}
 
 
 @report("discounts-waivers")

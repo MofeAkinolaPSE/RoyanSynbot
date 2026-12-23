@@ -84,7 +84,13 @@ export function RoomLine({ room, className }: { room?: { label: string; rate: nu
   );
 }
 
-export const PAYMENT_METHODS = ["pos", "cash", "transfer", "card", "wallet", "hmo", "waiver"] as const;
+/** A cheque's reference: its number, then the bank on it (client, 23 Dec 2026). */
+export const chequeRef = (no: string, bank: string) => [no.trim(), bank.trim()].filter(Boolean).join(" · ");
+/** The server asks before one cheque is taken for a second patient. */
+export const chequeAgain = (e: any) => /already taken for another patient/.test(String(e?.message ?? ""))
+  && window.confirm(`${e.message}\n\nPress OK if this one cheque pays for this patient too.`);
+
+export const PAYMENT_METHODS = ["pos", "cash", "transfer", "cheque", "card", "wallet", "hmo", "waiver"] as const;
 export const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  pos: "POS", cash: "Cash", transfer: "Bank transfer", card: "Card (online)", wallet: "Patient card", hmo: "Move to HMO", waiver: "Waiver",
+  pos: "POS", cash: "Cash", transfer: "Bank transfer", cheque: "Cheque", card: "Card (online)", wallet: "Patient card", hmo: "Move to HMO", waiver: "Waiver",
 };

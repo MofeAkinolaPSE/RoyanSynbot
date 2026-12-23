@@ -24,8 +24,8 @@ from src.fin.db import ex, q, q1, tx
 log = logging.getLogger(__name__)
 
 LAGOS = "Africa/Lagos"
-MONEY = ("cash", "pos", "transfer", "other")
-GROUP = {"cash": "cash", "pos": "pos", "card": "pos", "transfer": "transfer", "other": "other",
+MONEY = ("cash", "pos", "transfer", "cheque", "other")
+GROUP = {"cash": "cash", "pos": "pos", "card": "pos", "transfer": "transfer", "cheque": "cheque", "other": "other",
          "wallet": "from_card", "hmo": "hmo", "waiver": "waiver"}
 # Who reviews the counts and is told when one is submitted.
 REVIEWERS = ["finance", "admin"]
@@ -283,7 +283,7 @@ def close_day(cashier: str, day: dt.date, counted: Dict[str, Any], note: Optiona
         short = f"₦{abs(variance):,.2f} {'short' if variance < 0 else 'over'}" if variance else "balanced"
         _notify(conn, f"{name} closed {day:%d %b}: {short}",
                 f"Expected ₦{sum(exp.values(), Decimal('0')):,.2f} (cash ₦{exp['cash']:,.2f}, POS ₦{exp['pos']:,.2f}, "
-                f"transfer ₦{exp['transfer']:,.2f}).", day, cashier, "action" if variance else "info")
+                f"transfer ₦{exp['transfer']:,.2f}, cheque ₦{exp['cheque']:,.2f}).", day, cashier, "action" if variance else "info")
         return row
 
 
@@ -295,8 +295,8 @@ def correct_method(kind: str, ref: str, method: str, user: Dict[str, Any], accou
     from src.fin.context import system_context
     from src.fin.errors import FinError
     method, who = (method or "").strip().lower(), str(user.get("sub") or "")
-    if method not in ("cash", "pos", "transfer"):
-        raise DayError("Choose cash, POS or transfer")
+    if method not in ("cash", "pos", "transfer", "cheque"):
+        raise DayError("Choose cash, POS, transfer or cheque")
     with tx() as conn:
         if kind == "deposit":
             r = q1(conn, """SELECT id::text AS id, created_by AS cashier, receipt_date AS day, lower(method) AS method, receipt_number AS number, legal_entity_id, status
@@ -310,7 +310,7 @@ def correct_method(kind: str, ref: str, method: str, user: Dict[str, Any], accou
         if str(r["status"]).lower() == "void":
             raise DayError("This receipt is void")
         if GROUP.get(r["method"]) not in MONEY:
-            raise DayError("Only cash, POS and transfer payments can be changed here")
+            raise DayError("Only cash, POS, transfer and cheque payments can be changed here")
         if str(r["cashier"]) != who and not accounts:
             raise DayError("Only the cashier who took this payment, or accounts, can change how it was paid", 403)
         close = q1(conn, "SELECT status FROM royan_cashier_day_closes WHERE cashier = %s AND day = %s", (str(r["cashier"]), r["day"]))

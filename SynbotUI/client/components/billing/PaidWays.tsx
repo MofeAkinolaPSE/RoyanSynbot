@@ -25,6 +25,7 @@ export function withRest(ways: PaidWay[], total: number) {
 export function waysProblem(ways: PaidWay[], total: number, onCard: number): string {
   const parts = withRest(ways, total);
   if (parts.some((p) => !p.payment_method)) return "Choose how each part was paid";
+  if (parts.some((p) => p.payment_method === "cheque" && !p.reference)) return "Write the cheque number (and the bank) in its reference";
   if (parts.slice(0, -1).some((p) => !(p.amount > 0))) return "Type the amount of each part";
   if (!(parts[parts.length - 1].amount > 0)) return "The parts leave nothing for the last line";
   const card = parts.filter((p) => p.payment_method === "wallet");
@@ -50,13 +51,13 @@ export function PaidWays({ ways, onChange, total, card, wrong }: {
           <select aria-label={`Way ${i + 1}`} value={w.payment_method} onChange={(e) => set(i, { payment_method: e.target.value })}
             className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm">
             <option value="">Choose…</option>
-            {["cash", "pos", "transfer", "card", ...(card ? ["wallet"] : [])].map((m) => <option key={m} value={m}>{PAYMENT_METHOD_LABELS[m]}</option>)}
+            {["cash", "pos", "transfer", "cheque", "card", ...(card ? ["wallet"] : [])].map((m) => <option key={m} value={m}>{PAYMENT_METHOD_LABELS[m]}</option>)}
           </select>
           {i === last
             ? <span className="w-28 text-right text-sm font-semibold tabular-nums" title="The rest of the payment">₦{Math.max(parts[i].amount, 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}</span>
             : <Input type="number" min="0" aria-label={`Amount ${i + 1}`} placeholder="Amount" className="h-9 w-28 text-right" value={w.amount}
                 onChange={(e) => set(i, { amount: e.target.value })} />}
-          <Input aria-label={`Reference ${i + 1}`} placeholder="Reference" className="h-9 w-28" value={w.reference} onChange={(e) => set(i, { reference: e.target.value })} />
+          <Input aria-label={`Reference ${i + 1}`} placeholder={w.payment_method === "cheque" ? "Cheque no. · bank" : "Reference"} className="h-9 w-28" value={w.reference} onChange={(e) => set(i, { reference: e.target.value })} />
           {ways.length > 2 && (
             <button type="button" aria-label={`Take line ${i + 1} off`} className="text-muted-foreground hover:text-foreground"
               onClick={() => onChange(ways.filter((_, k) => k !== i))}><X className="h-4 w-4" /></button>

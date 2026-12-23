@@ -479,7 +479,7 @@ def post_charges_to_ledger(conn, ctx: Dict[str, Any]) -> Dict[str, Any]:
 
 def _clf_bank(conn, entity_id: str, method: str) -> str:
     """Resolve the CLF cash/bank account for a receipt by payment method (cash→main cashier, card→POS, else bank)."""
-    code = {"cash": "10100", "card": "10200", "pos": "10200", "transfer": "10300"}.get((method or "").lower(), "10100")
+    code = {"cash": "10100", "card": "10200", "pos": "10200", "transfer": "10300", "cheque": "10300"}.get((method or "").lower(), "10100")
     row = q1(conn, """SELECT b.id FROM fin_bank_accounts b JOIN fin_accounts a ON a.id=b.gl_account_id
                       WHERE b.legal_entity_id=%s AND a.code=%s AND b.status='ACTIVE' LIMIT 1""", (entity_id, code))
     if not row:
@@ -523,7 +523,7 @@ def record_payment(conn, ctx: Dict[str, Any], data: Dict[str, Any]) -> Dict[str,
         charge_updates.append((c["id"], round(float(c["amount_paid"]) + pay, 2), float(c["amount"])))
         remaining = round(remaining - pay, 2)
     receipt = sales.create_receipt(conn, sys_ctx, {
-        "customer_id": cust, "method": method.upper(), "bank_account_id": bank, "receipt_date": dt.date.today(),
+        "customer_id": cust, "method": {"card": "POS"}.get(method, method).upper(), "bank_account_id": bank, "receipt_date": dt.date.today(),
         "amount": amount, "reference": data.get("reference"), "notes": "Clinical Follow-up payment",
         "allocations": allocations,
     })

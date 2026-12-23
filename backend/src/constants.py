@@ -280,7 +280,7 @@ PRESCRIPTION_STATUS_ALLOWED = {"pending", "dispensed", "partially_dispensed", "c
 PRESCRIPTION_ROUTES_ALLOWED = {"oral", "iv", "im", "sc", "topical", "inhaled", "sublingual", "rectal", "other"}
 BILL_STATUS_ALLOWED = {"pending", "partial", "paid", "waived", "disputed", "written_off", "void"}
 CLAIM_STATUS_ALLOWED = {"submitted", "pre_authorised", "approved", "rejected", "paid", "disputed"}
-PAYMENT_METHODS_ALLOWED = {"cash", "pos", "card", "transfer", "hmo", "waiver", "wallet"}
+PAYMENT_METHODS_ALLOWED = {"cash", "pos", "card", "transfer", "cheque", "hmo", "waiver", "wallet"}
 COVERAGE_TYPES_ALLOWED = {"percent", "fixed", "none", "capitation"}
 LIMIT_TYPES_ALLOWED = {"none", "per_visit", "per_month"}
 

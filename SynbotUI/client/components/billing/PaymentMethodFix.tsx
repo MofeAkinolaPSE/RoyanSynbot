@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 
-const METHODS: [string, string][] = [["cash", "Cash"], ["transfer", "Transfer"], ["pos", "POS"]];
+const METHODS: [string, string][] = [["cash", "Cash"], ["transfer", "Transfer"], ["pos", "POS"], ["cheque", "Cheque"]];
 const same = (a?: string) => ({ card: "pos" } as Record<string, string>)[String(a ?? "").toLowerCase()] ?? String(a ?? "").toLowerCase();
 export const methodName = (m?: string) => METHODS.find(([v]) => v === same(m))?.[1] ?? (m ? `${m[0].toUpperCase()}${m.slice(1).toLowerCase()}` : "");
 

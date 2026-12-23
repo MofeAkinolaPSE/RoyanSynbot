@@ -12,10 +12,11 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { books, naira } from "@/lib/books-api";
 import { PaymentMethodFix, methodName } from "@/components/billing/PaymentMethodFix";
+import { chequeAgain } from "@/components/billing/billing-shared";
 import { cn } from "@/lib/utils";
 
 const LOAD_METHODS: [string, string][] = [
-  ["cash", "Cash"], ["transfer", "Bank transfer"], ["pos", "POS / card"],
+  ["cash", "Cash"], ["transfer", "Bank transfer"], ["pos", "POS / card"], ["cheque", "Cheque"],
 ];
 
 interface WalletData {
@@ -46,8 +47,8 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
   });
 
   const topup = useMutation({
-    mutationFn: () => books.post<any>(`/patients/${patientId}/wallet/topup`, {
-      amount: Number(amount), method, reference: reference.trim() || undefined,
+    mutationFn: (confirmCheque?: boolean) => books.post<any>(`/patients/${patientId}/wallet/topup`, {
+      amount: Number(amount), method, reference: reference.trim() || undefined, confirm_cheque: confirmCheque === true,
     }),
     onSuccess: (r: any) => {
       if (r?.receipt?.id) setJustPaid({ id: String(r.receipt.id), amount });
@@ -56,7 +57,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
       qc.invalidateQueries({ queryKey: ["patient-wallet", patientId] });
       onChanged?.();
     },
-    onError: (e: any) => toast({ title: "Could not load the card", description: e?.message, variant: "destructive" }),
+    onError: (e: any) => chequeAgain(e) ? topup.mutate(true) : toast({ title: "Could not load the card", description: e?.message, variant: "destructive" }),
   });
 
   const balance = Number(data?.balance ?? 0);
@@ -99,7 +100,7 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
               <div className="space-y-1">
                 <Label className="text-xs">Paid by</Label>
                 <Select value={method} onValueChange={setMethod}>
-                  <SelectTrigger aria-label="Paid by"><SelectValue placeholder="Choose: cash, transfer or POS" /></SelectTrigger>
+                  <SelectTrigger aria-label="Paid by"><SelectValue placeholder="Choose: cash, transfer, POS or cheque" /></SelectTrigger>
                   <SelectContent>
                     {LOAD_METHODS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                   </SelectContent>
@@ -107,12 +108,13 @@ export function PatientWalletCard({ patientId, onChanged }: { patientId: number;
               </div>
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Reference (optional)</Label>
-              <Input value={reference} onChange={e => setReference(e.target.value)} placeholder="Transfer ref / POS slip" />
+              <Label className="text-xs">{method === "cheque" ? "Cheque number and bank" : "Reference (optional)"}</Label>
+              <Input value={reference} onChange={e => setReference(e.target.value)} placeholder={method === "cheque" ? "Needed, e.g. 001234 · GTBank" : "Transfer ref / POS slip"} />
             </div>
             <div className="flex gap-2">
               <Button size="sm" variant="outline" className="flex-1" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button size="sm" className="flex-1 gap-1.5" disabled={topup.isPending} onClick={() => !(Number(amount) > 0) ? toast({ title: "Type the amount" }) : !method ? toast({ title: "Choose how it was paid", description: "Cash, bank transfer or POS. The end of day counts it under that." }) : topup.mutate()}>
+              <Button size="sm" className="flex-1 gap-1.5" disabled={topup.isPending} onClick={() => !(Number(amount) > 0) ? toast({ title: "Type the amount" }) : !method ? toast({ title: "Choose how it was paid", description: "Cash, bank transfer, POS or cheque. The end of day counts it under that." })
+                : method === "cheque" && !reference.trim() ? toast({ title: "Write the cheque number" }) : topup.mutate()}>
                 {topup.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Load {Number(amount) > 0 ? naira(amount) : ""}
               </Button>
             </div>

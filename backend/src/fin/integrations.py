@@ -67,7 +67,14 @@ SOURCE_LABELS = {
 
 # Cashier payment method -> receipt method and the fin_settings.receipt_accounts key.
 PAYMENT_METHOD = {"cash": ("CASH", "cash"), "pos": ("POS", "card"), "card": ("POS", "card"), "transfer": ("TRANSFER", "transfer"),
-                  "other": ("OTHER", "other")}
+                  "cheque": ("CHEQUE", "cheque"), "other": ("OTHER", "other")}
+
+
+def receipt_account(settings: Optional[Dict[str, Any]], key: str) -> Optional[str]:
+    """The bank/cash account set for a payment method. A cheque goes to the account set for cheques, else to the bank
+    that takes transfers, where it is paid in (client, 23 Dec 2026)."""
+    ra = (settings or {}).get("receipt_accounts") or {}
+    return ra.get(key) or (ra.get("transfer") if key == "cheque" else None)
 
 
 # ---------------------------------------------------------------------------
@@ -619,7 +626,7 @@ def _post_payment(conn, ctx, s, payload, payment_id):
                              source_id=str(p["id"]))
         return ("POSTED", ref, d, "CREDIT_NOTE", None, f"Moved to the HMO: {msg}")
     rec_method, acct_key = PAYMENT_METHOD.get(method, ("OTHER", "other"))
-    bank_id = (s.get("receipt_accounts") or {}).get(acct_key)
+    bank_id = receipt_account(s, acct_key)
     if not bank_id:
         raise FinError("MAPPING_MISSING", f"No bank/cash account is set for {method} payments (Setup > Settings)")
     done = q1(conn, """SELECT id, receipt_number FROM fin_customer_receipts WHERE legal_entity_id=%s AND source_type='PAYMENT'

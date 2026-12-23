@@ -95,10 +95,10 @@ def load_receipt(conn, entity_id: str, patient_id: Any, receipt_id: str) -> Dict
 def _bank_account_for_method(conn, entity_id: str, method: str) -> str:
     """The cash/bank account a load lands in, from the method->account settings
     (same mapping the cashier's own payments use)."""
-    from src.fin.integrations import PAYMENT_METHOD  # lazy: integrations imports this module
+    from src.fin.integrations import PAYMENT_METHOD, receipt_account  # lazy: integrations imports this module
     _rec_method, acct_key = PAYMENT_METHOD.get(method.lower(), ("OTHER", "other"))
     s = q1(conn, "SELECT receipt_accounts FROM fin_settings WHERE legal_entity_id=%s", (entity_id,)) or {}
-    bank_id = (s.get("receipt_accounts") or {}).get(acct_key)
+    bank_id = receipt_account(s, acct_key)
     if not bank_id:
         raise FinError("MAPPING_MISSING", f"No bank/cash account is set for {method} payments (Setup > Settings)")
     return bank_id
@@ -137,11 +137,16 @@ def correct_method(conn, ctx, receipt_id: str, method: str) -> Optional[Dict[str
 
 def topup(conn, ctx, patient_id: Any, amount: Any, method: str = "cash",
           reference: Optional[str] = None, notes: Optional[str] = None,
-          on: Optional[dt.date] = None) -> Dict[str, Any]:
+          on: Optional[dt.date] = None, confirmed: bool = False) -> Dict[str, Any]:
     """Load money onto the patient's card: an on-account receipt (advance credit)."""
     amt = money(amount)
     if amt <= 0:
         raise invalid("Top-up amount must be positive")
+    from src.fin import cheques
+    from src.fin.errors import invalid
+    why = cheques.problem(conn, method, reference, patient_id, confirmed)
+    if why:
+        raise invalid(why)
     cid = customer_id_for(conn, patient_id)
     bank_id = _bank_account_for_method(conn, ctx.entity_id, method)
     receipt = sales.create_receipt(conn, ctx, {
