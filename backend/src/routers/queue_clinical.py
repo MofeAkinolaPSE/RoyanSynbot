@@ -1890,12 +1890,17 @@ def record_consultation(encounter_id: int, payload: ConsultRequest, user=Depends
     # the caller is themselves a doctor self-assigning from their own
     # dashboard, fall back to their own staff record.
     doctor_id = payload.doctor_id
-    if not doctor_id and "doctor" in (user.get("roles") or []):
-        caller_staff = (
-            db.table(TABLE_STAFF).select("id").eq("user_id", user.get("sub")).limit(1).execute()
-        )
-        if caller_staff.data:
-            doctor_id = caller_staff.data[0]["id"]
+    # A doctor starting the consultation is its doctor (client, 23 Dec 2026): the screens send the doctor the desk
+    # picked, and another doctor seeing the patient left the visit with the desk's choice. A different doctor chosen
+    # on purpose (someone sending the patient to a colleague) still wins.
+    from src.services.visit_doctor import caller_doctor
+    me = caller_doctor(user)
+    if me and (not doctor_id or str(doctor_id) == str(encounter.get("doctor_id") or "")):
+        doctor_id = me["id"]
+        if str(encounter.get("doctor_id") or "") not in ("", me["id"]):
+            audit_event("encounter_doctor_switched", {"from_id": encounter.get("doctor_id"), "from": encounter.get("consulting_doctor"),
+                                                      "to_id": me["id"], "to": me["full_name"], "why": "The doctor started the consultation"},
+                        actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
 
     doctor_name = payload.consulting_doctor
     if doctor_id and not doctor_name:
@@ -1930,6 +1935,16 @@ def record_consultation(encounter_id: int, payload: ConsultRequest, user=Depends
         "doctor_id": doctor_id,
     })
     return {"ok": True, "encounter_id": encounter_id, "status": "consulting", "doctor_id": doctor_id}
+
+
+@router.post("/encounters/{encounter_id}/take-over")
+def take_over_visit(encounter_id: int, user=Depends(verify_jwt)):
+    """The doctor opening an outpatient becomes the visit's doctor (services/visit_doctor.py)."""
+    from src.services.visit_doctor import take_over
+    out = take_over(encounter_id, user)
+    if out.get("switched"):
+        realtime_hub.publish("encounter_updates", {"event": "doctor_switched", "encounter_id": encounter_id, "doctor": out["to"]})
+    return out
 
 
 @router.post("/encounters/{encounter_id}/pause")

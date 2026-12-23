@@ -123,6 +123,7 @@ My Dashboard is a doctor's whole day on one page. The first tab, **My patients**
 - **Critical results**: when the lab saves a critical value (or presses **Critical - alert the doctor & nurse**), a red pop-up appears for the ordering doctor at once, on any page. Open it and acknowledge it; the lab sees who has seen it.
 - **Prompts**: a nurse can **Prompt** you about a waiting patient, an urgent result or a patient needing attention; it pops up the same way.
 - A patient appears here when the front desk checks them in to you, or when they are assigned to you at **Start Consultation** on the queue.
+- **The doctor who sees the patient is the visit's doctor**: when you open an outpatient another doctor was given, the visit moves to you (you see "This patient is now with you") and leaves their list, so it is known who saw the patient and whose note is unsigned. The switch is in the audit log. It does not move when a nurse opens the patient, for an admitted patient, or when the doctor it is with has already signed a note on it.
 - Your appointments and schedule are in the same folder: **My Workspace > Appointments / My Schedule**.
 
 ## Nursing Station

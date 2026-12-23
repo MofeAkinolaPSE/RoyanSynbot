@@ -632,7 +632,9 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
         from src.routers.queue_clinical import _outstanding_by_encounter, assert_summary_finished
         assert_summary_finished(payload.discharge_summary if payload else None)
         bill_rows = db.table(TABLE_BILLING).select("id,status").eq("encounter_id", encounter_id).execute().data or []
-        active_bills = [b for b in bill_rows if (b.get("status") or "").lower() not in ("void", "waived", "written_off")]
+        # A bill waived or written off was billed and is settled: only a voided one is no bill (client, 23 Dec 2026: the
+        # rest of a stay waived at the till left "nothing has been billed" and the nurse could not discharge).
+        active_bills = [b for b in bill_rows if (b.get("status") or "").lower() != "void"]
         # The consultation paid before admission is not the stay's bill: whatever the stay ran up and is on no bill yet
         # (nights, ward charges, drugs issued) is billed now, because the nights are gone once the bed is free.
         from src.services.emergency import settle

@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-23.8", title: "Discharge after the rest of a stay is waived", roles: ["nurse", "doctor", "cashier", "admin", "management"], href: "/hospital/wards",
+    body: "When the cashier takes part of the stay and the rest is waived, the bill is settled and the ward can discharge the patient. Before, Discharge said nothing had been billed and asked for the bill again." },
+  { date: "2026-12-23.7", title: "The doctor who sees the patient is the visit's doctor", roles: ["doctor", "nurse", "receptionist", "admin", "management"], href: "/hospital/doctor",
+    body: "The front desk still chooses a doctor, but when another doctor opens the outpatient, the visit moves to that doctor and off the first one's list, with the switch in the audit log. So it is known who saw the patient, and an unsigned note is that doctor's. It does not move when a nurse opens the patient, for an admitted patient, or once the first doctor has signed a note on the visit." },
   { date: "2026-12-23.6", title: "The lab sees a private patient's test once it is paid", roles: ["lab", "cashier", "receptionist", "doctor", "admin", "management"], href: "/hospital/lab",
     body: "Where payment comes first, a test ordered for a private patient waits at the cashier and comes onto the lab's list once paid; the lab sees a folded line of the tests still waiting. A test the cashier takes off the bill because the patient will not pay leaves the lab by itself; put back on the bill, it returns." },
   { date: "2026-12-23.5", title: "Urology: a simpler dashboard, and Arrive like the front desk", roles: ["doctor", "nurse", "receptionist", "admin", "management"], href: "/urology",
