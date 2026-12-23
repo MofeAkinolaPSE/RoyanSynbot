@@ -273,8 +273,8 @@ const GUIDES: Record<string, PageGuide> = {
   "/urology": { title: "Urology", summary: "The urology desk: today's patients, with urology's money and the stents and follow-ups one press away.", steps: [
     s("Arrive a patient", "Find the patient, choose who pays and the doctor (urology doctors first), then the urology consultation: first visit, follow-up, review, or none. Search what they came for and add each service. The bill is shown before you press Arrive; the urology lines go on urology's own bill.", { anchor: "uro-arrive" }),
     s("Register a patient", "Somebody new gets the same Royan hospital number as everyone else, with the urology tag. Arrive them straight after. The main front desk registers and arrives urology patients too.", { anchor: "uro-register" }),
-    s("The other urology pages", "Stents & follow-up, urology's billing and cashier, prices and stock, and urology's books.", { anchor: "uro-links" }),
-    s("The figures", "Press Today, Money today or Stents & follow-up to see one set at a time. Press a box to open that list.", { anchor: "uro-today" }),
+    s("The other urology pages", "Billing & cashier, Prices & stock and Urology Books, on the right of the figures.", { anchor: "uro-links" }),
+    s("The figures", "Press Today, Money today or Stents & follow-up to see one set at a time. Press a box to open that list; Open the follow-up list is under the follow-up figures.", { anchor: "uro-today" }),
     s("Today's patients", "Every urology patient today, in the order they came. Red until the doctor begins, green after. Press a patient to open the doctor's panel; Record opens their whole record; Follow-up starts a follow-up or a stent.", { anchor: "uro-patients" }),
   ] },
   "/urology/stock": { title: "Urology prices & stock", summary: "Urology's own store and urology's prices.", steps: [

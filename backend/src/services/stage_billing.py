@@ -144,6 +144,16 @@ def purpose(conn, code: Optional[str]) -> Dict[str, Any]:
     return row
 
 
+def offered_services(conn, p, specialty=None):
+    """What the desk may put on a visit of this kind, by id. A specialist clinic with its own price list
+    (urology, 23 Dec 2026) also offers its own services."""
+    allowed = {int(s["id"]): s for s in purpose_services(conn, p)}
+    if specialty:
+        allowed.update({int(s["id"]): s for s in q(conn, """SELECT id, service_code, name, base_price, category
+            FROM royan_service_catalog WHERE COALESCE(is_active, true) AND company = upper(%s)""", (specialty,))})
+    return allowed
+
+
 def purpose_services(conn, p: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The services the desk can pick for this visit type (vaccines, dressings, procedures). Scans are never picked
     here: they go on Scancare's own bill when ordered."""
@@ -206,10 +216,7 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
         if pkg:
             items.append(pkg)
     if service_ids:
-        allowed = {int(s["id"]): s for s in purpose_services(conn, p)}
-        if specialty:   # a specialist clinic with its own price list (urology, 23 Dec 2026) offers its own services
-            allowed.update({int(s["id"]): s for s in q(conn, """SELECT id, service_code, name, base_price, category
-                FROM royan_service_catalog WHERE COALESCE(is_active, true) AND company = upper(%s)""", (specialty,))})
+        allowed = offered_services(conn, p, specialty)
         for sid in dict.fromkeys(int(x) for x in service_ids):
             svc = allowed.get(sid)
             if not svc:

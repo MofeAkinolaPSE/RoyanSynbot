@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CornerUpRight, FileSignature, FileStack, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronRight, CornerUpRight, FileSignature, FileStack, Keyboard, Loader2, RotateCcw, Stethoscope, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -103,6 +103,7 @@ export function SoapNoteComposer({
   const [expanded, setExpanded] = useState<"s" | "o" | "a" | "p">("s");
   const [dxOpen, setDxOpen] = useState(false);
   const [tplOpen, setTplOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [copyFwdOpen, setCopyFwdOpen] = useState(false);
   const [orderKind, setOrderKind] = useState<OrderKind | null>(null);
 
@@ -457,10 +458,15 @@ export function SoapNoteComposer({
         >
           <CornerUpRight className="h-3.5 w-3.5" /> Copy forward
         </Button>
+        {/* The keyboard help is folded away until asked for (urology head, 23 Dec 2026: less on the page) */}
+        <button type="button" onClick={() => setKeysOpen(!keysOpen)} aria-expanded={keysOpen} data-tour-id="soap-keyboard"
+          className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+          <Keyboard className="h-3.5 w-3.5" /> Keyboard shortcuts {keysOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+        </button>
       </div>
-      <p className="text-xs text-muted-foreground" data-tour-id="soap-keyboard">
+      {keysOpen && <p className="text-xs text-muted-foreground">
         <b className="text-foreground">Enter: new line</b> · <b className="text-foreground"><kbd className="rounded border bg-background px-1.5">`</kbd> (the key above Tab): next section</b>, S to O to A to P, then Sign note · <b className="text-foreground">Tab: next box</b>, Shift+Tab back · Alt+1 to 4: any section · Alt+M medicine · Alt+L lab · Alt+R scan · Alt+G diagnosis · Alt+T template
-      </p>
+      </p>}
 
       {/* ── S ─────────────────────────────────────────────────────────────── */}
       <SoapSectionShell

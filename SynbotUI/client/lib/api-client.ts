@@ -1666,6 +1666,8 @@ export const api = {
         triage_level: p.triage_level ?? p.triage_priority,
       }),
       consult:      (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/consult', 'POST', p),
+      /** The doctor opening an outpatient becomes its doctor (23 Dec 2026). */
+      takeOver:     (id: string) => sendJson<{ switched: boolean; why?: string; from?: string; to?: string }>('/queue/encounters/' + id + '/take-over', 'POST', {}),
       advance:      (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/advance', 'POST', p),
       discharge:    (id: string, p: Record<string, any>) => sendJson<any>('/queue/encounters/' + id + '/discharge', 'POST', p),
       dischargeDraft: (id: string | number, disposition?: string) => fetchRaw<{ text: string; pending: string[]; existing?: string | null }>('/queue/encounters/' + id + '/discharge-summary/draft' + (disposition ? '?disposition=' + disposition : '')),

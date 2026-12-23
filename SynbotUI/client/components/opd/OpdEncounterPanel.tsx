@@ -3,7 +3,7 @@ import { bmiOf } from "@/lib/bmi";
 import { hasUnsignedDraft } from "@/hooks/use-soap-draft";
 import { Mrn } from "@/components/shared/Mrn";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { VisitServicesButton } from "@/components/clinics/VisitServices";
@@ -258,6 +258,19 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     void qc.invalidateQueries({ queryKey: ["doctor-ready-queue"] });
     void qc.invalidateQueries({ queryKey: ["doctor-encounters"] });
   };
+
+  // The doctor who opens an outpatient becomes the visit's doctor, so we know who saw them and whose note is unsigned
+  // (client, 23 Dec 2026). The server decides: not for a nurse, an admitted patient, or a visit another doctor signed.
+  const tookOver = useRef<string | null>(null);
+  useEffect(() => {
+    if (tookOver.current === encounterId) return;
+    tookOver.current = encounterId;
+    api.hospital.queue.takeOver(encounterId).then((r: any) => {
+      if (!r?.switched) return;
+      toast({ title: "This patient is now with you", description: r.from ? `Moved from ${r.from}: you saw them, so the visit is yours.` : "You saw them, so the visit is yours." });
+      invalidateAll();
+    }).catch(() => undefined);
+  }, [encounterId]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const vitalsMut = useMutation({
     mutationFn: () => api.hospital.nursing.recordVitals({

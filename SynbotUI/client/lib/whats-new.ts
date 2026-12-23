@@ -3,7 +3,7 @@
  * changes touch their work; the list explains each one and Show me opens the page and walks through it.
  *
  * For the next update: put the new changes at the top with that day's date. Everybody who has not seen that date is told
- * once, on whichever computer they sign in. A second update on the same day is "2026-12-18.2". Keep the last two or three updates. Name controls exactly as on the screen,
+ * once, on whichever computer they sign in. A second update on the same day is "2026-12-18.2"; after .9 use .91, .92 (the dates are compared as text, so .10 would count as older than .9). Keep the last two or three updates. Name controls exactly as on the screen,
  * and keep roy_feature_guide.md ("What is new") in step. whats-new.spec.ts checks that every guide named here exists.
  */
 export type NewThing = {
@@ -18,6 +18,14 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-23.91", title: "Less to scroll in the doctor's panel", roles: ["doctor", "admin"], href: "/hospital/doctor",
+    body: "In Notes, the last note is one line: press the arrow to open the whole note and Modify, Add addendum or Print. The keyboard help is folded under Keyboard shortcuts, next to Templates and Copy forward." },
+  { date: "2026-12-23.9", title: "Arrive at urology with a urology service", roles: ["receptionist", "nurse", "doctor", "admin"], href: "/urology",
+    body: "Arrive a patient on the Urology page now accepts urology's own services, such as a cystoscopy, under What they came for. The urology page is tidier: the figures and the other urology pages share one row, and Stents & follow-up is in one place. On Queue & Flow, a long clinic name no longer runs into the status." },
+  { date: "2026-12-23.8", title: "Discharge after the rest of a stay is waived", roles: ["nurse", "doctor", "cashier", "admin", "management"], href: "/hospital/wards",
+    body: "When the cashier takes part of the stay and the rest is waived, the bill is settled and the ward can discharge the patient. Before, Discharge said nothing had been billed and asked for the bill again." },
+  { date: "2026-12-23.7", title: "The doctor who sees the patient is the visit's doctor", roles: ["doctor", "nurse", "receptionist", "admin", "management"], href: "/hospital/doctor",
+    body: "The front desk still chooses a doctor, but when another doctor opens the outpatient, the visit moves to that doctor and off the first one's list, with the switch in the audit log. So it is known who saw the patient, and an unsigned note is that doctor's. It does not move when a nurse opens the patient, for an admitted patient, or once the first doctor has signed a note on the visit." },
   { date: "2026-12-23.6", title: "The lab sees a private patient's test once it is paid", roles: ["lab", "cashier", "receptionist", "doctor", "admin", "management"], href: "/hospital/lab",
     body: "Where payment comes first, a test ordered for a private patient waits at the cashier and comes onto the lab's list once paid; the lab sees a folded line of the tests still waiting. A test the cashier takes off the bill because the patient will not pay leaves the lab by itself; put back on the bill, it returns." },
   { date: "2026-12-23.5", title: "Urology: a simpler dashboard, and Arrive like the front desk", roles: ["doctor", "nurse", "receptionist", "admin", "management"], href: "/urology",
