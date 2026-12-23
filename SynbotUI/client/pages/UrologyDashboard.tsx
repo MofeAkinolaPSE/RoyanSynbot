@@ -115,23 +115,24 @@ export default function UrologyDashboard() {
           <Button size="sm" className="gap-1.5 font-semibold shadow-md hover:shadow-lg" onClick={() => setArriving(true)} data-tour-id="uro-arrive"><UserCheck className="h-4 w-4" /> Arrive a patient</Button>
         </div>} />
 
-      {/* the other urology pages, as bold buttons (admin, 23 Dec 2026) */}
-      <div className="flex flex-wrap gap-2" data-tour-id="uro-links">
-        <Button asChild variant="outline" className={cn("gap-2", DEPTH)}><Link to="/clinical-followup"><ClipboardList className="h-4 w-4 text-primary" />Stents & follow-up</Link></Button>
-        <Button asChild variant="outline" className={cn("gap-2", DEPTH)}><Link to="/hospital/urology-billing"><Receipt className="h-4 w-4 text-primary" />Billing & cashier</Link></Button>
-        <Button asChild variant="outline" className={cn("gap-2", DEPTH)}><Link to="/urology/stock"><Boxes className="h-4 w-4 text-primary" />Prices & stock</Link></Button>
-        {books && <Button asChild variant="outline" className={cn("gap-2", DEPTH)}><Link to="/finance/books?company=CLF"><BookOpen className="h-4 w-4 text-primary" />Urology Books</Link></Button>}
-      </div>
-
       {q.isError && <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">Could not load today's urology figures. {(q.error as any)?.message}</p>}
 
       {/* one set of figures at a time: today's clinic, the money, or stents and follow-up (admin, 23 Dec 2026: "too overcrowded") */}
+      {/* One row: which figures to show on the left, the other urology pages on the right. Stents & follow-up is
+          only the figures switch now; its figures open the follow-up list (urology head, 23 Dec 2026: it was in two places). */}
       <section className="space-y-3" data-tour-id="uro-today">
-        <Segmented label="Figures" value={figures} onChange={pickFigures} options={[
-          { value: "today", label: "Today", icon: Users },
-          { value: "money", label: "Money today", icon: Wallet },
-          { value: "followup", label: "Stents & follow-up", icon: ClipboardList, count: (f.overdue_stents ?? 0) + (f.ready_for_review ?? 0) },
-        ]} />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Segmented label="Figures" value={figures} onChange={pickFigures} options={[
+            { value: "today", label: "Today", icon: Users },
+            { value: "money", label: "Money today", icon: Wallet },
+            { value: "followup", label: "Stents & follow-up", icon: ClipboardList, count: (f.overdue_stents ?? 0) + (f.ready_for_review ?? 0) },
+          ]} />
+          <div className="flex flex-wrap items-center gap-2" data-tour-id="uro-links">
+            <Button asChild size="sm" variant="outline" className={cn("gap-1.5", DEPTH)}><Link to="/hospital/urology-billing"><Receipt className="h-4 w-4 text-primary" />Billing & cashier</Link></Button>
+            <Button asChild size="sm" variant="outline" className={cn("gap-1.5", DEPTH)}><Link to="/urology/stock"><Boxes className="h-4 w-4 text-primary" />Prices & stock</Link></Button>
+            {books && <Button asChild size="sm" variant="outline" className={cn("gap-1.5", DEPTH)}><Link to="/finance/books?company=CLF"><BookOpen className="h-4 w-4 text-primary" />Urology Books</Link></Button>}
+          </div>
+        </div>
         {figures === "today" && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
             <Tile icon={Users} label="Arrived" value={t.arrived ?? 0} />
@@ -159,6 +160,9 @@ export default function UrologyDashboard() {
             <Tile icon={PhoneCall} label="Patients to contact" value={f.to_contact ?? 0} to="/clinical-followup?queue=awaiting_contact" />
             <Tile icon={PhoneOff} label="Unable to reach" value={f.unable_to_reach ?? 0} tone={(f.unable_to_reach ?? 0) > 0 ? "warn" : "plain"} hint="Last call not answered" to="/clinical-followup?queue=unreached" />
             <Tile icon={CheckCircle2} label="Completed this week" value={f.completed_week ?? 0} tone="good" to="/clinical-followup?queue=contacted" />
+            <div className="col-span-full flex justify-end">
+              <Button asChild size="sm" variant="outline" className={cn("gap-1.5", DEPTH)}><Link to="/clinical-followup"><ClipboardList className="h-4 w-4 text-primary" />Open the follow-up list</Link></Button>
+            </div>
           </div>
         )}
       </section>
@@ -208,7 +212,7 @@ export default function UrologyDashboard() {
                             ) : <span className="text-muted-foreground">No bill yet</span>}
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex flex-nowrap justify-end gap-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                               <Button size="sm" variant="outline" className={DEPTH} onClick={() => navigate(`/hospital/patients/${v.mrn}`)} title="The patient's record">Record</Button>
                               <AddToFollowUp patientId={v.patient_id} label="Follow-up" />
                             </div>

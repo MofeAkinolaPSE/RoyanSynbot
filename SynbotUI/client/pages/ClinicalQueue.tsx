@@ -910,7 +910,7 @@ export default function ClinicalQueue() {
                 <TableRow>
                   <TableHead className="whitespace-nowrap">Queue #</TableHead>
                   <TableHead className="min-w-[9rem] whitespace-nowrap">Patient</TableHead>
-                  <TableHead className="whitespace-nowrap">Visit and status</TableHead>
+                  <TableHead className="min-w-[10rem] whitespace-nowrap">Visit and status</TableHead>
                   <TableHead className="whitespace-nowrap">Nurse</TableHead>
                   <TableHead className="whitespace-nowrap">Labs / Rad / Rx</TableHead>
                   {/* Solid (it covers the row as the table scrolls) but tinted like the rest of the heading. */}
@@ -928,7 +928,9 @@ export default function ClinicalQueue() {
                       {enc.queue_number ?? String(enc.id).slice(0, 8)}
                       <div className="whitespace-nowrap font-sans font-normal text-muted-foreground" title="Came in, and how long ago"><span className="font-medium text-foreground">{cameIn(enc.results_returned_at ?? enc.created_at)}</span><span className="block">{waitMins(enc.results_returned_at ?? enc.created_at)} ago</span></div>
                     </TableCell>
-                    <TableCell className="min-w-[10rem] max-w-[15rem]">
+                    {/* wider, and a long clinic name wraps inside the cell instead of running into the status column
+                        (urology head, 23 Dec 2026: "Specialist: Physician (Internal Medicine)" sat on top of Non Urgent) */}
+                    <TableCell className="min-w-[13rem] max-w-[20rem]">
                       <div className="text-sm font-medium leading-tight">
                         {enc.patient_name || enc.mrn || (enc.patient_id ? String(enc.patient_id).slice(0, 8) : "—")}
                       </div>
@@ -941,7 +943,7 @@ export default function ClinicalQueue() {
                       <div className="mt-0.5 flex flex-wrap items-center gap-1">
                       {/* what the patient came for, when it is not a doctor's consultation (items 2.2 / 2.3) */}
                       {((enc.visit_purpose && enc.visit_purpose !== "consultation") || enc.clinic_specialty) && (
-                        <Badge variant="outline" className="mr-1 text-xs whitespace-nowrap border-violet-400 text-violet-800 dark:text-violet-300">
+                        <Badge variant="outline" className="mr-1 max-w-full whitespace-normal break-words text-left text-xs leading-snug border-violet-400 text-violet-800 dark:text-violet-300">
                           {({ specialist: "Specialist", antenatal: "ANC", immunisation: "Immunisation", procedure: "Procedure",
                              dressing: "Dressing", investigation: "Lab / scan only", lab: "Lab only", scan: "Scan only", pharmacy: "Medicines only", consultation: "Clinic" } as Record<string, string>)[enc.visit_purpose ?? "consultation"] ?? enc.visit_purpose}
                           {enc.clinic_specialty ? `: ${enc.clinic_specialty}` : ""}

@@ -768,7 +768,7 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
         from src.services import stage_billing as _sb
         with _tx() as conn:
             p = _sb.purpose(conn, payload.visit_purpose)
-            offered = {int(s["id"]) for s in _sb.purpose_services(conn, p)}
+            offered = set(_sb.offered_services(conn, p, payload.consultation_specialty))
         if p["needs_specialty"] and not payload.consultation_specialty:
             raise HTTPException(status_code=422, detail="Choose the specialist clinic for this visit")
         if p.get("desk_service_ids") and not payload.service_ids:
