@@ -27,6 +27,24 @@ log = logging.getLogger("stage_billing")
 
 ORDER_SOURCES = ("lab_order", "radiology_order", "prescription")
 SCANCARE_SOURCES = ("radiology_order",)
+UROLOGY = "UROLOGY"
+
+
+def urology_services(conn) -> set:
+    """The services urology bills on its own bill (royan_service_catalog.company = 'UROLOGY', migration 367): its
+    consultations and procedures, at the prices on the list (client, 22 Dec 2026)."""
+    return {int(r["id"]) for r in q(conn, "SELECT id FROM royan_service_catalog WHERE company = 'UROLOGY'")}
+
+
+def split_companies(conn, items: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """Royan's lines and urology's: a line for a service urology bills goes on urology's own bill (URB-), the rest
+    (registration, lab tests, drugs, the ward) stays on Royan's."""
+    uro = urology_services(conn)
+    out: Dict[str, List[Dict[str, Any]]] = {"ROYAN": [], UROLOGY: []}
+    for i in items:
+        sid = str(i.get("service_id") or "")
+        out[UROLOGY if sid.isdigit() and int(sid) in uro else "ROYAN"].append(i)
+    return out
 
 
 def _setting(conn, key: str) -> Optional[str]:
@@ -288,7 +306,7 @@ def unbilled_order_items(conn, encounter_id: int, every: bool = False) -> Dict[s
     in it, marked `left_off`)."""
     from src.services.bill_left_off import without
     if not_charged(conn, encounter_id):
-        return {"ROYAN": [], "SCANCARE": []}
+        return {"ROYAN": [], "SCANCARE": [], UROLOGY: []}
     billed = {(r["source"], r["source_id"]) for r in q(conn, """SELECT source, source_id FROM royan_bill_items
                      WHERE encounter_id=%s AND source IS NOT NULL""", (encounter_id,))}
     royan: List[Dict[str, Any]] = []
@@ -374,7 +392,9 @@ def unbilled_order_items(conn, encounter_id: int, every: bool = False) -> Dict[s
                       "priced": l["unit_price"] > 0})
     royan += vaccines.unbilled(conn, encounter_id)
     enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
-    return {"ROYAN": _at_visit_prices(conn, enc or {}, without(conn, encounter_id, royan, every)), "SCANCARE": without(conn, encounter_id, scancare, every)}
+    own = split_companies(conn, without(conn, encounter_id, royan, every))     # urology's procedures on its own bill
+    return {"ROYAN": _at_visit_prices(conn, enc or {}, own["ROYAN"]), "SCANCARE": without(conn, encounter_id, scancare, every),
+            UROLOGY: _at_visit_prices(conn, enc or {}, own[UROLOGY])}
 
 
 def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optional[str] = None, kind: Optional[str] = None,
@@ -399,7 +419,14 @@ def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optio
                     subject_type="encounter", subject_id=str(encounter_id))
     if not items:
         return None
-    out = create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration", notes=f"Front desk: {label}")
+    with tx() as conn:
+        groups = split_companies(conn, items)       # a urology consultation is billed by urology (client, 22 Dec 2026)
+    out = None
+    for entity in ("ROYAN", UROLOGY):
+        if groups[entity]:
+            made = create_coverage_bill(encounter_id, int(enc["patient_id"]), groups[entity], user, entity=entity,
+                                        stage="registration", notes=f"Front desk: {label}")
+            out = out or made
     from src.services.vaccines import link_doses
     with tx() as conn:
         link_doses(conn, int(enc["patient_id"]))
@@ -418,7 +445,8 @@ def bill_result_review(encounter_id: int, user: Dict[str, Any], on: str) -> Opti
         items = _at_visit_prices(conn, enc, [
             {"service_id": c["service_id"], "service_code": c["service_code"], "description": c["description"], "category": "consultation",
              "quantity": 1, "unit_price": c["unit_price"], "source": "consultation", "source_id": key}])
-    return create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration",
+        entity = UROLOGY if split_companies(conn, items)[UROLOGY] else "ROYAN"
+    return create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration", entity=entity,
         notes="Back for a result")
 
 

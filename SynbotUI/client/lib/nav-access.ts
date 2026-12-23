@@ -26,6 +26,8 @@ interface FlatNavEntry {
   roles?: string[];
   label: string;
   icon: NavItem["icon"];
+  /** Under a per-person switch (the Urology department): never on the User Access checklist, so never unticked. */
+  gated?: boolean;
 }
 
 // Walks NAV_ITEMS once, emitting one entry per item with an href and one per
@@ -35,11 +37,12 @@ interface FlatNavEntry {
 export function flattenNavItems(): FlatNavEntry[] {
   const entries: FlatNavEntry[] = [];
   for (const item of NAV_ITEMS as NavItem[]) {
-    if (item.href) entries.push({ href: item.href, roles: item.roles, label: item.label, icon: item.icon });
+    const gated = !!item.entitlement;
+    if (item.href) entries.push({ href: item.href, roles: item.roles, label: item.label, icon: item.icon, gated });
     if (item.children) {
       for (const child of item.children) {
         // A child may narrow or widen the parent's roles for its own page.
-        entries.push({ href: child.href, roles: child.roles ?? item.roles, label: child.label, icon: item.icon });
+        entries.push({ href: child.href, roles: child.roles ?? item.roles, label: child.label, icon: item.icon, gated });
       }
     }
   }
@@ -161,6 +164,7 @@ export function isPageHidden(pathname: string, hidden: readonly string[]): boole
   let bestLen = -1;
   let owners: string[] = [];
   for (const e of flat) {
+    if (e.gated) continue;      // its own switch decides; it is never unticked on User Access
     const path = e.href.split("?")[0];
     if (!(pathname === path || pathname.startsWith(path + "/"))) continue;
     if (path.length > bestLen) { bestLen = path.length; owners = [e.href]; }

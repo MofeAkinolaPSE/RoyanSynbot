@@ -462,6 +462,53 @@ export const WALKTHROUGHS: Walkthrough[] = [
   },
 
   // ───────────────────────────────────────────────────────────────────────────
+  // Admin, 23 Dec 2026: "we need a walkthrough to explain how the doctor rota works and how it's connected in the entire system"
+  {
+    id: "doctors-rota",
+    title: "The doctors' rota, and what it changes",
+    summary: "Who is on which day and night, how to fill it, and how it decides bookings, rooms and the calendar.",
+    roles: ["doctor", "receptionist", "nurse", "ops", "hr", "admin", "management"],
+    homeRoute: "/hospital/appointments",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Open the rota",
+        body: "Appointments, then Doctors' rota. One row for each doctor, one column for each day of the month. Today is the blue column.",
+        navigateTo: "/hospital/appointments",
+        anchor: "appointments-rota",
+        action: "click",
+        cue: "Click the Doctors' rota tab",
+      },
+      {
+        title: "Reading a day",
+        body: "A coloured letter is a duty: D for day, N for night. x means away (approved leave). The small grey number is how many patients are booked with that doctor that day, from appointments, including those brought over from Hope. A number with no letter means patients are booked but the doctor is not on the rota that day.",
+        anchor: "rota-map",
+        action: "observe",
+      },
+      {
+        title: "Duty times",
+        body: "Sets the hours of each duty and how many doctors each one needs. A day that has its doctors is closed to more who pick for themselves.",
+        anchor: "rota-times",
+        action: "observe",
+        cue: "Front desk, HR and management only.",
+      },
+      {
+        title: "Fill the rota",
+        body: "Puts the doctors on in turns (two days on, two off) for the month. Then press any day to put a doctor on or off. A doctor can press a day on their own row to take it.",
+        anchor: "rota-fill",
+        action: "observe",
+        cue: "Nothing is booked or moved by filling the rota: it only says who is in.",
+      },
+      {
+        title: "What it changes",
+        body: "In a month where a doctor is on the rota, patients can only be booked with them on their days. Their clinic hours for that weekday give the times. Each duty is also an HR shift, and shows on the hospital calendar. A doctor who is not on the rota that month is booked by their clinic hours, as before.",
+        anchor: "rota-map",
+        action: "observe",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
   {
     id: "edit-a-bill",
     title: "The bill of a patient going home, and changing any bill",
@@ -1737,6 +1784,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
         anchor: "store-views",
         action: "observe",
         cue: "Click Expired or finished to see it.",
+      },
+      {
+        title: "What services use, and the pharmacy's items",
+        body:
+          "What services use: choose a service and the items it uses from this store. Each time the service is charged to a patient they come off the shelf by themselves, and go back if the charge is taken off. At the pharmacy: the pharmacy items this department uses, with what the pharmacy has. Press Ours or Not ours, or add an item.",
+        anchor: "store-views",
+        action: "observe",
+        cue: "Click What services use or At the pharmacy.",
       },
       {
         title: "Running low? Prompt a reorder",

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Boxes, Package, AlertTriangle, AlertOctagon, CheckCircle2, Clock, Plus, Search,
-  Truck, Syringe, FlaskConical, LayoutGrid, List, Pencil, Trash2, Boxes as BoxesIcon, ChevronRight, PackageCheck, PackagePlus,
+  Truck, Syringe, FlaskConical, LayoutGrid, List, Pencil, Trash2, Boxes as BoxesIcon, ChevronRight, PackageCheck, PackagePlus, ScanLine,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { StoreApiContext, DeptAdjust, DeptAdd, DEPT_LABEL } from "@/components/books/DepartmentStock";
 import { act } from "@/components/books/kit";
 import { StoreUsesReport } from "@/components/stores/StoreUses";
+import { ServiceItems, PharmacyItems } from "@/components/stores/StoreLinks";
 import { toast } from "sonner";
 import { api as apiClient } from "@/lib/api-client";
 import { Dict, naira, num, fmtDate, today } from "@/lib/books-api";
@@ -31,7 +32,7 @@ function useStore<T = any>(path: string, params?: Dict, enabled = true) {
 
 const STORE_ICON: Record<string, typeof Boxes> = {
   LAB: FlaskConical, IMMUNISATION: Syringe, UROLOGY: Package, WARD: Package,
-  THEATRE: Package, PHYSIOTHERAPY: Package, CENTRAL_STORES: BoxesIcon,
+  THEATRE: Package, PHYSIOTHERAPY: Package, CENTRAL_STORES: BoxesIcon, SCANCARE: ScanLine,
 };
 
 /** One KPI tile, the same shape as Pharmacy Inventory's metric cards. */
@@ -639,18 +640,22 @@ export function StorePage({ dept }: { dept: string }) {
   const known: Dict[] = ((usageData?.rows as Dict[]) ?? []).filter((r) => r.item && !onShelf.has(norm(r.item)));
 
   const [params] = useSearchParams();      // ?view=uses: the lab's page opens the report straight away
-  const [view, setView] = useState<"stock" | "history" | "uses">(params.get("view") === "uses" ? "uses" : params.get("view") === "history" ? "history" : "stock");
+  type View = "stock" | "history" | "uses" | "services" | "pharmacy";
+  const [view, setView] = useState<View>((["uses", "history", "services", "pharmacy"] as const).find((v) => v === params.get("view")) ?? "stock");
   const openAdd = (item?: Dict) => { setPrefillItem(item ? { item_name: String(item.item).trim(), item_code: item.item_code, unit_cost: item.unit_cost } : undefined); setAdding(true); };
 
   const views = (
     <div className="inline-flex rounded-md border p-0.5 text-sm" role="tablist" data-tour-id="store-views">
-      {([["stock", `In stock (${groups.length})`], ["history", `Expired or finished (${gone.length})`], ["uses", "Who it was used for"]] as const).map(([k, l]) => (
+      {([["stock", `In stock (${groups.length})`], ["history", `Expired or finished (${gone.length})`], ["uses", "Who it was used for"],
+         ...(dept === "LAB" ? [] : [["services", "What services use"]]), ["pharmacy", "At the pharmacy"]] as [View, string][]).map(([k, l]) => (
         <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
                 className={cn("rounded px-3 py-1", view === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{l}</button>
       ))}
     </div>
   );
   if (view === "uses") return <div className="space-y-5">{views}<StoreUsesReport dept={dept} label={label} /></div>;
+  if (view === "services") return <div className="space-y-5">{views}<ServiceItems dept={dept} /></div>;
+  if (view === "pharmacy") return <div className="space-y-5">{views}<PharmacyItems dept={dept} /></div>;
 
   const dialogs = <>
       {editItem && <EditItemDialog dept={dept} item={editItem} onClose={() => setEditItem(null)} onDone={() => { void qc.invalidateQueries({ queryKey: [api.prefix] }); }} />}

@@ -820,6 +820,90 @@ async def _keep_slow_lists_ready():
 
 
 @app.on_event("startup")
+async def _urology_books():
+    """Urology's bills post to its own company in Roy Books (code CLF, called Urology; migration 367, 22 Dec 2026).
+    Once Roy Books is live here, make sure that company exists, so a urology bill never waits for its books."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    def _work():
+        from src.fin.db import q1, tx
+        from src.fin.context import system_context
+        from src.fin import hospital
+        with tx() as conn:
+            if q1(conn, "SELECT 1 AS x FROM fin_legal_entities WHERE code = 'CLF'"):
+                return
+            if not q1(conn, "SELECT 1 AS x FROM fin_settings WHERE cutover_date IS NOT NULL LIMIT 1"):
+                return      # Roy Books is not live on this server
+            hospital.ensure_clinical_entity(conn, system_context(conn, actor="system"))
+
+    async def _later():
+        await asyncio.sleep(20)
+        try:
+            await asyncio.to_thread(_work)
+        except Exception:
+            logging.getLogger(__name__).exception("could not set up urology's books")
+
+    asyncio.get_event_loop().create_task(_later())
+
+
+@app.on_event("startup")
+async def _store_links():
+    """Every 2 minutes: services charged take their items off the department's shelf, removed charges put them back;
+    once a day, which pharmacy items each department uses is looked at again (client, 23 Dec 2026)."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    def _once():
+        from src.fin.db import tx
+        from src.services import store_links
+        out = store_links.sync_safely(None, every=0)
+        with tx() as conn:
+            fresh = store_links.refresh_if_old(conn)
+        return out, fresh
+
+    async def _loop():
+        await asyncio.sleep(90)
+        while True:
+            try:
+                out, fresh = await asyncio.to_thread(_once)
+                if any((out or {}).values()) or fresh:
+                    logging.info("store links: %s %s", out, fresh or "")
+            except Exception:
+                logging.exception("store links failed")
+            await asyncio.sleep(120)
+
+    asyncio.get_event_loop().create_task(_loop())
+
+
+@app.on_event("startup")
+async def _urology_emails():
+    """Every 10 minutes: email the doctor whose urology follow-up is ready for review (UroFollow minutes, 22 Dec 2026)."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _loop():
+        from src.services import urology
+        await asyncio.sleep(60)
+        while True:
+            try:
+                out = await asyncio.to_thread(urology.email_doctors)
+                if out.get("sent") or out.get("failed"):
+                    logging.info("urology follow-up emails: %s", out)
+            except Exception:
+                logging.exception("urology follow-up emails failed")
+            await asyncio.sleep(600)
+
+    asyncio.get_event_loop().create_task(_loop())
+
+
+@app.on_event("startup")
 async def _bring_in_antenatal_records():
     """After the update of 18 Dec 2026: the old system's pregnancies are read out of its notes, bills and results, once."""
     from src.services.leader import is_leader
@@ -6273,7 +6357,8 @@ def set_idle_sign_out(request: Request, payload: IdleSetting):
 
 @app.post("/token", response_model=TokenResponse)
 def token(request: Request, response: Response, form_data: OAuth2PasswordRequestForm = Depends()):
-    username = normalize_email(form_data.username)
+    from src.services.grants import sign_in_name
+    username = sign_in_name(form_data.username)   # an email, or the username alone for whoever was given it (22 Dec 2026)
     rate_limit(request, key=f"auth:{username}")
     user = get_user_by_email(username)
     if not user or not user.get("is_active"):

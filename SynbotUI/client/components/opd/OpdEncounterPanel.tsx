@@ -1,4 +1,5 @@
 import { DurationInput } from "@/components/shared/DurationInput";
+import { bmiOf } from "@/lib/bmi";
 import { hasUnsignedDraft } from "@/hooks/use-soap-draft";
 import { Mrn } from "@/components/shared/Mrn";
 import { StaffNameInput } from "@/components/shared/StaffNameInput";
@@ -89,7 +90,7 @@ function ageFromDob(dob?: string): string {
 
 const FREE_TEXT_TITLE = "__free_text__";
 
-const emptyVitals = { bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "" };
+const emptyVitals = { bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "", height: "" };
 const emptyNote = { note_title_id: "", note_type: "general", content: "" };
 const emptyLab = { test_name: "", urgency: "routine", specimen_type: "", notes: "" };
 const emptyRad = { test_name: "", modality: "xray", body_part: "", clinical_indication: "", urgency: "routine", notes: "" };
@@ -269,6 +270,8 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
       spo2:             vitalsForm.spo2             ? Number(vitalsForm.spo2)             : undefined,
       respiratory_rate: vitalsForm.respiratory_rate ? Number(vitalsForm.respiratory_rate) : undefined,
       weight:           vitalsForm.weight           ? Number(vitalsForm.weight)           : undefined,
+      height:           vitalsForm.height           ? Number(vitalsForm.height)           : undefined,
+      bmi:              bmiOf(vitalsForm.weight, vitalsForm.height) ? Number(bmiOf(vitalsForm.weight, vitalsForm.height)) : undefined,
     }),
     onSuccess: () => {
       toast({ title: "Vitals recorded" });
@@ -706,6 +709,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                         <VitalCell label="SpO₂" value={latestVitals.spo2 ? `${latestVitals.spo2}%` : "—"} />
                         <VitalCell label="RR" value={latestVitals.respiratory_rate ?? "—"} />
                         <VitalCell label="Weight" value={latestVitals.weight ? `${latestVitals.weight}kg` : "—"} />
+                        {(latestVitals.bmi || bmiOf(latestVitals.weight, latestVitals.height)) && <VitalCell label="BMI" value={String(latestVitals.bmi ?? bmiOf(latestVitals.weight, latestVitals.height))} />}
                       </div>
                     ) : <p className="text-xs text-muted-foreground">No vitals recorded yet.</p>}
                     {(profileData?.vitals ?? []).length > 1 && (
@@ -831,6 +835,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                         <VitalCell label="SpO₂" value={latestVitals.spo2 ? `${latestVitals.spo2}%` : "—"} />
                         <VitalCell label="RR" value={latestVitals.respiratory_rate ?? "—"} />
                         <VitalCell label="Weight" value={latestVitals.weight ? `${latestVitals.weight}kg` : "—"} />
+                        {(latestVitals.bmi || bmiOf(latestVitals.weight, latestVitals.height)) && <VitalCell label="BMI" value={String(latestVitals.bmi ?? bmiOf(latestVitals.weight, latestVitals.height))} />}
                       </div>
                     </div>
                   ) : (
@@ -852,11 +857,17 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                           onChange={e => setVitalsForm(v => ({ ...v, [f.key]: e.target.value }))} />
                       </div>
                     ))}
-                    <div className="col-span-2 space-y-1">
+                    <div className="space-y-1">
                       <Label>Weight (kg)</Label>
                       <Input type="number" step="0.1" value={vitalsForm.weight}
                         onChange={e => setVitalsForm(v => ({ ...v, weight: e.target.value }))} />
                     </div>
+                    <div className="space-y-1">
+                      <Label>Height (cm)</Label>
+                      <Input type="number" step="0.5" value={vitalsForm.height}
+                        onChange={e => setVitalsForm(v => ({ ...v, height: e.target.value }))} />
+                    </div>
+                    <p className="col-span-2 text-sm">BMI: <span className="font-semibold tabular-nums">{bmiOf(vitalsForm.weight, vitalsForm.height) || "-"}</span></p>
                   </div>
                   <Button className="w-full bg-teal-600 hover:bg-teal-700" disabled={vitalsMut.isPending} onClick={() => vitalsMut.mutate()}>
                     {vitalsMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save Vitals

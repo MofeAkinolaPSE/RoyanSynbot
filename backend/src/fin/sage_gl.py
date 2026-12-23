@@ -161,7 +161,7 @@ def patient_hope_ledger(conn, patient_id: int, f: dt.date, t: dt.date) -> Dict[s
                                                  AND amount <= 50000000 AND received_at::date < %s),0) AS b""",
                           (patient_id, f, patient_id, f))["b"])
     lines = q(conn, """SELECT billed_at::date AS date, bill_number AS reference, 'SJ' AS jrnl,
-                              CASE WHEN COALESCE(entity,'ROYAN')='SCANCARE' THEN 'Scancare bill' ELSE 'Hospital bill' END
+                              CASE COALESCE(entity,'ROYAN') WHEN 'SCANCARE' THEN 'Scancare bill' WHEN 'UROLOGY' THEN 'Urology bill' ELSE 'Hospital bill' END
                                 || CASE WHEN external_source='hope' THEN ' (Hope)' ELSE '' END AS description,
                               patient_balance AS debit, NULL::numeric AS credit
                        FROM royan_billing WHERE patient_id=%s AND status <> 'void' AND billed_at::date BETWEEN %s AND %s

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { PayerChooser, SCANCARE_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
+import { EMPTY_PAYER, PayerChooser, SCANCARE_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
 import { ReferrerPicker } from "@/components/radiology/ScancareReferrals";
 import { Segmented } from "@/components/shared/Segmented";
 import { FlaskConical, Loader2, Plus, ReceiptText, ScanLine, Sparkles, UserPlus, X } from "lucide-react";
@@ -236,22 +236,26 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
 /** Register a client at Scancare (11 Dec 2026): Scancare's own front desk. One record with the hospital (a Royan
  *  number), marked as registered at Scancare so it carries the Scancare badge everywhere. After registering, the
  *  walk-in opens on them, with the payer chosen here, to pick the tests and the referral. */
-export function ScancareRegisterDialog({ open, onClose }: { open: boolean; onClose: (patient?: any) => void }) {
+export function ScancareRegisterDialog({ open, onClose, entity = "SCANCARE" }: { open: boolean; onClose: (patient?: any) => void; entity?: "SCANCARE" | "UROLOGY" }) {
   const { toast } = useToast();
+  // Urology's desk (22 Dec 2026) registers the same way: one Royan number, marked with the urology tag.
+  const uro = entity === "UROLOGY";
+  const start = uro ? EMPTY_PAYER : SCANCARE_PAYER;
   const empty = { first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "", email: "", address: "" };
   const [f, setF] = useState(empty);
-  const [payer, setPayer] = useState<Payer>(SCANCARE_PAYER);
-  const close = (p?: any) => { setF(empty); setPayer(SCANCARE_PAYER); onClose(p); };
+  const [payer, setPayer] = useState<Payer>(start);
+  const close = (p?: any) => { setF(empty); setPayer(start); onClose(p); };
   const save = useMutation({
     mutationFn: async () => {
       const r = await api.hospital.patients.register({
         ...f, middle_name: f.middle_name.trim() || undefined, date_of_birth: f.date_of_birth || undefined, email: f.email.trim() || undefined, address: f.address.trim() || undefined,
-        ...payerFields(payer), registered_entity: "SCANCARE" } as any);
+        ...payerFields(payer), registered_entity: entity } as any);
       if (r?.duplicate) throw new Error(`Already registered: ${(r.matches ?? []).map((m: any) => `${m.name} (${m.mrn})`).join(", ")}. Find them under Walk-in registration.`);
       return r;
     },
     onSuccess: (r: any) => {
-      toast({ title: `Registered at Scancare: ${r.patient?.mrn ?? r.mrn ?? ""}`, description: "Now choose their scans or lab tests, and who sent them." });
+      toast(uro ? { title: `Registered at urology: ${r.patient?.mrn ?? r.mrn ?? ""}`, description: "Now arrive them at the urology clinic." }
+        : { title: `Registered at Scancare: ${r.patient?.mrn ?? r.mrn ?? ""}`, description: "Now choose their scans or lab tests, and who sent them." });
       close(r.patient ? { ...r.patient, chosen_payer: payer } : undefined);
     },
     onError: (e: any) => toast({ title: "Could not register", description: e?.message, variant: "destructive" }),
@@ -262,8 +266,9 @@ export function ScancareRegisterDialog({ open, onClose }: { open: boolean; onClo
     <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><UserPlus className="h-4 w-4 text-primary" /> Register a Scancare client</DialogTitle>
-          <DialogDescription>They get a hospital number, shared with Royan Hospital, and are marked as registered at Scancare.</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><UserPlus className="h-4 w-4 text-primary" /> {uro ? "Register a urology patient" : "Register a Scancare client"}</DialogTitle>
+          <DialogDescription>{uro ? "They get the same Royan hospital number as everyone else, with the urology tag."
+            : "They get a hospital number, shared with Royan Hospital, and are marked as registered at Scancare."}</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1"><Label className="text-xs">First name *</Label><Input value={f.first_name} onChange={set("first_name")} /></div>
@@ -276,12 +281,12 @@ export function ScancareRegisterDialog({ open, onClose }: { open: boolean; onClo
           <div className="space-y-1"><Label className="text-xs">Date of birth</Label><Input type="date" value={f.date_of_birth} onChange={set("date_of_birth")} /></div>
           <div className="space-y-1"><Label className="text-xs">Email</Label><Input type="email" value={f.email} onChange={set("email")} placeholder="for results" /></div>
           <div className="col-span-2 space-y-1"><Label className="text-xs">Address</Label><Input value={f.address} onChange={set("address")} /></div>
-          <div className="col-span-2 space-y-1 border-t pt-3"><Label className="text-xs">Who pays</Label><PayerChooser value={payer} onChange={setPayer} scancare /></div>
+          <div className="col-span-2 space-y-1 border-t pt-3"><Label className="text-xs">Who pays</Label><PayerChooser value={payer} onChange={setPayer} scancare={!uro} /></div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => close()}>Cancel</Button>
           <Button disabled={!ready || save.isPending} onClick={() => save.mutate()}>
-            {save.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}Register and choose tests
+            {save.isPending && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}{uro ? "Register and arrive" : "Register and choose tests"}
           </Button>
         </DialogFooter>
       </DialogContent>

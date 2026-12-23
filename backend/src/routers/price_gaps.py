@@ -63,8 +63,14 @@ class Price(BaseModel):
 
 @router.put("/{kind}/{item_id}")
 def set_price(kind: Literal["service", "lab"], item_id: int, payload: Price, user=Depends(verify_jwt)):
-    from src.services.grants import require_prices
-    require_prices(user, ("lab", "lab_senior") if kind == "lab" else ())      # 22 Dec 2026: no longer every cashier
+    from src.services.grants import require_prices, urology_prices
+    uro = False      # urology's own services: whoever has the Urology department (22 Dec 2026)
+    if kind == "service":
+        with tx() as conn:
+            uro = bool(q1(conn, "SELECT 1 AS x FROM royan_service_catalog WHERE id = %s AND company = 'UROLOGY'", (item_id,)))
+        uro = uro and urology_prices(user)
+    if not uro:
+        require_prices(user, ("lab", "lab_senior") if kind == "lab" else ())      # 22 Dec 2026: no longer every cashier
     table = "royan_service_catalog" if kind == "service" else "royan_lab_catalog"
     who = user.get("email") or user.get("sub") or "staff"
     with tx() as conn:
@@ -72,7 +78,7 @@ def set_price(kind: Literal["service", "lab"], item_id: int, payload: Price, use
         if not row:
             raise HTTPException(status_code=404, detail="That item is not on the price list")
         old = float(row["base_price"] or 0)
-        if old > 0 and not _may_change(user):
+        if old > 0 and not uro and not _may_change(user):
             raise HTTPException(status_code=403, detail=f"{row['name']} already has a price (₦{old:,.0f}). Finance or management changes it.")
         ex(conn, f"UPDATE {table} SET base_price = %s, updated_at = now() WHERE id = %s", (payload.price, item_id))
         if kind == "service":

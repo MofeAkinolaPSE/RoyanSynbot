@@ -22,7 +22,7 @@ import {
   ShieldCheck, Plus, Loader2, Building2, ListChecks, Tag,
   RefreshCw, CheckCircle2, XCircle, Clock, KeyRound,
   Database, FileText, Users, CalendarCheck, FlaskConical, Pill, Receipt, BedDouble,
-  Pencil, Check, X, ClipboardList,
+  Pencil, Check, X, ClipboardList, CalendarRange,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
@@ -40,6 +40,7 @@ import { useFind } from "@/components/shared/FindBox";
 import { ServicePayerPricesPanel } from "@/components/hmo/ServicePayerPricesPanel";
 import HMODesk from "@/pages/HMODesk";
 import { ClaimsFormsByDay } from "@/components/hmo/ClaimsFormsByDay";
+import { MonthEndClaims } from "@/components/hmo/MonthEndClaims";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -262,6 +263,9 @@ export default function HMOAdmin() {
           <TabsTrigger value="forms" className="gap-2" data-tour-id="hmo-claims-forms-tab">
             <FileText className="h-4 w-4" /> Claims forms
           </TabsTrigger>
+          <TabsTrigger value="month" className="gap-2" data-tour-id="hmo-month-tab">
+            <CalendarRange className="h-4 w-4" /> Month-end claims
+          </TabsTrigger>
           <TabsTrigger value="patients" className="gap-2">
             <Users className="h-4 w-4" /> Patients
           </TabsTrigger>
@@ -294,6 +298,7 @@ export default function HMOAdmin() {
 
         {/* ── Patients Tab (HMO Dashboard roster) ──────────────────────────────── */}
         <TabsContent value="forms"><ClaimsFormsByDay /></TabsContent>
+        <TabsContent value="month"><MonthEndClaims /></TabsContent>
         <TabsContent value="patients" className="space-y-4">
           <div className="flex flex-wrap items-end gap-3">
             <div className="flex flex-wrap gap-1.5">

@@ -1007,7 +1007,9 @@ def _stock_rule(expired: bool):
 # ---- front desk, wards, facilities ---------------------------------------------------
 
 def _r_admissions(user) -> List[Dict[str, Any]]:
+    from src.services.admission_requests import settle
     with tx() as conn:
+        settle(conn)
         # requested_by is the login id (royan_users.id = JWT sub); resolve it to
         # the doctor's name via their HR profile so the board reads "by Dr X",
         # not a raw UUID.
@@ -1452,10 +1454,20 @@ _INBOX_FILTERS = {
 }
 
 
+def settle_done(conn, me: str) -> None:
+    """An action message whose request has been dealt with stops asking (admin, 23 Dec 2026: a discount someone had
+    already decided still sat in the inbox as "Action required", while the dashboard rightly showed nothing waiting)."""
+    ex(conn, """UPDATE staff_notifications n SET read_at = now()
+                 WHERE n.user_id = %s AND n.read_at IS NULL AND n.kind = 'discount_request' AND n.link_type = 'bill'
+                   AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.id::text = n.link_id AND b.discount_status = 'pending')""",
+       (me,))
+
+
 def inbox(user: Dict[str, Any], flt: str = "all") -> Dict[str, Any]:
     me = _me(user)
     where = _INBOX_FILTERS.get(flt, "TRUE")
     with tx() as conn:
+        settle_done(conn, me)
         rows = q(conn, f"""SELECT id, kind, level, title, body, link_type, link_id, actor::text AS actor, read_at, created_at
                            FROM staff_notifications WHERE user_id=%s AND {where} AND created_at > now() - interval '60 days'
                            ORDER BY created_at DESC LIMIT 200""", (me,))
@@ -1717,6 +1729,7 @@ def my_day(user: Dict[str, Any]) -> Dict[str, Any]:
                                  JOIN royan_patients p ON p.id=a.patient_id
                                  WHERE s.doctor_id=%s::uuid AND s.slot_date=%s AND a.status IN ('booked','confirmed','arrived')
                                  ORDER BY s.slot_time""", (profile["staff_id"], t))
+        settle_done(conn, me)
         unread = q1(conn, """SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE level IN ('critical','action')) AS action
                              FROM staff_notifications WHERE user_id=%s AND read_at IS NULL""", (me,))
         attention = q(conn, """SELECT id, kind, level, title, body, link_type, link_id, created_at FROM staff_notifications

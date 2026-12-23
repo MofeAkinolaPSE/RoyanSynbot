@@ -1389,7 +1389,17 @@ async def nurses_online(user=Depends(verify_jwt)):
                                   AND l.status='approved' AND CURRENT_DATE BETWEEN l.start_date AND l.end_date)
                 ORDER BY s.full_name""", (PRESENCE_STALE_SECONDS,))
 
-    return {"nurses": await run_in_threadpool(build)}
+    def mine():
+        # who is signed in, and every nurse: the vitals room names whoever takes the vitals (nurses, 23 Dec 2026)
+        with tx() as conn:
+            me = q(conn, """SELECT id::text AS id, full_name FROM royan_staff WHERE user_id::text = %s AND quarantined_at IS NULL
+                             ORDER BY (role IN ('nurse', 'nursing')) DESC LIMIT 1""", (str(user.get("sub") or ""),))
+            every = q(conn, """SELECT id::text AS id, full_name FROM royan_staff WHERE role IN ('nurse', 'nursing')
+                                AND quarantined_at IS NULL AND COALESCE(is_active, true) AND full_name IS NOT NULL ORDER BY full_name""")
+        return (me[0] if me else None), every
+
+    me, every = await run_in_threadpool(mine)
+    return {"nurses": await run_in_threadpool(build), "me": me, "all": every}
 
 
 @router.get("/patients/{patient_id}/active-encounter")
@@ -2705,6 +2715,9 @@ def _open_emergencies(encounter_ids: list) -> dict:
 @router.get("/admission-requests")
 def list_admission_requests(status: str = Query("pending"), user=Depends(verify_jwt)):
     """The nursing admission board."""
+    if status == "pending":
+        from src.services.admission_requests import settle_safely
+        settle_safely()
     try:
         rows = (
             db.table(TABLE_ADMISSION_REQUESTS)

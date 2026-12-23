@@ -107,7 +107,7 @@ def unbilled(conn, encounter_id: int, every: bool = False) -> Dict[str, List[Dic
     from src.services.stage_billing import not_charged, unbilled_order_items
     from src.services.bill_left_off import without
     if not_charged(conn, encounter_id):
-        return {"ROYAN": [], "SCANCARE": []}
+        return {"ROYAN": [], "SCANCARE": [], "UROLOGY": []}
     groups, stay = unbilled_order_items(conn, encounter_id, every), []
     room = _room(conn, encounter_id)
     if room and room["nights"] > room["billed"]:

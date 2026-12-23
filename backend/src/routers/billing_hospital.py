@@ -150,9 +150,12 @@ def _num(value, default: float = 0.0) -> float:
         return default
 
 
+_COMPANY_NAME = {"ROYAN": "hospital", "SCANCARE": "Scancare", "UROLOGY": "Urology"}
+
+
 def _generate_bill_number(entity: str = "ROYAN") -> str:
-    """Royan bills RHB-YYYY-nnnnnn; Scancare (its own company) SCB-YYYY-nnnnnn, so neither sequence has gaps."""
-    fn = "generate_scancare_bill_number" if entity == "SCANCARE" else "generate_bill_number"
+    """Royan bills RHB-YYYY-nnnnnn; Scancare (its own company) SCB-YYYY-nnnnnn, urology URB-YYYY-nnnnnn, so no sequence has gaps."""
+    fn = {"SCANCARE": "generate_scancare_bill_number", "UROLOGY": "generate_urology_bill_number"}.get(entity, "generate_bill_number")
     result = db.rpc(fn, {}).execute()
     if result.data:
         row = result.data[0]
@@ -734,8 +737,8 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
     # Guard it here so a card payment can never exceed the balance (the books posting then
     # allocates that existing credit to this bill — see fin/wallet.py + fin/integrations.py).
     if payload.payment_method == "wallet":
-        if (bill.get("entity") or "ROYAN") == "SCANCARE":
-            raise HTTPException(status_code=409, detail="The patient card is for hospital services; a Scancare bill is paid directly.")
+        if (bill.get("entity") or "ROYAN") != "ROYAN":
+            raise HTTPException(status_code=409, detail=f"The patient card is for hospital services; a {_COMPANY_NAME.get(bill.get('entity'), 'Scancare')} bill is paid directly.")
         from src.fin.db import tx as _fin_tx
         from src.fin.context import resolve_entity as _resolve_entity
         from src.fin import wallet as _wallet
@@ -875,8 +878,8 @@ def payment_from_card(payment_id: int, user=Depends(require_role("admin", "finan
     if (p.get("status") or "posted") == "void" or p.get("external_source") or (p.get("payment_method") or "") in ("wallet", "waiver", "hmo"):
         raise HTTPException(status_code=409, detail="Only a standing cash, POS or transfer receipt can be moved to the patient card")
     bill = _get_bill(int(p["billing_id"]))
-    if (bill.get("entity") or "ROYAN") == "SCANCARE":
-        raise HTTPException(status_code=409, detail="The patient card is for hospital services; a Scancare bill is paid directly.")
+    if (bill.get("entity") or "ROYAN") != "ROYAN":
+        raise HTTPException(status_code=409, detail=f"The patient card is for hospital services; a {_COMPANY_NAME.get(bill.get('entity'), 'Scancare')} bill is paid directly.")
     if bill["status"] in ("void", "waived", "written_off") or bill.get("discount_status") == "pending":
         raise HTTPException(status_code=409, detail="This bill cannot take a payment now")
     amount = _num(p.get("amount"))
@@ -1137,7 +1140,7 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             items.append(d)
     if not items:
         raise HTTPException(status_code=422, detail="A bill needs at least one line. To cancel it entirely, void it.")
-    if (bill.get("entity") or "ROYAN") == "ROYAN" and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
+    if (bill.get("entity") or "ROYAN") in ("ROYAN", "UROLOGY") and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
         from src.services.stage_billing import _at_visit_prices
         with _tx() as conn:
             _at_visit_prices(conn, {"id": bill["encounter_id"], "patient_id": bill["patient_id"]}, [i for i in items if not i.get("own_price")])
@@ -1378,6 +1381,74 @@ def update_claim_status(claim_id: int, payload: ClaimStatusUpdate, user=Depends(
     _audit("hmo_claim_updated", {"status": payload.status}, user, "insurance_claim", claim_id)
     books = post_to_books("CLAIM_PAYMENT", claim_id, user.get("sub")) if payload.status == "paid" else None
     return {"ok": True, "claim_id": claim_id, "status": payload.status, "books": books}
+
+
+# HMO month-end claims (client meeting, 22 Dec 2026): each HMO's patients and bills for the month, to send at once.
+_HMO_MONTH_READ = ("auditor", "hmo", "admin", "finance", "management")
+_HMO_MONTH_SEND = ("hmo", "admin", "finance", "management")
+_MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
+_COMPANIES = "^(ROYAN|SCANCARE|UROLOGY)$"
+
+
+class HmoMonthSend(BaseModel):
+    month: str = Field(..., pattern=_MONTH)
+    entity: str = Field("ROYAN", pattern=_COMPANIES)
+    include_unsigned: bool = False
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class HmoMonthTakeBack(BaseModel):
+    month: str = Field(..., pattern=_MONTH)
+    entity: str = Field("ROYAN", pattern=_COMPANIES)
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+def _hmo_month(fn, *args):
+    from src.fin.db import tx as _tx
+    try:
+        with _tx() as conn:
+            return fn(conn, *args)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.get("/hmo-month")
+def hmo_month_summary(month: str = Query(..., pattern=_MONTH), entity: str = Query("ROYAN", pattern=_COMPANIES),
+                      user=Depends(require_role(*_HMO_MONTH_READ))):
+    """Each HMO's month: patients, visits, what it owes, what is signed for and sent; and what is still not sent
+    from the months before."""
+    from src.services import hmo_month
+    return _hmo_month(hmo_month.summary, month, entity)
+
+
+@router.get("/hmo-month/{hmo_id}")
+def hmo_month_lines(hmo_id: int, month: str = Query(..., pattern=_MONTH), entity: str = Query("ROYAN", pattern=_COMPANIES),
+                    user=Depends(require_role(*_HMO_MONTH_READ))):
+    """One HMO's schedule for the month: a line per visit (0: bills that do not say which HMO)."""
+    from src.services import hmo_month
+    return _hmo_month(hmo_month.lines, month, entity, hmo_id)
+
+
+@router.post("/hmo-month/{hmo_id}/send")
+def hmo_month_send(hmo_id: int, payload: HmoMonthSend, user=Depends(require_role(*_HMO_MONTH_SEND))):
+    """Mark the month as sent to the HMO: a claim for each bill not claimed yet (signed visits, unless asked)."""
+    from src.services import hmo_month
+    out = _hmo_month(hmo_month.send, payload.month, payload.entity, hmo_id, payload.include_unsigned, payload.note)
+    _audit("hmo_month_claims_sent", {"month": payload.month, "entity": payload.entity, "sent": out["sent"], "amount": out["amount"],
+                                     "include_unsigned": payload.include_unsigned, "note": payload.note}, user, "hmo", hmo_id)
+    return out
+
+
+@router.post("/hmo-month/{hmo_id}/take-back")
+def hmo_month_take_back(hmo_id: int, payload: HmoMonthTakeBack, user=Depends(require_role(*_HMO_MONTH_SEND))):
+    """Undo Mark as sent: the month's claims the HMO has not answered yet are removed, with the reason audited."""
+    from src.services import hmo_month
+    out = _hmo_month(hmo_month.take_back, payload.month, payload.entity, hmo_id)
+    _audit("hmo_month_claims_taken_back", {"month": payload.month, "entity": payload.entity, **out, "reason": payload.reason},
+           user, "hmo", hmo_id)
+    return out
 
 
 @router.get("/stats")
@@ -1672,7 +1743,7 @@ def _lines_from_sums(bill: dict) -> list[dict]:
 def _card_on_invoice(bill: dict, payments: list[dict]) -> Optional[dict]:
     """The patient's card beside the bill (client, 19 Dec 2026): what is on it now and what these bills took from it.
     None when there is nothing to say, or the bill is Scancare's (the card is for the hospital)."""
-    if (bill.get("entity") or "ROYAN") == "SCANCARE" or not bill.get("patient_id"):
+    if (bill.get("entity") or "ROYAN") != "ROYAN" or not bill.get("patient_id"):
         return None
     from src.fin import wallet as _wallet
     from src.fin.context import resolve_entity as _resolve_entity
@@ -2286,7 +2357,7 @@ class DiscountDecision(BaseModel):
 def _generate_receipt_number(entity: str = "ROYAN") -> Optional[str]:
     """Hospital receipt number (Scancare's own SCR- series for Scancare bills). Best-effort: a payment must never fail
     because numbering did, but a missing number is visible rather than silently faked."""
-    fn = "generate_scancare_receipt_number" if entity == "SCANCARE" else "generate_receipt_number"
+    fn = {"SCANCARE": "generate_scancare_receipt_number", "UROLOGY": "generate_urology_receipt_number"}.get(entity, "generate_receipt_number")
     try:
         result = db.rpc(fn, {}).execute()
         if result.data:

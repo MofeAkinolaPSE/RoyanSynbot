@@ -58,6 +58,8 @@ def stores(user=Depends(verify_jwt)):
 
 @router.get("/inventory/departments/{department}")
 def store_items(department: str, include_empty: bool = False, history: bool = False, user=Depends(verify_jwt)):
+    from src.services import store_links
+    store_links.sync_safely(department)          # what services charged since use, taken off first (23 Dec 2026)
     return _run(lambda c, x: dept_stock.items(c, department.upper(), include_empty, history), user)
 
 
@@ -141,6 +143,45 @@ def store_use_unlisted(department: str, payload: Dict[str, Any] = Body(...), use
 
 # who decides what a test uses
 RECIPE_KEEPERS = {"admin", "lab", "lab_tech", "laboratory", "management"}
+
+
+# What each service uses from a store, and the pharmacy items a department uses (client, 23 Dec 2026)
+@router.get("/inventory/departments/{department}/services")
+def store_services(department: str, user=Depends(verify_jwt)):
+    from src.services import store_links
+    return _run(lambda c, x: store_links.services(c, department), user)
+
+
+@router.post("/inventory/departments/{department}/services")
+def save_store_services(department: str, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    from src.services import store_links
+    _can_move(user)
+    out = _run(lambda c, x: store_links.set_links(c, x.actor_name, department, payload.get("links") or []), user)
+    store_links.sync_safely(department, every=0)
+    return out
+
+
+@router.get("/inventory/departments/{department}/pharmacy-items")
+def store_pharmacy_items(department: str, user=Depends(verify_jwt)):
+    from src.services import store_links
+    return _run(lambda c, x: store_links.pharmacy_items(c, department), user)
+
+
+@router.post("/inventory/departments/{department}/pharmacy-items")
+def save_store_pharmacy_item(department: str, payload: Dict[str, Any] = Body(...), user=Depends(verify_jwt)):
+    from src.services import store_links
+    _can_move(user)
+    try:
+        fid = int(payload.get("formulary_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Choose the pharmacy item")
+    return _run(lambda c, x: store_links.set_pharmacy_item(c, x.actor_name, department, fid, str(payload.get("status") or "")), user)
+
+
+@router.get("/pharmacy-search")
+def pharmacy_search(q_text: str = "", user=Depends(verify_jwt)):
+    from src.services import store_links
+    return _run(lambda c, x: {"items": store_links.pharmacy_search(c, q_text)}, user)
 
 
 @router.get("/test-items")

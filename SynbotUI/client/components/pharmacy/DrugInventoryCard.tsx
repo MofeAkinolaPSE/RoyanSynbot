@@ -23,6 +23,7 @@ export interface DrugCard {
   total_qty_on_hand: number;
   batch_count: number;
   nearest_expiry?: string | null;
+  newest_expiry?: string | null;
   selling_price?: number | null;
   /** the dearest unit on the shelf */
   shelf_cost?: number | null;
@@ -89,6 +90,11 @@ export function DrugInventoryCard({ card, onOpen, onReorder, onRefill, canPrice 
           {card.nearest_expiry && (
             <Badge variant="outline" className={cn("gap-1", expiryUrgent && "text-amber-500 border-amber-400/40")}>
               Exp {card.nearest_expiry}{expiryDays !== null && expiryDays >= 0 ? ` (${expiryDays}d)` : ""}
+            </Badge>
+          )}
+          {card.newest_expiry && card.nearest_expiry && card.newest_expiry !== card.nearest_expiry && (
+            <Badge variant="outline" className="gap-1 text-muted-foreground" title="The expiry of the latest delivery. The date before it is an older batch still on the shelf, which goes out first.">
+              Latest delivery exp {card.newest_expiry}
             </Badge>
           )}
           {card.demand_confidence === "estimated" && card.demand_direction !== "stable" && (

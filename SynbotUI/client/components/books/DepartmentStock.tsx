@@ -28,7 +28,7 @@ function useStore<T = any>(key: unknown[], path: string, params?: Dict, enabled 
 
 export const DEPT_LABEL: Record<string, string> = {
   PHARMACY: "Pharmacy", LAB: "Laboratory", UROLOGY: "Urology", WARD: "Ward", THEATRE: "Theatre",
-  PHYSIOTHERAPY: "Physiotherapy", CENTRAL_STORES: "Central stores", IMMUNISATION: "Immunisation",
+  PHYSIOTHERAPY: "Physiotherapy", CENTRAL_STORES: "Central stores", IMMUNISATION: "Immunisation", SCANCARE: "Scancare",
 };
 const MOVES: { value: string; label: string; hint: string }[] = [
   { value: "ISSUE", label: "Used / issued", hint: "Stock used in the department - reduces the shelf" },
@@ -43,7 +43,11 @@ const MOVES: { value: string; label: string; hint: string }[] = [
 /** The department every Stock tab reads: Pharmacy and each department store (listed even while empty). */
 export function DeptBar({ value, onChange }: { value: string; onChange: (d: string) => void }) {
   const { data } = useStore<Dict>(["departments"], "/inventory/departments");
-  const depts: Dict[] = [{ department: "PHARMACY", name: "Pharmacy" }, ...(data?.departments ?? [])];
+  // each company's books show its own stores; the pharmacy is Royan Hospital's (client, 23 Dec 2026)
+  const depts: Dict[] = [...(data && data.has_pharmacy === false ? [] : [{ department: "PHARMACY", name: "Pharmacy" }]), ...(data?.departments ?? [])];
+  useEffect(() => {
+    if (data && depts.length && !depts.some((d) => d.department === value)) onChange(depts[0].department);
+  }, [data, value]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Big, high-contrast choices (finance, 9 Dec 2026: "make it bolder - the users are older"): every Stock tab follows it.
   const cur = depts.find((d) => d.department === value);
   return (

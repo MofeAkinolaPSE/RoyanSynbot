@@ -12,6 +12,7 @@ department the same way.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import re
 from decimal import Decimal
@@ -49,17 +50,46 @@ def _accounts(conn, entity_id: str, department: str):
     return _account(conn, entity_id, inv), _account(conn, entity_id, use)
 
 
+# Stores another company runs (client, 23 Dec 2026): each company's books show its own store, Royan Hospital's every
+# store. A store's movements post in the books that hold its stock: where it was put in the books, else its company's.
+STORE_COMPANY = {"UROLOGY": "CLF", "SCANCARE": "SCN"}
+
+
+def _entity_code(conn, entity_id: Optional[str]) -> str:
+    e = q1(conn, "SELECT code FROM fin_legal_entities WHERE id::text=%s", (str(entity_id),)) if entity_id else None
+    return (e or {}).get("code") or "RHL"
+
+
 def _is_hospital(conn, entity_id: str) -> bool:
-    """The department stores are Royan's; another company's books (Scancare) do not show them."""
-    e = q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,))
-    return not e or e["code"] == "RHL"
+    return _entity_code(conn, entity_id) == "RHL"
+
+
+def stores_of(conn, entity_id: Optional[str]) -> Optional[List[str]]:
+    """The stores a company's books show: Royan Hospital every one (None), another company only its own."""
+    code = _entity_code(conn, entity_id)
+    return None if code == "RHL" else [d for d, c in STORE_COMPANY.items() if c == code]
+
+
+def for_store(conn, ctx, department: str):
+    """The context a store's movement posts in: the company whose books hold the store's stock."""
+    dept = (department or "").upper()
+    held = q1(conn, """SELECT p.legal_entity_id FROM royan_department_stock s
+                       JOIN fin_products p ON p.sku = s.fin_sku AND p.department = s.department
+                       WHERE s.department=%s AND s.in_books AND s.fin_sku IS NOT NULL LIMIT 1""", (dept,))
+    if held:
+        entity = held["legal_entity_id"]
+    else:
+        e = q1(conn, "SELECT id FROM fin_legal_entities WHERE code=%s", (STORE_COMPANY.get(dept, "RHL"),))
+        entity = e["id"] if e else None
+    if not entity or str(entity) == str(ctx.entity_id):
+        return ctx
+    return dataclasses.replace(ctx, entity_id=str(entity))
 
 
 def overview(conn, entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Every store Royan runs (listed even while empty, so stock can be added), with what is on its shelves. Stock is
-    what is in date; what has expired is given apart, as history (client, 18 Dec 2026)."""
-    if entity_id and not _is_hospital(conn, entity_id):
-        return []
+    """Every store (listed even while empty, so stock can be added), with what is on its shelves - a company's books
+    only its own stores. Stock is what is in date; what has expired is given apart, as history (client, 18 Dec 2026)."""
+    only = stores_of(conn, entity_id) if entity_id else None
     return q(conn, """SELECT st.code AS department, st.name, COALESCE(s.batches,0) AS batches, COALESCE(s.items,0) AS items,
                              COALESCE(s.value,0) AS value, COALESCE(s.expired_value,0) AS expired_value,
                              COALESCE(s.expired_batches,0) AS expired_batches, COALESCE(s.expiring_90_value,0) AS expiring_90_value,
@@ -74,7 +104,8 @@ def overview(conn, entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
                                  COUNT(*) FILTER (WHERE quantity > 0 AND expiry_date < current_date) AS expired_batches,
                                  bool_or(in_books) AS in_books, MAX(updated_at) AS last_movement
                           FROM royan_department_stock WHERE is_active GROUP BY department) s ON s.department=st.code
-                      WHERE st.is_active AND st.code <> 'PHARMACY' ORDER BY st.sort, st.name""")
+                      WHERE st.is_active AND st.code <> 'PHARMACY' AND (%s::text[] IS NULL OR st.code = ANY(%s))
+                      ORDER BY st.sort, st.name""", (only, only))
 
 
 # An item's batches as the people on the shelf need them: in-date stock first, the latest received on top, then what has
@@ -269,6 +300,7 @@ def adjust(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
     s = q1(conn, "SELECT * FROM royan_department_stock WHERE id=%s FOR UPDATE", (stock_id,))
     if not s:
         raise not_found("Department stock", stock_id)
+    ctx = for_store(conn, ctx, s["department"])
     move = str(data.get("move_type") or "").upper()
     if move not in MOVE_TYPES:
         raise invalid(f"Choose what happened: {', '.join(sorted(MOVE_TYPES))}")
@@ -336,6 +368,7 @@ def add_item(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:
         raise invalid("Name the department and the item")
     if dept == "PHARMACY":
         raise invalid("Pharmacy stock is received in Pharmacy › Inventory")
+    ctx = for_store(conn, ctx, dept)
     known = q1(conn, "SELECT bool_or(in_books) b, COUNT(*) n FROM royan_department_stock WHERE department=%s", (dept,))
     in_books = bool(known["b"])
     if not known["n"]:
@@ -553,6 +586,7 @@ def confirm(conn, ctx, department: str, on: Optional[dt.date] = None) -> Dict[st
     (expired batches stay out until written off)."""
     ctx.require("inventory.adjustment.approve")
     dept = department.upper()
+    ctx = for_store(conn, ctx, dept)
     if q1(conn, "SELECT 1 FROM royan_department_stock WHERE department=%s AND in_books LIMIT 1", (dept,)):
         raise FinError("DUPLICATE_RESOURCE", f"{dept.title()} stock is already in the books")
     on = on or dt.date.today()

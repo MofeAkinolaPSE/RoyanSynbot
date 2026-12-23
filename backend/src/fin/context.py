@@ -133,7 +133,7 @@ def build_context(request: Request, conn) -> FinContext:
     if clf and entity == clf:
         from src.services import clinical_access
         if not clinical_access.is_granted(conn, actor):
-            raise FinError("PERMISSION_DENIED", "Clinical Follow-up books are not enabled for your account",
+            raise FinError("PERMISSION_DENIED", "Urology's books are not open to your account. An admin gives the Urology department on User Access.",
                            {"entity": "CLF"})
     rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
     ip = request.client.host if request.client else None

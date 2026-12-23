@@ -38,6 +38,7 @@ import {
   GraduationCap,
   ScrollText,
   HandCoins,
+  Droplets,
 } from "lucide-react";
 
 export type NavChild = {
@@ -138,6 +139,37 @@ const PAGES: NavItem[] = [
     // their account on User Access. The backend enforces the same grant on every request.
     entitlement: "clinical_followup_access",
     tourDescription: "Track outstanding investigations through to final results, see when a patient is ready for call-back (only once every required test is final), record patient contact, and manage ureteral stents and their removal dates.",
+  },
+  // The Urology department (client, 22 Dec 2026): like Scancare, its own desk, bills and books; the same per-person switch.
+  {
+    label: "Urology dashboard",
+    icon: Droplets,
+    href: "/urology",
+    entitlement: "clinical_followup_access",
+    tourDescription: "The urology desk: today's urology patients (red until the doctor sees them, green after), urology's money today, and the follow-ups and stents due. Register and arrive patients here, and change urology's own prices.",
+    tourEssential: true,
+  },
+  {
+    label: "Urology Billing & Cashier",
+    icon: Receipt,
+    href: "/hospital/urology-billing",
+    entitlement: "clinical_followup_access",
+    tourDescription: "Urology's own cashier, the same page as the hospital's: urology's bills (URB-) and receipts (URR-), apart from the hospital's and Scancare's.",
+  },
+  {
+    label: "Urology stock",
+    icon: Boxes,
+    href: "/urology?tab=stock",
+    entitlement: "clinical_followup_access",
+    tourDescription: "Urology's own store: its consumables, what each urology service uses (taken off the shelf by itself when the service is charged), and the pharmacy items urology uses.",
+  },
+  {
+    label: "Urology Books",
+    icon: BookOpen,
+    href: "/finance/books?company=CLF",
+    roles: ["auditor", "admin", "finance", "management"],
+    entitlement: "clinical_followup_access",
+    tourDescription: "Urology's own books in Roy Books: its sales, receipts and ledger, apart from the hospital's.",
   },
   {
     label: "Nursing Station",
@@ -252,6 +284,7 @@ const PAGES: NavItem[] = [
       { label: "Theatre",        href: "/hospital/stores/theatre" },
       { label: "Physiotherapy",  href: "/hospital/stores/physiotherapy" },
       { label: "Central stores", href: "/hospital/stores/central_stores" },
+      { label: "Scancare",       href: "/hospital/stores/scancare" },
     ],
   },
   {
@@ -672,8 +705,13 @@ const SECTIONS: NavItem[] = [
   // Standalone: everything happening across the hospital, for management and the teams that run it.
   { ...page("Hospital Calendar"), roles: ["admin", "management", "ops", "quality_assurance", "hr", "finance"] },
 
-  // A dedicated, entitlement-gated module (not a role folder) — only users granted it on User Access see it.
-  page("Clinical Follow-up"),
+  // The Urology department (client, 22 Dec 2026): its desk, the follow-up and stents, its own cashier and books.
+  // Gated by the per-person switch on User Access (not a role); the backend checks the same switch on every request.
+  folder("Urology", Droplets,
+    "The Urology department: its desk and dashboard, follow-up of investigations and stents, its own billing and cashier, and Urology Books. Only people given the Urology department on User Access see it.",
+    [child("Urology dashboard", { label: "Dashboard" }), child("Clinical Follow-up", { label: "Follow-up & stents" }),
+     child("Urology stock", { label: "Stock" }), child("Urology Billing & Cashier", { label: "Billing & cashier" }), child("Urology Books")],
+    { entitlement: "clinical_followup_access", tourEssential: true }),
   // Scancare in one place: its imaging work and its own cashier (client, 17 Dec 2026)
   folder("Scancare", ScanLine,
     "Everything Scancare: the imaging worklist, reports, referring doctors and their rebates, and Scancare's own billing and cashier.",

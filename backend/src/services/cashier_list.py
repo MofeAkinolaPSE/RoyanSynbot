@@ -16,6 +16,7 @@ CLINICS = {
     "immunisation": "e.visit_purpose = 'immunisation'",
     "antenatal": "(e.visit_purpose = 'antenatal' OR e.clinic_specialty = 'Antenatal')",
     "lab_pharmacy": "e.visit_purpose IN ('lab', 'pharmacy', 'investigation', 'scan')",
+    "urology": "left(lower(e.clinic_specialty), 6) = 'urolog'",     # the Urology department's own cashier (22 Dec 2026)
 }
 
 

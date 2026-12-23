@@ -31,7 +31,9 @@ const Login = () => {
       await login(email, password);
       navigate("/", { replace: true });
     } catch (e: any) {
-      setError(/temporary password/i.test(e?.message ?? "") ? e.message : "Invalid email or password. Please try again.");
+      setError(/temporary password/i.test(e?.message ?? "") ? e.message
+        : email.includes("@") ? "Invalid email or password. Please try again."
+        : "Invalid username or password. Sign in with your email unless an admin let you use your username.");
     } finally {
       setBusy(false);
     }
@@ -263,8 +265,13 @@ const Login = () => {
                 <label className="text-xs font-semibold uppercase tracking-wide text-white/50">
                   Email
                 </label>
+                {/* text, not email: a person given "Sign in with the username alone" types just that (22 Dec 2026) */}
                 <Input
-                  type="email"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
                   placeholder="you@royanhospital.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}

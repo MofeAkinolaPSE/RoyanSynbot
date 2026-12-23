@@ -24,14 +24,14 @@ export function useMissingPrices(enabled = true) {
   return useQuery({ queryKey: ["missing-prices"], queryFn: () => api.hospital.coverage.missingPrices(), enabled, staleTime: 60_000, retry: false });
 }
 
-function Line({ r, canChange }: { r: any; canChange: boolean }) {
+export function Line({ r, canChange }: { r: any; canChange: boolean }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const has = Number(r.price) > 0;
   const [v, setV] = useState("");
   const save = useMutation({
     mutationFn: () => api.hospital.coverage.setPrice(r.kind, r.id, Number(v)),
-    onSuccess: () => { toast({ title: `${r.name}: ${naira(v)}`, description: "New bills use this price." }); setV(""); for (const k of ["missing-prices", "find-prices", "service-price-list", "visit-purposes", "lab-catalog", "vaccine-prices"]) void qc.invalidateQueries({ queryKey: [k] }); },
+    onSuccess: () => { toast({ title: `${r.name}: ${naira(v)}`, description: "New bills use this price." }); setV(""); for (const k of ["missing-prices", "find-prices", "service-price-list", "urology-prices", "visit-purposes", "lab-catalog", "vaccine-prices"]) void qc.invalidateQueries({ queryKey: [k] }); },
     onError: (e: any) => toast({ title: "Price not saved", description: e?.message, variant: "destructive" }),
   });
   return (

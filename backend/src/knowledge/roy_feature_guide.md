@@ -674,7 +674,7 @@ id: hmo
 menu: Roy Books > HMO & Coverage
 route: /hospital/hmo
 roles: admin, auditor, finance, hmo, management
-keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, pre-authorisation, preauthorization, approval, hmo rules, nhis, hmo desk, not covered, covered, hmo approval, request approval, authorisation code, authorization code, claims form, claim form, services check, hmo declined, hmo approved, hmo price, hmo terms, hmo code, what does the hmo pay, hmo own name
+keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, pre-authorisation, preauthorization, approval, hmo rules, nhis, hmo desk, not covered, covered, hmo approval, request approval, authorisation code, authorization code, claims form, claim form, services check, hmo declined, hmo approved, hmo price, hmo terms, hmo code, what does the hmo pay, hmo own name, month-end claims, month end claims, end of month claims, monthly claims, submit claims, send claims to hmo, claims schedule, claims list, hmo bills for the month, mark as sent, take back claims
 
 - **Once the patient signs, the claim is settled.** Nobody confirms it again: the visit moves to **Signed** on the HMO Desk with what was billed and what the HMO owes.
 - **Earlier visits not signed for**: when the patient signs, those visits are listed with a tick on each. The same signature goes on the ones left ticked.
@@ -696,6 +696,7 @@ keywords: hmo, insurance, coverage, cover, plan, hmo plan, tariff, hmo tariff, p
 - **HMO bills use the HMO's agreed price** for consultations, procedures, lab tests and rooms; with no agreed price, our list price. Drugs are at the pharmacy's price and scans at Scancare's. **Not covered** in the terms: the patient pays, at our list price, and it stays off the claim.
 - **What the HMO covers** for one patient: the front desk form (HMO / Insurance), the doctor's **Orders** tab, the HMO Desk and the patient's HMO page. It lists what is not covered; type a service to see its price.
 - **Only the patient signs the claims form.** The pharmacist's confirmation is a click: who and when is kept on record, and nothing of theirs prints on the form.
+- **Month-end claims** (HMO Desk & Coverage > **Month-end claims**): choose the month and the company (Royan, Scancare or Urology) to see every HMO's patients, visits and what it owes. Open an HMO for its list: date, patient, card number, diagnosis, services, bill, authorisation code and amount. **Print the list** (on the letterhead, with a total and signature lines), **Download for Excel**, **Print the claims forms**, then **Mark as sent** (only visits the patient signed for, unless you tick the others too). The claims then follow under Billing & Cashier > HMO Claims > **Claims sent** (approved, paid). **Take back** undoes Mark as sent while the HMO has not answered. **Not sent from earlier months** lists what is left from before. A visit counts in the month the patient came.
 
 ## Quality & Safety
 id: quality-safety
@@ -876,7 +877,7 @@ id: admin-users
 menu: Users & Access > User Access / Staff Registrations / Audit Log
 route: /admin/users, /admin/registrations
 roles: admin
-keywords: user access, new user, create account, add user, staff account, role, change role, permissions, access, pages, page access, which pages, role template, untick page, hide page, give a page, reset password, forgot password, password, staff registration, approve registration, approve staff, reject registration, sign up, register account, duplicate staff, hr record, link login, already in hr, approve, registered, registration, approve doctor, new staff, onboarding staff, send sign-in details, send login details, email password, login details, scancare books access, roy books access, who can see the books
+keywords: user access, sign in with username, username login, login with username, username only, new user, create account, add user, staff account, role, change role, permissions, access, pages, page access, which pages, role template, untick page, hide page, give a page, reset password, forgot password, password, staff registration, approve registration, approve staff, reject registration, sign up, register account, duplicate staff, hr record, link login, already in hr, approve, registered, registration, approve doctor, new staff, onboarding staff, send sign-in details, send login details, email password, login details, scancare books access, roy books access, who can see the books
 
 - New staff account: **User Access**, then **New user**. Tick their role (e.g. Doctor): every page that role opens is ticked for you under **Pages they can open**. Untick a page to keep it out of their menu, or tick another page to give it to them as well (that adds the role that opens it, and only that page is ticked). **Reset to the role template** puts the role's pages back. Someone who does two jobs gets both roles. A reason is required.
 - **Send sign-in details** emails the person their sign-in address and their password - to their personal email from HR, or the work email. The app's address is not in the email: staff open the app from the shortcut IT set up. IT types the password; it is saved only if the email was accepted, so a failed send never locks anyone out. Sending signs them out everywhere else. Use it again to reset a forgotten password.
@@ -888,6 +889,7 @@ keywords: user access, new user, create account, add user, staff account, role, 
 - The QA officer needs the **quality_assurance** role for the Quality pages; the stores team needs **store**.
 - Forgotten password (non-admins): ask an administrator.
 - **Automatic sign-out**: after 20 minutes without use Roy asks **Are you still there?**, then signs the person out. Change the time, or choose **Never**, at **Sign people out when nobody has used Roy for** on User Access. The signing tablet stays signed in.
+- **Sign in with the username alone**: User Access > **Edit** > **Signing in**. Switched on, that person may type just the part of their email before the @ on the sign-in page (the password stays the same); everyone else signs in with their email. Two people with the same username cannot both have it.
 - **Finance books**: User Access > **Edit** > **Finance books** has a switch for **Roy Books** and one for **Scancare Books**. A person sees and can switch to only the books that are on. Until you change it, admin and management have both and everyone else has Roy Books only.
 
 ## Administration: system tools
@@ -1035,7 +1037,7 @@ id: department-stores
 menu: Department Stores > Overview / Laboratory / Immunisation / Urology / Ward / Theatre / Physiotherapy / Central stores
 route: /hospital/stores, /hospital/stores/:dept
 roles: finance, admin, management, pharmacist, nurse, lab, store, auditor, ops
-keywords: department store, department stores, store, stores, lab store, ward store, theatre store, immunisation store, central store, consumables, reagents, quick add, add item, receive delivery, supplier invoice, used, issued, count, stock count, counted, expired, expired or finished, write off, prompt reorder, in the books, bin card, who was it used for, used for which patient, usage report, newest batch
+keywords: what services use, service uses, items a service uses, taken off automatically, automatic stock, smart usage, at the pharmacy, pharmacy items for department, ours, not ours, scancare store, urology stock, department store, department stores, store, stores, lab store, ward store, theatre store, immunisation store, central store, consumables, reagents, quick add, add item, receive delivery, supplier invoice, used, issued, count, stock count, counted, expired, expired or finished, write off, prompt reorder, in the books, bin card, who was it used for, used for which patient, usage report, newest batch
 
 - A store opens as a **List** of every item it keeps, with **Receive / Adjust**, **Edit** and **Reorder** on each row; **Cards** shows the same as cards.
 - **Overview** lists every store with what is in date on its shelves, what expires within 90 days and whether it is in the books. Click a store to open it.
@@ -1048,18 +1050,41 @@ keywords: department store, department stores, store, stores, lab store, ward st
 - **In stock** lists only what is on the shelf and in date; only that counts in the store's value and in finance. **Expired or finished** keeps the rest as history: press **Receive** there when a new delivery comes and the item is back in stock, or open an expired batch to write it off (**Adjust**, **Expired**) or correct a wrong date.
 - **Prompt reorder** on a low item raises a reorder that Procurement sees on **By store**.
 - **In the books**: finance puts a counted store in the books (Roy Books > Stock); from then every movement posts automatically.
+- **What services use** (every store but the laboratory, whose tests have Tests and items): choose a service and the items it uses from the store, and how many. Each time the service is charged to a patient, the items come off the shelf by themselves (the batch that expires first) and show under **Who it was used for**; if the charge is taken off the bill or the bill is voided, they go back. Charges made before an item was added are left as they are. **Remove** stops it.
+- **At the pharmacy**: the pharmacy items the department uses, with how many the pharmacy has, the price and how many were given in 30 days. Roy suggests them (given to patients on a ward, named like theatre, urology or vaccine things, on the department's old Hope store list); press **Ours** to keep one, **Not ours** to remove it, or type 3 letters to add one. The pharmacy still keeps and gives them out.
+- **Which books**: Roy Books > Stock shows a company's own stores: Royan Hospital the pharmacy and every store, Urology urology's store, Scancare the **Scancare** store. Urology's and Scancare's stock movements post in their own books.
 - Guided walkthrough: **Show me how** > Receive, use and count stock.
+
+## Urology department (desk, bills and books)
+id: urology-desk
+menu: Urology > Dashboard, Follow-up & stents, Billing & cashier, Urology Books (only for accounts given the Urology department)
+route: /urology, /hospital/urology-billing, /finance/books?company=CLF
+roles: everyone
+keywords: urology, urology department, urology desk, urology dashboard, urologist, urology patient, urology tag, urology bill, urology receipt, URB, URR, urology billing, urology cashier, urology books, urology prices, arrive at urology, register at urology
+
+- Urology runs like Scancare: every patient keeps the same Royan hospital number; a patient registered at urology carries the **Urology** tag. Urology has its own bills (**URB-**) and receipts (**URR-**) and its own books (**Urology Books**, company CLF), apart from the hospital's and Scancare's.
+- Switched on per person on **User Access** (**Urology department**), not a role. Even an administrator sees it only once it is on for their account.
+- **Dashboard** (/urology): **Today** (arrived, not seen yet, with the doctor, results to read, seen), **Urology's money today** (billed, taken, still owed) and **Follow-up & stents** (overdue stents, stents due this week, awaiting and overdue investigations, ready for doctor review, patients to contact, unable to reach, completed this week). Each follow-up box opens its list. **Today's patients** lists every urology patient, red until the doctor begins and green after.
+- **Register a patient** (new patients, with the urology tag) and **Arrive a patient** (patient, who pays, doctor with urology doctors first, what they came for). The main front desk does both too: tick **A urology patient** when registering, and choose the Urology clinic when arriving.
+- What urology bills: the urology consultations and urology's procedures and services go on urology's bill; the registration fee and everything else (lab, scans, drugs) stay on the hospital's. The patient card is for hospital services, so urology bills are paid directly.
+- **Urology's prices** (tab on the dashboard): urology's services at the prices already on the list. Whoever has the Urology department types a new price and presses Save; new bills use it. An admin (or **Can change all prices**) chooses **Which services are urology's**.
+- **Billing & cashier** (/hospital/urology-billing): the hospital's cashier page for urology's own bills: Bills, HMO Claims, Patient Account, Awaiting Generation (urology visits) and End of day. On the hospital's Billing & Cashier, **Urology bills** is a choice in the company list.
+- **Urology's stock**: the dashboard's **Urology's stock** tab (Urology > **Stock** in the menu) is urology's own store, the same as Department Stores > Urology. Under **What services use**, say what each urology service uses: it comes off the shelf by itself when the service is charged. Urology's stock is in Urology's books.
 
 ## Clinical Follow-up (granted module)
 id: clinical-followup
-menu: Clinical Follow-up (only for accounts it is switched on for)
+menu: Urology > Follow-up & stents (only for accounts given the Urology department)
 route: /clinical-followup
 roles: everyone
 keywords: clinical follow-up, follow up, follow-up episode, call back, call-back, ready for call back, outstanding investigations, stent, stents, stent registry, stent removal, ureteral stent
 
-- Switched on per person on **User Access** - not a role. Even an administrator sees it only once it is turned on for their account.
+- Now part of the **Urology department** (Urology > Follow-up & stents), switched on per person on **User Access** - not a role. Even an administrator sees it only once it is turned on for their account.
 - **Follow-ups**: an episode is one planned follow-up that depends on several investigations. It stays **Waiting** until every required test is final, then moves to **Ready** for call-back by itself. **New follow-up** starts one. **Contact early…** needs a reason and is recorded; **Log contact**, **Complete**, **Notify patient**.
-- **Stent registry**: each stent with side, size, insertion and planned removal; due-soon and overdue stents are flagged.
+- **Add tests and scans** (on a follow-up, **Add**): **Ordered at Royan** lists the patient's lab tests and scans ordered on their visits (last week's are ticked); each completes by itself when the laboratory verifies the result or Scancare reports the scan. Not ordered yet: order it on the visit (Order lab or Order scan) and it shows there. **Done elsewhere**: search and pick several; each waits until its result is entered with **Result** when the patient brings it. **Result expected by** sets the date; a test past it shows **Late** in red and counts as an overdue investigation on the urology dashboard.
+- **Unable to reach**: the follow-ups whose last call was not answered or a wrong number. They stay outstanding until the patient is reached.
+- **The doctor is emailed** when every required result is final, or a final result is amended: the hospital number and the follow-up's title, never the name.
+- **Add to follow-up** on the patient's page and on the urology dashboard's list: tests and results to follow up, or a stent to remove or change.
+- **Stent registry**: each stent with side, size, insertion and planned removal; **Due today**, due-soon and overdue stents are flagged.
 - Settings (admin): stent reminder days, signed off clinically.
 
 ## Things the system does not do
@@ -1112,6 +1137,15 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Receiving stock**: the expiry typed with a delivery replaces the batch's old one, in the books too. A drug card shows **Latest delivery exp** beside the nearest expiry when an older batch is still on the shelf. The same quantity of the same item received again within a day asks first (OK only for a second delivery). Adding a drug already on file, even one taken off the list, puts the stock on it and brings it back on the list.
+- **Vitals**: height, and the **BMI** worked out from the weight and height. In Queue & Flow the vitals window has **Taken by**: the nurse signed in, or choose another nurse once for that sign-in; that nurse is named on the vitals and as the patient's nurse.
+- **Urology**: **Arrive a patient** has urology's services to press (billed on urology's bill) and a doctor search; **New follow-up** has the usual titles to press; User Access has the **Urologist** and **Urology desk** job templates, which switch the Urology department on.
+- **Dashboards clear themselves**: an admission request closes once the patient is in a bed or the visit is over; a decided discount leaves the inbox; **On the ward in Hope** drops confirmed patients (an hour to undo). The side panel shows the latest diagnosis. Appointments > **Show me how** explains the doctors' rota.
+- **Department stores tied to the work**: **What services use** takes a service's items off the store's shelf when it is charged (urology's stock is on the urology dashboard and Urology > Stock); **At the pharmacy** shows each department the pharmacy items it uses; Roy Books > Stock shows each company its own stores.
+- **Month-end claims**: HMO Desk & Coverage > **Month-end claims** puts together each HMO's month (patients, bills, total) to print, download for Excel and mark as sent.
+- **Sign in with the username alone**: an admin switches it on for a person at User Access > **Edit** > **Signing in**; that person can then type just the part of their email before the @ when signing in.
+- **Urology follow-up**: **Add** on a follow-up takes several tests at once: **Ordered at Royan** (they complete by themselves when the result is ready) or **Done elsewhere** (enter the result when it comes), each with **Result expected by**; late ones show **Late**. New lists: **Unable to reach** and stents **Due today**. The doctor is emailed when every result is in. **Add to follow-up** is on the patient's page and the urology dashboard.
+- **The Urology department**: a **Urology** folder in the menu (for people given the Urology department on User Access) with its **Dashboard**, **Follow-up & stents**, **Billing & cashier** and **Urology Books**. Urology has its own bills (URB-) and receipts (URR-), like Scancare; patients keep their Royan number, with the Urology tag when registered there. Register and arrive patients on the dashboard or at the main front desk; urology changes its own prices on **Urology's prices**.
 - **Take off the registration fee at any time**: Take off registration fee on the ticket just issued, after Check in on Booked today, or on the bill at Billing & Cashier, for any patient and visit until money is received. The rest of the bill stays; it is not charged on the next visit.
 - **Nurses remove a wrongly ordered test**: on the ward's Charges, Remove beside the test takes it off the record and the bill, until the laboratory puts a result on it.
 - **Changing prices**: only an admin, or someone given **Can change all prices** on User Access, changes a price: the price lists and a price typed on a bill or a charge. Cashiers bill at the list's price. The **Prices** column on User Access shows each login: All prices, Own list or No. Press it (or Edit): **Changing prices** is the first box. Switch **Can change all prices** off or on, for anyone including admins; laboratory, pharmacy, Scancare, store and vaccine staff also have **Can change their department's own prices**, on to start with. Press **Save changes** with a reason. Finance and management have all prices to start with.

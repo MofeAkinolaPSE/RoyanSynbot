@@ -696,9 +696,13 @@ export const api = {
     /** Role-scoped landing summary (403 if not entitled). */
     summary: () => fetchRaw<any>("/clinical-followup/summary"),
     dashboard: () => fetchRaw<any>("/clinical-followup/dashboard"),
+    /** The urology desk (22 Dec 2026): today's urology patients, urology's money today, and the follow-up tiles. */
+    urologyToday: () => fetchRaw<any>("/clinical-followup/urology/today"),
     patients: {
       search: (q: string) => fetchRaw<{ patients: any[] }>(`/clinical-followup/patients/search?q=${encodeURIComponent(q)}`),
       summary: (id: number | string) => fetchRaw<any>(`/clinical-followup/patients/${id}/summary`),
+      /** The patient's lab tests and scans ordered at Royan (last four months), for a follow-up. */
+      royanOrders: (id: number | string) => fetchRaw<{ orders: any[] }>(`/clinical-followup/patients/${id}/royan-orders`),
     },
     staff: () => fetchRaw<{ staff: Array<{ id: string; email: string; roles: string[] }> }>("/clinical-followup/staff"),
     stents: {
@@ -725,6 +729,9 @@ export const api = {
         sendJson<any>("/clinical-followup/episodes", "POST", body),
       addInvestigation: (episodeId: number | string, body: { type: string; test_name: string; test_code?: string; required_for_readiness?: boolean; priority?: string }) =>
         sendJson<any>(`/clinical-followup/episodes/${episodeId}/investigations`, "POST", body),
+      /** Several at once (22 Dec 2026): Royan's own orders (complete by themselves) or tests done elsewhere. */
+      addInvestigations: (episodeId: number | string, items: Array<{ type: string; test_name: string; source_table?: string; source_id?: number; done_outside?: boolean; expected_by?: string; required_for_readiness?: boolean }>) =>
+        sendJson<any>(`/clinical-followup/episodes/${episodeId}/investigations/batch`, "POST", { items }),
       review: (episodeId: number | string, body: { outcome: string; notes?: string }) =>
         sendJson<any>(`/clinical-followup/episodes/${episodeId}/review`, "POST", body),
       contact: (episodeId: number | string, body: { method: string; outcome: string; notes?: string; next_action_at?: string }) =>
@@ -1816,6 +1823,14 @@ export const api = {
         return fetchRaw<any>('/billing_hospital/claims' + (qs.toString() ? '?' + qs : ''));
       },
       updateClaim: (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/claims/' + id, 'PATCH', p),
+      /** HMO month-end claims (22 Dec 2026): each HMO's month, one HMO's schedule, mark it sent, take it back. */
+      hmoMonth: (month: string, entity: string) => fetchRaw<any>(`/billing_hospital/hmo-month?month=${month}&entity=${entity}`),
+      hmoMonthLines: (hmoId: number, month: string, entity: string) =>
+        fetchRaw<any>(`/billing_hospital/hmo-month/${hmoId}?month=${month}&entity=${entity}`),
+      hmoMonthSend: (hmoId: number, p: { month: string; entity: string; include_unsigned: boolean; note?: string }) =>
+        sendJson<any>(`/billing_hospital/hmo-month/${hmoId}/send`, 'POST', p),
+      hmoMonthTakeBack: (hmoId: number, p: { month: string; entity: string; reason: string }) =>
+        sendJson<any>(`/billing_hospital/hmo-month/${hmoId}/take-back`, 'POST', p),
       getStats: (params?: { entity?: string }) => {
         const qs = new URLSearchParams();
         if (params?.entity && params.entity !== 'ALL') qs.set('entity', params.entity);
@@ -2057,11 +2072,12 @@ export const api = {
         fetchRaw<any>('/coverage/hmos/' + hmo_id + '/plans' + (activeOnly ? '' : '?active_only=false')),
       createPlan: (hmo_id: number | string, p: Record<string, any>) =>
         sendJson<any>('/coverage/hmos/' + hmo_id + '/plans', 'POST', p),
-      services: (params?: { category?: string; q?: string; limit?: number } | string) => {
+      services: (params?: { category?: string; q?: string; limit?: number; company?: 'UROLOGY' } | string) => {
         // Legacy call sites passed a bare category string.
         const p = typeof params === 'string' ? { category: params } : (params ?? {});
         const qs = new URLSearchParams();
         if (p.category) qs.set('category', p.category);
+        if (typeof params !== 'string' && params?.company) qs.set('company', params.company);
         if (p.q) qs.set('q', p.q);
         if (p.limit) qs.set('limit', String(p.limit));
         const s = qs.toString();

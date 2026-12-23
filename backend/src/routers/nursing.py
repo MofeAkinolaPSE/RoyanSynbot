@@ -67,6 +67,7 @@ class VitalsCreate(BaseModel):
     gcs: Optional[int] = Field(None, ge=3, le=15)   # Glasgow Coma Scale
     blood_glucose: Optional[float] = None     # mmol/L
     notes: Optional[str] = None
+    taken_by: Optional[str] = None            # royan_staff id of the nurse who took them, when not the one signed in
 
     model_config = {"extra": "ignore"}
 
@@ -125,6 +126,17 @@ def record_vitals(payload: VitalsCreate, user=Depends(verify_jwt)):
         data["bmi"] = round(data["weight"] / (h_m ** 2), 1)
 
     data["recorded_by"] = user.get("sub") or "system"
+    taken_by = data.pop("taken_by", None)
+    if taken_by:
+        # the vitals room: the nurse named in the window took them (nurses, 23 Dec 2026), and is shown as who did
+        try:
+            s = db.table("royan_staff").select("user_id,full_name").eq("id", taken_by).limit(1).execute().data
+            if s and s[0].get("user_id"):
+                data["recorded_by"] = str(s[0]["user_id"])
+            elif s:
+                data["notes"] = "; ".join(x for x in (data.get("notes"), f"Taken by {s[0].get('full_name')}") if x)
+        except Exception:
+            logger.exception("taken_by lookup failed")
 
     try:
         result = db.table(TABLE_VITALS).insert(data).execute()

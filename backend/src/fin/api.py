@@ -915,10 +915,15 @@ def get_debit_note(dn_id: str, request: Request):
 
 @router.get("/inventory/departments")
 def department_stock_overview(request: Request):
-    """Stock by department: the pharmacy (in the books) and every other department store."""
+    """Stock by department: the pharmacy (in the books) and every other department store - a company's books only its
+    own stores, and the pharmacy only in Royan Hospital's (client, 23 Dec 2026)."""
     from src.fin import dept_stock
-    return _run(request, lambda c, x: {"departments": dept_stock.overview(c, x.entity_id),
-                                       "pharmacy": reports.stock_position(c, x.entity_id)}, "inventory.view")
+
+    def run(c, x):
+        hospital = dept_stock.stores_of(c, x.entity_id) is None
+        return {"departments": dept_stock.overview(c, x.entity_id), "has_pharmacy": hospital,
+                "pharmacy": reports.stock_position(c, x.entity_id) if hospital else None}
+    return _run(request, run, "inventory.view")
 
 
 @router.get("/inventory/departments/{department}/usage")

@@ -43,7 +43,15 @@ def _written(text: str) -> str:
 
 def of_patient(conn, patient_id: int, limit: int = 4) -> List[Dict[str, Any]]:
     """The patient's last diagnoses, newest visit first, the same words only once."""
-    visits = q(conn, "SELECT id, created_at, consulting_doctor, status FROM royan_encounters WHERE patient_id = %s ORDER BY created_at DESC LIMIT 25", (patient_id,))
+    # only the visits that have a diagnosis somewhere: a patient's last 25 visits can all be bills and pharmacy sales brought
+    # over from Hope, which hid the diagnosis from the side panel (admin, 23 Dec 2026)
+    visits = q(conn, """SELECT e.id, e.created_at, e.consulting_doctor, e.status FROM royan_encounters e
+                         WHERE e.patient_id = %s
+                           AND (length(trim(COALESCE(e.diagnosis_notes, ''))) > 2
+                                OR EXISTS (SELECT 1 FROM royan_clinical_diagnoses d WHERE d.encounter_id = e.id)
+                                OR EXISTS (SELECT 1 FROM royan_encounter_notes n WHERE n.encounter_id = e.id
+                                           AND (cardinality(n.icd10_codes) > 0 OR length(trim(COALESCE(n.assessment, ''))) > 2)))
+                         ORDER BY e.created_at DESC LIMIT 25""", (patient_id,))
     found = on_visits(conn, [v["id"] for v in visits])
     out, said = [], set()
     for v in visits:

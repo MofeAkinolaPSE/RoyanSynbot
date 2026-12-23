@@ -74,8 +74,12 @@ def fin_batch_for_ops(conn, entity_id: str, sku: str, ops_batch_id: Any, batch_n
                       expiry_date: Any = None) -> Optional[str]:
     """The Roy Books batch that mirrors a pharmacy batch (created and linked on first use)."""
     if ops_batch_id:
-        b = q1(conn, "SELECT id FROM fin_batches WHERE legal_entity_id=%s AND ops_batch_id=%s", (entity_id, int(ops_batch_id)))
+        b = q1(conn, "SELECT id, expiry_date FROM fin_batches WHERE legal_entity_id=%s AND ops_batch_id=%s", (entity_id, int(ops_batch_id)))
         if b:
+            # the shelf's expiry is the batch's: a new delivery's date reaches the books too (pharmacy, 23 Dec 2026)
+            exp = expiry_date if isinstance(expiry_date, dt.date) or expiry_date is None else _date(expiry_date)
+            if exp and b["expiry_date"] != exp:
+                ex(conn, "UPDATE fin_batches SET expiry_date=%s WHERE id=%s", (exp, b["id"]))
             return str(b["id"])
         ob = q1(conn, "SELECT batch_number, expiry_date FROM royan_inventory_batches WHERE id=%s", (int(ops_batch_id),))
         if ob:
@@ -514,7 +518,7 @@ def ensure_clinical_entity(conn, ctx, cutover: Optional[dt.date] = None) -> Dict
     from src.fin import periods
     ctx.require("finance.settings.edit")
     org = q1(conn, "SELECT o.code, o.name FROM fin_organizations o JOIN fin_legal_entities e ON e.organization_id=o.id ORDER BY e.created_at LIMIT 1")
-    ent = setup.ensure_entity(conn, org_code=org["code"], org_name=org["name"], entity_code="CLF", entity_name="Clinical Follow-up")
+    ent = setup.ensure_entity(conn, org_code=org["code"], org_name=org["name"], entity_code="CLF", entity_name="Urology")
     created = not q1(conn, "SELECT 1 FROM fin_accounts WHERE legal_entity_id=%s LIMIT 1", (ent["id"],))
     if created:
         ex(conn, "SELECT fin_seed_hospital_template(%s, %s)", (ent["id"], (cutover or dt.date.today()).year))
@@ -525,8 +529,8 @@ def ensure_clinical_entity(conn, ctx, cutover: Optional[dt.date] = None) -> Dict
         if not q1(conn, "SELECT 1 FROM fin_fiscal_years WHERE legal_entity_id=%s AND start_date=%s", (ent["id"], dt.date(y, 1, 1))):
             from src.fin.context import system_context
             periods.create_fiscal_year(conn, system_context(conn, entity_id=str(ent["id"]), actor=ctx.actor_id), dt.date(y, 1, 1))
-    audit.record(conn, ctx, "COMPANY_SET_UP", "legal_entity", ent["id"], ref="Clinical Follow-up", metadata={"created": created, "cutover": str(cut)})
-    return {"entity_id": str(ent["id"]), "code": "CLF", "name": "Clinical Follow-up", "created": created, "cutover": cut}
+    audit.record(conn, ctx, "COMPANY_SET_UP", "legal_entity", ent["id"], ref="Urology", metadata={"created": created, "cutover": str(cut)})
+    return {"entity_id": str(ent["id"]), "code": "CLF", "name": "Urology", "created": created, "cutover": cut}
 
 
 # Where each kind of record comes from and which dates it covers - so finance can see what is in the system and where

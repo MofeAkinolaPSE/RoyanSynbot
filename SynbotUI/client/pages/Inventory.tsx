@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { DrugInventoryCard, type DrugCard } from "@/components/pharmacy/DrugInventoryCard";
 import { InventoryDrugPanel } from "@/components/pharmacy/InventoryDrugPanel";
-import { StockKindChoice, SupplierInvoiceFields, afterReceive, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
+import { StockKindChoice, SupplierInvoiceFields, afterReceive, askIfRepeat, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
 import { elapsed } from "@/components/pharmacy/pharmacy-shared";
 import { ExpiredStockTab } from "@/components/pharmacy/ExpiredStockTab";
 import { InventoryReportTab } from "@/components/pharmacy/InventoryReportTab";
@@ -199,7 +199,8 @@ export default function Inventory() {
   };
 
   const addDrugMut = useMutation({
-    mutationFn: () => api.hospital.pharmacy.inventory.addDrug({
+    mutationFn: () => askIfRepeat((repeat_ok) => api.hospital.pharmacy.inventory.addDrug({
+      repeat_ok,
       generic_name: drugForm.generic_name,
       brand_name: drugForm.brand_name || undefined,
       category: drugForm.category,
@@ -217,9 +218,13 @@ export default function Inventory() {
       selling_price: Number(drugForm.selling_price) || undefined,
       manufacture_date: drugForm.manufacture_date || undefined,
       ...invoicePayload(invoice),
-    }),
+    })),
     onSuccess: async (r: any) => {
-      toast({ title: "Drug added" });
+      // the name was already on file (maybe taken off the list): the stock went to it, and it is on the list again
+      toast(r?.existing
+        ? { title: `Already on file: ${r.drug?.generic_name ?? "this drug"}`,
+            description: r.reactivated ? "It had been taken off the list. It is back, with this stock added to it." : "This stock was added to it, not to a new drug." }
+        : { title: "Drug added" });
       await afterReceive(r, invoice.file, invoiceNotify);
       setInvoice(emptyInvoice());
       setAddDrugOpen(false);
@@ -231,7 +236,8 @@ export default function Inventory() {
   });
 
   const receiveExistingDrugMut = useMutation({
-    mutationFn: () => api.hospital.pharmacy.inventory.receiveBatch(matchedDrug.id, {
+    mutationFn: () => askIfRepeat((repeat_ok) => api.hospital.pharmacy.inventory.receiveBatch(matchedDrug.id, {
+      repeat_ok,
       batch_number: drugForm.batch_number,
       quantity_received: Number(drugForm.quantity_received),
       unit_cost: drugForm.unit_cost ? Number(drugForm.unit_cost) : undefined,
@@ -240,7 +246,7 @@ export default function Inventory() {
       selling_price: Number(drugForm.selling_price) || undefined,
       manufacture_date: drugForm.manufacture_date || undefined,
       ...invoicePayload(invoice),
-    }),
+    })),
     onSuccess: async (r: any) => {
       toast({ title: "Stock added", description: `${matchedDrug.generic_name} restocked — on-hand quantity updated.` });
       await afterReceive(r, invoice.file, invoiceNotify);
@@ -564,7 +570,7 @@ export default function Inventory() {
                       onMouseDown={() => selectMatchedDrug(d)}
                       className="w-full text-left px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground"
                     >
-                      <div className="font-medium">{d.generic_name}</div>
+                      <div className="font-medium">{d.generic_name}{d.is_active === false && <span className="ml-1 text-xs font-normal text-amber-600">(taken off the list: choosing it puts it back)</span>}</div>
                       <div className="text-xs text-muted-foreground">
                         {[d.brand_name, d.strength, d.code].filter(Boolean).join(" · ")}
                       </div>
