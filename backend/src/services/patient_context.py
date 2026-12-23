@@ -35,7 +35,8 @@ _LAB_COLS   = "id,patient_id,encounter_id,test_name,status,ordered_at,urgency,sa
 _RX_COLS    = "id,patient_id,encounter_id,drug_name,dosage,frequency,duration,route,quantity,unit,special_instructions,status,prescribed_at,dispensed_at,prescribed_by,external_source,external_id"
 _BILL_COLS  = "id,patient_id,encounter_id,bill_number,subtotal,patient_balance,status,billed_at,payment_method,notes,external_source,external_id"
 _RAD_COLS   = "id,patient_id,encounter_id,test_name,modality,body_part,status,urgency,ordered_at,reported_at,impression,external_source,external_id"
-_VITAL_COLS = "id,patient_id,encounter_id,temperature,pulse,respiratory_rate,bp_systolic,bp_diastolic,spo2,weight,height,bmi,gcs,pain_score,blood_glucose,notes,recorded_by,recorded_at"
+_VITAL_COLS = ("id,patient_id,encounter_id,temperature,pulse,respiratory_rate,bp_systolic,bp_diastolic,spo2,weight,height,bmi,gcs,pain_score,blood_glucose,notes,recorded_by,recorded_at,"
+               "external_source,corrected_at,corrected_by,correction_reason")
 _NOTE_COLS  = ("id,encounter_id,patient_id,note_type,note_title,content,"
                "subjective,objective,assessment,plan,icd10_codes,vitals_id,"
                "author_id,author_name,signed_by,signed_at,external_source,created_at,updated_at,care_setting")

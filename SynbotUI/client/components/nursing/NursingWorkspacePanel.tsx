@@ -1,3 +1,4 @@
+import { EditVitals, VitalsCorrected } from "@/components/nursing/EditVitals";
 import { Mrn } from "@/components/shared/Mrn";
 import { bmiOf } from "@/lib/bmi";
 import { Fragment, useState } from "react";
@@ -434,6 +435,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                         <TableHead className="text-xs">BP</TableHead>
                         <TableHead className="text-xs">SpO₂</TableHead>
                         <TableHead className="text-xs">Pain</TableHead>
+                        <TableHead className="w-0" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -445,6 +447,7 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                           <TableCell className="text-xs font-mono">{v.bp_systolic != null ? `${v.bp_systolic}/${v.bp_diastolic}` : "—"}</TableCell>
                           <TableCell className={cn("text-xs font-semibold", Number(v.spo2) < 95 ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>{v.spo2 != null ? `${v.spo2}%` : "—"}</TableCell>
                           <TableCell><PainBadge score={v.pain_score} /></TableCell>
+                          <TableCell className="text-right"><EditVitals vitals={v} onSaved={invalidateVitals} /><VitalsCorrected v={v} className="block whitespace-nowrap" /></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

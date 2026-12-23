@@ -5,6 +5,7 @@
  * press and nothing has an order to it - no emergency goes by the book, so it suggests and records but never holds
  * anybody back.
  */
+import { EditVitals } from "@/components/nursing/EditVitals";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -229,7 +230,7 @@ export function EmergencyBoard({ id, side }: { id: string; side?: boolean }) {
               )}
               {v && (
                 <p><b>Vitals {clock(v.at)}</b> {[v.bp_systolic && `BP ${v.bp_systolic}/${v.bp_diastolic ?? "?"}`, v.pulse && `pulse ${v.pulse}`, v.spo2 && `SpO2 ${v.spo2}%`, v.respiratory_rate && `breathing ${v.respiratory_rate}`,
-                  v.temperature && `temp ${v.temperature}`, v.gcs && `GCS ${v.gcs}`, v.blood_glucose && `glucose ${v.blood_glucose}`].filter(Boolean).join(" · ")}</p>
+                  v.temperature && `temp ${v.temperature}`, v.gcs && `GCS ${v.gcs}`, v.blood_glucose && `glucose ${v.blood_glucose}`].filter(Boolean).join(" · ")} <EditVitals vitals={v} className="ml-1" /></p>
               )}
               {b.orders.drugs.length > 0 && (
                 <ul className="divide-y rounded-md border" data-tour-id="emergency-drugs">

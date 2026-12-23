@@ -62,6 +62,7 @@ import { doseGuide, doseText, isCounted, quantityToSend } from "@/lib/dose-guide
 import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
+import { EditVitals, VitalsCorrected } from "@/components/nursing/EditVitals";
 
 interface OpdEncounterPanelProps {
   /** Opened from Notes to finish: the unsigned note opens as it was left. */
@@ -729,7 +730,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                       <div className="mt-2 overflow-x-auto rounded-md border">
                         <table className="w-full text-xs tabular-nums">
                           <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-                            <tr>{["When", "BP", "T °C", "Pulse", "RR", "SpO₂", "Wt"].map((h) => <th key={h} className="px-2 py-1 text-left font-medium">{h}</th>)}</tr>
+                            <tr>{["When", "BP", "T °C", "Pulse", "RR", "SpO₂", "Wt", ""].map((h) => <th key={h} className="px-2 py-1 text-left font-medium">{h}</th>)}</tr>
                           </thead>
                           <tbody>
                             {(profileData?.vitals ?? []).slice(0, 5).map((v: any, i: number) => (
@@ -743,6 +744,7 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                                 <td className="px-2 py-1">{v.respiratory_rate ?? "—"}</td>
                                 <td className="px-2 py-1">{v.spo2 ? `${v.spo2}%` : "—"}</td>
                                 <td className="px-2 py-1">{v.weight ?? "—"}</td>
+                                <td className="px-2 py-1 text-right"><EditVitals vitals={v} /></td>
                               </tr>
                             ))}
                           </tbody>
@@ -836,11 +838,14 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
                   {/* What the nurse saved: the doctor reads it here (walkthrough, 8 Dec 2026). */}
                   {latestVitals ? (
                     <div className="rounded-md border bg-muted/30 p-3">
-                      <p className="mb-2 text-xs font-medium text-muted-foreground">
-                        Latest vitals{latestVitals.recorded_at || latestVitals.created_at
-                          ? ` · ${new Date(latestVitals.recorded_at ?? latestVitals.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
-                        {latestVitals.recorded_by_name ? ` · ${latestVitals.recorded_by_name}` : ""}
-                      </p>
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <p className="mr-auto text-xs font-medium text-muted-foreground">
+                          Latest vitals{latestVitals.recorded_at || latestVitals.created_at
+                            ? ` · ${new Date(latestVitals.recorded_at ?? latestVitals.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+                          {latestVitals.recorded_by_name ? ` · ${latestVitals.recorded_by_name}` : ""} <VitalsCorrected v={latestVitals} />
+                        </p>
+                        <EditVitals vitals={latestVitals} label="Edit these vitals" />
+                      </div>
                       <div className="grid grid-cols-3 gap-2">
                         <VitalCell label="BP" value={latestVitals.bp_systolic && latestVitals.bp_diastolic ? `${latestVitals.bp_systolic}/${latestVitals.bp_diastolic}` : "—"} />
                         <VitalCell label="Temp" value={latestVitals.temperature ? `${latestVitals.temperature}°C` : "—"} />
