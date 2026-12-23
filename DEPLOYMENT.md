@@ -92,35 +92,17 @@ python -c "import secrets; print(secrets.token_hex(64))"
 python -c "import secrets; print(secrets.token_hex(16))"
 ```
 
-Keep all three values in a safe place (notes app, secure text file). You will paste them into GitHub now.
+Keep all three values in a safe place (notes app, secure text file). You will put them in the server's `.env` in Step 7.
 
 ---
 
-### PREP 2 — Add GitHub Secrets
+### PREP 2 — GitHub settings (no secrets needed)
 
-These are the credentials the deployment pipeline injects into the server at every deploy. They never go into the code.
+The server's own `deploy/.env` (Step 7) is the only place settings and passwords live. The pipeline never reads them into GitHub and never overwrites that file, so there are no GitHub Secrets to add.
 
-1. Go to your GitHub repository in a browser
-2. Click **Settings** (top tab) → left sidebar → **Secrets and variables** → **Actions**
-3. Click **New repository secret** for each row below
+- **Approval before each deploy (recommended):** Settings → Environments → **New environment** → `production` → tick **Required reviewers**. Without it, every push to `main` that passes the tests goes live by itself.
+- **Live folder (optional):** the deploy finds the running stack's folder by itself. To set it by hand: Settings → Secrets and variables → Actions → **Variables** → `LIVE_DEPLOY_DIR`, e.g. `/opt/royan/deploy`.
 
-| Secret Name | What to put |
-|---|---|
-| `POSTGRES_PASSWORD` | Your database password from PREP 1 |
-| `JWT_SECRET` | The 128-char hex from PREP 1 |
-| `AT_REST_KEY` | The 32-char encryption key from PREP 1 |
-| `ADMIN_EMAIL` | Email address you will log into the HMS with |
-| `ADMIN_PASSWORD` | Strong password for the admin account |
-| `DEEPSEEK_API_KEY` | Your DeepSeek API key (from platform.deepseek.com) |
-| `DEEPSEEK_MODEL` | `deepseek-chat` |
-| `EMAIL_FROM` | Gmail address for system notifications |
-| `EMAIL_PASS` | Gmail App Password (Google Account → Security → App Passwords) |
-| `TERMII_API_KEY` | Termii API key for SMS/WhatsApp (termii.com — can add later) |
-| `PAYSTACK_SECRET_KEY` | Paystack secret key (dashboard.paystack.com — can add later) |
-| `DEV_TOKEN_ENABLED` | `0` for production. Use `1` only during demo/testing |
-| `CORS_ALLOW_ORIGINS` | `https://SERVER_IP` — replace with actual IP after Step 6 |
-
-> You should have **13 secrets** when done. The pipeline will fail immediately if `POSTGRES_PASSWORD`, `JWT_SECRET`, or `ADMIN_EMAIL` are missing.
 
 ---
 
@@ -148,7 +130,12 @@ git add .
 git commit -m "feat: RoyanHealth v1 — full HMS + patient portal, 68/68 PESE validated"
 ```
 
-> **Do NOT run `git push` yet.** Pushing triggers the deployment pipeline. The server runner must be set up first or the pipeline will fail with no runner available. You will push at Step 8.
+Then push it, because the server clones it in Step 7:
+```bash
+git push origin main
+```
+
+> This push also starts the pipeline. Until the stack is running on the server (Step 8), its deploy job only waits for a runner or stops with "No running royan_backend container found". That is expected and changes nothing.
 
 ---
 
@@ -344,7 +331,7 @@ ping
 Getting replies = correct IP.
 
 > **Write this IP down.** This is your HMS URL: `https://172.25.208.1`
-> Go back to GitHub now and update the `CORS_ALLOW_ORIGINS` secret to `https://192.168.1.50`.
+> Use it for `CORS_ALLOW_ORIGINS` in the `.env` you create in Step 7, e.g. `https://192.168.1.50`.
 
 ---
 
@@ -409,16 +396,10 @@ Should show your actual password, not a placeholder.
 
 ---
 
-### Step 8 — Push Code and Build the Stack
+### Step 8 — Build and Start the Stack
 
-**On your dev laptop** — this triggers the GitHub Actions pipeline:
-```bash
-git push origin main
-```
+The first installation is done by hand, on the server. The pipeline only updates a stack that is already running (Step 13); before that its deploy job stops with "No running royan_backend container found".
 
-Go to GitHub → **Actions** tab — you should see a new workflow run start within seconds.
-
-**Back on the server**, simultaneously bring up the stack:
 ```bash
 cd /opt/royan/deploy
 docker compose up -d --build
@@ -771,11 +752,13 @@ git commit --allow-empty -m "test: verify CI/CD auto-redeploy on client server"
 git push origin main
 ```
 
-1. Go to GitHub → **Actions** tab — a new job starts within seconds
-2. The HMS stays **fully usable** while the deploy runs (~4–6 minutes)
-3. After the job succeeds → hard-refresh the browser (Ctrl+Shift+R)
+1. GitHub → **Actions** tab: the tests run first (`ci.yml`). If any fail, nothing is deployed.
+2. The server then runs `deploy/ci-deploy.sh`: it backs up the database to `data-dump/pre_deploy_<time>_<commit>.dump` (the newest 3 are kept), builds the images while the old version keeps running, updates the containers, and checks the database, the staff app and the portal.
+3. Expect a short interruption while the backend restarts and applies new migrations, so deploy at a quiet time.
+4. After the job succeeds → hard-refresh the browser (Ctrl+Shift+R)
 
-Green checkmark on GitHub Actions = CI/CD is live. Every future code fix you push will deploy automatically with zero downtime.
+The deploy refuses to start, changing nothing, if files were edited by hand in the server's copy of the code, if the backup fails, or if the commit is older than what is live. If a check fails after the update, the job log prints the exact command to go back and the name of the backup.
+
 
 ---
 
@@ -805,10 +788,10 @@ Portal login:      Patient uses their MRN + registered phone number
 Update `HOPE_BRIDGE_URL` in `/opt/royan/deploy/.env` to point at the Windows machine running the bridge service. Restart the backend: `docker compose restart backend`
 
 **SMS / WhatsApp (Termii):**
-Add `TERMII_API_KEY` and `TERMII_SENDER_ID` to GitHub Secrets — the notification system activates automatically on the next deploy.
+Set `TERMII_API_KEY` and `TERMII_SENDER_ID` in the server's `deploy/.env`, then `docker compose up -d backend`.
 
 **Payments (Paystack):**
-Add `PAYSTACK_SECRET_KEY` and `PAYSTACK_PUBLIC_KEY` to GitHub Secrets — the Pay Now button on the patient portal becomes live.
+Set `PAYSTACK_SECRET_KEY` and `PAYSTACK_PUBLIC_KEY` in the server's `deploy/.env`, then `docker compose up -d backend` — the Pay Now button on the patient portal becomes live.
 
 **Let's Encrypt TLS (production domain):**
 Once the domain's DNS A record points at this server (ports 80 + 443 reachable from the internet), replace the self-signed cert with a real one. Run from the Ubuntu terminal on the server:
