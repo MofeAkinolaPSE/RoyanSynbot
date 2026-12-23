@@ -95,4 +95,6 @@ def test_executive_overview_is_composed_and_every_item_links(conn):
     assert round(d["finance"]["stock"]["shelf_value"], 2) == round(float(shelf), 2)
     assert 0 <= (d["quality"]["compliance_score"]) <= 100
     b = d["billing"]
+    if b["as_of"] is None:
+        pytest.skip("no billed charges loaded (empty database)")
     assert round(sum(m["total"] for m in b["months"]), 2) == round(b["billed_12m"], 2)

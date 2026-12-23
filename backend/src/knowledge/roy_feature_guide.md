@@ -1057,19 +1057,19 @@ keywords: what services use, service uses, items a service uses, taken off autom
 
 ## Urology department (desk, bills and books)
 id: urology-desk
-menu: Urology > Dashboard, Follow-up & stents, Billing & cashier, Urology Books (only for accounts given the Urology department)
-route: /urology, /hospital/urology-billing, /finance/books?company=CLF
+menu: Urology > Dashboard, Follow-up & stents, Prices & stock, Billing & cashier, Urology Books (only for accounts given the Urology department)
+route: /urology, /urology/stock, /hospital/urology-billing, /finance/books?company=CLF
 roles: everyone
 keywords: urology, urology department, urology desk, urology dashboard, urologist, urology patient, urology tag, urology bill, urology receipt, URB, URR, urology billing, urology cashier, urology books, urology prices, arrive at urology, register at urology
 
 - Urology runs like Scancare: every patient keeps the same Royan hospital number; a patient registered at urology carries the **Urology** tag. Urology has its own bills (**URB-**) and receipts (**URR-**) and its own books (**Urology Books**, company CLF), apart from the hospital's and Scancare's.
 - Switched on per person on **User Access** (**Urology department**), not a role. Even an administrator sees it only once it is on for their account.
-- **Dashboard** (/urology): **Today** (arrived, not seen yet, with the doctor, results to read, seen), **Urology's money today** (billed, taken, still owed) and **Follow-up & stents** (overdue stents, stents due this week, awaiting and overdue investigations, ready for doctor review, patients to contact, unable to reach, completed this week). Each follow-up box opens its list. **Today's patients** lists every urology patient, red until the doctor begins and green after.
-- **Register a patient** (new patients, with the urology tag) and **Arrive a patient** (patient, who pays, doctor with urology doctors first, what they came for). The main front desk does both too: tick **A urology patient** when registering, and choose the Urology clinic when arriving.
+- **Dashboard** (/urology): one set of figures at a time; press **Today** (arrived, not seen yet, with the doctor, results to read, seen), **Money today** (billed, taken, still owed) or **Stents & follow-up** (overdue stents, stents due this week, awaiting and overdue investigations, ready for doctor review, patients to contact, unable to reach, completed this week). Each box opens its list. Bold buttons open Stents & follow-up, Billing & cashier, Prices & stock and Urology Books. **Today's patients** lists every urology patient, red until the doctor begins and green after; press a patient to open the doctor's panel, **Record** for the whole record, **Follow-up** to start a follow-up or a stent.
+- **Register a patient** (new patients, with the urology tag) and **Arrive a patient**: the patient, who pays, the doctor (urology doctors first), the **urology consultation** (Automatic, First visit, Follow-up, Review, or No consultation), and what they came for (search urology's services and add each one). The bill is shown line by line before **Arrive**. The main front desk does both too: tick **A urology patient** when registering, and choose the Urology clinic when arriving.
 - What urology bills: the urology consultations and urology's procedures and services go on urology's bill; the registration fee and everything else (lab, scans, drugs) stay on the hospital's. The patient card is for hospital services, so urology bills are paid directly.
-- **Urology's prices** (tab on the dashboard): urology's services at the prices already on the list. Whoever has the Urology department types a new price and presses Save; new bills use it. An admin (or **Can change all prices**) chooses **Which services are urology's**.
+- **Urology's prices** (Urology > **Prices & stock** > **Prices**, /urology/stock): urology's services at the prices already on the list. Whoever has the Urology department types a new price and presses Save; new bills use it. An admin (or **Can change all prices**) chooses **Which services are urology's**.
 - **Billing & cashier** (/hospital/urology-billing): the hospital's cashier page for urology's own bills: Bills, HMO Claims, Patient Account, Awaiting Generation (urology visits) and End of day. On the hospital's Billing & Cashier, **Urology bills** is a choice in the company list.
-- **Urology's stock**: the dashboard's **Urology's stock** tab (Urology > **Stock** in the menu) is urology's own store, the same as Department Stores > Urology. Under **What services use**, say what each urology service uses: it comes off the shelf by itself when the service is charged. Urology's stock is in Urology's books.
+- **Urology's stock** (Urology > **Prices & stock** > **Stock**) is urology's own store, the same as Department Stores > Urology. Under **What services use**, say what each urology service uses: it comes off the shelf by itself when the service is charged. Urology's stock is in Urology's books.
 
 ## Clinical Follow-up (granted module)
 id: clinical-followup

@@ -146,8 +146,7 @@ services:
       dockerfile: Dockerfile
     container_name: royan_portal
     restart: unless-stopped
-    volumes:
-      - portal_dist:/usr/share/nginx/portal
+    # serves its own build; nginx proxies /portal/ to it. (A shared volume kept the first build for ever.)
     networks:
       - royan_net
     deploy:
@@ -172,7 +171,6 @@ services:
       - ./nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
       - ./nginx/royan-app.conf:/etc/nginx/royan-app.conf:ro
       - nginx_ssl:/etc/nginx/ssl:ro
-      - portal_dist:/usr/share/nginx/portal:ro
       - certbot_webroot:/var/www/certbot:ro
     networks:
       - royan_net
@@ -432,7 +430,7 @@ volumes:
   orthanc_images:       # placeholder mount when PACS_IMAGES_DIR is not set (unused then)
   backend_data:
   backend_static:
-  portal_dist:
+  portal_dist:          # no longer mounted (the portal container serves its own files); kept so nothing is removed
   backup_data:          # the old cron container's dumps (no longer written)
   backup_copy:          # placeholder mount when BACKUP_COPY_DIR is not set (no second copy then)
   pacs_backup:          # placeholder mount when PACS_BACKUP_DIR is not set (PACS not backed up then)

@@ -122,7 +122,7 @@ class TestRegisterPatient:
     def test_valid_registration_accepted(self):
         conn = _make_pool_conn(fetchone_sequence=[(1,), (0,)])
 
-        with patch("src.db.db") as mock_db, \
+        with patch("src.routers.canonical.db") as mock_db, \
              patch("src.services.patient_service.emit_clinical_event"), \
              patch("src.routers.canonical.audit_event"):
             mock_db.pool.getconn.return_value = conn
@@ -154,7 +154,7 @@ class TestRegisterPatient:
 
 class TestStartEncounter:
     def test_unknown_patient_mrn_rejected(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             tq = MagicMock()
             tq.select.return_value = tq
             tq.eq.return_value = tq
@@ -183,7 +183,7 @@ class TestStartEncounter:
 
 class TestRecordVitals:
     def test_unknown_encounter_rejected(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             tq = MagicMock()
             tq.select.return_value = tq
             tq.eq.return_value = tq
@@ -200,7 +200,7 @@ class TestRecordVitals:
     def test_valid_vitals_schema_accepted(self):
         conn = _make_pool_conn(fetchone_sequence=[(99,)])
 
-        with patch("src.db.db") as mock_db, \
+        with patch("src.routers.canonical.db") as mock_db, \
              patch("src.services.clinical_service.emit_clinical_event"), \
              patch("src.routers.canonical.audit_event"):
             tq = MagicMock()
@@ -243,7 +243,7 @@ class TestWorkspaceEndpoints:
 
     def test_doctor_workspace_unknown_encounter_returns_404(self):
         conn = self._pool_conn_for_workspace()
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
 
@@ -252,7 +252,7 @@ class TestWorkspaceEndpoints:
 
     def test_nurse_workspace_unknown_encounter_returns_404(self):
         conn = self._pool_conn_for_workspace()
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
 
@@ -261,7 +261,7 @@ class TestWorkspaceEndpoints:
 
     def test_billing_workspace_unknown_encounter_returns_404(self):
         conn = self._pool_conn_for_workspace()
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
 
@@ -270,7 +270,7 @@ class TestWorkspaceEndpoints:
 
     def test_patient_portal_unknown_patient_returns_404(self):
         conn = self._pool_conn_for_workspace()
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
 
@@ -291,7 +291,7 @@ class TestWorkflowHealth:
         cur.fetchall.return_value = []
         conn.cursor.return_value = cur
 
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
             r = client.get("/api/v1/ops/workflow-health", headers=_auth())
@@ -309,7 +309,7 @@ class TestWorkflowHealth:
         cur.fetchall.return_value = []
         conn.cursor.return_value = cur
 
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
             r = client.get("/api/v1/ops/workflow-health", headers=_auth())
@@ -333,7 +333,7 @@ class TestDataQualityLatest:
         cur.fetchone.return_value = (0, 0, 0, 0, 0)
         conn.cursor.return_value = cur
 
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
             r = client.get("/api/v1/ops/data-quality/latest", headers=_auth())
@@ -357,7 +357,7 @@ class TestKnowledgeFreshness:
         cur.fetchone.return_value = None
         conn.cursor.return_value = cur
 
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.pool.getconn.return_value = conn
             mock_db.pool.putconn = MagicMock()
             r = client.get("/api/v1/ops/knowledge-freshness", headers=_auth())
