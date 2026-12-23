@@ -46,6 +46,7 @@ import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { bmiOf } from "@/lib/bmi";
 import { AlertBanner } from "@/components/AlertBanner";
 import { ENCOUNTER_STATUS_COLORS, encounterStatusLabel, seenTint } from "@/lib/encounter-status";
 import { Segmented } from "@/components/shared/Segmented";
@@ -58,7 +59,8 @@ import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/Disc
 import { RemoveVisitButton } from "@/components/patient/RemoveFromRecord";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-const NO_VITALS = { bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "" };
+const NO_VITALS = { bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "", height: "" };
+const TAKEN_BY_KEY = "roy-vitals-taken-by";
 
 interface Encounter {
   id: string;
@@ -263,8 +265,11 @@ export default function ClinicalQueue() {
   const [vitalsEnc, setVitalsEnc] = useState<Encounter | null>(null);
   const [vitalsForm, setVitalsForm] = useState({
     bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "",
-    spo2: "", respiratory_rate: "", weight: "",
+    spo2: "", respiratory_rate: "", weight: "", height: "",
   });
+  // who is taking vitals in the vitals room: the nurse signed in, or the one chosen here, kept for this sign-in
+  const [takenBy, setTakenBy] = useState<string>(() => { try { return sessionStorage.getItem(TAKEN_BY_KEY) ?? ""; } catch { return ""; } });
+  const chooseTakenBy = (id: string) => { setTakenBy(id); try { sessionStorage.setItem(TAKEN_BY_KEY, id); } catch { /* private window */ } };
 
   // Queue data.
   //
@@ -314,6 +319,9 @@ export default function ClinicalQueue() {
     refetchInterval: 60_000,
   });
   const nurseOptions: any[] = nursesOnlineData?.nurses ?? [];
+  const meNurse: { id: string; full_name: string } | null = nursesOnlineData?.me ?? null;
+  const everyNurse: any[] = nursesOnlineData?.all ?? nurseOptions;
+  const takerId = takenBy || meNurse?.id || "";
 
   // Real-time: invalidate queue instantly on any encounter event
   useRealtimeChannel("encounter_updates", () => {
@@ -471,7 +479,11 @@ export default function ClinicalQueue() {
     setVitalsForm(NO_VITALS); setVitalsEnc(enc); setVitalsOpen(true);      // never the last patient's figures
     // the nurse taking vitals is named as the patient's nurse by herself, when nobody is (client, 22 Dec 2026)
     if (!enc.assigned_nurse_id) {
-      void api.hospital.queue.takePatient(enc.id).then((r: any) => { if (r?.assigned) void qc.invalidateQueries({ queryKey: ["clinical-queue"] }); }).catch(() => undefined);
+      // another nurse chosen in the vitals room: she is named, not the one signed in (nurses, 23 Dec 2026)
+      const named = takenBy && meNurse && takenBy !== meNurse.id
+        ? api.hospital.queue.assignNurse(enc.id, takenBy).then(() => ({ assigned: true }))
+        : api.hospital.queue.takePatient(enc.id);
+      void named.then((r: any) => { if (r?.assigned) void qc.invalidateQueries({ queryKey: ["clinical-queue"] }); }).catch(() => undefined);
     }
   };
   const vitalsMut = useMutation({
@@ -487,6 +499,9 @@ export default function ClinicalQueue() {
         spo2:             vitalsForm.spo2             ? Number(vitalsForm.spo2)             : undefined,
         respiratory_rate: vitalsForm.respiratory_rate ? Number(vitalsForm.respiratory_rate) : undefined,
         weight:           vitalsForm.weight           ? Number(vitalsForm.weight)           : undefined,
+        height:           vitalsForm.height           ? Number(vitalsForm.height)           : undefined,
+        bmi:              bmiOf(vitalsForm.weight, vitalsForm.height) ? Number(bmiOf(vitalsForm.weight, vitalsForm.height)) : undefined,
+        taken_by:         takerId && takerId !== meNurse?.id ? takerId : undefined,
       });
       // taken again: the visit stays at the step it is on (nurses, 21 Dec 2026)
       return vitalsEnc.vitals_recheck ? null : api.hospital.queue.nursingDone(vitalsEnc.id);
@@ -1348,6 +1363,20 @@ export default function ClinicalQueue() {
               {vitalsEnc?.queue_number ?? String(vitalsEnc?.id ?? "").slice(0, 8)} — {vitalsEnc?.patient_name ?? "Patient"}
             </DialogDescription>
           </DialogHeader>
+          {everyNurse.length > 0 && (
+            <div className={cn("flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm", !takenBy && "border-teal-500/50 bg-teal-500/5")} data-tour-id="vitals-taken-by">
+              <span className="font-medium">Taken by</span>
+              <Select value={takerId || "__none"} onValueChange={(v) => chooseTakenBy(v === "__none" ? "" : v)}>
+                <SelectTrigger className="h-8 w-56"><SelectValue placeholder="Choose your name" /></SelectTrigger>
+                <SelectContent>
+                  {!takerId && <SelectItem value="__none">Choose your name</SelectItem>}
+                  {meNurse && !everyNurse.some((n: any) => n.id === meNurse.id) && <SelectItem value={meNurse.id}>{meNurse.full_name} (signed in)</SelectItem>}
+                  {everyNurse.map((n: any) => <SelectItem key={n.id} value={n.id}>{n.full_name}{n.id === meNurse?.id ? " (signed in)" : ""}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <span className="text-xs text-muted-foreground">Stays for this sign-in. Change it when another nurse takes over.</span>
+            </div>
+          )}
           {vitalsEnc?.vitals_recheck?.last && (
             <p className="rounded-md border px-3 py-2 text-xs"><span className="font-medium">Last taken {vitalsWhen(vitalsEnc.vitals_recheck.last)}:</span> {vitalsParts(vitalsEnc.vitals_recheck.last).map((v) => `${v.label} ${v.value}`).join(", ")}</p>
           )}
@@ -1382,10 +1411,19 @@ export default function ClinicalQueue() {
               <Input type="number" placeholder="e.g. 18" value={vitalsForm.respiratory_rate}
                 onChange={e => setVitalsForm(f => ({ ...f, respiratory_rate: e.target.value }))} />
             </div>
-            <div className="col-span-2 space-y-1">
+            <div className="space-y-1">
               <Label>Weight (kg)</Label>
               <Input type="number" step="0.1" placeholder="e.g. 70.5" value={vitalsForm.weight}
                 onChange={e => setVitalsForm(f => ({ ...f, weight: e.target.value }))} />
+            </div>
+            <div className="space-y-1">
+              <Label>Height (cm)</Label>
+              <Input type="number" step="0.5" placeholder="e.g. 170" value={vitalsForm.height}
+                onChange={e => setVitalsForm(f => ({ ...f, height: e.target.value }))} />
+            </div>
+            <div className="col-span-2 rounded-md bg-muted/50 px-3 py-2 text-sm" data-tour-id="vitals-bmi">
+              BMI: <span className="font-semibold tabular-nums">{bmiOf(vitalsForm.weight, vitalsForm.height) || "-"}</span>
+              <span className="ml-1 text-xs text-muted-foreground">worked out from the weight and height</span>
             </div>
           </div>
           <DialogFooter>

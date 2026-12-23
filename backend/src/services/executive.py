@@ -254,6 +254,8 @@ def _patients() -> Dict[str, Any]:
         beds = q1(conn, """SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status='occupied') AS occupied,
                                   COUNT(*) FILTER (WHERE status NOT IN ('occupied','available')) AS other
                            FROM royan_beds""")
+        from src.services.admission_requests import settle
+        settle(conn)
         adm = q1(conn, """SELECT COUNT(*) FILTER (WHERE status='pending') AS pending,
                                  COUNT(*) FILTER (WHERE status='admitted' AND decided_at > now() - interval '30 days') AS admitted_30d
                           FROM royan_admission_requests""")

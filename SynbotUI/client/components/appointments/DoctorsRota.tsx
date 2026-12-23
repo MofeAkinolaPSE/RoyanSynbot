@@ -73,7 +73,7 @@ export function DoctorsRota() {
         </div>
         {r.can_edit && (
           <div className="ml-auto flex gap-2">
-            <Button size="sm" variant="outline" onClick={() => setTimes(true)}>Duty times</Button>
+            <Button size="sm" variant="outline" data-tour-id="rota-times" onClick={() => setTimes(true)}>Duty times</Button>
             <Button size="sm" data-tour-id="rota-fill" onClick={() => setFilling(true)}>Fill the rota</Button>
           </div>
         )}

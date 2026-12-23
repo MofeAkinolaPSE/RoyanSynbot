@@ -36,6 +36,19 @@ export function invoiceReady(v: InvoiceState, unitCost?: string | number) {
 }
 
 /** After the receive call: attach the photo/scan and say where the invoice went. */
+/** The server stops the same quantity of the same item received twice in a day (pharmacy, 23 Dec 2026: one delivery
+ *  went in three times). Ask; send again only when it really is a second delivery. */
+export async function askIfRepeat<T>(send: (repeatOk: boolean) => Promise<T>): Promise<T> {
+  try {
+    return await send(false);
+  } catch (e: any) {
+    const msg = String(e?.message ?? "");
+    if (!/already received/i.test(msg)) throw e;
+    if (window.confirm(`${msg}\n\nPress OK only if this is a second delivery. Cancel if it is the same one.`)) return send(true);
+    throw new Error("Not received again: it is already in stock.");
+  }
+}
+
 export async function afterReceive(result: any, file: File | null, notify: (title: string, description?: string, bad?: boolean) => void) {
   const price = result?.price;
   if (price) notify(price.ok ? `Sells at \u20A6${Number(price.selling_price).toLocaleString()}` : "The stock is in; the selling price was not changed", price.why, !price.ok);

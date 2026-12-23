@@ -74,8 +74,12 @@ def fin_batch_for_ops(conn, entity_id: str, sku: str, ops_batch_id: Any, batch_n
                       expiry_date: Any = None) -> Optional[str]:
     """The Roy Books batch that mirrors a pharmacy batch (created and linked on first use)."""
     if ops_batch_id:
-        b = q1(conn, "SELECT id FROM fin_batches WHERE legal_entity_id=%s AND ops_batch_id=%s", (entity_id, int(ops_batch_id)))
+        b = q1(conn, "SELECT id, expiry_date FROM fin_batches WHERE legal_entity_id=%s AND ops_batch_id=%s", (entity_id, int(ops_batch_id)))
         if b:
+            # the shelf's expiry is the batch's: a new delivery's date reaches the books too (pharmacy, 23 Dec 2026)
+            exp = expiry_date if isinstance(expiry_date, dt.date) or expiry_date is None else _date(expiry_date)
+            if exp and b["expiry_date"] != exp:
+                ex(conn, "UPDATE fin_batches SET expiry_date=%s WHERE id=%s", (exp, b["id"]))
             return str(b["id"])
         ob = q1(conn, "SELECT batch_number, expiry_date FROM royan_inventory_batches WHERE id=%s", (int(ops_batch_id),))
         if ob:

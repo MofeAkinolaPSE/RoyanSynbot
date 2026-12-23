@@ -1307,6 +1307,10 @@ function useChosenPatient(patientId: number | undefined, set: (p: any) => void) 
   useEffect(() => { if (q.data?.patient) set(q.data.patient); }, [q.data]);   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+/** The usual reasons for a follow-up, to press instead of typing (admin, 23 Dec 2026). */
+const FOLLOW_UP_TITLES = ["Urology follow-up", "Post-op review", "Stent removal", "Stent change", "Results review", "PSA follow-up",
+  "Catheter change", "Stone follow-up", "Prostate follow-up", "Imaging follow-up"];
+
 function NewFollowup({ patientId, onClose, onCreated }: { patientId?: number; onClose: () => void; onCreated: (id: number) => void }) {
   const { toast } = useToast();
   const [q, setQ] = useState("");
@@ -1387,7 +1391,17 @@ function NewFollowup({ patientId, onClose, onCreated }: { patientId?: number; on
               <span>{picked.name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={picked.mrn} /></span></span>
               <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setPicked(null)}><X className="h-3.5 w-3.5" /></Button>
             </div>
-            <div className="space-y-1"><Label className="text-xs">Title (optional)</Label><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Urology follow-up" /></div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Title (optional)</Label>
+              {/* the usual ones to press, or type your own (admin, 23 Dec 2026) */}
+              <div className="flex flex-wrap gap-1.5" data-tour-id="cf-title-usuals">
+                {FOLLOW_UP_TITLES.map((t) => (
+                  <button key={t} type="button" aria-pressed={title === t} onClick={() => setTitle(title === t ? "" : t)}
+                    className={cn("rounded-full border px-2.5 py-1 text-xs", title === t ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{t}</button>
+                ))}
+              </div>
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Or type your own" />
+            </div>
           </div>
         )}
         <DialogFooter>

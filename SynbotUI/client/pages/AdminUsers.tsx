@@ -225,6 +225,7 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
   const blank = { email: "", password: "", full_name: "", unit: "", job_title: "", reason: "", personal_email: "" };
   const [f, setF] = useState(blank);
   const [access, setAccess] = useState<Access>(emptyAccess);
+  const [uro, setUro] = useState(false);
   const roles = access.roles;
   // Item 5.2: email the sign-in details (personal or sign-in email) or not. IT types the password unless this server
   // makes temporary ones (SIGN_IN_TEMP_PASSWORDS), and then only when it is emailed.
@@ -241,12 +242,16 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
       password: typesPassword ? f.password : undefined, send_credentials_to: how === "none" ? undefined : how,
       personal_email: f.personal_email.trim() || undefined,
       full_name: f.full_name.trim() || undefined, unit: f.unit.trim() || undefined, job_title: f.job_title.trim() || undefined,
+    }).then(async (r: any) => {
+      // a urology template was chosen: the person's Urology department is switched on with the account
+      if (uro && r?.id) await api.clinicalFollowup.admin.grant(String(r.id), f.reason.trim() || "Urology template").catch(() => toast.error("The user was created, but the Urology department could not be switched on: switch it on in their access."));
+      return r;
     }),
     onSuccess: (r: any) => {
       if (r?.credentials_error) toast.error(`User created, but the sign-in details were not sent: ${r.credentials_error}. Use "Send sign-in details" to try again.`, { duration: 12000 });
       else if (r?.credentials_sent_to) toast.success(`User created - sign-in details emailed to ${r.credentials_sent_to}`);
       else toast.success(temp ? "User created - give them the password in person; they choose their own at first sign-in" : "User created - give them their password in person");
-      setF(blank); setAccess(emptyAccess); setHow("personal"); onDone(); onClose();
+      setF(blank); setAccess(emptyAccess); setHow("personal"); setUro(false); onDone(); onClose();
     },
     onError: (e: any) => toast.error(errText(e, "Could not create the user")),
   });
@@ -294,7 +299,13 @@ function CreateUserSheet({ open, onClose, catalog, units, onDone, temp }: {
       </div>
       <div className="space-y-2">
         <Label>Role template <span className="text-destructive">*</span> <span className="font-normal text-muted-foreground">- click their role and the pages it opens are ticked below; click more than one if they do more than one job</span></Label>
-        <RolePicker catalog={catalog} value={access} onChange={setAccess} onJobTitle={(t) => setF((x) => ({ ...x, job_title: t }))} />
+        <RolePicker catalog={catalog} value={access} onChange={setAccess} onJobTitle={(t) => setF((x) => ({ ...x, job_title: t }))} onUrology={() => setUro(true)} />
+        {uro && (
+          <label className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+            <input type="checkbox" checked={uro} onChange={(e) => setUro(e.target.checked)} />
+            Switch on the Urology department for them (desk, follow-up and stents, cashier, stock, prices)
+          </label>
+        )}
       </div>
       <PageAccess catalog={catalog} value={access} onChange={setAccess} />
       <ReasonField value={f.reason} onChange={(v) => setF({ ...f, reason: v })} />
@@ -480,7 +491,7 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
         </div>
         {!user?.is_active && <p className="text-xs text-muted-foreground">Activate this login before emailing sign-in details.</p>}
       </div>
-      <RolePicker catalog={catalog} value={access} onChange={setAccess} onJobTitle={(t) => setDet((d) => ({ ...d, job_title: t }))} />
+      <RolePicker catalog={catalog} value={access} onChange={setAccess} onJobTitle={(t) => setDet((d) => ({ ...d, job_title: t }))} onUrology={() => setCfWanted(true)} />
       {added.length + removed.length > 0 && (
         <div className="rounded-lg border p-3 text-xs">
           {added.length > 0 && <div><span className="font-medium text-emerald-600">Adds:</span> {added.map(label).join(", ")}</div>}

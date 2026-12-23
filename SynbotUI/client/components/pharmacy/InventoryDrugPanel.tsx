@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Boxes, Loader2, Truck, Wand2
 } from "lucide-react";
 import { api } from "@/lib/api-client";
-import { StockKindChoice, SupplierInvoiceFields, afterReceive, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
+import { StockKindChoice, SupplierInvoiceFields, afterReceive, askIfRepeat, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
 import { useAuth } from "@/components/AuthProvider";
 import { useToast } from "@/hooks/use-toast";
 import { RiskTierBadge, DetailRow } from "@/components/pharmacy/pharmacy-shared";
@@ -88,7 +88,8 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
   };
 
   const receiveMut = useMutation({
-    mutationFn: () => api.hospital.pharmacy.inventory.receiveBatch(formularyId, {
+    mutationFn: () => askIfRepeat((repeat_ok) => api.hospital.pharmacy.inventory.receiveBatch(formularyId, {
+      repeat_ok,
       batch_number: receiveForm.batch_number,
       quantity_received: Number(receiveForm.quantity_received),
       unit_cost: receiveForm.unit_cost ? Number(receiveForm.unit_cost) : undefined,
@@ -97,7 +98,7 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
       selling_price: Number(receiveForm.selling_price) || undefined,
       manufacture_date: receiveForm.manufacture_date || undefined,
       ...invoicePayload(invoice),
-    }),
+    })),
     onSuccess: async (r: any) => {
       toast({ title: "Batch received" });
       await afterReceive(r, invoice.file, (title, description, bad) => toast({ title, description, variant: bad ? "destructive" : undefined }));

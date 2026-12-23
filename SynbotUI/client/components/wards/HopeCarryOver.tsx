@@ -235,7 +235,8 @@ export function HopeCarryOver() {
     refetchInterval: 60_000,
   });
   const waiting: any[] = data?.waiting ?? [];
-  const done: any[] = data?.done ?? [];
+  // once confirmed, a patient leaves this card (admin, 23 Dec 2026): only the last hour's are kept, to undo a slip
+  const done: any[] = (data?.done ?? []).filter((r: any) => r.carry_at && Date.now() - new Date(r.carry_at).getTime() < 3_600_000);
   const open = waiting.find((r) => r.stay_id === openId);
   // confirmed by somebody else while this one was open
   useEffect(() => { if (openId != null && data && !open) setOpenId(null); }, [openId, data, open]);
@@ -280,8 +281,8 @@ export function HopeCarryOver() {
           ))}
         </ul>
         {done.length > 0 && (
-          <details className="border-t px-4 py-2 text-xs text-muted-foreground" open={!waiting.length}>
-            <summary className="cursor-pointer">{done.length} done</summary>
+          <details className="border-t px-4 py-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer">{done.length} done in the last hour (Undo a slip here)</summary>
             <ul className="mt-1 space-y-1">
               {done.map((r) => (
                 <li key={r.stay_id} className="flex items-center justify-between gap-2">

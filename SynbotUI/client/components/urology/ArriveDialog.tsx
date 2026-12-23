@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Mrn } from "@/components/shared/Mrn";
 import { Segmented } from "@/components/shared/Segmented";
+import { SearchSelect } from "@/components/shared/SearchSelect";
+import { cn } from "@/lib/utils";
 import { useDoctorsToday } from "@/components/frontdesk/DoctorsToday";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
@@ -28,10 +30,19 @@ export function ArriveDialog({ open, patient: given, onClose }: { open: boolean;
   const [payer, setPayer] = useState<PayerKind>("private");
   const [doctorId, setDoctorId] = useState("");
   const [complaint, setComplaint] = useState("");
+  const [picked, setPicked] = useState<number[]>([]);
   useEffect(() => {
     if (!open) return;
-    setPatient(given ?? null); setPayer(payerOf(given)); setTerm(""); setComplaint(""); setDoctorId("");
+    setPatient(given ?? null); setPayer(payerOf(given)); setTerm(""); setComplaint(""); setDoctorId(""); setPicked([]);
   }, [open, given]);
+  // urology's own services, to press instead of typing (admin, 23 Dec 2026: "it will be around the same services")
+  const svcQ = useQuery({ queryKey: ["urology-prices"], queryFn: () => api.hospital.coverage.services({ company: "UROLOGY", limit: 2000 }),
+    enabled: open, staleTime: 300_000 });
+  const services: any[] = (svcQ.data?.services ?? svcQ.data?.items ?? (Array.isArray(svcQ.data) ? svcQ.data : []))
+    .filter((s: any) => s.is_active !== false && !/consult/i.test(s.name ?? s.service_name ?? ""));
+  const svcName = (s: any) => s.name ?? s.service_name ?? "";
+  const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const pickedNames = services.filter((s) => picked.includes(Number(s.id))).map(svcName);
 
   const found = useQuery({ queryKey: ["uro-find", term], queryFn: () => api.hospital.patients.search(term.trim()),
     enabled: open && !patient && term.trim().length >= 2 });
@@ -43,8 +54,10 @@ export function ArriveDialog({ open, patient: given, onClose }: { open: boolean;
 
   const arrive = useMutation({
     mutationFn: () => api.hospital.queue.open({
-      patient_id: patient.id, department: "OPD", encounter_type: "outpatient", chief_complaint: complaint.trim() || undefined,
+      patient_id: patient.id, department: "OPD", encounter_type: "outpatient",
+      chief_complaint: [...pickedNames, complaint.trim()].filter(Boolean).join(", ") || undefined,
       payer_type: payer, doctor_id: doctorId || undefined, consultation_specialty: "Urology", visit_purpose: "specialist",
+      service_ids: picked.length ? picked : undefined,
     }),
     onSuccess: (data: any) => {
       const enc = data?.encounter ?? data;
@@ -104,16 +117,29 @@ export function ArriveDialog({ open, patient: given, onClose }: { open: boolean;
               options={[{ value: "private", label: "Private" }, { value: "hmo", label: "HMO" }, { value: "staff", label: "Staff" }]} />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="uro-doctor">Doctor</Label>
-            <select id="uro-doctor" className="h-9 w-full rounded-md border border-input bg-card px-2 text-sm" value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
-              <option value="">Any urology doctor</option>
-              {urologists.length > 0 && <optgroup label="Urology">{urologists.map((d) => <option key={d.id} value={d.id}>{d.full_name}{d.on_seat ? "" : " (not on seat)"}</option>)}</optgroup>}
-              {others.length > 0 && <optgroup label="Other doctors">{others.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}</optgroup>}
-            </select>
+            <Label>Doctor</Label>
+            <SearchSelect label="Doctor" value={doctorId} onChange={setDoctorId} placeholder="Any urology doctor" searchPlaceholder="Type a doctor's name…"
+              options={[{ value: "", label: "Any urology doctor" },
+                ...urologists.map((d) => ({ value: String(d.id), label: d.full_name, note: d.on_seat ? "Urology" : "Urology · not on seat" })),
+                ...others.map((d) => ({ value: String(d.id), label: d.full_name, note: d.specialty ?? undefined }))]} />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="uro-complaint">What they came for</Label>
-            <Input id="uro-complaint" placeholder="e.g. stent removal, PSA result, review" value={complaint} onChange={(e) => setComplaint(e.target.value)} />
+          <div className="space-y-1.5" data-tour-id="uro-arrive-services">
+            <Label>What they came for</Label>
+            {services.length > 0 && (
+              <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+                {services.map((s) => {
+                  const on = picked.includes(Number(s.id));
+                  return (
+                    <button key={s.id} type="button" onClick={() => toggle(Number(s.id))} aria-pressed={on}
+                      className={cn("rounded-full border px-2.5 py-1 text-sm", on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>
+                      {svcName(s)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {picked.length > 0 && <p className="text-xs text-muted-foreground">With the consultation, these go on urology's bill.</p>}
+            <Input id="uro-complaint" placeholder="Anything else, e.g. PSA result, review" value={complaint} onChange={(e) => setComplaint(e.target.value)} />
           </div>
         </div>
         <DialogFooter>

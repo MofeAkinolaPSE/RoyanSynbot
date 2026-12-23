@@ -74,12 +74,21 @@ export function togglePage(a: Access, p: PageOption, catalogKeys: string[]): Acc
  * working pages ticked - the pharmacy technician dispenses and keeps stock (no QC, valuation, reports or finance);
  * the laboratory technician runs the lab worklist and the lab store. The job title is set to match.
  */
-export const JOB_TEMPLATES = [
+type JobTemplate = { key: string; label: string; role: string; title: string; about: string; keep: (href: string) => boolean;
+  /** also switches on the person's Urology department (a per-person switch, not a role) */ urology?: boolean };
+export const JOB_TEMPLATES: JobTemplate[] = [
   { key: "pharmacy_technician", label: "Pharmacy technician", role: "pharmacist", title: "Pharmacy Technician",
+    about: "the Pharmacist role with only the technician's pages ticked",
     keep: (href: string) => href.startsWith("/hospital/pharmacy") || href === "/hospital/stores" },
   { key: "lab_technician", label: "Laboratory technician", role: "lab", title: "Laboratory Technician",
+    about: "the Laboratory role with only the technician's pages ticked",
     keep: (href: string) => href.startsWith("/hospital/lab") || href === "/hospital/stores/lab" || href === "/hospital/stores" },
-] as const;
+  // Admin, 23 Dec 2026: "on the user access, I don't see the urology template at all"
+  { key: "urologist", label: "Urologist", role: "doctor", title: "Urologist", urology: true,
+    about: "the Doctor role, with the Urology department switched on below", keep: () => true },
+  { key: "urology_desk", label: "Urology desk", role: "receptionist", title: "Urology Desk", urology: true,
+    about: "the Front desk role, with the Urology department switched on below (its desk, cashier, stock and prices)", keep: () => true },
+];
 
 export function applyJobTemplate(a: Access, key: string): Access {
   const t = JOB_TEMPLATES.find((x) => x.key === key);
@@ -92,8 +101,8 @@ export function applyJobTemplate(a: Access, key: string): Access {
 }
 
 /** The role templates as one row of buttons: click a role and its pages are ticked in the checklist below. */
-export function RolePicker({ catalog, value, onChange, onJobTitle }: {
-  catalog: RoleDef[]; value: Access; onChange: (v: Access) => void; onJobTitle?: (title: string) => void;
+export function RolePicker({ catalog, value, onChange, onJobTitle, onUrology }: {
+  catalog: RoleDef[]; value: Access; onChange: (v: Access) => void; onJobTitle?: (title: string) => void; onUrology?: () => void;
 }) {
   const chosen = catalog.filter((r) => value.roles.includes(r.key));
   return (
@@ -102,8 +111,8 @@ export function RolePicker({ catalog, value, onChange, onJobTitle }: {
         <span className="text-xs text-muted-foreground">Job templates:</span>
         {JOB_TEMPLATES.map((t) => (
           <button key={t.key} type="button"
-                  title={`${t.label}: the ${t.role === "lab" ? "Laboratory" : "Pharmacist"} role with only the technician's pages ticked`}
-                  onClick={() => { onChange(applyJobTemplate(value, t.key)); onJobTitle?.(t.title); }}
+                  title={`${t.label}: ${t.about}`}
+                  onClick={() => { onChange(applyJobTemplate(value, t.key)); onJobTitle?.(t.title); if (t.urology) onUrology?.(); }}
                   className="rounded-full border border-dashed px-3 py-1 text-sm hover:border-primary/50 hover:bg-muted">
             {t.label}
           </button>

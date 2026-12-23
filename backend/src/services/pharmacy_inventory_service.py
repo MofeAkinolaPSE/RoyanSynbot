@@ -115,7 +115,7 @@ def upsert_formulary_drug(payload: Dict[str, Any]) -> Dict[str, Any]:
         resp = db.table(TABLE_DRUG_FORMULARY).select("*").ilike("generic_name", generic_name).limit(1).execute()
         existing = resp.data[0] if resp.data else None
     if existing:
-        return existing
+        return {**existing, "_existing": True}
 
     data = {k: v for k, v in payload.items() if v is not None and v != ""}
     if not data.get("code"):
@@ -645,7 +645,7 @@ def list_drug_cards(
     # for that drug, since formulary_id is a real 1:N link, not 1:1.
     live = "b.quantity_on_hand > 0 AND COALESCE(b.status, 'AVAILABLE') = 'AVAILABLE' AND (b.expiry_date IS NULL OR b.expiry_date >= CURRENT_DATE)"
     agg_rows = _q(f"""
-        SELECT f.id AS formulary_id, 0 AS total_qty, 0 AS batch_count, NULL::date AS nearest_expiry, 0 AS stock_value,
+        SELECT f.id AS formulary_id, 0 AS total_qty, 0 AS batch_count, NULL::date AS nearest_expiry, NULL::date AS newest_expiry, 0 AS stock_value,
                NULL::numeric AS shelf_cost,
                COALESCE(SUM(b.quantity_on_hand) FILTER (WHERE b.expiry_date < CURRENT_DATE), 0) AS expired_qty,
                MAX(b.expiry_date) FILTER (WHERE b.quantity_on_hand > 0) AS expired_on,
@@ -660,6 +660,8 @@ def list_drug_cards(
                SUM(b.quantity_on_hand) AS total_qty,
                COUNT(*) AS batch_count,
                MIN(b.expiry_date) AS nearest_expiry,
+               -- the latest delivery's expiry: an old batch still on the shelf keeps the nearest date (pharmacy, 23 Dec 2026)
+               (array_agg(b.expiry_date ORDER BY b.received_at DESC NULLS LAST, b.id DESC))[1] AS newest_expiry,
                SUM(b.quantity_on_hand * b.unit_cost) AS stock_value,
                MAX(b.unit_cost) FILTER (WHERE b.unit_cost > 0 AND NOT COALESCE(b.is_free, false)) AS shelf_cost,
                MAX(dd.last_dispensed_at) AS last_dispensed_at
@@ -713,6 +715,7 @@ def list_drug_cards(
             "total_qty_on_hand": total_qty,
             "batch_count": int(agg["batch_count"] or 0),
             "nearest_expiry": agg["nearest_expiry"].isoformat() if agg.get("nearest_expiry") else None,
+            "newest_expiry": agg["newest_expiry"].isoformat() if agg.get("newest_expiry") else None,
             "selling_price": prices.get(f["id"]),
             "shelf_cost": float(agg["shelf_cost"]) if agg.get("shelf_cost") else None,
             "expired_qty": float(agg.get("expired_qty") or 0),

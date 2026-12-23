@@ -76,6 +76,7 @@ class AddDrugRequest(BaseModel):
     invoice_amount: Optional[float] = Field(None, gt=0)
     # received free (a trial or donation): no supplier invoice, nil cost; what is left can be archived later
     free: bool = False
+    repeat_ok: bool = False      # yes: the same quantity again within a day is a second delivery
 
     model_config = {"extra": "ignore"}
 
@@ -97,6 +98,7 @@ class ReceiveBatchRequest(BaseModel):
     invoice_amount: Optional[float] = Field(None, gt=0)
     # received free (a trial or donation): no supplier invoice, nil cost; what is left can be archived later
     free: bool = False
+    repeat_ok: bool = False      # yes: the same quantity again within a day is a second delivery
 
     model_config = {"extra": "ignore"}
 
@@ -299,6 +301,27 @@ def _price_with_delivery(formulary_id: int, payload, user) -> Optional[dict]:
         return {"ok": False, "why": exc.detail}
 
 
+def _repeat_check(formulary_id: int, quantity, repeat_ok: bool) -> None:
+    """The same quantity of the same drug received again within a day is asked about before it goes in (pharmacy, 23 Dec
+    2026: one delivery of 30 was received three times, so 90 showed). A real second delivery is confirmed and goes in."""
+    if repeat_ok or not quantity:
+        return
+    from src.fin.db import q1, tx
+    with tx() as conn:
+        r = q1(conn, """SELECT a.created_at,
+                               (SELECT s.full_name FROM royan_staff s JOIN royan_users u ON u.id = s.user_id
+                                 WHERE u.id::text = a.actor_id OR lower(u.email) = lower(a.actor_id) LIMIT 1) AS who
+                          FROM royan_audit_logs a
+                         WHERE a.event_type = 'inventory_batch_received' AND a.created_at > now() - interval '24 hours'
+                           AND a.details->>'formulary_id' = %s AND (a.details->>'quantity')::numeric = %s
+                         ORDER BY a.created_at DESC LIMIT 1""", (str(formulary_id), float(quantity)))
+    if r:
+        from zoneinfo import ZoneInfo
+        at = r["created_at"].astimezone(ZoneInfo("Africa/Lagos")).strftime("%H:%M")
+        raise HTTPException(status_code=409, detail=f"Already received: {float(quantity):g} of this item went in at {at}"
+                                                     f"{' by ' + r['who'] if r.get('who') else ''}. Receive it again only if this is a second delivery.")
+
+
 def _invoice_check(payload, user):
     """Item 6.1: check the supplier's invoice BEFORE the stock moves, so a wrong amount or a duplicate stops it."""
     from decimal import Decimal
@@ -365,6 +388,15 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
         "reorder_level": payload.reorder_level,
     }
     drug = inv.upsert_formulary_drug(formulary_data)
+    existing = bool(drug.pop("_existing", False))
+    reactivated = False
+    if existing and drug.get("is_active") is False:
+        # it was on file but taken off the list: stock put into it would be hidden, so it comes back on the list
+        db.table("royan_drug_formulary").update({"is_active": True}).eq("id", drug["id"]).execute()
+        drug["is_active"], reactivated = True, True
+        invalidate_cache_tags(*inv._CACHE_TAGS)
+    if payload.batch_number and payload.quantity_received and existing:
+        _repeat_check(drug["id"], payload.quantity_received, payload.repeat_ok)
 
     batch = None
     if payload.batch_number and payload.quantity_received:
@@ -375,14 +407,20 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
             notes=payload.notes, created_by=user.get("sub") or "system", is_free=payload.free,
         )
 
-    audit_event("drug_catalog_added", {"drug": drug.get("generic_name")}, actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(drug.get("id") or ""))
+    audit_event("drug_catalog_added", {"drug": drug.get("generic_name"), "existing": existing, "reactivated": reactivated},
+                actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(drug.get("id") or ""))
+    if batch and payload.quantity_received:
+        audit_event("inventory_batch_received", {"formulary_id": drug["id"], "batch_number": payload.batch_number,
+                                                 "quantity": payload.quantity_received},
+                    actor_id=user.get("sub"), subject_type="inventory_batch", subject_id=str(batch.get("id") or ""))
     if batch and payload.quantity_received:
         posted = _books_receipt(drug["id"], batch, batch.get("batch_number") or payload.batch_number, payload.quantity_received,
                                 payload.unit_cost, payload.supplier, payload.expiry_date, user, free=payload.free)
         invoice = _invoice_record(checked, payload, batch, payload.brand_name or payload.generic_name, posted, user)
     else:
         invoice = None
-    return {"ok": True, "drug": drug, "batch": batch, "invoice": invoice, "price": _price_with_delivery(drug["id"], payload, user)}
+    return {"ok": True, "drug": drug, "existing": existing, "reactivated": reactivated, "batch": batch, "invoice": invoice,
+            "price": _price_with_delivery(drug["id"], payload, user)}
 
 
 class DrugDetailsUpdate(BaseModel):
@@ -463,9 +501,14 @@ def brand_lists(hmo_id: Optional[int] = None, user=Depends(verify_jwt)):
 
 @router.post("/inventory/drugs/{formulary_id}/receive", status_code=201, dependencies=[Depends(require_role("pharmacist", "admin"))])
 def receive_batch(formulary_id: int, payload: ReceiveBatchRequest, user=Depends(verify_jwt)):
-    exists = db.table("royan_drug_formulary").select("id,generic_name,brand_name").eq("id", formulary_id).execute()
+    exists = db.table("royan_drug_formulary").select("id,generic_name,brand_name,is_active").eq("id", formulary_id).execute()
     if not exists.data:
         raise HTTPException(status_code=404, detail=f"Drug {formulary_id} not found")
+    _repeat_check(formulary_id, payload.quantity_received, payload.repeat_ok)
+    if exists.data[0].get("is_active") is False:
+        # stock received into a drug taken off the list would be hidden from everyone: it goes back on the list
+        db.table("royan_drug_formulary").update({"is_active": True}).eq("id", formulary_id).execute()
+        invalidate_cache_tags(*inv._CACHE_TAGS)
     if payload.supplier_id and not payload.supplier:
         sup = db.table("suppliers").select("name").eq("id", payload.supplier_id).limit(1).execute().data
         payload.supplier = sup[0]["name"] if sup else None

@@ -1,4 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { bmiOf } from "@/lib/bmi";
 import { Fragment, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -479,6 +480,8 @@ export function NursingWorkspacePanel({ encounter: initialEncounter, onClose, in
                       </div>
                     ))}
                   </div>
+                  <p className="text-sm">BMI: <span className="font-semibold tabular-nums">{bmiOf(vitalsForm.weight, vitalsForm.height) || "-"}</span>
+                    <span className="ml-1 text-xs text-muted-foreground">worked out from the weight and height</span></p>
                   <Textarea rows={2} placeholder="Notes (optional)" value={vitalsForm.notes}
                     onChange={e => setVitalsForm(p => ({ ...p, notes: e.target.value }))} />
                   <div className="flex gap-2">

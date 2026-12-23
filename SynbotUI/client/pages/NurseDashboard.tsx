@@ -1,4 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { bmiOf } from "@/lib/bmi";
 import { useState, useMemo } from "react";
 import { WorkspaceView } from "@/pages/StaffWorkspace";
 import { Link, useNavigate } from "react-router-dom";
@@ -216,7 +217,7 @@ function NursingStation() {
   };
   const [vitalsForm, setVitalsForm] = useState({
     bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "",
-    spo2: "", respiratory_rate: "", weight: "",
+    spo2: "", respiratory_rate: "", weight: "", height: "",
   });
 
   // ── Queries ────────────────────────────────────────────────────────────────
@@ -319,6 +320,8 @@ function NursingStation() {
         spo2:             vitalsForm.spo2             ? Number(vitalsForm.spo2)             : undefined,
         respiratory_rate: vitalsForm.respiratory_rate ? Number(vitalsForm.respiratory_rate) : undefined,
         weight:           vitalsForm.weight           ? Number(vitalsForm.weight)           : undefined,
+        height:           vitalsForm.height           ? Number(vitalsForm.height)           : undefined,
+        bmi:              bmiOf(vitalsForm.weight, vitalsForm.height) ? Number(bmiOf(vitalsForm.weight, vitalsForm.height)) : undefined,
       });
       return api.hospital.queue.nursingDone(vitalsEnc.id);
     },
@@ -326,7 +329,7 @@ function NursingStation() {
       toast({ title: "Vitals confirmed — patient ready for doctor" });
       setVitalsOpen(false);
       setVitalsEnc(null);
-      setVitalsForm({ bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "" });
+      setVitalsForm({ bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "", height: "" });
       void qc.invalidateQueries({ queryKey: ["nurse-waiting"] });
       void qc.invalidateQueries({ queryKey: ["nurse-triaged"] });
     },
@@ -673,10 +676,19 @@ function NursingStation() {
               <Input type="number" placeholder="e.g. 18" value={vitalsForm.respiratory_rate}
                 onChange={e => setVitalsForm(f => ({ ...f, respiratory_rate: e.target.value }))} />
             </div>
-            <div className="col-span-2 space-y-1">
+            <div className="space-y-1">
               <Label>Weight (kg)</Label>
               <Input type="number" step="0.1" placeholder="e.g. 70.5" value={vitalsForm.weight}
                 onChange={e => setVitalsForm(f => ({ ...f, weight: e.target.value }))} />
+            </div>
+            <div className="space-y-1">
+              <Label>Height (cm)</Label>
+              <Input type="number" step="0.5" placeholder="e.g. 170" value={vitalsForm.height}
+                onChange={e => setVitalsForm(f => ({ ...f, height: e.target.value }))} />
+            </div>
+            <div className="col-span-2 rounded-md bg-muted/50 px-3 py-2 text-sm">
+              BMI: <span className="font-semibold tabular-nums">{bmiOf(vitalsForm.weight, vitalsForm.height) || "-"}</span>
+              <span className="ml-1 text-xs text-muted-foreground">worked out from the weight and height</span>
             </div>
           </div>
           <DialogFooter>
