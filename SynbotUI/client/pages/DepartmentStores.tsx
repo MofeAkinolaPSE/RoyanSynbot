@@ -8,7 +8,7 @@ import { api } from "@/lib/api-client";
 
 // The departments keep their own stock (finance meeting, Oct 2026): this is their page. Same screens and stock ledger
 // as Roy Books › Stock, read and written through /stock/stores; putting a store in the books stays with finance.
-const STORES_API: StoreApi = {
+export const STORES_API: StoreApi = {
   prefix: "stores",
   get: (path, params) => api.hospital.stores.get(path, params),
   post: (path, body) => api.hospital.stores.post(path, body),

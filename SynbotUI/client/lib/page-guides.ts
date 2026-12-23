@@ -278,6 +278,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Follow-up & stents", "Overdue stents, stents due this week, investigations awaited or overdue, follow-ups ready for the doctor, patients to call or not reached, and those completed this week. Press a box to open that list.", { anchor: "uro-followup" }),
     tab("Today's patients", "Every urology patient today, in the order they came: the doctor, who pays, where they are, and urology's bill. Press a patient to open their record."),
     tab("Urology's prices", "Urology's own services and their prices. Type a new price and press Save; new bills use it. An admin also chooses which services are urology's."),
+    tab("Urology's stock", "Urology's own store: receive, use, count and write off. What services use: each service's items come off the shelf by themselves when it is charged. At the pharmacy: the pharmacy items urology uses."),
   ] },
   "/hospital/urology-billing": { title: "Urology Billing & Cashier", summary: "The hospital's cashier page, for urology's own bills and money.", steps: [
     s("Find a patient", "Type a name, hospital number, card number, phone or bill number. Paid bills are found too.", { anchor: "billing-search" }),

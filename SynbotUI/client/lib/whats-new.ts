@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-23", title: "Urology's stock, and services that take their items by themselves", roles: ["doctor", "nurse", "store", "pharmacist", "admin", "management", "finance"], href: "/urology?tab=stock",
+    body: "The urology dashboard has a Urology's stock tab (also Urology > Stock in the menu): urology's own store. Every store now has What services use: choose a service and the items it uses, and each time the service is charged to a patient they come off the shelf by themselves (they go back if the charge is taken off). At the pharmacy lists the pharmacy items the department uses, with what the pharmacy has: press Ours or Not ours, or add one. The pharmacy still keeps and gives them out." },
+  { date: "2026-12-23", title: "Roy Books > Stock follows the company", roles: ["finance", "admin", "management", "auditor"], href: "/finance/books/stock",
+    body: "In Roy Books > Stock, Royan Hospital shows the pharmacy and every department store; Urology shows urology's store and Scancare shows Scancare's (a new store under Department Stores). Urology's stock movements go into Urology's books." },
   { date: "2026-12-22.991", title: "Month-end claims for each HMO", roles: ["hmo", "finance", "admin", "management", "auditor"], href: "/hospital/hmo?tab=month",
     body: "HMO Desk & Coverage has a Month-end claims tab: every HMO's patients, visits and what it owes for the month, for Royan, Scancare or Urology. Open an HMO for its list (date, patient, card number, diagnosis, services, bill, authorisation code, amount): Print the list on the letterhead, Download for Excel, Print the claims forms, then Mark as sent. The claims then follow under Billing & Cashier > HMO Claims > Claims sent. Not sent from earlier months shows what is left from before." },
   { date: "2026-12-22.99", title: "Sign in with the username alone, for whoever the admin chooses", roles: ["admin"], href: "/admin/users",

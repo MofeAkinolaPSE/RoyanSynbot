@@ -49,8 +49,9 @@ def urology_today(ctx: Dict[str, Any] = Ctx):
     """Today's urology patients in the order they came, the day's money on urology's own bills, and the follow-up
     dashboard of the minutes (stents overdue and due this week, investigations awaited and overdue, ready for the
     doctor, patients to call, unable to reach, completed this week)."""
-    from src.services import urology
+    from src.services import store_links, urology
     _sync(ctx)
+    store_links.sync_safely("UROLOGY")            # urology's services charged: their items off urology's shelf
     return urology.today(ctx)
 
 

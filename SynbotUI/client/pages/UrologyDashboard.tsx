@@ -6,10 +6,10 @@
  * Patients are registered and arrived here or at the main front desk; either way they land on this list.
  */
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle, BookOpen, CalendarClock, CheckCircle2, ClipboardList, Clock, FlaskConical, Loader2, Lock, PhoneCall,
+  AlertTriangle, BookOpen, Boxes, CalendarClock, CheckCircle2, ClipboardList, Clock, FlaskConical, Loader2, Lock, PhoneCall,
   PhoneOff, Receipt, RefreshCw, Stethoscope, Tag, UserCheck, UserPlus, Users, Wallet,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +24,9 @@ import { ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
 import { ArriveDialog } from "@/components/urology/ArriveDialog";
 import { UrologyPrices } from "@/components/urology/UrologyPrices";
 import { AddToFollowUp } from "@/components/urology/AddToFollowUp";
+import { StoreApiContext } from "@/components/books/DepartmentStock";
+import { StorePage } from "@/components/stores/DeptStorePages";
+import { STORES_API } from "@/pages/DepartmentStores";
 import { encounterStatusLabel, seenTint } from "@/lib/encounter-status";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
@@ -77,6 +80,7 @@ function Section({ title, children, "data-tour-id": tourId }: { title: string; c
 
 export default function UrologyDashboard() {
   const navigate = useNavigate();
+  const tabParam = useSearchParams()[0].get("tab") ?? "";        // the menu's Urology > Stock opens ?tab=stock
   const books = (useAuth().roles ?? []).some((r) => ["auditor", "admin", "finance", "management"].includes(String(r).toLowerCase()));
   const [registering, setRegistering] = useState(false);
   const [arriving, setArriving] = useState<false | true | any>(false);
@@ -150,11 +154,12 @@ export default function UrologyDashboard() {
         </div>
       </Section>
 
-      <Tabs defaultValue="patients">
+      <Tabs key={tabParam} defaultValue={["prices", "stock"].includes(tabParam) ? tabParam : "patients"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="patients" data-tour-id="uro-patients-tab">Today's patients{visits.length > 0 && <Badge variant="secondary" className="ml-1.5">{visits.length}</Badge>}</TabsTrigger>
             <TabsTrigger value="prices" data-tour-id="uro-prices-tab"><Tag className="mr-1 h-3.5 w-3.5" />Urology's prices</TabsTrigger>
+            <TabsTrigger value="stock" data-tour-id="uro-stock-tab"><Boxes className="mr-1 h-3.5 w-3.5" />Urology's stock</TabsTrigger>
           </TabsList>
           <div className="flex flex-wrap gap-2 text-sm">
             <Button asChild size="sm" variant="outline"><Link to="/clinical-followup"><ClipboardList className="mr-1.5 h-4 w-4" />Follow-up & stents</Link></Button>
@@ -216,6 +221,8 @@ export default function UrologyDashboard() {
           </Card>
         </TabsContent>
         <TabsContent value="prices"><UrologyPrices /></TabsContent>
+        {/* urology's own store, the same screens as Department Stores > Urology (client, 23 Dec 2026) */}
+        <TabsContent value="stock"><StoreApiContext.Provider value={STORES_API}><StorePage dept="UROLOGY" /></StoreApiContext.Provider></TabsContent>
       </Tabs>
 
       <ScancareRegisterDialog entity="UROLOGY" open={registering} onClose={(p) => { setRegistering(false); if (p) setArriving(p); }} />

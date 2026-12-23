@@ -1739,6 +1739,14 @@ export const WALKTHROUGHS: Walkthrough[] = [
         cue: "Click Expired or finished to see it.",
       },
       {
+        title: "What services use, and the pharmacy's items",
+        body:
+          "What services use: choose a service and the items it uses from this store. Each time the service is charged to a patient they come off the shelf by themselves, and go back if the charge is taken off. At the pharmacy: the pharmacy items this department uses, with what the pharmacy has. Press Ours or Not ours, or add an item.",
+        anchor: "store-views",
+        action: "observe",
+        cue: "Click What services use or At the pharmacy.",
+      },
+      {
         title: "Running low? Prompt a reorder",
         body:
           "An item at or below its reorder level shows 'Prompt reorder' on its card. It raises a request on the store's reorder queue, which Procurement sees on its By store tab. Something that is not stock (a repair, equipment)? Use Requests to finance instead.",

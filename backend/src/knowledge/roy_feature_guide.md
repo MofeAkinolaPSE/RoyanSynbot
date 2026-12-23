@@ -1037,7 +1037,7 @@ id: department-stores
 menu: Department Stores > Overview / Laboratory / Immunisation / Urology / Ward / Theatre / Physiotherapy / Central stores
 route: /hospital/stores, /hospital/stores/:dept
 roles: finance, admin, management, pharmacist, nurse, lab, store, auditor, ops
-keywords: department store, department stores, store, stores, lab store, ward store, theatre store, immunisation store, central store, consumables, reagents, quick add, add item, receive delivery, supplier invoice, used, issued, count, stock count, counted, expired, expired or finished, write off, prompt reorder, in the books, bin card, who was it used for, used for which patient, usage report, newest batch
+keywords: what services use, service uses, items a service uses, taken off automatically, automatic stock, smart usage, at the pharmacy, pharmacy items for department, ours, not ours, scancare store, urology stock, department store, department stores, store, stores, lab store, ward store, theatre store, immunisation store, central store, consumables, reagents, quick add, add item, receive delivery, supplier invoice, used, issued, count, stock count, counted, expired, expired or finished, write off, prompt reorder, in the books, bin card, who was it used for, used for which patient, usage report, newest batch
 
 - A store opens as a **List** of every item it keeps, with **Receive / Adjust**, **Edit** and **Reorder** on each row; **Cards** shows the same as cards.
 - **Overview** lists every store with what is in date on its shelves, what expires within 90 days and whether it is in the books. Click a store to open it.
@@ -1050,6 +1050,9 @@ keywords: department store, department stores, store, stores, lab store, ward st
 - **In stock** lists only what is on the shelf and in date; only that counts in the store's value and in finance. **Expired or finished** keeps the rest as history: press **Receive** there when a new delivery comes and the item is back in stock, or open an expired batch to write it off (**Adjust**, **Expired**) or correct a wrong date.
 - **Prompt reorder** on a low item raises a reorder that Procurement sees on **By store**.
 - **In the books**: finance puts a counted store in the books (Roy Books > Stock); from then every movement posts automatically.
+- **What services use** (every store but the laboratory, whose tests have Tests and items): choose a service and the items it uses from the store, and how many. Each time the service is charged to a patient, the items come off the shelf by themselves (the batch that expires first) and show under **Who it was used for**; if the charge is taken off the bill or the bill is voided, they go back. Charges made before an item was added are left as they are. **Remove** stops it.
+- **At the pharmacy**: the pharmacy items the department uses, with how many the pharmacy has, the price and how many were given in 30 days. Roy suggests them (given to patients on a ward, named like theatre, urology or vaccine things, on the department's old Hope store list); press **Ours** to keep one, **Not ours** to remove it, or type 3 letters to add one. The pharmacy still keeps and gives them out.
+- **Which books**: Roy Books > Stock shows a company's own stores: Royan Hospital the pharmacy and every store, Urology urology's store, Scancare the **Scancare** store. Urology's and Scancare's stock movements post in their own books.
 - Guided walkthrough: **Show me how** > Receive, use and count stock.
 
 ## Urology department (desk, bills and books)
@@ -1066,6 +1069,7 @@ keywords: urology, urology department, urology desk, urology dashboard, urologis
 - What urology bills: the urology consultations and urology's procedures and services go on urology's bill; the registration fee and everything else (lab, scans, drugs) stay on the hospital's. The patient card is for hospital services, so urology bills are paid directly.
 - **Urology's prices** (tab on the dashboard): urology's services at the prices already on the list. Whoever has the Urology department types a new price and presses Save; new bills use it. An admin (or **Can change all prices**) chooses **Which services are urology's**.
 - **Billing & cashier** (/hospital/urology-billing): the hospital's cashier page for urology's own bills: Bills, HMO Claims, Patient Account, Awaiting Generation (urology visits) and End of day. On the hospital's Billing & Cashier, **Urology bills** is a choice in the company list.
+- **Urology's stock**: the dashboard's **Urology's stock** tab (Urology > **Stock** in the menu) is urology's own store, the same as Department Stores > Urology. Under **What services use**, say what each urology service uses: it comes off the shelf by itself when the service is charged. Urology's stock is in Urology's books.
 
 ## Clinical Follow-up (granted module)
 id: clinical-followup
@@ -1133,6 +1137,7 @@ roles: everyone
 keywords: what's new, whats new, what is new, new features, new update, updates, latest changes, what changed, what has changed, recent changes
 
 **What's new** in the top bar lists the changes that touch your work, each with **Show me**. A line at the top of the page points to it once after every update. This update:
+- **Department stores tied to the work**: **What services use** takes a service's items off the store's shelf when it is charged (urology's stock is on the urology dashboard and Urology > Stock); **At the pharmacy** shows each department the pharmacy items it uses; Roy Books > Stock shows each company its own stores.
 - **Month-end claims**: HMO Desk & Coverage > **Month-end claims** puts together each HMO's month (patients, bills, total) to print, download for Excel and mark as sent.
 - **Sign in with the username alone**: an admin switches it on for a person at User Access > **Edit** > **Signing in**; that person can then type just the part of their email before the @ when signing in.
 - **Urology follow-up**: **Add** on a follow-up takes several tests at once: **Ordered at Royan** (they complete by themselves when the result is ready) or **Done elsewhere** (enter the result when it comes), each with **Result expected by**; late ones show **Late**. New lists: **Unable to reach** and stents **Due today**. The doctor is emailed when every result is in. **Add to follow-up** is on the patient's page and the urology dashboard.

@@ -850,6 +850,37 @@ async def _urology_books():
 
 
 @app.on_event("startup")
+async def _store_links():
+    """Every 2 minutes: services charged take their items off the department's shelf, removed charges put them back;
+    once a day, which pharmacy items each department uses is looked at again (client, 23 Dec 2026)."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    def _once():
+        from src.fin.db import tx
+        from src.services import store_links
+        out = store_links.sync_safely(None, every=0)
+        with tx() as conn:
+            fresh = store_links.refresh_if_old(conn)
+        return out, fresh
+
+    async def _loop():
+        await asyncio.sleep(90)
+        while True:
+            try:
+                out, fresh = await asyncio.to_thread(_once)
+                if any((out or {}).values()) or fresh:
+                    logging.info("store links: %s %s", out, fresh or "")
+            except Exception:
+                logging.exception("store links failed")
+            await asyncio.sleep(120)
+
+    asyncio.get_event_loop().create_task(_loop())
+
+
+@app.on_event("startup")
 async def _urology_emails():
     """Every 10 minutes: email the doctor whose urology follow-up is ready for review (UroFollow minutes, 22 Dec 2026)."""
     from src.services.leader import is_leader
