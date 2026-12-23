@@ -12,5 +12,6 @@ RUN npm run build
 # ── Stage 2: Serve ──────────────────────────────────────────────────────────
 FROM cgr.dev/chainguard/nginx:latest
 COPY --from=builder /app/dist /usr/share/nginx/portal
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# in place of the image's own nginx.default.conf, which answers to "localhost" with nginx's welcome page (23 Dec 2026)
+COPY nginx.conf /etc/nginx/conf.d/nginx.default.conf
 EXPOSE 8080

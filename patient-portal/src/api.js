@@ -1,6 +1,6 @@
 // Lightweight API client for the patient portal.
 // Proxied through /api → backend in dev; in prod served via same Nginx.
-const BASE = import.meta.env.VITE_API_URL ?? "/api";
+const BASE = import.meta.env.VITE_API_URL ?? "/portal/api";   // nginx passes /portal/api/x to the backend as /x
 function token() {
     return sessionStorage.getItem("portal_token") ?? "";
 }
