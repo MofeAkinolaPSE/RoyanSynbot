@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-23.94", title: "Correct vitals after saving", roles: ["nurse", "doctor", "admin", "physiotherapist"], href: "/hospital/queue",
+    body: "Vitals saved with a mistake can be put right wherever they are shown: the doctor's panel, the nurse's Vitals tab, the bed panel, the flowsheet (Correct vitals row), emergency and the patient's All Vitals. Press Edit, change what was wrong and Save the correction. The reading keeps its time and shows who corrected it; what it said before is kept." },
+  { date: "2026-12-23.93", title: "Nursing notes: Save, or Save and sign", roles: ["nurse", "doctor", "admin"], href: "/hospital/wards",
+    body: "Save keeps a nursing note open: press Edit on it to change it as often as needed, then Sign. Save and sign finishes it: a signed nursing note can no longer be changed, by anyone. To add to it, press Add addendum." },
   { date: "2026-12-23.92", title: "Payment by cheque", roles: ["cashier", "finance", "admin", "management"], href: "/hospital/billing",
     body: "Receive now has Cheque. Type the cheque number (needed) and the bank on the cheque. It prints on the receipt, counts under Cheque at the end of the day, and goes into the bank set for cheques in Roy Books (else the transfer bank). One cheque can pay several bills of the same patient; for another patient Roy asks you to confirm. If a cheque bounces, void its receipt. The patient card can be loaded by cheque too." },
   { date: "2026-12-23.91", title: "Less to scroll in the doctor's panel", roles: ["doctor", "admin"], href: "/hospital/doctor",

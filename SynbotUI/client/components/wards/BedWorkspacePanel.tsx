@@ -1,3 +1,4 @@
+import { EditVitals, VitalsCorrected } from "@/components/nursing/EditVitals";
 import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -596,6 +597,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                     <VitalsTrend vitals={stayVitalsAll} />
                     {latestVitals ? (
                         <>
+                        <div className="flex flex-wrap items-center justify-end gap-2"><VitalsCorrected v={latestVitals} /><EditVitals vitals={latestVitals} label="Edit the last vitals" /></div>
                         {stayVitalsAll.length >= 2 ? (
                           /* The charts already carry the latest BP, temperature, pulse and SpO2. */
                           <p className="text-sm text-muted-foreground">
@@ -619,7 +621,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                           <div className="mt-2 overflow-x-auto rounded-md border">
                             <table className="w-full text-xs tabular-nums">
                               <thead className="bg-muted/40 text-xs uppercase text-muted-foreground">
-                                <tr>{["When", "BP", "T °C", "Pulse", "RR", "SpO₂"].map((h) => <th key={h} className="px-2 py-1 text-left font-medium">{h}</th>)}</tr>
+                                <tr>{["When", "BP", "T °C", "Pulse", "RR", "SpO₂", ""].map((h) => <th key={h} className="px-2 py-1 text-left font-medium">{h}</th>)}</tr>
                               </thead>
                               <tbody>
                                 {stayVitals.map((v: any, i: number) => (
@@ -632,6 +634,7 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
                                     <td className="px-2 py-1">{v.pulse ?? "—"}</td>
                                     <td className="px-2 py-1">{v.respiratory_rate ?? "—"}</td>
                                     <td className="px-2 py-1">{v.spo2 ? `${v.spo2}%` : "—"}</td>
+                                    <td className="px-2 py-1 text-right"><EditVitals vitals={v} /></td>
                                   </tr>
                                 ))}
                               </tbody>

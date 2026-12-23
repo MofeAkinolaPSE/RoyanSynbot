@@ -306,6 +306,11 @@ def mark_mine(notes: list, user: dict) -> list:
         n["mine"] = bool((sub and str(n.get("author_id") or "") == str(sub)) or (staff and str(n.get("signed_by") or "") == str(staff)))
         nursing = str(n.get("note_type") or "").lower().startswith(("nurs", "handover", "shift"))
         n["can_modify"] = n["mine"] or bool(roles & {"doctor", "admin"}) or (nursing and "nurse" in roles) or (not nursing and "physiotherapist" in roles)
+        # A nurses' note: Save keeps it open to edit at any time; Save and sign closes it. Once signed nobody changes its
+        # words, and anything more goes in an addendum under it (client, 23 Dec 2026).
+        n["locked"] = bool(nursing and n.get("signed_at") and not n.get("external_source"))
+        if n["locked"]:
+            n["can_modify"] = False
     return notes
 
 
@@ -325,7 +330,10 @@ def with_addenda(notes: list) -> list:
 
 
 def _only_the_writer(note: dict, user: dict) -> None:
-    if not mark_mine([note], user)[0]["can_modify"]:
+    n = mark_mine([note], user)[0]
+    if n.get("locked"):
+        raise HTTPException(status_code=403, detail="This nursing note is signed, so it cannot be changed. Press Add addendum to add to it.")
+    if not n["can_modify"]:
         raise HTTPException(status_code=403, detail=f"Only a doctor or {note.get('author_name') or 'the person who wrote it'} can change the words of this note. Press Add addendum to add yours to it.")
 
 

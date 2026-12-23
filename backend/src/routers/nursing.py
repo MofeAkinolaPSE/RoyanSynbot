@@ -167,6 +167,72 @@ def record_vitals(payload: VitalsCreate, user=Depends(verify_jwt)):
     return {"ok": True, "vitals": row}
 
 
+VITAL_FIELDS = ("temperature", "pulse", "respiratory_rate", "bp_systolic", "bp_diastolic", "spo2", "weight", "height",
+                "pain_score", "gcs", "blood_glucose", "notes")
+
+
+class VitalsUpdate(BaseModel):
+    temperature: Optional[float] = None
+    pulse: Optional[int] = None
+    respiratory_rate: Optional[int] = None
+    bp_systolic: Optional[int] = None
+    bp_diastolic: Optional[int] = None
+    spo2: Optional[float] = None
+    weight: Optional[float] = None
+    height: Optional[float] = None
+    pain_score: Optional[int] = Field(None, ge=0, le=10)
+    gcs: Optional[int] = Field(None, ge=3, le=15)
+    blood_glucose: Optional[float] = None
+    notes: Optional[str] = None
+    reason: Optional[str] = None
+
+    model_config = {"extra": "ignore"}
+
+
+@router.patch("/vitals/{vitals_id}")
+def correct_vitals(vitals_id: int, payload: VitalsUpdate, user=Depends(verify_jwt)):
+    """Correct a saved set of vitals, from any screen that shows them (client, 23 Dec 2026). The reading keeps its time
+    and who took it; it is marked corrected with who did it, and the values before are kept in the audit log.
+    A field sent empty is cleared; a field not sent stays as it is. Vitals brought over from Hope stay as they were."""
+    rows = db.table(TABLE_VITALS).select("*").eq("id", vitals_id).limit(1).execute().data
+    if not rows:
+        raise HTTPException(status_code=404, detail="Those vitals were not found")
+    v = rows[0]
+    if v.get("external_source"):
+        raise HTTPException(status_code=409, detail="These vitals came from Hope and are kept as they were. Record new vitals instead.")
+    sent = payload.model_dump(include=set(payload.model_fields_set) & set(VITAL_FIELDS))
+    if "notes" in sent:
+        sent["notes"] = (sent["notes"] or "").strip() or None
+    same = lambda a, b: (a is None and b is None) or (a is not None and b is not None and (str(a) == str(b) or _num_eq(a, b)))
+    changes = {k: val for k, val in sent.items() if not same(val, v.get(k))}
+    if not changes:
+        raise HTTPException(status_code=422, detail="Nothing was changed")
+    if all(changes.get(k, v.get(k)) is None for k in VITAL_FIELDS if k != "notes"):
+        raise HTTPException(status_code=422, detail="Keep at least one reading")
+    if {"weight", "height"} & set(changes):
+        w, h = changes.get("weight", v.get("weight")), changes.get("height", v.get("height"))
+        changes["bmi"] = round(float(w) / ((float(h) / 100) ** 2), 1) if w and h else None
+    from src.routers.queue_clinical import _resolve_author_name
+    from src.services.patient_context import invalidate_patient_context
+    who = _resolve_author_name(user)
+    reason = (payload.reason or "").strip() or None
+    db.table(TABLE_VITALS).update({**changes, "corrected_at": datetime.now(timezone.utc).isoformat(), "corrected_by": who,
+                                   "correction_reason": reason}).eq("id", vitals_id).execute()
+    invalidate_patient_context(v["patient_id"])
+    audit_event("vitals_corrected", {"vitals_id": vitals_id, "encounter_id": v.get("encounter_id"), "reason": reason,
+                                     "before": {k: v.get(k) for k in changes}, "after": changes},
+                actor_id=user.get("sub"), subject_type="vitals", subject_id=str(vitals_id))
+    row = (db.table(TABLE_VITALS).select("*").eq("id", vitals_id).limit(1).execute().data or [v])[0]
+    return {"ok": True, "vitals": row, "changed": sorted(changes)}
+
+
+def _num_eq(a, b) -> bool:
+    try:
+        return float(a) == float(b)
+    except (TypeError, ValueError):
+        return False
+
+
 @router.get("/vitals/{patient_id}")
 def list_vitals(
     patient_id: int,
@@ -523,6 +589,8 @@ def nursing_chart(patient_id: int, day: Optional[date] = Query(None), user=Depen
         "times": [{"t": t, "by": ", ".join(sorted(str(names.get(b, b)) for b in times[t]))} for t in sorted(times)],
         "rows": sorted(rows.values(), key=lambda r: (order[r["group"]], rank.get(r["name"], 99), r["name"])),
         "fluids": {"in": intake, "out": output, "balance": intake - output},
+        # each set of vitals on the day, so a column's readings can be corrected from the chart (client, 23 Dec 2026)
+        "vitals": [{k: v.get(k) for k in ("id", "t", "recorded_at", "external_source", *VITAL_FIELDS)} for v in vit],
     }
 
 

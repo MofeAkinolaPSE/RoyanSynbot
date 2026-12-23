@@ -2,6 +2,7 @@
  * The flowsheet (client, 17 Dec 2026): one day of the patient on one sheet, a row for each observation and a column for
  * each time. Vitals, fluids and doses recorded anywhere in Roy come in by themselves; one entry here can hold them all.
  */
+import { EditVitals } from "@/components/nursing/EditVitals";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Loader2, Plus, X } from "lucide-react";
@@ -32,6 +33,8 @@ export function Flowsheet({ patientId, encounterId, onSaved }: { patientId: stri
   });
   const days: string[] = data?.days ?? [];
   const times: { t: string; by: string }[] = data?.times ?? [];
+  const vitalsAt = new Map<string, any[]>();
+  for (const v of (data?.vitals ?? []) as any[]) vitalsAt.set(String(v.t).slice(0, 5), [...(vitalsAt.get(String(v.t).slice(0, 5)) ?? []), v]);
   const rows: any[] = data?.rows ?? [];
   const older = days.find((d) => d < (data?.day ?? ""));
   const newer = [...days].reverse().find((d) => d > (data?.day ?? "")) ?? (data && data.day < data.today ? data.today : undefined);
@@ -135,7 +138,12 @@ export function Flowsheet({ patientId, encounterId, onSaved }: { patientId: stri
               </tbody>
               <tfoot><tr className="border-t bg-muted/30 text-xs text-muted-foreground">
                 <td className="sticky left-0 bg-muted px-3 py-1.5">Recorded by</td>
-                {times.map((t) => <td key={t.t} className="max-w-[8rem] px-2 py-1.5 text-center">{t.by || "·"}</td>)}</tr></tfoot>
+                {times.map((t) => <td key={t.t} className="max-w-[8rem] px-2 py-1.5 text-center">{t.by || "·"}</td>)}</tr>
+              {/* the vitals of each column can be corrected here (client, 23 Dec 2026) */}
+              {vitalsAt.size > 0 && <tr className="border-t bg-muted/30 text-xs text-muted-foreground">
+                <td className="sticky left-0 bg-muted px-3 py-1.5">Correct vitals</td>
+                {times.map((t) => <td key={t.t} className="px-2 py-1.5 text-center">{(vitalsAt.get(t.t) ?? []).map((v: any) => <EditVitals key={v.id} vitals={v} onSaved={onSaved} />)}</td>)}</tr>}
+              </tfoot>
             </table>
           </div>
         )}

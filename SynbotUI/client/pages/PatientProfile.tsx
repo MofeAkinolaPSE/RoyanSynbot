@@ -1,3 +1,4 @@
+import { EditVitals, VitalsCorrected } from "@/components/nursing/EditVitals";
 import { DurationInput } from "@/components/shared/DurationInput";
 import { CardNumberPrompt, Mrn, setCardNumber } from "@/components/shared/Mrn";
 import { RegistrationFee } from "@/components/frontdesk/RegistrationFee";
@@ -449,6 +450,7 @@ export default function PatientProfile() {
             ["Height", record.height != null ? `${record.height} cm` : null],
             ["Pain score", record.pain_score],
             ["Recorded by", whoDid(record.recorded_by_name, record.recorded_by)],
+            ["Corrected", record.corrected_at ? `${record.corrected_by ?? ""} ${fmtDateTime(record.corrected_at)}${record.correction_reason ? ` (${record.correction_reason})` : ""}`.trim() : null],
           ],
         });
         break;
@@ -2815,8 +2817,9 @@ export default function PatientProfile() {
                     <Thermometer className="h-3.5 w-3.5 text-muted-foreground" />
                     Vitals Entry
                   </span>
-                  <span className="text-xs text-muted-foreground">{fmtDateTime(v.recorded_at)}</span>
+                  <span className="flex items-center gap-2 text-xs text-muted-foreground">{fmtDateTime(v.recorded_at)} <EditVitals vitals={v} /></span>
                 </div>
+                <VitalsCorrected v={v} className="-mt-1 mb-1 block" />
                 <div className="grid grid-cols-3 gap-x-4 gap-y-2 text-xs">
                   {v.bp_systolic != null && (
                     <div>

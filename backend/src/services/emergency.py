@@ -295,7 +295,7 @@ def board(eid: int, user: Dict[str, Any]) -> Dict[str, Any]:
         items = q(conn, """SELECT l.id, l.item_name AS name, r.status FROM royan_requisition_lines l JOIN royan_requisitions r ON r.id = l.requisition_id
                            WHERE l.encounter_id = %s AND r.status <> 'cancelled' ORDER BY l.id""", enc)
         theatre = q(conn, "SELECT id, procedure_name AS name, status FROM royan_theatre_cases WHERE encounter_id = %s AND status <> 'cancelled' ORDER BY id", enc)
-        vitals = q(conn, """SELECT recorded_at AS at, temperature, pulse, respiratory_rate, bp_systolic, bp_diastolic, spo2, gcs, blood_glucose, weight
+        vitals = q(conn, """SELECT id, recorded_at AS at, recorded_at, external_source, corrected_at, corrected_by, notes, temperature, pulse, respiratory_rate, bp_systolic, bp_diastolic, spo2, gcs, blood_glucose, weight, height, pain_score
                             FROM royan_vitals WHERE encounter_id = %s ORDER BY recorded_at DESC LIMIT 5""", enc)
         notes = q1(conn, "SELECT count(*) AS n FROM royan_encounter_notes WHERE encounter_id = %s", enc)["n"]
         bed = q1(conn, "SELECT b.bed_number, w.name AS ward FROM royan_beds b LEFT JOIN royan_wards w ON w.id = b.ward_id WHERE b.current_encounter_id = %s LIMIT 1", enc)

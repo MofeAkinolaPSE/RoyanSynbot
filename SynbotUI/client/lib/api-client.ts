@@ -2598,6 +2598,8 @@ export const api = {
       chart: (patientId: number | string, day?: string) => fetchRaw<any>('/nursing/chart/' + patientId + (day ? '?day=' + day : '')),
       addToChart: (p: Record<string, any>) => sendJson<any>('/nursing/chart', 'POST', p),
       recordVitals: (p: Record<string, any>) => sendJson<any>('/nursing/vitals', 'POST', p),
+      /** Correct a saved set of vitals (client, 23 Dec 2026): only the fields sent change; empty clears one. */
+      correctVitals: (id: number | string, p: Record<string, any>) => sendJson<any>('/nursing/vitals/' + id, 'PATCH', p),
       listVitals: (patientId: number | string, encounterId?: number | string) => {
         const qs = encounterId ? '?encounter_id=' + encounterId : '';
         return fetchRaw<any>('/nursing/vitals/' + patientId + qs);
