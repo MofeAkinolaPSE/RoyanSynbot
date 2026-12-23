@@ -117,14 +117,14 @@ FAKE_PRESCRIPTION = {
 
 class TestPatientSummary:
     def test_unknown_patient_returns_404(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_db.table.return_value.select.return_value.eq.return_value.execute.return_value = _mock_result([])
             r = client.get("/api/v1/patients/RH99-NOTREAL/summary", headers=_auth())
         assert r.status_code == 404
 
     def test_patient_summary_structure(self):
         """PatientSummary response has the expected top-level keys."""
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             # patients lookup
             def _table(name):
                 tq = MagicMock()
@@ -179,7 +179,7 @@ class TestPatientSummary:
 
 class TestStartConsultation:
     def test_encounter_not_found_returns_404(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             tq = MagicMock()
             tq.select.return_value = tq
             tq.eq.return_value = tq
@@ -195,7 +195,7 @@ class TestStartConsultation:
 
     def test_start_consultation_wrong_status_returns_409(self):
         discharged_enc = {**FAKE_ENCOUNTER, "status": "discharged"}
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             tq = MagicMock()
             tq.select.return_value = tq
             tq.eq.return_value = tq
@@ -233,7 +233,7 @@ class TestLabOrdering:
         assert r.status_code == 422
 
     def test_order_lab_valid_payload_accepted(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             tq = MagicMock()
             tq.select.return_value = tq
             tq.eq.return_value = tq
@@ -269,7 +269,7 @@ class TestLabOrdering:
 
 class TestObservabilityEndpoints:
     def test_health_endpoint_returns_200(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_conn = MagicMock()
             mock_cur = MagicMock()
             mock_cur.__enter__ = MagicMock(return_value=mock_cur)
@@ -287,7 +287,7 @@ class TestObservabilityEndpoints:
         assert body["api"] == "ok"
 
     def test_health_shape_has_required_keys(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_conn = MagicMock()
             mock_cur = MagicMock()
             mock_cur.__enter__ = MagicMock(return_value=mock_cur)
@@ -311,7 +311,7 @@ class TestObservabilityEndpoints:
 
 class TestPrivacyEndpoints:
     def test_list_consents_unknown_patient_not_found(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             mock_conn = MagicMock()
             mock_cur = MagicMock()
             mock_cur.__enter__ = MagicMock(return_value=mock_cur)
@@ -330,7 +330,7 @@ class TestPrivacyEndpoints:
             assert "consents" in r.json()
 
     def test_invalid_consent_type_rejected(self):
-        with patch("src.db.db") as mock_db:
+        with patch("src.routers.canonical.db") as mock_db:
             tq = MagicMock()
             tq.select.return_value = tq
             tq.eq.return_value = tq

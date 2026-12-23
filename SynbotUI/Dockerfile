@@ -4,10 +4,11 @@ FROM cgr.dev/chainguard/node:latest-dev AS builder
 USER root
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# Same version as "packageManager" in package.json, and exactly the locked packages, so CI and the server build alike
+RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm run build:client
 
