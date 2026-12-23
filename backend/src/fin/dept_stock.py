@@ -78,9 +78,11 @@ def for_store(conn, ctx, department: str):
                        WHERE s.department=%s AND s.in_books AND s.fin_sku IS NOT NULL LIMIT 1""", (dept,))
     if held:
         entity = held["legal_entity_id"]
-    else:
-        e = q1(conn, "SELECT id FROM fin_legal_entities WHERE code=%s", (STORE_COMPANY.get(dept, "RHL"),))
+    elif dept in STORE_COMPANY:     # another company's store; any other posts in the books it was opened from
+        e = q1(conn, "SELECT id FROM fin_legal_entities WHERE code=%s", (STORE_COMPANY[dept],))
         entity = e["id"] if e else None
+    else:
+        return ctx
     if not entity or str(entity) == str(ctx.entity_id):
         return ctx
     return dataclasses.replace(ctx, entity_id=str(entity))
