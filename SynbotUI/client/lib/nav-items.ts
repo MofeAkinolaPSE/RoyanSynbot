@@ -146,7 +146,7 @@ const PAGES: NavItem[] = [
     icon: Droplets,
     href: "/urology",
     entitlement: "clinical_followup_access",
-    tourDescription: "The urology desk: today's urology patients (red until the doctor sees them, green after), urology's money today, and the follow-ups and stents due. Register and arrive patients here, and change urology's own prices.",
+    tourDescription: "The urology desk: today's urology patients (red until the doctor sees them, green after), urology's money today, and the follow-ups and stents due. Register and arrive patients here.",
     tourEssential: true,
   },
   {
@@ -157,9 +157,9 @@ const PAGES: NavItem[] = [
     tourDescription: "Urology's own cashier, the same page as the hospital's: urology's bills (URB-) and receipts (URR-), apart from the hospital's and Scancare's.",
   },
   {
-    label: "Urology stock",
+    label: "Urology prices & stock",
     icon: Boxes,
-    href: "/urology?tab=stock",
+    href: "/urology/stock",
     entitlement: "clinical_followup_access",
     tourDescription: "Urology's own store: its consumables, what each urology service uses (taken off the shelf by itself when the service is charged), and the pharmacy items urology uses.",
   },
@@ -710,7 +710,7 @@ const SECTIONS: NavItem[] = [
   folder("Urology", Droplets,
     "The Urology department: its desk and dashboard, follow-up of investigations and stents, its own billing and cashier, and Urology Books. Only people given the Urology department on User Access see it.",
     [child("Urology dashboard", { label: "Dashboard" }), child("Clinical Follow-up", { label: "Follow-up & stents" }),
-     child("Urology stock", { label: "Stock" }), child("Urology Billing & Cashier", { label: "Billing & cashier" }), child("Urology Books")],
+     child("Urology prices & stock", { label: "Prices & stock" }), child("Urology Billing & Cashier", { label: "Billing & cashier" }), child("Urology Books")],
     { entitlement: "clinical_followup_access", tourEssential: true }),
   // Scancare in one place: its imaging work and its own cashier (client, 17 Dec 2026)
   folder("Scancare", ScanLine,

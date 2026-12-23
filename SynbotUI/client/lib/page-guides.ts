@@ -270,15 +270,16 @@ const GUIDES: Record<string, PageGuide> = {
     tab("End of day", "Your takings split into Cash, POS and Transfer. Count them and press Submit my count. Accounts then review it."),
   ] },
   // The Urology department (client, 22 Dec 2026)
-  "/urology": { title: "Urology", summary: "The urology desk: today's patients, urology's money, and the follow-ups and stents due.", steps: [
-    s("Arrive a patient", "Find the patient, choose who pays, the doctor (urology doctors first) and what they came for. The visit opens at the Urology clinic, the urology consultation goes on urology's own bill, and the patient shows on the doctor's dashboard.", { anchor: "uro-arrive" }),
+  "/urology": { title: "Urology", summary: "The urology desk: today's patients, with urology's money and the stents and follow-ups one press away.", steps: [
+    s("Arrive a patient", "Find the patient, choose who pays and the doctor (urology doctors first), then the urology consultation: first visit, follow-up, review, or none. Search what they came for and add each service. The bill is shown before you press Arrive; the urology lines go on urology's own bill.", { anchor: "uro-arrive" }),
     s("Register a patient", "Somebody new gets the same Royan hospital number as everyone else, with the urology tag. Arrive them straight after. The main front desk registers and arrives urology patients too.", { anchor: "uro-register" }),
-    s("Today", "Arrived, not seen yet, with the doctor, results to read, and seen. A patient is red on the list until the doctor begins, and green from then on.", { anchor: "uro-today" }),
-    s("Urology's money today", "What urology billed today, what was taken on urology's bills, and what is still owed. Press one to open urology's cashier.", { anchor: "uro-money" }),
-    s("Follow-up & stents", "Overdue stents, stents due this week, investigations awaited or overdue, follow-ups ready for the doctor, patients to call or not reached, and those completed this week. Press a box to open that list.", { anchor: "uro-followup" }),
-    tab("Today's patients", "Every urology patient today, in the order they came: the doctor, who pays, where they are, and urology's bill. Press a patient to open their record."),
-    tab("Urology's prices", "Urology's own services and their prices. Type a new price and press Save; new bills use it. An admin also chooses which services are urology's."),
-    tab("Urology's stock", "Urology's own store: receive, use, count and write off. What services use: each service's items come off the shelf by themselves when it is charged. At the pharmacy: the pharmacy items urology uses."),
+    s("The other urology pages", "Stents & follow-up, urology's billing and cashier, prices and stock, and urology's books.", { anchor: "uro-links" }),
+    s("The figures", "Press Today, Money today or Stents & follow-up to see one set at a time. Press a box to open that list.", { anchor: "uro-today" }),
+    s("Today's patients", "Every urology patient today, in the order they came. Red until the doctor begins, green after. Press a patient to open the doctor's panel; Record opens their whole record; Follow-up starts a follow-up or a stent.", { anchor: "uro-patients" }),
+  ] },
+  "/urology/stock": { title: "Urology prices & stock", summary: "Urology's own store and urology's prices.", steps: [
+    tab("Stock", "Urology's own store: receive, use, count and write off. What services use: each service's items come off the shelf by themselves when it is charged. At the pharmacy: the pharmacy items urology uses."),
+    tab("Prices", "Urology's own services and their prices. Type a new price and press Save; new bills use it. An admin also chooses which services are urology's."),
   ] },
   "/hospital/urology-billing": { title: "Urology Billing & Cashier", summary: "The hospital's cashier page, for urology's own bills and money.", steps: [
     s("Find a patient", "Type a name, hospital number, card number, phone or bill number. Paid bills are found too.", { anchor: "billing-search" }),
