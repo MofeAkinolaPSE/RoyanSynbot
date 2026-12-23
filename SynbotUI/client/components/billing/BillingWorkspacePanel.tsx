@@ -43,7 +43,7 @@ import { ReceiptSignatureDialog } from "@/components/billing/ReceiptSignatureDia
 import { PrintReceipt, receiptUrl } from "@/components/billing/PrintReceipt";
 import {
   fmtDate, elapsed, naira, BillBadge, ClaimBadge, DetailRow,
-  PAYMENT_METHODS, PAYMENT_METHOD_LABELS, CLAIM_STATUSES, OPEN_BILL_STATUSES,
+  PAYMENT_METHODS, PAYMENT_METHOD_LABELS, chequeRef, chequeAgain, CLAIM_STATUSES, OPEN_BILL_STATUSES,
   RoomLine,
 } from "@/components/billing/billing-shared";
 
@@ -151,18 +151,24 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const [ways, setWays] = useState<PaidWay[] | null>(null);
   useEffect(() => { setWays(null); }, [billId, paymentFormOpen]);
 
+  const [chequeBank, setChequeBank] = useState("");
+  const paidOn = useRef<string | null>(null);     // a cheque confirmed for a second patient is paid again on the same bill
   const paymentMut = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (confirmCheque?: boolean) => {
       const amount = entered, left = Math.max(outstanding - entered, 0);
-      let on = billId;
-      if (how === "items" && later.length) {
+      let on = confirmCheque === true && paidOn.current ? paidOn.current : billId;
+      if (!(confirmCheque === true && paidOn.current) && how === "items" && later.length) {
         const r = await api.hospital.billing.splitBill(billId, items.filter((i: any) => !later.includes(i.id)).map((i: any) => i.id));
         on = String(r.bill.id);
         setBillId(on);
       }
-      const res = ways ? await api.hospital.billing.recordPaymentsTogether(on, withRest(ways, amount).map((p) => ({ ...p, reference: p.reference || undefined })))
+      paidOn.current = on;
+      const cheque = paymentForm.payment_method === "cheque";
+      const res = ways ? await api.hospital.billing.recordPaymentsTogether(on, withRest(ways, amount).map((p) => ({ ...p, reference: p.reference || undefined })), confirmCheque === true)
         : await api.hospital.billing.recordPayment(on, {
-        amount, payment_method: paymentForm.payment_method, reference: paymentForm.reference || undefined,
+        amount, payment_method: paymentForm.payment_method,
+        reference: (cheque ? chequeRef(paymentForm.reference, chequeBank) : paymentForm.reference) || undefined,
+        confirm_cheque: confirmCheque === true,
       });
       return { ...res, on, left };
     },
@@ -180,7 +186,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       const pid = res.payment_id ?? res.payment?.id;
       if (pid && bill.payer_type === "hmo" && bill.entity !== "SCANCARE") setSignFor({ id: pid, number: res.payment?.receipt_number });
       else if (pid) window.open(`#/hospital/billing/${res.on}/invoice?receipt=${pid}`, "_blank");
-      setPaymentForm({ ...emptyPayment });
+      setPaymentForm({ ...emptyPayment }); setChequeBank(""); paidOn.current = null;
       setPaymentFormOpen(false);
       setHow("full"); setLater([]);
       invalidateAll();
@@ -188,7 +194,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       void qc.invalidateQueries({ queryKey: ["patient-owed"] });
       void qc.invalidateQueries({ queryKey: ["patient-wallet", bill.patient_id] });
     },
-    onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
+    onError: (e: any) => chequeAgain(e) ? paymentMut.mutate(true) : toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   const waiveMut = useMutation({
@@ -798,7 +804,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       {ways ? <PaidWays ways={ways} onChange={setWays} total={entered} card={cardUsable} wrong={waysWrong} /> : <div className="space-y-1">
                         <Label>Payment Method</Label>
                         <Select value={paymentForm.payment_method} onValueChange={v => setPaymentForm(f => ({ ...f, payment_method: v }))}>
-                          <SelectTrigger aria-label="Payment method"><SelectValue placeholder="Choose: cash, POS, transfer…" /></SelectTrigger>
+                          <SelectTrigger aria-label="Payment method"><SelectValue placeholder="Choose: cash, POS, transfer, cheque…" /></SelectTrigger>
                           <SelectContent>
                             {PAYMENT_METHODS.map(m => <SelectItem key={m} value={m}>{PAYMENT_METHOD_LABELS[m] ?? m}</SelectItem>)}
                           </SelectContent>
@@ -823,7 +829,19 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                           </label>
                         </div>
                       )}
-                      {!ways && <div className="space-y-1">
+                      {!ways && paymentForm.payment_method === "cheque" ? (
+                        <div className="grid grid-cols-2 gap-2" data-tour-id="billing-cheque">
+                          <div className="space-y-1">
+                            <Label>Cheque number</Label>
+                            <Input value={paymentForm.reference} onChange={e => setPaymentForm(f => ({ ...f, reference: e.target.value }))} placeholder="Needed, e.g. 001234" />
+                          </div>
+                          <div className="space-y-1">
+                            <Label>Bank on the cheque</Label>
+                            <Input value={chequeBank} onChange={e => setChequeBank(e.target.value)} placeholder="e.g. GTBank" />
+                          </div>
+                          <p className="col-span-2 text-xs text-muted-foreground">Counted under Cheque at the end of the day. If the cheque bounces, void this receipt.</p>
+                        </div>
+                      ) : !ways && <div className="space-y-1">
                         <Label>{paymentForm.payment_method === "pos" ? "POS slip / terminal reference" : "Reference"}</Label>
                         <Input value={paymentForm.reference} onChange={e => setPaymentForm(f => ({ ...f, reference: e.target.value }))}
                           placeholder="Optional - the receipt number is issued automatically" />
@@ -831,8 +849,8 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" className="flex-1" onClick={() => { setPaymentFormOpen(false); setPaymentForm({ ...emptyPayment }); }}>Cancel</Button>
                         <Button size="sm" className="flex-1 gap-1.5"
-                          disabled={gather.isPending || (askNew && !newMoney) || !(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (ways ? !!waysWrong : paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001)}
-                          onClick={() => ways || paymentForm.payment_method ? paymentMut.mutate() : toast({ title: "Choose how it was paid", description: "Cash, POS, transfer or the patient card. The end of day counts it under that." })}>
+                          disabled={gather.isPending || (askNew && !newMoney) || !(entered > 0) || entered > outstanding + 0.001 || paymentMut.isPending || (ways ? !!waysWrong : (paymentForm.payment_method === "wallet" && entered > walletBalance + 0.001) || (paymentForm.payment_method === "cheque" && !paymentForm.reference.trim()))}
+                          onClick={() => ways || paymentForm.payment_method ? paymentMut.mutate() : toast({ title: "Choose how it was paid", description: "Cash, POS, transfer, cheque or the patient card. The end of day counts it under that." })}>
                           {paymentMut.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Confirm {entered > 0 ? naira(entered) : ""} received
                         </Button>
                       </div>

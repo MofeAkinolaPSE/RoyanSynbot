@@ -1286,7 +1286,7 @@ function PayDialog({ patientId, onClose, onDone }: { patientId: number; onClose:
             <div className="space-y-1"><Label className="text-xs">Amount (₦)</Label><Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
             <div className="space-y-1"><Label className="text-xs">Method</Label>
               <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={method} onChange={(e) => setMethod(e.target.value)}>
-                <option value="cash">Cash</option><option value="card">Card / POS</option><option value="transfer">Transfer</option>
+                <option value="cash">Cash</option><option value="card">Card / POS</option><option value="transfer">Transfer</option><option value="cheque">Cheque</option>
               </select></div>
           </div>
           <div className="space-y-1"><Label className="text-xs">Reference</Label><Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Optional" /></div>

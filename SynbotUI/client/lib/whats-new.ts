@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-23.92", title: "Payment by cheque", roles: ["cashier", "finance", "admin", "management"], href: "/hospital/billing",
+    body: "Receive now has Cheque. Type the cheque number (needed) and the bank on the cheque. It prints on the receipt, counts under Cheque at the end of the day, and goes into the bank set for cheques in Roy Books (else the transfer bank). One cheque can pay several bills of the same patient; for another patient Roy asks you to confirm. If a cheque bounces, void its receipt. The patient card can be loaded by cheque too." },
   { date: "2026-12-23.91", title: "Less to scroll in the doctor's panel", roles: ["doctor", "admin"], href: "/hospital/doctor",
     body: "In Notes, the last note is one line: press the arrow to open the whole note and Modify, Add addendum or Print. The keyboard help is folded under Keyboard shortcuts, next to Templates and Copy forward." },
   { date: "2026-12-23.9", title: "Arrive at urology with a urology service", roles: ["receptionist", "nurse", "doctor", "admin"], href: "/urology",

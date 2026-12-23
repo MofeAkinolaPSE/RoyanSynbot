@@ -8,7 +8,7 @@ import { PaymentMethodFix } from "@/components/billing/PaymentMethodFix";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, ChevronLeft, ChevronRight, CreditCard, Landmark, Printer, Wallet } from "lucide-react";
+import { Banknote, ChevronLeft, ChevronRight, CreditCard, FileCheck, Landmark, Printer, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ const METHODS = [
   { key: "cash", label: "Cash", icon: Banknote },
   { key: "pos", label: "POS", icon: CreditCard },
   { key: "transfer", label: "Transfer", icon: Landmark },
+  { key: "cheque", label: "Cheque", icon: FileCheck },
   { key: "other", label: "Other", icon: Wallet },
 ] as const;
 const ACCOUNTS = ["admin", "finance", "management", "ops", "auditor"];
@@ -133,7 +134,7 @@ function Receipts({ entries, canFix }: { entries: Dict[]; canFix?: boolean }) {
             <TableCell className="text-xs">{e.kind === "deposit" ? "Patient card deposit" : e.kind === "refund" ? `Refund on ${e.bill_number ?? "bill"}` : e.bill_number ?? "—"}
               {e.entity === "SCANCARE" && <Badge variant="outline" className="ml-1 text-[10px]">Scancare</Badge>}</TableCell>
             <TableCell className="text-xs capitalize">{e.kind === "refund" ? "cash out" : e.method === "wallet" ? "patient card" : e.method}{e.void && " (voided)"}
-              {canFix && !e.void && e.kind !== "refund" && ["cash", "pos", "transfer", "card", "other"].includes(String(e.method)) && !String(e.number).startsWith("Hope") && <span className="ml-1.5 normal-case"><PaymentMethodFix kind={e.kind as any} id={e.id} method={e.method} /></span>}</TableCell>
+              {canFix && !e.void && e.kind !== "refund" && ["cash", "pos", "transfer", "card", "cheque", "other"].includes(String(e.method)) && !String(e.number).startsWith("Hope") && <span className="ml-1.5 normal-case"><PaymentMethodFix kind={e.kind as any} id={e.id} method={e.method} /></span>}</TableCell>
             <TableCell className={cn("text-right text-xs tabular-nums", e.kind === "refund" && "text-red-700 dark:text-red-300")}>{e.kind === "refund" ? "−" : ""}{money(e.amount)}</TableCell>
           </TableRow>
         ))}
@@ -181,7 +182,7 @@ function CashierDay({ day, cashier, own, canReview }: { day: string; cashier?: s
   return (
     <div className="space-y-4">
       <KpiStrip items={[
-        ...METHODS.filter((m) => m.key !== "other" || N(expected.other) > 0).map((m) => ({
+        ...METHODS.filter((m) => !["other", "cheque"].includes(m.key) || N(expected[m.key]) > 0).map((m) => ({
           label: m.key === "cash" ? "Cash in the drawer" : m.key === "pos" ? "POS" : m.label, value: money(expected[m.key]), icon: m.icon,
           sub: m.key === "cash" && N(d.refunds) > 0 ? `${money(d.taken?.cash)} taken, less ${money(d.refunds)} refunded` : N(d.deposits?.[m.key]) > 0 ? `incl. ${money(d.deposits[m.key])} card deposits` : undefined,
         })),
@@ -200,7 +201,7 @@ function CashierDay({ day, cashier, own, canReview }: { day: string; cashier?: s
         {close?.status === "QUERIED" && close.review_note && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"><b>Accounts:</b> {close.review_note}</p>}
         {own && !locked && !future ? (
           <>
-            <div className="grid gap-3 sm:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-5">
               {METHODS.map((m) => (
                 <div key={m.key} className="space-y-1">
                   <label className="text-xs text-muted-foreground">{m.label} counted</label>
@@ -219,7 +220,7 @@ function CashierDay({ day, cashier, own, canReview }: { day: string; cashier?: s
           </>
         ) : close ? (
           <div className="space-y-2 text-sm">
-            <div className="grid gap-2 sm:grid-cols-4">
+            <div className="grid gap-2 sm:grid-cols-5">
               {METHODS.map((m) => (
                 <div key={m.key}><p className="text-xs text-muted-foreground">{m.label}</p>
                   <p className="tabular-nums">{money(close.counted?.[m.key])} <span className="text-xs text-muted-foreground">of {money(close.expected?.[m.key])}</span></p></div>

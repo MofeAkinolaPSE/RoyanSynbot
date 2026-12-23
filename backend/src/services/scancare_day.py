@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from src.fin.db import q, q1, tx
 
-METHODS = {"cash": "Cash", "pos": "POS", "card": "POS", "transfer": "Bank transfer", "wallet": "Patient card", "other": "Other"}
+METHODS = {"cash": "Cash", "pos": "POS", "card": "POS", "transfer": "Bank transfer", "cheque": "Cheque", "wallet": "Patient card", "other": "Other"}
 _DAY = "({} AT TIME ZONE 'Africa/Lagos')::date"
 
 

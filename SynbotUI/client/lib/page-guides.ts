@@ -242,7 +242,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Make a bill", "For any patient: choose the tests, medicines, vaccines or services. Tests, medicines and vaccines send the patient to the lab, the pharmacy or the immunisation nurse. Other services alone make a bill and nothing else, such as a charge that was missed. Clinics that add their own services send them here by themselves.", "Make a bill"),
     s("Edit a bill", "Open the bill and press Edit bill. Type over any name, quantity or price, take a line off, or add any service from the price list or typed. What you take off is either not charged at all, or billed later. If money was taken, give the reason: the receipt is voided, then you receive the right amount again.", "table:Patient Due"),
     s("The patient card", "Receive shows what is on the patient's card and what is left after the bill. Pay from the card takes it from there. The invoice and the receipt show it too.", "table:Patient Due"),
-    s("Take a payment", "Receive opens the bill with the amount filled in. Choose Full payment, Only some items or Part payment, then Cash, POS or Transfer.", "table:Patient Due"),
+    s("Take a payment", "Receive opens the bill with the amount filled in. Choose Full payment, Only some items or Part payment, then Cash, POS, Transfer or Cheque. For a cheque, type its number and the bank on it.", "table:Patient Due"),
     s("Only some items, or part of the money", "Only some items: untick what the patient is not taking today. What is ticked is paid in full and can be given; the rest stays to pay and is held. Part payment: type what they give; the balance stays on their account.", "table:Patient Due"),
     s("More to pay, or Part paid", "More to pay: some items are paid in full, the others are not paid yet. Part paid: money is short on a bill. The list shows what is to pay, each with its price, and what is already paid.", "table:Payment"),
     s("Print a receipt again", "Receipt on a paid row prints its last receipt again. Inside the bill, Print receipt is beside Invoice and at the bottom; with several payments, choose which. The patient's account lists every receipt with Print beside it.", "table:Patient Due"),
@@ -256,7 +256,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("A drug given in part", "It does not hold the bill. What the pharmacy issued is on the bill; what was asked for and not given is listed apart and charged to nobody.", "On admission now"),
     tab("HMO Claims", "The bills the HMOs pay, outpatient or inpatient: Not signed yet, Signed, All, and Claims sent. The total the HMO owes is at the top. Bills holds only what patients pay."),
     tab("Patient Account", "One patient's bills, payments and balance together."),
-    tab("End of day", "Your takings split into Cash, POS and Transfer. If a payment was saved under the wrong method, press Change beside it first. Count the drawer, type the figures and Submit my count. Accounts then review it."),
+    tab("End of day", "Your takings split into Cash, POS, Transfer and Cheque. If a payment was saved under the wrong method, press Change beside it first. Count the drawer, type the figures and Submit my count. Accounts then review it."),
   ] },
   "/hospital/scancare-billing": { title: "Scancare Billing & Cashier", summary: "The hospital's cashier page, for Scancare's own bills and money.", steps: [
     s("Find a client", "Type a name, hospital number, card number, phone or bill number. Paid bills are found too.", { anchor: "billing-search" }),

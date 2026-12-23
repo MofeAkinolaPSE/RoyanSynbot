@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from typing import List, Optional
+from typing import Any, List, Optional
 
 import psycopg2.extras
 
@@ -90,6 +90,7 @@ class PaymentCreate(BaseModel):
     reference: Optional[str] = None
     reference_number: Optional[str] = None
     notes: Optional[str] = None
+    confirm_cheque: bool = False      # one cheque that pays for more than one patient (fin/cheques.py)
 
     model_config = {"extra": "ignore"}
 
@@ -103,6 +104,7 @@ class PaymentPart(BaseModel):
 class PaymentsTogether(BaseModel):
     parts: list[PaymentPart] = Field(..., min_length=2, max_length=5)
     notes: Optional[str] = None
+    confirm_cheque: bool = False
 
 
 class ClaimCreate(BaseModel):
@@ -717,6 +719,18 @@ def _replaced_by(bill: dict) -> Optional[dict]:
     return {k: b.get(k) for k in ("id", "bill_number", "status", "patient_due", "amount_paid", "outstanding")}
 
 
+def _cheque_check(method: Optional[str], reference: Optional[str], patient_id: Any, confirmed: bool) -> None:
+    """A cheque needs its number, and the same cheque for another patient is confirmed first (client, 23 Dec 2026)."""
+    if (method or "").lower() != "cheque":
+        return
+    from src.fin.db import tx as _fin_tx
+    from src.fin import cheques
+    with _fin_tx() as _c:
+        why = cheques.problem(_c, method, reference, patient_id, confirmed)
+    if why:
+        raise HTTPException(status_code=409 if "already taken" in why else 422, detail=why)
+
+
 @router.post("/bills/{bill_id}/payment")
 def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt)):
     bill = _get_bill(bill_id)
@@ -724,6 +738,7 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
         raise HTTPException(status_code=409, detail=f"Bill is already '{bill['status']}'")
     if payload.payment_method not in PAYMENT_METHODS_ALLOWED:
         raise HTTPException(status_code=422, detail=f"payment_method must be one of {sorted(PAYMENT_METHODS_ALLOWED)}")
+    _cheque_check(payload.payment_method, payload.reference or payload.reference_number, bill["patient_id"], payload.confirm_cheque)
     # A discount still under review changes what the patient owes, so taking
     # money now means taking the wrong amount. Enforced here rather than by
     # hiding the button, since the bill is reachable from several screens.
@@ -805,8 +820,10 @@ def record_payments_together(bill_id: int, payload: PaymentsTogether, user=Depen
     bill = _get_bill(bill_id)
     if bill["status"] in ("paid", "waived", "written_off", "void"):
         raise HTTPException(status_code=409, detail=f"Bill is already '{bill['status']}'")
-    if any(p.payment_method not in ("cash", "pos", "transfer", "card", "wallet") for p in payload.parts):
-        raise HTTPException(status_code=422, detail="Choose how each part was paid: cash, POS, transfer or the patient card.")
+    if any(p.payment_method not in ("cash", "pos", "transfer", "card", "cheque", "wallet") for p in payload.parts):
+        raise HTTPException(status_code=422, detail="Choose how each part was paid: cash, POS, transfer, cheque or the patient card.")
+    for p in payload.parts:     # every cheque is checked before the first part is recorded
+        _cheque_check(p.payment_method, p.reference, bill["patient_id"], payload.confirm_cheque)
     if sum(p.payment_method == "wallet" for p in payload.parts) > 1:
         raise HTTPException(status_code=422, detail="Put the patient card on one line only.")
     before = db.table(TABLE_PAYMENTS).select("amount,status").eq("billing_id", bill_id).execute().data or []
@@ -815,7 +832,8 @@ def record_payments_together(bill_id: int, payload: PaymentsTogether, user=Depen
     if total > owed + 0.01:
         raise HTTPException(status_code=409, detail=f"The parts add up to \u20a6{total:,.2f}, more than the \u20a6{owed:,.2f} to pay.")
     # the patient card first: once the bill itself is in order, it is the only one that can still be refused
-    done = [record_payment(bill_id, PaymentCreate(amount=p.amount, payment_method=p.payment_method, reference=p.reference, notes=payload.notes), user)
+    done = [record_payment(bill_id, PaymentCreate(amount=p.amount, payment_method=p.payment_method, reference=p.reference, notes=payload.notes,
+                                                  confirm_cheque=payload.confirm_cheque), user)
             for p in sorted(payload.parts, key=lambda p: p.payment_method != "wallet")]
     ids = [d["payment"]["id"] for d in done if d["payment"].get("id")]
     if ids:

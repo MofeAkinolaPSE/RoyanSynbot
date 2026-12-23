@@ -761,7 +761,7 @@ def patient_wallet_topup(patient_id: int, request: Request, payload: Dict[str, A
     b = _dates(payload)
     return _run(request, lambda c, x: wallet.topup(
         c, _anchor_hospital(c, x), patient_id, amount=b.get("amount"), method=(b.get("method") or "cash"),
-        reference=b.get("reference"), notes=b.get("notes"), on=b.get("on")))
+        reference=b.get("reference"), notes=b.get("notes"), on=b.get("on"), confirmed=bool(b.get("confirm_cheque"))))
 
 
 @router.post("/receivables/receipts/{receipt_id}/allocate")

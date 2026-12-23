@@ -51,7 +51,7 @@ function ageFromDob(dob?: string): string {
 }
 const num = (v: any) => Number(v ?? 0);
 const plain = (v: any) => num(v).toLocaleString("en-NG", { maximumFractionDigits: 2 });
-const method = (m?: string) => ({ pos: "Debit Card", card: "Debit Card", transfer: "Bank Transfer", cash: "Cash" } as Record<string, string>)[String(m ?? "").toLowerCase()]
+const method = (m?: string) => ({ pos: "Debit Card", card: "Debit Card", transfer: "Bank Transfer", cheque: "Cheque", cash: "Cash" } as Record<string, string>)[String(m ?? "").toLowerCase()]
   ?? String(m ?? "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function Letterhead({ company, compact }: { company: string; compact?: boolean }) {

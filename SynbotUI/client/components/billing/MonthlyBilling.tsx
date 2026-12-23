@@ -115,7 +115,7 @@ export function MonthlyBilling({ term = "", openPatient }: { term?: string; open
   );
 }
 
-const PAID_BY: Record<string, string> = { cash: "Cash", pos: "POS", card: "POS", transfer: "Transfer", wallet: "Patient card" };
+const PAID_BY: Record<string, string> = { cash: "Cash", pos: "POS", card: "POS", transfer: "Transfer", cheque: "Cheque", wallet: "Patient card" };
 
 /** One patient's account: what is on the tab visit by visit, the bills made from it, and what they have paid. */
 function AccountPanel({ account: a, onClose, onMade, onBill }: { account: any; onClose: () => void; onMade: (bills: any[]) => void; onBill: (bill: any, receive: boolean) => void }) {

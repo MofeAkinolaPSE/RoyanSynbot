@@ -47,8 +47,8 @@ def update_settings(conn, ctx, changes: Dict[str, Any]) -> Dict[str, Any]:
     if "receipt_accounts" in fields:
         ra = {str(k).lower(): v for k, v in (fields["receipt_accounts"] or {}).items() if v}
         for method, bank_id in ra.items():
-            if method not in ("cash", "card", "transfer", "other"):
-                raise invalid(f"Unknown payment method {method}; use cash, card, transfer or other")
+            if method not in ("cash", "card", "transfer", "cheque", "other"):
+                raise invalid(f"Unknown payment method {method}; use cash, card, transfer, cheque or other")
             if not q1(conn, "SELECT 1 FROM fin_bank_accounts WHERE id=%s AND legal_entity_id=%s AND status='ACTIVE'",
                       (bank_id, ctx.entity_id)):
                 raise invalid(f"The account chosen for {method} payments is not an active bank/cash account")

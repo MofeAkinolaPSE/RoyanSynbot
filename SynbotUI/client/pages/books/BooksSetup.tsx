@@ -214,7 +214,7 @@ function Settings() {
             <div className="text-xs font-semibold uppercase text-muted-foreground">Where the cashier's money lands</div>
             <p className="text-xs text-muted-foreground">Each payment method at the billing till is received into one bank or cash account.</p>
             <div className="grid gap-3 sm:grid-cols-2">
-              {[["cash", "Cash"], ["card", "Card / POS"], ["transfer", "Bank transfer"], ["other", "Other"]].map(([k, lbl]) => (
+              {[["cash", "Cash"], ["card", "Card / POS"], ["transfer", "Bank transfer"], ["cheque", "Cheque (else the transfer bank)"], ["other", "Other"]].map(([k, lbl]) => (
                 <BankSelect key={k} label={lbl} value={f.receipt_accounts?.[k] ?? ""}
                             onChange={(v) => setF({ ...f, receipt_accounts: { ...(f.receipt_accounts ?? {}), [k]: v } })} />
               ))}
