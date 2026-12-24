@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Loader2, LogOut, PenLine, RotateCcw, X } from "lucide-react";
+import { CheckCircle2, Loader2, LogOut, PenLine, RotateCcw, Wifi, WifiOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
 import { EarlierUnsigned } from "@/components/hmo/EarlierUnsigned";
@@ -42,22 +42,111 @@ function useScreenAwake() {
   }, []);
 }
 
+// ── The link to the hospital's server (client, 24 Dec 2026: "can the tablet signing be local, not online") ─────────────────
+// The tablet already talks only to the hospital's own server over the hospital's Wi-Fi; nothing goes through the internet.
+// What failed was the Wi-Fi between the tablet and the server. So the page now (A) shows how good that link is and can test
+// it, and (B) recovers by itself: it asks again the moment the Wi-Fi is back, reloads itself when it has been stuck, and a
+// signature that could not be sent is kept on the tablet and sent as soon as the link returns, so nobody signs twice.
+const OUTBOX = "signing-outbox";
+type Waiting = { id: number; image: string; also: number[]; name: string; at: number };
+const readOutbox = (): Waiting[] => { try { return JSON.parse(localStorage.getItem(OUTBOX) || "[]"); } catch { return []; } };
+const writeOutbox = (l: Waiting[]) => { try { localStorage.setItem(OUTBOX, JSON.stringify(l)); } catch { /* full: it is retried from memory */ } };
+/** No answer at all, or the server failing: worth sending again. A refusal (already signed, not allowed) is not. */
+const linkTrouble = (e: any) => !e?.status || e.status === 0 || e.kind === "transport" || e.status >= 500;
+type Link = { ms: number | null; lastOk: number; fails: number };
+const linkState = (l: Link): "good" | "slow" | "down" => (l.fails >= 2 ? "down" : (l.ms ?? 0) > 1500 ? "slow" : "good");
+/** Is Roy opened at an address inside the hospital (a private network address or a local name)? */
+function insideHospital(host: string): boolean {
+  const h = host.split(":")[0].toLowerCase();
+  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".lan")) return true;
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 export default function SigningTablet() {
   useScreenAwake();
   const { logout } = useAuth();
   const fromUrl = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("station");
   const [station, setStation] = useState(() => fromUrl || localStorage.getItem(STORE) || "pharmacy");
   const qc = useQueryClient();
-  const { data, isError } = useQuery({
+  const [link, setLink] = useState<Link>({ ms: null, lastOk: Date.now(), fails: 0 });
+  const { data, isError, refetch } = useQuery({
     queryKey: ["signing-station", station],
-    queryFn: () => api.hospital.coverage.signStation(station),
+    queryFn: async () => {
+      const t0 = performance.now();
+      try {
+        const r = await api.hospital.coverage.signStation(station);
+        const ms = Math.round(performance.now() - t0);
+        setLink((l) => (l.fails === 0 && l.ms != null && Math.abs(l.ms - ms) < 150 && Date.now() - l.lastOk < 10_000 ? l : { ms, lastOk: Date.now(), fails: 0 }));
+        return r;
+      } catch (e) {
+        setLink((l) => ({ ...l, fails: l.fails + 1 }));
+        throw e;
+      }
+    },
     refetchInterval: 1_500,
     refetchIntervalInBackground: true,
     staleTime: 0,
+    retry: false,
   });
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ name: string; queued: boolean } | null>(null);
+  const [outbox, setOutbox] = useState<Waiting[]>(readOutbox);
+  const [refused, setRefused] = useState<string | null>(null);
+  const keep = (l: Waiting[]) => { writeOutbox(l); setOutbox(l); };
+
+  // B: send what is waiting on the tablet; a refused one (already signed, taken back) leaves the list
+  const sending = useRef(false);
+  const flush = useCallback(async () => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      for (const w of readOutbox()) {
+        try {
+          await api.hospital.coverage.signComplete(w.id, w.image, w.also);
+        } catch (e: any) {
+          if (linkTrouble(e)) break;                        // still no link: try again shortly
+          if (e?.status !== 409) setRefused(`${w.name}'s signature was not accepted (${e?.message ?? "refused"}). Ask them to sign again.`);
+        }
+        keep(readOutbox().filter((x) => x.id !== w.id));
+      }
+    } finally {
+      sending.current = false;
+    }
+  }, []);
+  useEffect(() => {
+    if (!outbox.length) return;
+    void flush();
+    const t = setInterval(() => void flush(), 4000);
+    return () => clearInterval(t);
+  }, [outbox.length, flush]);
+
+  // B: the Wi-Fi is back, or the tablet wakes up: ask at once instead of waiting
+  useEffect(() => {
+    const again = () => { if (document.visibilityState === "visible") { void refetch(); void flush(); } };
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => { window.removeEventListener("online", again); document.removeEventListener("visibilitychange", again); };
+  }, [refetch, flush]);
+
   // What is on the screen stays until it is signed or taken back: the next patient's form never slides in under a pen.
-  const req = data?.request ?? null;
+  // One signed on this tablet and waiting to be sent is not shown again.
+  const req = data?.request && !outbox.some((w) => w.id === data.request.id) ? data.request : null;
+
+  // B: stuck for a minute with nothing on the screen: load the page again (at most every 3 minutes), as "close and reopen" did
+  useEffect(() => {
+    if (req || done) return;
+    const t = setInterval(() => {
+      const stuck = Date.now() - link.lastOk > 60_000;
+      const last = Number(sessionStorage.getItem("signing-reloaded") || 0);
+      if (stuck && navigator.onLine !== false && Date.now() - last > 180_000) {
+        sessionStorage.setItem("signing-reloaded", String(Date.now()));
+        window.location.reload();
+      }
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [req, done, link.lastOk]);
 
   useEffect(() => {
     if (!done) return;
@@ -66,7 +155,7 @@ export default function SigningTablet() {
   }, [done]);
 
   // The page stays open for weeks: while nobody is signing and the server answers, load the newest version twice a day.
-  const idle = !req && !done && !!data && !isError;
+  const idle = !req && !done && !!data && !isError && !outbox.length;
   useEffect(() => {
     if (!idle) return;
     const t = setTimeout(() => window.location.reload(), 12 * 3600_000);
@@ -80,13 +169,15 @@ export default function SigningTablet() {
     return (
       <Screen>
         <CheckCircle2 className="h-20 w-20 text-green-600" />
-        <p className="text-3xl font-semibold">Thank you, {done}</p>
-        <p className="text-lg text-slate-500">Your signature is saved. Please hand the tablet back.</p>
+        <p className="text-3xl font-semibold">Thank you, {done.name}</p>
+        <p className="text-lg text-slate-500">{done.queued ? "Your signature is kept on this tablet and is sent by itself in a moment. Please hand the tablet back." : "Your signature is saved. Please hand the tablet back."}</p>
       </Screen>
     );
   }
   if (req) {
-    return <ToSign key={req.id} req={req} onSigned={() => { setDone(String(req.patient_name ?? "").split(" (")[0]); next(); }} onDeclined={next} />;
+    const name = String(req.patient_name ?? "").split(" (")[0];
+    return <ToSign key={req.id} req={req} link={link}
+      onSigned={(w) => { if (w) keep([...readOutbox().filter((x) => x.id !== w.id), w]); setDone({ name, queued: !!w }); next(); }} onDeclined={next} />;
   }
   return (
     <Screen foot={<>
@@ -98,14 +189,18 @@ export default function SigningTablet() {
         <button type="button" className="flex items-center gap-1 px-3 py-1.5" onClick={() => { if (window.confirm("Sign this tablet out? It will need its email and password to open again.")) void logout(); }}>
           <LogOut className="h-4 w-4" /> Sign out
         </button>
+        <div className="basis-full" />
+        <ConnectionCheck station={station} link={link} waiting={outbox.length} />
       </>}>
       <img src="/royan-logo.png" alt="Royan Hospital" className="mb-4 h-20 w-auto object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
       <PenLine className="h-14 w-14 text-slate-300" />
       <p className="text-2xl font-medium text-slate-600">{isError ? "Reconnecting…" : "Ready for the next signature"}</p>
       <p className="max-w-md text-slate-400">
-        {isError ? "The tablet cannot reach the hospital's server. It tries again by itself; check the Wi-Fi if this stays."
+        {isError ? "The tablet cannot reach the hospital's server. It tries again by itself and reloads itself if it stays stuck; check the Wi-Fi if this stays."
           : "The form to sign appears here by itself."}
       </p>
+      {outbox.length > 0 && <p className="max-w-md rounded-md bg-amber-50 px-3 py-2 text-amber-800">{outbox.length} signature{outbox.length === 1 ? "" : "s"} kept on this tablet, sent as soon as the server answers.</p>}
+      {refused && <p className="max-w-md rounded-md bg-red-50 px-3 py-2 text-red-700">{refused} <button type="button" className="underline" onClick={() => setRefused(null)}>OK</button></p>}
     </Screen>
   );
 }
@@ -119,7 +214,7 @@ const Screen = ({ children, foot }: { children: React.ReactNode; foot?: React.Re
   </div>
 );
 
-function ToSign({ req, onSigned, onDeclined }: { req: any; onSigned: () => void; onDeclined: () => void }) {
+function ToSign({ req, link, onSigned, onDeclined }: { req: any; link: Link; onSigned: (kept?: Waiting) => void; onDeclined: () => void }) {
   const isClaim = req.purpose !== "receipt" && !!req.encounter_id;
   const [pad, setPad] = useState(!isClaim);
   const name = String(req.patient_name ?? "").split(" (")[0];
@@ -144,7 +239,10 @@ function ToSign({ req, onSigned, onDeclined }: { req: any; onSigned: () => void;
           <p className="truncate text-xl font-semibold">{name}</p>
           <p className="truncate text-sm text-slate-500">{isClaim ? "Please check what you received today, then sign" : req.summary}</p>
         </div>
-        <button type="button" onClick={decline} className="shrink-0 rounded-md px-3 py-2 text-sm text-slate-500 underline-offset-2 hover:underline">Not my form</button>
+        <div className="flex shrink-0 items-center gap-2">
+          <LinkDot link={link} />
+          <button type="button" onClick={decline} className="rounded-md px-3 py-2 text-sm text-slate-500 underline-offset-2 hover:underline">Not my form</button>
+        </div>
       </div>
       {isClaim ? (
         <>
@@ -233,7 +331,7 @@ function ClaimToRead({ f }: { f: any }) {
 }
 
 /** The pad that comes up over the form: sign, then Save. */
-function PadSheet({ req, name, isClaim, also, onClose, onSigned }: { req: any; name: string; isClaim: boolean; also: number[]; onClose: () => void; onSigned: () => void }) {
+function PadSheet({ req, name, isClaim, also, onClose, onSigned }: { req: any; name: string; isClaim: boolean; also: number[]; onClose: () => void; onSigned: (kept?: Waiting) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const inked = useRef(false);
@@ -272,10 +370,16 @@ function PadSheet({ req, name, isClaim, also, onClose, onSigned }: { req: any; n
     if (!c || !inked.current) return;
     setSaving(true);
     setError(null);
+    const image = trimmed(c);
     try {
-      await api.hospital.coverage.signComplete(req.id, trimmed(c), also);
+      await api.hospital.coverage.signComplete(req.id, image, also);
       onSigned();
     } catch (e: any) {
+      if (linkTrouble(e)) {
+        // the Wi-Fi dropped: the signature is kept on the tablet and sent when the link is back - the patient does not sign again
+        onSigned({ id: Number(req.id), image, also, name, at: Date.now() });
+        return;
+      }
       setError(e?.message ?? "The signature was not saved. Please press Save again.");
       setSaving(false);
     }
@@ -306,6 +410,65 @@ function PadSheet({ req, name, isClaim, also, onClose, onSigned }: { req: any; n
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Green: answering quickly. Amber: slow Wi-Fi. Red: not reaching the server (it keeps trying). */
+function LinkDot({ link }: { link: Link }) {
+  const s = linkState(link);
+  const [cls, words] = s === "good" ? ["bg-green-500", "Connected"] : s === "slow" ? ["bg-amber-500", "Slow Wi-Fi"] : ["bg-red-500", "Reconnecting"];
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500" title={link.ms != null ? `The server answered in ${link.ms} ms` : undefined}>
+      <span className={`h-2.5 w-2.5 rounded-full ${cls}`} /> {words}
+    </span>
+  );
+}
+
+/** A: what this tablet is connected to and how well, and a test anybody can run, with what to do about the result. */
+function ConnectionCheck({ station, link, waiting }: { station: string; link: Link; waiting: number }) {
+  const [open, setOpen] = useState(false);
+  const [test, setTest] = useState<{ ok: number; of: number; avg: number | null; worst: number | null } | "running" | null>(null);
+  const host = window.location.host;
+  const inside = insideHospital(host);
+  const net: any = (navigator as any).connection;
+  const run = async () => {
+    setTest("running");
+    const times: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      try { await api.hospital.coverage.signStation(station); times.push(performance.now() - t0); } catch { /* counted as not answered */ }
+    }
+    setTest({ ok: times.length, of: 5, avg: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null, worst: times.length ? Math.round(Math.max(...times)) : null });
+  };
+  const advice = test && test !== "running"
+    ? test.ok === 0
+      ? (navigator.onLine === false
+        ? "The tablet is not on any Wi-Fi. Open the tablet's Settings, Wi-Fi, and join the hospital's own network."
+        : "The tablet is on a network that cannot reach the hospital's server. Join the hospital's own Wi-Fi (not the guest Wi-Fi, not mobile data) and open Roy at the hospital's server address.")
+      : test.ok < test.of || (test.avg ?? 0) > 800
+        ? "The Wi-Fi signal here is weak or busy. Bring the tablet nearer the Wi-Fi point, or ask IT to add a Wi-Fi point near this desk. Signatures are kept and sent by themselves meanwhile."
+        : "The connection is good."
+    : null;
+  return (
+    <div className="w-full max-w-md text-left">
+      <button type="button" onClick={() => setOpen(!open)} className="mx-auto flex items-center gap-2 rounded-full border border-slate-300 px-4 py-1.5" data-tour-id="signing-connection">
+        {linkState(link) === "down" ? <WifiOff className="h-4 w-4 text-red-600" /> : <Wifi className="h-4 w-4" />} Connection <LinkDot link={link} />
+      </button>
+      {open && (
+        <div className="mt-2 space-y-1.5 rounded-lg border bg-white p-3 text-sm text-slate-600">
+          <p>Server: <b>{host}</b> {inside ? "(inside the hospital: nothing goes over the internet)" : "(not a hospital network address: if this is an internet address, signatures travel over the internet; open Roy at the hospital's own server address instead)"}</p>
+          <p>Last answer: {link.ms != null ? `${link.ms} ms` : "none yet"}, {Math.round((Date.now() - link.lastOk) / 1000)} s ago{net?.effectiveType ? ` · network ${net.effectiveType}` : ""}</p>
+          {waiting > 0 && <p className="text-amber-700">{waiting} signature{waiting === 1 ? "" : "s"} kept on this tablet, waiting to be sent.</p>}
+          <div className="flex items-center gap-2 pt-1">
+            <Button size="sm" variant="outline" disabled={test === "running"} onClick={() => void run()}>
+              {test === "running" ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Test the connection
+            </Button>
+            {test && test !== "running" && <span>{test.ok} of {test.of} answered{test.avg != null ? `, ${test.avg} ms on average, slowest ${test.worst} ms` : ""}</span>}
+          </div>
+          {advice && <p className={advice === "The connection is good." ? "text-green-700" : "text-amber-800"}>{advice}</p>}
+        </div>
+      )}
     </div>
   );
 }

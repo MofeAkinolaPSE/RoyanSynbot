@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-24.6", title: "The signing tablet copes with a weak Wi-Fi", roles: ["pharmacist", "pharm_tech", "cashier", "admin", "management"], href: "/hospital/pharmacy",
+    body: "The signing tablet talks only to the hospital's own server, never the internet. A dot on it shows the Wi-Fi link (green, amber, red). When the Wi-Fi drops it tries again as soon as it is back and reloads itself if stuck, so there is no need to close and reopen it. A signature made while the Wi-Fi is down is kept on the tablet and sent by itself; the patient does not sign again. Connection, at the bottom of the tablet's waiting screen, tests the link and says what to do." },
   { date: "2026-12-24.5", title: "Two expiry dates on a drug: what they mean", roles: ["pharmacist", "pharm_tech", "store", "admin", "management"], href: "/hospital/pharmacy/inventory", guide: "expiry-dates",
     body: "A new delivery is its own batch with its own date. If an older batch is still on the shelf, the card shows its date first, with how many carry it (8 exp 2026-12-31), and the new date beside it (Latest delivery exp). The old batch sells first and leaves the shelf on its expiry date; the new one stays on sale. Show me explains how to count old stock out, edit a wrong date and restock the right drug." },
   { date: "2026-12-24.4", title: "Carry on a colleague's unsigned note", roles: ["doctor", "admin"], href: "/hospital/doctor",
