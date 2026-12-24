@@ -41,6 +41,8 @@ export interface SoapDraft {
   objective: { general: string; systems: Record<string, string> };
   assessment: { diagnoses: DiagnosisEntry[]; text: string };
   plan: { text: string; orders: DraftOrder[] };
+  /** Carried on from a colleague's note not signed yet: who began it (client, 24 Dec 2026). */
+  begun_by?: string;
 }
 
 export type SectionStatus = "locked" | "active" | "complete";

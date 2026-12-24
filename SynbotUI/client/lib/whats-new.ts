@@ -18,6 +18,10 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-24.5", title: "Two expiry dates on a drug: what they mean", roles: ["pharmacist", "pharm_tech", "store", "admin", "management"], href: "/hospital/pharmacy/inventory", guide: "expiry-dates",
+    body: "A new delivery is its own batch with its own date. If an older batch is still on the shelf, the card shows its date first, with how many carry it (8 exp 2026-12-31), and the new date beside it (Latest delivery exp). The old batch sells first and leaves the shelf on its expiry date; the new one stays on sale. Show me explains how to count old stock out, edit a wrong date and restock the right drug." },
+  { date: "2026-12-24.4", title: "Carry on a colleague's unsigned note", roles: ["doctor", "admin"], href: "/hospital/doctor",
+    body: "When the doctor who saw the patient first has not signed the note, the next doctor now sees it at the top of the SOAP note: press the line to read it, and Carry on this note to add the plan and the prescription from the results and sign it. The note says who began it. Copy forward now lists notes not signed yet as well, yours and your colleagues'." },
   { date: "2026-12-24.3", title: "Pays after care", roles: ["cashier", "finance", "admin", "management"], href: "/hospital/billing",
     body: "For a private patient who pays for everything at the end: open any bill of the visit and press Pays after care, with the reason. The lab, pharmacy, scans and the doctor then serve the patient without sending them to the cashier, and the visit shows Pays after care on the queue, the cashier's lists and the pharmacy. Every bill stays open and the patient pays before leaving: the visit cannot be discharged while anything is owed. Pay at each step again turns it off. HMO and staff visits, and patients in a bed, already pay at the end." },
   { date: "2026-12-24.2", title: "Running bill: services added by hand under Other services", roles: ["cashier", "nurse", "doctor", "admin", "management"], href: "/hospital/wards",

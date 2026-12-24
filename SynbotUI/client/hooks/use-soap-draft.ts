@@ -7,7 +7,7 @@
  * into separate state slots would mean recomputing the gate from scattered
  * values on every render and would make draft restore fiddly.
  */
-import { api } from "@/lib/api-client";
+import { api, type OtherNoteDraft } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
@@ -248,8 +248,10 @@ export interface UseSoapDraftResult {
   savedAt: string | null;
   /** Save now, for the button. False: the server could not be reached, and it stays on this computer. */
   saveNow: () => Promise<boolean>;
-  /** Others with an unsigned note on this visit. */
-  others: { name: string; saved_at: string }[];
+  /** Others with an unsigned note on this visit (a doctor also gets what they wrote). */
+  others: OtherNoteDraft[];
+  /** Carry on a colleague's unsigned note: it replaces this one and becomes yours to finish and sign. */
+  takeOver: (o: OtherNoteDraft) => Promise<void>;
 }
 
 /** The note as it is written: kept on this computer at once and on the server a moment later, so it can be finished on any
@@ -260,7 +262,7 @@ export function useSoapDraft(encounterId: string | number, resume = false): UseS
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cleared = useRef(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
-  const [others, setOthers] = useState<{ name: string; saved_at: string }[]>([]);
+  const [others, setOthers] = useState<OtherNoteDraft[]>([]);
   const serverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const unsent = useRef<SoapDraft | null>(null);      // written since the last save on the server
 
@@ -282,7 +284,10 @@ export function useSoapDraft(encounterId: string | number, resume = false): UseS
       if (gone) return;
       setOthers(r?.others ?? []);
       const there = r?.mine?.draft?.subjective && isDraftDirty(r.mine.draft) ? { savedAt: r.mine.saved_at, draft: r.mine.draft as SoapDraft } : null;
-      const best = there && (!local || new Date(there.savedAt) >= new Date(local.savedAt)) ? there : local;
+      // a colleague carried this person's note on (it is theirs now): the copy left on this computer is not offered again
+      const handedOn = !there && (r?.others ?? []).some((o) => o.draft?.begun_by && local && new Date(o.saved_at) >= new Date(local.savedAt));
+      if (handedOn) { try { window.localStorage.removeItem(storageKey(encounterId)); } catch { /* ignore */ } }
+      const best = there && (!local || new Date(there.savedAt) >= new Date(local.savedAt)) ? there : handedOn ? null : local;
       if (!best) return;
       if (unsent.current) setPendingRestore(best);      // already writing: offered, never put over what is on the screen
       else offer(best);
@@ -366,5 +371,16 @@ export function useSoapDraft(encounterId: string | number, resume = false): UseS
     }, SAVE_DEBOUNCE_MS + 50);
   }, [encounterId]);
 
-  return { draft, dispatch, gate, isDirty, pendingRestore, restorePending, discardPending, clearDraft, savedAt, saveNow: push, others };
+  const takeOver = useCallback(async (o: OtherNoteDraft) => {
+    if (!o.draft || !o.user_id) return;
+    const next = { ...emptySoapDraft(), ...o.draft } as SoapDraft;
+    const r = await api.hospital.queue.takeOverNoteDraft(encounterId, o.user_id, next);
+    unsent.current = null;
+    setPendingRestore(null);
+    dispatch({ type: "replace", draft: { ...next, begun_by: r.begun_by } });
+    setSavedAt(r.saved_at);
+    setOthers((l) => l.filter((x) => x.user_id !== o.user_id));
+  }, [encounterId]);
+
+  return { draft, dispatch, gate, isDirty, pendingRestore, restorePending, discardPending, clearDraft, savedAt, saveNow: push, others, takeOver };
 }

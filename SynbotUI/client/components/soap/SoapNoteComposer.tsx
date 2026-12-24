@@ -18,6 +18,7 @@ import { SoapSectionShell } from "./SoapSectionShell";
 import { SoapTemplateButton } from "./pickers/SoapTemplateButton";
 import { WholeTemplatePicker } from "./pickers/WholeTemplatePicker";
 import { CopyForwardDialog } from "./CopyForwardDialog";
+import { ColleagueNotes } from "./ColleagueNotes";
 import { DiagnosisPicker } from "./pickers/DiagnosisPicker";
 import { ORDER_KEYS, PlanOrderBar } from "./orders/PlanOrderBar";
 import type { OrderKind } from "./orders/OrderDialog";
@@ -97,7 +98,7 @@ export function SoapNoteComposer({
     restorePending,
     discardPending,
     clearDraft,
-    savedAt, saveNow, others,
+    savedAt, saveNow, others, takeOver,
   } = useSoapDraft(encounterId, resume);
 
   const [expanded, setExpanded] = useState<"s" | "o" | "a" | "p">("s");
@@ -412,7 +413,7 @@ export function SoapNoteComposer({
         </div>
       )}
 
-      {others.length > 0 && <p className="text-xs text-muted-foreground">{others.map((o) => o.name).join(" and ")} also {others.length === 1 ? "has" : "have"} a note on this visit, not signed yet.</p>}
+      <ColleagueNotes others={others} takeOver={takeOver} writing={isDirty} begunBy={draft.begun_by} />
 
       {/* Stays visible for the whole note, mirroring the pinned context strip
           on Royan's legacy SOAP screen. */}

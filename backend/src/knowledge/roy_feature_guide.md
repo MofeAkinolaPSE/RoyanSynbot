@@ -344,7 +344,8 @@ The person who wrote a note can change it after signing:
 1. A note is saved as you write it. Press **Finish later**, or close the panel: nothing is lost.
 2. **Notes to finish**, at the top of **Queue & Flow** and of **My Dashboard**, counts your unsigned notes, and your visits of the last 14 days with no note. Press **Open the list**.
 3. Press **Finish the note** (or **Write the note**). It opens where you left it, on any computer, also when the patient has gone home. Then press **Sign note**.
-- Only you see what is in your unsigned note. Others see only that you have one.
+- Another doctor on the same visit sees your unsigned note at the top of their SOAP note: they press the line to read it, and **Carry on this note** to add the plan and the prescription (for example after the results) and sign it. It then leaves your list, and the signed note says who began it. Nurses and others see only that you have one.
+- **Copy forward** lists notes not signed yet too (yours on other visits, and colleagues'), marked **not signed**, as well as signed notes.
 - A note marked unsigned in the record has **Edit** and **Sign** for the person who wrote it.
 - Guided walkthrough: **Show me how** in the top bar.
 
@@ -489,6 +490,7 @@ Tabs: **Stock**, **Consumables**, **Trending**, **Stock orders**, **Expired & ex
 - The cards at the top are shortcuts: Critical, Warning / expiring soon and Pending Reorders open what they count.
 - **Add Drug** registers a new drug with its first batch. **Refill** on a drug's card opens **Receive Stock** for a delivery: batch, quantity, dates; **Fill from last delivery** copies the supplier and price.
 - If the drug is already on the list under a slightly different name (Glimepiride 2mg and GLIMEPIRIDE 2MG TAB, or a small spelling slip), Add Drug stops and asks: **OK** puts the stock into the drug already on the list; **Cancel** then asks whether it really is a new drug. A different strength is a different drug. A new expiry typed when receiving reaches the pharmacy's batch, the department store and Roy Books.
+- **Two expiry dates on a card**: a new delivery is its own batch with its own date. If an older batch is still on the shelf, the card shows its date first with how many carry it (**8 exp 2026-12-31**) and the new one beside it (**Latest delivery exp**). The old batch sells first and leaves the shelf on its expiry date; the new one stays on sale. Not really on the shelf: on the drug's **Stock** tab type the minus figure in the **+/-** box of that batch. Wrong date: **Edit** on the batch. Walkthrough: **Expiry dates: read them and put them right**.
 - **Supplier's invoice** on a delivery: pick the supplier, or press **Add a new supplier** under the box when they are not on the list, invoice number, date and amount, and attach a photo or scan (PDF, JPG, PNG, up to 10 MB). It goes to Finance (Purchases & Payables > From the stores) so the supplier is paid for what arrived.
 - Batches and expiry dates are on each item. Per-batch cost, sale price and margin are on the drug's **Pricing** tab; demand over 30 days, 90 days or a year on **Trend**.
 - What to reorder: **Pharmacy > Pharmacy procurement**. What was requested and where it has got to: the **Stock orders** tab. When it arrives press **Record arrival**; receiving it closes the order.

@@ -44,6 +44,9 @@ export type NoteTemplateWrite = {
   phrases: { context_type: string; text: string }[];
 };
 
+/** A colleague's note on a visit, not signed yet. `draft` comes to a doctor only. */
+export type OtherNoteDraft = { user_id?: string; name: string; saved_at: string; missing?: string[]; draft?: any };
+
 export type ApiErrorKind ="session" | "permission" | "validation" | "not_found" | "transport" | "server" | "unknown";
 
 export class ApiError extends Error {
@@ -1677,7 +1680,13 @@ export const api = {
       assignNurse:  (id: string | number, nurseId: string | null) => sendJson<any>('/queue/encounters/' + id + '/assign-nurse', 'PATCH', { nurse_id: nurseId }),
       takePatient:  (id: string | number) => sendJson<any>('/queue/encounters/' + id + '/take-patient', 'POST', {}),
       /** A note while it is written: saved on the server, so it can be finished on any computer. */
-      noteDraft: (id: string | number) => fetchRaw<{ mine: { draft: any; saved_at: string } | null; others: { name: string; saved_at: string }[] }>('/queue/encounters/' + id + '/note-draft'),
+      noteDraft: (id: string | number) => fetchRaw<{ mine: { draft: any; saved_at: string } | null; others: OtherNoteDraft[] }>('/queue/encounters/' + id + '/note-draft'),
+      /** Carry on a colleague's note not signed yet on this visit: it becomes yours to finish and sign. */
+      takeOverNoteDraft: (id: string | number, fromUserId: string, draft: any) =>
+        sendJson<{ saved_at: string; begun_by: string }>('/queue/encounters/' + id + '/note-draft/take-over', 'POST', { from_user_id: fromUserId, draft }),
+      /** The patient's notes not signed yet, by other doctors, on any visit (Copy forward). */
+      patientNoteDrafts: (patientId: string | number, encounterId?: string | number) =>
+        fetchRaw<{ drafts: any[] }>('/queue/patients/' + patientId + '/note-drafts' + (encounterId != null ? '?encounter_id=' + encounterId : '')),
       saveNoteDraft: (id: string | number, p: { draft: any; missing: string[] }) => sendJson<{ saved_at: string }>('/queue/encounters/' + id + '/note-draft', 'PUT', p),
       dropNoteDraft: (id: string | number) => sendDelete<any>('/queue/encounters/' + id + '/note-draft'),
       notesToFinish: () => fetchRaw<{ drafts: any[]; none: any[]; count: number }>('/queue/note-drafts/mine'),
