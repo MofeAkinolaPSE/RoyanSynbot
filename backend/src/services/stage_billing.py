@@ -21,7 +21,7 @@ import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from src.fin.db import q, q1, tx
+from src.fin.db import ex, q, q1, tx
 
 log = logging.getLogger("stage_billing")
 
@@ -584,7 +584,7 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
             return {"ok": True, "reason": "monthly billing - on the month's bill"}
         item = q1(conn, """SELECT i.billing_id, b.bill_number, b.status, b.released_at, b.patient_balance, b.encounter_id, b.entity,
                                   e.payer_type, e.encounter_type, e.bed_id, e.arrival_priority, e.triage_level, i.payer_type AS line_payer,
-                                  i.hmo_decision, i.hmo_approval_status
+                                  i.hmo_decision, i.hmo_approval_status, e.pay_after_care_at
                            FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
                            LEFT JOIN royan_encounters e ON e.id=b.encounter_id
                            WHERE i.source=%s AND i.source_id=%s ORDER BY i.id DESC LIMIT 1""", (source, str(source_id)))
@@ -597,7 +597,7 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
             if not item and case and case["service_id"]:
                 item = q1(conn, """SELECT i.billing_id, b.bill_number, b.status, b.released_at, b.patient_balance, b.encounter_id, b.entity,
                                           e.payer_type, e.encounter_type, e.bed_id, e.arrival_priority, e.triage_level, i.payer_type AS line_payer,
-                                          i.hmo_decision, i.hmo_approval_status
+                                          i.hmo_decision, i.hmo_approval_status, e.pay_after_care_at
                                    FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
                                    LEFT JOIN royan_encounters e ON e.id=b.encounter_id
                                    WHERE i.source='front_desk_service' AND i.source_id=%s ORDER BY i.id DESC LIMIT 1""",
@@ -613,6 +613,7 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
                 imported = "NULL" if source == "theatre_case" else "o.external_source"
                 since = _setting(conn, "pay_first_since")
                 order_enc = q1(conn, f"""SELECT e.payer_type, e.encounter_type, e.bed_id, e.arrival_priority, e.triage_level, {imported} AS external_source,
+                                                e.pay_after_care_at,
                                                 ({when} < %s::timestamptz) AS before_pay_first
                                          FROM {table} o LEFT JOIN royan_encounters e ON e.id=o.encounter_id WHERE o.id=%s""",
                                (since or "1900-01-01", source_id))
@@ -631,6 +632,8 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
             return {"ok": True, "reason": f"not covered by the HMO; bill {item['bill_number']} {item['status']}"}
         if (ctx.get("payer_type") or "") in ("hmo", "staff") or (ctx.get("line_payer") or "") in ("hmo", "staff"):
             return {"ok": True, "reason": "HMO / staff scheme - claimed, not paid at the till"}
+        if ctx.get("pay_after_care_at"):
+            return {"ok": True, "reason": PAY_AFTER_CARE}
         if (ctx.get("encounter_type") or "outpatient") != "outpatient" or ctx.get("bed_id"):
             return {"ok": True, "reason": "admitted - on the running bill"}
         if ctx.get("arrival_priority") == "emergency" or ctx.get("triage_level") == "immediate":
@@ -657,17 +660,53 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
                           f"{'Scancare' if item.get('entity') == 'SCANCARE' else 'the cashier'} first."}
 
 
+PAY_AFTER_CARE = "pays after care - the cashier agreed the patient pays for everything before leaving"
+
+
+def set_pay_after_care(encounter_id: int, on: bool, reason: Optional[str], user: Dict[str, Any]) -> Dict[str, Any]:
+    """The cashier lets a private outpatient pay for everything once all the care is given (client, 24 Dec 2026), or
+    takes it back. Only the till turns it on; the bills stay open and the visit cannot close until they are paid."""
+    from fastapi import HTTPException
+    from src.db import audit_event
+    with tx() as conn:
+        e = q1(conn, """SELECT id, status, payer_type, encounter_type, bed_id, pay_after_care_at FROM royan_encounters
+                         WHERE id=%s FOR UPDATE""", (encounter_id,))
+        if not e:
+            raise HTTPException(status_code=404, detail="That visit was not found")
+        if on:
+            if (e["payer_type"] or "") in ("hmo", "staff"):
+                raise HTTPException(status_code=409, detail="HMO and staff visits are claimed, not paid at the till: nothing to change")
+            if (e["encounter_type"] or "outpatient") != "outpatient" or e["bed_id"]:
+                raise HTTPException(status_code=409, detail="An admitted patient already pays at the end, on the running bill")
+            if (e["status"] or "") in ("discharged", "completed", "closed", "cancelled"):
+                raise HTTPException(status_code=409, detail="This visit has ended")
+            if not (reason or "").strip():
+                raise HTTPException(status_code=422, detail="Say why the patient pays after care (e.g. agreed with the family)")
+            if e["pay_after_care_at"]:
+                return {"ok": True, "pay_after_care": True, "unchanged": True}
+            ex(conn, """UPDATE royan_encounters SET pay_after_care_at=now(), pay_after_care_by=%s, pay_after_care_reason=%s
+                         WHERE id=%s""", (user.get("sub") or "cashier", reason.strip(), encounter_id))
+        else:
+            if not e["pay_after_care_at"]:
+                return {"ok": True, "pay_after_care": False, "unchanged": True}
+            ex(conn, "UPDATE royan_encounters SET pay_after_care_at=NULL, pay_after_care_by=NULL, pay_after_care_reason=NULL WHERE id=%s",
+               (encounter_id,))
+    audit_event("visit_pay_after_care_on" if on else "visit_pay_after_care_off", {"encounter_id": encounter_id, "reason": (reason or "").strip() or None},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    return {"ok": True, "pay_after_care": on}
+
+
 def pays_before_service(encounter_id: Any) -> bool:
     """Is this a patient who pays at the till before being served: a private outpatient, not an emergency?"""
     with tx() as conn:
         if (_setting(conn, "pay_first") or "off") == "off":
             return False
-        e = q1(conn, """SELECT patient_id, payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source
-                        FROM royan_encounters WHERE id=%s""", (encounter_id,))
+        e = q1(conn, """SELECT patient_id, payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source,
+                               pay_after_care_at FROM royan_encounters WHERE id=%s""", (encounter_id,))
         from src.services.monthly_billing import on_account
         if e and on_account(conn, e["patient_id"]):
             return False
-    return bool(e) and not e["external_source"] and (e["payer_type"] or "") not in ("hmo", "staff") and not e["bed_id"] \
+    return bool(e) and not e["external_source"] and not e["pay_after_care_at"] and (e["payer_type"] or "") not in ("hmo", "staff") and not e["bed_id"] \
         and (e["encounter_type"] or "outpatient") == "outpatient" \
         and e["arrival_priority"] != "emergency" and e["triage_level"] != "immediate"
 
@@ -682,10 +721,12 @@ def visit_clearance(encounter_id: Any, desk_only: bool = False) -> Dict[str, Any
         mode = _setting(conn, "pay_first") or "off"
         if mode == "off":
             return {"ok": True, "reason": "pay first is off"}
-        enc = q1(conn, """SELECT patient_id, payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source
-                          FROM royan_encounters WHERE id=%s""", (encounter_id,))
+        enc = q1(conn, """SELECT patient_id, payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source,
+                                 pay_after_care_at FROM royan_encounters WHERE id=%s""", (encounter_id,))
         if not enc or enc.get("external_source"):
             return {"ok": True, "reason": "not a live visit"}
+        if enc.get("pay_after_care_at"):
+            return {"ok": True, "reason": PAY_AFTER_CARE}
         from src.services.monthly_billing import on_account
         if on_account(conn, enc["patient_id"]):
             return {"ok": True, "reason": "monthly billing - on the month's bill"}

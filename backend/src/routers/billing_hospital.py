@@ -688,7 +688,12 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
         with _tx() as _c:
             bill["room"] = rooms_of(_c, [bill["encounter_id"]]).get(bill["encounter_id"])
             _e = _one(_c, """SELECT status <> 'discharged' AND external_source IS NULL AS open, bed_id IS NOT NULL OR encounter_type = 'inpatient' AS inpatient,
-                                    charges_voided_reason AS cancelled, charges_voided_by AS by, charges_voided_at AS at FROM royan_encounters WHERE id = %s""", (bill["encounter_id"],)) or {}
+                                    charges_voided_reason AS cancelled, charges_voided_by AS by, charges_voided_at AS at,
+                                    pay_after_care_at, pay_after_care_by, pay_after_care_reason, payer_type AS visit_payer FROM royan_encounters WHERE id = %s""", (bill["encounter_id"],)) or {}
+            bill["pay_after_care"] = {"at": _e["pay_after_care_at"], "reason": _e.get("pay_after_care_reason"),
+                                      "by": (_people([_e.get("pay_after_care_by")]).get(str(_e.get("pay_after_care_by"))) or {}).get("name") or _e.get("pay_after_care_by")} \
+                if _e.get("pay_after_care_at") else None
+            bill["visit_payer"] = _e.get("visit_payer")
             bill.update({"visit_open": bool(_e.get("open")), "inpatient": bool(_e.get("inpatient")), "stay_voided": {"reason": _e["cancelled"], "by": (_people([_e.get("by")]).get(str(_e.get("by"))) or {}).get("name") or _e.get("by"), "at": _e["at"]} if _e.get("at") else None})
     if bill.get("encounter_id") and bill.get("status") in ("pending", "partial", "disputed", "paid"):
         from src.services import stay_billing
@@ -2731,6 +2736,19 @@ def list_visit_services(encounter_id: int, user=Depends(verify_jwt)):
     from src.services.cashier_list import visit_services
     with _tx() as conn:
         return {"services": visit_services(conn, encounter_id)}
+
+
+class PayAfterCareSet(BaseModel):
+    on: bool = True
+    reason: Optional[str] = Field(None, max_length=300)
+
+
+@router.post("/encounters/{encounter_id}/pay-after-care")
+def pay_after_care(encounter_id: int, payload: PayAfterCareSet, user=Depends(require_role("admin", "finance", "management", "cashier"))):
+    """Cashier only (client, 24 Dec 2026): this private patient pays for everything after all the care is given. The
+    lab, pharmacy, scans and doctor serve them without waiting for the till; the visit cannot close until it is paid."""
+    from src.services.stage_billing import set_pay_after_care
+    return set_pay_after_care(encounter_id, payload.on, payload.reason, user)
 
 
 @router.post("/encounters/{encounter_id}/services", status_code=201)

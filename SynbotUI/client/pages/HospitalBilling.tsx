@@ -1,3 +1,4 @@
+import { PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
@@ -89,6 +90,8 @@ interface UnbilledEncounter {
   /** the clinic, and the names of what is waiting for a bill */
   seen_at?: string | null;
   waiting_for?: string[];
+  /** the cashier agreed this patient pays for everything after all the care is given */
+  pay_after_care?: boolean;
 }
 
 const CLINICS = [["", "Every clinic"], ["specialist", "Specialist clinics (all)"], ["immunisation", "Immunisation"], ["antenatal", "Antenatal"], ["lab_pharmacy", "Lab or medicines only"]];
@@ -620,6 +623,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
                       <TableCell>
                         <div className="text-sm font-medium">{e.patient_name ?? "Unknown"}</div>
                         {e.patient_mrn && <div className="text-xs font-mono text-muted-foreground"><Mrn v={e.patient_mrn} /></div>}
+                        {e.pay_after_care && <PayAfterCareTag className="mt-0.5" />}
                       </TableCell>
                       <TableCell className="text-xs">{e.seen_at ?? e.department ?? "—"}{e.chief_complaint && e.chief_complaint !== e.seen_at && <span className="block max-w-[180px] truncate text-muted-foreground">{e.chief_complaint}</span>}</TableCell>
                       <TableCell className="max-w-[280px] text-xs">{e.unbilled_orders ? <>{(e.waiting_for ?? []).slice(0, 3).map((w, i) => <span key={i} className="line-clamp-1">{w}</span>)}

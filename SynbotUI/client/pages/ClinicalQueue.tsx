@@ -1,3 +1,4 @@
+import { PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { PayerTag } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { useState, useEffect } from "react";
@@ -101,6 +102,8 @@ interface Encounter {
   monthly_billing?: boolean;
   /** Set when a private outpatient must pay at the cashier before the next service. */
   pay_first?: { owed: number; bills: string[] } | null;
+  /** the cashier agreed this patient pays for everything after all the care is given */
+  pay_after_care_at?: string | null;
   insurance?: { membership_id?: string; plan_name?: string; hmo_name?: string } | null;
   /** Hours for a newborn, days, then months, then years — see format_patient_age. */
   age_display?: string;
@@ -941,6 +944,7 @@ export default function ClinicalQueue() {
                       )}
                       {enc.diagnosis && <div className="max-w-[190px] truncate text-xs font-medium text-sky-800 dark:text-sky-300" title={`Diagnosis: ${enc.diagnosis}`}>Dx: {enc.diagnosis}</div>}
                       <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                      {enc.pay_after_care_at && <PayAfterCareTag />}
                       {/* what the patient came for, when it is not a doctor's consultation (items 2.2 / 2.3) */}
                       {((enc.visit_purpose && enc.visit_purpose !== "consultation") || enc.clinic_specialty) && (
                         <Badge variant="outline" className="mr-1 max-w-full whitespace-normal break-words text-left text-xs leading-snug border-violet-400 text-violet-800 dark:text-violet-300">

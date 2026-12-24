@@ -304,6 +304,8 @@ def adjust(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
         raise not_found("Department stock", stock_id)
     ctx = for_store(conn, ctx, s["department"])
     move = str(data.get("move_type") or "").upper()
+    if move == "DETAILS":
+        return correct_batch(conn, ctx, s, data)
     if move not in MOVE_TYPES:
         raise invalid(f"Choose what happened: {', '.join(sorted(MOVE_TYPES))}")
     reason = (data.get("reason") or "").strip()
@@ -332,8 +334,10 @@ def adjust(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
                 manufacture_date=COALESCE(%s, manufacture_date) WHERE id=%s""",
        (after, cost if data.get("unit_cost") not in (None, "") else None, data.get("batch_number") or None,
         data.get("expiry_date") or None, data.get("manufacture_date") or None, stock_id))
-    if data.get("expiry_date") and s.get("fin_batch_id"):      # the books read the same date as the shelf
-        ex(conn, "UPDATE fin_batches SET expiry_date=%s WHERE id=%s", (data["expiry_date"], s["fin_batch_id"]))
+    if data.get("expiry_date"):      # the books read the same date as the shelf
+        fb = _books_batch(conn, ctx, s)
+        if fb:
+            ex(conn, "UPDATE fin_batches SET expiry_date=%s WHERE id=%s", (data["expiry_date"], fb))
     m = q1(conn, """INSERT INTO royan_department_stock_moves (stock_id, department, move_type, quantity, quantity_after, unit_cost,
                     value, reason, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
            (stock_id, s["department"], move, change, after, cost, value, reason, ctx.actor_name or ctx.actor_id))
@@ -359,6 +363,48 @@ def adjust(conn, ctx, stock_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
     audit.record(conn, ctx, "DEPARTMENT_STOCK_MOVED", "department_stock", str(stock_id), reason=reason,
                  metadata={"move": move, "change": str(change), "value": str(value)})
     return {**m, "value": value, "posted": bool(jid)}
+
+
+def _books_batch(conn, ctx, s) -> Optional[int]:
+    """The Roy Books batch a shelf batch is: the one it is linked to, else the same item's batch with the same number."""
+    if s.get("fin_batch_id"):
+        return s["fin_batch_id"]
+    if s.get("fin_sku") and s.get("batch_number"):
+        r = q1(conn, "SELECT id FROM fin_batches WHERE legal_entity_id=%s AND sku=%s AND lower(batch_number)=lower(%s)",
+               (ctx.entity_id, s["fin_sku"], s["batch_number"]))
+        return r["id"] if r else None
+    return None
+
+
+def correct_batch(conn, ctx, s: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
+    """Correct a batch's number, expiry or date made without moving any stock; the books' batch follows (client, 24 Dec
+    2026: a new expiry could only be written with a quantity change, so the old date stayed)."""
+    reason = (data.get("reason") or "").strip() or "Batch details corrected"
+    new: Dict[str, Any] = {}
+    for k in ("batch_number", "expiry_date", "manufacture_date"):
+        v = data.get(k)
+        if v in (None, ""):
+            continue
+        v = str(v).strip() if k == "batch_number" else v
+        if str(v) != str(s.get(k) or ""):
+            new[k] = v
+    if not new:
+        raise invalid("Nothing changes: give the new batch number, expiry or date made")
+    exp, made = new.get("expiry_date", s.get("expiry_date")), new.get("manufacture_date", s.get("manufacture_date"))
+    if exp and made and str(exp) <= str(made):
+        raise invalid("The expiry date must be after the date it was made")
+    fb = _books_batch(conn, ctx, s)
+    if fb and "batch_number" in new and q1(conn, """SELECT 1 AS x FROM fin_batches o JOIN fin_batches b ON b.legal_entity_id=o.legal_entity_id
+                                                  AND b.sku=o.sku AND b.id<>o.id WHERE o.id=%s AND lower(b.batch_number)=lower(%s)""",
+                                            (fb, new["batch_number"])):
+        raise invalid("Roy Books already has another batch of this item with that number")
+    ex(conn, f"UPDATE royan_department_stock SET {', '.join(f'{k}=%s' for k in new)}, updated_at=now() WHERE id=%s", (*new.values(), s["id"]))
+    if fb:
+        ex(conn, f"UPDATE fin_batches SET {', '.join(f'{k}=%s' for k in new)} WHERE id=%s", (*new.values(), fb))
+    before = {k: str(s.get(k)) if s.get(k) is not None else None for k in new}
+    audit.record(conn, ctx, "DEPARTMENT_STOCK_BATCH_CORRECTED", "department_stock", str(s["id"]), reason=reason,
+                 metadata={"before": before, "after": {k: str(v) for k, v in new.items()}})
+    return {"stock_id": s["id"], "move_type": "DETAILS", "before": before, "after": {k: str(v) for k, v in new.items()}, "posted": False}
 
 
 def add_item(conn, ctx, data: Dict[str, Any]) -> Dict[str, Any]:

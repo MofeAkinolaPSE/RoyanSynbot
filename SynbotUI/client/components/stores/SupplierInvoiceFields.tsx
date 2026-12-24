@@ -49,6 +49,23 @@ export async function askIfRepeat<T>(send: (repeatOk: boolean) => Promise<T>): P
   }
 }
 
+/** Add Drug: a drug already on the list looks like the one typed (pharmacy, 24 Dec 2026: "Glimepiride 2mg" made a
+ *  second copy of GLIMEPIRIDE 2MG TAB, so its new batch and expiry never reached the one on sale). OK puts the stock
+ *  into that drug; a real new drug is confirmed and added. */
+export async function askIfSimilar<T>(send: (same: { into_formulary_id?: number; new_drug_ok?: boolean }) => Promise<T>): Promise<T> {
+  try {
+    return await send({});
+  } catch (e: any) {
+    const msg = String(e?.message ?? "");
+    const m = /similar drug on the list: (.*?) \[#(\d+)\]/i.exec(msg);
+    if (!m) throw e;
+    const shown = msg.replace(/ \[#\d+\]/, "");
+    if (window.confirm(`${shown}\n\nPress OK to add this stock to ${m[1]}.\nCancel if it is a different drug.`)) return send({ into_formulary_id: Number(m[2]) });
+    if (window.confirm(`Add it as a new drug, separate from ${m[1]}?`)) return send({ new_drug_ok: true });
+    throw new Error("Nothing was added.");
+  }
+}
+
 export async function afterReceive(result: any, file: File | null, notify: (title: string, description?: string, bad?: boolean) => void) {
   const price = result?.price;
   if (price) notify(price.ok ? `Sells at \u20A6${Number(price.selling_price).toLocaleString()}` : "The stock is in; the selling price was not changed", price.why, !price.ok);

@@ -77,6 +77,8 @@ class AddDrugRequest(BaseModel):
     # received free (a trial or donation): no supplier invoice, nil cost; what is left can be archived later
     free: bool = False
     repeat_ok: bool = False      # yes: the same quantity again within a day is a second delivery
+    new_drug_ok: bool = False    # yes: it is not the similar drug already on the list, add it as a new one
+    into_formulary_id: Optional[int] = None   # the similar drug on the list is this one: the stock goes into it
 
     model_config = {"extra": "ignore"}
 
@@ -369,6 +371,13 @@ def _books_adjustment(batch_id, quantity, reason_code, reason, user) -> None:
         logger.exception("Roy Books adjustment hook failed")
 
 
+def _exact_drug(code, name) -> bool:
+    """Add Drug would put the stock into this drug already (the same code or name)."""
+    if code and db.table("royan_drug_formulary").select("id").ilike("code", code.strip()).limit(1).execute().data:
+        return True
+    return bool(name and db.table("royan_drug_formulary").select("id").ilike("generic_name", name.strip()).limit(1).execute().data)
+
+
 @router.post("/inventory/drugs", status_code=201, dependencies=[Depends(require_role("pharmacist", "admin"))])
 def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
     if payload.category not in INVENTORY_CATEGORY_ALLOWED:
@@ -387,7 +396,21 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
         "lead_time_days": payload.lead_time_days, "safety_stock_days": payload.safety_stock_days,
         "reorder_level": payload.reorder_level,
     }
-    drug = inv.upsert_formulary_drug(formulary_data)
+    if payload.into_formulary_id:
+        found = db.table("royan_drug_formulary").select("*").eq("id", payload.into_formulary_id).limit(1).execute().data
+        if not found:
+            raise HTTPException(status_code=404, detail="That drug is not on file")
+        drug = {**found[0], "_existing": True}
+    else:
+        drug = None
+        if not payload.new_drug_ok and not _exact_drug(payload.code, payload.generic_name):
+            near = inv.similar_drugs(payload.generic_name, payload.strength)
+            if near:
+                d = near[0]
+                raise HTTPException(status_code=409, detail=(
+                    f"Similar drug on the list: {d['generic_name']}{' ' + d['strength'] if d.get('strength') else ''} [#{d['id']}], "
+                    f"{float(d['on_hand'] or 0):g} in stock. Restock that one rather than add a second copy."))
+        drug = inv.upsert_formulary_drug(formulary_data)
     existing = bool(drug.pop("_existing", False))
     reactivated = False
     if existing and drug.get("is_active") is False:
@@ -411,7 +434,7 @@ def add_drug(payload: AddDrugRequest, user=Depends(verify_jwt)):
                 actor_id=user.get("sub"), subject_type="drug_formulary", subject_id=str(drug.get("id") or ""))
     if batch and payload.quantity_received:
         audit_event("inventory_batch_received", {"formulary_id": drug["id"], "batch_number": payload.batch_number,
-                                                 "quantity": payload.quantity_received},
+                                                 "quantity": payload.quantity_received, "expiry_date": payload.expiry_date},
                     actor_id=user.get("sub"), subject_type="inventory_batch", subject_id=str(batch.get("id") or ""))
     if batch and payload.quantity_received:
         posted = _books_receipt(drug["id"], batch, batch.get("batch_number") or payload.batch_number, payload.quantity_received,
@@ -527,7 +550,8 @@ def receive_batch(formulary_id: int, payload: ReceiveBatchRequest, user=Depends(
         raise HTTPException(status_code=422, detail=str(exc))
     audit_event(
         "inventory_batch_received",
-        {"formulary_id": formulary_id, "batch_number": payload.batch_number, "quantity": payload.quantity_received},
+        {"formulary_id": formulary_id, "batch_number": payload.batch_number, "quantity": payload.quantity_received,
+         "expiry_date": payload.expiry_date},
         actor_id=user.get("sub"), subject_type="inventory_batch", subject_id=str(batch.get("id") or ""),
     )
     posted = _books_receipt(formulary_id, batch, batch.get("batch_number") or payload.batch_number, payload.quantity_received,

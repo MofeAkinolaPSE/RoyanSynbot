@@ -1813,6 +1813,9 @@ export const api = {
       recordPaymentsTogether: (id: string, parts: { payment_method: string; amount: number; reference?: string }[], confirmCheque = false) =>
         sendJson<any>('/billing_hospital/bills/' + id + '/payments', 'POST', { parts, confirm_cheque: confirmCheque }),
       waiveBill:     (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/' + id + '/waive', 'POST', p),
+      /** Cashier only: this private patient pays for everything after all the care is given (off: pays at each step again). */
+      payAfterCare: (encounterId: number | string, on: boolean, reason?: string) =>
+        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/pay-after-care', 'POST', { on, reason }),
       createClaim:   (p: Record<string, any>) => sendJson<any>('/billing_hospital/claims', 'POST', {
         ...p,
         billing_id: p.billing_id ?? p.bill_id,

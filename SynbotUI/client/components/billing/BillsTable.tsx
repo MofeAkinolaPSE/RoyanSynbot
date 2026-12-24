@@ -1,3 +1,4 @@
+import { PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { useState } from "react";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { CheckCircle2, ChevronDown, CircleDashed, CircleDot, FileSignature, ReceiptText } from "lucide-react";
@@ -113,7 +114,7 @@ export function byVisit(bills: any[]): any[] {
       outstanding: owes.reduce((n, b) => n + Number(b.outstanding ?? 0), 0), released_at: owes.length && owes.every((b) => b.released_at) ? owes[0].released_at : null,
       status: owes.some((b) => b.status === "disputed") ? "disputed" : owes.length ? (paid > 0 ? "partial" : "pending") : (g.find((b) => b.status !== "void") ?? g[0]).status,
       claim_form: g.some((b) => b.claim_form && b.claim_form !== "signed") ? g.find((b) => b.claim_form && b.claim_form !== "signed").claim_form : g.find((b) => b.claim_form)?.claim_form,
-      monthly: g.find((b) => b.monthly)?.monthly,
+      monthly: g.find((b) => b.monthly)?.monthly, pay_after_care: g.some((b) => b.pay_after_care),
     };
   });
 }
@@ -159,6 +160,7 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
                 <p><span className={cn("font-semibold", b.payer_type === "hmo" ? "text-violet-700 dark:text-violet-300" : b.payer_type === "staff" ? "text-sky-700 dark:text-sky-300" : "text-foreground/70")}>
                   {PAYER[b.payer_type] ?? "Private"}</span>{hmo && b.hmo_name ? ` · ${b.hmo_name}` : ""}{b.payer_type === "hmo" && b.membership_id ? ` · ${b.membership_id}` : ""}</p>
                 {b.monthly && <p><MonthlyTag />{onTab && <span className="ml-1 text-muted-foreground">on the tab</span>}</p>}
+                {b.pay_after_care && <p><PayAfterCareTag /></p>}
                 {seen && <p className="text-muted-foreground">{seen}</p>}
                 <BillNumbers parts={parts} onOpen={(x) => onOpen(x, false)} />
                 {b.room && <div className="mt-1 lg:hidden"><RoomCell room={b.room} /></div>}

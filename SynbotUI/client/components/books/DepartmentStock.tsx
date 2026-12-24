@@ -38,6 +38,7 @@ const MOVES: { value: string; label: string; hint: string }[] = [
   { value: "DAMAGED", label: "Damaged", hint: "Write off damaged stock" },
   { value: "RETURN_TO_SUPPLIER", label: "Returned to supplier", hint: "Goes back to the supplier (record the supplier's credit in Purchases)" },
   { value: "CORRECTION", label: "Correction (+/-)", hint: "A signed correction, e.g. -2 or 5" },
+  { value: "DETAILS", label: "Batch number or expiry corrected", hint: "Change the batch number, expiry or date made - nothing is added to or taken off the shelf" },
 ];
 
 /** The department every Stock tab reads: Pharmacy and each department store (listed even while empty). */
@@ -357,7 +358,7 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
   }, [given?.id, initialTab]);
   const { data: full } = useStore<Dict>(["dept-item", batchId], `/inventory/department-stock/${batchId}`, undefined, !!given && batchId != null);
   const item: Dict | null = given ? { ...given, ...(full ?? {}) } : null;
-  const [f, setF] = useState({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "" });
+  const [f, setF] = useState({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "", manufacture_date: "" });
   const [picked, setPicked] = useState<UsePick[]>([]);       // the patients a use was for
   const [allBatches, setAllBatches] = useState(false);
   useEffect(() => { setPicked([]); setAllBatches(false); }, [given?.id]);
@@ -410,9 +411,10 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
       move_type: f.move_type, quantity: f.quantity, reason: f.reason,
       uses: forPatients ? picked.map((p) => ({ patient_id: p.patient_id, lab_order_id: p.lab_order_id ?? undefined, service: p.service ?? undefined })) : undefined,
       unit_cost: f.unit_cost || undefined,
-      batch_number: f.batch_number || undefined, expiry_date: f.expiry_date || undefined }), "Stock updated");
+      batch_number: f.batch_number || undefined, expiry_date: f.expiry_date || undefined, manufacture_date: f.manufacture_date || undefined }),
+      f.move_type === "DETAILS" ? "Batch details corrected" : "Stock updated");
     setBusy(false);
-    if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); qc.invalidateQueries({ queryKey: ["stores"] }); setPicked([]); setF({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "" }); onClose(); }
+    if (r) { qc.invalidateQueries({ queryKey: [api.prefix] }); qc.invalidateQueries({ queryKey: ["stores"] }); setPicked([]); setF({ move_type: "ISSUE", quantity: "", unit_cost: "", reason: "", batch_number: "", expiry_date: "", manufacture_date: "" }); onClose(); }
   };
   // Receive a new delivery = a new batch on this item's shelf (same as Add item, item already chosen).
   const receiveSubmit = async () => {
@@ -431,6 +433,8 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
   const footer = tab !== "adjust" ? undefined
     : mode === "receive"
       ? <Button disabled={busy || !rf.quantity} onClick={receiveSubmit}>{busy ? "Saving…" : rfFree ? "Add free stock" : "Add stock"}</Button>
+      : f.move_type === "DETAILS"
+        ? <Button disabled={busy || !(f.batch_number.trim() || f.expiry_date || f.manufacture_date)} onClick={submit}>{busy ? "Saving…" : "Save details"}</Button>
       : <Button disabled={busy || !f.quantity || (!f.reason.trim() && !forPatients) || after < 0 || after === cur} onClick={submit}>{busy ? "Saving…" : "Save movement"}</Button>;
 
   const cell = "px-2 py-1.5";
@@ -603,14 +607,23 @@ export function DeptAdjust({ item: given, onClose, initialTab }: { item: Dict | 
                   <div className="space-y-1"><Label className="text-xs">Used for which patients</Label>
                     <UsedForPicker dept={item.department} item={item.item_name} picked={picked} onChange={pick} /></div>
                 )}
+                {f.move_type === "DETAILS" ? (
+                  <div className="grid grid-cols-3 gap-3" data-tour-id="stock-batch-details">
+                    <div className="space-y-1"><Label className="text-xs">Batch</Label><Input placeholder={item.batch_number ?? "batch no."} value={f.batch_number} onChange={(e) => setF({ ...f, batch_number: e.target.value })} /></div>
+                    <div className="space-y-1"><Label className="text-xs">Expiry{item.expiry_date ? ` (now ${fmtDate(item.expiry_date)})` : ""}</Label><Input type="date" value={f.expiry_date} onChange={(e) => setF({ ...f, expiry_date: e.target.value })} /></div>
+                    <div className="space-y-1"><Label className="text-xs">Manufactured</Label><Input type="date" value={f.manufacture_date} onChange={(e) => setF({ ...f, manufacture_date: e.target.value })} /></div>
+                    <p className="col-span-3 text-xs text-muted-foreground">Leave a box empty to keep what is there. Roy Books' copy of the batch changes with it.</p>
+                  </div>
+                ) : (
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1"><Label className="text-xs">{f.move_type === "COUNT" ? "Quantity counted" : "Quantity"}</Label>
                     <Input type="number" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
                   <div className="space-y-1"><Label className="text-xs">Unit cost (blank = current)</Label>
                     <Input type="number" placeholder={item.unit_cost ? String(item.unit_cost) : "0"} value={f.unit_cost} onChange={(e) => setF({ ...f, unit_cost: e.target.value })} /></div>
                 </div>
+                )}
                 <div className="space-y-1"><Label className="text-xs">{forPatients ? "Note (optional)" : "Reason"}</Label><Input placeholder={forPatients ? "The patients and their tests are recorded for you" : "e.g. Quality control, monthly count"} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>
-                {f.quantity && (
+                {f.quantity && f.move_type !== "DETAILS" && (
                   <div className={`rounded-md border px-3 py-2 text-sm ${after < 0 ? "border-red-400 text-red-600" : ""}`}>
                     {num(cur)} → <span className="font-semibold">{num(after)}</span> on the shelf · {naira(Math.abs(after - cur) * cost)} at cost
                     {item.in_books ? " · posts a journal" : " · not in the books yet"}
