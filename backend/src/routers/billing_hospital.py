@@ -1743,9 +1743,17 @@ def _explain_lines(items: list[dict]) -> list[dict]:
         with _tx() as conn:
             for source, ids in keys.items():
                 found.update({(source, str(r["id"])): r for r in _q(conn, _LINE_FROM[source], (ids,))})
-    out = []
+    out, nights_before = [], {}
+    lagos = dt.timezone(dt.timedelta(hours=1))
     for i in items:
         r = found.get((i.get("source"), str(i.get("source_id")))) or {}
+        # A room's nights print as the dates they cover, "Ground Floor (04/12/2026-06/12/2026)" (client's invoice, 24 Dec 2026)
+        room_key = str(i.get("source_id") or "").split(":")
+        if i.get("source") == "room_nights" and len(room_key) > 2 and room_key[2].isdigit() and ":void" not in str(i.get("source_id")):
+            key, n = ":".join(room_key[:3]), int(round(_num(i.get("quantity"))))
+            first = dt.datetime.fromtimestamp(int(room_key[2]), lagos).date() + dt.timedelta(days=nights_before.get(key, 0))
+            nights_before[key] = nights_before.get(key, 0) + n
+            i = {**i, "room_key": key, "night_from": first.isoformat(), "night_to": (first + dt.timedelta(days=max(n, 1) - 1)).isoformat()}
         at, room = r.get("at") or i.get("created_at"), str(i.get("source_id") or "").split(":")
         if i.get("source") == "room_nights" and len(room) > 2 and room[2].isdigit():
             at = dt.datetime.fromtimestamp(int(room[2]), dt.timezone.utc)      # the night they came into the bed
@@ -1764,6 +1772,20 @@ def _lines_from_sums(bill: dict) -> list[dict]:
     return [{"description": heading or f"{category.capitalize()} charges", "heading": heading, "category": category, "quantity": 1, "unit_price": _num(bill.get(column)),
              "gross_amount": _num(bill.get(column)), "covered_amount": 0.0, "patient_amount": _num(bill.get(column)), "used_at": bill.get("billed_at")}
             for column, category, heading in _BILL_SUMS if _num(bill.get(column)) > 0]
+
+
+def _returns_on_invoice(bill_ids: list[int]) -> list[dict]:
+    """Drugs brought back to the pharmacy that came off these bills (client's invoice, 24 Dec 2026: "Pharmacy Return Charges").
+    Only what the bill was reduced by: a drug returned after its bill was paid keeps its amount and is refunded at the cashier."""
+    from src.fin.db import q as _q, tx as _tx
+    with _tx() as conn:
+        rows = _q(conn, """SELECT d.drug_name, SUM(r.quantity_returned) AS quantity, MAX(i.unit_price) AS unit_price, max(r.processed_at) AS at
+                           FROM royan_sales_returns r JOIN royan_dispensing d ON d.id = r.dispensing_id
+                           JOIN royan_bill_items i ON i.source = 'prescription' AND i.source_id = d.prescription_id::text
+                           WHERE i.billing_id = ANY(%s) AND i.description NOT LIKE '%%returned)'
+                           GROUP BY d.prescription_id, d.drug_name ORDER BY 4""", (bill_ids,))
+    return [{"description": r["drug_name"], "quantity": float(r["quantity"]), "unit_price": float(r["unit_price"] or 0),
+             "amount": round(float(r["quantity"]) * float(r["unit_price"] or 0), 2), "at": r["at"].isoformat() if r["at"] else None} for r in rows]
 
 
 def _card_on_invoice(bill: dict, payments: list[dict]) -> Optional[dict]:
@@ -1836,7 +1858,21 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     if admitted and so_far and not encounter_row.get("external_source") and bill.get("status") != "void" and (bill.get("entity") or "ROYAN") == "ROYAN":
         from src.services import stay_billing
         stay_paid = stay_billing.paid_on_stay(int(bill["encounter_id"]), payments.data or [], (card or {}).get("now") or 0.0, _num(bill.get("outstanding")))
+    stay = None
+    if admitted and bill.get("encounter_id"):
+        from src.fin.db import tx as _tx
+        from src.services import stay_billing
+        with _tx() as conn:
+            came = stay_billing.came_in(conn, int(bill["encounter_id"]))
+        stay = {"from": came.isoformat() if came else None, "to": str(encounter_row.get("discharge_at") or "") or None}
+    try:
+        returns = _returns_on_invoice(ids)
+    except Exception as exc:
+        logger.warning("Returns not read for the invoice: %s", exc)
+        returns = []
     return {
+        "stay": stay,
+        "returns": returns,
         "bill": bill,
         "stay_paid": stay_paid,
         "items": [*_explain_lines([*(items.data or []), *open_items]), *plain],

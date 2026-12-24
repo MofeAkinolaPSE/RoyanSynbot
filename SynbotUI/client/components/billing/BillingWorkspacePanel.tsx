@@ -452,6 +452,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>
                   <Printer className="h-3 w-3" /> Invoice
                 </Button>
+                <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" title="Every test and drug, line by line, for a patient who asks"
+                  onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice?breakdown=1`, "_blank")}>
+                  <FileText className="h-3 w-3" /> Bill breakdown
+                </Button>
                 <PrintReceipt billId={bill.id} payments={payments} size="xs" />
                 {isHmo && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
@@ -1007,6 +1011,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
               <Button size="sm" variant="outline" className="gap-1.5"
                 onClick={() => window.open(`${window.location.origin}${window.location.pathname}#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>
                 <Printer className="h-3.5 w-3.5" /> Print Invoice
+              </Button>
+              <Button size="sm" variant="outline" className="gap-1.5" title="Every test and drug, line by line, for a patient who asks"
+                onClick={() => window.open(`${window.location.origin}${window.location.pathname}#/hospital/billing/${bill.id}/invoice?breakdown=1`, "_blank")}>
+                <FileText className="h-3.5 w-3.5" /> Print Bill Breakdown
               </Button>
               <PrintReceipt billId={bill.id} payments={payments} />
               <Button size="sm" variant="ghost" className="gap-1.5 ml-auto"
