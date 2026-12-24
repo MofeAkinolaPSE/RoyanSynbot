@@ -36,6 +36,7 @@ import { lineAmount, registrationLine, TakeOffRegistration } from "@/components/
 import { PatientWalletCard } from "@/components/billing/PatientWalletCard";
 import { books } from "@/lib/books-api";
 import { askConfirm, askText } from "@/lib/ask";
+import { PayAfterCareButton, PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { InvoiceRecalls } from "@/components/recalls/RecallWorkspace";
 import { BillLinesEditor } from "@/components/billing/BillLinesEditor";
 import { OwedBanner } from "@/components/billing/OwedBanner";
@@ -423,6 +424,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Billed {elapsed(bill.billed_at)} ago</p>
                   {status === "void" && bill.void_reason && <p className="text-xs text-muted-foreground mt-1">Voided: {bill.void_reason}</p>}
+                  {bill.pay_after_care && (
+                    <p className="mt-1 text-xs text-muted-foreground"><PayAfterCareTag />
+                      {typeof bill.pay_after_care === "object" && <> {bill.pay_after_care.by ? `${bill.pay_after_care.by}: ` : ""}{bill.pay_after_care.reason}. Every bill is paid before the patient leaves.</>}</p>
+                  )}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 pt-3">
@@ -439,6 +444,9 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 {isHmo && bill.encounter_id && ["pending", "disputed"].includes(String(status)) && standingPayments.length === 0 && (
                   <VisitPayerSwitch encounterId={bill.encounter_id} payerType="hmo"
                     onDone={(r) => { const nb = r.bills.find((b) => b.old_id === Number(bill.id))?.bill; if (nb) setBillId(String(nb.id)); invalidateAll(); }} />
+                )}
+                {bill.encounter_id && bill.visit_open && !bill.inpatient && !["hmo", "staff"].includes(bill.visit_payer ?? "") && bill.entity !== "SCANCARE" && (
+                  <PayAfterCareButton encounterId={bill.encounter_id} on={!!bill.pay_after_care} onDone={invalidateAll} />
                 )}
                 <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
                   onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice${wholeVisit}`, "_blank")}>

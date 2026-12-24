@@ -141,7 +141,7 @@ KINDS = [   # how the stay's bill is laid out, and what each part is in plain wo
     ("support", "Oxygen and equipment", "Oxygen, nebuliser, phototherapy and the like"),
     ("meals", "Meals", "Breakfast, lunch, dinner"),
     ("consumable", "Consumables", "Items used for this patient"),
-    ("other", "Other charges", "Added by the ward or the front desk"),
+    ("other", "Other services", "Added by the ward, the front desk or the cashier"),
 ]
 
 
@@ -153,7 +153,15 @@ def _kind(i: Dict[str, Any]) -> str:
     if i.get("source") == ROOM or (i.get("category") == "ward"):
         return "room"
     c = i.get("category")
+    if c == "procedure" and (i.get("source") or None) in _BY_HAND:
+        # a service the cashier or front desk added (client, 24 Dec 2026: a blood transfusion added under Other services
+        # showed under Surgery and procedures because the price list calls it a procedure)
+        return "other"
     return c if c in {k for k, _, _ in KINDS} else "other"
+
+
+# lines put on the bill by hand at the cashier or the front desk (Service / Other services), not booked in theatre or the ward
+_BY_HAND = {None, "inpatient_line", "front_desk_service", "front_desk_extra", "counter_service", "manual"}
 
 
 def _lab_order(i: Dict[str, Any]) -> Optional[int]:

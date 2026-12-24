@@ -12,7 +12,7 @@ export function drugsInWords(drugs: any[]): string {
   const n = (f: (d: any) => boolean) => drugs.filter(f).length;
   const ward = drugs.some((d) => d.is_open);
   const waits = (pay: string | null) => n((d) => (d.status ?? "pending") === "pending" && (d.pay_state ?? null) === pay && !d.to_send);
-  return ([[n((d) => !!d.to_send && (d.status ?? "pending") === "pending"), "to check and send to the cashier"], [waits(null), "to give"], [waits("submitted"), "submitted for payment"], [waits("paid"), "paid, to give"], [n((d) => d.status === "partially_dispensed"), ward ? "issued in part" : "given in part"],
+  return ([[n((d) => !!d.to_send && (d.status ?? "pending") === "pending"), "to check and send to the cashier"], [waits(null), "to give"], [waits("submitted"), "submitted for payment"], [waits("paid"), "paid, to give"], [waits("after_care"), "to give, paid after care"], [n((d) => d.status === "partially_dispensed"), ward ? "issued in part" : "given in part"],
     [n((d) => d.status === "dispensed"), ward ? "issued in full" : "given"], [n((d) => d.status === "discontinued"), "stopped"],
     [n((d) => ["cancelled", "returned"].includes(d.status)), "cancelled"]] as [number, string][])
     .filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`).join(", ");

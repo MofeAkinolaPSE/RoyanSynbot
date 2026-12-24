@@ -101,6 +101,43 @@ def _generate_drug_code(generic_name: str) -> str:
     return candidate
 
 
+_FORM_WORDS = r"\b(TABLETS?|TABS?|CAPSULES?|CAPS?|CAPLETS?)\b"
+
+
+def _drug_key(text: str) -> str:
+    import re
+    return re.sub(r"[^A-Z0-9.]", "", re.sub(_FORM_WORDS, "", (text or "").upper()))
+
+
+def similar_drugs(generic_name: str, strength: Optional[str] = None, limit: int = 3) -> List[Dict[str, Any]]:
+    """Drugs already on the list that look like the one being added (pharmacy, 24 Dec 2026: "Glimepiride 2mg" typed in
+    Add Drug made a second drug beside GLIMEPIRIDE 2MG TAB, so the new batch and its expiry went to the copy and the
+    one on sale kept its old date). Spacing, case, TAB/CAP and a small slip in spelling are ignored; a different
+    strength is a different drug."""
+    import difflib
+    import re
+    want = _drug_key(f"{generic_name} {strength or ''}")
+    if len(want) < 4:
+        return []
+    nums = lambda s: re.findall(r"\d+(?:\.\d+)?", s)
+    rows = _q(f"""SELECT f.id, f.generic_name, f.strength, f.is_active,
+                           (SELECT COALESCE(SUM(b.quantity_on_hand), 0) FROM public.{TABLE_INVENTORY_BATCHES} b WHERE b.formulary_id = f.id) AS on_hand
+                      FROM public.{TABLE_DRUG_FORMULARY} f""")
+    found = []
+    for r in rows:
+        have = _drug_key(f"{r['generic_name']} {r.get('strength') or ''}")
+        if not have:
+            continue
+        a, b = nums(want), nums(have)
+        if a and b and a != b:
+            continue
+        ratio = 1.0 if have == want else difflib.SequenceMatcher(None, want, have).ratio()
+        if ratio >= 0.86 or (not a and b and have.startswith(want)):
+            found.append((ratio, r))
+    found.sort(key=lambda x: (-x[0], not x[1]["is_active"]))
+    return [r for _, r in found[:limit]]
+
+
 def upsert_formulary_drug(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Create a formulary row, or return the existing one if a matching code
     or generic_name is already catalogued (add-drug is idempotent)."""
@@ -830,6 +867,13 @@ def edit_batch(batch_id: int, changes: Dict[str, Any]) -> Dict[str, Any]:
                                                         AND b.sku=o.sku AND b.id<>o.id WHERE o.ops_batch_id=%s AND b.batch_number=%s""",
                                               (batch_id, books["batch_number"])):
                 raise ValueError("Roy Books already has another batch of this drug with that number.")
+            if not q1(conn, "SELECT 1 AS x FROM fin_batches WHERE ops_batch_id=%s", (batch_id,)):
+                # not linked yet (received before the link was kept): the books' batch of this drug with the same number
+                # is this one, so link it and correct it too (24 Dec 2026: an expiry changed here stayed old in the books)
+                ex(conn, """UPDATE fin_batches b SET ops_batch_id=%s FROM fin_products p
+                              WHERE p.legal_entity_id=b.legal_entity_id AND p.sku=b.sku AND p.formulary_id=%s
+                                AND lower(b.batch_number)=lower(%s) AND b.ops_batch_id IS NULL""",
+                   (batch_id, was["formulary_id"], was["batch_number"]))
             ex(conn, f"UPDATE fin_batches SET {', '.join(f'{k}=%s' for k in books)} WHERE ops_batch_id=%s", (*books.values(), batch_id))
     invalidate_cache_tags(*_CACHE_TAGS)
     return {"before": {k: was[k] for k in changes}, "after": changes}

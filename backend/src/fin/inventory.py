@@ -42,8 +42,9 @@ def ensure_batch(conn, entity_id: str, sku: str, batch_number: Optional[str], *,
                  supplier_id: Optional[str] = None) -> Optional[str]:
     if not batch_number:
         return None
-    b = q1(conn, "SELECT id, expiry_date FROM fin_batches WHERE legal_entity_id=%s AND sku=%s AND batch_number=%s",
-           (entity_id, sku, batch_number.strip()))
+    # the same batch typed in other letters ("tt12" for TT12) is the same batch, as the pharmacy matches it
+    b = q1(conn, """SELECT id, expiry_date FROM fin_batches WHERE legal_entity_id=%s AND sku=%s AND lower(batch_number)=lower(%s)
+                    ORDER BY (batch_number = %s) DESC, id LIMIT 1""", (entity_id, sku, batch_number.strip(), batch_number.strip()))
     if b:
         # the date printed on what has just come in is the batch's expiry now (pharmacy, 23 Dec 2026: a delivery's new
         # expiry was kept back by the old one), as the pharmacy's own receiving does
@@ -51,6 +52,7 @@ def ensure_batch(conn, entity_id: str, sku: str, batch_number: Optional[str], *,
             ex(conn, "UPDATE fin_batches SET expiry_date=%s WHERE id=%s", (expiry_date, b["id"]))
             ex(conn, "UPDATE royan_inventory_batches SET expiry_date=%s, updated_at=now() WHERE id=(SELECT ops_batch_id FROM fin_batches WHERE id=%s)",
                (expiry_date, b["id"]))
+            ex(conn, "UPDATE royan_department_stock SET expiry_date=%s, updated_at=now() WHERE fin_batch_id=%s", (expiry_date, b["id"]))
         return str(b["id"])
     b = q1(conn, """INSERT INTO fin_batches (legal_entity_id, sku, batch_number, expiry_date, manufacture_date, supplier_id)
                     VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
@@ -101,6 +103,8 @@ def _mirror_ops(conn, ctx, sku: str, quantity: Decimal, txn_type: str, reference
         ops = None
         if b and b["ops_batch_id"]:
             ops = q1(conn, "SELECT id, quantity_on_hand FROM royan_inventory_batches WHERE id=%s", (b["ops_batch_id"],))
+            if ops and b["expiry_date"] and quantity > 0:   # a delivery with a new date: the pharmacy's batch shows it too
+                ex(conn, "UPDATE royan_inventory_batches SET expiry_date=%s WHERE id=%s", (b["expiry_date"], ops["id"]))
         if not ops and b:
             ops = q1(conn, """SELECT id, quantity_on_hand FROM royan_inventory_batches WHERE formulary_id=%s
                               AND lower(batch_number)=lower(%s)""", (p["formulary_id"], b["batch_number"]))

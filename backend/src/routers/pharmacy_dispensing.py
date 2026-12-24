@@ -258,7 +258,7 @@ def _attach_hmo_state(rxs: list) -> None:
         from src.fin.db import q as _q, tx as _tx
         with _tx() as conn:
             rows = _q(conn, """
-                SELECT p.id, e.payer_type, e.encounter_type, e.bed_id IS NOT NULL AS in_bed, p.price_confirmed_at,
+                SELECT p.id, e.payer_type, e.encounter_type, e.bed_id IS NOT NULL AS in_bed, p.price_confirmed_at, e.pay_after_care_at IS NOT NULL AS after_care,
                        b.status AS bill_status, b.released_at IS NOT NULL AS released,
                        (SELECT COALESCE(SUM(y.patient_balance), 0) FROM royan_bill_items x JOIN royan_billing y ON y.id = x.billing_id
                          WHERE x.source = 'prescription_change' AND x.source_id LIKE p.id::text || ':%%' AND y.status NOT IN ('void', 'paid', 'waived')) AS extra_due,
@@ -289,6 +289,8 @@ def _attach_hmo_state(rxs: list) -> None:
             if rx["payer"] == "private" and not rx.get("is_open") and (rx.get("status") or "pending") == "pending" and s.get("bill_number"):
                 paid = s.get("bill_status") in ("paid", "waived") or s.get("released")
                 rx["pay_state"] = "paid" if paid and float(s.get("extra_due") or 0) <= 0.009 else "submitted" if s.get("price_confirmed_at") else None
+                if rx["pay_state"] != "paid" and s.get("after_care"):
+                    rx["pay_state"] = "after_care"      # the cashier agreed they pay at the end: give it now (24 Dec 2026)
             # a private patient's drug not on a bill yet: the pharmacy checks it and sends it to the cashier (22 Dec 2026)
             rx["to_send"] = bool(rx["payer"] == "private" and not rx.get("is_open") and not rx.get("external_source")
                                  and (rx.get("status") or "pending") == "pending" and not s.get("bill_number"))

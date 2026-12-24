@@ -131,7 +131,7 @@ def describe(conn, bills: List[Dict[str, Any]]) -> None:
         else:      # a fee (registration, consultation, the bed) is not something to hand over
             state = states.get((i["source"], str(i["source_id"]).split(":")[0])) if i["source"] else None
         by_bill.setdefault(i["billing_id"], []).append({"name": i["description"], "state": state, "payer": i["payer_type"], "amount": float(i["patient_amount"] or 0)})
-    visits = {r["id"]: r for r in q(conn, """SELECT id, clinic_specialty, visit_purpose, queue_number, claim_signed_at FROM royan_encounters WHERE id = ANY(%s)""",
+    visits = {r["id"]: r for r in q(conn, """SELECT id, clinic_specialty, visit_purpose, queue_number, claim_signed_at, pay_after_care_at FROM royan_encounters WHERE id = ANY(%s)""",
                                     (list({b["encounter_id"] for b in bills if b.get("encounter_id")}) or [-1],))}
     monthly = members(conn, list({b["patient_id"] for b in bills if b.get("patient_id")}))
     for b in bills:
@@ -143,6 +143,7 @@ def describe(conn, bills: List[Dict[str, Any]]) -> None:
         b["given"] = {"done": sum(1 for x in counted if x["state"] == "given"), "of": len(counted)} if counted else None
         v = visits.get(b.get("encounter_id")) or {}
         b["seen_at"], b["queue_number"] = where_seen(v), v.get("queue_number")
+        b["pay_after_care"] = bool(v.get("pay_after_care_at"))
         claimed = float(b.get("hmo_covered") or 0) > 0 or any(x["payer"] in ("hmo", "staff") for x in mine)
         b["claim_form"] = None if not claimed or not v else "signed" if v.get("claim_signed_at") else "not_signed"
 
@@ -180,7 +181,7 @@ def waiting(conn, *, term: Optional[str] = None, clinic: Optional[str] = None, l
     rows = q(conn, f"""
         WITH cand AS (
             SELECT e.id, e.patient_id, e.queue_number, e.department, e.chief_complaint, e.status, e.created_at, e.visit_purpose, e.clinic_specialty,
-                   e.payer_type, p.mrn AS patient_mrn, trim(concat_ws(' ', p.first_name, p.last_name)) AS patient_name
+                   e.payer_type, e.pay_after_care_at IS NOT NULL AS pay_after_care, p.mrn AS patient_mrn, trim(concat_ws(' ', p.first_name, p.last_name)) AS patient_name
               FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
              WHERE e.external_source IS NULL AND e.charges_voided_at IS NULL AND e.created_at > now() - interval '30 days'
                AND coalesce(e.encounter_type, 'outpatient') = 'outpatient' AND e.bed_id IS NULL

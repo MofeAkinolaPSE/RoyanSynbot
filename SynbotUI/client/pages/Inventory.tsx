@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { DrugInventoryCard, type DrugCard } from "@/components/pharmacy/DrugInventoryCard";
 import { InventoryDrugPanel } from "@/components/pharmacy/InventoryDrugPanel";
-import { StockKindChoice, SupplierInvoiceFields, afterReceive, askIfRepeat, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
+import { StockKindChoice, SupplierInvoiceFields, afterReceive, askIfRepeat, askIfSimilar, emptyInvoice, invoicePayload, invoiceReady, type InvoiceState } from "@/components/stores/SupplierInvoiceFields";
 import { elapsed } from "@/components/pharmacy/pharmacy-shared";
 import { ExpiredStockTab } from "@/components/pharmacy/ExpiredStockTab";
 import { InventoryReportTab } from "@/components/pharmacy/InventoryReportTab";
@@ -199,8 +199,8 @@ export default function Inventory() {
   };
 
   const addDrugMut = useMutation({
-    mutationFn: () => askIfRepeat((repeat_ok) => api.hospital.pharmacy.inventory.addDrug({
-      repeat_ok,
+    mutationFn: () => askIfSimilar((same) => askIfRepeat((repeat_ok) => api.hospital.pharmacy.inventory.addDrug({
+      repeat_ok, ...same,
       generic_name: drugForm.generic_name,
       brand_name: drugForm.brand_name || undefined,
       category: drugForm.category,
@@ -218,7 +218,7 @@ export default function Inventory() {
       selling_price: Number(drugForm.selling_price) || undefined,
       manufacture_date: drugForm.manufacture_date || undefined,
       ...invoicePayload(invoice),
-    })),
+    }))),
     onSuccess: async (r: any) => {
       // the name was already on file (maybe taken off the list): the stock went to it, and it is on the list again
       toast(r?.existing
