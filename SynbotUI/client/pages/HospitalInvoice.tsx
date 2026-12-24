@@ -239,8 +239,8 @@ export default function HospitalInvoice() {
   // The letterhead this document prints on. Defaults to the one the document belongs to; the user can override it at
   // print time (null = follow the document). Declared here, before the early returns, so the hook order stays stable.
   const [brandOverride, setBrandOverride] = useState<Brand | null>(null);
-  // The invoice says each service and its sum; the items in it print only when asked for (client, 19 Dec 2026).
-  const [withItems, setWithItems] = useState(false);
+  // The invoice as the hospital's form; "Full breakdown" (or ?breakdown=1) lists every test and drug too (client, 24 Dec 2026).
+  const [full, setFull] = useState(searchParams.get("breakdown") === "1");
 
   if (claims) {
     if (claimsQ.isLoading) return <Loading />;
@@ -268,80 +268,130 @@ export default function HospitalInvoice() {
     return <Receipt bill={bill} items={items ?? []} receipts={receipts} r={r} company={company} patientName={patientName} card={data.card} />;
   }
 
-  // With "Show each item": every item under its heading, with the day it was used, so the patient can check what they are
-  // charged for (client, 17 Dec 2026).
-  type Line = { label: string; code?: string; more?: string; on?: string; rate: number; qty: number; amount: number; pays?: string; head?: boolean };
-  let line = 0;
+  // The client's invoice (24 Dec 2026), laid out exactly like the hospital's own form: Sr. No. | Item | CGHS Code No. | Rate | Qty. |
+  // Amount, under "Conservative Charges (the stay's dates)". Each room with the dates of its nights, each service on its own line,
+  // the laboratory and the pharmacy as one sum each, and the drugs brought back as a minus. "Full breakdown" lists every test
+  // and every drug as well, with the day it was used, for a patient who wants to see all of it (client, 24 Dec 2026).
+  type Line = { label: string; code?: string; more?: string; rate: number; qty: number | "--"; amount: number; pays?: string; head?: boolean };
+  const dmy = (v: any) => (v ? new Date(String(v).length === 10 ? `${v}T12:00:00` : v).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Africa/Lagos" }) : "");
+  const day = (v: any) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" }) : "");
   // an HMO patient can pay for one service themselves: each line says whose it is (client, 17 Dec 2026)
   const split = (items ?? []).some((it: any) => num(it.covered_amount) > 0);
   const whose = (it: any) => (!split ? undefined : num(it.patient_amount) <= 0 ? "HMO covers" : num(it.covered_amount) > 0 ? `HMO ${naira(it.covered_amount)}, patient ${naira(it.patient_amount)}` : "Patient pays");
-  const day = (v: any) => (v ? new Date(v).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" }) : "");
-  const laid = (list: any[], tell: boolean): Line[] => {
-    const heads = new Map<string, any[]>();
-    for (const it of list) {
-      const cat = String(it.category ?? "").toLowerCase();
-      const head = it.heading ?? (it.source === "room_nights" || cat === "ward" ? "Bed and Room" : it.source === "registration" || cat === "consultation" ? "Registration and Doctors' Fees"
-        : CATEGORY_LABEL[cat] ?? (OTHER.has(cat) || !cat ? "Other Charges" : `${cat[0].toUpperCase()}${cat.slice(1)} Charges`));
-      heads.set(head, [...(heads.get(head) ?? []), it]);
+  const amountOf = (it: any) => num(it.gross_amount ?? num(it.quantity) * num(it.unit_price));
+  const nameOf = (it: any) => String(it.description ?? "").replace(/ \(\d{1,2} \w{3} \d{2}:\d{2}\)$/, "").replace(/ - \d+(\.\d+)? (night|day)s?$/, "");
+  const kindOf = (it: any): "room" | "lab" | "radiology" | "pharmacy" | "service" => {
+    const cat = String(it.category ?? "").toLowerCase(), src = String(it.source ?? "");
+    if (src === "room_nights") return "room";
+    if (cat === "lab" || src === "lab_order") return "lab";
+    if (cat === "radiology" || cat === "imaging" || src === "radiology_order") return "radiology";
+    if (cat === "pharmacy" || cat === "drug" || src === "prescription" || src === "rx_issue") return "pharmacy";
+    return "service";
+  };
+  const headOf = (it: any) => {
+    const cat = String(it.category ?? "").toLowerCase();
+    return it.heading ?? (it.source === "room_nights" || cat === "ward" ? "Bed and Room" : it.source === "registration" || cat === "consultation" ? "Registration and Doctors' Fees"
+      : CATEGORY_LABEL[cat] ?? (OTHER.has(cat) || !cat ? "Other Charges" : `${cat[0].toUpperCase()}${cat.slice(1)} Charges`));
+  };
+  const order = (h: string) => { const i = HEAD_ORDER.indexOf(h); return i < 0 ? HEAD_ORDER.length : i; };
+  const returns: any[] = data.returns ?? [];
+  const returned = returns.reduce((n, r) => n + num(r.amount), 0);
+  const all: any[] = items ?? [];
+
+  // The template: one line per room (with its dates) and per service, one sum each for the laboratory, radiology and pharmacy.
+  const summary = (): Line[] => {
+    const out: Line[] = [];
+    const rooms = new Map<string, { label: string; from: string; to: string; rate: number; qty: number; amount: number }>();
+    const services = new Map<string, Line & { h: string }>();
+    for (const it of all) {
+      const k = kindOf(it);
+      if (k === "room") {
+        const ward = nameOf(it).split(" · ")[0].replace(/ bed \S*$/, "");
+        const key = `${it.room_key ?? ward}|${num(it.unit_price)}`;
+        const r = rooms.get(key) ?? { label: ward, from: it.night_from ?? "", to: it.night_to ?? "", rate: num(it.unit_price), qty: 0, amount: 0 };
+        if (it.night_from && (!r.from || it.night_from < r.from)) r.from = it.night_from;
+        if (it.night_to && (!r.to || it.night_to > r.to)) r.to = it.night_to;
+        r.qty += num(it.quantity); r.amount += amountOf(it);
+        rooms.set(key, r);
+      } else if (k === "service") {
+        const key = `${nameOf(it).toUpperCase()}|${num(it.unit_price)}`;
+        const s = services.get(key) ?? { label: nameOf(it), code: it.service_code, rate: num(it.unit_price), qty: 0, amount: 0, h: headOf(it), pays: whose(it) };
+        (s.qty as number) += num(it.quantity); s.amount += amountOf(it);
+        services.set(key, s);
+      }
     }
-    // one heading for each kind of charge, always in this order, whichever bill a line came from (client, 19 Dec 2026)
-    const order = (h: string) => { const i = HEAD_ORDER.indexOf(h); return i < 0 ? HEAD_ORDER.length : i; };
+    for (const r of rooms.values()) out.push({ label: r.from ? `${r.label} (${dmy(r.from)}-${dmy(r.to || r.from)})` : r.label, rate: r.rate, qty: r.qty, amount: r.amount });
+    out.push(...Array.from(services.values()).sort((a, b) => order(a.h) - order(b.h)));
+    const sum = (k: string) => all.filter((it) => kindOf(it) === k).reduce((n, it) => n + amountOf(it), 0);
+    const lab = sum("lab"), rad = sum("radiology"), pharm = sum("pharmacy");
+    if (lab) out.push({ label: "Laboratory Charges", rate: lab, qty: "--", amount: lab });
+    if (rad) out.push({ label: "Radiology Charges", rate: rad, qty: "--", amount: rad });
+    if (pharm || returned) out.push({ label: "Pharmacy Charges", rate: pharm + returned, qty: "--", amount: pharm + returned });
+    if (returned) out.push({ label: "Pharmacy Return Charges", rate: -returned, qty: "--", amount: -returned });
+    return out;
+  };
+  // Full breakdown: every line under its heading, with the day it was used.
+  const breakdown = (): Line[] => {
+    const heads = new Map<string, any[]>();
+    for (const it of all) heads.set(headOf(it), [...(heads.get(headOf(it)) ?? []), it]);
+    if (returns.length) heads.set("Pharmacy Charges", [...(heads.get("Pharmacy Charges") ?? []), ...returns.map((r) => ({ ...r, returned: true }))]);
     return Array.from(heads).sort((a, b) => order(a[0]) - order(b[0])).flatMap(([label, mine]) => {
-      const rows: Line[] = mine.map((it) => ({
-        label: String(it.description ?? "").replace(/ \(\d{1,2} \w{3} \d{2}:\d{2}\)$/, ""), code: it.service_code, more: [it.unit && num(it.quantity) ? `${num(it.quantity)} ${it.unit}` : "", it.how].filter(Boolean).join(" · "),
-        on: day(it.used_at), rate: num(it.unit_price), qty: num(it.quantity), amount: num(it.gross_amount ?? num(it.quantity) * num(it.unit_price)), pays: tell ? whose(it) : undefined }));
+      const rows: Line[] = mine.map((it) => it.returned
+        ? { label: `${it.description} - returned`, more: day(it.at), rate: num(it.unit_price), qty: -num(it.quantity), amount: -num(it.amount) }
+        : { label: it.source === "room_nights" && it.night_from ? `${nameOf(it)} (${dmy(it.night_from)}-${dmy(it.night_to)})` : nameOf(it), code: it.service_code,
+            more: [it.source === "room_nights" ? "" : day(it.used_at), it.unit && num(it.quantity) ? `${num(it.quantity)} ${it.unit}` : "", it.how].filter(Boolean).join(" · "),
+            rate: num(it.unit_price), qty: num(it.quantity), amount: amountOf(it), pays: whose(it) });
       return [{ label, head: true, rate: 0, qty: 0, amount: rows.reduce((n, r) => n + r.amount, 0) }, ...rows];
     });
   };
-  const grouped = laid(items ?? [], true);
+  const lines = full ? breakdown() : summary();
   const card = data.card as { before: number; used: number; now: number } | null;
   // An inpatient: the deposit and what was paid on admission are the amount paid; OPD's money is said apart (client, 19 Dec 2026).
   const stay = data.stay_paid as { opd: number; deposit: number; total: number; balance: number; left: number; payments: any[] } | null;
   const owing = stay ? stay.balance : num(bill.outstanding), paid = stay ? stay.total : num(bill.amount_paid);
   const billNumbers = String(bill.bill_number ?? "").split(", ");
   const regId = `${company === "SCANCARE" ? "SC" : "RO"}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
+  const period = admitted
+    ? `Conservative Charges (${dmy(data.stay?.from ?? encounter?.created_at ?? bill.billed_at)}-${dmy(data.stay?.to ?? new Date().toISOString())})`
+    : `Outpatient Charges (${dmy(encounter?.created_at ?? bill.billed_at)})`;
   const cell = "border border-gray-500 px-1.5 py-0.5";
-  const sumRow = (label: string, value: string) => (
-    <tr className="break-inside-avoid"><td className={cell} colSpan={5}><span className="float-right">{label}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{value}</td></tr>
+  const money = (v: number) => (v < 0 ? `- ${plain(-v)}` : plain(v));
+  const sumRow = (label: string, value: string, bold?: boolean) => (
+    <tr className={`break-inside-avoid ${bold ? "font-semibold" : ""}`}><td className={cell} colSpan={5}><span className="float-right">{label}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{value}</td></tr>
   );
-  const services = (lines: Line[]) => lines.filter((g) => g.head).map((g, i) => (
-    <tr key={i} className="break-inside-avoid">
-      <td className={`${cell} text-center`}>{i + 1}</td>
-      <td className={cell} colSpan={4}>{g.label}</td>
-      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
-    </tr>
-  ));
-  const rowsOf = (lines: Line[]) => lines.map((g, i) => g.head ? (
+  let n = 0;
+  const rowsOf = (list: Line[]) => list.map((g, i) => g.head ? (
     <tr key={i} className="break-after-avoid bg-gray-50 font-semibold">
       <td className={cell} colSpan={5}>{g.label}</td>
-      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
+      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{money(g.amount)}</td>
     </tr>
   ) : (
     <tr key={i} className="break-inside-avoid align-top">
-      <td className={`${cell} text-center`}>{(line += 1)}</td>
-      <td className={`${cell} whitespace-nowrap`}>{g.on}</td>
+      <td className={`${cell} text-center`}>{(n += 1)}</td>
       <td className={`${cell} break-words`}><span className="uppercase">{g.label}</span>
-        {(g.more || g.code) && <span className="block text-[0.75rem] leading-tight text-gray-600">{[g.more, g.code && `Code ${g.code}`].filter(Boolean).join(" · ")}</span>}
+        {g.more && <span className="block text-[0.75rem] leading-tight text-gray-600">{g.more}</span>}
         {g.pays && <span className="block text-[0.75rem] leading-tight text-gray-600">{g.pays}</span>}</td>
-      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.rate)}</td>
+      <td className={`${cell} break-words`}>{g.code ?? ""}</td>
+      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{money(g.rate)}</td>
       <td className={`${cell} text-center whitespace-nowrap tabular-nums`}>{g.qty}</td>
-      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{plain(g.amount)}</td>
+      <td className={`${cell} text-right whitespace-nowrap tabular-nums`}>{money(g.amount)}</td>
     </tr>
   ));
 
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
-      <Toolbar label="Print invoice" brand={company} onBrand={setBrandOverride}>
-        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={withItems} onChange={(e) => setWithItems(e.target.checked)} />Show each item</label>
+      <Toolbar label={full ? "Print breakdown" : "Print invoice"} brand={company} onBrand={setBrandOverride}>
+        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />Full breakdown (every test and drug)</label>
       </Toolbar>
       <Sheet tight>
         <Letterhead company={company} compact />
+        {full && <p className="mb-2 text-center text-[0.95rem] font-bold uppercase tracking-wide">Bill breakdown</p>}
         <div className="border border-gray-500 mb-3">
           <p className="text-center text-[0.85rem] leading-snug font-semibold border-b border-gray-500 py-0.5">Patient Information</p>
           <div className="grid grid-cols-2 gap-x-6 gap-y-0.5 px-2 py-1.5 text-[0.85rem] leading-snug">
             <div><span className="text-gray-600">Name :</span> <span className="font-semibold uppercase">{patientName}</span></div>
             <div><span className="text-gray-600">Registration ID :</span> <span className="font-mono">{regId}</span></div>
-            <div><span className="text-gray-600">Address :</span> <span className="uppercase">{patient?.address ?? "—"}</span></div>
+            <div><span className="text-gray-600">Address :</span> <span className="uppercase">{patient?.address || "—"}</span></div>
             <div><span className="text-gray-600">Patient ID :</span> <span className="font-mono">{patient?.mrn ?? "—"}</span></div>
             <div><span className="text-gray-600">Primary Care Provider :</span> <span>{data.doctor ?? encounter?.consulting_doctor ?? "—"}</span></div>
             <div><span className="text-gray-600">Sex / Age :</span> <span className="capitalize">{patient?.gender ?? "—"} / {ageFromDob(patient?.date_of_birth)} Year</span></div>
@@ -350,84 +400,83 @@ export default function HospitalInvoice() {
           </div>
         </div>
 
-        {/* Fixed column widths: the item column takes the slack; date, rate, qty and amount never wrap. */}
+        {/* Fixed column widths: the item column takes the slack; rate, qty and amount never wrap. */}
         <table className="w-full table-fixed border-collapse text-[0.85rem] leading-snug mb-3">
           <colgroup>
             <col className="w-[7%]" />
-            <col className="w-[11%]" />
             <col />
+            <col className="w-[13%]" />
             <col className="w-[14%]" />
-            <col className="w-[8%]" />
-            <col className="w-[17%]" />
+            <col className="w-[7%]" />
+            <col className="w-[16%]" />
           </colgroup>
           <thead className="bg-gray-100">
             <tr className="whitespace-nowrap">
-              <th className={`${cell} text-center`}>S/N</th>
-              {withItems ? <>
-                <th className={`${cell} text-left`}>Date</th>
-                <th className={`${cell} text-left`}>Item</th>
-                <th className={`${cell} text-right`}>Rate (₦)</th>
-                <th className={`${cell} text-center`}>Qty</th>
-              </> : <th className={`${cell} text-left`} colSpan={4}>Service</th>}
-              <th className={`${cell} text-right`}>Amount (₦)</th>
+              <th className={`${cell} text-center`}>Sr. No.</th>
+              <th className={`${cell} text-left`}>Item</th>
+              <th className={`${cell} text-left`}>CGHS Code No.</th>
+              <th className={`${cell} text-right`}>Rate</th>
+              <th className={`${cell} text-center`}>Qty.</th>
+              <th className={`${cell} text-right`}>Amount</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td className={`${cell} font-semibold italic`} colSpan={6}>{admitted ? "Inpatient Charges" : "Outpatient Charges"}</td></tr>
-            {grouped.length === 0 ? (
+            <tr><td className={`${cell} font-semibold italic`} colSpan={6}>{period}</td></tr>
+            {lines.length === 0 ? (
               <tr><td colSpan={6} className={`${cell} text-center text-gray-500`}>No charges recorded</td></tr>
-            ) : withItems ? rowsOf(grouped) : services(grouped)}
-            <tr className="font-semibold">
-              <td className={cell} colSpan={5}><span className="float-right">Total</span></td>
-              <td className={`${cell} text-right whitespace-nowrap`}>{naira(bill.total_amount)}</td>
-            </tr>
-            {num(bill.discount) > 0 && (
-              <tr><td className={cell} colSpan={5}><span className="float-right">Discount</span></td><td className={`${cell} text-right`}>-{naira(bill.discount)}</td></tr>
-            )}
-            {num(bill.hmo_covered) > 0 && (
-              <tr><td className={cell} colSpan={5}><span className="float-right">HMO Covered</span></td><td className={`${cell} text-right`}>-{naira(bill.hmo_covered)}</td></tr>
-            )}
-            {(num(bill.hmo_covered) > 0 || num(bill.discount) > 0) && (
-              <tr className="font-semibold"><td className={cell} colSpan={5}><span className="float-right">Patient pays</span></td><td className={`${cell} text-right`}>{naira(bill.patient_due ?? bill.patient_balance)}</td></tr>
-            )}
-            {stay && stay.opd > 0 && sumRow("Paid at OPD, before admission", `-${naira(stay.opd)}`)}
-            {sumRow(stay ? "Amount Paid (deposit and on admission)" : "Amount Paid", `${paid > 0 ? "-" : ""}${naira(paid)}`)}
-            <tr className="break-inside-avoid bg-gray-100 text-[0.95rem] font-bold"><td className={cell} colSpan={5}><span className="float-right">{owing > 0 ? "Balance to pay" : "Balance"}</span></td><td className={`${cell} text-right whitespace-nowrap`}>{naira(owing)}</td></tr>
-            {stay && stay.left > 0 && sumRow("Deposit left over, on the patient card", naira(stay.left))}
+            ) : rowsOf(lines)}
+            {sumRow("Total", naira(bill.total_amount), true)}
+            {num(bill.discount) > 0 && sumRow("Discount", `-${naira(bill.discount)}`)}
+            {num(bill.hmo_covered) > 0 && sumRow("HMO Covered", `-${naira(bill.hmo_covered)}`)}
+            {(num(bill.hmo_covered) > 0 || num(bill.discount) > 0) && sumRow("Patient pays", naira(bill.patient_due ?? bill.patient_balance), true)}
           </tbody>
         </table>
 
         <div className="mb-4 flex break-inside-avoid items-start justify-between gap-6 text-[0.85rem] leading-snug">
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="text-gray-600">Amount Chargeable (in words)</p>
             <p className="font-semibold">{amountInWords}</p>
             {billNumbers.length > 1 && <p className="mt-2 text-[0.75rem] leading-tight text-gray-600">Covers bills {billNumbers.join(", ")}</p>}
           </div>
-          {stay && paid > 0 && (
-            <table className="min-w-[270px] border-collapse text-[0.85rem] leading-snug">
-              <tbody>
-                <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>What was paid on admission</td></tr>
-                {stay.deposit > 0 && <tr><td className={cell}>Deposit (patient card)</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(stay.deposit)}</td></tr>}
-                {stay.payments.map((p, i) => <tr key={i}><td className={cell}>{day(p.at)}, {method(p.method)}</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(p.amount)}</td></tr>)}
-              </tbody>
-            </table>
-          )}
-          {card && !stay && (
-            <table className="min-w-[270px] border-collapse text-[0.85rem] leading-snug">
-              <tbody>
-                <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>Patient Card</td></tr>
-                <tr><td className={cell}>On the card before this bill</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(card.before)}</td></tr>
-                {card.used > 0 && <tr><td className={cell}>Paid from the card</td><td className={`${cell} text-right whitespace-nowrap`}>-{naira(card.used)}</td></tr>}
-                {card.used > 0 && <tr><td className={cell}>On the card now</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(card.now)}</td></tr>}
-                {owing > 0 && card.now > 0 && <tr className="font-semibold"><td className={cell}>{card.now >= owing ? "Left once the balance is paid from it" : "Still to pay if the card is used"}</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(Math.abs(card.now - owing))}</td></tr>}
-              </tbody>
-            </table>
-          )}
+          <table className="min-w-[270px] border-collapse text-[0.85rem] leading-snug">
+            <tbody>
+              {stay && stay.opd > 0 && <tr><td className={cell}>Paid at OPD, before admission</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(stay.opd)}</td></tr>}
+              <tr><td className={`${cell} font-semibold`}>Amount Paid</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(paid)}</td></tr>
+              <tr className="bg-gray-100 font-bold"><td className={cell}>Balance</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(owing)}</td></tr>
+              {stay && stay.left > 0 && <tr><td className={cell}>Deposit left over, on the patient card</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(stay.left)}</td></tr>}
+            </tbody>
+          </table>
         </div>
 
-        <div className="space-y-6 text-[0.85rem] leading-snug">
-          <div className="border border-gray-500 px-4 py-1.5 text-center">
-            <p className="font-bold">For {companyOf(company).name}</p>
+        {(stay && paid > 0) || (card && !stay) ? (
+          <div className="mb-4 flex break-inside-avoid justify-end text-[0.75rem] leading-tight">
+            {stay && paid > 0 && (
+              <table className="min-w-[270px] border-collapse">
+                <tbody>
+                  <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>What was paid on admission</td></tr>
+                  {stay.deposit > 0 && <tr><td className={cell}>Deposit (patient card)</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(stay.deposit)}</td></tr>}
+                  {stay.payments.map((p, i) => <tr key={i}><td className={cell}>{day(p.at)}, {method(p.method)}</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(p.amount)}</td></tr>)}
+                </tbody>
+              </table>
+            )}
+            {card && !stay && (
+              <table className="min-w-[270px] border-collapse">
+                <tbody>
+                  <tr><td className={`${cell} text-center font-semibold`} colSpan={2}>Patient Card</td></tr>
+                  <tr><td className={cell}>On the card before this bill</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(card.before)}</td></tr>
+                  {card.used > 0 && <tr><td className={cell}>Paid from the card</td><td className={`${cell} text-right whitespace-nowrap`}>-{naira(card.used)}</td></tr>}
+                  {card.used > 0 && <tr><td className={cell}>On the card now</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(card.now)}</td></tr>}
+                  {owing > 0 && card.now > 0 && <tr className="font-semibold"><td className={cell}>{card.now >= owing ? "Left once the balance is paid from it" : "Still to pay if the card is used"}</td><td className={`${cell} text-right whitespace-nowrap`}>{naira(Math.abs(card.now - owing))}</td></tr>}
+                </tbody>
+              </table>
+            )}
+          </div>
+        ) : null}
+
+        <div className="mt-8 flex break-inside-avoid items-end justify-between gap-6 text-[0.85rem] leading-snug">
+          <p className="pb-1">Signature of Patient : <span className="inline-block w-48 border-b border-gray-500" /></p>
+          <div className="min-w-[240px] border border-gray-500 px-4 py-1.5 text-center">
+            <p className="font-bold">{companyOf(company).name}</p>
             {/* only the cashier signs (client, 17 Dec 2026) */}
             <div className="mx-auto mt-1.5 w-56 text-[0.75rem] leading-tight">
               <Signatory label="Cashier" person={data.signatories?.cashier} />

@@ -249,6 +249,7 @@ export function InpatientCharges({
                 </span>
               </span>
               <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => printBill(x.id)}><Printer className="h-3.5 w-3.5" /> Print</Button>
+              <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => window.open(`#/hospital/billing/${x.id}/invoice?breakdown=1`, "_blank")}>Breakdown</Button>
               {onOpenBill && <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => onOpenBill(x, false)}>Open</Button>}
             </li>
           ))}
