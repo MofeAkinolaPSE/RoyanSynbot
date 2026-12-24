@@ -206,6 +206,18 @@ const DIAGNOSIS_LINE = /^(Primary|Secondary):\s*(.+?)\s*\[([^\]]+)\]\s*(?:\(([^)
  * deliberately DROPS the rendered "Orders:" list — orders are specific to the
  * visit that placed them and must not be silently re-issued on a new encounter.
  */
+/** A note not signed yet (as it is being written) in the sections Copy forward carries; orders stay with their visit. */
+export function draftToSections(d: any): AppliedSections {
+  const t = (v: any) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+  const systems = Object.entries(d?.objective?.systems ?? {}).filter(([, v]) => t(v)).map(([k, v]) => `${k}: ${String(v).trim()}`).join("\n");
+  return {
+    chief_complaint: t(d?.subjective?.chief_complaint), hpc: t(d?.subjective?.hpc), ros: t(d?.subjective?.ros),
+    general: t(d?.objective?.general), systemic: systems || undefined,
+    assessment: t(d?.assessment?.text), plan: t(d?.plan?.text),
+    diagnoses: Array.isArray(d?.assessment?.diagnoses) && d.assessment.diagnoses.length ? d.assessment.diagnoses : undefined,
+  };
+}
+
 export function parseNoteToSections(note: {
   subjective?: string | null;
   objective?: string | null;

@@ -717,6 +717,13 @@ def list_drug_cards(
         return []
 
     formulary_ids = [r["formulary_id"] for r in agg_rows]
+    # how many carry the nearest date: "8 expire 31 Dec" reads as old stock, not a date that did not change (24 Dec 2026)
+    nearest_qty: Dict[Any, float] = {}
+    if stock != "out":
+        for r in _q(f"""SELECT b.formulary_id, SUM(b.quantity_on_hand) AS q FROM public.{TABLE_INVENTORY_BATCHES} b
+                        WHERE {live} AND b.formulary_id = ANY(%s) AND b.expiry_date = (SELECT MIN(x.expiry_date) FROM public.{TABLE_INVENTORY_BATCHES} x
+                              WHERE x.formulary_id = b.formulary_id AND {live.replace('b.', 'x.')}) GROUP BY 1""", (formulary_ids,)):
+            nearest_qty[r["formulary_id"]] = float(r["q"] or 0)
     placeholders = ",".join(["%s"] * len(formulary_ids))
     formulary_rows = _q(f"SELECT * FROM public.{TABLE_DRUG_FORMULARY} WHERE id IN ({placeholders})", tuple(formulary_ids))
     formulary_map = {f["id"]: f for f in formulary_rows}
@@ -753,6 +760,7 @@ def list_drug_cards(
             "batch_count": int(agg["batch_count"] or 0),
             "nearest_expiry": agg["nearest_expiry"].isoformat() if agg.get("nearest_expiry") else None,
             "newest_expiry": agg["newest_expiry"].isoformat() if agg.get("newest_expiry") else None,
+            "nearest_qty": nearest_qty.get(agg["formulary_id"]),
             "selling_price": prices.get(f["id"]),
             "shelf_cost": float(agg["shelf_cost"]) if agg.get("shelf_cost") else None,
             "expired_qty": float(agg.get("expired_qty") or 0),

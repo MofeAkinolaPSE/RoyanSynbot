@@ -10,7 +10,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
-import { parseNoteToSections, summariseSoap, type AppliedSections } from "@/lib/soap-format";
+import { draftToSections, parseNoteToSections, summariseSoap, type AppliedSections } from "@/lib/soap-format";
 
 /**
  * Copy a previous note forward into this encounter's note — the client's second
@@ -46,15 +46,31 @@ export function CopyForwardDialog({
     staleTime: 60_000,
   });
 
+  // notes not signed yet, the doctor's own and colleagues', on any visit (client, 24 Dec 2026)
+  const { data: drafts } = useQuery({
+    queryKey: ["copy-forward-drafts", patientId, currentEncounterId],
+    queryFn: () => api.hospital.queue.patientNoteDrafts(patientId!, currentEncounterId),
+    enabled: open && patientId != null,
+    staleTime: 30_000,
+  });
+
   const notes: any[] = useMemo(() => {
     const rows: any[] = data?.notes ?? [];
     // Exclude the note(s) from the encounter being written right now.
-    return rows.filter((n) => String(n.encounter_id) !== String(currentEncounterId));
-  }, [data, currentEncounterId]);
+    const signed = rows.filter((n) => String(n.encounter_id) !== String(currentEncounterId));
+    const unsigned = (drafts?.drafts ?? []).map((d: any) => {
+      const s = draftToSections(d.draft);
+      return { id: `draft-${d.encounter_id}-${d.user_id}`, unsigned: true, draft: d.draft, author_name: d.mine ? "You" : d.user_name,
+        created_at: d.saved_at, here: String(d.encounter_id) === String(currentEncounterId),
+        note_title: s.chief_complaint ? `Note not signed yet: ${s.chief_complaint}` : "Note not signed yet",
+        summary: [s.assessment, s.plan].filter(Boolean).join(" · ") || s.hpc || "" };
+    });
+    return [...unsigned, ...signed];
+  }, [data, drafts, currentEncounterId]);
 
   const copy = () => {
     if (!selected) return;
-    const sections = parseNoteToSections(selected);
+    const sections = selected.unsigned ? draftToSections(selected.draft) : parseNoteToSections(selected);
     onApply(sections);
     const dx = sections.diagnoses?.length ?? 0;
     toast({
@@ -71,8 +87,8 @@ export function CopyForwardDialog({
         <DialogHeader>
           <DialogTitle>Copy a previous note forward</DialogTitle>
           <DialogDescription>
-            Pick an earlier note. Its subjective, objective, assessment, plan and diagnoses are copied into this
-            encounter's note for you to adjust. Orders and signatures are not carried forward.
+            Pick an earlier note, signed or not yet signed. Its subjective, objective, assessment, plan and diagnoses are
+            copied into this encounter's note for you to adjust. Orders and signatures are not carried forward.
           </DialogDescription>
         </DialogHeader>
 
@@ -102,6 +118,11 @@ export function CopyForwardDialog({
                         <span className="font-medium">
                           {n.note_title || (n.note_type ? String(n.note_type).replace(/_/g, " ") : "Clinical note")}
                         </span>
+                        {n.unsigned && (
+                          <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300">
+                            not signed{n.here ? " · this visit" : ""}
+                          </Badge>
+                        )}
                         {!!n.signed_at && (
                           <Badge variant="outline" className="gap-0.5 border-green-500/30 bg-green-500/15 text-xs text-green-700 dark:text-green-400">
                             <Lock className="h-2.5 w-2.5" /> signed
@@ -113,7 +134,7 @@ export function CopyForwardDialog({
                         </span>
                       </span>
                       <span className="line-clamp-2 whitespace-pre-wrap text-xs text-foreground">
-                        {summariseSoap(n) || "—"}
+                        {(n.unsigned ? n.summary : summariseSoap(n)) || "—"}
                       </span>
                     </button>
                   </li>

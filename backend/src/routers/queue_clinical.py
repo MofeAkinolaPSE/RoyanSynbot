@@ -2292,6 +2292,12 @@ def add_encounter_note(encounter_id: int, payload: EncounterNoteCreate, user=Dep
     if note_type == "soap" and payload.subjective:      # signed: it is no longer one to finish
         try:
             from src.services import note_drafts
+            begun = note_drafts.begun_by(encounter_id, str(user.get("sub")))
+            if begun and payload.sign and (result.data or [{}])[0].get("id"):
+                # carried on from a colleague's note not signed yet: the note says who began it
+                db.table(TABLE_NOTE_ADDENDA).insert({"note_id": result.data[0]["id"], "kind": "addendum", "reason": "Note handed over",
+                                                     "content": f"Begun by {begun} (not signed by them); continued and signed by {data['author_name']}.",
+                                                     "author_id": user.get("sub"), "author_name": data["author_name"]}).execute()
             note_drafts.drop(encounter_id, str(user.get("sub")))
         except Exception:
             logger.warning("The draft of visit %s stayed after signing", encounter_id, exc_info=True)
@@ -2494,10 +2500,45 @@ def my_notes_to_finish(user=Depends(verify_jwt)):
     return note_drafts.to_finish(str(user.get("sub")), _resolve_staff_id_for_user(user))
 
 
+def _reads_colleagues_notes(user: dict) -> bool:
+    return bool({str(r).lower() for r in user.get("roles") or []} & {"doctor", "admin"})
+
+
 @router.get("/encounters/{encounter_id}/note-draft")
 def get_note_draft(encounter_id: int, user=Depends(verify_jwt)):
     from src.services import note_drafts
-    return note_drafts.of_visit(encounter_id, str(user.get("sub")))
+    return note_drafts.of_visit(encounter_id, str(user.get("sub")), _reads_colleagues_notes(user))
+
+
+class NoteTakeOver(BaseModel):
+    from_user_id: str
+    draft: dict
+
+
+@router.post("/encounters/{encounter_id}/note-draft/take-over")
+def take_over_note_draft(encounter_id: int, payload: NoteTakeOver, user=Depends(require_role("doctor", "admin"))):
+    """Carry on a colleague's note not signed yet on this visit (client, 24 Dec 2026): the doctor who reviews the results
+    adds the plan and the prescription to it and signs it; the note says who began it."""
+    import json as _json
+    from src.services import note_drafts
+    if len(_json.dumps(payload.draft)) > 300_000:
+        raise HTTPException(status_code=413, detail="This note is too long to save")
+    try:
+        r = note_drafts.take_over(encounter_id, payload.from_user_id, str(user.get("sub")), _resolve_author_name(user), payload.draft)
+    except LookupError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    audit_event("note_draft_taken_over", {"from_user": payload.from_user_id, "begun_by": r["begun_by"]},
+                actor_id=user.get("sub"), subject_type="encounter", subject_id=str(encounter_id))
+    return {"ok": True, **r}
+
+
+@router.get("/patients/{patient_id}/note-drafts")
+def patient_note_drafts(patient_id: int, encounter_id: Optional[int] = None, user=Depends(require_role("doctor", "admin"))):
+    """The patient's notes not signed yet, on any visit (not the one being written on `encounter_id`): Copy forward offers them."""
+    from src.services import note_drafts
+    return {"drafts": note_drafts.of_patient(patient_id, str(user.get("sub")), encounter_id)}
 
 
 @router.put("/encounters/{encounter_id}/note-draft")

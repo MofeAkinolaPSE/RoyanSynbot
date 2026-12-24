@@ -1871,6 +1871,81 @@ export const WALKTHROUGHS: Walkthrough[] = [
   },
 
   // ───────────────────────────────────────────────────────────────────────────
+  // Pharmacy, 24 Dec 2026: "the new expiry date did not change". The new delivery was right; an older batch with the
+  // old date was still on the shelf and the card showed its date. This walks through reading and fixing expiry dates.
+  {
+    id: "expiry-dates",
+    title: "Expiry dates: read them and put them right",
+    summary: "Why a drug can show an old expiry after a delivery, how to see every batch's date, and how to correct a date, count old stock to zero or restock the right drug.",
+    roles: ["pharmacist", "pharm_tech", "store", "admin", "management"],
+    homeRoute: "/hospital/pharmacy/inventory",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Each delivery is a batch with its own date",
+        body:
+          "A delivery with a new batch number is added as a new batch with its own expiry. The batch already on the shelf keeps its own date. A drug's card shows the date that comes first: \"8 exp 2026-12-31\" means 8 of the old batch expire then. Latest delivery exp shows the new date.",
+        navigateTo: "/hospital/pharmacy/inventory",
+        anchor: "inventory-stock-grid",
+        action: "observe",
+        cue: "On a card, look for the two dates side by side.",
+      },
+      {
+        title: "The old batch goes out first",
+        body:
+          "Roy sells the batch that expires first, so the old tablets are used before the new ones. On its expiry date that batch leaves the shelf on its own, and the new batch stays on sale. Nothing stops you selling the drug.",
+        anchor: "inventory-stock-grid",
+        action: "observe",
+      },
+      {
+        title: "See every batch and its date",
+        body:
+          "Click the drug's card, then the Stock tab: every batch on the shelf, its quantity and its expiry. This is where you check what is really there.",
+        anchor: "inventory-stock-grid",
+        action: "click",
+        cue: "Click a card, then Stock.",
+      },
+      {
+        title: "Old stock is not really there: count it out",
+        body:
+          "If the old batch is no longer on the shelf, type the minus figure (for example -8) in the +/- box on its row and press the arrows beside it. Finance approves it in Roy Books, and only the new date is left.",
+        anchor: "inventory-stock-grid",
+        action: "observe",
+      },
+      {
+        title: "A batch shows the wrong date: Edit it",
+        body:
+          "On the Stock tab, press Edit on the batch, type the date printed on the pack and Save. The pharmacy, the department stores and Roy Books all change with it.",
+        anchor: "inventory-stock-grid",
+        action: "observe",
+        cue: "Edit is at the end of each batch row.",
+      },
+      {
+        title: "Receiving the same batch again",
+        body:
+          "Receive with the same batch number adds to that batch, and the expiry you type becomes its date. A new batch number makes a new batch. Type the batch number exactly as on the pack.",
+        anchor: "inventory-stock-grid",
+        action: "observe",
+      },
+      {
+        title: "Add Drug finds the drug you already have",
+        body:
+          "Typing a drug you stock under a slightly different name (Glimepiride 2mg for GLIMEPIRIDE 2MG TAB) no longer makes a second drug. Roy asks: OK adds the stock to the drug on the list. Cancel, then OK, only if it is really a new drug. Best of all, pick the drug from the list as you type.",
+        anchor: "inventory-add-drug",
+        action: "observe",
+      },
+      {
+        title: "Department stores: correct a batch",
+        body:
+          "In a department store, open the item, Adjust / Receive, Record a movement, and choose Batch number or expiry corrected. Type the new batch number or dates; the quantity does not change.",
+        navigateTo: "/hospital/stores",
+        action: "observe",
+        cue: "Open a store, click an item, then Adjust / Receive.",
+      },
+    ],
+  },
+
+  // ───────────────────────────────────────────────────────────────────────────
   {
     id: "fee-schedule",
     title: "Set prices, doctors' fees and visit types",

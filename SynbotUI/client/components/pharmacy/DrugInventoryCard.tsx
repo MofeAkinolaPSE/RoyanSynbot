@@ -24,6 +24,8 @@ export interface DrugCard {
   batch_count: number;
   nearest_expiry?: string | null;
   newest_expiry?: string | null;
+  /** how many carry the nearest expiry (an older batch that goes out first) */
+  nearest_qty?: number | null;
   selling_price?: number | null;
   /** the dearest unit on the shelf */
   shelf_cost?: number | null;
@@ -54,6 +56,8 @@ export function DrugInventoryCard({ card, onOpen, onReorder, onRefill, canPrice 
   const Icon = CATEGORY_ICON[card.category ?? "drug"] ?? Boxes;
   const expiryDays = daysUntil(card.nearest_expiry);
   const expiryUrgent = expiryDays !== null && expiryDays <= 30;
+  // two dates: the nearest is an older batch still on the shelf, the other the latest delivery (pharmacy, 24 Dec 2026)
+  const older = !!(card.newest_expiry && card.nearest_expiry && card.newest_expiry !== card.nearest_expiry);
   const showReorder = card.risk_tier === "CRITICAL" || card.risk_tier === "WARNING";
 
   return (
@@ -88,8 +92,9 @@ export function DrugInventoryCard({ card, onOpen, onReorder, onRefill, canPrice 
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {card.nearest_expiry && (
-            <Badge variant="outline" className={cn("gap-1", expiryUrgent && "text-amber-500 border-amber-400/40")}>
-              Exp {card.nearest_expiry}{expiryDays !== null && expiryDays >= 0 ? ` (${expiryDays}d)` : ""}
+            <Badge variant="outline" className={cn("gap-1", expiryUrgent && "text-amber-500 border-amber-400/40")} data-tour-id="drug-card-expiry"
+              title={older ? "An older batch still on the shelf: it goes out first. Open the drug to see every batch and its date." : undefined}>
+              {older && card.nearest_qty != null ? `${card.nearest_qty.toLocaleString()} exp` : "Exp"} {card.nearest_expiry}{expiryDays !== null && expiryDays >= 0 ? ` (${expiryDays}d)` : ""}
             </Badge>
           )}
           {card.newest_expiry && card.nearest_expiry && card.newest_expiry !== card.nearest_expiry && (
