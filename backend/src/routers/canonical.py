@@ -759,6 +759,10 @@ def prescribe(
 ):
     """Issue a prescription within an encounter context."""
     enc = _fetch_encounter(encounter_id)
+    from src.services.pharmacy_inventory_service import not_offered
+    gone = not_offered(payload.drug_name, getattr(payload, "formulary_id", None))
+    if gone:
+        raise HTTPException(status_code=409, detail=gone)
 
     row = db.table(TABLE_PRESCRIPTIONS).insert({
         "encounter_id":  encounter_id,

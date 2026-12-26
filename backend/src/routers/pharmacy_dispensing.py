@@ -153,6 +153,10 @@ def create_prescription(payload: PrescriptionCreate, user=Depends(verify_jwt)):
     data.pop("dose", None)
     if not data.get("dosage"):
         raise HTTPException(status_code=422, detail="dosage is required")
+    from src.services.pharmacy_inventory_service import not_offered
+    gone = not_offered(data.get("drug_name"), data.get("formulary_id"))
+    if gone:
+        raise HTTPException(status_code=409, detail=gone)
     data["prescribed_by"] = user.get("sub") or "system"
     data["status"] = "pending"
     # The unit follows the drug (pharmacy meeting, Dec 2026): a syrup is given in bottles, an injection in vials -

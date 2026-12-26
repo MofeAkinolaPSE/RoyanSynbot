@@ -1,3 +1,4 @@
+import { PaysPrivatelyTag } from "@/components/shared/PayerTag";
 import { PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useState } from "react";
@@ -75,6 +76,8 @@ interface HmoClaim {
 
 interface UnbilledEncounter {
   id: number;
+  pays_privately?: boolean;
+  hmo_on_file?: string | null;
   patient_id?: number;
   patient_name?: string;
   patient_mrn?: string;
@@ -624,6 +627,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
                         <div className="text-sm font-medium">{e.patient_name ?? "Unknown"}</div>
                         {e.patient_mrn && <div className="text-xs font-mono text-muted-foreground"><Mrn v={e.patient_mrn} /></div>}
                         {e.pay_after_care && <PayAfterCareTag className="mt-0.5" />}
+                        {e.pays_privately && <PaysPrivatelyTag hmo={e.hmo_on_file} className="mt-0.5" />}
                       </TableCell>
                       <TableCell className="text-xs">{e.seen_at ?? e.department ?? "—"}{e.chief_complaint && e.chief_complaint !== e.seen_at && <span className="block max-w-[180px] truncate text-muted-foreground">{e.chief_complaint}</span>}</TableCell>
                       <TableCell className="max-w-[280px] text-xs">{e.unbilled_orders ? <>{(e.waiting_for ?? []).slice(0, 3).map((w, i) => <span key={i} className="line-clamp-1">{w}</span>)}

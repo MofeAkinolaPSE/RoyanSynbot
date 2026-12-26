@@ -695,6 +695,11 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
                 if _e.get("pay_after_care_at") else None
             bill["visit_payer"] = _e.get("visit_payer")
             bill.update({"visit_open": bool(_e.get("open")), "inpatient": bool(_e.get("inpatient")), "stay_voided": {"reason": _e["cancelled"], "by": (_people([_e.get("by")]).get(str(_e.get("by"))) or {}).get("name") or _e.get("by"), "at": _e["at"]} if _e.get("at") else None})
+        # an HMO patient paying this visit themselves: the cashier sees it, and can bill the HMO again (client, 26 Dec 2026)
+        from src.services.who_pays import attach as _who_pays
+        _w = [{"patient_id": bill.get("patient_id"), "encounter_id": bill["encounter_id"]}]
+        _who_pays(_w)
+        bill["pays_privately"], bill["hmo_on_file"] = bool(_w[0].get("pays_privately")), _w[0].get("payer_name") if _w[0].get("pays_privately") else None
     if bill.get("encounter_id") and bill.get("status") in ("pending", "partial", "disputed", "paid"):
         from src.services import stay_billing
         stay = stay_billing.rest_of_stay(int(bill["encounter_id"]), bill_id)
@@ -1052,6 +1057,7 @@ class BillReviseRequest(BaseModel):
     prices: dict[int, float] = Field(default_factory=dict, description="bill item id -> the price the cashier typed")
     names: dict[int, str] = Field(default_factory=dict, description="bill item id -> what it is called on the bill")
     leave_off: bool = Field(False, description="what was taken off is not to be charged: it does not come back on a later bill")
+    own_prices: bool = Field(False, description="the patient now pays for the visit: every line at our own list price, not the HMO's")
     reason: Optional[str] = None
 
 
@@ -1163,6 +1169,10 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
             items.append(d)
     if not items:
         raise HTTPException(status_code=422, detail="A bill needs at least one line. To cancel it entirely, void it.")
+    if payload.own_prices:      # an HMO patient who now pays privately: our own prices, as any private patient (client, 26 Dec 2026)
+        from src.services.coverage import at_own_prices
+        with _tx() as conn:
+            at_own_prices(conn, [i for i in items if not i.get("own_price")])
     if (bill.get("entity") or "ROYAN") in ("ROYAN", "UROLOGY") and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
         from src.services.stage_billing import _at_visit_prices
         with _tx() as conn:

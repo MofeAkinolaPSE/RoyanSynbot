@@ -247,6 +247,13 @@ def front_desk_items(conn, encounter: Dict[str, Any], specialty: Optional[str] =
 
 
 DRUG_LINES = {"prescription", "rx_issue", "requisition_line"}
+# A drug from our list that the pharmacy has none of (on the shelf, in date) and has not given: it is not billed, so the
+# patient never pays for a drug they cannot get (client, 26 Dec 2026: Ascorex syrup, out of stock for months, was paid for).
+# It reaches the bill once the pharmacy has it, or once it is given. x is the prescription.
+NO_STOCK = """(x.formulary_id IS NOT NULL AND NOT COALESCE(x.is_open, FALSE)
+    AND NOT EXISTS (SELECT 1 FROM royan_inventory_batches nb WHERE nb.formulary_id = x.formulary_id AND nb.quantity_on_hand > 0
+                    AND COALESCE(nb.status, 'AVAILABLE') = 'AVAILABLE' AND (nb.expiry_date IS NULL OR nb.expiry_date >= CURRENT_DATE))
+    AND NOT EXISTS (SELECT 1 FROM royan_dispensing nd WHERE nd.prescription_id = x.id AND nd.quantity_dispensed > 0))"""
 
 
 def _at_visit_prices(conn, encounter: Dict[str, Any], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -361,8 +368,9 @@ def unbilled_order_items(conn, encounter_id: int, every: bool = False) -> Dict[s
         royan.append({"service_id": o["service_id"], "description": o["procedure_name"] or "Procedure", "category": "procedure", "quantity": 1,
                       "unit_price": float(o["base_price"] or 0), "source": "theatre_case", "source_id": str(o["id"]),
                       "priced": o["base_price"] is not None})
-    for p in q(conn, """SELECT id, drug_name, formulary_id, quantity, is_open, patient_pays FROM royan_prescriptions
-                        WHERE encounter_id=%s AND external_source IS NULL AND COALESCE(status,'') NOT IN ('cancelled','returned')""",
+    for p in q(conn, f"""SELECT id, drug_name, formulary_id, quantity, is_open, patient_pays FROM royan_prescriptions x
+                         WHERE encounter_id=%s AND external_source IS NULL AND COALESCE(status,'') NOT IN ('cancelled','returned')
+                           AND NOT {NO_STOCK}""",
                (encounter_id,)):
         if ("prescription", str(p["id"])) in billed:
             continue
@@ -541,6 +549,12 @@ def bill_these(source: str, source_ids: List[Any], user: Dict[str, Any]) -> Dict
             return {}
         groups = unbilled_order_items(conn, int(o["encounter_id"]))
     wanted, unpriced, out = {str(i) for i in source_ids}, [], {}
+    if source == "prescription":
+        with tx() as conn:
+            gone = [r["drug_name"] for r in q(conn, f"SELECT drug_name FROM royan_prescriptions x WHERE x.id::text = ANY(%s) AND {NO_STOCK}",
+                                               (list(wanted),))]
+        if gone:
+            unpriced += [f"{n} (out of stock: not billed)" for n in gone]
     for entity, items in groups.items():
         mine = [i for i in items if i["source"] == source and i["source_id"] in wanted]
         unpriced += [i["description"] for i in mine if not i.get("priced") or not float(i["unit_price"] or 0)]

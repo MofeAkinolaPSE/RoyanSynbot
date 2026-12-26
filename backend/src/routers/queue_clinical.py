@@ -3179,6 +3179,7 @@ def change_visit_payer(encounter_id: int, payload: VisitPayer,
         lines = db.table("royan_bill_items").select("id,quantity").eq("billing_id", b["id"]).execute().data or []
         try:
             out = revise_bill(int(b["id"]), BillReviseRequest(keep={int(i["id"]): float(i.get("quantity") or 1) for i in lines},
+                                                             own_prices=payload.payer == "private",
                                                              reason=f"Who pays changed: {why}"[:300]), user)
             again.append({"old": b["bill_number"], "old_id": b["id"], "bill": out.get("bill")})
         except HTTPException as exc:

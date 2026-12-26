@@ -339,6 +339,16 @@ def in_stock_ids(formulary_ids: List[int]) -> set:
         (list(formulary_ids) or [0],))}
 
 
+def not_offered(drug_name: Optional[str], formulary_id: Optional[int] = None) -> Optional[str]:
+    """Only what we have is offered (client, 26 Dec 2026: a syrup out of stock for months was prescribed and paid for). Why this
+    drug or consumable cannot be prescribed now, or None. A name that is not on our list at all is not ours to refuse."""
+    fid = resolve_formulary_id(drug_name, formulary_id)
+    if not fid or fid in in_stock_ids([int(fid)]):
+        return None
+    return (f"{drug_name or 'This item'} is out of stock in the pharmacy, so it cannot be prescribed or paid for here. "
+            "Choose one in stock, or ask the pharmacy when it will be back.")
+
+
 def stock_problem(formulary_id: int, quantity: float, name: str = "This drug", batch_id: Optional[int] = None) -> Optional[str]:
     """Why this much of a drug cannot be given out: only what is on the shelf and in date is sold or used (client, 18 Dec
     2026). None when there is enough. The way out is always to put the stock record right, so it says so."""

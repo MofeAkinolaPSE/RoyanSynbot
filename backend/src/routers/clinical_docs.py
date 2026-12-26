@@ -228,14 +228,13 @@ def search_drugs(
             .limit(200)
             .execute()
         )
-        # What the pharmacy has (on the shelf, in date) first; the rest stays, marked, as a patient may buy it outside.
+        # Only what the pharmacy has (on the shelf, in date), drugs and consumables alike: what is out of stock does not come up
+        # at all (client, 26 Dec 2026: a syrup out of stock for months was still offered, prescribed and paid for).
         from src.services.pharmacy_inventory_service import in_stock_ids
         rows = results.data or []
         have = in_stock_ids([r["id"] for r in rows])
-        for r in rows:
-            r["in_stock"] = r["id"] in have
-        rows = sorted(rows, key=lambda r: not r["in_stock"])[:limit]
-        return {"drugs": rows, "count": len(rows)}
+        out = [{**r, "in_stock": True} for r in rows if r["id"] in have][:limit]
+        return {"drugs": out, "count": len(out)}
     except Exception as exc:
         logger.error("Drug formulary search failed: %s", exc)
         return {"drugs": [], "count": 0}
