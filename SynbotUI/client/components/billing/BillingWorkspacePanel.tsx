@@ -1,3 +1,4 @@
+import { PaysPrivatelyTag } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -424,6 +425,9 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Billed {elapsed(bill.billed_at)} ago</p>
                   {status === "void" && bill.void_reason && <p className="text-xs text-muted-foreground mt-1">Voided: {bill.void_reason}</p>}
+                  {bill.pays_privately && (
+                    <p className="mt-1 text-xs text-muted-foreground"><PaysPrivatelyTag hmo={bill.hmo_on_file} /> Charged at private prices; nothing goes to the HMO for this visit.</p>
+                  )}
                   {bill.pay_after_care && (
                     <p className="mt-1 text-xs text-muted-foreground"><PayAfterCareTag />
                       {typeof bill.pay_after_care === "object" && <> {bill.pay_after_care.by ? `${bill.pay_after_care.by}: ` : ""}{bill.pay_after_care.reason}. Every bill is paid before the patient leaves.</>}</p>
@@ -443,6 +447,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 )}
                 {isHmo && bill.encounter_id && ["pending", "disputed"].includes(String(status)) && standingPayments.length === 0 && (
                   <VisitPayerSwitch encounterId={bill.encounter_id} payerType="hmo"
+                    onDone={(r) => { const nb = r.bills.find((b) => b.old_id === Number(bill.id))?.bill; if (nb) setBillId(String(nb.id)); invalidateAll(); }} />
+                )}
+                {bill.pays_privately && bill.encounter_id && bill.visit_open && ["pending", "disputed"].includes(String(status)) && standingPayments.length === 0 && (
+                  <VisitPayerSwitch encounterId={bill.encounter_id} payerType="private" hasHmo
                     onDone={(r) => { const nb = r.bills.find((b) => b.old_id === Number(bill.id))?.bill; if (nb) setBillId(String(nb.id)); invalidateAll(); }} />
                 )}
                 {bill.encounter_id && bill.visit_open && !bill.inpatient && !["hmo", "staff"].includes(bill.visit_payer ?? "") && bill.entity !== "SCANCARE" && (

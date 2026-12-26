@@ -41,3 +41,13 @@ export function CareTag({ row, className }: { row: any; className?: string }) {
     </div>
   );
 }
+
+/** An HMO patient paying this visit themselves, at our own prices (client, 26 Dec 2026): plain on every screen it touches. */
+export function PaysPrivatelyTag({ hmo, className }: { hmo?: string | null; className?: string }) {
+  return (
+    <span className={cn("inline-block rounded border border-violet-400 bg-violet-50 px-1.5 py-0.5 text-xs font-medium text-violet-900 dark:bg-violet-950/40 dark:text-violet-200", className)}
+      title="The HMO stays on file; this visit is paid by the patient at private prices">
+      {hmo ? `${hmoLabel({ payer_name: hmo })}, ` : "HMO patient, "}paying privately
+    </span>
+  );
+}

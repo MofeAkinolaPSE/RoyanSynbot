@@ -4,9 +4,11 @@ The hospital's Billing & Cashier and Scancare's use the same lists, each for its
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.fin.db import q, q1
+from src.services.stage_billing import NO_STOCK
 from src.services.monthly_billing import ON_TAB, members
 from src.services.vaccines import NOT_BILLED
 
@@ -112,6 +114,21 @@ def _states(conn, items: List[Dict[str, Any]]) -> Dict[Tuple[str, str], str]:
     return out
 
 
+def _pays_privately(conn, rows: List[Dict[str, Any]], encounter_key: str = "encounter_id") -> None:
+    """An HMO patient paying this visit themselves (client, 26 Dec 2026): `pays_privately` and the HMO on file (`hmo_on_file`)
+    on each row, so the cashier sees it."""
+    from src.services.who_pays import _attach
+    probe = [{"patient_id": r.get("patient_id"), "encounter_id": r.get(encounter_key)} for r in rows]
+    try:
+        _attach(conn, probe, "patient_id", "encounter_id")
+    except Exception as exc:
+        log.warning("who pays not read for the cashier: %s", exc)
+        return
+    for r, w in zip(rows, probe):
+        r["pays_privately"] = bool(w.get("pays_privately"))
+        r["hmo_on_file"] = w.get("payer_name") if w.get("pays_privately") else None
+
+
 def describe(conn, bills: List[Dict[str, Any]]) -> None:
     """Add to each bill: `services` (what is on it and where each stands), `given` {done, of}, `seen_at` (the clinic) and
     `claim_form` ('signed' | 'not_signed', HMO and staff bills only)."""
@@ -146,15 +163,17 @@ def describe(conn, bills: List[Dict[str, Any]]) -> None:
         b["pay_after_care"] = bool(v.get("pay_after_care_at"))
         claimed = float(b.get("hmo_covered") or 0) > 0 or any(x["payer"] in ("hmo", "staff") for x in mine)
         b["claim_form"] = None if not claimed or not v else "signed" if v.get("claim_signed_at") else "not_signed"
+    _pays_privately(conn, bills)
 
 
+log = logging.getLogger(__name__)
 _ON_BILL = "EXISTS (SELECT 1 FROM royan_bill_items bi WHERE bi.source = '{}' AND bi.source_id = x.id::text)"
 
 
 # the names of what visit `c` has that is on no bill yet
 ORDERS_NOT_BILLED = f"""
             SELECT x.drug_name AS name FROM royan_prescriptions x WHERE x.encounter_id = c.id AND x.external_source IS NULL
-                AND coalesce(x.status, '') NOT IN ('cancelled', 'returned') AND NOT {_ON_BILL.format('prescription')}
+                AND coalesce(x.status, '') NOT IN ('cancelled', 'returned') AND NOT {_ON_BILL.format('prescription')} AND NOT {NO_STOCK}
             UNION ALL SELECT x.test_name FROM royan_lab_orders x WHERE x.encounter_id = c.id AND x.external_source IS NULL
                 AND coalesce(x.status, '') NOT IN ('cancelled', 'rejected') AND NOT {_ON_BILL.format('lab_order')}
             UNION ALL SELECT x.test_name FROM royan_radiology_orders x WHERE x.encounter_id = c.id AND x.external_source IS NULL
@@ -208,6 +227,7 @@ def waiting(conn, *, term: Optional[str] = None, clinic: Optional[str] = None, l
             from src.services.vaccines import due_for
             r["vaccines_due"] = due_for(conn, r["patient_id"])
         r["waiting_for"] = [x for x in (r["waiting_for"] or []) if x]
+    _pays_privately(conn, rows, "id")
     return rows
 
 

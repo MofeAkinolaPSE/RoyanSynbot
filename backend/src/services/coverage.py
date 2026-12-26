@@ -275,13 +275,48 @@ def visit_payer_id(encounter_id: Any, patient_id: Any) -> Any:
 
 
 def price_payer_id(encounter_id: Any, patient_id: Any) -> Any:
-    """Whose prices this patient is charged at: the visit's payer, and for an HMO member paying this visit themselves,
-    their HMO all the same (client, 17 Dec 2026). None: our own list."""
-    payer = visit_payer_id(encounter_id, patient_id)
-    if payer or not patient_id:
-        return payer
-    own = (get_active_patient_insurance(int(patient_id)) or {}).get("hmo_id")
-    return None if not own or int(own) in {int(s["id"]) for s in staff_schemes()} else own
+    """Whose prices this patient is charged at: the visit's payer. None: our own list. An HMO member paying this visit
+    themselves pays our own prices, like any private patient (client, 26 Dec 2026; from 17 Dec it was their HMO's prices)."""
+    return visit_payer_id(encounter_id, patient_id)
+
+
+def at_own_prices(conn, items: list[dict]) -> list[dict]:
+    """Our own list price on each line (client, 26 Dec 2026): an HMO patient who now pays for the visit themselves pays what
+    any private patient pays, not the price the HMO agreed. Scans keep Scancare's list; a drug takes the pharmacy's price;
+    a drug issued on the ward keeps the price it went out at; a line typed by hand with no service behind it stays."""
+    from src.fin.db import q
+    from src.services.stage_billing import _drug_price
+    if not items:
+        return items
+    squash = lambda v: "".join(str(v or "").upper().split())
+    ids = [int(i["service_id"]) for i in items if i.get("service_id")]
+    by_id = {int(r["id"]): float(r["base_price"] or 0) for r in q(conn, "SELECT id, base_price FROM royan_service_catalog WHERE id = ANY(%s)", (ids or [0],))}
+    names = list({squash(i.get("tariff_name") or i.get("description")) for i in items if not i.get("service_id")})
+    by_name: dict[tuple, float] = {}
+    if names:
+        for r in q(conn, """SELECT 'lab' AS kind, name, base_price FROM royan_lab_catalog WHERE is_active AND upper(replace(name, ' ', '')) = ANY(%s)
+                            UNION ALL SELECT 'service', name, base_price FROM royan_service_catalog WHERE upper(replace(name, ' ', '')) = ANY(%s)""",
+                     (names, names)):
+            by_name.setdefault((r["kind"], squash(r["name"])), float(r["base_price"] or 0))
+    rx_ids = [str(i.get("source_id") or "").split(":")[0] for i in items if i.get("source") == "prescription"]
+    rx = {str(r["id"]): r for r in q(conn, "SELECT id, formulary_id, drug_name FROM royan_prescriptions WHERE id::text = ANY(%s)", (rx_ids or ["0"],))}
+    for i in items:
+        if i.get("category") == "imaging" or i.get("source") in ("front_desk_extra", "rx_issue", "requisition_line"):
+            continue
+        if i.get("source") == "prescription":
+            r = rx.get(str(i.get("source_id") or "").split(":")[0]) or {}
+            price = _drug_price(conn, r.get("formulary_id"), r.get("drug_name") or i.get("description") or "")
+        elif i.get("service_id"):
+            price = by_id.get(int(i["service_id"]), 0.0)
+        elif i.get("source") in (None, "", "manual", "inpatient_line"):
+            continue
+        else:
+            price = by_name.get(("lab" if i.get("category") == "lab" else "service", squash(i.get("tariff_name") or i.get("description"))), 0.0)
+        if price > 0:
+            i["unit_price"] = price
+            if "priced" in i:
+                i["priced"] = True
+    return items
 
 
 def insurance_for_visit(patient_id: int, encounter_id: int | None) -> dict[str, Any] | None:

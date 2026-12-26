@@ -216,9 +216,10 @@ export function OrderDialog({
                 <p className="p-4 text-xs italic text-muted-foreground">
                   {kind !== "immunization" && query.trim().length < 2
                     ? "Start typing to search."
-                    : "Nothing found in the catalog."}
+                    : kind === "medication" ? "Nothing in stock matches." : "Nothing found in the catalog."}
                 </p>
-              ) : (
+              ) : null}
+              {search.isLoading || results.length === 0 ? null : (
                 <div className="p-1">
                   {results.map((r: any, i: number) => (
                     <button

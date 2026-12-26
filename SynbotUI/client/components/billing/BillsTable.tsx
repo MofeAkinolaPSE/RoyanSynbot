@@ -1,3 +1,4 @@
+import { PaysPrivatelyTag } from "@/components/shared/PayerTag";
 import { PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { useState } from "react";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
@@ -161,6 +162,7 @@ export function BillsTable({ bills, onOpen, onMonthly, empty, claims = false }: 
                   {PAYER[b.payer_type] ?? "Private"}</span>{hmo && b.hmo_name ? ` · ${b.hmo_name}` : ""}{b.payer_type === "hmo" && b.membership_id ? ` · ${b.membership_id}` : ""}</p>
                 {b.monthly && <p><MonthlyTag />{onTab && <span className="ml-1 text-muted-foreground">on the tab</span>}</p>}
                 {b.pay_after_care && <p><PayAfterCareTag /></p>}
+                {b.pays_privately && <p><PaysPrivatelyTag hmo={b.hmo_on_file} /></p>}
                 {seen && <p className="text-muted-foreground">{seen}</p>}
                 <BillNumbers parts={parts} onOpen={(x) => onOpen(x, false)} />
                 {b.room && <div className="mt-1 lg:hidden"><RoomCell room={b.room} /></div>}
