@@ -1825,6 +1825,17 @@ export const api = {
       /** Cashier only: this private patient pays for everything after all the care is given (off: pays at each step again). */
       payAfterCare: (encounterId: number | string, on: boolean, reason?: string) =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/pay-after-care', 'POST', { on, reason }),
+      /** Refunds (client, 26 Dec 2026): the cashier starts them, finance pays them. */
+      refunds: (state: 'open' | 'done' = 'open') => fetchRaw<any>('/billing_hospital/refunds?state=' + state),
+      refundable: (billId: number | string) => fetchRaw<{ refundable: number; overpaid: number }>('/billing_hospital/bills/' + billId + '/refundable'),
+      startRefund: (billId: number | string, p: { lines?: { bill_item_id: number; quantity: number }[]; amount?: number; reason: string }) =>
+        sendJson<any>('/billing_hospital/bills/' + billId + '/refunds', 'POST', p),
+      startOverpaidRefund: (billId: number | string, reason?: string) =>
+        sendJson<any>('/billing_hospital/bills/' + billId + '/refunds/overpaid', 'POST', { reason }),
+      startSuggestedRefund: (id: number, reason?: string) => sendJson<any>('/billing_hospital/refunds/' + id + '/start', 'POST', { reason }),
+      dismissRefund: (id: number, reason: string) => sendJson<any>('/billing_hospital/refunds/' + id + '/dismiss', 'POST', { reason }),
+      refundPaid: (id: number, p: { method: string; reference?: string; note?: string }) => sendJson<any>('/billing_hospital/refunds/' + id + '/paid', 'POST', p),
+      declineRefund: (id: number, reason: string) => sendJson<any>('/billing_hospital/refunds/' + id + '/decline', 'POST', { reason }),
       createClaim:   (p: Record<string, any>) => sendJson<any>('/billing_hospital/claims', 'POST', {
         ...p,
         billing_id: p.billing_id ?? p.bill_id,

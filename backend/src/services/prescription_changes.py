@@ -100,6 +100,9 @@ def _follow_bill(rx_id: int, after: Optional[Dict[str, Any]], user: Dict[str, An
                                    user, stage="services", notes=f"Pharmacy change: {why}")
         return f"Bill {line['bill_number']} was already paid: extra bill {out['bill'].get('bill_number')} for ₦{diff:,.2f}."
     if diff < -0.009:
+        from src.services import refunds
+        refunds.suggest(line["billing_id"], -diff, f"{line['description']} " + (f"changed to {after['drug_name']}" if after else "not given or came back")
+                        + f" after it was paid. {why}", "pharmacy", f"rx:{rx_id}:{line['item_id']}:{-diff:.2f}", user.get("sub"))
         tell(None, f"₦{-diff:,.2f} to refund or keep as credit", f"Bill {line['bill_number']}: {line['description']} "
              + (f"was changed to {after['drug_name']} x {float(after['quantity']):g}" if after else "came back") + f" after it was paid. This is the total for this medicine, counting any earlier change. {why}", user, ("cashier",),
              bill_id=line["billing_id"])
@@ -313,6 +316,9 @@ def _bill_after_return(rx_id: int, back: float, user: Dict[str, Any], why: str) 
         ex(conn, "UPDATE royan_bill_items SET description = %s WHERE id = %s",
            ((f"{line['description']} ({back:g} returned)")[:500], line["item_id"]))
     if amount > 0.009:
+        from src.services import refunds
+        refunds.suggest(line["billing_id"], amount, f"{back:g} of {line['description']} came back to the pharmacy after it was paid. {why}",
+                        "pharmacy", f"return:{rx_id}:{line['item_id']}:{datetime.now(timezone.utc).timestamp():.0f}", user.get("sub"))
         tell(None, f"₦{amount:,.2f} to refund or keep as credit",
              f"Bill {line['bill_number']}: {back:g} of {line['description']} came back to the pharmacy after it was paid. {why}",
              user, ("cashier",), bill_id=line["billing_id"])

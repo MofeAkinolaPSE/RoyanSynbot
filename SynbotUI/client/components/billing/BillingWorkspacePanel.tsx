@@ -1,3 +1,4 @@
+import { StartRefundButton } from "@/components/billing/Refunds";
 import { PaysPrivatelyTag } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -465,6 +466,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   <FileText className="h-3 w-3" /> Bill breakdown
                 </Button>
                 <PrintReceipt billId={bill.id} payments={payments} size="xs" />
+                {standingPayments.length > 0 && <StartRefundButton billId={bill.id} items={items} />}
                 {isHmo && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
                     onClick={() => window.open(`#/hospital/billing/${bill.id}/invoice?claims=1`, "_blank")}>

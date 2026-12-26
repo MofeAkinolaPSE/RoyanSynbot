@@ -1,3 +1,4 @@
+import { RefundsPanel } from "@/components/billing/Refunds";
 import { PaysPrivatelyTag } from "@/components/shared/PayerTag";
 import { PayAfterCareTag } from "@/components/billing/PayAfterCare";
 import { Mrn } from "@/components/shared/Mrn";
@@ -121,9 +122,12 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
 
   // Honour ?tab= so a link can open straight on a patient's account (the HMO desk's "Open full account" lands here,
   // not on the Bills worklist) or their claims.
-  const initialTab = ["bills", "claims", "history", "unbilled", "monthly", "day"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")!
+  const initialTab = ["bills", "claims", "history", "unbilled", "monthly", "day", "refunds"].includes(searchParams.get("tab") ?? "") ? searchParams.get("tab")!
     : searchParams.get("status") === "hmo_to_sign" || searchParams.get("payer") === "hmo" ? "claims" : "bills";
   const [tab, setTab] = useState(initialTab);
+  // patients owed money back: what Roy found and what waits for finance (client, 26 Dec 2026)
+  const refundsQ = useQuery({ queryKey: ["refunds", "open"], queryFn: () => api.hospital.billing.refunds("open"), refetchInterval: 60_000, enabled: !patientIdFilter });
+  const refundCount = (refundsQ.data?.counts?.suggested ?? 0) + (refundsQ.data?.counts?.requested ?? 0);
   // Walkthrough (8 Dec 2026): the cashier works the bills still to collect; a paid bill moves to "Paid today" below.
   const [billFilter, setBillFilter]     = useState(() => (searchParams.get("status") === "all" ? "all" : "open"));
   // Royan and Scancare are separate companies: the hospital's bills by default, Scancare's on request
@@ -445,10 +449,17 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
           </TabsTrigger>}
           {scancare && <TabsTrigger value="report" data-tour-id="scancare-report-tab">Daily sales report</TabsTrigger>}
           {!patientIdFilter && <TabsTrigger value="day" data-tour-id="billing-day-tab">End of day</TabsTrigger>}
+          {!patientIdFilter && <TabsTrigger value="refunds" className="gap-1.5" data-tour-id="billing-refunds-tab">
+            Refunds{refundCount > 0 && <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">{refundCount}</span>}
+          </TabsTrigger>}
           {!patientIdFilter && canSetPrices && <TabsTrigger value="prices" className="gap-1.5">
             Prices to set{(missing.data?.count ?? 0) > 0 && <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">{missing.data!.count}</span>}
           </TabsTrigger>}
         </TabsList>
+
+        <TabsContent value="refunds">
+          <RefundsPanel mode="cashier" onOpenBill={(id) => void api.hospital.billing.getBill(String(id)).then((d: any) => d?.bill && openBill(d.bill, false))} />
+        </TabsContent>
 
         {/* Bills tab */}
         <TabsContent value="bills" className="space-y-4">

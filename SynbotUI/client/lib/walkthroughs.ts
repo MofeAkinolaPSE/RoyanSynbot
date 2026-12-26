@@ -1872,6 +1872,63 @@ export const WALKTHROUGHS: Walkthrough[] = [
 
   // ───────────────────────────────────────────────────────────────────────────
   // Pharmacy, 24 Dec 2026: "the new expiry date did not change". The new delivery was right; an older batch with the
+  // Refunds (client, 26 Dec 2026): the cashiers could not find who was owed money back, and refunds were not in the books.
+  // The cashier starts a refund on the bill; finance pays it and marks it done; Roy Books follows.
+  {
+    id: "refunds",
+    title: "Refunds: from the cashier to finance",
+    summary: "Where to see every patient owed money back, how the cashier starts a refund on a bill, and how finance pays it so it reaches Roy Books and leaves the list.",
+    roles: ["cashier", "finance", "accountant", "admin", "management"],
+    homeRoute: "/hospital/billing",
+    estMinutes: 3,
+    steps: [
+      {
+        title: "Every refund in one place",
+        body:
+          "Billing & Cashier now has a Refunds tab. The number on it is how many patients are owed money back and not paid yet. Nobody has to search notifications or bills to find them.",
+        navigateTo: "/hospital/billing?tab=refunds",
+        anchor: "billing-refunds-tab",
+        action: "click",
+        cue: "Click Refunds.",
+      },
+      {
+        title: "What Roy found by itself",
+        body:
+          "Roy lists money owed back that it noticed: a drug changed, returned or not given after its bill was paid, and a bill paid for more than it charges. Talk to the patient: press Start refund, or Not needed if they keep it as credit (say so).",
+        anchor: "refunds-found",
+        action: "observe",
+      },
+      {
+        title: "A patient asks for a refund",
+        body:
+          "Open their paid bill and press Refund. Type how many of each item come back (the test not done, the drug not wanted) and why. Roy works out the amount; it cannot be more than was paid. A bill paid over shows Refund the difference.",
+        anchor: "refunds-found",
+        action: "observe",
+        cue: "On a paid bill, the Refund button is beside Receipt.",
+      },
+      {
+        title: "Finance pays it, not the cashier",
+        body:
+          "Once started, the refund waits for finance, who are told at once. The cashier does not give money out of the till for a refund. The patient waits here until it is paid.",
+        anchor: "refunds-waiting",
+        action: "observe",
+      },
+      {
+        title: "Finance: Refund paid",
+        body:
+          "In Roy Books, Sales > Refunds, Refunds to pay lists what the cashiers started. Pay the patient, then press Refund paid with how (cash, transfer, POS reversal, cheque) and the reference. Roy lowers the charge on the bill, pays the refund out of the right account in the books, tells the cashier and clears it from both lists. Decline says why, and the cashier is told.",
+        navigateTo: "/finance/books/sales?tab=refunds",
+        anchor: "refunds-to-pay",
+        action: "observe",
+      },
+      {
+        title: "Done",
+        body:
+          "Done (on either list) shows every refund paid, declined or set aside, with who, when, how and the reference. Paid refunds are also in the Refunds register below and in the cashier's end of day.",
+        action: "observe",
+      },
+    ],
+  },
   // old date was still on the shelf and the card showed its date. This walks through reading and fixing expiry dates.
   {
     id: "expiry-dates",

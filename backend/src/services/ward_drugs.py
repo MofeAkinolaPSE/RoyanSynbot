@@ -124,6 +124,9 @@ def take_off_bill(cuts: Dict[int, float], why: str, user: Dict[str, Any]) -> Lis
             continue
         if mine[0]["has_payment"] or mine[0]["status"] in ("paid", "waived", "written_off"):
             notes.append(f"Bill {mine[0]['bill_number']} already has a payment: ₦{worth:,.2f} for what came back is for the cashier to refund or keep as credit.")
+            from src.services import refunds
+            refunds.suggest(bill_id, worth, "Ward drug came back after the bill was paid", "ward",
+                            f"ward:{bill_id}:{'-'.join(str(h['source_id']) for h in mine)}:{worth:.2f}")
             continue
         keep = {int(i["id"]): _f(i["quantity"]) - (cuts.get(int(i["source_id"]), 0.0) if i["source"] == "rx_issue" and str(i["source_id"]).isdigit() else 0.0)
                 for i in whole if i["billing_id"] == bill_id}
