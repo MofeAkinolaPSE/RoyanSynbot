@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-26.3", title: "Refunds: one list, started by the cashier, paid by finance", roles: ["cashier", "finance", "accountant", "admin", "management"], href: "/hospital/billing?tab=refunds", guide: "refunds",
+    body: "Billing & Cashier has a Refunds tab with every patient owed money back. Roy lists what it finds by itself (a drug changed, returned or not given after payment, a bill paid over). For a patient who asks, open the paid bill and press Refund: choose what comes back and why. Finance is told, pays the patient and presses Refund paid in Roy Books (Sales > Refunds) with how and the reference; the bill and the books follow, the cashier is told and it leaves the list. The cashier never pays a refund out of the till. Show me walks through it." },
   { date: "2026-12-26.2", title: "HMO patient paying privately pays private prices", roles: ["cashier", "receptionist", "finance", "hmo", "admin", "management"], href: "/hospital/billing",
     body: "When an HMO patient pays for the visit themselves (Pay privately for this visit), every bill not paid yet is raised again at private prices, the same as any private patient, and what is ordered after is at private prices too. The cashier now sees HMO name, paying privately on the lists and on the bill, and Bill the HMO for this visit on the bill switches back to the HMO's prices." },
   { date: "2026-12-26", title: "Only what is in stock is offered", roles: ["doctor", "nurse", "pharmacist", "pharm_tech", "cashier", "admin"], href: "/hospital/doctor",

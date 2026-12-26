@@ -711,7 +711,12 @@ def _post_adjustment(conn, ctx, s, payload, adjustment_id):
         if not credit:
             raise FinError("OVER_ALLOCATION", f"The patient has no unapplied credit of ₦{amount:,.2f} in the books to refund "
                                               "(record the reduction first)")
-        bank_id = (s.get("receipt_accounts") or {}).get("cash")
+        # paid back from the Refunds page: from the account for how it went out (cash, transfer, POS, cheque); else cash
+        import re as _re
+        how = _re.match(r"Refund #(\d+):", a.get("reason") or "")
+        how = q1(conn, "SELECT method FROM royan_refunds WHERE id = %s", (int(how.group(1)),)) if how else None
+        key = PAYMENT_METHOD.get((how or {}).get("method") or "cash", ("CASH", "cash"))[1]
+        bank_id = receipt_account(s, key) or (s.get("receipt_accounts") or {}).get("cash")
         if not bank_id:
             raise FinError("MAPPING_MISSING", "No cash account is set for refunds (Setup > Settings)")
         r = sales.create_refund(conn, ctx, {"customer_id": cid, "amount": amount, "reason": reason, "bank_account_id": bank_id,

@@ -2923,6 +2923,90 @@ def remove_encounter_charge(encounter_id: int, charge_id: int, user=Depends(veri
     return {"ok": True}
 
 
+# -- Refunds (client, 26 Dec 2026) ---------------------------------------------
+# The cashier starts a refund on a paid bill; the accounts team pays it and marks it done; the books follow. See services/refunds.
+
+class RefundLine(BaseModel):
+    bill_item_id: int
+    quantity: float = Field(..., gt=0)
+
+
+class RefundStart(BaseModel):
+    lines: list[RefundLine] = Field(default_factory=list)
+    amount: Optional[float] = Field(None, gt=0)
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class RefundNote(BaseModel):
+    reason: Optional[str] = Field(None, max_length=500)
+
+
+class RefundPaid(BaseModel):
+    method: str
+    reference: Optional[str] = Field(None, max_length=120)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+_REFUND_DESK = ("admin", "management", "cashier", "finance", "accountant", "accounts", "cfo")
+_REFUND_PAYERS = ("admin", "management", "finance", "accountant", "accounts", "cfo")
+
+
+@router.get("/refunds")
+def list_refunds(state: str = Query("open", pattern="^(open|done)$"), user=Depends(require_role(*_REFUND_DESK))):
+    from src.services import refunds
+    return refunds.listing(state)
+
+
+@router.get("/bills/{bill_id}/refundable")
+def bill_refundable(bill_id: int, user=Depends(require_role(*_REFUND_DESK))):
+    from src.fin.db import tx as _tx
+    from src.services import refunds
+    with _tx() as conn:
+        return {"refundable": max(refunds.refundable(conn, bill_id), 0.0), "overpaid": max(refunds._overpaid(conn, bill_id), 0.0)}
+
+
+@router.post("/bills/{bill_id}/refunds", status_code=201)
+def start_refund(bill_id: int, payload: RefundStart, user=Depends(require_role(*_REFUND_DESK))):
+    from src.services import refunds
+    out = refunds.request(bill_id, [ln.model_dump() for ln in payload.lines], payload.amount, payload.reason, user)
+    invalidate_cache_tags("billing", "hospital")
+    return out
+
+
+@router.post("/bills/{bill_id}/refunds/overpaid", status_code=201)
+def start_overpaid_refund(bill_id: int, payload: RefundNote, user=Depends(require_role(*_REFUND_DESK))):
+    from src.services import refunds
+    out = refunds.start_overpaid(bill_id, payload.reason, user)
+    invalidate_cache_tags("billing", "hospital")
+    return out
+
+
+@router.post("/refunds/{refund_id}/start")
+def start_suggested_refund(refund_id: int, payload: RefundNote, user=Depends(require_role(*_REFUND_DESK))):
+    from src.services import refunds
+    return refunds.suggested_start(refund_id, payload.reason, user)
+
+
+@router.post("/refunds/{refund_id}/dismiss")
+def dismiss_refund(refund_id: int, payload: RefundNote, user=Depends(require_role(*_REFUND_DESK))):
+    from src.services import refunds
+    return refunds.dismiss(refund_id, payload.reason or "", user)
+
+
+@router.post("/refunds/{refund_id}/paid")
+def refund_paid(refund_id: int, payload: RefundPaid, user=Depends(require_role(*_REFUND_PAYERS))):
+    from src.services import refunds
+    out = refunds.pay(refund_id, payload.method, payload.reference, payload.note, user)
+    invalidate_cache_tags("billing", "hospital", "executive")
+    return out
+
+
+@router.post("/refunds/{refund_id}/decline")
+def decline_refund(refund_id: int, payload: RefundNote, user=Depends(require_role(*_REFUND_PAYERS))):
+    from src.services import refunds
+    return refunds.decline(refund_id, payload.reason or "", user)
+
+
 # -- The correction pen -------------------------------------------------------
 #
 # "the correction pen feature allows the admin to handle refunds, confirm

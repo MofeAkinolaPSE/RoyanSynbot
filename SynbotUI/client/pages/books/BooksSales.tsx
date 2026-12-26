@@ -1,3 +1,4 @@
+import { RefundsPanel } from "@/components/billing/Refunds";
 import { Mrn } from "@/components/shared/Mrn";
 import { useEffect, useMemo, useState } from "react";
 import { currentCompany } from "@/components/books/BooksShell";
@@ -57,7 +58,11 @@ export default function BooksSales() {
         <TabsContent value="ledgers"><CustomerLedgers onReceive={receiveFrom} /></TabsContent>
         <TabsContent value="receipts"><ReceiptList onOpen={(id) => open("receipt", id)} /></TabsContent>
         <TabsContent value="credit"><CreditNoteList onOpen={(id) => open("creditnote", id)} /></TabsContent>
-        <TabsContent value="refunds"><RefundList onOpen={(id) => open("refund", id)} /></TabsContent>
+        <TabsContent value="refunds" className="space-y-6">
+          {/* refunds the cashier started, for the accounts team to pay (client, 26 Dec 2026) */}
+          <RefundsPanel mode="finance" />
+          <RefundList onOpen={(id) => open("refund", id)} />
+        </TabsContent>
         <TabsContent value="aging"><AgedReceivables /></TabsContent>
         <TabsContent value="statement"><CustomerStatement /></TabsContent>
         {scancare && <TabsContent value="lab"><ScancareLabTests /></TabsContent>}
