@@ -208,7 +208,8 @@ function LabBody({ r }: { r: Dict }) {
         <section key={s.heading}>
           <Heading text={s.heading} />
           {s.tests.map((t: Dict) => (
-            <div key={t.order_id} className="mb-3">
+            // a short test is never split over two pages, so several fit on one sheet (client, 26 Dec 2026)
+            <div key={t.order_id} className="mb-3 break-inside-avoid">
               {/* Walkthrough (8 Dec 2026): the test name as the heading, its parameters in a table beneath. */}
               {t.test_name && (
                 <p className="mb-0.5 text-[1.18em] font-bold uppercase" style={{ color: BLUE }}>
@@ -346,20 +347,27 @@ export function printReport(node: HTMLElement | null, title: string) {
     .then(() => setTimeout(go, 300));
 }
 
-export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others }: {
+export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others, withOthers = false }: {
   kind: Kind; orderIds: Array<number | string>; open: boolean; onOpenChange: (v: boolean) => void;
   others?: Array<{ id: number | string; test_name?: string | null }>;
+  /** open with every other test already ticked to print on the same page ("Print the results together") */
+  withOthers?: boolean;
 }) {
   const sheet = useRef<HTMLDivElement>(null);
   // Lab reports go out without the laboratory staff's names; switch them on for a report that needs them (the lab's
   // request, 12 Dec 2026). It applies to what is shown, printed and emailed, and goes back to off for the next report.
   const [names, setNames] = useState(false);
-  useEffect(() => { setNames(false); }, [open, kind, orderIds.join(",")]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Other results of the visit printed on the same sheet, to save paper: a one-line test (pregnancy, HbA1c) need not take
+  // a page of its own (client, 26 Dec 2026). The test opened is always on it.
+  const [extra, setExtra] = useState<string[]>([]);
+  const addable = kind === "lab" ? (others ?? []).filter((o) => !orderIds.map(String).includes(String(o.id))) : [];
+  useEffect(() => { setNames(false); setExtra(withOthers ? addable.map((o) => String(o.id)) : []); }, [open, kind, orderIds.join(",")]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const ids = [...orderIds, ...extra.filter((x) => addable.some((o) => String(o.id) === x))];
   const q = useQuery({
-    queryKey: ["result-report", kind, orderIds.join(","), names],
-    queryFn: () => (kind === "scan" ? api.hospital.radiology.report(orderIds[0]) : api.hospital.lab.report(orderIds, names)),
-    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === orderIds.join(",") ? prev : undefined),   // no flicker when the names are switched
-    enabled: open && orderIds.length > 0,
+    queryKey: ["result-report", kind, ids.join(","), names],
+    queryFn: () => (kind === "scan" ? api.hospital.radiology.report(ids[0]) : api.hospital.lab.report(ids, names)),
+    placeholderData: (prev) => prev,   // no flicker when the names are switched or a test is added
+    enabled: open && ids.length > 0,
   });
   const r: Dict | undefined = q.data;
   // Opening a report counts as seeing the result: it leaves my "Results back".
@@ -408,8 +416,8 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
                 </Button>
               )}
               {r && (
-                <EmailResultsButton kind={kind} orderIds={orderIds} company={brand ?? companyKey(r)} showNames={names}
-                  others={(others ?? []).filter((o) => !orderIds.map(String).includes(String(o.id)))}
+                <EmailResultsButton kind={kind} orderIds={ids} company={brand ?? companyKey(r)} showNames={names}
+                  others={(others ?? []).filter((o) => !ids.map(String).includes(String(o.id)))}
                   disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
               )}
               <Button size="sm" className="min-w-[96px] gap-1.5" disabled={!r || q.isPlaceholderData} onClick={() => printReport(sheet.current, title)}>
@@ -417,6 +425,24 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
               </Button>
             </div>
           </div>
+          {addable.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg border bg-background px-3 py-2 text-sm" data-tour-id="report-add-tests">
+              <span className="font-medium">Print on the same page:</span>
+              {addable.map((o) => (
+                <label key={o.id} className="flex cursor-pointer items-center gap-1.5">
+                  <input type="checkbox" checked={extra.includes(String(o.id))}
+                    onChange={(e) => setExtra((x) => (e.target.checked ? [...x, String(o.id)] : x.filter((y) => y !== String(o.id))))} />
+                  {o.test_name ?? `Test ${o.id}`}
+                </label>
+              ))}
+              {addable.length > 1 && (
+                <button type="button" className="text-xs text-primary underline"
+                  onClick={() => setExtra(extra.length === addable.length ? [] : addable.map((o) => String(o.id)))}>
+                  {extra.length === addable.length ? "None" : "All"}
+                </button>
+              )}
+            </div>
+          )}
         </DialogHeader>
         {q.isLoading && <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
         {q.error && <p className="py-10 text-center text-sm text-muted-foreground">Couldn't load the report.</p>}
@@ -431,9 +457,9 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others 
 }
 
 /** "View report" - opens the result as Scancare's printed report. */
-export function ViewReportButton({ kind, orderIds, label = "View report", size = "sm", variant = "outline", className, others }: {
+export function ViewReportButton({ kind, orderIds, label = "View report", size = "sm", variant = "outline", className, others, withOthers }: {
   kind: Kind; orderIds: Array<number | string>; label?: string; size?: "sm" | "default"; variant?: "outline" | "default" | "ghost" | "link";
-  className?: string; others?: Array<{ id: number | string; test_name?: string | null }>;
+  className?: string; others?: Array<{ id: number | string; test_name?: string | null }>; withOthers?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -441,7 +467,7 @@ export function ViewReportButton({ kind, orderIds, label = "View report", size =
       <Button size={size} variant={variant} className={cn("gap-1.5", className)} data-tour-id="view-report" onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
         <FileText className="h-3.5 w-3.5" /> {label}
       </Button>
-      {open && <ResultReportDialog kind={kind} orderIds={orderIds} open={open} onOpenChange={setOpen} others={others} />}
+      {open && <ResultReportDialog kind={kind} orderIds={orderIds} open={open} onOpenChange={setOpen} others={others} withOthers={withOthers} />}
     </>
   );
 }

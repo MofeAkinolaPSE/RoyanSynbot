@@ -471,6 +471,16 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                     );
                   })}
                   </div>
+                  {/* the visit's finished results on one A4 sheet, to save paper (client, 26 Dec 2026); untick any in the report */}
+                  {(() => {
+                    const ready = visitOrders!.filter((o) => ["verified", "completed"].includes(String(o.status)));
+                    return ready.length > 1 ? (
+                      <div className="flex items-center justify-between gap-2 border-t px-3 py-2" data-tour-id="lab-print-together">
+                        <span className="text-xs text-muted-foreground">{ready.length} results ready: print them on one page</span>
+                        <ViewReportButton kind="lab" orderIds={[ready[0].id]} others={ready} withOthers label={`Print ${ready.length} results together`} className="h-7 text-xs" />
+                      </div>
+                    ) : null;
+                  })()}
                 </div>
               )}
             </SheetHeader>
