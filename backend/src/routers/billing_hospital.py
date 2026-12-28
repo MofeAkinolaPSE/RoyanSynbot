@@ -36,6 +36,7 @@ from src.services.coverage import CoverageInput, billing_breakdown_from_quotes, 
 # Roy Books: every bill, payment and correction posts itself to the books after
 # it is saved - in its own transaction, never blocking the cashier (fin.integrations).
 from src.fin.integrations import after_commit as post_to_books
+from src.services import companies as _companies
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +156,7 @@ def _num(value, default: float = 0.0) -> float:
 
 
 
-def _generate_bill_number(entity: str = "ROYAN") -> str:
+def _generate_bill_number(entity: Optional[str] = None) -> str:
     """Royan bills RHB-YYYY-nnnnnn; Scancare (its own company) SCB-YYYY-nnnnnn, urology URB-YYYY-nnnnnn, so no sequence has gaps."""
     fn = {"SCANCARE": "generate_scancare_bill_number", "UROLOGY": "generate_urology_bill_number"}.get(entity, "generate_bill_number")
     result = db.rpc(fn, {}).execute()
@@ -311,13 +312,14 @@ def _item_rows(bill_id, encounter_id: int, patient_id: int, items: list[dict], q
 
 
 def create_coverage_bill(encounter_id: int, patient_id: int, items: list[dict], user: dict, *, discount: float = 0.0,
-                         notes: Optional[str] = None, entity: str = "ROYAN", stage: Optional[str] = None,
+                         notes: Optional[str] = None, entity: Optional[str] = None, stage: Optional[str] = None,
                          payer: Optional[dict] = None) -> dict:
     """Create one hospital bill from priced items, each run through the patient's HMO cover, and post it to the
     books of its company (Royan or Scancare). Every bill in the system is created here: at the front desk
     (registration + consultation), when the doctor sends the patient to the cashier (what was ordered), and by the
     cashier. An item's `source` / `source_id` names the order it charges, so nothing is billed twice.
     `payer` ({"insurance": policy or None}) is who pays when that was decided at the counter for this sale (Scancare)."""
+    entity = entity or _companies.main_code()       # no company: the main one (Settings › Hospital identity)
     for item in items:          # every line says what was provided (client, 17 Dec 2026)
         if str(item.get("description") or "").strip().lower() in ("", "undefined", "null", "none", "undisclosed", "-"):
             svc = db.table("royan_service_catalog").select("name").eq("id", item["service_id"]).limit(1).execute().data if item.get("service_id") else None
@@ -491,7 +493,7 @@ def _attach_payer(bills: list[dict]) -> None:
                 i, e = {**i, "hmo_name": line["name"]}, {**e, "scheme_name": line["name"]}
         b["payer_type"] = payer
         # RHS (staff) bills show their staff scheme (ROYAN STAFF...); the scheme is on the visit, else ROYAN STAFF
-        b["hmo_name"] = i.get("hmo_name") if payer == "hmo" else (e.get("scheme_name") or "ROYAN STAFF") if payer == "staff" else None
+        b["hmo_name"] = i.get("hmo_name") if payer == "hmo" else (e.get("scheme_name") or f"{_companies.short(None).upper()} STAFF") if payer == "staff" else None
         b["membership_id"] = (e.get("membership_id") or i.get("membership_id")) if payer in ("hmo", "staff") else None
         # Inpatient vs outpatient, so the cashier can split the two billing queues.
         # A bill is inpatient when its encounter was admitted (type set to
@@ -721,8 +723,8 @@ def _replaced_by(bill: dict) -> Optional[dict]:
                                WHERE o.billing_id = %s AND o.source_id LIKE '%%:void:%%' GROUP BY b.id ORDER BY n DESC, b.id DESC LIMIT 1""",
                       (bill.get("patient_id"), bill["id"]))
             if not now and bill.get("encounter_id") and str(bill.get("void_reason") or "").startswith("Joined into one bill"):
-                now = _q1(conn, """SELECT id FROM royan_billing WHERE encounter_id = %s AND COALESCE(entity, 'ROYAN') = %s AND status <> 'void'
-                                   AND id > %s ORDER BY id DESC LIMIT 1""", (bill["encounter_id"], bill.get("entity") or "ROYAN", bill["id"]))
+                now = _q1(conn, """SELECT id FROM royan_billing WHERE encounter_id = %s AND COALESCE(entity, royan_main_company()) = %s AND status <> 'void'
+                                   AND id > %s ORDER BY id DESC LIMIT 1""", (bill["encounter_id"], bill.get("entity") or _companies.main_code(), bill["id"]))
     except Exception as exc:
         logger.warning("Replacing bill of %s not found: %s", bill.get("id"), exc)
         return None
@@ -791,7 +793,7 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
         # The hospital's own sequential record of money received. Distinct from
         # `reference`, which is the PAYER's number (transfer ref, POS slip) and
         # is neither unique nor ours to cite in an audit.
-        "receipt_number": _generate_receipt_number(bill.get("entity") or "ROYAN"),
+        "receipt_number": _generate_receipt_number(bill.get("entity") or _companies.main_code()),
     }
     result = None
     for attempt in range(5):
@@ -803,7 +805,7 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
             # take the next one rather than turn the cashier away.
             if "uq_payments_receipt_number" in str(exc) and attempt < 4:
                 logger.warning("Receipt number %s already used; taking the next", data.get("receipt_number"))
-                data["receipt_number"] = _generate_receipt_number(bill.get("entity") or "ROYAN")
+                data["receipt_number"] = _generate_receipt_number(bill.get("entity") or _companies.main_code())
                 continue
             logger.error("Payment insert failed for bill %s: %s", bill_id, exc)
             raise HTTPException(status_code=500, detail="Failed to record payment")
@@ -1273,7 +1275,7 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
     # an approved or pending discount moves to the corrected bill (if it still fits under the new total)
     discount = _num(bill.get("discount")) if bill.get("discount_status") in ("approved", "pending") else 0.0
     out = create_coverage_bill(bill.get("encounter_id"), int(bill["patient_id"]), items, user,
-                               discount=0.0, notes=bill.get("notes"), entity=bill.get("entity") or "ROYAN", stage=bill.get("stage"))
+                               discount=0.0, notes=bill.get("notes"), entity=bill.get("entity") or _companies.main_code(), stage=bill.get("stage"))
     new_id = out["bill"].get("id")
     if new_id and kept:
         _lines_moved(kept, new_id)
@@ -1304,7 +1306,7 @@ def bill_addable_lines(bill_id: int, user=Depends(verify_jwt)):
     with _tx() as conn:
         enc = _q1(conn, "SELECT encounter_type, bed_id FROM royan_encounters WHERE id = %s", (bill["encounter_id"],)) or {}
         groups = (unbilled if _encounter_admitted(enc) else unbilled_order_items)(conn, int(bill["encounter_id"]), True)
-    return {"items": groups.get(bill.get("entity") or "ROYAN") or []}
+    return {"items": groups.get(bill.get("entity") or _companies.main_code()) or []}
 
 
 @router.post("/bills/{bill_id}/waive")
@@ -1464,7 +1466,7 @@ def list_claims(
         from src.fin.db import q as _q, tx as _tx
         with _tx() as conn:
             mine = [r["id"] for r in _q(conn, """SELECT c.id FROM royan_insurance_claims c LEFT JOIN royan_billing b ON b.id = c.billing_id
-                                                  WHERE COALESCE(b.entity, 'ROYAN') = %s AND (%s::text IS NULL OR c.status = %s)
+                                                  WHERE COALESCE(b.entity, royan_main_company()) = %s AND (%s::text IS NULL OR c.status = %s)
                                                   ORDER BY c.submitted_at DESC NULLS LAST LIMIT %s""", (entity.upper(), status, status, limit))]
         query = query.in_("id", mine or [-1])
     if status:
@@ -1505,19 +1507,19 @@ def update_claim_status(claim_id: int, payload: ClaimStatusUpdate, user=Depends(
 _HMO_MONTH_READ = ("auditor", "hmo", "admin", "finance", "management")
 _HMO_MONTH_SEND = ("hmo", "admin", "finance", "management")
 _MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
-_COMPANIES = "^(ROYAN|SCANCARE|UROLOGY)$"
+_COMPANIES = "^[A-Z][A-Z0-9_]{1,19}$"      # a company code (Settings › Hospital identity)
 
 
 class HmoMonthSend(BaseModel):
     month: str = Field(..., pattern=_MONTH)
-    entity: str = Field("ROYAN", pattern=_COMPANIES)
+    entity: Optional[str] = Field(None, pattern=_COMPANIES)      # none: the main company
     include_unsigned: bool = False
     note: Optional[str] = Field(None, max_length=300)
 
 
 class HmoMonthTakeBack(BaseModel):
     month: str = Field(..., pattern=_MONTH)
-    entity: str = Field("ROYAN", pattern=_COMPANIES)
+    entity: Optional[str] = Field(None, pattern=_COMPANIES)      # none: the main company
     reason: str = Field(..., min_length=3, max_length=300)
 
 
@@ -1533,7 +1535,7 @@ def _hmo_month(fn, *args):
 
 
 @router.get("/hmo-month")
-def hmo_month_summary(month: str = Query(..., pattern=_MONTH), entity: str = Query("ROYAN", pattern=_COMPANIES),
+def hmo_month_summary(month: str = Query(..., pattern=_MONTH), entity: Optional[str] = Query(None, pattern=_COMPANIES),
                       user=Depends(require_role(*_HMO_MONTH_READ))):
     """Each HMO's month: patients, visits, what it owes, what is signed for and sent; and what is still not sent
     from the months before."""
@@ -1542,7 +1544,7 @@ def hmo_month_summary(month: str = Query(..., pattern=_MONTH), entity: str = Que
 
 
 @router.get("/hmo-month/{hmo_id}")
-def hmo_month_lines(hmo_id: int, month: str = Query(..., pattern=_MONTH), entity: str = Query("ROYAN", pattern=_COMPANIES),
+def hmo_month_lines(hmo_id: int, month: str = Query(..., pattern=_MONTH), entity: Optional[str] = Query(None, pattern=_COMPANIES),
                     user=Depends(require_role(*_HMO_MONTH_READ))):
     """One HMO's schedule for the month: a line per visit (0: bills that do not say which HMO)."""
     from src.services import hmo_month
@@ -1648,14 +1650,15 @@ def suggested_bill_items(encounter_id: int, user=Depends(verify_jwt)):
     # What this visit used and no bill has yet, at the price of whoever pays (the same list the cashier's "Bill these" uses),
     # each line tied to its order so it can never be billed twice. Scans go on Scancare's own bill.
     from src.fin.db import q1 as _q1, tx as _tx
-    from src.services.stage_billing import unbilled_order_items
+    from src.services.stage_billing import main_company, unbilled_order_items
     with _tx() as conn:
         groups = unbilled_order_items(conn, encounter_id)
         from src.services.stage_billing import hold_for_pharmacy
-        groups["ROYAN"], _held = hold_for_pharmacy(conn, encounter_id, groups["ROYAN"])     # the pharmacy sends those (22 Dec 2026)
+        _main = main_company()
+        groups[_main], _held = hold_for_pharmacy(conn, encounter_id, groups[_main])     # the pharmacy sends those (22 Dec 2026)
         consulted = _q1(conn, """SELECT 1 AS x FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
                                  WHERE b.encounter_id = %s AND b.status <> 'void' AND i.category = 'consultation' LIMIT 1""", (encounter_id,))
-    suggested_items += [{**i, "matched": i["priced"]} for i in groups["ROYAN"]]
+    suggested_items += [{**i, "matched": i["priced"]} for i in groups[main_company()]]
 
     # Consultation — suggested only when a doctor actually saw the patient.
     # An encounter that never left the queue did not incur a consultation fee,
@@ -1725,7 +1728,7 @@ def suggested_bill_items(encounter_id: int, user=Depends(verify_jwt)):
             "hmo_provider": patient_row.get("hmo_provider"),
         },
         "suggested_items": suggested_items,
-        "scans_waiting": len(groups["SCANCARE"]),
+        "scans_waiting": sum(1 for g in groups.values() for i in g if i["source"] == "radiology_order"),
         "inpatient_lines": inpatient_lines,
         "inpatient_running_total": inpatient_running_total,
     }
@@ -1824,7 +1827,7 @@ class DiscountDecision(BaseModel):
     note: Optional[str] = None
 
 
-def _generate_receipt_number(entity: str = "ROYAN") -> Optional[str]:
+def _generate_receipt_number(entity: Optional[str] = None) -> Optional[str]:
     """Hospital receipt number (Scancare's own SCR- series for Scancare bills). Best-effort: a payment must never fail
     because numbering did, but a missing number is visible rather than silently faked."""
     fn = {"SCANCARE": "generate_scancare_receipt_number", "UROLOGY": "generate_urology_receipt_number"}.get(entity, "generate_receipt_number")

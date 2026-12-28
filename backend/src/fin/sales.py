@@ -1007,7 +1007,7 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
                 LEFT JOIN royan_patients p ON p.id = b.patient_id
                 LEFT JOIN (SELECT billing_id, SUM(amount) AS paid FROM royan_payments
                            WHERE voided_at IS NULL AND billing_id IS NOT NULL GROUP BY billing_id) pay ON pay.billing_id = b.id
-                WHERE b.external_source IS NULL AND COALESCE(b.entity,'ROYAN') = %s
+                WHERE b.external_source IS NULL AND COALESCE(b.entity, royan_main_company()) = %s
                   AND b.billed_at::date BETWEEN %s AND %s
                   AND NOT EXISTS (SELECT 1 FROM fin_sales_invoices i WHERE i.legal_entity_id = %s
                                   AND i.source_type IN ('BILLING','BILLING_HMO') AND i.source_id = b.id::text)
@@ -1031,7 +1031,7 @@ def invoice_register(conn, entity_id: str, date_from: dt.date, date_to: dt.date,
                       'Hope (before go-live)' AS raised_in, h.bill_date AS created_at
                FROM royan_billing_summaries h
                LEFT JOIN royan_patients p ON p.id = h.patient_id
-               WHERE %s = 'ROYAN' AND h.bill_date::date BETWEEN %s AND %s
+               WHERE %s = royan_main_company() AND h.bill_date::date BETWEEN %s AND %s
                {''.join(' AND ' + x for x in wh)}"""
     # source (5 Dec 2026 - finance keeps Hope's old bills but must tell them apart): "app" = raised in this system
     # (Roy Books invoices and RHB-/SCB- bills), "hope" = Hope's history (BL26-...), anything else = both.

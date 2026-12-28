@@ -138,7 +138,7 @@ def detail(patient_id: int) -> Dict[str, Any]:
 
 def _written(conn, patient_id: int) -> tuple:
     """The patient's last bills (one generated for a month, or written on a visit) and payments, newest first."""
-    bills = q(conn, f"""SELECT b.id, b.bill_number, b.billed_at, b.status, COALESCE(b.entity, 'ROYAN') AS entity, b.encounter_id, b.monthly_bill_at, b.notes,
+    bills = q(conn, f"""SELECT b.id, b.bill_number, b.billed_at, b.status, COALESCE(b.entity, royan_main_company()) AS entity, b.encounter_id, b.monthly_bill_at, b.notes,
                                b.patient_balance AS due, COALESCE(p.paid, 0) AS paid, COALESCE({ON_TAB}, false) AS on_tab,
                                (SELECT count(*) FROM royan_bill_items i WHERE i.billing_id = b.id) AS items
                         FROM royan_billing b LEFT JOIN royan_encounters e ON e.id = b.encounter_id

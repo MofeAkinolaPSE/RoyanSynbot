@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28.9", title: "Each company's bills follow the companies list", roles: ["admin", "finance", "management", "cashier"], href: "/hospital/billing",
+    body: "What a doctor orders is split onto each company's bill by the companies list in Settings > Hospital identity, not by fixed names: urology's services on the Urology bill, scans on Scancare's, the rest on the hospital's. A record with no company belongs to the main company. The company choice on Billing lists the companies from Settings. Addresses on the printed papers end in Nigeria again, and the discharge summary prints on the hospital letterhead." },
   { date: "2026-12-28.8", title: "How each company works, in Settings", roles: ["admin"], href: "/settings",
     body: "Settings > Hospital identity now has four switches for each company: whether it takes the patient's card, whether HMO cover and HMO prices apply to its bills, whether the cashier can change its bills, and whether HMO patients sign its receipts. They are set the way Roy already worked (Scancare keeps its own way, Urology takes no card), so nothing changes until someone flips one. Urology bills now carry a Urology badge where Scancare bills had a Scancare one." },
   { date: "2026-12-28.7", title: "Hospital identity in Settings", roles: ["admin"], href: "/settings",

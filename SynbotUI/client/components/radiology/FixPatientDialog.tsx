@@ -20,6 +20,7 @@ import { openImages } from "@/components/radiology/PatientImages";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { useIdentity } from "@/lib/identity";
 
 export type UnknownStudy = { id: string; patient_id?: string; patient_name?: string; description?: string; date?: string };
 type Person = { id: number; mrn: string; name: string; date_of_birth?: string | null; gender?: string | null; phone?: string | null; why?: string[]; likely?: boolean };
@@ -48,7 +49,9 @@ function Body({ study, onClose }: { study: UnknownStudy; onClose: () => void }) 
   const [term, setTerm] = useState("");
   const [f, setF] = useState(EMPTY);
   const [keep, setKeep] = useState(true);
-  const [entity, setEntity] = useState<"ROYAN" | "SCANCARE">("ROYAN");
+  const { main, running, company } = useIdentity();
+  const [entityPick, setEntity] = useState<"main" | "imaging">("main");
+  const entity = entityPick === "main" ? main.code : running("imaging");      // the hospital, or the scan counter's own company
   const [payer, setPayer] = useState<Payer>(SCANCARE_PAYER);
   const [dupes, setDupes] = useState<Person[] | null>(null);
 
@@ -60,7 +63,7 @@ function Body({ study, onClose }: { study: UnknownStudy; onClose: () => void }) 
     if (!w) return;
     const g = w.suggested;
     setF((x) => ({ ...x, first_name: g.first_name, middle_name: g.middle_name, last_name: g.last_name, gender: g.gender ?? "", date_of_birth: g.date_of_birth ?? "" }));
-    setEntity(w.number ? "ROYAN" : "SCANCARE");      // a hospital number on the images: the hospital registered them
+    setEntity(w.number ? "main" : "imaging");      // a hospital number on the images: the hospital registered them
   }, [w]);
 
   const done = () => {
@@ -200,8 +203,8 @@ function Body({ study, onClose }: { study: UnknownStudy; onClose: () => void }) 
           <div className="space-y-1.5">
             <Label className="text-xs">Registered by</Label>
             <div className="flex gap-4 text-sm">
-              {([["ROYAN", "Royan Hospital"], ["SCANCARE", "Scancare"]] as const).map(([k, label]) => (
-                <label key={k} className="flex items-center gap-2"><input type="radio" name="fix-entity" checked={entity === k} onChange={() => setEntity(k)} />{label}</label>
+              {([["main", main.name], ["imaging", company(running("imaging")).name]] as const).filter((_, i) => i === 0 || running("imaging") !== main.code).map(([k, label]) => (
+                <label key={k} className="flex items-center gap-2"><input type="radio" name="fix-entity" checked={entityPick === k} onChange={() => setEntity(k)} />{label}</label>
               ))}
             </div>
           </div>

@@ -73,6 +73,11 @@ def main() -> Dict[str, Any]:
     return next((r for r in listed if r["is_main"]), listed[0] if listed else _NONE)
 
 
+def main_code() -> str:
+    """The company a record with no company belongs to (Royan here)."""
+    return main()["code"]
+
+
 def get(code: Optional[str]) -> Dict[str, Any]:
     """The company a record names; the main company when it names none (or one no longer listed)."""
     c = str(code or "").strip().upper()

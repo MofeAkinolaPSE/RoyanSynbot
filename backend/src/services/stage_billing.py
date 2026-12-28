@@ -27,23 +27,44 @@ log = logging.getLogger("stage_billing")
 
 ORDER_SOURCES = ("lab_order", "radiology_order", "prescription")
 SCANCARE_SOURCES = ("radiology_order",)
-UROLOGY = "UROLOGY"
 
 
-def urology_services(conn) -> set:
-    """The services urology bills on its own bill (royan_service_catalog.company = 'UROLOGY', migration 367): its
-    consultations and procedures, at the prices on the list (client, 22 Dec 2026)."""
-    return {int(r["id"]) for r in q(conn, "SELECT id FROM royan_service_catalog WHERE company = 'UROLOGY'")}
+def main_company() -> str:
+    """The company a line belongs to when nothing says otherwise (Settings › Hospital identity; Royan here)."""
+    from src.services import companies
+    return companies.main()["code"]
+
+
+def imaging_company() -> str:
+    """The company whose bill carries the scans the doctor orders (Scancare here); the main company when none runs imaging."""
+    from src.services import companies
+    return companies.running("imaging")
+
+
+def company_services(conn) -> Dict[int, str]:
+    """The services another company bills on its own bill (royan_service_catalog.company, migration 367): urology's
+    consultations and procedures here, at the prices on the list (client, 22 Dec 2026). Service id -> company code."""
+    from src.services import companies
+    known, main = set(companies.codes()), main_company()
+    return {int(r["id"]): r["company"] for r in q(conn, "SELECT id, company FROM royan_service_catalog WHERE company IS NOT NULL")
+            if r["company"] in known and r["company"] != main}
+
+
+def company_of(owners: Dict[int, str], item: Dict[str, Any]) -> str:
+    sid = str(item.get("service_id") or "")
+    return owners.get(int(sid), main_company()) if sid.isdigit() else main_company()
 
 
 def split_companies(conn, items: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
-    """Royan's lines and urology's: a line for a service urology bills goes on urology's own bill (URB-), the rest
-    (registration, lab tests, drugs, the ward) stays on Royan's."""
-    uro = urology_services(conn)
-    out: Dict[str, List[Dict[str, Any]]] = {"ROYAN": [], UROLOGY: []}
+    """The lines on each company's bill: a line for a service another company bills (urology here, URB-) goes on that
+    company's own bill; the rest (registration, lab tests, drugs, the ward) stays on the main company's. The main company
+    comes first, then every company that bills services of its own (each one there, even with nothing on it)."""
+    owners = company_services(conn)
+    out: Dict[str, List[Dict[str, Any]]] = {main_company(): []}
+    for c in sorted(set(owners.values())):
+        out.setdefault(c, [])
     for i in items:
-        sid = str(i.get("service_id") or "")
-        out[UROLOGY if sid.isdigit() and int(sid) in uro else "ROYAN"].append(i)
+        out[company_of(owners, i)].append(i)
     return out
 
 
@@ -323,7 +344,7 @@ def unbilled_order_items(conn, encounter_id: int, every: bool = False) -> Dict[s
     in it, marked `left_off`)."""
     from src.services.bill_left_off import without
     if not_charged(conn, encounter_id):
-        return {"ROYAN": [], "SCANCARE": [], UROLOGY: []}
+        return {k: [] for k in (main_company(), imaging_company(), *split_companies(conn, []))}
     billed = {(r["source"], r["source_id"]) for r in q(conn, """SELECT source, source_id FROM royan_bill_items
                      WHERE encounter_id=%s AND source IS NOT NULL""", (encounter_id,))}
     royan: List[Dict[str, Any]] = []
@@ -410,9 +431,18 @@ def unbilled_order_items(conn, encounter_id: int, every: bool = False) -> Dict[s
                       "priced": l["unit_price"] > 0})
     royan += vaccines.unbilled(conn, encounter_id)
     enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
+    from src.services import companies
     own = split_companies(conn, without(conn, encounter_id, royan, every))     # urology's procedures on its own bill
-    return {"ROYAN": _at_visit_prices(conn, enc or {}, own["ROYAN"]), "SCANCARE": without(conn, encounter_id, scancare, every),
-            UROLOGY: _at_visit_prices(conn, enc or {}, own[UROLOGY])}
+    main, img = main_company(), imaging_company()
+    out = {main: _at_visit_prices(conn, enc or {}, own.pop(main))}
+    # the scans: on the imaging company's bill, at its own prices unless it follows HMO cover (Scancare does not)
+    scans = without(conn, encounter_id, scancare, every)
+    if companies.has(img, "follows_hmo_cover"):
+        scans = _at_visit_prices(conn, enc or {}, scans)
+    out[img] = out.get(img, []) + scans
+    for k, v in own.items():
+        out[k] = out.get(k, []) + _at_visit_prices(conn, enc or {}, v)
+    return out
 
 
 def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optional[str] = None, kind: Optional[str] = None,
@@ -440,7 +470,7 @@ def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optio
     with tx() as conn:
         groups = split_companies(conn, items)       # a urology consultation is billed by urology (client, 22 Dec 2026)
     out = None
-    for entity in ("ROYAN", UROLOGY):
+    for entity in groups:
         if groups[entity]:
             made = create_coverage_bill(encounter_id, int(enc["patient_id"]), groups[entity], user, entity=entity,
                                         stage="registration", notes=f"Front desk: {label}")
@@ -463,7 +493,7 @@ def bill_result_review(encounter_id: int, user: Dict[str, Any], on: str) -> Opti
         items = _at_visit_prices(conn, enc, [
             {"service_id": c["service_id"], "service_code": c["service_code"], "description": c["description"], "category": "consultation",
              "quantity": 1, "unit_price": c["unit_price"], "source": "consultation", "source_id": key}])
-        entity = UROLOGY if split_companies(conn, items)[UROLOGY] else "ROYAN"
+        entity = next((k for k, v in split_companies(conn, items).items() if v), main_company())
     return create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, stage="registration", entity=entity,
         notes="Back for a result")
 
@@ -477,16 +507,20 @@ def bill_orders(encounter_id: int, user: Dict[str, Any]) -> Dict[str, Any]:
         if not enc:
             return {"bills": []}
         groups = unbilled_order_items(conn, encounter_id)
-        groups["ROYAN"], held = hold_for_pharmacy(conn, encounter_id, groups["ROYAN"])
+        main = main_company()
+        groups[main], held = hold_for_pharmacy(conn, encounter_id, groups[main])
         if held and user.get("sub") != "system":
             tell_pharmacy(conn, encounter_id, held, user.get("sub"))
+    from src.services import companies
+    img = imaging_company()
     out = []
     for entity, items in groups.items():
         if not items:
             continue
         out.append(create_coverage_bill(encounter_id, int(enc["patient_id"]), [{k: v for k, v in i.items() if k != "priced"} for i in items],
                                         user, entity=entity, stage="services",
-                                        notes="Scancare imaging ordered at consultation" if entity == "SCANCARE" else "Ordered at consultation"))
+                                        notes=f"{companies.short(entity)} imaging ordered at consultation" if entity == img != main
+                                        else "Ordered at consultation"))
     return {"bills": out, "unpriced": [i["description"] for g in groups.values() for i in g if not i["priced"]],
             "with_pharmacy": [i["description"] for i in held]}
 
@@ -671,7 +705,13 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
             return {"ok": True, "reason": f"bill {item['bill_number']} part-paid, released by the cashier"}
         return {"ok": False, "bill_id": item["billing_id"], "bill_number": item["bill_number"],
                 "reason": f"Bill {item['bill_number']} is {item['status']} - the patient pays at "
-                          f"{'Scancare' if item.get('entity') == 'SCANCARE' else 'the cashier'} first."}
+                          f"{_pays_at(item.get('entity'))} first."}
+
+
+def _pays_at(entity: Any) -> str:
+    """Where an unpaid bill is paid: at the imaging company's own counter (Scancare here), else at the cashier."""
+    from src.services import companies
+    return companies.short(entity) if entity and entity != main_company() and companies.runs_part(entity, "imaging") else "the cashier"
 
 
 PAY_AFTER_CARE = "pays after care - the cashier agreed the patient pays for everything before leaving"

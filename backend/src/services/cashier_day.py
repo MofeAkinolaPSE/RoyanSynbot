@@ -20,6 +20,11 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from src.fin.db import ex, q, q1, tx
+from src.services import companies as _companies
+
+
+def _main() -> str:
+    return _companies.main()["code"]
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +71,7 @@ def _names(conn, ids: List[str]) -> Dict[str, str]:
 def _payments(conn, day: dt.date, cashier: Optional[str]) -> List[Dict[str, Any]]:
     return q(conn, f"""SELECT p.id, p.received_by AS cashier, p.received_at, p.amount, p.payment_method AS method, p.reference,
                               p.receipt_number, COALESCE(p.status, 'posted') AS status, p.void_reason, p.external_source,
-                              p.billing_id, b.bill_number, COALESCE(b.entity, 'ROYAN') AS entity,
+                              p.billing_id, b.bill_number, COALESCE(b.entity, royan_main_company()) AS entity,
                               pt.first_name || ' ' || pt.last_name AS patient, pt.mrn
                        FROM royan_payments p
                        LEFT JOIN royan_billing b ON b.id = p.billing_id
@@ -87,7 +92,7 @@ def _topups(conn, day: dt.date, cashier: Optional[str]) -> List[Dict[str, Any]]:
 
 def _refunds(conn, day: dt.date, cashier: Optional[str]) -> List[Dict[str, Any]]:
     return q(conn, f"""SELECT a.id, a.adjusted_by AS cashier, a.adjusted_at, a.amount, a.reason, b.bill_number,
-                              COALESCE(b.entity, 'ROYAN') AS entity, pt.first_name || ' ' || pt.last_name AS patient
+                              COALESCE(b.entity, royan_main_company()) AS entity, pt.first_name || ' ' || pt.last_name AS patient
                        FROM royan_bill_adjustments a
                        LEFT JOIN royan_billing b ON b.id = a.billing_id
                        LEFT JOIN royan_patients pt ON pt.id = a.patient_id
@@ -98,7 +103,7 @@ def _refunds(conn, day: dt.date, cashier: Optional[str]) -> List[Dict[str, Any]]
 
 
 def _blank(cashier: str) -> Dict[str, Any]:
-    return {"cashier": cashier, "bills": _zero(), "deposits": _zero(), "by_entity": {"ROYAN": _zero(), "SCANCARE": _zero()},
+    return {"cashier": cashier, "bills": _zero(), "deposits": _zero(), "by_entity": {c: _zero() for c in _companies.codes()},
             "from_card": Decimal("0"), "hmo": Decimal("0"), "waiver": Decimal("0"), "refunds": Decimal("0"),
             "voided": {"count": 0, "amount": Decimal("0")}, "receipts": 0, "first_at": None, "last_at": None, "entries": []}
 
@@ -145,13 +150,13 @@ def _build(conn, day: dt.date, cashier: Optional[str], entries: bool) -> Dict[st
             s["voided"]["amount"] += amt
         else:
             s["deposits"][grp] += amt
-            s["by_entity"]["ROYAN"][grp] += amt     # the patient card is the hospital's
+            s["by_entity"][_main()][grp] += amt     # the patient card is the main company's
             s["receipts"] += 1
         seen(s, r["received_at"])
         if entries:
             s["entries"].append({"kind": "deposit", "id": r["id"], "at": r["received_at"], "amount": amt, "method": r["method"],
                                  "group": grp, "void": void, "reference": r["reference"], "number": r["receipt_number"],
-                                 "entity": "ROYAN", "patient": r["patient"], "patient_id": r["patient_id"]})
+                                 "entity": _companies.main_code(), "patient": r["patient"], "patient_id": r["patient_id"]})
     for a in _refunds(conn, day, cashier):
         s, amt = at(a["cashier"]), _d(a["amount"])
         s["refunds"] += amt

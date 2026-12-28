@@ -334,7 +334,7 @@ def pdf(encounter_id: int) -> tuple:
     text = (e.get("discharge_summary") or "").strip()
     if not text:
         raise ValueError("This visit has no discharge summary yet")
-    brand = rp.BRANDS["ROYAN"]
+    brand = rp.brand_of(None)         # the main company's letterhead (Settings › Hospital identity)
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=12 * mm, bottomMargin=15 * mm,
                             title=f"Discharge summary - {e.get('first_name') or ''} {e.get('last_name') or ''}", author=brand["name"])

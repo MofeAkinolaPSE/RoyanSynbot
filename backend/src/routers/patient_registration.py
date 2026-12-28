@@ -30,6 +30,7 @@ from src.constants import (
     TABLE_PRESCRIPTIONS,
 )
 from src.services.coverage import get_active_patient_insurance
+from src.services import companies as _companies
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ class PatientCreate(BaseModel):
     monthly_billing: bool = False
     # Where the patient was registered: ROYAN (hospital), SCANCARE (its own walk-in registration) or UROLOGY (the
     # urology desk: the urology tag, 22 Dec 2026). One shared record and MRN either way.
-    registered_entity: Optional[str] = Field(None, pattern="^(ROYAN|SCANCARE|UROLOGY)$")
+    registered_entity: Optional[str] = Field(None, pattern="^[A-Z][A-Z0-9_]{1,19}$")      # a company code (Settings › Hospital identity)
     external_source: Optional[str] = None
     external_id: Optional[str] = None
 
@@ -549,7 +550,7 @@ def register(payload: PatientCreate, force: bool, user: dict, mrn: Optional[str]
     audit_event(
         "patient_registered",
         {"patient_id": patient.get("id"), "mrn": mrn, "payer": data.get("patient_type"),
-         "registered_entity": data.get("registered_entity") or "ROYAN"},
+         "registered_entity": data.get("registered_entity") or _companies.main_code()},
         actor_id=user.get("sub"),
         subject_type="patient",
         subject_id=str(patient.get("id") or mrn),

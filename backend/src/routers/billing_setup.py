@@ -121,10 +121,10 @@ def consultation_quote_for(patient_id: int, department: Optional[str] = None, do
         new = sb.is_new_patient(conn, patient_id, 0)
         lines = sb.front_desk_items(conn, fake, specialty, kind, None, ids)
         reg = next(({"name": i["description"], "base_price": i["unit_price"]} for i in lines if i["source"] == "registration"), None)
-        uro = sb.urology_services(conn)
+        owners = sb.company_services(conn)      # a service another company bills (urology here) shows on its bill
         out = [{"description": i["description"], "service_id": i.get("service_id"), "amount": float(i["unit_price"]) * float(i["quantity"]), "source": i["source"],
                 "list_price": i.get("list_price"), "not_covered": bool(i.get("not_covered")),
-                "entity": sb.UROLOGY if str(i.get("service_id") or "").isdigit() and int(i["service_id"]) in uro else "ROYAN"} for i in lines]
+                "entity": sb.company_of(owners, i)} for i in lines]
         total = round(sum(l["amount"] for l in out), 2)
         return {"purpose": {"code": p["code"], "label": p["label"]}, "consultation": c, "new_patient": new,
                 "registration": reg, "lines": out, "monthly_billing": monthly,
@@ -410,7 +410,7 @@ def patient_owed(patient_id: int, exclude_bill: Optional[int] = None, user=Depen
     desk and the cashier see it when the patient comes back (walkthrough, 9 Dec 2026). Hope's history is not counted."""
     from src.fin.db import q as _q, tx as _tx
     with _tx() as conn:
-        rows = _q(conn, """SELECT b.id, b.bill_number, b.billed_at, COALESCE(b.entity,'ROYAN') AS company, b.status, b.encounter_id,
+        rows = _q(conn, """SELECT b.id, b.bill_number, b.billed_at, COALESCE(b.entity, royan_main_company()) AS company, b.status, b.encounter_id,
                                   b.released_at, b.patient_balance - COALESCE(p.paid,0) AS owed,
                                   (SELECT e.discharge_owing_at IS NOT NULL FROM royan_encounters e WHERE e.id = b.encounter_id) AS left_owing
                            FROM royan_billing b
@@ -435,12 +435,12 @@ def patient_account(patient_id: int, user=Depends(verify_jwt)):
         if not patient:
             raise HTTPException(status_code=404, detail="Patient not found")
         rows = _q(conn, """
-            SELECT 'bill' AS kind, b.id, b.id AS bill_id, b.bill_number AS ref, b.billed_at AS at, COALESCE(b.entity,'ROYAN') AS company,
+            SELECT 'bill' AS kind, b.id, b.id AS bill_id, b.bill_number AS ref, b.billed_at AS at, COALESCE(b.entity, royan_main_company()) AS company,
                    b.status, COALESCE(b.patient_balance,0) AS debit, 0::numeric AS credit, b.stage, b.void_reason,
                    NULL::text AS method
               FROM royan_billing b WHERE b.patient_id=%s
             UNION ALL
-            SELECT 'receipt', p.id, p.billing_id, COALESCE(p.receipt_number, 'PAY-'||p.id), p.received_at, COALESCE(b.entity,'ROYAN'),
+            SELECT 'receipt', p.id, p.billing_id, COALESCE(p.receipt_number, 'PAY-'||p.id), p.received_at, COALESCE(b.entity, royan_main_company()),
                    COALESCE(p.status,'posted'), 0, p.amount, NULL, p.void_reason, p.payment_method
               FROM royan_payments p LEFT JOIN royan_billing b ON b.id=p.billing_id WHERE p.patient_id=%s
             ORDER BY at, kind""", (patient_id, patient_id))

@@ -109,7 +109,7 @@ export const Sheet = ({ children, narrow, tight }: { children: ReactNode; narrow
  *  Month-end claims, client meeting 22 Dec 2026). */
 export function HmoMonthPrint() {
   const [params] = useSearchParams();
-  const hmo = Number(params.get("hmo") ?? 0), month = params.get("month") ?? "", entity = params.get("entity") ?? "ROYAN";
+  const hmo = Number(params.get("hmo") ?? 0), month = params.get("month") ?? "", entity = params.get("entity") ?? "";      // none: the main company
   const [notSentOnly, setNotSentOnly] = useState(false);
   const { data, isLoading, error } = useQuery({
     queryKey: ["hmo-month-lines", hmo, month, entity],

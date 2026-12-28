@@ -11,6 +11,7 @@ import { Letterhead } from "@/pages/HospitalInvoice";
 import { printReport } from "@/components/reports/ResultReport";
 import { downloadCsv } from "@/lib/books-api";
 import { api } from "@/lib/api-client";
+import { useIdentity } from "@/lib/identity";
 
 type Dict = Record<string, any>;
 const money = (v: any) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
@@ -36,6 +37,7 @@ function Split({ title, rows, unit }: { title: string; rows: Dict[]; unit?: stri
 }
 
 export function ScancareDayReport() {
+  const { running } = useIdentity();
   const [from, setFrom] = useState(lagosToday());
   const [to, setTo] = useState(lagosToday());
   const sheet = useRef<HTMLDivElement>(null);
@@ -64,7 +66,7 @@ export function ScancareDayReport() {
       {error ? <p className="text-sm text-destructive">{(error as any)?.message}</p> : isLoading || !d ? <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : (
         <div className="overflow-x-auto rounded-md border bg-white p-6 shadow-sm">
           <div ref={sheet} className="mx-auto w-full min-w-[680px] max-w-[900px] space-y-4 bg-white text-sm text-black">
-            <Letterhead company="SCANCARE" compact />
+            <Letterhead company={running("imaging")} compact />
             <div className="text-center"><p className="text-base font-bold uppercase">Daily sales report</p><p>{day(from)}{several && ` to ${day(to)}`}</p></div>
             <div className="grid grid-cols-4 gap-px border border-gray-400 bg-gray-400">
               {facts.map(([k, v]) => <div key={k} className="bg-white px-2 py-1.5"><p className="text-xs text-gray-600">{k}</p><p className="font-bold tabular-nums">{v ?? 0}</p></div>)}

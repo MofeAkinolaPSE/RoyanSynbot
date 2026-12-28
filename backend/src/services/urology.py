@@ -34,7 +34,7 @@ def visits(conn) -> List[Dict[str, Any]]:
         SELECT e.id, e.queue_number, e.status, e.created_at, e.visit_purpose, e.chief_complaint, e.payer_type, e.bed_id,
                e.clinic_specialty, COALESCE(s.full_name, e.consulting_doctor) AS doctor_name,
                p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.gender, p.date_of_birth, p.phone,
-               COALESCE(p.registered_entity, 'ROYAN') AS registered_entity, h.name AS hmo_name,
+               COALESCE(p.registered_entity, royan_main_company()) AS registered_entity, h.name AS hmo_name,
                COALESCE(m.billed, 0) AS billed, COALESCE(m.paid, 0) AS paid, COALESCE(m.bills, 0) AS bills
         FROM royan_encounters e
         JOIN royan_patients p ON p.id = e.patient_id

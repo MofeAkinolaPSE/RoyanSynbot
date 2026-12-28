@@ -45,6 +45,7 @@ import { CashierDayPanel } from "@/components/billing/CashierDayPanel";
 import { OwedBanner } from "@/components/billing/OwedBanner";
 import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
 import { FlaskConical, Lock, Search, UserPlus, X } from "lucide-react";
+import { useIdentity } from "@/lib/identity";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Bill {
@@ -130,8 +131,10 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
   const refundCount = (refundsQ.data?.counts?.suggested ?? 0) + (refundsQ.data?.counts?.requested ?? 0);
   // Walkthrough (8 Dec 2026): the cashier works the bills still to collect; a paid bill moves to "Paid today" below.
   const [billFilter, setBillFilter]     = useState(() => (searchParams.get("status") === "all" ? "all" : "open"));
-  // Royan and Scancare are separate companies: the hospital's bills by default, Scancare's on request
-  const [company, setCompany]           = useState(scancare ? "SCANCARE" : urology ? "UROLOGY" : "ROYAN");
+  // Each company bills on its own (Settings › Hospital identity): the main company's bills by default, another's on request
+  const { loaded: idLoaded, main: mainCo, running: runningCo, companies: allCos } = useIdentity();
+  const [companyPick, setCompany]       = useState("");
+  const company = companyPick || (idLoaded ? (scancare ? runningCo("imaging") : urology ? runningCo("urology") : mainCo.code) : "");
   // Urology's cashier is part of the Urology department: the same per-person switch as its dashboard
   const uroAccess = useQuery({ queryKey: ["cf-access"], queryFn: () => api.clinicalFollowup.access(), enabled: urology, staleTime: 60_000 });
   // Bills is what patients pay; HMO Claims is what the HMOs pay (client, 18 Dec 2026)
@@ -162,7 +165,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
     const unpaid = (parts ?? []).filter((x) => x.status === "pending" && Number(x.outstanding ?? 0) > 0 && !(Number(x.hmo_covered) > 0));
     if (receive && unpaid.length > 1 && b.encounter_id && b.care_type !== "ipd") {
       try {
-        const r = await api.hospital.billing.oneBillForVisit(b.encounter_id, b.entity ?? "ROYAN");
+        const r = await api.hospital.billing.oneBillForVisit(b.encounter_id, b.entity ?? undefined);
         if (r.joined?.length) toast({ title: `The visit is on one bill: ${r.bill.bill_number}` });
         b = { ...b, ...r.bill };
         void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
@@ -176,7 +179,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
   const { data: billsData, isLoading: billsLoading, refetch: refetchBills, isFetching: billingFetching } = useQuery({
     queryKey: ["hospital-bills", status, patientIdFilter, company, care, term, clinic],
     queryFn: () => api.hospital.billing.listBills({
-      ...(company !== "ALL" && { entity: company }),
+      ...(company && company !== "ALL" ? { entity: company } : {}),
       ...(!patientIdFilter && { private_only: true }),       // one patient's page shows every bill of theirs
       ...(care !== "all" && { care }),
       ...(status && { status }),
@@ -194,7 +197,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
     queryFn: () => api.hospital.billing.listBills({
       // a search looks through every HMO bill, signed or not
       status: term || hmoView === "sent" ? "hmo_all" : hmoView, limit: 500,
-      ...(company !== "ALL" && { entity: company }), ...(care !== "all" && { care }), ...(term && { q: term }),
+      ...(company && company !== "ALL" ? { entity: company } : {}), ...(care !== "all" && { care }), ...(term && { q: term }),
       ...(clinic && { clinic }), ...(patientIdFilter && { patient_id: patientIdFilter }),
     }),
     refetchInterval: 60_000,
@@ -205,7 +208,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
   const hmoBills = everyHmoBill.filter((b) => !hmoName || b.hmo_name === hmoName);
   const { data: paidData } = useQuery({
     queryKey: ["hospital-bills", "paid-today", company],
-    queryFn: () => api.hospital.billing.listBills({ ...(company !== "ALL" && { entity: company }), status: "paid" }),
+    queryFn: () => api.hospital.billing.listBills({ ...(company && company !== "ALL" ? { entity: company } : {}), status: "paid" }),
     refetchInterval: 60_000,
     enabled: !patientIdFilter,
   });
@@ -215,7 +218,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
 
   const { data: claimsData, isLoading: claimsLoading, refetch: refetchClaims } = useQuery({
     queryKey: ["hospital-hmo-claims", claimFilter, company],
-    queryFn: () => api.hospital.billing.listClaims({ ...(claimFilter !== "all" && { status: claimFilter }), ...(company !== "ALL" && { entity: company }) }),
+    queryFn: () => api.hospital.billing.listClaims({ ...(claimFilter !== "all" && { status: claimFilter }), ...(company && company !== "ALL" ? { entity: company } : {}) }),
     enabled: tab === "claims" && hmoView === "sent",
     refetchInterval: 120_000,
   });
@@ -265,7 +268,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
   // over a possibly filter/tab-scoped worklist (the exact bug this replaces).
   const { data: statsData } = useQuery({
     queryKey: ["hospital-billing-stats", company],
-    queryFn: () => api.hospital.billing.getStats(company !== "ALL" ? { entity: company } : undefined),
+    queryFn: () => api.hospital.billing.getStats(company && company !== "ALL" ? { entity: company } : undefined),
     refetchInterval: 60_000,
   });
   const stats = statsData ?? {};
@@ -285,7 +288,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
             </div>
   );
   const companyChoice = !scancare && !urology && <select className="h-8 rounded-md border bg-background px-2 text-xs" value={company} onChange={(e) => setCompany(e.target.value)}>
-                <option value="ROYAN">Royan Hospital bills</option><option value="SCANCARE">Scancare bills</option><option value="UROLOGY">Urology bills</option><option value="ALL">All companies</option>
+                {allCos.map((c) => <option key={c.code} value={c.code}>{c.name} bills</option>)}<option value="ALL">All companies</option>
               </select>;
 
   const body = (

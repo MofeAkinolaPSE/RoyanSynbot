@@ -361,7 +361,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const gather = useMutation({
     mutationFn: () => api.hospital.billing.billStay(stay.encounter_id),
     onSuccess: (r: any) => {
-      const mine = (r?.stay_bills ?? []).filter((b: any) => (b.entity ?? "ROYAN") === (bill.entity ?? "ROYAN"));
+      const mine = (r?.stay_bills ?? []).filter((b: any) => company(b.entity).code === company(bill.entity).code);
       const next = mine.find((b: any) => String(b.id) === billId) ?? [...mine].reverse().find((b: any) => b.outstanding > 0) ?? mine[mine.length - 1];
       setPaymentForm((f) => ({ ...f, amount: "" }));
       invalidateAll();
@@ -370,7 +370,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
     },
     onError: (e: any) => toast({ title: "Could not put the stay on one bill", description: e?.message, variant: "destructive" }),
   });
-  const canGather = !!stay && (stay.waiting > 0 || (standingPayments.length === 0 && isOpen && stay.bills.some((b: any) => b.status !== "partial" && b.entity === (bill.entity ?? "ROYAN"))));
+  const canGather = !!stay && (stay.waiting > 0 || (standingPayments.length === 0 && isOpen && stay.bills.some((b: any) => b.status !== "partial" && company(b.entity).code === company(bill.entity).code)));
   useEffect(() => {
     if (!paymentFormOpen || !canGather || gathered.current || gather.isPending) return;
     gathered.current = true;
