@@ -82,6 +82,38 @@ def save_company(code: str, body: CompanyBody, user=Depends(_admin)):
     return companies.public()
 
 
+class NewCompany(BaseModel):
+    code: str = Field(..., max_length=20)
+    name: str = Field(..., max_length=160)
+    short_name: Optional[str] = Field(None, max_length=40)
+    letterhead_name: Optional[str] = Field(None, max_length=160)
+    kind: str = "clinic"
+    letterhead_of: Optional[str] = None          # prints on that company's letterhead; none: its own
+    own_books: bool = False                      # its own company in Roy Books, else the main company's books
+    books_code: Optional[str] = Field(None, max_length=5)
+    bill_prefix: Optional[str] = Field(None, max_length=4)
+    receipt_prefix: Optional[str] = Field(None, max_length=4)
+
+
+@router.post("/companies")
+def add_company(body: NewCompany, user=Depends(_admin)):
+    """Settings › Hospital identity › Add company: a subsidiary, clinic or department that bills on its own."""
+    from src.fin.context import system_context
+    from src.fin.db import tx
+    from src.fin.errors import FinError
+    from src.services import companies
+    try:
+        with tx() as conn:
+            made = companies.create_company(conn, body.model_dump(), _actor(user),
+                                            system_context(conn, actor=_actor(user)) if body.own_books else None)
+    except companies.CompanyError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except FinError as e:
+        raise HTTPException(status_code=422, detail=f"Its books could not be set up: {e}")
+    _log("company_added", {**body.model_dump(), "books": bool(made["books"])}, user, made["code"])
+    return companies.public()
+
+
 def _log(event: str, details: Dict[str, Any], user: Dict[str, Any], subject: str) -> None:
     try:
         audit_event(event, details, actor_id=_actor(user), event_class="security", action=event, subject_type="company", subject_id=subject)

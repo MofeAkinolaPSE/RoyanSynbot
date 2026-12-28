@@ -43,7 +43,7 @@ def clear_cache() -> None:
 def _load() -> None:
     from src.fin.db import q, tx
     with tx() as conn:
-        rows = q(conn, """SELECT code, books_code, name, letterhead_name, short_name, kind, is_main, letterhead_of, bill_prefix,
+        rows = q(conn, """SELECT code, books_code, name, letterhead_name, short_name, kind, is_main, letterhead_of, bill_prefix, receipt_prefix,
                                  address, contacts, logo, colour, sort_order, active, patient_card, follows_hmo_cover, cashier_edits,
                                  hmo_receipt_signature, runs
                           FROM royan_companies ORDER BY sort_order, code""")
@@ -144,7 +144,7 @@ def assistant_name() -> str:
 def public() -> Dict[str, Any]:
     """What every screen needs, before and after signing in: the branding, and each company's letterhead details."""
     keep = ("code", "books_code", "name", "letterhead_name", "short_name", "kind", "is_main", "letterhead_of", "address",
-            "contacts", "logo", "colour", *FEATURES, "runs")
+            "contacts", "logo", "colour", *FEATURES, "runs", "bill_prefix", "receipt_prefix")
     return {"branding": branding(), "companies": [{k: r.get(k) for k in keep} for r in rows()]}
 
 
@@ -207,3 +207,66 @@ def update_branding(conn, fields: Dict[str, Any]) -> Dict[str, str]:
 def runs_part(code: Optional[str], part: str) -> bool:
     """Whether this company itself runs that part of Roy (not merely the main company standing in for nobody)."""
     return part in (get(code).get("runs") or [])
+
+
+_CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,19}$")
+_BOOKS = re.compile(r"^[A-Z]{2,5}$")
+_PREFIX = re.compile(r"^[A-Z]{2,4}$")
+KINDS = ("hospital", "diagnostics", "clinic", "pharmacy", "other")
+
+
+def create_company(conn, fields: Dict[str, Any], who: str, books_ctx: Any = None) -> Dict[str, Any]:
+    """A company added in Settings › Hospital identity: a subsidiary, a clinic or a department that bills on its own.
+    `own_books`: its own company in Roy Books (books_code, with the hospital chart and the main company's go-live date),
+    else its money goes into the main company's books. bill_prefix / receipt_prefix: its own numbers (RHB/RHR style);
+    none: the main company's numbers. Its other details and switches are as for any company."""
+    from src.fin.db import q1
+    code = str(fields.get("code") or "").strip().upper()
+    if not _CODE.match(code):
+        raise CompanyError("The code is 2 to 20 capital letters, digits or _, starting with a letter (e.g. EYE_CLINIC).")
+    if q1(conn, "SELECT 1 AS x FROM royan_companies WHERE code = %s", (code,)):
+        raise CompanyError(f"There is already a company {code}.")
+    name = " ".join(str(fields.get("name") or "").split())[:160]
+    short = " ".join(str(fields.get("short_name") or name).split())[:40]
+    if not name or not short:
+        raise CompanyError("A company needs a name.")
+    letterhead_of = str(fields.get("letterhead_of") or "").strip().upper() or None
+    if letterhead_of and not q1(conn, "SELECT 1 AS x FROM royan_companies WHERE code = %s AND letterhead_of IS NULL", (letterhead_of,)):
+        raise CompanyError("Its papers can print on the letterhead of a company that has one of its own.")
+    kind = fields.get("kind") or "clinic"
+    if kind not in KINDS:
+        raise CompanyError("Choose what kind of company it is.")
+    prefixes = {}
+    for k in ("bill_prefix", "receipt_prefix"):
+        v = str(fields.get(k) or "").strip().upper() or None
+        if v and not _PREFIX.match(v):
+            raise CompanyError("A number prefix is 2 to 4 capital letters, e.g. EYB for bills and EYR for receipts.")
+        if v and q1(conn, "SELECT 1 AS x FROM royan_companies WHERE %s IN (bill_prefix, receipt_prefix)", (v,)):
+            raise CompanyError(f"{v} is already used by another company's numbers.")
+        prefixes[k] = v
+    if bool(prefixes["bill_prefix"]) != bool(prefixes["receipt_prefix"]):
+        raise CompanyError("Give both prefixes (bills and receipts) for numbers of its own, or neither.")
+    if prefixes["bill_prefix"] and prefixes["bill_prefix"] == prefixes["receipt_prefix"]:
+        raise CompanyError("Bills and receipts need different prefixes.")
+    books_code = None
+    if fields.get("own_books"):
+        books_code = str(fields.get("books_code") or "").strip().upper()
+        if not _BOOKS.match(books_code):
+            raise CompanyError("Its Roy Books code is 2 to 5 capital letters, e.g. EYE.")
+        if q1(conn, "SELECT 1 AS x FROM royan_companies WHERE books_code = %s UNION ALL SELECT 1 FROM fin_legal_entities WHERE code = %s",
+              (books_code, books_code)):
+            raise CompanyError(f"{books_code} is already a company in Roy Books.")
+        if not prefixes["bill_prefix"]:
+            raise CompanyError("A company with its own books numbers its own bills and receipts: give it both prefixes.")
+    sort = (q1(conn, "SELECT COALESCE(max(sort_order), 0) + 1 AS n FROM royan_companies") or {}).get("n") or 1
+    q1(conn, """INSERT INTO royan_companies (code, books_code, name, letterhead_name, short_name, kind, letterhead_of, bill_prefix,
+                                             receipt_prefix, address, contacts, sort_order, updated_by)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, '', '{}', %s, %s) RETURNING code""",
+       (code, books_code, name, (fields.get("letterhead_name") or name).upper()[:160], short, kind, letterhead_of,
+        prefixes["bill_prefix"], prefixes["receipt_prefix"], sort, who))
+    books = None
+    if books_code:
+        from src.fin import hospital
+        books = hospital.ensure_company_books(conn, books_ctx, books_code, name)
+    clear_cache()
+    return {"code": code, "books": books}

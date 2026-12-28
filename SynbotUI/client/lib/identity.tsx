@@ -31,6 +31,13 @@ export type Company = {
   hmo_receipt_signature: boolean;
   /** the parts of Roy it runs as its own business: "imaging", "urology" */
   runs: string[];
+  /** its own bill and receipt numbers (EYB-2027-000001, EYR-2027-01-0001); none: the main company's */
+  bill_prefix?: string | null;
+  receipt_prefix?: string | null;
+};
+export type NewCompany = {
+  code: string; name: string; short_name?: string; letterhead_name?: string; kind: string; letterhead_of?: string | null;
+  own_books: boolean; books_code?: string; bill_prefix?: string; receipt_prefix?: string;
 };
 export type Identity = { branding: { assistant_name: string; app_colour: string }; companies: Company[] };
 
@@ -63,6 +70,7 @@ export const identityApi = {
   get: () => call<Identity>("GET", "/identity"),
   saveBranding: (b: Partial<Identity["branding"]>) => call<Identity>("PUT", "/branding", b),
   saveCompany: (code: string, c: Partial<Company>) => call<Identity>("PUT", `/companies/${code}`, c),
+  addCompany: (c: NewCompany) => call<Identity>("POST", "/companies", c),
 };
 
 export function useIdentity() {

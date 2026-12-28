@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28.95", title: "Add a company in Settings", roles: ["admin"], href: "/settings",
+    body: "Settings > Hospital identity > Add company adds a subsidiary, clinic or department that bills on its own. Choose where its money goes: into the main company's books, or books of its own in Roy Books (its own ledger, bank and cash, profit and loss). Give it bill and receipt prefixes for numbers of its own. Open the company to choose the services it bills: when one is ordered it goes on that company's bill." },
   { date: "2026-12-28.9", title: "Each company's bills follow the companies list", roles: ["admin", "finance", "management", "cashier"], href: "/hospital/billing",
     body: "What a doctor orders is split onto each company's bill by the companies list in Settings > Hospital identity, not by fixed names: urology's services on the Urology bill, scans on Scancare's, the rest on the hospital's. A record with no company belongs to the main company. The company choice on Billing lists the companies from Settings. Addresses on the printed papers end in Nigeria again, and the discharge summary prints on the hospital letterhead." },
   { date: "2026-12-28.8", title: "How each company works, in Settings", roles: ["admin"], href: "/settings",

@@ -158,12 +158,31 @@ def _num(value, default: float = 0.0) -> float:
 
 def _generate_bill_number(entity: Optional[str] = None) -> str:
     """Royan bills RHB-YYYY-nnnnnn; Scancare (its own company) SCB-YYYY-nnnnnn, urology URB-YYYY-nnnnnn, so no sequence has gaps."""
+    own = _own_number(entity, "bill_prefix", "royan_next_bill_number")      # a company added in Settings, with its prefix
+    if own:
+        return own
     fn = {"SCANCARE": "generate_scancare_bill_number", "UROLOGY": "generate_urology_bill_number"}.get(entity, "generate_bill_number")
     result = db.rpc(fn, {}).execute()
     if result.data:
         row = result.data[0]
         return row.get(fn) if isinstance(row, dict) else str(row)
     raise RuntimeError("Bill number generation failed")
+
+
+_OWN_SERIES = {"ROYAN", "SCANCARE", "UROLOGY"}      # numbered by their own database functions since before the list
+
+
+def _own_number(entity: Optional[str], column: str, fn: str) -> Optional[str]:
+    """The next number of a company added in Settings › Hospital identity that has its own prefix; None: the usual series
+    (the main company's when it has none)."""
+    if not entity or entity in _OWN_SERIES:
+        return None
+    prefix = _companies.get(entity).get(column) if _companies.get(entity)["code"] == entity else None
+    if not prefix:
+        return None
+    from src.fin.db import q1 as _q1n, tx as _txn
+    with _txn() as conn:
+        return _q1n(conn, f"SELECT {fn}(%s) AS n", (prefix,))["n"]
 
 
 def _get_bill(bill_id: int) -> dict:
@@ -1832,6 +1851,9 @@ def _generate_receipt_number(entity: Optional[str] = None) -> Optional[str]:
     because numbering did, but a missing number is visible rather than silently faked."""
     fn = {"SCANCARE": "generate_scancare_receipt_number", "UROLOGY": "generate_urology_receipt_number"}.get(entity, "generate_receipt_number")
     try:
+        own = _own_number(entity, "receipt_prefix", "royan_next_receipt_number")
+        if own:
+            return own
         result = db.rpc(fn, {}).execute()
         if result.data:
             row = result.data[0]

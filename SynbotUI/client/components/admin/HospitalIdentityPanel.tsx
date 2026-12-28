@@ -6,7 +6,7 @@
  * are fixed: records carry them.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, ImagePlus, Loader2, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ImagePlus, Loader2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { identityApi, useIdentity, type Company, type Identity } from "@/lib/identity";
+import { AddCompanyDialog, CompanyServices } from "@/components/admin/AddCompanyDialog";
 
 const LOGO_MAX = 300 * 1024;
 // How each company works (377_company_features): Roy follows these instead of the company's code.
@@ -28,7 +29,8 @@ const KIND: Record<string, string> = { hospital: "Hospital", diagnostics: "Diagn
 
 export function HospitalIdentityPanel() {
   const qc = useQueryClient();
-  const { loaded, assistantName, appColour, companies } = useIdentity();
+  const { loaded, assistantName, appColour, companies, main } = useIdentity();
+  const [adding, setAdding] = useState(false);
   const [name, setName] = useState(assistantName);
   const [colour, setColour] = useState(appColour);
   const [saving, setSaving] = useState(false);
@@ -78,11 +80,17 @@ export function HospitalIdentityPanel() {
       </div>
 
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-foreground">Companies</h3>
-        <p className="text-xs text-muted-foreground">Each company that bills here. Its papers print these details.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">Companies</h3>
+            <p className="text-xs text-muted-foreground">Each company that bills here: subsidiaries, clinics or departments with bills of their own. Its papers print these details.</p>
+          </div>
+          <Button size="sm" variant="outline" className="gap-1" onClick={() => setAdding(true)} data-tour-id="settings-add-company"><Plus className="h-4 w-4" /> Add company</Button>
+        </div>
+        <AddCompanyDialog open={adding} onClose={() => setAdding(false)} companies={companies} main={main} onSaved={saved} />
         <div className="divide-y divide-border rounded-lg border border-border">
           {companies.map((c) => (
-            <CompanyRow key={c.code} c={c} all={companies} open={open === c.code} onToggle={() => setOpen(open === c.code ? null : c.code)} onSaved={saved} />
+            <CompanyRow key={c.code} c={c} all={companies} main={main} open={open === c.code} onToggle={() => setOpen(open === c.code ? null : c.code)} onSaved={saved} />
           ))}
         </div>
       </div>
@@ -90,8 +98,8 @@ export function HospitalIdentityPanel() {
   );
 }
 
-function CompanyRow({ c, all, open, onToggle, onSaved }: {
-  c: Company; all: Company[]; open: boolean; onToggle: () => void; onSaved: (out: Identity) => void;
+function CompanyRow({ c, all, main, open, onToggle, onSaved }: {
+  c: Company; all: Company[]; main: Company; open: boolean; onToggle: () => void; onSaved: (out: Identity) => void;
 }) {
   const [f, setF] = useState({ ...c, contactsText: c.contacts.join("\n") });
   const [saving, setSaving] = useState(false);
@@ -136,7 +144,9 @@ function CompanyRow({ c, all, open, onToggle, onSaved }: {
             {KIND[c.kind] ?? c.kind}{c.is_main ? " · the main company" : ""}{printsOn ? ` · prints on ${printsOn.short_name}'s letterhead` : ""}
           </span>
         </span>
-        <span className="font-mono text-xs text-muted-foreground">{c.code}{c.books_code ? ` · books ${c.books_code}` : ""}</span>
+        <span className="text-right font-mono text-xs text-muted-foreground">{c.code}
+          <span className="block font-sans">{c.books_code ? `Own books (${c.books_code})` : `Into ${main.short_name}'s books`}{c.bill_prefix ? ` · bills ${c.bill_prefix}-` : ""}</span>
+        </span>
       </button>
       {open && (
         <div className="grid gap-3 border-t border-border p-4 sm:grid-cols-2">
@@ -163,6 +173,7 @@ function CompanyRow({ c, all, open, onToggle, onSaved }: {
               <span className="text-xs text-muted-foreground">Colour of its printed headings {f.colour ? `(${f.colour})` : ""}</span>
             </div>
           </div>
+          {!c.is_main && <CompanyServices c={c} main={main} />}
           <div className="space-y-2 sm:col-span-2">
             <Label>How it works</Label>
             <div className="grid gap-2 sm:grid-cols-2">
