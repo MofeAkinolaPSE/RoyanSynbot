@@ -5,21 +5,32 @@
 #
 # In order, stopping at the first problem:
 #   1. checks nobody edited files on the server, and that there is room for a backup
-#   2. backs up the database -> ../data-dump/pre_update_<time>.dump (the newest 3 are kept)
+#   2. backs up the database -> ../data-dump/pre_update_<time>.dump (the newest 3 are kept), but only when the new
+#      code changes the database (new files in backend/migrations); otherwise the nightly backup is enough
 #   3. pulls the latest code and builds the new images, while the running app keeps serving
 #      (a failed build puts the code back and changes nothing)
 #   4. starts the new backend, staff app and patient portal (the backend applies new migrations as it starts)
 #   5. recreates nginx, so it picks up its settings and the new containers
 #   6. waits until the backend is healthy, then checks the database, the staff app and the portal through nginx
 #
-# bash update.sh --no-pull   rebuilds what is in the folder without pulling (to go back a version).
+# bash update.sh --no-pull     rebuilds what is in the folder without pulling (to go back a version).
+# bash update.sh --backup      backs up the database first even when the update does not change it.
+# bash update.sh --no-backup   never backs up first (the nightly backup still runs).
 #
 # The app is down only for the seconds the containers take to swap. It never writes .env and never removes a volume.
 set -Eeuo pipefail
 # Read whole before running: git pull below may rewrite this very file.
 {
 cd "$(dirname "${BASH_SOURCE[0]}")"
-PULL=1; [ "${1:-}" = "--no-pull" ] && PULL=0   # --no-pull: rebuild what is here (used to go back a version)
+PULL=1; BACKUP=auto
+for a in "$@"; do
+  case "$a" in
+    --no-pull) PULL=0 ;;        # rebuild what is here (used to go back a version)
+    --backup) BACKUP=yes ;;
+    --no-backup) BACKUP=no ;;
+    *) echo "Unknown option: $a (use --no-pull, --backup or --no-backup)" >&2; exit 2 ;;
+  esac
+done
 
 APP_SERVICES=(backend frontend patient_portal)
 KEEP_DUMPS=3
@@ -38,8 +49,23 @@ if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
 fi
 OLD="$(git -C "$ROOT" rev-parse HEAD)"
 
-# ── 2. Database backup ───────────────────────────────────────────────────────
+# ── 2. Database backup, when the update changes the database ─────────────────
 DUMPS="$ROOT/data-dump"; mkdir -p "$DUMPS"
+DUMP=""
+if [ "$BACKUP" = auto ]; then
+  BACKUP=no
+  if [ "$PULL" = 1 ]; then
+    git -C "$ROOT" fetch --quiet || die "git fetch failed; nothing was changed."
+    NEW_MIGRATIONS="$(git -C "$ROOT" diff --name-only --diff-filter=A "$OLD" '@{u}' -- backend/migrations || true)"
+    if [ -n "$NEW_MIGRATIONS" ]; then
+      BACKUP=yes
+      say "this update changes the database:"; echo "$NEW_MIGRATIONS" | sed 's/^/    /'
+    else
+      say "this update does not change the database: no backup needed (the nightly backup in Settings › Backups still runs)"
+    fi
+  fi
+fi
+if [ "$BACKUP" = yes ]; then
 DB() { docker compose exec -T db sh -c "$1"; }
 db_kb="$(DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT pg_database_size(current_database())/1024"' | tr -d '[:space:]')" \
   || die "Cannot reach the database to back it up; nothing was changed."
@@ -47,13 +73,14 @@ free_kb="$(df -Pk "$DUMPS" | awk 'NR==2 {print $4}')"
 [ "$free_kb" -gt "$db_kb" ] || die "Not enough disk space for a backup: ${free_kb} KB free, the database is ${db_kb} KB. Nothing was changed."
 DUMP="$DUMPS/pre_update_$(date +%Y%m%d_%H%M%S).dump"
 say "backing up the database -> $DUMP"
-if ! (umask 077; DB 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -Z6' > "$DUMP.part"); then
+if ! (umask 077; DB 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -Z1' > "$DUMP.part"); then   # light compression: much faster
   rm -f "$DUMP.part"; die "The database backup failed; nothing was changed."
 fi
 docker compose exec -T db pg_restore -l < "$DUMP.part" > /dev/null \
   || { rm -f "$DUMP.part"; die "The backup cannot be read back; nothing was changed."; }
 mv "$DUMP.part" "$DUMP"
 find "$DUMPS" -maxdepth 1 -name 'pre_update_*.dump' | sort -r | tail -n +$((KEEP_DUMPS + 1)) | while read -r f; do rm -f -- "$f"; done
+fi
 
 # ── 3. New code and images (the running app is untouched) ────────────────────
 if [ "$PULL" = 1 ]; then
@@ -74,7 +101,8 @@ failed() {
   docker compose logs --tail 60 backend nginx || true
   echo "[update] To go back to the previous version:"
   echo "    git -C $ROOT reset --hard $OLD && bash update.sh --no-pull"
-  echo "[update] The database as it was before this update: $DUMP"
+  if [ -n "$DUMP" ]; then echo "[update] The database as it was before this update: $DUMP"
+  else echo "[update] This update made no backup (it did not change the database); the nightly backups are listed in Settings › Backups."; fi
   die "$1"
 }
 say "starting the new backend, staff app and patient portal"
