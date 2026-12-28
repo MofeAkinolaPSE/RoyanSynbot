@@ -362,8 +362,8 @@ def sales_return(rx: Dict[str, Any], quantity: float, reason: str, user: Dict[st
             if take <= 1e-9:
                 continue
             left -= take
-            ret = q1(conn, """INSERT INTO royan_sales_returns (dispensing_id, patient_id, quantity_returned, reason, restocked, processed_by, bill_note)
-                              VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *""", (r["id"], r["patient_id"], take, reason, restock, me, bill_note))
+            ret = q1(conn, """INSERT INTO royan_sales_returns (dispensing_id, patient_id, quantity_returned, reason, restocked, processed_by)
+                              VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""", (r["id"], r["patient_id"], take, reason, restock, me))
             if restock:
                 batch = r.get("batch_id")
                 if not batch and r.get("formulary_id"):

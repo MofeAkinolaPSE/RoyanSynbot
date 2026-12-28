@@ -89,6 +89,13 @@ export default function PharmacyDispensing() {
   });
   const stats = statsData ?? {};
 
+  const { data: returnsData, isLoading: returnsLoading } = useQuery({
+    queryKey: ["pharmacy-returns"],
+    queryFn: () => api.hospital.pharmacy.listReturns(),
+    enabled: tab === "returns",
+    staleTime: 30_000,
+  });
+  const returnsList: any[] = Array.isArray(returnsData?.returns) ? returnsData.returns : [];
 
   // KPI counts — sourced from /pharmacy/stats, not client-side filters over a
   // possibly-filtered/paginated worklist. Stock-level KPIs moved to the
@@ -262,15 +269,50 @@ export default function PharmacyDispensing() {
             onOpen={(id) => { const r = doneList.find((x) => x.id === id); if (r) openPanel(r); }} />
         </TabsContent>
 
-        {/* ── Returns: the register is its own page now (Pharmacy > Sales returns, 28 Dec 2026) ── */}
+        {/* ── Returns (SOR) Tab ──────────────────────────────────────────── */}
         <TabsContent value="returns" className="space-y-4">
           <Card className="mt-4">
-            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-              <div>
-                <div className="font-medium">Sales returns have their own page</div>
-                <div className="text-muted-foreground">Every drug brought back, its value, whether it went back on the shelf and who checked it. Start a new return there too.</div>
-              </div>
-              <Button size="sm" onClick={() => navigate("/hospital/pharmacy/returns")}>Open Sales returns</Button>
+            <CardContent className="p-0">
+              {returnsLoading ? (
+                <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Dispensing #</TableHead>
+                      <TableHead>Quantity</TableHead>
+                      <TableHead>Reason</TableHead>
+                      <TableHead>Restocked</TableHead>
+                      <TableHead>Processed By</TableHead>
+                      <TableHead>Date</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {returnsList.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                          No returns recorded — record a return from a prescription's Dispense tab.
+                        </TableCell>
+                      </TableRow>
+                    ) : returnsList.map((r: any) => (
+                      <TableRow key={r.id}>
+                        <TableCell className="font-mono text-xs">{r.dispensing_id}</TableCell>
+                        <TableCell className="text-sm font-semibold">{r.quantity_returned}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{r.reason ?? "—"}</TableCell>
+                        <TableCell>
+                          {r.restocked
+                            ? <CheckCircle2 className="h-4 w-4 text-green-400" />
+                            : <span className="text-muted-foreground text-xs">—</span>}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{r.processed_by ?? "—"}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {r.processed_at ? new Date(r.processed_at).toLocaleString() : "—"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

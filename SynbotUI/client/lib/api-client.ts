@@ -2577,14 +2577,6 @@ export const api = {
         trendsRecentlyDispensed: (limit?: number) =>
           fetchRaw<any>('/pharmacy/inventory/trends/recently-dispensed' + (limit ? '?limit=' + limit : '')),
       },
-      // Pharmacy > Sales returns (28 Dec 2026): the register, what can still come back, the second person's check
-      salesReturns: (p: { from?: string; to?: string; q?: string; status?: 'all' | 'awaiting' | 'checked' }) => {
-        const qs = new URLSearchParams();
-        Object.entries(p).forEach(([k, v]) => { if (v) qs.set(k, String(v)); });
-        return fetchRaw<{ from: string; to: string; returns: any[]; totals: { count: number; value: number; restocked: number; not_restocked: number; not_restocked_value: number; awaiting_check: number } }>('/pharmacy/sales-returns?' + qs);
-      },
-      salesReturnable: (q: string) => fetchRaw<{ items: any[] }>('/pharmacy/sales-returns/returnable?q=' + encodeURIComponent(q)),
-      confirmSalesReturn: (id: number | string, note?: string) => sendJson<any>('/pharmacy/sales-returns/' + id + '/confirm', 'POST', { note }),
       // Sales on Return (SOR)
       createReturn: (p: Record<string, any>) => sendJson<any>('/pharmacy/returns', 'POST', p),
       sendDrugs: (encounterId: string | number) => sendJson<any>('/pharmacy/encounters/' + encounterId + '/send-drugs', 'POST', {}),
