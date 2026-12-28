@@ -31,8 +31,10 @@ export function useNotesChanged() {
   return () => void qc.invalidateQueries({ predicate: (q) => /note|story|profile|activity|encounter|visit/.test(String(q.queryKey[0] ?? "")) });
 }
 
-export function NoteActions({ note, encounterId, onChanged, className, strong }: {
+export function NoteActions({ note, encounterId, onChanged, className, strong, only }: {
   note: any; encounterId?: string | number; onChanged?: () => void; className?: string; strong?: boolean;
+  /** Only the Edit / Modify button, on a folded line or a short list, so a nurse sees it without opening the note (28 Dec 2026). */
+  only?: "modify";
 }) {
   const { roles } = useAuth();
   const refresh = useNotesChanged();
@@ -61,12 +63,12 @@ export function NoteActions({ note, encounterId, onChanged, className, strong }:
           <PenLine className="h-3.5 w-3.5" /> {unsigned ? "Edit" : strong ? "Modify this note" : "Modify"}
         </Button>
       )}
-      {unsigned && note.mine && (
+      {!only && unsigned && note.mine && (
         <Button type="button" size="sm" className={size} disabled={sign.isPending} onClick={() => sign.mutate()}>
           {sign.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSignature className="h-3.5 w-3.5" />} Sign
         </Button>
       )}
-      {clinician && !(unsigned && note.mine) && (
+      {!only && clinician && !(unsigned && note.mine) && (
         <Button type="button" size="sm" variant="outline" className={cn(size, "bg-card")} data-tour-id="note-addendum-button" onClick={() => setOpen("add")}>
           <FilePlus2 className="h-3.5 w-3.5" /> Add addendum
         </Button>
