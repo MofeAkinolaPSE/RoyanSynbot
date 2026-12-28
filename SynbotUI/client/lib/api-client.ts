@@ -45,11 +45,15 @@ export type NoteTemplateWrite = {
 };
 
 /** A colleague's note on a visit, not signed yet. `draft` comes to a doctor only. */
+export type HospitalSettingsList = { categories: { name: string; about: string }[]; settings: HospitalSetting[] };
 export type HospitalSetting = {
   key: string;
   group: string;
   label: string;
   help: string;
+  kind: "toggle" | "choice";
+  on?: string;
+  off?: string;
   choices: { value: string; label: string }[];
   default: string;
   value: string;
@@ -480,8 +484,8 @@ export const api = {
   },
   // Settings › Hospital rules: the rules one hospital runs one way and another may run another way
   hospitalSettings: {
-    list: () => fetchRaw<{ settings: HospitalSetting[] }>("/admin/settings"),
-    save: (key: string, value: string) => sendJson<{ settings: HospitalSetting[] }>(`/admin/settings/${key}`, "PUT", { value }),
+    list: () => fetchRaw<HospitalSettingsList>("/admin/settings"),
+    save: (key: string, value: string) => sendJson<HospitalSettingsList>(`/admin/settings/${key}`, "PUT", { value }),
   },
   dashboard: {
     inventory: () => fetchJson<InventoryDashboardData>("/dashboard/inventory"),

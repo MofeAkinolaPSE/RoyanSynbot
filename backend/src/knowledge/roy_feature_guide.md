@@ -465,6 +465,19 @@ Tabs: **Prescriptions** and **Returns**.
 - **Vitals**: the patient's most recent vitals, with weight, are on the prescription's **Detail** tab.
 - **A mistake after it was given** (wrong drug, wrong strength, wrong amount): open the prescription and press **Wrong drug or amount? Change what was given**. Choose the right medicine or quantity, or tick **It should not have been given at all**, and give the reason. Say whether what came back goes on the shelf. For a ward drug, press **Wrong drug or amount?** on the issue that was wrong. An unpaid bill changes by itself. If it was paid, the extra goes on a new bill, or the cashier is told what to refund. The doctor who wrote it is told, and what was given first is kept on record.
 
+## Pharmacy: sales returns
+id: pharmacy-sales-returns
+menu: Pharmacy > Sales returns
+route: /hospital/pharmacy/returns
+roles: admin, pharmacist, management, ops, store
+keywords: sales return, sales returns, drug brought back, returned drug, patient returned drug, confirm it came back, return register, returns list, back on the shelf, return value
+
+- **Pharmacy > Sales returns** lists every drug a patient brought back: the patient, the drug, how much, its value, whether it went back on the shelf, why, who recorded it and what happened to the bill. The cards at the top give the returns and their value for the dates chosen, what did not go back on the shelf, and what is still awaiting a check.
+- **New sales return**: type the patient's name, MRN or the drug, pick what came back, enter how many and why, and say whether it can be sold again. There is no need to open the prescription. The stock, the bill and Roy Books follow by themselves.
+- **Confirm it came back**: the pharmacist or an admin checks the drug is really back (on the shelf, or set aside) and presses **Confirm it came back**, on their own return too. A pharmacy technician's return waits for one of them. Who checked is kept.
+- **The bill**: if it was not yet paid, it is reduced. If it was already paid, the cashier refunds it or keeps it as credit.
+- The **Returns** tab on Pharmacy > Dispensing opens this page.
+
 ## Pharmacy: inventory and stock
 id: pharmacy-inventory
 menu: Pharmacy > Inventory
@@ -665,7 +678,7 @@ Tabs: **Bills**, **HMO Claims**, **Patient Account**, **Awaiting Generation**, *
 - **Prices to set**: services with no price on file. Type the price and **Save**; they cannot be charged until then.
 - Part payment: **Release services** lets lab, scan and pharmacy go ahead; the balance stays on the account.
 - Patients on admission are listed under **On admission now** with what is not billed yet. Their charges collect there through the stay, so one bill is made instead of one for each drug or test.
-- HMO patients: **What the HMO covers** on the bill; a not-covered service is the patient's to pay, or **Request HMO approval**. **Submit HMO Claim** sends the claim.
+- HMO patients: **What the HMO covers** on the bill; a not-covered service is the patient's to pay, or **Request HMO approval**. **Submit HMO Claim** sends the claim. It works on any bill, also when the patient paid part privately and the HMO pays the rest: type the HMO (part of its name is enough, e.g. Leadway) and the amount. That amount moves from what the patient owes to the HMO, the bill shows it as the HMO's share, and the claim appears on the Coverage page for that HMO and in the month-end claims. A claim cannot be larger than what the patient still owes plus what the HMO already carries: money already paid is refunded, not claimed.
 - Corrections: a discount is requested and approved by an administrator; a wrong bill is voided with a reason. **Waive** / **Write Off** need authority.
 - **End of day** (cashier): what you took today split into **Cash**, **POS** and **Transfer**, with every receipt. Count your drawer, enter each count and **Submit my count**; a difference needs a note. **Previous day / Next day** step through days; **Print** gives a sheet for your book.
 - **End of day** (finance, management): **All cashiers** for the day with the hospital's totals (Royan and Scancare separately). **Mark reviewed**, or **Query** it back to the cashier with a note; a queried cashier submits a recount. A reviewed day is locked until reopened.

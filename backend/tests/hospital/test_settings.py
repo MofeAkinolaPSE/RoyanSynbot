@@ -27,7 +27,7 @@ def _choose(conn, key, value):
 
 def test_with_nothing_chosen_every_rule_is_royans(conn):
     conn.cursor().execute("DELETE FROM royan_billing_settings WHERE key = ANY(%s)", (list(hs.SETTINGS),))
-    assert {s["key"]: s["value"] for s in hs.listing()} == {k: v["default"] for k, v in hs.SETTINGS.items()}
+    assert {s["key"]: s["value"] for s in hs.listing()["settings"]} == {k: v["default"] for k, v in hs.SETTINGS.items()}
     assert hs.get("hmo_member_paying_privately") == "own_list"
     assert hs.get("signed_nursing_note") == "locked" and hs.get("bed_night_rule") == "noon"
 
@@ -75,3 +75,16 @@ def test_an_hmo_member_paying_privately_at_our_prices_or_their_hmos(conn, make):
     assert price_payer_id(v, p) is None                              # our own list, like any private patient
     _choose(conn, "hmo_member_paying_privately", "hmo_price")
     assert int(price_payer_id(v, p)) == int(hmo)
+
+
+def test_the_list_stays_tidy():
+    """Every setting in a fixed category, two-way rules as a switch, labels not repeated, defaults among the choices."""
+    names = {c["name"] for c in hs.CATEGORIES}
+    labels = [s["label"] for s in hs.SETTINGS.values()]
+    assert len(labels) == len(set(labels))
+    for key, s in hs.SETTINGS.items():
+        values = [c for c, _ in s["choices"]]
+        assert s["group"] in names, f"{key}: put it in one of the CATEGORIES"
+        assert s["default"] in values and s["help"].strip()
+        if len(values) == 2:
+            assert s.get("on") in values, f"{key}: a two-way rule is a switch; say which choice is on"

@@ -20,7 +20,7 @@ def _actor(user: Dict[str, Any]) -> str:
 
 @router.get("")
 def list_settings(_u=Depends(_admin)):
-    return {"settings": svc.listing()}
+    return svc.listing()
 
 
 class SettingValue(BaseModel):
@@ -41,4 +41,4 @@ def save_setting(key: str, body: SettingValue, user=Depends(_admin)):
                     subject_type="setting", subject_id=key)
     except Exception:
         pass
-    return {"settings": svc.listing()}
+    return svc.listing()
