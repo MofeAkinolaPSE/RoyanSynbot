@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28.4", title: "Hospital rules in Settings", roles: ["admin"], href: "/settings",
+    body: "Settings > Hospital rules lets an administrator choose three things that used to be fixed: which prices an HMO member pays when paying for a visit themselves, whether a signed nurses' note is locked, and when a new night in a bed is charged (12 noon, or every 24 hours). Each is set the way Roy already worked, so nothing changes until someone picks another choice. Every change is kept in the audit log." },
   { date: "2026-12-28.3", title: "Sales returns have their own page", roles: ["pharmacist", "admin", "management", "store"], href: "/hospital/pharmacy/returns",
     body: "Pharmacy > Sales returns lists every drug brought back: patient, drug, how much, its value, whether it went back on the shelf, why, who recorded it and what happened to the bill. Press New sales return, type the patient's name, MRN or the drug, and record it without opening the prescription. The pharmacist or an admin presses Confirm it came back once they have checked the drug; who checked is kept." },
   { date: "2026-12-28.2", title: "Nurses edit their notes from the nursing record", roles: ["nurse", "doctor", "admin"], href: "/hospital/nurse",

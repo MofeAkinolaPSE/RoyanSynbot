@@ -276,8 +276,14 @@ def visit_payer_id(encounter_id: Any, patient_id: Any) -> Any:
 
 def price_payer_id(encounter_id: Any, patient_id: Any) -> Any:
     """Whose prices this patient is charged at: the visit's payer. None: our own list. An HMO member paying this visit
-    themselves pays our own prices, like any private patient (client, 26 Dec 2026; from 17 Dec it was their HMO's prices)."""
-    return visit_payer_id(encounter_id, patient_id)
+    themselves pays our own prices, like any private patient (client, 26 Dec 2026; from 17 Dec it was their HMO's prices),
+    unless the hospital chose their HMO's prices (Settings > Hospital rules)."""
+    from src.services.hospital_settings import get as setting
+    payer = visit_payer_id(encounter_id, patient_id)
+    if payer or not patient_id or setting("hmo_member_paying_privately") != "hmo_price":
+        return payer
+    own = (get_active_patient_insurance(int(patient_id)) or {}).get("hmo_id")
+    return None if not own or int(own) in {int(s["id"]) for s in staff_schemes()} else own
 
 
 def at_own_prices(conn, items: list[dict]) -> list[dict]:

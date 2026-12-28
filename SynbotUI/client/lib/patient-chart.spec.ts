@@ -3,19 +3,22 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * Guards on the patient chart, which is one 3,000-line component and therefore
+ * Guards on the patient chart (the page and, since Dec 2026, its tabs in components/patient-profile),
  * the easiest place in the app for a silent inconsistency to survive.
  */
 
 const CHART = path.resolve(__dirname, "../pages/PatientProfile.tsx");
 const src = () => fs.readFileSync(CHART, "utf8");
+// its tabs live in their own files since stage 2 (Dec 2026); a "View all" there still has to land on a tab that renders
+const TABS = path.resolve(__dirname, "../components/patient-profile");
+const withTabs = () => [src(), ...fs.readdirSync(TABS).filter((f) => f.endsWith(".tsx")).map((f) => fs.readFileSync(path.join(TABS, f), "utf8"))].join("\n");
 
 describe("patient chart tabs", () => {
   // setMainTab("billing") and setMainTab("documents") both shipped in a
   // "View all" during this work. Neither tab exists, so the content area would
   // simply have gone blank — no error, no clue.
   it("every setMainTab target is a tab that renders", () => {
-    const s = src();
+    const s = withTabs();
     const rendered = new Set(
       Array.from(s.matchAll(/mainTab === "([a-z_]+)"/g)).map((m) => m[1]),
     );

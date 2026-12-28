@@ -45,7 +45,17 @@ export type NoteTemplateWrite = {
 };
 
 /** A colleague's note on a visit, not signed yet. `draft` comes to a doctor only. */
-export type OtherNoteDraft = { user_id?: string; name: string; saved_at: string; missing?: string[]; draft?: any };
+export type HospitalSetting = {
+  key: string;
+  group: string;
+  label: string;
+  help: string;
+  choices: { value: string; label: string }[];
+  default: string;
+  value: string;
+  changed: boolean;
+};
+export type OtherNoteDraft ={ user_id?: string; name: string; saved_at: string; missing?: string[]; draft?: any };
 
 export type ApiErrorKind ="session" | "permission" | "validation" | "not_found" | "transport" | "server" | "unknown";
 
@@ -467,6 +477,11 @@ export const api = {
       sendJson<any>("/admin/backups/settings", "PUT", body),
     run: (what: "DATABASE" | "PACS") => sendJson<any>("/admin/backups/run", "POST", { what }),
     download: (id: string) => fetchResponse(`/admin/backups/${id}/download`),
+  },
+  // Settings › Hospital rules: the rules one hospital runs one way and another may run another way
+  hospitalSettings: {
+    list: () => fetchRaw<{ settings: HospitalSetting[] }>("/admin/settings"),
+    save: (key: string, value: string) => sendJson<{ settings: HospitalSetting[] }>(`/admin/settings/${key}`, "PUT", { value }),
   },
   dashboard: {
     inventory: () => fetchJson<InventoryDashboardData>("/dashboard/inventory"),

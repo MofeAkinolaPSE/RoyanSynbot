@@ -8,11 +8,10 @@ import { showPaymentNeeded } from "@/lib/pay-first";
 import { VisitDrugs } from "@/components/pharmacy/PrescribedDrug";
 import { AddAnother, OrderLines, prescribeAsking, sendEach } from "@/components/shared/OrderLines";
 import { EarlierVisitDialog, type EarlierVisit } from "@/components/frontdesk/EarlierVisit";
-import { openScannedNote, ScannedNoteDialog } from "@/components/patient/ScannedNotes";
+import { ScannedNoteDialog } from "@/components/patient/ScannedNotes";
 import { UploadedNotes } from "@/components/patient/UploadedNotes";
-import { ConsentDialog, consentPrintUrl, consentTitle } from "@/components/patient/ConsentDialog";
+import { ConsentDialog } from "@/components/patient/ConsentDialog";
 import { useState, useMemo, useEffect } from "react";
-import { plainPreview } from "@/components/shared/RichTextEditor";
 import { encounterStatusLabel } from "@/lib/encounter-status";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -23,34 +22,50 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter,
-  DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Tooltip, TooltipContent, TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  User, Phone, Mail, MapPin, Heart, Droplets, AlertTriangle,
-  ShieldCheck, ShieldOff, Clock, Stethoscope, FlaskConical, Pill,
-  Receipt, Activity, Plus, CalendarPlus, MessageSquare, UserCheck,
-  ChevronDown, ChevronRight, FileText, Loader2, ListChecks, ShieldAlert, CheckCircle2,
-  XCircle, PenLine, Thermometer, TrendingUp, ClipboardCheck, Upload, Send,
-  Scissors, ScanLine, Eye, NotebookPen, Megaphone, CalendarClock, Bell, Syringe, Baby,
-  BedDouble, Landmark, Printer, BookOpen
+  User,
+  Phone,
+  Mail,
+  MapPin,
+  Droplets,
+  AlertTriangle,
+  ShieldCheck,
+  ShieldOff,
+  Clock,
+  Stethoscope,
+  FlaskConical,
+  Pill,
+  Receipt,
+  Activity,
+  Plus,
+  CalendarPlus,
+  UserCheck,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Loader2,
+  ListChecks,
+  ShieldAlert,
+  PenLine,
+  Thermometer,
+  TrendingUp,
+  ClipboardCheck,
+  Upload,
+  Send,
+  Scissors,
+  NotebookPen,
+  Printer,
+  BookOpen,
 } from "lucide-react";
 import { NotifyPatientDialog } from "@/components/notifications/NotifyPatientDialog";
 import { BackButton } from "@/components/BackButton";
 import { useAuth } from "@/components/AuthProvider";
-import { PatientHistoryList } from "@/components/shared/DepartmentHistory";
 import { EncounterStoryPanel } from "@/components/patient/EncounterStoryPanel";
 import { VisitsTab } from "@/components/patient/VisitsTab";
 import { api } from "@/lib/api-client";
-import { ViewReportButton } from "@/components/reports/ResultReport";
 import { useToast } from "@/hooks/use-toast";
 import { BookAppointmentDialog } from "@/components/appointments/BookAppointmentDialog";
 import { AddToFollowUp } from "@/components/urology/AddToFollowUp";
@@ -58,7 +73,6 @@ import { EmergencyButton } from "@/components/shared/EmergencyButton";
 import { CoverageQuote } from "@/components/CoverageQuote";
 import { AlertBanner } from "@/components/AlertBanner";
 import { AllergyBanner } from "@/components/AllergyBanner";
-import { CoverSheetWidget } from "@/components/patient/CoverSheetWidget";
 import { SoapNoteComposer } from "@/components/soap/SoapNoteComposer";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
@@ -66,303 +80,37 @@ import { cn } from "@/lib/utils";
 import { FREQUENCY_OPTIONS, ROUTE_OPTIONS } from "@/lib/clinical-options";
 import { RecordDetailPanel, type RecordDetail } from "@/components/patient/RecordDetailPanel";
 import { NoteActions, noteState } from "@/components/soap/NoteActions";
-import { cleanNoteText, isInpatientNote, isNursingNote, printNotes, stayDates } from "@/lib/note-text";
-import { SettingTag, WritingFor } from "@/components/soap/CareSetting";
-import { Segmented } from "@/components/shared/Segmented";
+import { isInpatientNote, printNotes } from "@/lib/note-text";
+import { WritingFor } from "@/components/soap/CareSetting";
 import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
 import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspacePanel";
-import { PatientImages } from "@/components/radiology/PatientImages";
 import { TheatreWorkspacePanel } from "@/components/theatre/TheatreWorkspacePanel";
-import { RecordTable, CellStack, type RecordColumn } from "@/components/patient/RecordTable";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { ChangePayerDialog } from "@/components/shared/ChangePayer";
 import { AttendedBy } from "@/components/patient/AttendedBy";
 import { VisitPayerSwitch } from "@/components/shared/VisitPayer";
+import {
+  InfoRow,
+  Patient,
+  ProfileData,
+  calcAge,
+  fmtDate,
+  fmtDateTime,
+  formatAttribution,
+  isRawIdAttribution,
+  whoDid,
+} from "@/components/patient-profile/profile-shared";
+import { CoverSheetTab } from "@/components/patient-profile/CoverSheetTab";
+import { ProblemsTab } from "@/components/patient-profile/ProblemsTab";
+import { ConsentTab } from "@/components/patient-profile/ConsentTab";
+import { SpecialistTab } from "@/components/patient-profile/SpecialistTab";
+import { MedsTab } from "@/components/patient-profile/MedsTab";
+import { OrdersTab } from "@/components/patient-profile/OrdersTab";
+import { NotesTab } from "@/components/patient-profile/NotesTab";
+import { LabsTab } from "@/components/patient-profile/LabsTab";
+import { SurgeryTab } from "@/components/patient-profile/SurgeryTab";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-interface Patient {
-  id: string | number;
-  mrn: string;
-  first_name: string;
-  middle_name?: string | null;
-  last_name: string;
-  date_of_birth?: string;
-  gender?: string;
-  phone?: string;
-  email?: string;
-  address?: string;
-  blood_group?: string;
-  genotype?: string;
-  allergies?: string[];
-  next_of_kin_name?: string;
-  next_of_kin_phone?: string;
-  card_number?: string | null;
-  hmo_provider?: string;
-  hmo_id?: string;
-  registered_at?: string;
-  is_active?: boolean;
-  // Added to royan_patients by migration 159 for the immunisation booklet
-  // header (father's/guardian's name and place of birth). The page already
-  // reads both; the interface simply never caught up.
-  father_name?: string;
-  place_of_birth?: string;
-  mother_patient_id?: number | string | null;
-}
-
-interface Insurance {
-  active: boolean;
-  hmo_name?: string;
-  plan_name?: string;
-  membership_id?: string;
-  legacy_only?: boolean;
-}
-
-interface TimelineItem {
-  type: "encounter" | "lab_order" | "prescription" | "bill";
-  timestamp: string;
-  record: Record<string, any>;
-}
-
-interface ProfileData {
-  patient: Patient & { insurance?: Insurance; current_encounter?: any };
-  insurance?: Insurance;
-  active_encounter?: Record<string, any>;
-  last_encounter?: Record<string, any>;
-  encounters: any[];
-  lab_orders: any[];
-  prescriptions: any[];
-  bills: any[];
-  appointments: any[];
-  postings: any[];
-  immunisations: any[];
-  timeline: TimelineItem[];
-  // Shipped by services/patient_context.py but never declared here — the page
-  // reads data.clinical_notes for the Notes tab and only compiled because tsc
-  // was disabled by an invalid tsconfig value.
-  clinical_notes?: any[];
-  // Also present in the payload and still unrendered; declared so a future
-  // reader can see what is actually available rather than re-deriving it.
-  discharges?: any[];
-  payments?: any[];
-  insurance_claims?: any[];
-  radiology?: any[];
-  coverage_authorizations?: any[];
-  insurance_records?: any[];
-  section_counts?: Record<string, number>;
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function calcAge(dob?: string): string {
-  if (!dob) return "—";
-  const years = new Date().getFullYear() - new Date(dob).getFullYear();
-  return `${years} yrs`;
-}
-
-// Hope's historical dump never captured the actual drug/test name for
-// pharmacy or lab records (its "pharmacy" export turned out to be billing
-// invoice data with no medication fields at all, and lab orders only carry
-// an internal catalog ID) — the ETL writes these exact sentinel strings when
-// the source has nothing to map. Render them as an honest "no detail
-// captured" state instead of fake-looking clinical content a clinician could
-// mistake for real dosing/test information.
-const HOPE_PLACEHOLDER_NAMES = new Set(["Imported prescription", "Imported lab order"]);
-function isPlaceholderRecord(name: string | undefined, source: string | undefined): boolean {
-  return source === "hope" && !!name && HOPE_PLACEHOLDER_NAMES.has(name);
-}
-
-// Same root cause, a different shape: Hope's dump resolves "who" (a doctor,
-// orderer, prescriber) to either a bare internal numeric ID (appointment
-// slots' doctor_name, most of lab_orders.ordered_by) or a generic ETL-bot
-// sentinel ("hope_ingest", all of prescriptions.prescribed_by — the source
-// never captured a real prescriber at all). Showing either as if it were a
-// real name is misleading; label them honestly until the reference/catalog
-// tables get re-extracted from Hope to resolve the IDs to real names.
-function isRawIdAttribution(value: string | undefined | null): boolean {
-  return !!value && /^\d+$/.test(value.trim());
-}
-const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-function formatAttribution(value: string | undefined | null): string | null {
-  if (!value) return null;
-  if (value === "hope_ingest") return "Not recorded by source system";
-  if (value === "system") return "System";
-  if (isRawIdAttribution(value)) return `Staff ID ${value} (name not yet resolved)`;
-  // A bare JWT-sub uuid answers nobody's "who did this" — the backend now
-  // resolves these to names (see whoDid); this is the honest fallback for the
-  // few legacy/unresolvable rows so a raw uuid never reaches the screen.
-  if (UUID_RE.test(value.trim())) return "Staff (name not yet resolved)";
-  return value;
-}
-/**
- * "Who did this" for a record: prefer the name the backend resolved
- * (`*_name`), fall back to formatting the raw id. Keeps every attribution site
- * one short call instead of repeating the `name ?? format(id)` dance.
- */
-function whoDid(name: string | undefined | null, id: string | undefined | null): string | null {
-  const n = (name ?? "").trim();
-  if (n) return n;
-  return formatAttribution(id);
-}
-
-function fmtDate(ts?: string): string {
-  if (!ts) return "—";
-  return new Date(ts).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" });
-}
-
-// Builds the recordDetail payload for a prescription row — shared by the
-// Active and Past Medications lists so dispensing history (added once here)
-// shows up consistently in both instead of drifting between two copies.
-/**
- * royan_ward_stay_history stores admitted_at/discharged_at and no duration, and
- * the endpoint computes none, so length of stay is derived here. An open stay
- * measures to now, which is what a ward round actually wants to know.
- */
-function lengthOfStay(admitted?: string | null, discharged?: string | null): string | null {
-  if (!admitted) return null;
-  const start = new Date(admitted).getTime();
-  const end = discharged ? new Date(discharged).getTime() : Date.now();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
-  const days = Math.floor((end - start) / 86_400_000);
-  const hours = Math.floor(((end - start) % 86_400_000) / 3_600_000);
-  const suffix = discharged ? "" : " so far";
-  if (days === 0) return `${hours} hour${hours === 1 ? "" : "s"}${suffix}`;
-  return `${days} day${days === 1 ? "" : "s"}${hours ? `, ${hours}h` : ""}${suffix}`;
-}
-
-/**
- * Structured SOAP columns first (notes written since the migration), falling
- * back to the older JSON-in-content convention. Extracted because the table
- * needs it in two columns and the panel needs it again on click.
- */
-/**
- * The urgency left-border from the Laboratory worklist, so a stat order reads
- * the same on the chart as it does on the worklist.
- */
-const URGENCY_ACCENT: Record<string, string> = {
-  stat: "border-l-red-500",
-  urgent: "border-l-orange-500",
-  routine: "border-l-transparent",
-};
-
-/**
- * Specialist notes carry an open-ended note_data blob whose keys vary by
- * template, so the columns are derived rather than declared. Falsy values are
- * dropped: an unticked checkbox is not a finding.
- */
-/**
- * One column set for both medication tables. A placeholder row (legacy billing
- * line with no drug name) renders muted and says so, rather than showing an
- * empty cell that reads as missing data.
- */
-const MED_COLUMNS: RecordColumn<any>[] = [
-  {
-    header: "Drug",
-    cell: (rx: any) => {
-      const noDetail = isPlaceholderRecord(rx.drug_name, rx.external_source);
-      return (
-        <CellStack
-          muted={noDetail}
-          primary={noDetail ? "No drug detail captured" : rx.drug_name}
-          secondary={noDetail ? "Legacy billing record only" : [rx.dosage, rx.frequency].filter(Boolean).join(" · ")}
-        />
-      );
-    },
-  },
-  { header: "Route", width: "w-[100px]", className: "capitalize text-muted-foreground", cell: (rx: any) => rx.route ?? "—" },
-  { header: "Duration", width: "w-[110px]", className: "text-muted-foreground", cell: (rx: any) => rx.duration ?? "—" },
-  {
-    header: "Status",
-    width: "w-[130px]",
-    cell: (rx: any) => (
-      <Badge variant="outline" className="text-xs capitalize">
-        {rx.status?.replace(/_/g, " ") ?? "—"}
-      </Badge>
-    ),
-  },
-];
-
-function specialistNoteRows(n: any): [string, any][] {
-  if (!n?.note_data || typeof n.note_data !== "object") return [];
-  return Object.entries(n.note_data as Record<string, any>)
-    .filter(([, val]) => val != null && val !== "" && val !== false)
-    .map(([key, val]): [string, any] => [
-      key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-      typeof val === "boolean" ? (val ? "Yes" : "No") : String(val),
-    ]);
-}
-
-function noteSoap(n: any): Record<string, string> | null {
-  if (n.subjective || n.objective || n.assessment || n.plan) {
-    return { subjective: n.subjective, objective: n.objective, assessment: n.assessment, plan: n.plan };
-  }
-  try { return JSON.parse(n.content); } catch { return null; }
-}
-
-function rxRecordDetail(rx: any, noDetail: boolean): RecordDetail {
-  if (noDetail) {
-    return {
-      title: "Prescription",
-      subtitle: `${new Date(rx.prescribed_at ?? "").toLocaleDateString("en-NG")}`,
-      rows: [
-        ["Status", "No drug detail captured"],
-        ["Notes", "Legacy billing record only — the source system didn't record a medication name or dosage."],
-      ],
-    };
-  }
-  const dispensing: any[] = Array.isArray(rx.dispensing) ? rx.dispensing : [];
-  return {
-    title: rx.drug_name ?? "Prescription",
-    subtitle: `${rx.dosage ?? "—"} · ${rx.frequency ?? "—"}`,
-    rows: [
-      ["Duration", rx.duration],
-      ["Route", rx.route],
-      ["Quantity", rx.quantity != null ? `${rx.quantity} ${rx.unit ?? ""}`.trim() : null],
-      ["Special instructions", rx.special_instructions],
-      ["Status", rx.status?.replace(/_/g, " ")],
-      ["Prescribed by", whoDid(rx.prescribed_by_name, rx.prescribed_by)],
-      ["Prescribed at", rx.prescribed_at ? fmtDateTime(rx.prescribed_at) : null],
-      ...(dispensing.length > 0
-        ? dispensing.map((d, i): [string, any] => [
-            dispensing.length > 1 ? `Dispensed (${i + 1}/${dispensing.length})` : "Dispensed",
-            `${d.quantity_dispensed ?? "—"} ${d.unit ?? ""} · ${whoDid(d.dispensed_by_name, d.dispensed_by) ?? "—"} · ${d.dispensed_at ? fmtDateTime(d.dispensed_at) : "—"}${d.batch_number ? ` · Batch ${d.batch_number}` : ""}`,
-          ])
-        : [["Dispensed", rx.status === "pending" ? "Not yet dispensed" : null] as [string, any]]),
-    ],
-  };
-}
-
-function fmtDateTime(ts?: string): string {
-  if (!ts) return "—";
-  return new Date(ts).toLocaleString("en-NG", {
-    day: "numeric", month: "short", year: "numeric",
-    hour: "2-digit", minute: "2-digit",
-  });
-}
-
-function waitMins(ts?: string): string {
-  if (!ts) return "";
-  const mins = Math.round((Date.now() - new Date(ts).getTime()) / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  return `${Math.floor(mins / 60)}h ${mins % 60}m ago`;
-}
-
-
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-function InfoRow({ label, value, icon: Icon }: { label: string; value?: string | null; icon?: React.ElementType }) {
-  return (
-    <div className="flex items-start gap-2 text-sm">
-      {Icon && <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="truncate font-medium">{value || "—"}</p>
-      </div>
-    </div>
-  );
-}
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
@@ -1395,855 +1143,83 @@ export default function PatientProfile() {
             <UploadedNotes patientId={patientNumId} encounterId={data?.active_encounter?.id} showEmpty={mainTab === "notes"} onUpload={() => setDocUploadOpen(true)} className="mb-3" />
           )}
           {mainTab === "timeline" && (
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3.5 rounded-2xl border border-slate-200 bg-slate-100/80 p-2.5 sm:p-3.5 dark:border-border dark:bg-muted/20">
-              {/* Active Problems */}
-              <CoverSheetWidget
-                title="Active Problems" icon={ListChecks}
-                count={problems.filter((p: any) => p.status === "active").length}
-                isEmpty={problems.filter((p: any) => p.status === "active").length === 0}
-                emptyLabel="No active problems"
-                onAdd={() => setProblemOpen(true)} addLabel="Add problem"
-                onViewAll={() => setMainTab("problems")}
-              >
-                <div className="space-y-1.5">
-                  {problems.filter((p: any) => p.status === "active").slice(0, 6).map((p: any) => (
-                    <div key={p.id} className="flex items-start justify-between gap-2 text-xs">
-                      <span className="min-w-0 truncate">{p.description}</span>
-                      {p.icd10_code && <span className="shrink-0 font-mono text-muted-foreground">{p.icd10_code}</span>}
-                    </div>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Allergies */}
-              <CoverSheetWidget
-                title="Allergies / Adverse Reactions" icon={AlertTriangle}
-                count={structuredAllergies.length || patient.allergies?.length || 0}
-                isEmpty={structuredAllergies.length === 0 && !patient.allergies?.length}
-                emptyLabel="None recorded yet — ask the patient"
-                helpHintId="allergies-empty"
-                onAdd={() => setAllergyOpen(true)} addLabel="Add allergy"
-              >
-                <div className="space-y-1.5">
-                  {structuredAllergies.length > 0
-                    ? structuredAllergies.slice(0, 6).map((a: any) => (
-                      <div key={a.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="min-w-0 truncate font-semibold">{a.allergen}</span>
-                        <Badge variant="outline" className="text-xs capitalize shrink-0">{a.severity}</Badge>
-                      </div>
-                    ))
-                    : (patient.allergies ?? []).slice(0, 6).map((a: string) => (
-                      <div key={a} className="font-semibold">{a}</div>
-                    ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Babies (mother-baby linkage) — only shown for patients with recorded deliveries */}
-              {babies.length > 0 && (
-                <CoverSheetWidget
-                  title="Babies" icon={Baby}
-                  count={babies.length}
-                  isEmpty={false}
-                >
-                  <div className="space-y-1.5">
-                    {babies.map((b: any) => (
-                      <div key={b.id} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="min-w-0 truncate">{b.first_name} {b.middle_name} {b.last_name} · {b.gender ?? "—"} · {b.date_of_birth}</span>
-                        <button
-                          className="shrink-0 text-primary hover:underline"
-                          onClick={() => navigate(`/hospital/patients/${b.mrn}`)}
-                        >
-                          View
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </CoverSheetWidget>
-              )}
-
-              {/* Postings */}
-              <CoverSheetWidget
-                title="Postings" icon={Megaphone}
-                count={postings.length}
-                isEmpty={postings.length === 0}
-                emptyLabel="No active postings"
-                onAdd={() => setPostingOpen(true)} addLabel="Add posting"
-              >
-                <div className="space-y-1.5">
-                  {postings.slice(0, 6).map((p: any) => (
-                    <div key={p.id} className="flex items-start justify-between gap-2 text-xs">
-                      <div className="min-w-0">
-                        <Badge variant="outline" className={cn("text-xs capitalize mr-1.5",
-                          p.severity === "critical" ? "border-primary/40 bg-primary/10 text-primary font-semibold" :
-                          p.severity === "warning" ? "border-slate-400 bg-slate-100 text-slate-700" :
-                          "border-slate-500/30 text-slate-700 dark:text-slate-400"
-                        )}>{p.posting_type}</Badge>
-                        <span className="align-middle">{p.message}</span>
-                      </div>
-                      <button
-                        className="shrink-0 text-muted-foreground hover:text-foreground"
-                        onClick={() => resolvePostingMut.mutate(p.id)}
-                        title="Resolve"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Active Medications */}
-              <CoverSheetWidget
-                title="Active Medications" icon={Pill}
-                count={activeMeds.length}
-                isEmpty={activeMeds.length === 0}
-                emptyLabel="No active medications"
-                onAdd={() => setRxOpen(true)} addLabel="Prescribe"
-                onViewAll={() => setMainTab("meds")}
-              >
-                <div className="space-y-1.5">
-                  {activeMeds.slice(0, 6).map((rx: any) => {
-                    const noDetail = isPlaceholderRecord(rx.drug_name, rx.external_source);
-                    return (
-                      <button
-                        key={rx.id}
-                        onClick={() => setRecordDetail({
-                          title: "Medication Details",
-                          subtitle: noDetail ? "No drug detail captured" : rx.drug_name,
-                          rows: [
-                            ["Drug", noDetail ? "Not captured by source" : rx.drug_name],
-                            ["Dosage", rx.dosage],
-                            ["Frequency", rx.frequency],
-                            ["Duration", rx.duration],
-                            ["Route", rx.route],
-                            ["Status", rx.status?.replace(/_/g, " ")],
-                            ["Prescribed by", whoDid(rx.prescribed_by_name, rx.prescribed_by)],
-                            ["Prescribed at", rx.prescribed_at ? fmtDateTime(rx.prescribed_at) : null],
-                            ["Dispensed at", rx.dispensed_at ? fmtDateTime(rx.dispensed_at) : null],
-                            ["Source", rx.external_source ?? "Native (prescribed in app)"],
-                            ["External ID", rx.external_id],
-                          ],
-                        })}
-                        className="flex w-full items-center justify-between gap-2 text-left"
-                      >
-                        <span className={cn("min-w-0 truncate", noDetail && "italic text-muted-foreground")}>
-                          {noDetail ? "No drug detail captured" : rx.drug_name}
-                        </span>
-                        <Badge variant="outline" className="text-xs capitalize shrink-0">{rx.status?.replace(/_/g, " ")}</Badge>
-                      </button>
-                    );
-                  })}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Recent Lab Results */}
-              <CoverSheetWidget
-                title="Recent Lab Results" icon={TrendingUp}
-                count={resultedLabs.length}
-                isEmpty={resultedLabs.length === 0}
-                emptyLabel="No resulted labs yet"
-                onViewAll={() => setMainTab("labs")}
-              >
-                <div className="space-y-1.5">
-                  {resultedLabs.slice(0, 6).map((o: any) => (
-                    <button
-                      key={o.id}
-                      // The lab panel already renders this record properly —
-                      // specimen chain, reference ranges, verify state, amend
-                      // history. Re-flattening it here gave a worse view of
-                      // the same data.
-                      onClick={() => setLabPanelOrder(o)}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <span className="min-w-0 truncate">{o.test_name}</span>
-                      <span className="shrink-0 text-muted-foreground">{o.result_summary}</span>
-                    </button>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Vitals */}
-              <CoverSheetWidget
-                title="Vitals" icon={Thermometer}
-                helpHintId="vitals-recent-shown"
-                count={vitals.length}
-                isEmpty={!lastVitals}
-                emptyLabel="No vitals recorded yet"
-                onViewAll={vitals.length > 0 ? () => setVitalsDialogOpen(true) : undefined}
-              >
-                {lastVitals && (
-                  // Each set of vitals opens on its own: the latest in full, then the ones before it.
-                  <div className="space-y-1.5">
-                    {vitals.slice(0, 4).map((v: any, i: number) => {
-                      const parts: [string, string][] = [
-                        ...(v.bp_systolic != null ? [["BP", `${v.bp_systolic}/${v.bp_diastolic ?? "—"}`] as [string, string]] : []),
-                        ...(v.pulse != null ? [["Pulse", String(v.pulse)] as [string, string]] : []),
-                        ...(v.temperature != null ? [["Temp", `${v.temperature}°C`] as [string, string]] : []),
-                        ...(v.spo2 != null ? [["SpO2", `${v.spo2}%`] as [string, string]] : []),
-                        ...(v.respiratory_rate != null ? [["RR", String(v.respiratory_rate)] as [string, string]] : []),
-                        ...(v.weight != null ? [["Wt", `${v.weight}kg`] as [string, string]] : []),
-                        ...(v.height != null && i === 0 ? [["Ht", `${v.height}cm`] as [string, string]] : []),
-                      ];
-                      return (
-                        <button key={v.id ?? i} type="button" onClick={() => openStoryRecord("vitals", v)}
-                          title="Open these vitals" className="block w-full text-left">
-                          <p className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold tabular-nums text-slate-800 dark:text-foreground">{v.recorded_at ? fmtDateTime(v.recorded_at) : "—"}</span>
-                            {i === 0 && <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">Latest</span>}
-                          </p>
-                          {i === 0 ? (
-                            <span className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs">
-                              {parts.map(([k, val]) => <span key={k}><span className="text-muted-foreground">{k} </span>{val}</span>)}
-                            </span>
-                          ) : (
-                            <span className="block truncate text-xs text-slate-600 dark:text-muted-foreground">{parts.map(([k, val]) => `${k} ${val}`).join(" · ") || "No readings"}</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </CoverSheetWidget>
-
-              {/* Appointments / Visits */}
-              <CoverSheetWidget
-                title="Appointments / Visits" icon={CalendarClock}
-                count={appointmentsAndVisits.length}
-                isEmpty={appointmentsAndVisits.length === 0}
-                emptyLabel="No appointments or visits"
-                onAdd={() => setFollowUpOpen(true)} addLabel="Schedule follow-up"
-              >
-                <div className="space-y-1.5">
-                  {appointmentsAndVisits.slice(0, 6).map((v, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => {
-                        // A visit is a full clinical encounter — open the
-                        // Encounter Story (the complete chronological record:
-                        // vitals, notes, orders, results, dispensing, billing)
-                        // instead of the flat status/date summary appointments
-                        // still use, since a booking has no "story" to tell.
-                        if (v.kind === "visit" && v.record.id) {
-                          setStoryEncounterId(v.record.id);
-                          return;
-                        }
-                        setRecordDetail({
-                          title: "Appointment Details",
-                          subtitle: `${fmtDate(v.date)} · ${v.label}`,
-                          rows: [
-                            ["Status", (v.record.ui_status ?? v.record.status)?.replace(/_/g, " ")],
-                            ["Department", v.record.department],
-                            ["Doctor", formatAttribution(v.record.doctor_name)],
-                            ["Date", v.record.slot_date ? fmtDate(v.record.slot_date) : null],
-                            ["Time", v.record.slot_time],
-                            ["Duration", v.record.duration_mins != null ? `${v.record.duration_mins} min` : null],
-                            ["Type", v.record.appointment_type],
-                            ["Reason", v.record.reason],
-                            ["Booked by", whoDid(v.record.booked_by_name, v.record.booked_by)],
-                            ["Booked at", v.record.booked_at ? fmtDateTime(v.record.booked_at) : null],
-                            ["Reminder sent", v.record.reminder_sent ? `Yes${v.record.reminder_sent_at ? " · " + fmtDateTime(v.record.reminder_sent_at) : ""}` : "No"],
-                            ["Cancellation reason", v.record.cancellation_reason],
-                            ["Notes", v.record.notes],
-                            ["MRN", v.record.mrn],
-                            ["Phone", v.record.patient_phone],
-                            ["Source", v.record.external_source ?? "Native (booked in app)"],
-                            ["External ID", v.record.external_id],
-                          ],
-                        });
-                      }}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold tabular-nums text-slate-800 dark:text-foreground">{(v as any).approx ? "≈ " : ""}{fmtDate(v.date)}</p>
-                        <p className="truncate text-xs text-slate-500 dark:text-muted-foreground">{v.label}</p>
-                      </div>
-                      <span className="shrink-0 rounded-full border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium capitalize text-slate-600 dark:border-border dark:bg-transparent dark:text-muted-foreground">{v.status?.replace(/_/g, " ")}</span>
-                    </button>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Clinical Reminders */}
-              <CoverSheetWidget
-                title="Clinical Reminders" icon={Bell}
-                count={reminders.length}
-                isEmpty={reminders.length === 0}
-                emptyLabel="No reminders due"
-              >
-                <div className="space-y-1.5">
-                  {reminders.slice(0, 6).map((r: any) => (
-                    <div key={r.id} className="flex items-start justify-between gap-2 text-xs">
-                      <button
-                        onClick={() => setRecordDetail({
-                          title: "Reminder Details",
-                          subtitle: r.message,
-                          rows: [
-                            ["Message", r.message],
-                            ["Severity", r.severity],
-                            ["Rule", r.rule_key],
-                            ["Due since", r.due_since ? fmtDate(r.due_since) : null],
-                            ["Created", r.created_at ? fmtDateTime(r.created_at) : null],
-                          ],
-                        })}
-                        className="min-w-0 text-left text-amber-600 dark:text-amber-400 hover:underline"
-                      >
-                        {r.message}
-                      </button>
-                      <button
-                        className="shrink-0 text-muted-foreground hover:text-foreground"
-                        onClick={() => dismissReminderMut.mutate(r.id)}
-                        title="Dismiss"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Recent Immunizations */}
-              <CoverSheetWidget
-                title="Recent Immunizations" icon={Syringe}
-                count={immunisations.length}
-                isEmpty={immunisations.length === 0}
-                emptyLabel="No immunizations recorded"
-                onAdd={() => setImmunisationOpen(true)} addLabel="Log immunization"
-              >
-                <div className="space-y-1.5">
-                  {immunisations.slice(0, 6).map((im: any) => (
-                    <button
-                      key={im.id}
-                      onClick={() => setRecordDetail({
-                        title: "Immunization Details",
-                        subtitle: im.vaccine_name,
-                        rows: [
-                          ["Vaccine", im.vaccine_name],
-                          ["Dose #", im.dose_number],
-                          ["Date given", im.date_given ? fmtDate(im.date_given) : null],
-                          ["Batch #", im.batch_number],
-                          ["Site", im.site],
-                          ["Administered by", whoDid(im.administered_by_name, im.administered_by)],
-                          ["Next due", im.next_due_date ? fmtDate(im.next_due_date) : null],
-                          ["Reaction", im.reaction],
-                          ["Notes", im.notes],
-                        ],
-                      })}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <span className="min-w-0 truncate">{im.vaccine_name}{im.dose_number ? ` (dose ${im.dose_number})` : ""}</span>
-                      <span className="shrink-0 text-muted-foreground">{fmtDate(im.date_given)}</span>
-                    </button>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* ── Phase B2: migrated history that had no UI until now ────── */}
-
-              {/* Billing — previously a bare count in the summary box and a
-                  navigate-away link, despite covering 93% of all patients. */}
-              <CoverSheetWidget
-                title="Billing History" icon={Receipt}
-                helpHintId="billing-outstanding"
-                count={billingTxns.length}
-                isEmpty={billingTxns.length === 0}
-                emptyLabel="No billing history"
-              
-                onViewAll={patient?.id ? () => navigate(`/hospital/billing?patient_id=${patient.id}&tab=history`) : undefined}>
-                <div className="space-y-1.5">
-                  {outstandingBalance > 0 && (
-                    <div className="flex items-center justify-between rounded bg-amber-500/10 px-1.5 py-1 text-xs">
-                      <span className="text-amber-700 dark:text-amber-400">Outstanding</span>
-                      <span className="font-semibold text-amber-700 dark:text-amber-400">
-                        ₦{outstandingBalance.toLocaleString()}
-                      </span>
-                    </div>
-                  )}
-                  {billingTxns.slice(0, 5).map((b: any) => (
-                    <button
-                      key={b.id}
-                      onClick={() => setRecordDetail({
-                        title: "Billing Transaction",
-                        subtitle: b.bill_number,
-                        rows: [
-                          ["Bill number", b.bill_number],
-                          ["Date", b.transaction_date ? fmtDate(b.transaction_date) : null],
-                          ["Category", b.payment_category],
-                          ["Mode", b.mode_of_payment],
-                          ["Amount", b.amount != null ? `₦${Number(b.amount).toLocaleString()}` : null],
-                          ["Total", b.total_amount != null ? `₦${Number(b.total_amount).toLocaleString()}` : null],
-                          ["Paid", b.amount_paid != null ? `₦${Number(b.amount_paid).toLocaleString()}` : null],
-                          ["Pending", b.amount_pending != null ? `₦${Number(b.amount_pending).toLocaleString()}` : null],
-                          ["Discount", b.discount_amount != null ? `₦${Number(b.discount_amount).toLocaleString()}` : null],
-                          ["Remark", b.remark],
-                        ],
-                      })}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <span className="min-w-0 truncate">{b.bill_number || "—"}</span>
-                      <span className="shrink-0 text-muted-foreground">
-                        {b.total_amount != null ? `₦${Number(b.total_amount).toLocaleString()}` : fmtDate(b.transaction_date)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Vouchers, discount requests and settlements carried over from
-                  Hope — 78,672 voucher entries that had an endpoint but no
-                  screen. Sits beside Billing History because it answers the
-                  same question from the accounts side. */}
-              {seesLedger && <CoverSheetWidget
-                title="Financial Ledger" icon={Landmark}
-                count={ledgerCount}
-                isLoading={ledgerLoading}
-                isEmpty={ledgerCount === 0}
-                emptyLabel="No ledger entries"
-              >
-                <div className="space-y-1.5">
-                  {(ledger?.voucher_entries ?? []).slice(0, 5).map((v: any) => (
-                    <button
-                      key={`v-${v.id}`}
-                      onClick={() => setRecordDetail({
-                        title: v.narration || "Voucher entry",
-                        subtitle: v.entry_date ? fmtDate(v.entry_date) : undefined,
-                        icon: Landmark,
-                        rows: [
-                          ["Account", v.account_ref],
-                          ["Debit", v.debit_amount ? `₦${Number(v.debit_amount).toLocaleString()}` : null],
-                          ["Credit", v.credit_amount ? `₦${Number(v.credit_amount).toLocaleString()}` : null],
-                          ["Type", v.entry_type],
-                          ["Date", v.entry_date ? fmtDateTime(v.entry_date) : null],
-                        ],
-                      })}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <span className="min-w-0 truncate">{v.narration || v.entry_type || "Entry"}</span>
-                      <span className="shrink-0 tabular-nums text-muted-foreground">
-                        {v.debit_amount ? `₦${Number(v.debit_amount).toLocaleString()}` :
-                         v.credit_amount ? `₦${Number(v.credit_amount).toLocaleString()}` : "—"}
-                      </span>
-                    </button>
-                  ))}
-                  {(ledger?.discount_requests ?? []).length > 0 && (
-                    <p className="pt-1 text-xs text-muted-foreground">
-                      {ledger.discount_requests.length} discount request
-                      {ledger.discount_requests.length === 1 ? "" : "s"} on record
-                    </p>
-                  )}
-                  {(ledger?.settlements ?? []).length > 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      {ledger.settlements.length} settlement
-                      {ledger.settlements.length === 1 ? "" : "s"}
-                    </p>
-                  )}
-                </div>
-              </CoverSheetWidget>}
-
-
-              {/* Ward stays — no patient-centric admission view existed at all;
-                  royan_beds models live occupancy, not history. */}
-              <CoverSheetWidget
-                title="Ward Stays" icon={BedDouble}
-                count={wardStays.length}
-                isEmpty={wardStays.length === 0}
-                emptyLabel="No inpatient stays"
-              >
-                <div className="space-y-1.5">
-                  {wardStays.slice(0, 6).map((w: any) => (
-                    <button
-                      key={w.id}
-                      onClick={() => setRecordDetail({
-                        title: w.ward_name || "Ward stay",
-                        subtitle: `${fmtDate(w.admitted_at)}${w.discharged_at ? ` → ${fmtDate(w.discharged_at)}` : " → current"}`,
-                        icon: BedDouble,
-                        badges: [
-                          w.discharged_at
-                            ? { label: "Discharged", tone: "default" as const }
-                            : { label: "Currently admitted", tone: "success" as const },
-                          ...(w.readmitted ? [{ label: "Readmission", tone: "warning" as const }] : []),
-                        ],
-                        rows: [
-                          ["Ward", w.ward_name],
-                          ["Room", w.room_name],
-                          ["Bed", w.bed_label],
-                          ["Admitted", w.admitted_at ? fmtDateTime(w.admitted_at) : null],
-                          ["Discharged", w.discharged_at ? fmtDateTime(w.discharged_at) : "Still admitted"],
-                          // Derived, not stored — royan_ward_stay_history has no
-                          // length_of_stay column and the endpoint computes none.
-                          ["Length of stay", lengthOfStay(w.admitted_at, w.discharged_at)],
-                        ],
-                      })}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <span className="min-w-0 truncate">
-                        {w.ward_name || "Ward"}
-                        {w.room_name ? ` · ${w.room_name}` : ""}
-                        {w.bed_label ? ` · Bed ${w.bed_label}` : ""}
-                      </span>
-                      <span className="shrink-0 text-muted-foreground">
-                        {fmtDate(w.admitted_at)}
-                        {w.discharged_at ? ` → ${fmtDate(w.discharged_at)}` : " (current)"}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Documents — upload already worked, but nothing ever listed
-                  them back. Hope's binary files were not migrated, so these are
-                  index entries; is_migrated=false is surfaced honestly. */}
-              <CoverSheetWidget
-                title="Documents" icon={FileText}
-                helpHintId="documents-index-only"
-                count={patientDocs.length}
-                isEmpty={patientDocs.length === 0}
-                emptyLabel="No documents on file"
-              >
-                <div className="space-y-1.5">
-                  {patientDocs.slice(0, 6).map((d: any) => (
-                    <button
-                      key={d.id}
-                      onClick={() => d.has_file ? void openScannedNote(d.id) : setRecordDetail({
-                        title: "Document",
-                        subtitle: d.description || d.filename,
-                        rows: [
-                          ["Description", d.description],
-                          ["Filename", d.filename],
-                          ["Type", d.mime_type],
-                          ["Size", d.size_bytes ? `${Math.round(d.size_bytes / 1024)} KB` : null],
-                          ["Date", d.document_date ? fmtDate(d.document_date) : null],
-                          ["Comment", d.comment],
-                          ["File", "Kept in the old system, not here"],
-                        ],
-                      })}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <span className={cn("min-w-0 truncate", d.has_file && "font-medium text-primary")}>{d.description || d.filename}{d.written_by ? ` · ${d.written_by}` : ""}</span>
-                      <span className="shrink-0 text-muted-foreground">{fmtDate(d.document_date)}</span>
-                    </button>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-
-              {/* Radiology reports — 41,536 reports across 29,621 patients were
-                  reachable only by opening the Orders tab and clicking into a
-                  detail dialog. Reported studies now surface on the cover sheet
-                  with their impression, which is the line a doctor actually
-                  wants at a glance. */}
-              <CoverSheetWidget
-                title="Radiology: reports & images" icon={ScanLine}
-                helpHintId="history-starts-before-golive"
-                count={reportedImaging.length}
-                isEmpty={false}
-                onViewAll={reportedImaging.length > 6 ? () => setMainTab("orders") : undefined}
-              >
-                {reportedImaging.length === 0 && <p className="py-1 text-xs italic text-muted-foreground">No reported studies yet.</p>}
-                <div className="space-y-1.5">
-                  {reportedImaging.slice(0, 6).map((r: any) => (
-                    <button
-                      key={r.id}
-                      // Opens on the report tab — a radiology row is clicked to
-                      // read the findings, not to inspect order metadata.
-                      onClick={() => { setRadPanelOrder(r); setRadPanelTab("report"); }}
-                      className="w-full text-left"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate font-medium">{r.test_name || r.modality}</span>
-                        <span className="shrink-0 text-muted-foreground">{fmtDate(r.reported_at)}</span>
-                      </div>
-                      {r.impression && (
-                        <p className="truncate text-xs text-muted-foreground">{plainPreview(r.impression)}</p>
-                      )}
-                    </button>
-                  ))}
-                </div>
-                {/* One radiology card: the reports, then the images the consoles sent with this MRN (old and new). */}
-                <div className="mt-2 border-t pt-2">
-                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Images on the image server</p>
-                  <PatientImages patientId={patientNumId ?? undefined} compact />
-                </div>
-              </CoverSheetWidget>
-
-              {/* ICU nursing flowsheet — decoded from Hope's per-hour chart. */}
-              <CoverSheetWidget
-                title="Nursing Observations" icon={Activity}
-                count={flowsheet.length}
-                isEmpty={flowsheet.length === 0}
-                emptyLabel="No flowsheet observations"
-              >
-                <div className="space-y-1.5">
-                  {flowsheet.slice(0, 6).map((f: any) => (
-                    <button
-                      key={f.id}
-                      onClick={() => setRecordDetail({
-                        title: f.observation_name || "Observation",
-                        subtitle: [f.category_name, f.sub_category_name].filter(Boolean).join(" · ") || undefined,
-                        icon: Activity,
-                        rows: [
-                          ["Value", [f.value_text, f.unit].filter(Boolean).join(" ")],
-                          ["Category", f.category_name],
-                          ["Section", f.sub_category_name],
-                          ["Recorded", f.observed_at ? fmtDateTime(f.observed_at) : (f.observed_date ?? null)],
-                          ["Hour slot", f.hour_slot],
-                          ["Recorded by", whoDid(f.recorded_by_name, f.recorded_by)],
-                        ],
-                      })}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <span className="min-w-0 truncate" title={f.sub_category_name || undefined}>
-                        {f.observation_name}
-                      </span>
-                      <span className="shrink-0 font-medium">
-                        {f.value_text}
-                        {f.unit ? ` ${f.unit}` : ""}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </CoverSheetWidget>
-            </div>
+            <CoverSheetTab
+              problems={problems}
+              setProblemOpen={setProblemOpen}
+              setMainTab={setMainTab}
+              structuredAllergies={structuredAllergies}
+              patient={patient}
+              setAllergyOpen={setAllergyOpen}
+              babies={babies}
+              navigate={navigate}
+              postings={postings}
+              setPostingOpen={setPostingOpen}
+              resolvePostingMut={resolvePostingMut}
+              activeMeds={activeMeds}
+              setRxOpen={setRxOpen}
+              setRecordDetail={setRecordDetail}
+              resultedLabs={resultedLabs}
+              setLabPanelOrder={setLabPanelOrder}
+              vitals={vitals}
+              lastVitals={lastVitals}
+              setVitalsDialogOpen={setVitalsDialogOpen}
+              openStoryRecord={openStoryRecord}
+              appointmentsAndVisits={appointmentsAndVisits}
+              setFollowUpOpen={setFollowUpOpen}
+              setStoryEncounterId={setStoryEncounterId}
+              reminders={reminders}
+              dismissReminderMut={dismissReminderMut}
+              immunisations={immunisations}
+              setImmunisationOpen={setImmunisationOpen}
+              billingTxns={billingTxns}
+              outstandingBalance={outstandingBalance}
+              seesLedger={seesLedger}
+              ledgerCount={ledgerCount}
+              ledgerLoading={ledgerLoading}
+              ledger={ledger}
+              wardStays={wardStays}
+              patientDocs={patientDocs}
+              reportedImaging={reportedImaging}
+              setRadPanelOrder={setRadPanelOrder}
+              setRadPanelTab={setRadPanelTab}
+              patientNumId={patientNumId}
+              flowsheet={flowsheet}
+            />
           )}
 
           {/* ── Tab: Problems ── */}
           {mainTab === "problems" && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-muted-foreground">{problems.filter(p => p.status === "active").length} active, {problems.filter(p => p.status === "resolved").length} resolved</p>
-                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={() => setProblemOpen(true)}>
-                  <Plus className="h-3 w-3" /> Add Problem
-                </Button>
-              </div>
-              <RecordTable
-                rows={problems}
-                rowKey={(p: any) => p.id}
-                emptyIcon={<ListChecks className="h-6 w-6" />}
-                emptyLabel="No problems recorded"
-                accent={(p: any) => (p.status === "active" ? "border-l-blue-500" : undefined)}
-                onRowClick={(p: any) => setRecordDetail({
-                  title: p.description,
-                  subtitle: p.icd10_code ?? undefined,
-                  icon: ListChecks,
-                  badges: [{
-                    label: p.status,
-                    tone: p.status === "active" ? ("info" as const) : ("success" as const),
-                  }],
-                  rows: [
-                    ["Status", p.status],
-                    ["ICD-10", p.icd10_code],
-                    ["Onset date", p.onset_date ? fmtDate(p.onset_date) : null],
-                    ["Resolved date", p.resolved_date ? fmtDate(p.resolved_date) : null],
-                  ],
-                  blocks: [{ label: "Notes", text: p.notes }],
-                })}
-                columns={[
-                  {
-                    header: "Problem",
-                    cell: (p: any) => <CellStack primary={p.description} secondary={p.icd10_code} mono />,
-                  },
-                  {
-                    header: "Status",
-                    width: "w-[110px]",
-                    cell: (p: any) => (
-                      <Badge variant="outline" className={cn("text-xs capitalize",
-                        p.status === "active" ? "border-blue-500/30 text-blue-700 dark:text-blue-400 bg-blue-500/10" :
-                        p.status === "resolved" ? "border-green-500/30 text-green-700 dark:text-green-400 bg-green-500/10" :
-                        "border-slate-500/30 text-slate-700 dark:text-slate-400"
-                      )}>{p.status}</Badge>
-                    ),
-                  },
-                  { header: "Onset", width: "w-[110px]", className: "text-muted-foreground", cell: (p: any) => p.onset_date ? fmtDate(p.onset_date) : "—" },
-                  { header: "Resolved", width: "w-[110px]", className: "text-muted-foreground", cell: (p: any) => p.resolved_date ? fmtDate(p.resolved_date) : "—" },
-                  {
-                    header: "",
-                    width: "w-[50px]",
-                    // stopPropagation so resolving does not also open the row
-                    cell: (p: any) => p.status === "active" ? (
-                      <Button
-                        size="sm" variant="ghost"
-                        className="h-7 px-2 text-xs text-green-600 hover:bg-green-500/10 hover:text-green-500"
-                        onClick={(e) => { e.stopPropagation(); resolveProblemMut.mutate(p.id); }}
-                        disabled={resolveProblemMut.isPending}
-                        title="Mark resolved"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      </Button>
-                    ) : null,
-                  },
-                ]}
-              />
-            </div>
+            <ProblemsTab
+              problems={problems}
+              setProblemOpen={setProblemOpen}
+              setRecordDetail={setRecordDetail}
+              resolveProblemMut={resolveProblemMut}
+            />
           )}
 
           {/* ── Tab: Consent ── */}
           {mainTab === "consent" && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-muted-foreground">{consents.length} record{consents.length !== 1 ? "s" : ""}</p>
-                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={() => setConsentOpen(true)}>
-                  <Plus className="h-3 w-3" /> New consent form
-                </Button>
-              </div>
-              <RecordTable
-                rows={consents}
-                rowKey={(c: any) => c.id}
-                emptyIcon={<ShieldAlert className="h-6 w-6" />}
-                emptyLabel="No consent records"
-                // A refusal is the row a reader must not miss.
-                accent={(c: any) => (c.consented ? undefined : "border-l-red-500")}
-                onRowClick={(c: any) => setRecordDetail({
-                  title: consentTitle(c),
-                  subtitle: c.signed_at ? fmtDateTime(c.signed_at) : undefined,
-                  icon: ShieldAlert,
-                  badges: [c.consented
-                    ? { label: "Consented", tone: "success" as const }
-                    : { label: "Refused", tone: "danger" as const }],
-                  rows: [
-                    ["Decision", c.consented ? "Consented" : "Refused"],
-                    ["Signed", c.signed_at ? fmtDateTime(c.signed_at) : null],
-                    ["Captured by", whoDid(c.captured_by_name, c.captured_by)],
-                    ["Procedure", c.procedure_name],
-                    ["Site / side", c.procedure_site],
-                    ["Explained by", c.explained_by],
-                    ["Signed by", c.signed_by_name ? `${c.signed_by_name}${c.signer_relationship ? ` (${c.signer_relationship})` : ""}` : null],
-                    ["Signature", c.signature_url ? "Signed on the screen" : c.consented ? "Agreed, recorded by staff" : "Refused, recorded by staff"],
-                    ["Witness", c.witness_name],
-                  ],
-                  blocks: [{ label: "Risks explained", text: c.risks_explained }, { label: "Benefits", text: c.benefits },
-                    { label: "Alternatives", text: c.alternatives }, { label: "Notes", text: c.notes }],
-                })}
-                columns={[
-                  {
-                    header: "Type",
-                    cell: (c: any) => (
-                      <CellStack
-                        primary={<span>{consentTitle(c)}</span>}
-                        secondary={c.witness_name ? `Witness: ${c.witness_name}` : undefined}
-                      />
-                    ),
-                  },
-                  {
-                    header: "Decision",
-                    width: "w-[130px]",
-                    cell: (c: any) => c.consented
-                      ? <Badge variant="outline" className="gap-1 text-xs border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"><CheckCircle2 className="h-2.5 w-2.5" />Consented</Badge>
-                      : <Badge variant="outline" className="gap-1 text-xs border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400"><XCircle className="h-2.5 w-2.5" />Refused</Badge>,
-                  },
-                  { header: "Captured by", width: "w-[150px]", className: "text-muted-foreground", cell: (c: any) => whoDid(c.captured_by_name, c.captured_by) ?? "—" },
-                  { header: "Signed", width: "w-[150px]", className: "text-muted-foreground", cell: (c: any) => fmtDateTime(c.signed_at) },
-                  {
-                    header: "", width: "w-[90px]",
-                    cell: (c: any) => (
-                      <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
-                        onClick={(e) => { e.stopPropagation(); window.open(consentPrintUrl(patientNumId!, c.id), "_blank"); }}>
-                        <Printer className="h-3 w-3" /> Form
-                      </Button>
-                    ),
-                  },
-                ]}
-              />
-            </div>
+            <ConsentTab
+              consents={consents}
+              setConsentOpen={setConsentOpen}
+              setRecordDetail={setRecordDetail}
+              patientNumId={patientNumId}
+            />
           )}
 
           {/* ── Tab: Specialist ── */}
           {mainTab === "specialist" && (
-            <div className="space-y-2">
-              {specialistNotes.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
-                  <ClipboardCheck className="h-7 w-7 opacity-30" />
-                  <p>No specialist notes yet</p>
-                  <Button
-                    size="sm" variant="outline"
-                    onClick={() => navigate("/hospital/specialist")}
-                  >
-                    Go to Specialist Clinics
-                  </Button>
-                </div>
-              ) : (
-                <RecordTable
-                  rows={specialistNotes}
-                  rowKey={(n: any, i: number) => n.id ?? i}
-                  emptyLabel="No specialist notes"
-                  accent={(n: any) => (n.amended_at ? "border-l-amber-500" : undefined)}
-                  onRowClick={(n: any) => setRecordDetail({
-                    title: `${(n.specialty ?? n.template_specialty ?? "Specialist").replace(/_/g, " ")} note`,
-                    subtitle: `${fmtDateTime(n.noted_at)} · ${whoDid(n.noted_by_name, n.noted_by) ?? "—"}`,
-                    icon: Stethoscope,
-                    badges: [
-                      ...(n.amended_at ? [{ label: "Amended", tone: "warning" as const }] : []),
-                      ...(n.icd10_codes ?? []).map((c: string) => ({ label: c, tone: "info" as const })),
-                    ],
-                    rows: [
-                      ["Encounter", n.encounter_id],
-                      ["Written by", whoDid(n.noted_by_name, n.noted_by)],
-                      ["Amended", n.amended_at ? fmtDateTime(n.amended_at) : null],
-                    ],
-                    sections: specialistNoteRows(n).length > 0
-                      ? [{ label: "Full note", rows: specialistNoteRows(n) }]
-                      : undefined,
-                  })}
-                  columns={[
-                    {
-                      header: "Specialty",
-                      width: "w-[150px]",
-                      cell: (n: any) => (
-                        <Badge variant="outline" className="text-xs capitalize bg-indigo-500/10 border-indigo-500/30 text-indigo-700 dark:text-indigo-400">
-                          {(n.specialty ?? n.template_specialty ?? "specialist").replace(/_/g, " ")}
-                        </Badge>
-                      ),
-                    },
-                    {
-                      header: "Summary",
-                      cell: (n: any) => {
-                        const rows = specialistNoteRows(n);
-                        return (
-                          <CellStack
-                            primary={<span className="line-clamp-2 font-normal">{rows.length > 0 ? String(rows[0][1]) : "—"}</span>}
-                            secondary={n.icd10_codes?.length ? n.icd10_codes.join(" · ") : undefined}
-                            mono
-                          />
-                        );
-                      },
-                    },
-                    { header: "By", width: "w-[140px]", className: "text-muted-foreground", cell: (n: any) => whoDid(n.noted_by_name, n.noted_by) ?? "—" },
-                    {
-                      header: "Amended",
-                      width: "w-[110px]",
-                      cell: (n: any) => n.amended_at
-                        ? <Badge variant="outline" className="gap-1 text-xs border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"><PenLine className="h-2.5 w-2.5" />Yes</Badge>
-                        : <span className="text-muted-foreground">—</span>,
-                    },
-                    { header: "Date", width: "w-[150px]", className: "text-muted-foreground", cell: (n: any) => fmtDateTime(n.noted_at) },
-                  ]}
-                />
-              )}
-            </div>
+            <SpecialistTab specialistNotes={specialistNotes} navigate={navigate} setRecordDetail={setRecordDetail} />
           )}
 
           {/* ── Tab: Meds ── */}
           {mainTab === "meds" && (
-            <div className="space-y-5">
-              {/* Active and past are separate tables rather than one list with a
-                  status column: "what is this patient on right now" is a
-                  different question from "what have they had". */}
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Active Medications</h3>
-                <RecordTable
-                  rows={activeMeds}
-                  rowKey={(rx: any) => rx.id}
-                  emptyIcon={<Pill className="h-6 w-6" />}
-                  emptyLabel="No active medications"
-                  onRowClick={(rx: any) => setRecordDetail(rxRecordDetail(rx, isPlaceholderRecord(rx.drug_name, rx.external_source)))}
-                  columns={MED_COLUMNS}
-                />
-              </div>
-
-              {/* every prescription, Hope's ten years included, newest first; each opens the visit around it (17 Dec 2026) */}
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">All prescriptions</h3>
-                {patient?.id && <PatientHistoryList dept="pharmacy" patientId={patient.id} patientName={`${patient.first_name ?? ""} ${patient.last_name ?? ""}`.trim()}
-                  onStory={(id) => setStoryEncounterId(id)} />}
-              </div>
-            </div>
+            <MedsTab
+              activeMeds={activeMeds}
+              setRecordDetail={setRecordDetail}
+              patient={patient}
+              setStoryEncounterId={setStoryEncounterId}
+            />
           )}
 
           {/* ── Tab: Orders ──
@@ -2251,333 +1227,44 @@ export default function PatientProfile() {
               this replaced cost roughly three times the vertical space and made
               two orders hard to compare side by side. */}
           {mainTab === "orders" && (
-            <div className="space-y-5">
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Lab Orders</h3>
-                <RecordTable
-                  rows={data?.lab_orders ?? []}
-                  rowKey={(o: any) => o.id}
-                  emptyIcon={<FlaskConical className="h-6 w-6" />}
-                  emptyLabel="No lab orders"
-                  accent={(o: any) => URGENCY_ACCENT[o.urgency ?? "routine"]}
-                  onRowClick={(o: any) => {
-                    const noDetail = isPlaceholderRecord(o.test_name, o.external_source);
-                    // A placeholder row carries no test name, so the full lab
-                    // panel would open on nothing. Say why instead.
-                    if (noDetail) {
-                      setRecordDetail({
-                        title: "Lab order",
-                        subtitle: `Ordered ${fmtDateTime(o.ordered_at)}`,
-                        rows: [
-                          ["Status", o.status?.replace(/_/g, " ")],
-                          ["Ordered by", whoDid(o.ordered_by_name, o.ordered_by)],
-                        ],
-                        blocks: [{
-                          label: "Why there is no detail",
-                          text: "This came across from the legacy system as a billing line only — no test name, sample or result was recorded against it there.",
-                        }],
-                      });
-                    } else {
-                      setLabPanelOrder(o);
-                    }
-                  }}
-                  columns={[
-                    {
-                      header: "Test",
-                      cell: (o: any) => {
-                        const noDetail = isPlaceholderRecord(o.test_name, o.external_source);
-                        return (
-                          <CellStack
-                            muted={noDetail}
-                            primary={noDetail ? "No test detail captured" : o.test_name}
-                            secondary={noDetail ? "Legacy record — only an internal catalog ID was kept" : undefined}
-                          />
-                        );
-                      },
-                    },
-                    { header: "Result", cell: (o: any) => o.result_summary ?? <span className="text-muted-foreground">—</span> },
-                    { header: "Urgency", width: "w-[90px]", cell: (o: any) => <Badge variant="outline" className="text-xs uppercase">{o.urgency ?? "—"}</Badge> },
-                    { header: "Status", width: "w-[120px]", cell: (o: any) => <Badge variant="outline" className="text-xs capitalize">{o.status?.replace(/_/g, " ") ?? "—"}</Badge> },
-                    { header: "Ordered", width: "w-[110px]", className: "text-muted-foreground", cell: (o: any) => fmtDate(o.ordered_at) },
-                    { header: "", width: "w-[130px]", cell: (o: any) => (o.result_summary || ["resulted", "verified", "completed"].includes(o.status))
-                        ? <ViewReportButton kind="lab" orderIds={[o.id]} variant="ghost" /> : null },
-                  ]}
-                />
-              </div>
-
-              <div>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Imaging Orders</h3>
-                <RecordTable
-                  rows={radOrders}
-                  rowKey={(o: any) => o.id}
-                  emptyIcon={<ScanLine className="h-6 w-6" />}
-                  emptyLabel="No imaging orders"
-                  accent={(o: any) => URGENCY_ACCENT[o.urgency ?? "routine"]}
-                  onRowClick={(o: any) => { setRadPanelOrder(o); setRadPanelTab(o.reported_at ? "report" : "detail"); }}
-                  columns={[
-                    {
-                      header: "Study",
-                      cell: (o: any) => (
-                        <CellStack
-                          primary={`${o.modality?.toUpperCase() ?? "Imaging"}${o.body_part ? ` — ${o.body_part}` : ""}`}
-                          secondary={o.clinical_indication}
-                        />
-                      ),
-                    },
-                    { header: "Impression", cell: (o: any) => (o.impression ? plainPreview(o.impression) : null) ?? <span className="text-muted-foreground">—</span> },
-                    { header: "Status", width: "w-[120px]", cell: (o: any) => <Badge variant="outline" className="text-xs capitalize">{o.status?.replace(/_/g, " ") ?? "—"}</Badge> },
-                    { header: "Ordered", width: "w-[110px]", className: "text-muted-foreground", cell: (o: any) => fmtDate(o.ordered_at) },
-                    { header: "", width: "w-[130px]", cell: (o: any) => (o.report || o.impression || o.findings)
-                        ? <ViewReportButton kind="scan" orderIds={[o.id]} variant="ghost" /> : null },
-                  ]}
-                />
-              </div>
-            </div>
+            <OrdersTab
+              data={data}
+              setRecordDetail={setRecordDetail}
+              setLabPanelOrder={setLabPanelOrder}
+              radOrders={radOrders}
+              setRadPanelOrder={setRadPanelOrder}
+              setRadPanelTab={setRadPanelTab}
+            />
           )}
 
           {/* ── Tab: Notes ── */}
           {mainTab === "notes" && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2" data-tour-id="notes-setting">
-                <Segmented size="sm" label="Outpatient or inpatient notes" value={noteSetting} onChange={(v) => { setNoteSetting(v); setNoteStay("all"); }}
-                  options={[{ value: "all", label: `Outpatient and inpatient (${encNotes.length})` },
-                    { value: "outpatient", label: `Outpatient (${encNotes.filter((n) => !isInpatientNote(n)).length})` },
-                    { value: "inpatient", label: `Inpatient (${encNotes.filter(isInpatientNote).length})` }]} />
-                {noteSetting === "inpatient" && noteStays.length > 0 && (
-                  <Select value={noteStay} onValueChange={setNoteStay}>
-                    <SelectTrigger className="h-8 w-auto min-w-[15rem] text-sm" aria-label="Which stay"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">Every stay ({noteStays.length})</SelectItem>
-                      {noteStays.map((s) => <SelectItem key={s.key} value={s.key}>{[stayDates(s), s.ward].filter(Boolean).join(", ")} ({s.n} note{s.n === 1 ? "" : "s"})</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex rounded-md border bg-muted p-0.5" role="tablist">
-                  {([
-                    ["all", "All notes", notesHere.length],
-                    ["doctor", "Doctors' notes", notesHere.filter((n: any) => !isNursingNote(n)).length],
-                    ["nursing", "Nurses' notes", notesHere.filter((n: any) => isNursingNote(n)).length],
-                  ] as const).map(([k, label, count]) => (
-                    <button key={k} type="button" role="tab" aria-selected={noteKind === k} onClick={() => setNoteKind(k)}
-                      className={cn("rounded px-3 py-1 text-xs font-medium transition-colors",
-                        noteKind === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>
-                      {label} <span className="tabular-nums opacity-80">{count}</span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" disabled={!patient?.mrn}
-                  onClick={() => patient?.mrn && printNotes(patient.mrn, { kind: noteKind === "all" ? undefined : noteKind, setting: noteSetting === "all" ? undefined : noteSetting,
-                    stay: noteSetting === "inpatient" && noteStay !== "all" ? noteStay : undefined })}>
-                  <Printer className="h-3 w-3" /> Print {noteSetting === "all" ? "" : `${noteSetting} `}{noteKind === "nursing" ? "nurses' notes" : noteKind === "doctor" ? "doctors' notes" : "notes"}
-                </Button>
-                {isDoctor && hasActiveEnc && (
-                  <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={() => setNoteOpen(true)}>
-                    <NotebookPen className="h-3 w-3" /> Add Progress Note
-                  </Button>
-                )}
-                </div>
-              </div>
-              {/* One row per note. The soap parse below preserves the old
-                  JSON-in-content convention for notes written before the
-                  structured columns existed. */}
-              <RecordTable
-                rows={notesHere.filter((n: any) => noteKind === "all" || (noteKind === "nursing") === isNursingNote(n))}
-                rowKey={(n: any, i: number) => n.id ?? i}
-                emptyIcon={<NotebookPen className="h-6 w-6" />}
-                emptyLabel={noteSetting === "all" ? "No progress notes yet" : `No ${noteSetting} notes`}
-                accent={(n: any) => (noteState(n) === "unsigned" ? "border-l-amber-500" : undefined)}
-                onRowClick={(n: any) => {
-                  const soap = noteSoap(n);
-                  setRecordDetail({
-                    title: `${n.care_setting ? (isInpatientNote(n) ? "Inpatient: " : "Outpatient: ") : ""}${isNursingNote(n) ? "nurse's" : "doctor's"} ${(n.note_type ?? "note").replace(/_/g, " ")} note`,
-                    actions: patient?.mrn ? (
-                      <div className="flex w-full flex-wrap gap-2">
-                        <NoteActions strong note={n} onChanged={() => setRecordDetail(null)} />
-                        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => printNotes(patient.mrn, { note: n.id })}>
-                          <Printer className="h-3.5 w-3.5" /> Print this note
-                        </Button>
-                        {n.encounter_id && (
-                          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => printNotes(patient.mrn, { encounter: n.encounter_id })}>
-                            <Printer className="h-3.5 w-3.5" /> Print all notes from this visit
-                          </Button>
-                        )}
-                      </div>
-                    ) : undefined,
-                    subtitle: `${fmtDateTime(n.created_at)} · ${n.author_name ?? "—"}`,
-                    icon: NotebookPen,
-                    badges: [
-                      n.signed_at
-                        ? { label: "Signed", tone: "success" as const }
-                        : noteState(n) === "hope" ? { label: "From Hope", tone: "info" as const }
-                        : { label: "Unsigned", tone: "warning" as const },
-                      ...(n.icd10_codes ?? []).map((c: string) => ({ label: c, tone: "info" as const })),
-                    ],
-                    blocks: [...(soap
-                      ? [
-                          { label: "Subjective", text: cleanNoteText(soap.subjective) },
-                          { label: "Objective", text: cleanNoteText(soap.objective) },
-                          { label: "Assessment", text: cleanNoteText(soap.assessment) },
-                          { label: "Plan", text: cleanNoteText(soap.plan) },
-                        ]
-                      : [{ label: "Note", text: cleanNoteText(n.content) }]),
-                      ...(n.addenda ?? []).filter((a: any) => a.kind !== "original").map((a: any) => ({ label: `Addendum, ${fmtDateTime(a.created_at)}${a.author_name ? `, ${a.author_name}` : ""}`, text: cleanNoteText(a.content) }))],
-                    sections: [{
-                      label: "Attribution",
-                      rows: [
-                        ["Author", n.author_name],
-                        ["Written", n.created_at ? fmtDateTime(n.created_at) : null],
-                        ["Stay on the ward", n.stay ? [stayDates(n.stay), n.stay.ward].filter(Boolean).join(", ") : null],
-                        ["Signed by", n.signed_by ? (n.signed_by_name ?? n.signed_by) : null],
-                        ["Signed at", n.signed_at ? fmtDateTime(n.signed_at) : null],
-                      ],
-                    }],
-                  });
-                }}
-                columns={[
-                  {
-                    header: "Type",
-                    width: "w-[140px]",
-                    cell: (n: any) => (
-                      <div className="space-y-0.5">
-                        <Badge variant="outline" className={cn("text-xs",
-                          isNursingNote(n) ? "border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300"
-                                           : "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300")}>
-                          {isNursingNote(n) ? "Nurse" : "Doctor"}
-                        </Badge>
-                        <div><SettingTag note={n} /></div>
-                        <div className="text-[11px] capitalize text-muted-foreground">{(n.note_type ?? "note").replace(/_/g, " ")}</div>
-                      </div>
-                    ),
-                  },
-                  {
-                    header: "Assessment",
-                    cell: (n: any) => {
-                      const soap = noteSoap(n);
-                      const preview = cleanNoteText(soap?.assessment || soap?.subjective || n.content || "");
-                      return (
-                        <CellStack
-                          primary={<span className="line-clamp-2 font-normal">{preview || "—"}</span>}
-                          secondary={n.icd10_codes?.length ? n.icd10_codes.join(" · ") : undefined}
-                          mono
-                        />
-                      );
-                    },
-                  },
-                  { header: "Author", width: "w-[150px]", className: "text-muted-foreground", cell: (n: any) => n.author_name ?? "—" },
-                  {
-                    header: "Signed",
-                    width: "w-[130px]",
-                    cell: (n: any) => n.signed_at
-                      ? <Badge variant="outline" className="gap-1 text-xs border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"><CheckCircle2 className="h-2.5 w-2.5" />Signed</Badge>
-                      : noteState(n) === "hope" ? <Badge variant="outline" className="text-xs">From Hope</Badge>
-                      : <Badge variant="outline" className="text-xs border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">Unsigned</Badge>,
-                  },
-                  { header: "", width: "w-[215px]", cell: (n: any) => <NoteActions note={n} /> },
-                  { header: "Date", width: "w-[150px]", className: "text-muted-foreground", cell: (n: any) => fmtDateTime(n.created_at) },
-                ]}
-              />
-            </div>
+            <NotesTab
+              noteSetting={noteSetting}
+              setNoteSetting={setNoteSetting}
+              setNoteStay={setNoteStay}
+              encNotes={encNotes}
+              noteStays={noteStays}
+              noteStay={noteStay}
+              notesHere={notesHere}
+              noteKind={noteKind}
+              setNoteKind={setNoteKind}
+              patient={patient}
+              isDoctor={isDoctor}
+              hasActiveEnc={hasActiveEnc}
+              setNoteOpen={setNoteOpen}
+              setRecordDetail={setRecordDetail}
+            />
           )}
 
           {/* ── Tab: Labs ── */}
           {mainTab === "labs" && (
-            <div className="space-y-3">
-              <p className="text-xs text-muted-foreground">Resulted lab orders with reference ranges</p>
-              {(data?.lab_orders ?? []).filter((o: any) => o.status === "resulted" || o.result_summary).length === 0 ? (
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
-                  <TrendingUp className="h-7 w-7 opacity-30" />No results yet
-                </div>
-              ) : (
-                <div className="overflow-x-auto rounded-xl border border-border">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-muted/40 border-b">
-                        {["Test","Result","Reference","Interp.","Date"].map(h => (
-                          <th key={h} className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(data?.lab_orders ?? []).filter((o: any) => o.result_summary || o.result_value).map((o: any) => {
-                        const ref = refRanges.find(r => r.test_name?.toLowerCase() === o.test_name?.toLowerCase());
-                        const val = parseFloat(o.result_value ?? o.result_summary ?? "");
-                        const isAbnormal = ref && !isNaN(val) && (val < (ref.normal_low ?? -Infinity) || val > (ref.normal_high ?? Infinity));
-                        return (
-                          <tr
-                            key={o.id}
-                            onClick={() => setLabPanelOrder(o)}
-                            className={cn("border-b last:border-0 cursor-pointer hover:bg-muted/40 transition-colors", isAbnormal && "bg-red-50/50")}
-                          >
-                            <td className="px-3 py-2 font-medium">{o.test_name}</td>
-                            <td className={cn("px-3 py-2 font-semibold", isAbnormal ? "text-red-700" : "text-green-700")}>
-                              {o.result_summary ?? o.result_value ?? "—"}
-                              {isAbnormal && <AlertTriangle className="inline ml-1 h-3 w-3 text-red-600" />}
-                            </td>
-                            <td className="px-3 py-2 text-xs text-muted-foreground">
-                              {ref ? `${ref.normal_low ?? "?"}–${ref.normal_high ?? "?"} ${ref.unit ?? ""}` : o.reference_range ?? "—"}
-                            </td>
-                            <td className="px-3 py-2">
-                              <Badge variant="outline" className="text-xs capitalize">{o.interpretation ?? "—"}</Badge>
-                            </td>
-                            <td className="px-3 py-2 text-xs text-muted-foreground">{fmtDate(o.resulted_at ?? o.ordered_at)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            <LabsTab data={data} refRanges={refRanges} setLabPanelOrder={setLabPanelOrder} />
           )}
 
           {/* ── Tab: Surgery ── */}
           {mainTab === "surgery" && (
-            <div className="space-y-3">
-              {theatreCases.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border py-12 text-center text-sm text-muted-foreground">
-                  <Scissors className="h-7 w-7 opacity-30" />No surgical cases
-                </div>
-              ) : (
-                <div className="overflow-x-auto rounded-xl border border-border">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-muted/40 border-b">
-                        {["Procedure","Theatre","Surgeon","Urgency","Status","Date"].map(h => (
-                          <th key={h} className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {theatreCases.map((c: any) => (
-                        <tr
-                          key={c.id}
-                          // The theatre panel renders the operative note,
-                          // anaesthetic record and post-op notes as documents.
-                          // They were previously crammed into value cells,
-                          // which is where an operative note reads worst.
-                          onClick={() => setTheatrePanelCase(c)}
-                          className="border-b last:border-0 cursor-pointer hover:bg-muted/40 transition-colors"
-                        >
-                          <td className="px-3 py-2 font-medium">{c.procedure_name}</td>
-                          <td className="px-3 py-2 text-muted-foreground">{c.theatre_name ?? "—"}</td>
-                          <td className="px-3 py-2 text-muted-foreground">{c.surgeon_id ?? "—"}</td>
-                          <td className="px-3 py-2">
-                            <Badge variant="outline" className="text-xs capitalize">{c.urgency}</Badge>
-                          </td>
-                          <td className="px-3 py-2">
-                            <Badge variant="outline" className="text-xs capitalize">{c.status?.replace(/_/g," ")}</Badge>
-                          </td>
-                          <td className="px-3 py-2 text-xs text-muted-foreground">{fmtDate(c.scheduled_date)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+            <SurgeryTab theatreCases={theatreCases} setTheatrePanelCase={setTheatrePanelCase} />
           )}
         </main>
 

@@ -27,8 +27,15 @@ def nights_between(start: dt.datetime, end: dt.datetime) -> int:
     in the bed they moved from) is no night yet."""
     if end < start:
         return 0
+    if _every_24h():                     # Settings > Hospital rules: 1 up to 24 hours, then 2, and so on
+        return max(1, -(-int((end - start).total_seconds()) // 86400))
     a, b = start.astimezone(LAGOS), end.astimezone(LAGOS)
     return max(1, (b.date() - a.date()).days + (1 if b.hour >= 12 else 0))
+
+
+def _every_24h() -> bool:
+    from src.services.hospital_settings import get as setting
+    return setting("bed_night_rule") == "every_24h"
 
 
 def nursing_days(start: dt.datetime, end: dt.datetime) -> int:
@@ -40,6 +47,8 @@ def night_starts(start: dt.datetime, nights: int) -> dt.datetime:
     """When the night after so many nights begins: the start itself, or 12 noon that many days later."""
     if not nights:
         return start
+    if _every_24h():
+        return start + dt.timedelta(days=nights)
     return dt.datetime.combine(start.astimezone(LAGOS).date() + dt.timedelta(days=nights), dt.time(12), LAGOS)
 
 
