@@ -134,3 +134,36 @@ def test_no_company_means_the_main_company(conn):
     conn.cursor().execute("UPDATE royan_companies SET is_main = (code = 'SCANCARE')")
     co.clear_cache()
     assert q1(conn, "SELECT royan_main_company() AS c")["c"] == "SCANCARE" and co.main_code() == "SCANCARE"
+
+
+def test_a_company_added_in_settings_bills_on_its_own(conn, make):
+    """Add company: into the main company's books with the main numbers, or its own numbers; checked as it is added."""
+    from src.routers.billing_hospital import _generate_bill_number, _generate_receipt_number, create_coverage_bill
+    co.create_company(conn, {"code": "EYE", "name": "Eye Clinic", "short_name": "Eye", "kind": "clinic", "letterhead_of": "ROYAN"}, "test")
+    assert co.get("EYE")["code"] == "EYE" and co.books_code("EYE") is None and co.letterhead("EYE")["code"] == "ROYAN"
+    assert _generate_bill_number("EYE").startswith("RHB-")                     # no prefixes: the main company's numbers
+    co.create_company(conn, {"code": "DENTAL", "name": "Dental Clinic", "bill_prefix": "DNB", "receipt_prefix": "DNR"}, "test")
+    first, second = _generate_bill_number("DENTAL"), _generate_bill_number("DENTAL")
+    assert first.startswith("DNB-") and first.endswith("000001") and second.endswith("000002")
+    assert _generate_receipt_number("DENTAL").startswith("DNR-")
+    p = make.patient()
+    bill = create_coverage_bill(make.visit(p), p, [{"description": "Scaling", "quantity": 1, "unit_price": 2000}],
+                                make.user(("cashier",)), entity="DENTAL")
+    assert bill["bill"]["bill_number"].startswith("DNB-") and bill["bill"]["entity"] == "DENTAL"
+    for bad in ({"code": "EYE", "name": "Again"}, {"code": "x", "name": "Bad code"}, {"code": "SKIN", "name": "Skin", "bill_prefix": "DNB", "receipt_prefix": "SKR"},
+                {"code": "SKIN", "name": "Skin", "bill_prefix": "SKB"}, {"code": "SKIN", "name": "Skin", "own_books": True, "books_code": "SKN"},
+                {"code": "SKIN", "name": "Skin", "letterhead_of": "UROLOGY"}):
+        with pytest.raises(co.CompanyError):
+            co.create_company(conn, bad, "test")
+
+
+def test_a_company_with_its_own_books(conn):
+    from src.fin.context import system_context
+    from src.fin import company_access
+    if not q1(conn, "SELECT 1 AS x FROM fin_legal_entities LIMIT 1"):
+        pytest.skip("Roy Books is not set up on this database")
+    co.create_company(conn, {"code": "PHYSIO", "name": "Physio Centre", "own_books": True, "books_code": "PHY",
+                             "bill_prefix": "PHB", "receipt_prefix": "PHR"}, "test", system_context(conn))
+    ent = q1(conn, "SELECT id FROM fin_legal_entities WHERE code = 'PHY'")
+    assert ent and q1(conn, "SELECT 1 AS x FROM fin_accounts WHERE legal_entity_id = %s LIMIT 1", (ent["id"],))
+    assert co.books_code("PHYSIO") == "PHY" and "PHY" in company_access.books_companies() and "CLF" not in company_access.books_companies()

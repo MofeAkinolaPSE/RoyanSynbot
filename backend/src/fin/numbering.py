@@ -89,6 +89,13 @@ def next_bill_number_preview(conn, entity_id: str) -> str:
     """The number the next hospital bill of this company will take - RHB-YYYY-nnnnnn (Royan) or SCB-YYYY-nnnnnn
     (Scancare), the same series generate_bill_number() / generate_scancare_bill_number() issue. Nothing is reserved."""
     code = (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code")
+    from src.services import companies
+    co = companies.get(code)
+    if code not in ("RHL", "SCN", "CLF") and co.get("books_code") == code and co.get("bill_prefix"):
+        # a company added in Settings › Hospital identity numbers its bills with its own prefix (royan_next_bill_number)
+        n = (q1(conn, "SELECT last_no FROM royan_bill_counters WHERE prefix=%s", (co["bill_prefix"],)) or {}).get("last_no") or 0
+        y = q1(conn, "SELECT to_char(now() AT TIME ZONE 'Africa/Lagos', 'YYYY') AS y")["y"]
+        return f"{co['bill_prefix']}-{y}-{int(n) + 1:06d}"
     seq, prefix = {"SCN": ("scancare_bill_seq", "SCB"), "CLF": ("urology_bill_seq", "URB")}.get(code, ("royan_bill_seq", "RHB"))
     if not q1(conn, "SELECT to_regclass(%s) AS r", (f"public.{seq}",))["r"]:
         return next_preview(conn, entity_id, "SALES_INVOICE")

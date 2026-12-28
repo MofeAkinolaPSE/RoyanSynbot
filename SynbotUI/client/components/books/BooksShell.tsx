@@ -9,6 +9,7 @@ import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useBooks } from "./kit";
 import { DrillProvider } from "./lineage";
 import { GoLiveButton } from "./GoLiveButton";
+import { useIdentity } from "@/lib/identity";
 
 const NAV = [
   { to: "/finance/books", label: "Control Tower", end: true, tour: "books-nav-control-tower" },
@@ -33,6 +34,13 @@ export const COMPANIES = [
   // The Clinical Follow-up module keeps its own books: its service charges post here, never mixed with RHL/SCN.
   { code: "CLF", label: "Urology", books: "Urology Books" },
 ];
+
+/** The companies with books of their own, from Settings › Hospital identity (COMPANIES until it loads). */
+export function useBooksCompanies() {
+  const { companies, running, company } = useIdentity();
+  const list = companies.filter((c) => c.books_code).map((c) => ({ code: c.books_code as string, label: c.name, books: c.is_main ? "Roy Books" : `${c.short_name} Books` }));
+  return { list: list.length ? list : COMPANIES, gated: company(running("urology")).books_code ?? "CLF" };
+}
 
 export function currentCompany(): string {
   try { return localStorage.getItem("roy_books_entity") || "RHL"; } catch { return "RHL"; }
@@ -64,7 +72,8 @@ function CompanySwitch({ open }: { open?: string[] }) {
     staleTime: 300_000,
   });
   const clfAllowed = !!cf?.granted;
-  const companies = COMPANIES.filter((c) => (c.code === "CLF" ? clfAllowed : !open || open.includes(c.code)));
+  const { list: all, gated } = useBooksCompanies();
+  const companies = all.filter((c) => (c.code === gated ? clfAllowed : !open || open.includes(c.code)));
   useEffect(() => {
     if (wanted && wanted !== currentCompany()) switchTo(wanted);
     if (wanted) { params.delete("company"); setParams(params, { replace: true }); }
@@ -92,7 +101,8 @@ function CompanySwitch({ open }: { open?: string[] }) {
 /** Frame shared by every Roy Books screen: title, company, open period, section nav. */
 export function BooksShell({ title, subtitle, actions, children }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode }) {
   const { data: ctx } = useBooks<any>(["context"], "/context");
-  const company = COMPANIES.find((c) => c.code === (ctx?.entity?.code ?? currentCompany())) ?? COMPANIES[0];
+  const { list: booksCos } = useBooksCompanies();
+  const company = booksCos.find((c) => c.code === (ctx?.entity?.code ?? currentCompany())) ?? booksCos[0];
   const period = ctx?.period;
   return (
     <DrillProvider>

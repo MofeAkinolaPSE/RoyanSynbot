@@ -486,51 +486,38 @@ def go_live(conn, ctx, cutover: dt.date) -> Dict[str, Any]:
     return out
 
 
-def ensure_scancare(conn, ctx, cutover: Optional[dt.date] = None) -> Dict[str, Any]:
-    """Scancare (imaging) is a separate business with its own books: its own chart (the hospital template), bank and
-    cash accounts, fiscal years, and the same go-live date as Royan. Hospital bills marked SCANCARE (every scan) post
-    here - invoice, receipt, the patient's account in Scancare's ledger, Scancare's P&L and balance sheet."""
+def ensure_company_books(conn, ctx, books_code: str, name: str, cutover: Optional[dt.date] = None) -> Dict[str, Any]:
+    """A company with books of its own (Scancare, Urology, or one added in Settings › Hospital identity): its own chart
+    (the hospital template), bank and cash accounts, fiscal years, and the main company's go-live date. Its bills post
+    here - invoice, receipt, the patient's account in its ledger, its own P&L and balance sheet."""
     from src.fin import setup
     from src.fin import periods
+    from src.fin.context import system_context
+    ctx = ctx or system_context(conn)
     ctx.require("finance.settings.edit")
     org = q1(conn, "SELECT o.code, o.name FROM fin_organizations o JOIN fin_legal_entities e ON e.organization_id=o.id ORDER BY e.created_at LIMIT 1")
-    ent = setup.ensure_entity(conn, org_code=org["code"], org_name=org["name"], entity_code="SCN", entity_name="Scancare")
+    ent = setup.ensure_entity(conn, org_code=org["code"], org_name=org["name"], entity_code=books_code, entity_name=name)
     created = not q1(conn, "SELECT 1 FROM fin_accounts WHERE legal_entity_id=%s LIMIT 1", (ent["id"],))
     if created:
         ex(conn, "SELECT fin_seed_hospital_template(%s, %s)", (ent["id"], (cutover or dt.date.today()).year))
-    royan_cut = q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (ctx.entity_id,))["cutover_date"]
-    cut = cutover or royan_cut or dt.date.today()
+    main_cut = (q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (ctx.entity_id,)) or {}).get("cutover_date")
+    cut = cutover or main_cut or dt.date.today()
     ex(conn, "UPDATE fin_settings SET cutover_date=COALESCE(cutover_date, %s) WHERE legal_entity_id=%s", (cut, ent["id"]))
     for y in (cut.year, cut.year + 1):
         if not q1(conn, "SELECT 1 FROM fin_fiscal_years WHERE legal_entity_id=%s AND start_date=%s", (ent["id"], dt.date(y, 1, 1))):
-            from src.fin.context import system_context
             periods.create_fiscal_year(conn, system_context(conn, entity_id=str(ent["id"]), actor=ctx.actor_id), dt.date(y, 1, 1))
-    audit.record(conn, ctx, "COMPANY_SET_UP", "legal_entity", ent["id"], ref="Scancare", metadata={"created": created, "cutover": str(cut)})
-    return {"entity_id": str(ent["id"]), "code": "SCN", "name": "Scancare", "created": created, "cutover": cut}
+    audit.record(conn, ctx, "COMPANY_SET_UP", "legal_entity", ent["id"], ref=name, metadata={"created": created, "cutover": str(cut)})
+    return {"entity_id": str(ent["id"]), "code": books_code, "name": name, "created": created, "cutover": cut}
+
+
+def ensure_scancare(conn, ctx, cutover: Optional[dt.date] = None) -> Dict[str, Any]:
+    """Scancare (imaging) is a separate business with its own books. Hospital bills marked SCANCARE (every scan) post here."""
+    return ensure_company_books(conn, ctx, "SCN", "Scancare", cutover)
 
 
 def ensure_clinical_entity(conn, ctx, cutover: Optional[dt.date] = None) -> Dict[str, Any]:
-    """The Clinical Follow-up module keeps its OWN books (its money is neither Royan's nor Scancare's). This sets up
-    the 'CLF' legal entity with its own chart (the hospital template), fiscal years and settings, so the module's
-    service charges, payments and receivables post into a separate set of books that Roy Books shows as its own
-    company - never lumped in with RHL or SCN."""
-    from src.fin import setup
-    from src.fin import periods
-    ctx.require("finance.settings.edit")
-    org = q1(conn, "SELECT o.code, o.name FROM fin_organizations o JOIN fin_legal_entities e ON e.organization_id=o.id ORDER BY e.created_at LIMIT 1")
-    ent = setup.ensure_entity(conn, org_code=org["code"], org_name=org["name"], entity_code="CLF", entity_name="Urology")
-    created = not q1(conn, "SELECT 1 FROM fin_accounts WHERE legal_entity_id=%s LIMIT 1", (ent["id"],))
-    if created:
-        ex(conn, "SELECT fin_seed_hospital_template(%s, %s)", (ent["id"], (cutover or dt.date.today()).year))
-    royan_cut = q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (ctx.entity_id,))["cutover_date"]
-    cut = cutover or royan_cut or dt.date.today()
-    ex(conn, "UPDATE fin_settings SET cutover_date=COALESCE(cutover_date, %s) WHERE legal_entity_id=%s", (cut, ent["id"]))
-    for y in (cut.year, cut.year + 1):
-        if not q1(conn, "SELECT 1 FROM fin_fiscal_years WHERE legal_entity_id=%s AND start_date=%s", (ent["id"], dt.date(y, 1, 1))):
-            from src.fin.context import system_context
-            periods.create_fiscal_year(conn, system_context(conn, entity_id=str(ent["id"]), actor=ctx.actor_id), dt.date(y, 1, 1))
-    audit.record(conn, ctx, "COMPANY_SET_UP", "legal_entity", ent["id"], ref="Urology", metadata={"created": created, "cutover": str(cut)})
-    return {"entity_id": str(ent["id"]), "code": "CLF", "name": "Urology", "created": created, "cutover": cut}
+    """Urology (the Clinical Follow-up module, CLF) keeps its own books: its money is neither Royan's nor Scancare's."""
+    return ensure_company_books(conn, ctx, "CLF", "Urology", cutover)
 
 
 # Where each kind of record comes from and which dates it covers - so finance can see what is in the system and where

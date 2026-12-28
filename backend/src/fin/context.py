@@ -120,10 +120,10 @@ def build_context(request: Request, conn) -> FinContext:
     # Whose books: Royan's and Scancare's are given person by person on User Access (client, 17 Dec 2026).
     from src.fin import company_access
     mine = company_access.allowed(conn, actor, roles)
-    entity = resolve_entity(conn, request.headers.get("X-Legal-Entity") or (None if "RHL" in mine or not mine else mine[0]))
+    entity = resolve_entity(conn, request.headers.get("X-Legal-Entity") or (None if company_access.main_books() in mine or not mine else mine[0]))
     code = (q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity,)) or {}).get("code")
-    if code in company_access.COMPANIES and code not in mine:
-        raise FinError("PERMISSION_DENIED", f"{'Scancare' if code == 'SCN' else 'Royan Hospital'}'s books are not open to your account. "
+    if code in company_access.books_companies() and code not in mine:
+        raise FinError("PERMISSION_DENIED", f"{_co_name(code)}'s books are not open to your account. "
                                             "An admin can open them on User Access.", {"entity": code, "allowed": mine})
     # The Clinical Follow-up company (CLF) is a gated module: its books are only visible to users who hold the
     # per-user clinical grant — admin is NOT exempt, exactly as in the module itself. Without the grant, requesting
@@ -143,3 +143,8 @@ def build_context(request: Request, conn) -> FinContext:
 def system_context(conn, entity_id: Optional[str] = None, actor: str = "system") -> FinContext:
     """For postings triggered by hospital operations (billing, cashier, pharmacy)."""
     return FinContext(actor, actor, ["admin"], entity_id or resolve_entity(conn, None), {"*"}, uuid.uuid4().hex[:16])
+
+
+def _co_name(books_code: Optional[str]) -> str:
+    from src.services import companies
+    return companies.get(books_code)["name"]

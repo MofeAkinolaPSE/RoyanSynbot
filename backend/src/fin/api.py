@@ -87,7 +87,7 @@ def get_context(request: Request):
         ent = q1(conn, """SELECT e.id, e.code, e.name, e.base_currency, e.fiscal_year_start_month, o.name AS organization
                           FROM fin_legal_entities e JOIN fin_organizations o ON o.id=e.organization_id WHERE e.id=%s""", (ctx.entity_id,))
         return {"entity": ent, "entities": [e for e in q(conn, "SELECT id, code, name FROM fin_legal_entities WHERE status='ACTIVE' ORDER BY name")
-                             if e["code"] not in company_access.COMPANIES or e["code"] in company_access.allowed(conn, ctx.actor_id, ctx.roles)],
+                             if e["code"] not in company_access.books_companies() or e["code"] in company_access.allowed(conn, ctx.actor_id, ctx.roles)],
                 "user": {"id": ctx.actor_id, "name": ctx.actor_name, "roles": ctx.roles},
                 "permissions": sorted(ctx.permissions), "period": periods.current_period(conn, ctx.entity_id),
                 "settings": setup.get_settings(conn, ctx.entity_id),
