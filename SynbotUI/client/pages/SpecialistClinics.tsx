@@ -1,6 +1,7 @@
 import { Mrn } from "@/components/shared/Mrn";
 import { DepartmentHistory } from "@/components/shared/DepartmentHistory";
 import { SpecialistClinicDashboard } from "@/components/clinics/SpecialistClinicDashboard";
+import { ClinicForm, ClinicTemplatesTab } from "@/components/clinics/ClinicTemplates";
 import { useState, useRef } from "react";
 import { motionTransitions } from "@/lib/motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -83,105 +84,6 @@ const SPECIALTY_COLORS: Record<string, string> = {
 
 type AppTab = "clinic" | "history" | "templates" | "notes" | "write";
 
-// ── Dynamic field renderer ────────────────────────────────────────────────
-function FieldInput({
-  field,
-  value,
-  onChange,
-}: {
-  field: any;
-  value: any;
-  onChange: (key: string, val: any) => void;
-}) {
-  const { key, label, type, options } = field;
-  if (type === "textarea") {
-    return (
-      <div>
-        <Label className="text-xs mb-1 block">{label}</Label>
-        <Textarea
-          value={value ?? ""}
-          onChange={e => onChange(key, e.target.value)}
-          className="text-sm min-h-[64px]"
-          placeholder={label}
-        />
-      </div>
-    );
-  }
-  if (type === "boolean") {
-    return (
-      <div className="flex items-center gap-3">
-        <Label className="text-xs flex-1">{label}</Label>
-        <Switch
-          checked={!!value}
-          onCheckedChange={v => onChange(key, v)}
-        />
-      </div>
-    );
-  }
-  if (type === "select" && options) {
-    return (
-      <div>
-        <Label className="text-xs mb-1 block">{label}</Label>
-        <Select value={value ?? ""} onValueChange={v => onChange(key, v)}>
-          <SelectTrigger className="h-9 text-sm"><SelectValue placeholder={label} /></SelectTrigger>
-          <SelectContent>
-            {(options as string[]).map(o => (
-              <SelectItem key={o} value={o}>{o}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-    );
-  }
-  return (
-    <div>
-      <Label className="text-xs mb-1 block">{label}</Label>
-      <Input
-        type={type === "number" ? "number" : "text"}
-        value={value ?? ""}
-        onChange={e => onChange(key, type === "number" ? Number(e.target.value) : e.target.value)}
-        className="h-9 text-sm"
-        placeholder={label}
-      />
-    </div>
-  );
-}
-
-// ── Template card ─────────────────────────────────────────────────────────
-function TemplateCard({
-  tmpl,
-  onWrite,
-}: {
-  tmpl: any;
-  onWrite: (tmpl: any) => void;
-}) {
-  const color = SPECIALTY_COLORS[tmpl.specialty] ?? SPECIALTY_COLORS.general;
-  return (
-    <Card className="hover:shadow-md transition-shadow">
-      <CardContent className="pt-4 pb-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-1">
-              <Badge variant="outline" className={`text-xs ${color}`}>
-                {SPECIALTY_LABELS[tmpl.specialty] ?? tmpl.specialty}
-              </Badge>
-            </div>
-            <p className="text-sm font-semibold">{tmpl.template_name}</p>
-            {tmpl.default_order_sets?.length > 0 && (
-              <p className="text-xs text-muted-foreground mt-1 truncate">
-                Orders: {(tmpl.default_order_sets as string[]).join(" · ")}
-              </p>
-            )}
-          </div>
-          <Button size="sm" variant="outline" className="shrink-0" onClick={() => onWrite(tmpl)}>
-            <Edit3 className="h-3.5 w-3.5 mr-1.5" /> Write Note
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 // ── Note writer ───────────────────────────────────────────────────────────
 function NoteWriter({
   template,
@@ -231,8 +133,8 @@ function NoteWriter({
       specialty:    template.specialty,
       note_data:    noteData,
       icd10_codes:  icd10 ? icd10.split(",").map(s => s.trim()).filter(Boolean) : undefined,
-      assessment:   noteData.assessment,
-      plan:         noteData.plan,
+      assessment:   noteData.assessment ?? noteData.diagnosis,
+      plan:         noteData.plan ?? noteData.treatment_and_medications,
     }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["specialist-notes"] });
@@ -245,14 +147,16 @@ function NoteWriter({
   const setField = (key: string, val: any) => setNoteData(prev => ({ ...prev, [key]: val }));
 
   const fields: any[] = template.fields ?? [];
+  const missing = fields.filter((f: any) => f.required && f.type !== "section" && (noteData[f.key] === undefined || noteData[f.key] === "")).map((f: any) => f.label);
+  const codes = icd10.split(",").map(s => s.trim()).filter(Boolean);
+  const flipCode = (c: string) => setIcd10((codes.includes(c) ? codes.filter(x => x !== c) : [...codes, c]).join(", "));
 
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 pb-2 border-b">
-        <Badge variant="outline" className={`${SPECIALTY_COLORS[template.specialty] ?? ""} text-xs`}>
-          {SPECIALTY_LABELS[template.specialty]}
-        </Badge>
         <span className="text-sm font-medium">{template.template_name}</span>
+        {template.about && <span className="text-xs text-muted-foreground">· {template.about}</span>}
+        {template.follow_up_weeks ? <Badge variant="outline" className="ml-auto text-xs">Usual follow-up {template.follow_up_weeks} wk</Badge> : null}
       </div>
 
       <div className="space-y-2">
@@ -309,17 +213,24 @@ function NoteWriter({
       <div>
         <Label className="text-xs">ICD-10 Codes (comma-separated)</Label>
         <Input value={icd10} onChange={e => setIcd10(e.target.value)} className="h-9" placeholder="I10, J45.0" />
+        {template.diagnoses?.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {(template.diagnoses as { code: string; label: string }[]).map(d => (
+              <Button key={`${d.code}-${d.label}`} type="button" size="sm" variant={codes.includes(d.code) ? "default" : "outline"} className="h-7 px-2 text-xs"
+                title={d.code} onClick={() => d.code && flipCode(d.code)}>{d.label}{d.code ? ` (${d.code})` : ""}</Button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="max-h-[400px] overflow-y-auto space-y-3 pr-1">
-        {fields.map((f: any) => (
-          <FieldInput key={f.key} field={f} value={noteData[f.key]} onChange={setField} />
-        ))}
+      <div className="max-h-[60vh] overflow-y-auto pr-1">
+        <ClinicForm fields={fields} data={noteData} onChange={setField} />
       </div>
+      {missing.length > 0 && <p className="text-xs text-destructive">Still to fill in: {missing.join(", ")}</p>}
 
       {template.default_order_sets?.length > 0 && (
         <div className="rounded-lg bg-muted/50 p-3">
-          <p className="text-xs font-medium text-muted-foreground mb-1.5">Default Order Sets</p>
+          <p className="text-xs font-medium text-muted-foreground mb-1.5">Usual tests and scans for this clinic (order them from the consultation)</p>
           <div className="flex flex-wrap gap-1.5">
             {(template.default_order_sets as string[]).map(o => (
               <Badge key={o} variant="secondary" className="text-xs">{o}</Badge>
@@ -333,7 +244,7 @@ function NoteWriter({
         <Button
           size="sm"
           onClick={() => submitMut.mutate()}
-          disabled={submitMut.isPending || !selectedPatient}
+          disabled={submitMut.isPending || !selectedPatient || missing.length > 0}
         >
           <Save className="h-3.5 w-3.5 mr-1.5" />
           {submitMut.isPending ? "Saving…" : "Save Note"}
@@ -457,32 +368,9 @@ function NotesTab() {
 
 // ── Main page ─────────────────────────────────────────────────────────────
 export default function SpecialistClinics() {
-  const { toast } = useToast();
-  const qc        = useQueryClient();
 
   const [tab,           setTab]          = useState<AppTab>("clinic");
-  const [filterSpec,    setFilterSpec]   = useState("all");
   const [activeTemplate, setActiveTemplate] = useState<any>(null);
-  const [showSeeded,    setShowSeeded]   = useState(false);
-
-  const { data: tplData, isFetching: tplLoading, refetch: refetchTpl } = useQuery({
-    queryKey: ["specialist-templates", filterSpec],
-    queryFn:  () => api.specialist.listTemplates(filterSpec !== "all" ? filterSpec : undefined),
-  });
-  const templates = tplData?.templates ?? [];
-
-  const seedMut = useMutation({
-    mutationFn: () => api.specialist.seedTemplates(),
-    onSuccess: (res) => {
-      qc.invalidateQueries({ queryKey: ["specialist-templates"] });
-      setShowSeeded(true);
-      toast({
-        title: "Templates seeded",
-        description: `${res.inserted?.length ?? 0} inserted, ${res.skipped?.length ?? 0} already existed.`,
-      });
-    },
-    onError: (e: any) => toast({ variant: "destructive", title: "Seed failed", description: e?.message }),
-  });
 
   const handleWriteDone = () => {
     setActiveTemplate(null);
@@ -492,7 +380,7 @@ export default function SpecialistClinics() {
   const tabs: { key: AppTab; label: string; icon: React.ElementType }[] = [
     { key: "clinic",    label: "Clinic dashboard & queue", icon: Stethoscope },
     { key: "history",   label: "History",                  icon: History },
-    { key: "templates", label: "Note templates",           icon: Layers },
+    { key: "templates", label: "Clinic templates",         icon: Layers },
     { key: "notes",     label: "Clinic notes",             icon: FileText },
   ];
 
@@ -504,19 +392,6 @@ export default function SpecialistClinics() {
         <div>
           <h1 className="text-xl font-bold tracking-tight">Specialist Clinics</h1>
           <p className="text-sm text-muted-foreground">Everybody in a clinic on one list, or one clinic at a time. They are on the OPD queue too.</p>
-        </div>
-        <div className="flex gap-2">
-          {tab === "templates" && templates.length === 0 && !tplLoading && (
-            <Button size="sm" variant="outline" onClick={() => seedMut.mutate()} disabled={seedMut.isPending}>
-              <BookOpen className="h-4 w-4 mr-1.5" />
-              {seedMut.isPending ? "Seeding…" : "Seed Built-in Templates"}
-            </Button>
-          )}
-          {showSeeded && (
-            <Badge className="bg-green-100 text-green-700 border border-green-200">
-              <CheckCircle2 className="h-3 w-3 mr-1" /> 14 templates loaded
-            </Badge>
-          )}
         </div>
       </div>
 
@@ -539,42 +414,7 @@ export default function SpecialistClinics() {
       </div>
 
       {tab === "templates" && (
-        <div className="space-y-3">
-          {/* Specialty filter */}
-          <div className="flex flex-wrap gap-1.5">
-            {["all", ...SPECIALTIES].map(s => (
-              <button
-                key={s}
-                onClick={() => setFilterSpec(s)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                  filterSpec === s
-                    ? "bg-primary text-primary-foreground"
-                    : `border ${SPECIALTY_COLORS[s] ?? "bg-muted text-muted-foreground border-border"} hover:opacity-80`
-                }`}
-              >
-                {s === "all" ? "All Specialties" : SPECIALTY_LABELS[s]}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex justify-end">
-            <Button size="sm" variant="outline" onClick={() => refetchTpl()} disabled={tplLoading}>
-              <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${tplLoading ? "animate-spin" : ""}`} /> Refresh
-            </Button>
-          </div>
-
-          {templates.length === 0 && !tplLoading && (
-            <div className="text-center py-12 text-sm text-muted-foreground">
-              No templates found. Click <strong>Seed Built-in Templates</strong> to load all 14 specialty templates.
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {templates.map((t: any) => (
-              <TemplateCard key={t.id} tmpl={t} onWrite={(tmpl) => { setActiveTemplate(tmpl); setTab("write" as AppTab); }} />
-            ))}
-          </div>
-        </div>
+        <ClinicTemplatesTab onWrite={(tmpl) => { setActiveTemplate(tmpl); setTab("write" as AppTab); }} />
       )}
 
       {(tab as string) === "write" && activeTemplate && (

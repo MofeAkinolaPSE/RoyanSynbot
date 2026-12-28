@@ -583,12 +583,13 @@ route: /hospital/specialist
 roles: admin, ops, nurse, doctor, management
 keywords: specialist clinic, specialist note, specialty template, cardiology clinic, urology clinic, specialist consultation, clinic template, clinic queue, clinic dashboard, who is waiting in the clinic
 
-Tabs: **Clinic dashboard & queue**, **Note templates**, **Clinic notes**.
+Tabs: **Clinic dashboard & queue**, **History**, **Clinic templates**, **Clinic notes**.
 - Clinics with patients today are tabs with their count; any other clinic is in **Another clinic…**. The front desk sends patients here by choosing **Specialist clinic** and the clinic.
 - Six numbers: waiting, with the doctor, after the doctor (results, pharmacy, cashier), seen today, longest wait (with the average) and owed now.
 - Each row shows ticket, stage, doctor and room, time waiting and amount owed, with the **Next step** done here: **Vitals**, **Doctor**, **Review results**, **At cashier**, **Discharge**.
 - The patient is also on Queue & Flow, with a badge (e.g. **Specialist: Urology**).
-- Structured notes by specialty: choose the specialty and patient, then **Write Note**.
+- **Clinic templates**: each clinic's note form. **Write note** on a template, choose the patient and visit, fill in the sections (numbers outside the normal range show H or L), press the common diagnoses to add their ICD-10 codes, and **Save Note**; fields marked * must be filled in. The usual tests and scans are listed to order from the consultation.
+- **Add a clinic template** (doctors, management, admin): from Roy's library of 22 specialties (urology, general surgery, physician, cardiology, kidney, gastroenterology, diabetes and endocrine, chest, neurology, mental health, paediatrics, gynaecology, fertility, orthopaedics, ENT, eye, skin, dental, physiotherapy, oncology, sickle cell and haematology, general practice), a copy of one the hospital has, or blank. **Change template**: rename it, say what it is for and the usual follow-up, drag fields into order, change a field's kind (short text, paragraph, number with unit and normal range, yes/no, one or any of a list, date, 0-10 scale, right/left, section heading), mark it must be filled in, add a hint, bring in a whole section from another template, list the usual tests and scans and the common diagnoses, and **Preview the form**. **Back to the library's version** undoes the changes of one added from the library. Notes already written keep what they recorded.
 
 ## MCH / OB-GYN (antenatal, delivery, newborn)
 id: mch
