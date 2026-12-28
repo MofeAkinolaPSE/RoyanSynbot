@@ -2,7 +2,14 @@
 
 Each setting is listed here once, with its choices and its default. The default is what Royan runs today, so a server
 that never opens Settings keeps behaving exactly as before. The chosen value is kept in royan_billing_settings (key,
-value), which every server already has. Code asks get("key"); admins change values on the Settings page.
+value), which every server already has. Code asks get("key"); admins change values on Settings > Hospital rules.
+
+Keeping the list manageable as it grows (user, 28 Dec 2026):
+- every setting sits in one of the fixed CATEGORIES below; a new category is a deliberate change, not a whim;
+- a two-way rule is a switch: its label says what "on" means ("Lock a nurses' note once it is signed"), and "off"
+  says the other way in one line. Only a rule with three or more ways is a dropdown;
+- before adding a setting, ask whether hospitals really differ on it. If every hospital wants it, it is simply how Roy
+  works; if it is a hospital's own list (prices, HMOs, templates), it is data, not a setting.
 
 To add a setting: add it to SETTINGS, read it with get() where the rule lives, and test both choices.
 """
@@ -12,35 +19,38 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+CATEGORIES: List[Dict[str, str]] = [
+    {"name": "Billing and prices", "about": "Who pays what, and at which prices."},
+    {"name": "Clinical", "about": "Notes, orders and results."},
+    {"name": "Ward and admissions", "about": "Beds, nights and nursing on the ward."},
+    {"name": "Pharmacy", "about": "Dispensing, stock and returns."},
+    {"name": "Laboratory and radiology", "about": "Tests, scans and their results."},
+    {"name": "Front desk", "about": "Registration, the queue and appointments."},
+]
+
 SETTINGS: Dict[str, Dict[str, Any]] = {
     "hmo_member_paying_privately": {
-        "group": "Billing",
-        "label": "An HMO member who pays for a visit themselves",
-        "help": "When a patient with an HMO pays for this visit privately, which prices are on their bill.",
-        "choices": [
-            ("own_list", "Our own list prices, like any private patient"),
-            ("hmo_price", "The prices their HMO agreed with us"),
-        ],
+        "group": "Billing and prices",
+        "label": "An HMO member paying for a visit themselves pays their HMO's prices",
+        "help": "Off: they pay our own list prices, like any private patient.",
+        "choices": [("hmo_price", "Their HMO's prices"), ("own_list", "Our own list prices")],
+        "on": "hmo_price",
         "default": "own_list",          # Royan, from 26 Dec 2026 (17 to 26 Dec it was the HMO's prices)
     },
     "signed_nursing_note": {
-        "group": "Clinical notes",
-        "label": "A nurses' note once it is signed",
-        "help": "Whether a signed nurses' note can still have its words changed. The earlier words are always kept.",
-        "choices": [
-            ("locked", "Locked: anything more goes in an addendum under it"),
-            ("editable", "Nurses can still change it, and it is signed again"),
-        ],
+        "group": "Clinical",
+        "label": "Lock a nurses' note once it is signed",
+        "help": "Anything more goes in an addendum under it. Off: nurses can still change it, and it is signed again. The earlier words are always kept.",
+        "choices": [("locked", "Locked"), ("editable", "Still editable")],
+        "on": "locked",
         "default": "locked",            # Royan, from 23 Dec 2026
     },
     "bed_night_rule": {
-        "group": "Ward",
-        "label": "When a new night in a bed is charged",
-        "help": "The first night is charged as soon as the patient is in the bed. This says when the next ones start.",
-        "choices": [
-            ("noon", "At every 12 noon after the day of admission"),
-            ("every_24h", "Every 24 hours from the time of admission"),
-        ],
+        "group": "Ward and admissions",
+        "label": "Charge each new bed night at 12 noon",
+        "help": "The first night is charged as soon as the patient is in the bed. Off: a new night every 24 hours from the time of admission.",
+        "choices": [("noon", "At every 12 noon"), ("every_24h", "Every 24 hours")],
+        "on": "noon",
         "default": "noon",              # Royan, from 21 Dec 2026 (before that every 24 hours)
     },
 }
@@ -87,18 +97,22 @@ def get(key: str) -> str:
     return value if value in {c for c, _ in spec["choices"]} else spec["default"]
 
 
-def listing() -> List[Dict[str, Any]]:
-    """Every setting with its choices and the value in use, for the Settings page."""
-    stored = _values()
+def listing() -> Dict[str, Any]:
+    """The categories, and every setting with its choices and the value in use, for the Settings page."""
     out = []
     for key, spec in SETTINGS.items():
         value = get(key)
-        out.append({
+        row = {
             "key": key, "group": spec["group"], "label": spec["label"], "help": spec["help"],
+            "kind": "toggle" if spec.get("on") else "choice",
             "choices": [{"value": c, "label": text} for c, text in spec["choices"]],
-            "default": spec["default"], "value": value, "changed": key in stored and value != spec["default"],
-        })
-    return out
+            "default": spec["default"], "value": value, "changed": value != spec["default"],
+        }
+        if spec.get("on"):
+            row["on"] = spec["on"]
+            row["off"] = next(c for c, _ in spec["choices"] if c != spec["on"])
+        out.append(row)
+    return {"categories": CATEGORIES, "settings": out}
 
 
 def set_value(conn, key: str, value: str) -> Optional[str]:
@@ -107,7 +121,7 @@ def set_value(conn, key: str, value: str) -> Optional[str]:
     if spec is None:
         raise SettingError(f"There is no setting called {key}.")
     if value not in {c for c, _ in spec["choices"]}:
-        raise SettingError(f"{value} is not one of the choices for {spec['label'].lower()}.")
+        raise SettingError(f"{value} is not one of the choices for this setting.")
     from src.fin.db import ex, q1
     before = (q1(conn, "SELECT value FROM royan_billing_settings WHERE key = %s", (key,)) or {}).get("value")
     ex(conn, """INSERT INTO royan_billing_settings (key, value) VALUES (%s, %s)

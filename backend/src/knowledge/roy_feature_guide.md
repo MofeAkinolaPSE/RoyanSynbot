@@ -465,6 +465,19 @@ Tabs: **Prescriptions** and **Returns**.
 - **Vitals**: the patient's most recent vitals, with weight, are on the prescription's **Detail** tab.
 - **A mistake after it was given** (wrong drug, wrong strength, wrong amount): open the prescription and press **Wrong drug or amount? Change what was given**. Choose the right medicine or quantity, or tick **It should not have been given at all**, and give the reason. Say whether what came back goes on the shelf. For a ward drug, press **Wrong drug or amount?** on the issue that was wrong. An unpaid bill changes by itself. If it was paid, the extra goes on a new bill, or the cashier is told what to refund. The doctor who wrote it is told, and what was given first is kept on record.
 
+## Pharmacy: sales returns
+id: pharmacy-sales-returns
+menu: Pharmacy > Sales returns
+route: /hospital/pharmacy/returns
+roles: admin, pharmacist, management, ops, store
+keywords: sales return, sales returns, drug brought back, returned drug, patient returned drug, confirm it came back, return register, returns list, back on the shelf, return value
+
+- **Pharmacy > Sales returns** lists every drug a patient brought back: the patient, the drug, how much, its value, whether it went back on the shelf, why, who recorded it and what happened to the bill. The cards at the top give the returns and their value for the dates chosen, what did not go back on the shelf, and what is still awaiting a check.
+- **New sales return**: type the patient's name, MRN or the drug, pick what came back, enter how many and why, and say whether it can be sold again. There is no need to open the prescription. The stock, the bill and Roy Books follow by themselves.
+- **Confirm it came back**: the pharmacist or an admin checks the drug is really back (on the shelf, or set aside) and presses **Confirm it came back**, on their own return too. A pharmacy technician's return waits for one of them. Who checked is kept.
+- **The bill**: if it was not yet paid, it is reduced. If it was already paid, the cashier refunds it or keeps it as credit.
+- The **Returns** tab on Pharmacy > Dispensing opens this page.
+
 ## Pharmacy: inventory and stock
 id: pharmacy-inventory
 menu: Pharmacy > Inventory
