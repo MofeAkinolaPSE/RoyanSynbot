@@ -75,6 +75,31 @@ def start_overpaid_refund(bill_id: int, payload: RefundNote, user=Depends(requir
     return out
 
 
+@router.post("/bills/{bill_id}/refunds/to-card", status_code=201)
+def refund_to_card(bill_id: int, payload: RefundStart, user=Depends(require_role(*_REFUND_DESK))):
+    """The patient keeps the money for another service: the lines come off the bill and what was paid goes on the card."""
+    from src.services import refunds
+    out = refunds.to_card(bill_id, [ln.model_dump() for ln in payload.lines], payload.amount, payload.reason, user)
+    invalidate_cache_tags("billing", "hospital", "executive")
+    return out
+
+
+@router.post("/bills/{bill_id}/refunds/overpaid/to-card", status_code=201)
+def overpaid_to_card(bill_id: int, payload: RefundNote, user=Depends(require_role(*_REFUND_DESK))):
+    from src.services import refunds
+    out = refunds.to_card(bill_id, [], None, payload.reason or "Paid more than the bill", user, overpaid=True)
+    invalidate_cache_tags("billing", "hospital", "executive")
+    return out
+
+
+@router.post("/refunds/{refund_id}/to-card")
+def suggested_to_card(refund_id: int, payload: RefundNote, user=Depends(require_role(*_REFUND_DESK))):
+    from src.services import refunds
+    out = refunds.suggested_to_card(refund_id, payload.reason, user)
+    invalidate_cache_tags("billing", "hospital", "executive")
+    return out
+
+
 @router.post("/refunds/{refund_id}/start")
 def start_suggested_refund(refund_id: int, payload: RefundNote, user=Depends(require_role(*_REFUND_DESK))):
     from src.services import refunds

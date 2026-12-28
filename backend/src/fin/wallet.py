@@ -190,3 +190,25 @@ def apply_to_invoice(conn, ctx, *, patient_id: Any, invoice: Dict[str, Any], amo
         applied += take
         remaining -= take
     return applied
+
+
+def credit_from_bill(conn, ctx, bill_id: Any, amount: Any) -> Decimal:
+    """Money paid for a service not given goes on the card (client, 28 Dec 2026). The bill's reduction made a credit note
+    the paid invoice could not use: it now settles the invoice in place of that much of the money paid, so the money is
+    the patient's unapplied credit again, which is the card. No cash moves."""
+    inv = q1(conn, """SELECT * FROM fin_sales_invoices WHERE legal_entity_id=%s AND source_type='BILLING' AND source_id=%s
+                      AND status <> 'VOID'""", (ctx.entity_id, str(bill_id)))
+    left, moved = money(amount), ZERO
+    if not inv or left <= 0:
+        return ZERO
+    for cn in q(conn, """SELECT id, total - amount_settled AS open FROM fin_credit_notes WHERE legal_entity_id=%s AND invoice_id=%s
+                         AND status='POSTED' AND total - amount_settled > 0 ORDER BY created_at, id""", (ctx.entity_id, inv["id"])):
+        if left <= 0:
+            break
+        freed = sales.release_receipts(conn, ctx, str(inv["id"]), min(money(cn["open"]), left))
+        if freed <= 0:
+            break
+        sales.allocate_credit_note(conn, ctx, str(cn["id"]), [{"invoice_id": str(inv["id"]), "amount": str(freed)}])
+        moved += freed
+        left -= freed
+    return moved
