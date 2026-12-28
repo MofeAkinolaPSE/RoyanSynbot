@@ -13,7 +13,7 @@ import {
 import {
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from "@/components/ui/tabs";
-import { CheckCircle2, XCircle, Clock, Loader2, RefreshCcw, Bug } from "lucide-react";
+import { CheckCircle2, XCircle, Clock, Loader2, RefreshCcw, Bug, Download } from "lucide-react";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { api } from "@/lib/api-client";
@@ -207,11 +207,45 @@ function SignalsTab() {
   );
 }
 
+// ── Report: everything on this page in full, as one text file to hand to engineering (28 Dec 2026) ─────
+async function downloadReport() {
+  const [p, s] = await Promise.all([api.capability.proposals(200), api.capability.signals(500)]);
+  const proposals: any[] = p?.proposals ?? [];
+  const signals: any[] = s?.signals ?? [];
+  const when = (v?: string) => (v ? new Date(v).toLocaleString("en-GB") : "-");
+  const lines: string[] = [
+    `RELIABILITY REPORT - ${window.location.host} - ${new Date().toLocaleString("en-GB")}`,
+    `${proposals.length} proposals, ${signals.length} signals`,
+    "",
+    "=== PROPOSALS ===",
+  ];
+  proposals.forEach((x, i) => {
+    lines.push("", `--- ${i + 1}. ${x.title ?? x.capability ?? x.name ?? "Proposal"} [${x.status}] confidence ${Math.round(Number(x.confidence_score ?? x.confidence ?? 0) * 100)}% detected ${when(x.created_at)}`,
+      JSON.stringify(x, null, 2));
+  });
+  lines.push("", "=== RAW SIGNALS (newest first) ===");
+  signals.forEach((x, i) => {
+    lines.push("", `--- ${i + 1}. ${x.signal_type} | ${x.component ?? "-"} | seen ${x.frequency}x | first ${when(x.first_seen_at ?? x.created_at)} | last ${when(x.last_seen_at)}`,
+      `Description: ${x.description ?? ""}`);
+    const ex = x.metadata?.raw_excerpt;
+    if (ex) lines.push("Error lines:", String(ex));
+    const rest = { ...(x.metadata ?? {}) }; delete rest.raw_excerpt;
+    if (Object.keys(rest).length) lines.push(`Details: ${JSON.stringify(rest)}`);
+  });
+  const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `reliability-report-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 export default function AdminReliability() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [discovering, setDiscovering] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   async function runDiscovery() {
     setDiscovering(true);
@@ -235,7 +269,13 @@ export default function AdminReliability() {
         <span className="ml-4 text-xs text-muted-foreground">
           Log-watcher, digital twin, and maintenance findings for engineering review — not shown to hospital staff.
         </span>
-        <Button size="sm" onClick={runDiscovery} disabled={discovering} className="ml-auto gap-1">
+        <Button size="sm" variant="outline" className="ml-auto gap-1" disabled={downloading} data-tour-id="reliability-download"
+          title="Every proposal and signal in full, with the error lines, as a text file to send to engineering"
+          onClick={() => { setDownloading(true); downloadReport().catch((e: any) => toast({ title: "Report not made", description: e?.message, variant: "destructive" })).finally(() => setDownloading(false)); }}>
+          {downloading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+          Download report
+        </Button>
+        <Button size="sm" onClick={runDiscovery} disabled={discovering} className="gap-1">
           {discovering ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
           Run Discovery Now
         </Button>

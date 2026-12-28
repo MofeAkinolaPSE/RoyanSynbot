@@ -39,8 +39,8 @@ def _recent_patients(staff_id: str) -> List[Dict[str, Any]]:
     try:
         resp = (
             db.table("royan_encounters")
-            .select("id,patient_id,status,updated_at,consulting_doctor_id,doctor_id")
-            .or_(f"consulting_doctor_id.eq.{staff_id},doctor_id.eq.{staff_id}")
+            .select("id,patient_id,status,updated_at,doctor_id")
+            .eq("doctor_id", staff_id)          # the visit's doctor (there is no consulting_doctor_id column: it failed every time)
             .order("updated_at", desc=True)
             .limit(MAX_ITEMS * 2)
             .execute()
