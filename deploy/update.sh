@@ -37,6 +37,8 @@ KEEP_DUMPS=3
 HEALTH_WAIT="${HEALTH_WAIT:-900}"   # seconds; the backend's own start period in docker-compose.yml is 600
 
 say() { echo -e "\033[0;36m[update]\033[0m $*"; }
+# Plain progress lines: the live progress view redraws itself and, on some terminals, prints every redraw again.
+DC=(docker compose); docker compose --progress plain version >/dev/null 2>&1 && DC=(docker compose --progress plain)
 die() { echo -e "\033[0;31m[update] $*\033[0m" >&2; exit 1; }
 
 # ── 1. Safe to start? ─────────────────────────────────────────────────────────
@@ -90,7 +92,7 @@ fi
 NEW="$(git -C "$ROOT" rev-parse HEAD)"
 [ "$NEW" != "$OLD" ] || say "already up to date (${OLD:0:8}); restarting anyway"
 say "building images (the app keeps running meanwhile)"
-if ! docker compose build "${APP_SERVICES[@]}"; then
+if ! "${DC[@]}" build "${APP_SERVICES[@]}"; then
   git -C "$ROOT" reset --quiet --hard "$OLD"
   die "The build failed. The code is back at ${OLD:0:8} and the running app was not touched."
 fi
@@ -106,9 +108,10 @@ failed() {
   die "$1"
 }
 say "starting the new backend, staff app and patient portal"
-docker compose up -d "${APP_SERVICES[@]}" || { sleep 15; docker compose up -d "${APP_SERVICES[@]}"; } || failed "docker compose up failed."
+# --no-build: the images were built above, while the old containers kept serving; up only swaps them (seconds each).
+"${DC[@]}" up -d --no-build "${APP_SERVICES[@]}" || { sleep 15; "${DC[@]}" up -d --no-build "${APP_SERVICES[@]}"; } || failed "docker compose up failed."
 say "recreating nginx"
-docker compose up -d --no-deps --force-recreate nginx || failed "nginx could not be recreated."
+"${DC[@]}" up -d --no-deps --no-build --force-recreate nginx || failed "nginx could not be recreated."
 
 # ── 6. Checks ────────────────────────────────────────────────────────────────
 say "waiting for the backend to be healthy (up to ${HEALTH_WAIT}s)"
