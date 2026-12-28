@@ -1,11 +1,16 @@
 """
 Specialist Clinic Templates Router — RoyanHealth / Royan Hospital
 ====================================================================
-14-specialty structured note templates with order sets.
-VistA reference: TIU (Text Integration Utilities) document definitions.
+A hospital's clinic templates (services/clinic_templates.py): added from Roy's library of specialty templates
+(services/clinic_library.py), copied, or written from the screen; sections of fields, the usual tests and scans, the
+common diagnoses and the follow-up. Changing a template needs admin, management or doctor.
 
 Endpoints:
-  POST   /specialist/templates                        – Create or seed a template
+  GET    /specialist/library                          – Roy's library of specialty templates
+  POST   /specialist/templates                        – A new template (blank or written from the screen)
+  POST   /specialist/templates/from-library           – Add one from the library
+  POST   /specialist/templates/{id}/copy              – Copy one under a new name
+  POST   /specialist/templates/{id}/reset             – Back to the library's version
   GET    /specialist/templates                        – List templates (filter by specialty)
   GET    /specialist/templates/{id}                   – Template detail (full JSONB fields schema)
   PATCH  /specialist/templates/{id}                   – Update template
@@ -16,11 +21,10 @@ Endpoints:
   GET    /specialist/notes/{id}                       – Note detail
   PATCH  /specialist/notes/{id}                       – Amend note
 
-  POST   /specialist/seed                             – Seed all 14 built-in templates (idempotent)
+  POST   /specialist/seed                             – Add every library template not yet here
 """
 from __future__ import annotations
 
-import json
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -30,12 +34,9 @@ from pydantic import BaseModel, Field
 
 from src.db import db, audit_event
 from src.middleware import require_role
-from src.local_db import JsonbValue
 from src.constants import (
     TABLE_STAFF,
-    TABLE_CLINIC_TEMPLATES,
     TABLE_SPECIALIST_NOTES,
-    SPECIALTY_ALLOWED,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,293 +63,18 @@ def _resolve_staff_id_for_user(user: dict) -> Optional[str]:
     return r.data[0]["id"] if r.data else None
 
 
-# ---------------------------------------------------------------------------
-# Built-in specialty templates
-# ---------------------------------------------------------------------------
+DESIGN_ROLES = ("admin", "management", "doctor")
 
-BUILTIN_TEMPLATES: list[dict] = [
-    {
-        "specialty": "cardiology",
-        "template_name": "Cardiology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "chest_pain",             "label": "Chest Pain",                "type": "boolean"},
-            {"key": "dyspnoea",               "label": "Dyspnoea on Exertion",      "type": "boolean"},
-            {"key": "palpitations",           "label": "Palpitations",              "type": "boolean"},
-            {"key": "syncope",                "label": "Syncope / Pre-syncope",     "type": "boolean"},
-            {"key": "cardiac_history",        "label": "Cardiac History",           "type": "textarea"},
-            {"key": "medications",            "label": "Current Medications",       "type": "textarea"},
-            {"key": "bp_mmhg",                "label": "BP (mmHg)",                 "type": "text"},
-            {"key": "hr_bpm",                 "label": "HR (bpm)",                  "type": "number"},
-            {"key": "ecg_findings",           "label": "ECG Findings",              "type": "textarea"},
-            {"key": "echo_findings",          "label": "Echo Findings",             "type": "textarea"},
-            {"key": "troponin",               "label": "Troponin Result",           "type": "text"},
-            {"key": "assessment",             "label": "Assessment / Diagnosis",    "type": "textarea"},
-            {"key": "plan",                   "label": "Management Plan",           "type": "textarea"},
-            {"key": "follow_up_weeks",        "label": "Follow-up (weeks)",         "type": "number"},
-        ],
-        "default_order_sets": ["ECG", "Echo", "FBC", "Troponin", "Lipids", "HbA1c"],
-    },
-    {
-        "specialty": "ent",
-        "template_name": "ENT Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "hearing_loss",           "label": "Hearing Loss",              "type": "boolean"},
-            {"key": "tinnitus",               "label": "Tinnitus",                  "type": "boolean"},
-            {"key": "vertigo",                "label": "Vertigo",                   "type": "boolean"},
-            {"key": "nasal_obstruction",      "label": "Nasal Obstruction",         "type": "boolean"},
-            {"key": "epistaxis",              "label": "Epistaxis",                 "type": "boolean"},
-            {"key": "dysphagia",              "label": "Dysphagia",                 "type": "boolean"},
-            {"key": "audiogram_result",       "label": "Audiogram Result",          "type": "textarea"},
-            {"key": "tympanogram",            "label": "Tympanogram Findings",      "type": "textarea"},
-            {"key": "rhinoscopy_findings",    "label": "Rhinoscopy Findings",       "type": "textarea"},
-            {"key": "throat_exam",            "label": "Throat / Larynx Exam",      "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-        ],
-        "default_order_sets": ["Audiogram", "Tympanometry", "PNS X-ray"],
-    },
-    {
-        "specialty": "ophthalmology",
-        "template_name": "Ophthalmology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "va_right",               "label": "Visual Acuity (Right)",     "type": "text"},
-            {"key": "va_left",                "label": "Visual Acuity (Left)",      "type": "text"},
-            {"key": "iop_right",              "label": "IOP Right (mmHg)",          "type": "number"},
-            {"key": "iop_left",               "label": "IOP Left (mmHg)",           "type": "number"},
-            {"key": "fundoscopy",             "label": "Fundoscopy Findings",       "type": "textarea"},
-            {"key": "slit_lamp",              "label": "Slit Lamp Findings",        "type": "textarea"},
-            {"key": "refraction",             "label": "Refraction",                "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-            {"key": "glasses_prescription",   "label": "Glasses Prescription",      "type": "textarea"},
-        ],
-        "default_order_sets": ["Fundoscopy", "IOP", "Visual Field", "OCT"],
-    },
-    {
-        "specialty": "dermatology",
-        "template_name": "Dermatology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "lesion_description",     "label": "Lesion Description",        "type": "textarea"},
-            {"key": "distribution",           "label": "Distribution",              "type": "text"},
-            {"key": "duration_weeks",         "label": "Duration (weeks)",          "type": "number"},
-            {"key": "pruritus",               "label": "Pruritus",                  "type": "boolean"},
-            {"key": "scorad_score",           "label": "SCORAD Score (if AD)",      "type": "number"},
-            {"key": "allergies",              "label": "Known Allergies",           "type": "textarea"},
-            {"key": "biopsy_result",          "label": "Biopsy Result",             "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "topical_treatment",      "label": "Topical Treatment",         "type": "textarea"},
-            {"key": "systemic_treatment",     "label": "Systemic Treatment",        "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-        ],
-        "default_order_sets": ["Skin Biopsy", "KOH Prep", "Patch Test", "IgE"],
-    },
-    {
-        "specialty": "orthopaedics",
-        "template_name": "Orthopaedic Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "site_of_injury",         "label": "Site of Injury",            "type": "text"},
-            {"key": "mechanism",              "label": "Mechanism of Injury",       "type": "textarea"},
-            {"key": "pain_score",             "label": "Pain Score (0-10)",         "type": "number"},
-            {"key": "rom_findings",           "label": "Range of Motion",           "type": "textarea"},
-            {"key": "neurovascular_status",   "label": "Neurovascular Status",      "type": "textarea"},
-            {"key": "xray_findings",          "label": "X-Ray Findings",            "type": "textarea"},
-            {"key": "mri_findings",           "label": "MRI Findings",              "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment / Fracture Type","type": "textarea"},
-            {"key": "management",             "label": "Management",                "type": "textarea"},
-            {"key": "surgical_plan",          "label": "Surgical Plan",             "type": "textarea"},
-            {"key": "physio_referral",        "label": "Physiotherapy Referral",    "type": "boolean"},
-        ],
-        "default_order_sets": ["X-ray", "MRI", "FBC", "Group & Screen"],
-    },
-    {
-        "specialty": "neurology",
-        "template_name": "Neurology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "gcs",                    "label": "GCS Score",                 "type": "number"},
-            {"key": "headache",               "label": "Headache",                  "type": "boolean"},
-            {"key": "seizure",                "label": "Seizure History",           "type": "boolean"},
-            {"key": "weakness",               "label": "Weakness / Paralysis",      "type": "boolean"},
-            {"key": "cranial_nerves",         "label": "Cranial Nerve Exam",        "type": "textarea"},
-            {"key": "motor_power",            "label": "Motor Power (MRC Grade)",   "type": "textarea"},
-            {"key": "sensory_exam",           "label": "Sensory Examination",       "type": "textarea"},
-            {"key": "reflexes",               "label": "Reflexes",                  "type": "textarea"},
-            {"key": "cerebellar_signs",       "label": "Cerebellar Signs",          "type": "textarea"},
-            {"key": "ct_brain_findings",      "label": "CT Brain Findings",         "type": "textarea"},
-            {"key": "mri_findings",           "label": "MRI Findings",              "type": "textarea"},
-            {"key": "eeg_findings",           "label": "EEG Findings",              "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-        ],
-        "default_order_sets": ["CT Brain", "MRI Brain", "EEG", "LP", "FBC", "E/U/Cr"],
-    },
-    {
-        "specialty": "gastroenterology",
-        "template_name": "Gastroenterology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "dysphagia",              "label": "Dysphagia",                 "type": "boolean"},
-            {"key": "heartburn",              "label": "Heartburn / GORD",          "type": "boolean"},
-            {"key": "abdominal_pain",         "label": "Abdominal Pain",            "type": "boolean"},
-            {"key": "rectal_bleeding",        "label": "Rectal Bleeding",           "type": "boolean"},
-            {"key": "weight_loss",            "label": "Weight Loss",               "type": "boolean"},
-            {"key": "jaundice",               "label": "Jaundice",                  "type": "boolean"},
-            {"key": "endoscopy_findings",     "label": "Endoscopy Findings",        "type": "textarea"},
-            {"key": "lft",                    "label": "LFT Interpretation",        "type": "textarea"},
-            {"key": "h_pylori",               "label": "H. Pylori Status",          "type": "text"},
-            {"key": "biopsy_result",          "label": "Biopsy Result",             "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-        ],
-        "default_order_sets": ["Endoscopy", "LFT", "H.Pylori", "USS Abdomen", "FBC"],
-    },
-    {
-        "specialty": "urology",
-        "template_name": "Urology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "luts",                   "label": "LUTS (storage/voiding)",    "type": "textarea"},
-            {"key": "haematuria",             "label": "Haematuria",                "type": "boolean"},
-            {"key": "ipss_score",             "label": "IPSS Score",                "type": "number"},
-            {"key": "dre_findings",           "label": "DRE Findings",              "type": "textarea"},
-            {"key": "psa",                    "label": "PSA (ng/mL)",               "type": "number"},
-            {"key": "uss_findings",           "label": "USS KUB Findings",          "type": "textarea"},
-            {"key": "urodynamics",            "label": "Urodynamics Results",       "type": "textarea"},
-            {"key": "msu_result",             "label": "MSU C&S Result",            "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-        ],
-        "default_order_sets": ["PSA", "USS KUB", "MSU C&S", "FBC", "E/U/Cr"],
-    },
-    {
-        "specialty": "pulmonology",
-        "template_name": "Pulmonology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "dyspnoea_grade",         "label": "MRC Dyspnoea Grade (1-5)",  "type": "number"},
-            {"key": "cough",                  "label": "Cough",                     "type": "boolean"},
-            {"key": "haemoptysis",            "label": "Haemoptysis",               "type": "boolean"},
-            {"key": "wheeze",                 "label": "Wheeze",                    "type": "boolean"},
-            {"key": "smoking_pack_years",     "label": "Smoking Pack-Years",        "type": "number"},
-            {"key": "spo2_percent",           "label": "SpO2 (%)",                  "type": "number"},
-            {"key": "spirometry_fev1",        "label": "FEV1 (L)",                  "type": "number"},
-            {"key": "spirometry_fvc",         "label": "FVC (L)",                   "type": "number"},
-            {"key": "peak_flow",              "label": "Peak Flow (L/min)",         "type": "number"},
-            {"key": "cxr_findings",           "label": "CXR Findings",              "type": "textarea"},
-            {"key": "sputum_mc_s",            "label": "Sputum MC&S",               "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-        ],
-        "default_order_sets": ["CXR", "Spirometry", "Peak Flow", "Sputum MC&S", "ABG", "FBC"],
-    },
-    {
-        "specialty": "endocrinology",
-        "template_name": "Endocrinology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "diabetes_type",          "label": "Diabetes Type",             "type": "select", "options": ["Type 1", "Type 2", "MODY", "Gestational", "None"]},
-            {"key": "hba1c",                  "label": "HbA1c (%)",                 "type": "number"},
-            {"key": "fasting_glucose",        "label": "Fasting Glucose (mmol/L)",  "type": "number"},
-            {"key": "thyroid_status",         "label": "Thyroid Status",            "type": "select", "options": ["Euthyroid", "Hypothyroid", "Hyperthyroid", "Unknown"]},
-            {"key": "tsh",                    "label": "TSH (mIU/L)",               "type": "number"},
-            {"key": "ft4",                    "label": "Free T4",                   "type": "number"},
-            {"key": "weight_kg",              "label": "Weight (kg)",               "type": "number"},
-            {"key": "bmi",                    "label": "BMI",                       "type": "number"},
-            {"key": "current_medications",    "label": "Current Medications",       "type": "textarea"},
-            {"key": "complications",          "label": "Diabetic Complications",    "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-        ],
-        "default_order_sets": ["HbA1c", "FPG", "TSH", "Free T4", "Lipids", "Renal function"],
-    },
-    {
-        "specialty": "psychiatry",
-        "template_name": "Psychiatry Assessment",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "mse_appearance",         "label": "MSE — Appearance",          "type": "textarea"},
-            {"key": "mse_speech",             "label": "MSE — Speech",              "type": "textarea"},
-            {"key": "mse_mood",               "label": "MSE — Mood",                "type": "textarea"},
-            {"key": "mse_thought",            "label": "MSE — Thought",             "type": "textarea"},
-            {"key": "mse_perception",         "label": "MSE — Perception",          "type": "textarea"},
-            {"key": "mse_cognition",          "label": "MSE — Cognition",           "type": "textarea"},
-            {"key": "mse_insight",            "label": "MSE — Insight",             "type": "textarea"},
-            {"key": "phq9_score",             "label": "PHQ-9 Score",               "type": "number"},
-            {"key": "gad7_score",             "label": "GAD-7 Score",               "type": "number"},
-            {"key": "risk_assessment",        "label": "Risk Assessment",           "type": "textarea"},
-            {"key": "psychiatric_history",    "label": "Psychiatric History",       "type": "textarea"},
-            {"key": "family_history",         "label": "Family Psychiatric History","type": "textarea"},
-            {"key": "assessment",             "label": "Provisional Diagnosis",     "type": "textarea"},
-            {"key": "plan",                   "label": "Management Plan",           "type": "textarea"},
-        ],
-        "default_order_sets": ["PHQ-9", "GAD-7", "MSE", "FBC", "TFT"],
-    },
-    {
-        "specialty": "paediatrics",
-        "template_name": "Paediatric Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "age_months",             "label": "Age (months)",              "type": "number"},
-            {"key": "weight_kg",              "label": "Weight (kg)",               "type": "number"},
-            {"key": "height_cm",              "label": "Height (cm)",               "type": "number"},
-            {"key": "waz_score",              "label": "WAZ Score (WHO)",           "type": "number"},
-            {"key": "haz_score",              "label": "HAZ Score (WHO)",           "type": "number"},
-            {"key": "muac_cm",                "label": "MUAC (cm)",                 "type": "number"},
-            {"key": "developmental_milestone","label": "Developmental Milestones",  "type": "textarea"},
-            {"key": "immunisation_status",    "label": "Immunisation Status",       "type": "textarea"},
-            {"key": "birth_history",          "label": "Birth History",             "type": "textarea"},
-            {"key": "fever",                  "label": "Fever",                     "type": "boolean"},
-            {"key": "respiratory_distress",   "label": "Respiratory Distress",      "type": "boolean"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-        ],
-        "default_order_sets": ["FBC", "Malaria RDT", "Urinalysis", "CXR", "Blood C&S"],
-    },
-    {
-        "specialty": "oncology",
-        "template_name": "Oncology Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "tumour_type",            "label": "Tumour Type",               "type": "text"},
-            {"key": "staging",                "label": "Staging (TNM)",             "type": "text"},
-            {"key": "ecog_score",             "label": "ECOG Performance Score",   "type": "number"},
-            {"key": "biopsy_result",          "label": "Biopsy / Histology",        "type": "textarea"},
-            {"key": "tumour_markers",         "label": "Tumour Markers",            "type": "textarea"},
-            {"key": "imaging_summary",        "label": "Imaging Summary",           "type": "textarea"},
-            {"key": "previous_treatment",     "label": "Previous Treatment",        "type": "textarea"},
-            {"key": "chemo_protocol",         "label": "Chemotherapy Protocol",     "type": "textarea"},
-            {"key": "radiotherapy_plan",      "label": "Radiotherapy Plan",         "type": "textarea"},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "plan",                   "label": "Plan",                      "type": "textarea"},
-            {"key": "palliative_care",        "label": "Palliative Care Needs",     "type": "boolean"},
-        ],
-        "default_order_sets": ["Histology", "CT Chest/Abdomen/Pelvis", "FBC", "LFT", "Tumour markers"],
-    },
-    {
-        "specialty": "dentistry",
-        "template_name": "Dental Consultation",
-        "fields": [
-            {"key": "presenting_complaint",   "label": "Presenting Complaint",      "type": "textarea"},
-            {"key": "dental_chart",           "label": "Dental Chart Notes",        "type": "textarea"},
-            {"key": "caries_present",         "label": "Caries Present",            "type": "boolean"},
-            {"key": "caries_teeth",           "label": "Carious Teeth (FDI)",       "type": "text"},
-            {"key": "periodontal_bpe",        "label": "BPE Periodontal Score",     "type": "text"},
-            {"key": "gingival_bleeding",      "label": "Gingival Bleeding",         "type": "boolean"},
-            {"key": "mobility",               "label": "Tooth Mobility",            "type": "boolean"},
-            {"key": "periapical_xray",        "label": "Periapical X-ray Findings", "type": "textarea"},
-            {"key": "oral_hygiene",           "label": "Oral Hygiene Status",       "type": "select", "options": ["Good", "Fair", "Poor"]},
-            {"key": "assessment",             "label": "Assessment",                "type": "textarea"},
-            {"key": "treatment_plan",         "label": "Treatment Plan",            "type": "textarea"},
-            {"key": "follow_up_weeks",        "label": "Review (weeks)",            "type": "number"},
-        ],
-        "default_order_sets": ["OPG X-ray", "Periapical X-ray", "Vitality Test"],
-    },
-]
+
+def _tx_call(fn, *args):
+    """Run a template change in one transaction; a template problem is a 422."""
+    from src.fin.db import tx
+    from src.services import clinic_templates as ct
+    try:
+        with tx() as conn:
+            return fn(conn, *args)
+    except ct.TemplateError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -356,21 +82,38 @@ BUILTIN_TEMPLATES: list[dict] = [
 # ---------------------------------------------------------------------------
 
 class TemplateCreate(BaseModel):
-    specialty:         str
-    template_name:     str = Field(..., min_length=3)
-    fields:            List[Dict[str, Any]] = Field(default_factory=list)
-    default_order_sets: List[str]           = Field(default_factory=list)
+    """A template written from the screen (blank or changed); the specialty is a short code, made from the name if empty."""
+    template_name:      str = Field(..., min_length=3, max_length=80)
+    specialty:          Optional[str] = Field(None, max_length=40)
+    about:              str = Field("", max_length=300)
+    fields:             List[Dict[str, Any]] = Field(default_factory=list, max_length=150)
+    default_order_sets: List[str] = Field(default_factory=list, max_length=40)
+    diagnoses:          List[Dict[str, Any]] = Field(default_factory=list, max_length=60)
+    follow_up_weeks:    Optional[int] = None
 
     model_config = {"extra": "ignore"}
 
 
 class TemplateUpdate(BaseModel):
-    template_name:      Optional[str]           = None
-    fields:             Optional[List[Dict[str, Any]]] = None
-    default_order_sets: Optional[List[str]]     = None
-    active:             Optional[bool]          = None
+    template_name:      Optional[str] = Field(None, max_length=80)
+    specialty:          Optional[str] = Field(None, max_length=40)
+    about:              Optional[str] = Field(None, max_length=300)
+    fields:             Optional[List[Dict[str, Any]]] = Field(None, max_length=150)
+    default_order_sets: Optional[List[str]] = Field(None, max_length=40)
+    diagnoses:          Optional[List[Dict[str, Any]]] = Field(None, max_length=60)
+    follow_up_weeks:    Optional[int] = None
+    active:             Optional[bool] = None
 
     model_config = {"extra": "ignore"}
+
+
+class FromLibrary(BaseModel):
+    key: str = Field(..., max_length=40)
+    template_name: Optional[str] = Field(None, max_length=80)
+
+
+class CopyTemplate(BaseModel):
+    template_name: str = Field(..., min_length=3, max_length=80)
 
 
 class SpecialistNote(BaseModel):
@@ -400,23 +143,28 @@ class NoteAmend(BaseModel):
 # Template Endpoints
 # ---------------------------------------------------------------------------
 
+@router.get("/library")
+def template_library(user=Depends(require_role(*SPECIALIST_ROLES))):
+    """Roy's specialty templates, to add one to this hospital's clinics (services/clinic_library.py)."""
+    from src.services import clinic_templates as ct
+    return {"library": ct.library_listing()}
+
+
 @router.post("/templates", status_code=201)
-def create_template(payload: TemplateCreate, user=Depends(require_role(*SPECIALIST_ROLES))):
-    if payload.specialty not in SPECIALTY_ALLOWED:
-        raise HTTPException(status_code=422, detail=f"specialty must be one of {sorted(SPECIALTY_ALLOWED)}")
-    data = payload.model_dump()
-    data["fields"]      = JsonbValue(data["fields"])
-    data["active"]      = True
-    data["created_by"]  = _resolve_staff_id_for_user(user)
-    data["created_at"]  = _now()
-    try:
-        result = db.table(TABLE_CLINIC_TEMPLATES).insert(data).execute()
-    except Exception as exc:
-        logger.error("Template create failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to create template")
-    record = result.data[0] if result.data else data
-    audit_event("clinic_template_created", {"specialty": payload.specialty},
-                actor_id=user.get("sub"), subject_type="clinic_template", subject_id=str(record.get("id", "")))
+def create_template(payload: TemplateCreate, user=Depends(require_role(*DESIGN_ROLES))):
+    from src.services import clinic_templates as ct
+    record = _tx_call(lambda conn: ct.create(conn, payload.model_dump(), _resolve_staff_id_for_user(user)))
+    audit_event("clinic_template_created", {"name": record["template_name"]}, actor_id=user.get("sub"),
+                subject_type="clinic_template", subject_id=record["id"])
+    return {"ok": True, "template": record}
+
+
+@router.post("/templates/from-library", status_code=201)
+def add_from_library(payload: FromLibrary, user=Depends(require_role(*DESIGN_ROLES))):
+    from src.services import clinic_templates as ct
+    record = _tx_call(lambda conn: ct.from_library(conn, payload.key, payload.template_name, _resolve_staff_id_for_user(user)))
+    audit_event("clinic_template_created", {"name": record["template_name"], "library": payload.key}, actor_id=user.get("sub"),
+                subject_type="clinic_template", subject_id=record["id"])
     return {"ok": True, "template": record}
 
 
@@ -426,40 +174,54 @@ def list_templates(
     active_only: bool        = Query(True),
     user=Depends(require_role(*SPECIALIST_ROLES)),
 ):
-    q = db.table(TABLE_CLINIC_TEMPLATES).select(
-        "id,specialty,template_name,default_order_sets,active,created_at"
-    ).order("specialty")
-    if specialty:    q = q.eq("specialty", specialty)
-    if active_only:  q = q.eq("active", True)
-    result = q.execute()
-    return {"templates": result.data or [], "count": len(result.data or [])}
+    from src.fin.db import tx
+    from src.services import clinic_templates as ct
+    with tx() as conn:
+        templates = ct.rows(conn, active_only, specialty)
+    return {"templates": templates, "count": len(templates)}
 
 
 @router.get("/templates/{template_id}")
 def get_template(template_id: str, user=Depends(require_role(*SPECIALIST_ROLES))):
-    r = db.table(TABLE_CLINIC_TEMPLATES).select("*").eq("id", template_id).execute()
-    if not r.data:
+    from src.services import clinic_templates as ct
+    try:
+        return {"template": _tx_call(lambda conn: ct.get(conn, template_id))}
+    except HTTPException:
         raise HTTPException(status_code=404, detail="Template not found")
-    return {"template": r.data[0]}
 
 
 @router.patch("/templates/{template_id}")
-def update_template(template_id: str, payload: TemplateUpdate, user=Depends(require_role(*SPECIALIST_ROLES))):
-    updates = payload.model_dump(exclude_none=True)
-    if not updates:
-        raise HTTPException(status_code=422, detail="No fields to update")
-    if "fields" in updates:
-        updates["fields"] = JsonbValue(updates["fields"])
-    updates["updated_at"] = _now()
-    db.table(TABLE_CLINIC_TEMPLATES).update(updates).eq("id", template_id).execute()
-    audit_event("clinic_template_updated", {}, actor_id=user.get("sub"),
+def update_template(template_id: str, payload: TemplateUpdate, user=Depends(require_role(*DESIGN_ROLES))):
+    from src.services import clinic_templates as ct
+    record = _tx_call(lambda conn: ct.update(conn, template_id, payload.model_dump(exclude_none=True)))
+    audit_event("clinic_template_updated", {"name": record["template_name"]}, actor_id=user.get("sub"),
                 subject_type="clinic_template", subject_id=str(template_id))
-    return {"ok": True, "template_id": template_id}
+    return {"ok": True, "template_id": template_id, "template": record}
+
+
+@router.post("/templates/{template_id}/copy", status_code=201)
+def copy_template(template_id: str, payload: CopyTemplate, user=Depends(require_role(*DESIGN_ROLES))):
+    from src.services import clinic_templates as ct
+    record = _tx_call(lambda conn: ct.copy(conn, template_id, payload.template_name, _resolve_staff_id_for_user(user)))
+    audit_event("clinic_template_created", {"name": record["template_name"], "copy_of": template_id}, actor_id=user.get("sub"),
+                subject_type="clinic_template", subject_id=record["id"])
+    return {"ok": True, "template": record}
+
+
+@router.post("/templates/{template_id}/reset")
+def reset_template(template_id: str, user=Depends(require_role(*DESIGN_ROLES))):
+    from src.services import clinic_templates as ct
+    record = _tx_call(lambda conn: ct.reset(conn, template_id))
+    audit_event("clinic_template_reset", {"name": record["template_name"]}, actor_id=user.get("sub"),
+                subject_type="clinic_template", subject_id=str(template_id))
+    return {"ok": True, "template": record}
 
 
 @router.delete("/templates/{template_id}")
-def delete_template(template_id: str, user=Depends(require_role(*SPECIALIST_ROLES))):
-    db.table(TABLE_CLINIC_TEMPLATES).update({"active": False}).eq("id", template_id).execute()
+def delete_template(template_id: str, user=Depends(require_role(*DESIGN_ROLES))):
+    from src.services import clinic_templates as ct
+    _tx_call(lambda conn: ct.delete(conn, template_id))
+    audit_event("clinic_template_deleted", {}, actor_id=user.get("sub"), subject_type="clinic_template", subject_id=str(template_id))
     return {"ok": True, "template_id": template_id}
 
 
@@ -469,8 +231,9 @@ def delete_template(template_id: str, user=Depends(require_role(*SPECIALIST_ROLE
 
 @router.post("/notes", status_code=201)
 def submit_note(payload: SpecialistNote, user=Depends(require_role(*SPECIALIST_ROLES))):
-    if payload.specialty not in SPECIALTY_ALLOWED:
-        raise HTTPException(status_code=422, detail=f"specialty must be one of {sorted(SPECIALTY_ALLOWED)}")
+    import re
+    if not re.fullmatch(r"[a-z0-9_]{1,40}", payload.specialty or ""):
+        raise HTTPException(status_code=422, detail="The clinic code is a short code of letters, numbers and _.")
     data = payload.model_dump(exclude_none=True)
     data["noted_by"]  = payload.noted_by or _resolve_staff_id_for_user(user)
     if not data["noted_by"]:
@@ -543,38 +306,23 @@ def amend_note(note_id: str, payload: NoteAmend, user=Depends(require_role(*SPEC
 # ---------------------------------------------------------------------------
 
 @router.post("/seed", status_code=201)
-def seed_templates(user=Depends(require_role(*SPECIALIST_ROLES))):
-    """
-    Idempotent: inserts the 14 built-in specialty templates.
-    Skips any specialty that already has an active template.
-    """
-    existing = db.table(TABLE_CLINIC_TEMPLATES).select("specialty").eq("active", True).execute()
-    existing_specs = {r["specialty"] for r in (existing.data or [])}
+def seed_templates(user=Depends(require_role(*DESIGN_ROLES))):
+    """Adds every library template this hospital does not have yet (by the library template it came from)."""
+    from src.fin.db import q
+    from src.services import clinic_library as lib
+    from src.services import clinic_templates as ct
 
-    inserted = []
-    skipped  = []
-    resolved_by = _resolve_staff_id_for_user(user)
+    def run(conn):
+        have = {r["source"] for r in q(conn, "SELECT source FROM royan_clinic_templates WHERE active AND source IS NOT NULL")}
+        names = {r["n"] for r in q(conn, "SELECT lower(template_name) AS n FROM royan_clinic_templates WHERE active")}
+        inserted, skipped = [], []
+        for t in lib.library():
+            if t["key"] in have or t["name"].lower() in names:
+                skipped.append(t["key"])
+                continue
+            ct.from_library(conn, t["key"], None, _resolve_staff_id_for_user(user))
+            inserted.append(t["key"])
+        return inserted, skipped
 
-    for tmpl in BUILTIN_TEMPLATES:
-        if tmpl["specialty"] in existing_specs:
-            skipped.append(tmpl["specialty"])
-            continue
-        record = {
-            **tmpl,
-            "fields":     JsonbValue(tmpl["fields"]),
-            "active":     True,
-            "created_by": resolved_by,
-            "created_at": _now(),
-        }
-        try:
-            db.table(TABLE_CLINIC_TEMPLATES).insert(record).execute()
-            inserted.append(tmpl["specialty"])
-        except Exception as exc:
-            logger.error("Seed failed for %s: %s", tmpl["specialty"], exc)
-
-    return {
-        "ok":      True,
-        "inserted": inserted,
-        "skipped":  skipped,
-        "total_templates": len(BUILTIN_TEMPLATES),
-    }
+    inserted, skipped = _tx_call(run)
+    return {"ok": True, "inserted": inserted, "skipped": skipped, "total_templates": len(lib.LIBRARY)}

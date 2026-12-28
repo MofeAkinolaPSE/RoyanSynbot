@@ -3583,6 +3583,13 @@ export const api = {
     deleteTemplate: (id: number | string) =>
       sendJson<any>('/specialist/templates/' + id, 'DELETE', {}),
     seedTemplates: () => sendJson<any>('/specialist/seed', 'POST', {}),
+    // Clinic templates: Roy's library, add from it, copy, back to the library's version (services/clinic_templates.py)
+    library: () => fetchRaw<{ library: ClinicLibraryItem[] }>('/specialist/library'),
+    fromLibrary: (key: string, template_name?: string) =>
+      sendJson<{ template: ClinicTemplate }>('/specialist/templates/from-library', 'POST', { key, template_name }),
+    copyTemplate: (id: string, template_name: string) =>
+      sendJson<{ template: ClinicTemplate }>(`/specialist/templates/${id}/copy`, 'POST', { template_name }),
+    resetTemplate: (id: string) => sendJson<{ template: ClinicTemplate }>(`/specialist/templates/${id}/reset`, 'POST', {}),
     submitNote: (p: Record<string, any>) => sendJson<any>('/specialist/notes', 'POST', p),
     listNotes: (params?: { patient_id?: number; encounter_id?: number; specialty?: string; limit?: number }) => {
       const qs = new URLSearchParams();
@@ -3699,3 +3706,19 @@ export type WorkflowProcess = {
   home: string[]; does: Record<string, string>; enforced_types: string[];
 };
 export type WorkflowList = { processes: WorkflowProcess[]; catalog: WorkflowStepType[]; groups: string[]; created?: string };
+
+// Specialist Clinics > Clinic templates (services/clinic_templates.py)
+export type ClinicField = {
+  key: string; label: string;
+  type: "section" | "text" | "textarea" | "number" | "yes_no" | "choice" | "multi" | "date" | "scale" | "side";
+  options?: string[]; unit?: string; normal_low?: number; normal_high?: number; required?: boolean; help?: string;
+};
+export type ClinicDiagnosis = { code: string; label: string };
+export type ClinicTemplate = {
+  id: string; specialty: string; template_name: string; about: string; fields: ClinicField[]; default_order_sets: string[];
+  diagnoses: ClinicDiagnosis[]; follow_up_weeks: number | null; source: string | null; active: boolean;
+};
+export type ClinicLibraryItem = {
+  key: string; name: string; specialty: string; about: string; fields: ClinicField[]; order_sets: string[];
+  diagnoses: ClinicDiagnosis[]; follow_up_weeks: number;
+};
