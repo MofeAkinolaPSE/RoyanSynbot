@@ -82,6 +82,43 @@ def save_company(code: str, body: CompanyBody, user=Depends(_admin)):
     return companies.public()
 
 
+class WorkflowSteps(BaseModel):
+    steps: List[Dict[str, Any]] = Field(..., max_length=30)
+
+
+@router.get("/workflows")
+def list_workflows(user=Depends(_admin)):
+    """Settings › Processes: each process as steps, the steps that can be added, and what the steps make Roy do."""
+    from src.services import workflows
+    return workflows.listing()
+
+
+@router.put("/workflows/{key}")
+def save_workflow(key: str, body: WorkflowSteps, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import workflows
+    before = workflows.describe(key) if key in workflows.PROCESSES else ""
+    try:
+        with tx() as conn:
+            workflows.save(conn, key, body.steps, _actor(user))
+    except workflows.WorkflowError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("process_changed", {"process": key, "before": before, "after": workflows.describe(key)}, user, key)
+    return workflows.listing()
+
+
+@router.post("/workflows/{key}/reset")
+def reset_workflow(key: str, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import workflows
+    if key not in workflows.PROCESSES:
+        raise HTTPException(status_code=404, detail="There is no such process.")
+    with tx() as conn:
+        workflows.reset(conn, key)
+    _log("process_reset", {"process": key, "after": workflows.describe(key)}, user, key)
+    return workflows.listing()
+
+
 class PagesOff(BaseModel):
     pages_off: List[str] = Field(default_factory=list, max_length=300)
 
