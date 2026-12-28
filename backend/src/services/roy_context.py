@@ -18,18 +18,18 @@ MAX_ITEMS = 5
 
 
 def _upcoming_appointments(staff_id: str) -> List[Dict[str, Any]]:
+    """The doctor's booked appointments from today: the slot holds the date and the doctor, the booking the patient
+    (the slots table has no patient_name or status: this failed on every chat, Reliability Console 28 Dec 2026)."""
     try:
-        resp = (
-            db.table("royan_appointment_slots")
-            .select("id,slot_date,slot_time,patient_name,department,status")
-            .eq("doctor_id", staff_id)
-            .gte("slot_date", date.today().isoformat())
-            .order("slot_date")
-            .order("slot_time")
-            .limit(MAX_ITEMS)
-            .execute()
-        )
-        return resp.data or []
+        from src.fin.db import q, tx
+        with tx() as conn:
+            return q(conn, """SELECT a.id, s.slot_date, s.slot_time, s.department, a.status,
+                                     TRIM(CONCAT_WS(' ', p.first_name, p.last_name)) AS patient_name
+                              FROM royan_appointments a JOIN royan_appointment_slots s ON s.id = a.slot_id
+                              LEFT JOIN royan_patients p ON p.id = a.patient_id
+                              WHERE s.doctor_id::text = %s AND s.slot_date >= CURRENT_DATE
+                                AND COALESCE(a.status, '') NOT IN ('cancelled', 'no_show', 'completed')
+                              ORDER BY s.slot_date, s.slot_time LIMIT %s""", (str(staff_id), MAX_ITEMS))
     except Exception as e:
         logger.debug(f"upcoming_appointments lookup failed: {e}")
         return []

@@ -32,7 +32,7 @@ for a in "$@"; do
   esac
 done
 
-APP_SERVICES=(backend frontend patient_portal)
+APP_SERVICES=(backend frontend patient_portal log_watcher)   # log_watcher: the Reliability Console's findings (28 Dec 2026)
 KEEP_DUMPS=3
 HEALTH_WAIT="${HEALTH_WAIT:-900}"   # seconds; the backend's own start period in docker-compose.yml is 600
 

@@ -75,21 +75,23 @@ SYSTEM_NODE_DEFINITIONS: List[Dict[str, Any]] = [
         "node_key": "api.hospital_kpis",
         "component": "api",
         "label": "Hospital KPIs Aggregation",
-        "expected_state": {"non_zero_fields": ["total_patients", "active_encounters"]},
+        # the figures the Hospital Command Center shows (hospital_ops.get_patient_flow_kpis); 0 is a real answer at night
+        "expected_state": {"fields_present": ["on_queue", "active_consultations", "patients_seen_today"]},
     },
     # ── Cache layer ─────────────────────────────────────────────────────────
     {
         "node_key": "cache.hospital",
         "component": "cache",
         "label": "Hospital Dashboard Cache",
-        "expected_state": {"cache_key_prefix": "hospital_dashboard"},
+        # the dashboard is shared between workers through Redis (cache.shared_response): healthy when Redis answers
+        "expected_state": {"redis": True},
     },
     # ── Dashboard layer ─────────────────────────────────────────────────────
     {
         "node_key": "dashboard.hospital",
         "component": "dashboard",
         "label": "Hospital Dashboard Readiness",
-        "expected_state": {"kpi_fields_non_null": ["total_patients", "active_encounters", "beds_occupied"]},
+        "expected_state": {"kpi_fields_non_null": ["on_queue", "active_consultations", "patients_seen_today"]},
     },
 ]
 
@@ -185,21 +187,19 @@ def _collect_pipeline_state(node_defn: Dict[str, Any]) -> Dict[str, Any]:
 
 def _collect_api_state(node_defn: Dict[str, Any]) -> Dict[str, Any]:
     try:
-        from src.services.sage_adapter.service import kpis  # local import to avoid circular
-        data = kpis()
+        from src.services.hospital_ops import get_patient_flow_kpis  # local import to avoid circular
+        data = get_patient_flow_kpis()
     except Exception as exc:
         data = {}
-        logger.warning("digital_twin: kpis() fetch failed: %s", exc)
+        logger.warning("digital_twin: patient flow KPIs failed: %s", exc)
     return {"kpis": data, "collected_at": _utcnow_iso()}
 
 
 def _collect_cache_state(node_defn: Dict[str, Any]) -> Dict[str, Any]:
     try:
-        from src.routers.cache_ui import get_shared_cache  # lazy import
-        cache = get_shared_cache()
-        # Probe a known cache key to determine freshness
-        key_prefix = node_defn["expected_state"].get("cache_key_prefix", "")
-        hit = cache.get(key_prefix) is not None if key_prefix else False
+        from src.cache import _get_redis  # lazy import
+        r = _get_redis()
+        hit = True if r is None else bool(r.ping())    # no Redis: each worker builds the dashboard itself, which is fine
     except Exception:
         hit = False
     return {"cache_hit": hit, "collected_at": _utcnow_iso()}
@@ -208,12 +208,12 @@ def _collect_cache_state(node_defn: Dict[str, Any]) -> Dict[str, Any]:
 def _collect_dashboard_state(node_defn: Dict[str, Any]) -> Dict[str, Any]:
     """Dashboard health is proxied by checking that KPI fields are non-null."""
     try:
-        from src.services.sage_adapter.service import kpis
-        data = kpis()
+        from src.services.hospital_ops import get_patient_flow_kpis
+        data = get_patient_flow_kpis()
     except Exception:
         data = {}
     required = node_defn["expected_state"].get("kpi_fields_non_null", [])
-    null_fields = [f for f in required if not data.get(f)]
+    null_fields = [f for f in required if data.get(f) is None]      # 0 patients waiting is an answer, not a fault
     return {
         "null_fields": null_fields,
         "all_populated": len(null_fields) == 0,
@@ -282,16 +282,14 @@ def compare_states(node_defn: Dict[str, Any], actual: Dict[str, Any]) -> Dict[st
             anomalies.append(f"{missing}/{total} required pipeline tables empty")
 
     elif component == "api":
-        non_zero = expected.get("non_zero_fields", [])
         kpi_data = actual.get("kpis", {})
-        for field in non_zero:
-            val = kpi_data.get(field)
-            if val is None or val == 0:
-                anomalies.append(f"api field '{field}' is null/zero")
+        for field in expected.get("fields_present", []):
+            if kpi_data.get(field) is None:
+                anomalies.append(f"api field '{field}' is missing")
 
     elif component == "cache":
         if not actual.get("cache_hit"):
-            anomalies.append("cache miss — no warm data found")
+            anomalies.append("Redis did not answer: the dashboard is not shared between workers")
 
     elif component == "dashboard":
         nulls = actual.get("null_fields", [])

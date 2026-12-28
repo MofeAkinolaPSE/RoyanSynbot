@@ -30,7 +30,11 @@ from .tool_manifest import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/eos", tags=["eos"])
+from src.middleware import require_role as _require_role
+
+# It reads the hospital's figures and can raise replenishment requests: a login with a management role, always
+# (security review, 28 Dec 2026: /eos/intent answered anyone, signed in or not).
+router = APIRouter(prefix="/eos", tags=["eos"], dependencies=[Depends(_require_role("admin", "management", "ops"))])
 
 # LLM client for EOS - initialized lazily
 _llm_client: Optional[DeepSeek] = None

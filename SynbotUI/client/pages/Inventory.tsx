@@ -605,7 +605,11 @@ export default function Inventory() {
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Form</Label>
-              <Input disabled={!!matchedDrug} value={drugForm.form} onChange={e => setDrugForm(f => ({ ...f, form: e.target.value }))} placeholder="tablet, syrup, injection…" />
+              {/* one of the forms the drug list keeps (free text failed the check: client, 28 Dec 2026) */}
+              <select disabled={!!matchedDrug} className="h-10 w-full rounded-md border bg-background px-2 text-sm disabled:opacity-60" value={drugForm.form || "other"}
+                onChange={e => setDrugForm(f => ({ ...f, form: e.target.value }))}>
+                {["tablet", "capsule", "syrup", "injection", "cream", "ointment", "drops", "inhaler", "patch", "suppository", "other"].map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Strength</Label>

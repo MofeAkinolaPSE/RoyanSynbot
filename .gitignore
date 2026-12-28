@@ -61,3 +61,6 @@ deploy/backups/
 
 # Scanned physician notes when SCANNED_NOTES_DIR is not set - patient data, never in git
 deploy/scanned-notes/
+
+# Reliability Console reports: the error lines can hold patient details (never to GitHub)
+reliability-report-*.txt

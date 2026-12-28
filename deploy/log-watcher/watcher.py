@@ -61,6 +61,11 @@ PATTERNS: dict[str, list[tuple[re.Pattern, str]]] = {
 
 TRACEBACK_START = re.compile(r"^Traceback \(most recent call last\):")
 FILE_LINE_RE = re.compile(r'File "([^"]+)", line (\d+)')
+# Another worker's log line written into the middle of a traceback (three uvicorn workers share one stream): it is not
+# the exception line. Before (28 Dec 2026) it ended the block and the finding was named "INFO at ...".
+LOG_LINE_RE = re.compile(r"^(INFO|WARNING|DEBUG|ERROR|CRITICAL)(:|\s)")
+REQUEST_500_RE = re.compile(r'"(GET|POST|PUT|PATCH|DELETE) ([^ "?]+)[^"]*" 5\d\d')
+APP_PATH = "/backend/"
 
 # ---------------------------------------------------------------------------
 # Normalization / fingerprinting — required both for correct dedup
@@ -83,6 +88,30 @@ def normalize(text: str) -> str:
     text = _QUOTED_DOUBLE_RE.sub('"<val>"', text)
     text = _LONG_NUM_RE.sub("<num>", text)
     return text.strip()
+
+
+def _excerpt(buf: list, request: Optional[str]) -> str:
+    """What an engineer needs, in 2,000 characters: the exception (values scrubbed), the request that failed, and the
+    app's own frames with their code lines. Before (28 Dec 2026) the first 2,000 characters were kept, which are the
+    framework's frames, and the app's frames and the exception itself were cut off."""
+    out = [f"Exception: {normalize(buf[-1].strip())[:400]}"]
+    if request:
+        out.append(f"Request: {request}")
+    frames = []
+    for i, line in enumerate(buf):
+        m = FILE_LINE_RE.search(line)
+        if m and APP_PATH in m.group(1):
+            code = buf[i + 1].strip() if i + 1 < len(buf) and not FILE_LINE_RE.search(buf[i + 1]) else ""
+            frames.append(f"{line.strip()}\n    {code}" if code else line.strip())
+    if frames:
+        out.append("App frames (outermost first):")
+        out.extend(frames[-12:])
+    tail = [l.rstrip() for l in buf[-7:-1] if l.strip() and not l.strip().startswith("^")]
+    if tail:
+        out.append("Last frames:")
+        out.extend(tail)
+    text = "\n".join(out)
+    return text if len(text) <= 2000 else text[:600] + "\n...\n" + text[-1390:]
 
 
 def post_signal(component: str, description: str, source_container: str, raw_excerpt: str, severity: str) -> None:
@@ -123,6 +152,7 @@ class ContainerFollower(threading.Thread):
         # is_alive() call on this thread with "'Event' object is not callable".
         self._stop_event = threading.Event()
         self._traceback_buf: list[str] = []
+        self._request: Optional[str] = None
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -141,6 +171,14 @@ class ContainerFollower(threading.Thread):
             self._traceback_buf.append(line)
             return True
 
+        if LOG_LINE_RE.match(line) and len(self._traceback_buf) < 400:
+            # another worker's log line: not the end of this traceback. A failed request is kept as context.
+            m = REQUEST_500_RE.search(line)
+            if m:
+                self._request = f"{m.group(1)} {_LONG_NUM_RE.sub('<num>', m.group(2))}"
+            self._match_patterns(line)      # still a finding of its own when it is one
+            return True
+
         # First non-indented line after the traceback start is the exception
         # line — Python's traceback format guarantees exactly one such line
         # terminates the block.
@@ -150,20 +188,23 @@ class ContainerFollower(threading.Thread):
         exception_line = buf[-1].strip()
         exc_class = exception_line.split(":", 1)[0].strip()
         last_frame: Optional[str] = None
+        app_frame: Optional[str] = None
         for frame_line in buf:
             m = FILE_LINE_RE.search(frame_line)
             if m:
                 last_frame = f"{m.group(1)}:{m.group(2)}"
+                if APP_PATH in m.group(1) and not m.group(1).endswith("/middleware.py"):
+                    app_frame = last_frame
 
-        # Fingerprint on (exception class, innermost frame location) rather
-        # than the free-text message — the message may carry PHI, the type
-        # and location don't.
-        description = f"backend_exception: {exc_class} at {last_frame or 'unknown_location'}"
+        # Fingerprint on (exception class, the app's own innermost frame) rather than the free-text message — the
+        # message may carry PHI, the type and location don't. The app's frame names the bug; a library's does not.
+        description = f"backend_exception: {exc_class} at {app_frame or last_frame or 'unknown_location'}"
+        request, self._request = getattr(self, "_request", None), None
         post_signal(
             component="backend_exception",
             description=description,
             source_container="royan_backend",
-            raw_excerpt="\n".join(buf),
+            raw_excerpt=_excerpt(buf, request),
             severity="high",
         )
         return True
@@ -173,7 +214,10 @@ class ContainerFollower(threading.Thread):
 
         if stripped_name == "royan_backend" and self._handle_traceback_buffering(line):
             return
+        self._match_patterns(line)
 
+    def _match_patterns(self, line: str) -> None:
+        stripped_name = self.container_name.lstrip("/")
         for pattern, severity in PATTERNS.get(stripped_name, []):
             if pattern.search(line):
                 component = stripped_name.replace("royan_", "")

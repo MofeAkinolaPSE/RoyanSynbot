@@ -203,11 +203,12 @@ def list_pacs_studies(
 # ---------------------------------------------------------------------------
 
 @router.post("/kiosk/checkin", status_code=201)
-def kiosk_checkin(payload: KioskCheckin):
+def kiosk_checkin(payload: KioskCheckin, user=Depends(verify_jwt)):
     """
     QR kiosk self-service patient check-in.
     Accepts QR code, MRN, or phone number to identify the patient.
-    No JWT required — this endpoint is publicly accessible from kiosk terminals.
+    The kiosk is signed in (security review, 28 Dec 2026): open to anyone, it gave a patient's name, MRN and record
+    number for any phone number typed in, from anywhere on the internet.
     """
     patient = None
 
