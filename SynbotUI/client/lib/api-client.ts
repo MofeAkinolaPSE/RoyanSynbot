@@ -486,10 +486,13 @@ export const api = {
   hospitalSettings: {
     list: () => fetchRaw<HospitalSettingsList>("/admin/settings"),
     save: (key: string, value: string) => sendJson<HospitalSettingsList>(`/admin/settings/${key}`, "PUT", { value }),
-    // Settings › Processes: each process as steps (services/workflows.py)
+    // The Workflow page: each workflow as steps (services/workflows.py)
     workflows: () => fetchRaw<WorkflowList>("/admin/settings/workflows"),
-    saveWorkflow: (key: string, steps: WorkflowStep[]) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}`, "PUT", { steps }),
+    saveWorkflow: (key: string, steps: WorkflowStep[], meta: { name?: string; about?: string } = {}) =>
+      sendJson<WorkflowList>(`/admin/settings/workflows/${key}`, "PUT", { steps, ...meta }),
     resetWorkflow: (key: string) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}/reset`, "POST", {}),
+    addWorkflow: (body: { name: string; about: string; copy_from: string | null }) => sendJson<WorkflowList>("/admin/settings/workflows", "POST", body),
+    deleteWorkflow: (key: string) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}`, "DELETE", {}),
   },
   dashboard: {
     inventory: () => fetchJson<InventoryDashboardData>("/dashboard/inventory"),
@@ -3680,9 +3683,13 @@ export const api = {
   },
 };
 
-// Settings › Processes (services/workflows.py)
+// The Workflow page (services/workflows.py)
 export type WorkflowStep = { id: string; type: string; label: string; who: string; note: string };
 export type WorkflowStepType = { type: string; label: string; who: string; required: boolean; repeat: boolean; enforced?: boolean; does: string };
-export type WorkflowGates = { pay_before_consult: boolean; pay_before_services: boolean; pay_at_end: boolean; pharmacy_check: boolean };
-export type WorkflowProcess = { key: string; name: string; about: string; steps: WorkflowStep[]; gates: WorkflowGates; changed: boolean; default: WorkflowStep[]; summary: string };
-export type WorkflowList = { catalog: WorkflowStepType[]; processes: WorkflowProcess[] };
+export type WorkflowGates = { pay_before_consult?: boolean; pay_before_services?: boolean; pay_at_end?: boolean; pharmacy_check?: boolean };
+export type WorkflowRules = { required: string[]; first: string | null; last: string | null; order: [string, string, string][] };
+export type WorkflowProcess = {
+  key: string; kind: "built_in" | "custom"; name: string; about: string; steps: WorkflowStep[]; gates: WorkflowGates; changed: boolean;
+  default: WorkflowStep[]; enforced: boolean; summary: string; catalog: WorkflowStepType[]; rules: WorkflowRules;
+};
+export type WorkflowList = { processes: WorkflowProcess[]; created?: string };

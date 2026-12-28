@@ -68,10 +68,23 @@ def split_companies(conn, items: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
     return out
 
 
-def _wf(gate: str) -> bool:
-    """A step of the hospital's outpatient process (Settings › Processes): where payment is taken, the pharmacy check."""
+def _wf(gate: str, process: str = "outpatient_visit") -> bool:
+    """A step of the hospital's workflow (the Workflow page): where payment is taken, the pharmacy check."""
     from src.services import workflows
-    return workflows.gate(gate)
+    return workflows.gate(gate, process)
+
+
+_ORDER_TABLES = {"lab_order": "royan_lab_orders", "radiology_order": "royan_radiology_orders", "prescription": "royan_prescriptions"}
+
+
+def _order_process(conn, source: str, source_id: Any) -> str:
+    """Which workflow an order belongs to: a lab or scan visit with no doctor follows the walk-in workflow."""
+    table = _ORDER_TABLES.get(source)
+    if not table:
+        return "outpatient_visit"
+    r = q1(conn, f"""SELECT e.visit_purpose FROM {table} o JOIN royan_encounters e ON e.id = o.encounter_id
+                     WHERE o.id = %s""", (source_id,))
+    return "walk_in_test" if r and r.get("visit_purpose") in ("lab", "scan") else "outpatient_visit"
 
 
 def _setting(conn, key: str) -> Optional[str]:
@@ -619,9 +632,9 @@ def clearance(source: str, source_id: Any) -> Dict[str, Any]:
     """May this order be served yet? ok=True, or ok=False with why and what is owed."""
     with tx() as conn:
         mode = _setting(conn, "pay_first") or "off"
-        if mode == "off" or not _wf("pay_before_services"):
+        if mode == "off" or not _wf("pay_before_services", _order_process(conn, source, source_id)):
             # pay-first is a hospital setting, and the process map may put the payment after the services
-            # (Settings › Processes); a service the HMO does not cover is held either way
+            # (the Workflow page); a service the HMO does not cover is held either way
             nc = q1(conn, """SELECT i.billing_id, b.bill_number, b.status, b.released_at, i.hmo_decision, i.hmo_approval_status
                              FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
                              WHERE i.source=%s AND i.source_id=%s AND i.hmo_decision='not_covered' AND b.status <> 'void'
@@ -783,7 +796,7 @@ def visit_clearance(encounter_id: Any, desk_only: bool = False) -> Dict[str, Any
         if mode == "off":
             return {"ok": True, "reason": "pay first is off"}
         if not _wf("pay_before_consult"):
-            return {"ok": True, "reason": "this hospital takes the payment later in the visit (Settings › Processes)"}
+            return {"ok": True, "reason": "this hospital takes the payment later in the visit (the Workflow page)"}
         enc = q1(conn, """SELECT patient_id, payer_type, encounter_type, bed_id, arrival_priority, triage_level, external_source,
                                  pay_after_care_at FROM royan_encounters WHERE id=%s""", (encounter_id,))
         if not enc or enc.get("external_source"):

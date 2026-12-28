@@ -175,3 +175,11 @@ def test_modules_switched_off_leave_the_menu(conn):
     saved = co.update_pages_off(conn, ["/hospital/theatre", "/settings", "/", "not-a-page", "/hospital/theatre"])
     assert saved == ["/hospital/theatre"] and co.public()["pages_off"] == ["/hospital/theatre"]
     assert co.update_pages_off(conn, []) == [] and co.pages_off() == []
+
+
+def test_a_hospital_renames_pages_and_folders(conn):
+    from src.services import companies as co
+    saved = co.update_page_labels(conn, {"/hospital/lab": "  Laboratory ", "group:Clinical": "Wards", "/x": " ", "nope": "No", "group:": "Bad"})
+    assert saved == {"/hospital/lab": "Laboratory", "group:Clinical": "Wards"}
+    assert co.public()["page_labels"] == saved
+    assert co.update_page_labels(conn, {}) == {} and co.page_labels() == {}

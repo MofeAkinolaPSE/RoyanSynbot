@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { CheckCircle, AlertCircle, Copy, Sun, Moon } from "lucide-react";
+import { CheckCircle, AlertCircle, Copy, Sun, Moon, ChevronDown, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { getSynbotConfig } from "@/lib/wp-config";
 import { authClient } from "@/lib/auth-client";
@@ -15,7 +16,6 @@ import { BackupPanel } from "@/components/admin/BackupPanel";
 import { HospitalSettingsPanel } from "@/components/admin/HospitalSettingsPanel";
 import { HospitalIdentityPanel } from "@/components/admin/HospitalIdentityPanel";
 import { ModulesPanel } from "@/components/admin/ModulesPanel";
-import { ProcessesPanel } from "@/components/admin/ProcessesPanel";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -27,6 +27,39 @@ type SettingsPayload = {
 };
 
 const STORAGE_KEY = "royan_ui_settings";
+
+const hashId = () => (typeof window === "undefined" ? "" : decodeURIComponent(window.location.hash.replace(/^#/, "")));
+
+/** A settings card that stays folded until its title is clicked, or a link points at it (/settings#backups). */
+export function Fold({ id, title, about, children }: { id: string; title: string; about?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(() => hashId() === id);
+  useEffect(() => {
+    const onHash = () => { if (hashId() === id) setOpen(true); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [id]);
+  useEffect(() => {
+    if (open && hashId() === id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, [open, id]);
+  return (
+    <section id={id} className="pw-surface-interactive scroll-mt-4 rounded-xl">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={`${id}-body`}
+        className="flex w-full items-start justify-between gap-4 rounded-xl p-6 text-left hover:bg-muted/30"
+      >
+        <span>
+          <span className="block text-xl font-semibold text-foreground">{title}</span>
+          {about && <span className="mt-1 block text-sm text-muted-foreground">{about}</span>}
+        </span>
+        <ChevronDown className={`mt-1 h-5 w-5 flex-shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div id={`${id}-body`} className="space-y-4 px-6 pb-6">{children}</div>}
+    </section>
+  );
+}
 
 function loadStoredSettings(): Partial<SettingsPayload> {
   if (typeof window === "undefined") return {};
@@ -138,53 +171,36 @@ const Settings = () => {
       </div>
 
       {isAdmin && (
-        <section id="hospital-identity" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
-          <div>
-            <h2 className="text-xl font-semibold text-foreground">Hospital identity</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Who this hospital is: the assistant's name, the colour, and each company with the details its papers print.</p>
-          </div>
+        <Fold id="hospital-identity" title="Hospital identity" about="Who this hospital is: the assistant's name, the colour, and each company with the details its papers print.">
           <HospitalIdentityPanel />
-        </section>
+        </Fold>
       )}
 
       {isAdmin && (
-        <section id="modules" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
-          <div>
-            <h2 className="text-xl font-semibold text-foreground">Modules</h2>
-            <p className="mt-1 text-sm text-muted-foreground">The parts of Roy this hospital uses. A page switched off leaves everyone's menu; switch it back on and it returns with its records.</p>
-          </div>
+        <Fold id="modules" title="Modules" about="The parts of Roy this hospital uses, and what this hospital calls them. A page switched off leaves everyone's menu; switch it back on and it returns with its records. Click a name to rename it.">
           <ModulesPanel />
-        </section>
+        </Fold>
       )}
 
       {isAdmin && (
-        <section id="processes" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
-          <div>
-            <h2 className="text-xl font-semibold text-foreground">Processes</h2>
-            <p className="mt-1 text-sm text-muted-foreground">How a patient moves through this hospital, as steps. Drag them into the order you work in, add or remove steps, and Roy follows where payment is taken.</p>
+        <Fold id="processes" title="Processes" about="How a patient moves through this hospital, as steps: kept on the Workflow page.">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+            <p className="text-sm text-muted-foreground">The outpatient visit, admission, discharge, walk-in tests and any workflow of your own now live on the Workflow page.</p>
+            <Button asChild variant="outline"><Link to="/workflow"><WorkflowIcon className="mr-2 h-4 w-4" />Open workflows</Link></Button>
           </div>
-          <ProcessesPanel />
-        </section>
+        </Fold>
       )}
 
       {isAdmin && (
-        <section id="hospital-rules" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
-          <div>
-            <h2 className="text-xl font-semibold text-foreground">Hospital rules</h2>
-            <p className="mt-1 text-sm text-muted-foreground">How this hospital runs a few things that hospitals do differently. A change applies at once and is kept in the audit log.</p>
-          </div>
+        <Fold id="hospital-rules" title="Hospital rules" about="How this hospital runs a few things that hospitals do differently. A change applies at once and is kept in the audit log.">
           <HospitalSettingsPanel />
-        </section>
+        </Fold>
       )}
 
       {isAdmin && (
-        <section id="backups" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
-          <div>
-            <h2 className="text-xl font-semibold text-foreground">Backups</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Every night the whole database is saved on the server (and a second copy on another disk), and new X-ray / CT images are copied to the backup disk.</p>
-          </div>
+        <Fold id="backups" title="Backups" about="Every night the whole database is saved on the server (and a second copy on another disk), and new X-ray / CT images are copied to the backup disk.">
           <BackupPanel />
-        </section>
+        </Fold>
       )}
 
       {(!hasConfigApi || !hasSessionToken) && (
@@ -201,11 +217,8 @@ const Settings = () => {
       )}
 
       {/* API Configuration */}
-      <div className="pw-surface-interactive space-y-6 rounded-xl p-6">
+      <Fold id="api" title="API configuration" about="Where this browser sends its requests, and the session it signed in with.">
         <div>
-          <h2 className="text-xl font-semibold text-foreground mb-6">
-            API Configuration
-          </h2>
 
           {/* API Base URL */}
           <div className="space-y-2 mb-6">
@@ -261,13 +274,11 @@ const Settings = () => {
             </p>
           </div>
         </div>
-      </div>
+      </Fold>
 
       {/* Appearance */}
-      <div className="pw-surface-interactive space-y-4 rounded-xl p-6">
+      <Fold id="appearance" title="Appearance" about="Choose your preferred colour scheme. Takes effect immediately.">
         <div>
-          <h2 className="text-xl font-semibold text-foreground mb-1">Appearance</h2>
-          <p className="text-sm text-muted-foreground mb-5">Choose your preferred colour scheme. Takes effect immediately.</p>
           <div className="pw-surface-base flex items-center justify-between rounded-xl p-4">
             <div className="flex items-center gap-3">
               {isDark ? <Moon className="h-5 w-5 text-muted-foreground" /> : <Sun className="h-5 w-5 text-warning" />}
@@ -285,14 +296,11 @@ const Settings = () => {
             />
           </div>
         </div>
-      </div>
+      </Fold>
 
       {/* Feature Toggles */}
-      <div className="pw-surface-interactive space-y-6 rounded-xl p-6">
+      <Fold id="features" title="Feature toggles" about="Optional screens for this browser.">
         <div>
-          <h2 className="text-xl font-semibold text-foreground mb-6">
-            Feature Toggles
-          </h2>
 
           <div className="space-y-4">
             {/* Enable Forecasting */}
@@ -344,7 +352,7 @@ const Settings = () => {
             </div>
           </div>
         </div>
-      </div>
+      </Fold>
 
       {/* Security Notice */}
       <div className="flex gap-3 rounded-xl border border-info/30 bg-info/15 p-4">

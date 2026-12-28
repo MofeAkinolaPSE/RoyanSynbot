@@ -21,8 +21,12 @@ import { toast } from "sonner";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
+import { useAuth } from "@/components/AuthProvider";
+import { WorkflowsPanel } from "@/components/admin/ProcessesPanel";
 
 const Workflow = () => {
+  const { roles } = useAuth();
+  const isAdmin = roles.includes("admin");
   const [selectedIntent, setSelectedIntent] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [approvalReason, setApprovalReason] = useState("");
@@ -222,15 +226,22 @@ const Workflow = () => {
       <div>
         <h1 className="text-3xl font-bold text-foreground">Workflow</h1>
         <p className="text-muted-foreground mt-2">
-          Approval workflows and governance for business decisions
+          How this hospital works, as steps; approvals waiting for a decision; and the audit trail.
         </p>
       </div>
 
-      <Tabs defaultValue="pending" className="w-full">
-        <TabsList className="grid w-full max-w-md grid-cols-2">
+      <Tabs defaultValue={isAdmin ? "workflows" : "pending"} className="w-full">
+        <TabsList className={`grid w-full max-w-lg ${isAdmin ? "grid-cols-3" : "grid-cols-2"}`}>
+          {isAdmin && <TabsTrigger value="workflows">Workflows</TabsTrigger>}
           <TabsTrigger value="pending">Pending ({pendingIntents.length})</TabsTrigger>
           <TabsTrigger value="audit">Audit Trail</TabsTrigger>
         </TabsList>
+
+        {isAdmin && (
+          <TabsContent value="workflows" className="space-y-6">
+            <WorkflowsPanel />
+          </TabsContent>
+        )}
 
         {/* Pending Intents Tab */}
         <TabsContent value="pending" className="space-y-6">

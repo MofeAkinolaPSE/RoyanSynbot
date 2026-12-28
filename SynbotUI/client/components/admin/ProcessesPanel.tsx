@@ -1,124 +1,264 @@
 /**
- * Settings › Processes (administrators, 28 Dec 2026): the hospital's processes as blocks. Drag a step to another place
- * (or use the arrows), rename it, say who does it, remove it, add one from the list or create a step of the hospital's
- * own. Where the Payment steps stand decides when a private patient pays, and the Pharmacy check is a step: Roy follows
- * them as soon as they are saved. The other steps show staff and the assistant the hospital's way of working.
- * The rules a process must keep are checked here as you go and again on the server (services/workflows.py).
+ * The Workflow page (administrators, 28 Dec 2026): every workflow of this hospital by name. The built-in ones (outpatient
+ * visit, walk-in lab or scan, admission, discharge) and the hospital's own. Click one to see its steps as blocks: drag a
+ * step to another place (or use the arrows), rename it, say who does it, remove it, add one from its list or create a
+ * step of the hospital's own. In the outpatient visit and the walk-in test, where the Payment steps stand decides when a
+ * private patient pays, and the Pharmacy check is a step: Roy follows them as soon as they are saved. The other steps and
+ * workflows show staff and the assistant the hospital's way of working. The rules a workflow keeps come from the server
+ * (services/workflows.py), are checked here as you go and again when it is saved.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Reorder, useDragControls } from "framer-motion";
-import { ArrowDown, ArrowUp, ChevronDown, GripVertical, Loader2, Plus, RotateCcw, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, GripVertical, Loader2, Plus, RotateCcw, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, type WorkflowGates, type WorkflowList, type WorkflowStep, type WorkflowStepType } from "@/lib/api-client";
+import {
+  api, type WorkflowGates, type WorkflowList, type WorkflowProcess, type WorkflowRules, type WorkflowStep, type WorkflowStepType,
+} from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 const TONE: Record<string, string> = {
   register: "border-l-sky-500", vitals: "border-l-rose-400", pay: "border-l-amber-500", consult: "border-l-indigo-500",
-  pharmacy_check: "border-l-emerald-500", services: "border-l-teal-500", review: "border-l-violet-500", checkout: "border-l-slate-400", custom: "border-l-fuchsia-500",
+  pharmacy_check: "border-l-emerald-500", services: "border-l-teal-500", results: "border-l-cyan-500", review: "border-l-violet-500",
+  checkout: "border-l-slate-400", admit_decision: "border-l-indigo-500", bed: "border-l-sky-500", admitted: "border-l-rose-400",
+  ward_care: "border-l-teal-500", discharge_decision: "border-l-indigo-500", summary: "border-l-violet-500", take_home: "border-l-emerald-500",
+  nurse_confirm: "border-l-rose-400", leave: "border-l-slate-400", custom: "border-l-fuchsia-500",
 };
 const newId = (t: string) => `${t}_${Math.random().toString(36).slice(2, 8)}`;
 
-/** What the steps make Roy do (mirrors workflows.gates). */
-export function gatesOf(steps: WorkflowStep[]): WorkflowGates {
+/** What the steps make Roy do (mirrors workflows._gates_of). */
+export function gatesOf(key: string, steps: WorkflowStep[]): WorkflowGates {
   const t = steps.map((s) => s.type);
-  const c = Math.max(0, t.indexOf("consult"));
   const sv = t.includes("services") ? t.indexOf("services") : t.length;
-  return { pay_before_consult: t.slice(0, c).includes("pay"), pay_before_services: t.slice(c + 1, sv).includes("pay"),
-    pay_at_end: t.slice(sv + 1).includes("pay"), pharmacy_check: t.includes("pharmacy_check") };
+  if (key === "outpatient_visit") {
+    const c = Math.max(0, t.indexOf("consult"));
+    return { pay_before_consult: t.slice(0, c).includes("pay"), pay_before_services: t.slice(c + 1, sv).includes("pay"),
+      pay_at_end: t.slice(sv + 1).includes("pay"), pharmacy_check: t.includes("pharmacy_check") };
+  }
+  if (key === "walk_in_test") return { pay_before_services: t.slice(0, sv).includes("pay"), pay_at_end: t.slice(sv + 1).includes("pay") };
+  return {};
 }
 
-/** The rules a process keeps (mirrors workflows.validate); the first one broken, or "". */
-export function problemOf(steps: WorkflowStep[], catalog: WorkflowStepType[]): string {
+/** The rules a workflow keeps (mirrors workflows.validate); the first one broken, or "". */
+export function problemOf(steps: WorkflowStep[], catalog: WorkflowStepType[], rules: WorkflowRules): string {
   const t = steps.map((s) => s.type);
+  const label = (type: string | null) => catalog.find((c) => c.type === type)?.label ?? type ?? "";
+  if (!steps.length) return "A workflow needs at least one step.";
   for (const c of catalog) {
     const n = t.filter((x) => x === c.type).length;
-    if (c.required && !n) return `The process needs the step ${c.label}.`;
-    if (!c.repeat && n > 1) return `${c.label} can be in the process only once.`;
+    if (rules.required.includes(c.type) && !n) return `The workflow needs the step ${c.label}.`;
+    if (!c.repeat && n > 1) return `${c.label} can be in the workflow only once.`;
   }
   if (steps.some((s) => !s.label.trim())) return "Every step needs a name.";
-  if (t[0] !== "register") return "Registration is always the first step.";
-  const c = t.indexOf("consult"), sv = t.indexOf("services");
-  if (sv < c) return "Services come after Consultation: the doctor orders them.";
-  if (t.includes("pharmacy_check") && !(c < t.indexOf("pharmacy_check") && t.indexOf("pharmacy_check") < sv)) return "The pharmacy check comes after Consultation and before Services.";
-  if (t.includes("review") && t.indexOf("review") < sv) return "The results review comes after Services.";
-  if (t.includes("checkout") && t.indexOf("checkout") !== t.length - 1) return "Visit closed is always the last step.";
+  if (rules.first && t[0] !== rules.first) return `${label(rules.first)} is always the first step.`;
+  if (rules.last && t.includes(rules.last) && t.indexOf(rules.last) !== t.length - 1) return `${label(rules.last)} is always the last step.`;
+  for (const [a, b, why] of rules.order) if (t.includes(a) && t.includes(b) && t.indexOf(b) < t.indexOf(a)) return why;
   for (let i = 1; i < t.length; i++) if (t[i] === "pay" && t[i - 1] === "pay") return "Two payments in a row are one payment: remove one.";
   return "";
 }
 
-function payLine(g: WorkflowGates): string {
-  if (g.pay_before_consult && g.pay_before_services) return "Private patients pay before the doctor, and before each test, scan or drug.";
-  if (g.pay_before_consult) return g.pay_at_end ? "Private patients pay before the doctor, and the rest at the end." : "Private patients pay before the doctor; tests and drugs are not held for payment.";
-  if (g.pay_before_services) return "Private patients see the doctor first, then pay before each test, scan or drug.";
-  return g.pay_at_end ? "Private patients are served first and pay once, at the end." : "There is no Payment step: no private patient is held for payment.";
+/** Where a new step can stand: the latest place that keeps the rules (before the last step if there is one). */
+export function placeFor(steps: WorkflowStep[], s: WorkflowStep, catalog: WorkflowStepType[], rules: WorkflowRules): number {
+  const end = rules.last && steps.some((x) => x.type === rules.last) ? steps.findIndex((x) => x.type === rules.last) : steps.length;
+  for (let at = end; at >= (rules.first ? 1 : 0); at--) {
+    const n = [...steps]; n.splice(at, 0, s);
+    if (!problemOf(n, catalog, rules)) return at;
+  }
+  return end;
 }
 
-export function ProcessesPanel() {
+export function payLine(key: string, g: WorkflowGates): string {
+  if (key === "outpatient_visit") {
+    if (g.pay_before_consult && g.pay_before_services) return "Private patients pay before the doctor, and before each test, scan or drug.";
+    if (g.pay_before_consult) return g.pay_at_end ? "Private patients pay before the doctor, and the rest at the end." : "Private patients pay before the doctor; tests and drugs are not held for payment.";
+    if (g.pay_before_services) return "Private patients see the doctor first, then pay before each test, scan or drug.";
+    return g.pay_at_end ? "Private patients are served first and pay once, at the end." : "There is no Payment step: no private patient is held for payment.";
+  }
+  if (key === "walk_in_test") {
+    if (g.pay_before_services) return "Private patients pay before the test or scan is done.";
+    return g.pay_at_end ? "The test or scan is done first; private patients pay after." : "There is no Payment step: no walk-in is held for payment.";
+  }
+  return "Guidance: staff and Roy see these steps; Roy does not hold anyone at them.";
+}
+
+const useWorkflows = () => useQuery({ queryKey: ["workflows"], queryFn: () => api.hospitalSettings.workflows(), staleTime: 30_000 });
+
+/** The list of workflows; ?w=<key> opens one. */
+export function WorkflowsPanel() {
+  const { data, isLoading, error } = useWorkflows();
+  const [params, setParams] = useSearchParams();
+  const [adding, setAdding] = useState(false);
+  const open = params.get("w");
+  const go = (key: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (key) n.set("w", key); else n.delete("w"); return n; });
+
+  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (error || !data) return <p className="text-sm text-destructive">The workflows could not be loaded. {(error as any)?.message ?? ""}</p>;
+  const proc = open ? data.processes.find((p) => p.key === open) : undefined;
+  if (proc) return <WorkflowEditor proc={proc} onBack={() => go(null)} onDeleted={() => go(null)} />;
+
+  const builtIn = data.processes.filter((p) => p.kind === "built_in");
+  const own = data.processes.filter((p) => p.kind === "custom");
+  return (
+    <div className="space-y-5" data-tour-id="workflow-list">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-muted-foreground">How patients and work move through this hospital, as steps. Click a workflow to see and change its steps.</p>
+        <Button className="gap-1" onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New workflow</Button>
+      </div>
+      <WorkflowGroup title="Built in" items={builtIn} onOpen={go} />
+      <WorkflowGroup title="This hospital's own" items={own} onOpen={go}
+        empty="None yet. A workflow of your own shows staff and Roy how something is done here; if it must make Roy do something new, that part is built once and switched on for this hospital." />
+      <NewWorkflowDialog open={adding} onClose={() => setAdding(false)} processes={data.processes} onCreated={(k) => { setAdding(false); go(k); }} />
+    </div>
+  );
+}
+
+function WorkflowGroup({ title, items, onOpen, empty }: { title: string; items: WorkflowProcess[]; onOpen: (k: string) => void; empty?: string }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-semibold text-foreground">{title}</p>
+      {!items.length && empty && <p className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">{empty}</p>}
+      <div className="grid gap-2 md:grid-cols-2">
+        {items.map((p) => (
+          <button key={p.key} type="button" onClick={() => onOpen(p.key)}
+            className="group flex items-start gap-3 rounded-lg border border-border bg-card p-4 text-left shadow-sm transition hover:border-primary/50 hover:bg-muted/30">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium text-foreground">{p.name}</span>
+                {p.enforced ? <Badge variant="outline" className="text-xs">Roy follows it</Badge> : <Badge variant="secondary" className="text-xs">Guidance</Badge>}
+                {p.kind === "built_in" && p.changed && <Badge variant="outline" className="text-xs">Changed</Badge>}
+              </div>
+              {p.about && <p className="mt-1 text-sm text-muted-foreground">{p.about}</p>}
+              <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">{p.steps.map((s) => s.label).join(" → ")}</p>
+            </div>
+            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function NewWorkflowDialog({ open, onClose, processes, onCreated }: {
+  open: boolean; onClose: () => void; processes: WorkflowProcess[]; onCreated: (key: string) => void;
+}) {
   const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ["workflows"], queryFn: () => api.hospitalSettings.workflows(), staleTime: 30_000 });
-  const [key, setKey] = useState("outpatient_visit");
-  const proc = data?.processes.find((p) => p.key === key) ?? data?.processes[0];
+  const [name, setName] = useState("");
+  const [about, setAbout] = useState("");
+  const [copy, setCopy] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setName(""); setAbout(""); setCopy(""); } }, [open]);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const out = await api.hospitalSettings.addWorkflow({ name: name.trim(), about: about.trim(), copy_from: copy || null });
+      qc.setQueryData(["workflows"], { processes: out.processes });
+      toast.success(`${name.trim()} added`, { description: "Rename its steps, add the ones you need and save." });
+      if (out.created) onCreated(out.created);
+    } catch (e: any) { toast.error("Not added", { description: e?.message || "Try again." }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>New workflow</DialogTitle>
+          <DialogDescription>Name it, then add its steps. Start blank, or from a copy of a workflow you have.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1"><Label htmlFor="wf-name">Name</Label>
+            <Input id="wf-name" value={name} maxLength={60} placeholder="e.g. Antenatal booking" onChange={(e) => setName(e.target.value)} /></div>
+          <div className="space-y-1"><Label htmlFor="wf-about">What it is for (optional)</Label>
+            <Input id="wf-about" value={about} maxLength={300} placeholder="e.g. A patient's first antenatal visit" onChange={(e) => setAbout(e.target.value)} /></div>
+          <div className="space-y-1"><Label htmlFor="wf-copy">Start from</Label>
+            <select id="wf-copy" value={copy} onChange={(e) => setCopy(e.target.value)}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground">
+              <option value="">Blank: a first and a last step to rename</option>
+              {processes.map((p) => <option key={p.key} value={p.key}>A copy of {p.name}</option>)}
+            </select></div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button disabled={!name.trim() || busy} onClick={create}>{busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Add workflow</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** One workflow's steps as blocks. */
+export function WorkflowEditor({ proc, onBack, onDeleted }: { proc: WorkflowProcess; onBack?: () => void; onDeleted?: () => void }) {
+  const qc = useQueryClient();
+  const key = proc.key;
+  const own = proc.kind === "custom";
   const [draft, setDraft] = useState<WorkflowStep[]>([]);
+  const [name, setName] = useState(proc.name);
+  const [about, setAbout] = useState(proc.about);
   const [open, setOpen] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [custom, setCustom] = useState<{ label: string; who: string; note: string } | null>(null);
-  const savedJson = JSON.stringify(proc?.steps ?? []);
+  const savedJson = JSON.stringify(proc.steps);
   useEffect(() => { setDraft(JSON.parse(savedJson)); setOpen(null); }, [savedJson]);
+  useEffect(() => { setName(proc.name); setAbout(proc.about); }, [proc.name, proc.about]);
 
-  const catalog = data?.catalog ?? [];
+  const catalog = proc.catalog;
   const byType = useMemo(() => Object.fromEntries(catalog.map((c) => [c.type, c])), [catalog]);
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
-  if (error || !data || !proc) return <p className="text-sm text-destructive">The processes could not be loaded. {(error as any)?.message ?? ""}</p>;
-
-  const changed = JSON.stringify(draft) !== savedJson;
-  const problem = problemOf(draft, catalog);
-  const g = gatesOf(draft);
+  const metaChanged = own && (name.trim() !== proc.name || about.trim() !== proc.about);
+  const changed = JSON.stringify(draft) !== savedJson || metaChanged;
+  const problem = (own && !name.trim() ? "A workflow needs a name." : "") || problemOf(draft, catalog, proc.rules);
+  const g = gatesOf(key, draft);
   const set = (id: string, k: keyof WorkflowStep, v: string) => setDraft((d) => d.map((s) => (s.id === id ? { ...s, [k]: v } : s)));
   const move = (i: number, by: number) => setDraft((d) => { const n = [...d]; const j = i + by; if (j < 0 || j >= n.length) return d; [n[i], n[j]] = [n[j], n[i]]; return n; });
   const remove = (id: string) => setDraft((d) => d.filter((s) => s.id !== id));
-  const insert = (s: WorkflowStep) => setDraft((d) => {
-    // a new step goes where it can stand: before Services for a payment or the pharmacy check, else before "Visit closed"
-    const t = d.map((x) => x.type);
-    const at = s.type === "pharmacy_check" || s.type === "pay" ? (t.includes("services") ? t.indexOf("services") : d.length)
-      : s.type === "vitals" ? (t.includes("consult") ? t.indexOf("consult") : 1)
-      : t.includes("checkout") ? t.indexOf("checkout") : d.length;
-    const n = [...d]; n.splice(at, 0, s); return n;
-  });
+  const insert = (s: WorkflowStep) => setDraft((d) => { const n = [...d]; n.splice(placeFor(d, s, catalog, proc.rules), 0, s); return n; });
   const addable = catalog.filter((c) => c.type !== "custom" && (c.repeat || !draft.some((s) => s.type === c.type)));
-  const after = (out: WorkflowList, msg: string) => { qc.setQueryData(["workflows"], out); toast.success(msg, { description: out.processes.find((p) => p.key === key)?.summary }); };
+  const enforcedKinds = catalog.filter((c) => c.enforced);
+  const after = (out: WorkflowList, msg: string) => {
+    qc.setQueryData(["workflows"], { processes: out.processes });
+    toast.success(msg, { description: out.processes.find((p) => p.key === key)?.summary });
+  };
 
   const save = async () => {
     setSaving(true);
-    try { after(await api.hospitalSettings.saveWorkflow(key, draft), "Process saved: Roy follows it from now on"); }
-    catch (e: any) { toast.error("Not saved", { description: e?.message || "Try again." }); }
+    try {
+      const out = await api.hospitalSettings.saveWorkflow(key, draft, own ? { name: name.trim(), about: about.trim() } : {});
+      after(out, proc.enforced ? "Workflow saved: Roy follows it from now on" : "Workflow saved");
+    } catch (e: any) { toast.error("Not saved", { description: e?.message || "Try again." }); }
     finally { setSaving(false); }
   };
   const reset = async () => {
     if (!window.confirm(`Put ${proc.name} back to the way Roy ships (Royan's)?`)) return;
     setSaving(true);
-    try { after(await api.hospitalSettings.resetWorkflow(key), "Back to the default process"); }
+    try { after(await api.hospitalSettings.resetWorkflow(key), "Back to the default workflow"); }
     catch (e: any) { toast.error("Not reset", { description: e?.message || "Try again." }); }
     finally { setSaving(false); }
+  };
+  const del = async () => {
+    if (!window.confirm(`Delete the workflow ${proc.name}? Its steps are kept in the audit log.`)) return;
+    setSaving(true);
+    try { const out = await api.hospitalSettings.deleteWorkflow(key); qc.setQueryData(["workflows"], { processes: out.processes }); toast.success(`${proc.name} deleted`); onDeleted?.(); }
+    catch (e: any) { toast.error("Not deleted", { description: e?.message || "Try again." }); setSaving(false); }
   };
 
   return (
     <div className="space-y-4" data-tour-id="settings-processes">
-      {data.processes.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
-          {data.processes.map((p) => (
-            <Button key={p.key} size="sm" variant={p.key === key ? "default" : "outline"} className="h-8" onClick={() => setKey(p.key)}>{p.name}</Button>
-          ))}
-        </div>
-      )}
+      {onBack && <Button variant="ghost" size="sm" className="-ml-2 gap-1" onClick={onBack}><ArrowLeft className="h-4 w-4" /> All workflows</Button>}
       <div className="rounded-lg border border-border bg-muted/30 p-3">
-        <p className="text-sm font-medium text-foreground">{proc.name} <span className="font-normal text-muted-foreground">· {proc.about}</span></p>
-        <p className="mt-1 text-sm text-foreground">{payLine(g)}{g.pharmacy_check ? " The pharmacy checks a private patient's drugs before the cashier." : ""}</p>
-        {!proc.changed && !changed && <p className="mt-1 text-xs text-muted-foreground">As Roy ships (Royan's process).</p>}
+        {own ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="space-y-1"><Label className="text-xs">Name</Label><Input className="h-8" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></div>
+            <div className="space-y-1"><Label className="text-xs">What it is for</Label><Input className="h-8" value={about} maxLength={300} onChange={(e) => setAbout(e.target.value)} /></div>
+          </div>
+        ) : (
+          <p className="text-base font-semibold text-foreground">{proc.name} <span className="text-sm font-normal text-muted-foreground">· {proc.about}</span></p>
+        )}
+        <p className="mt-2 text-sm text-foreground">{payLine(key, g)}{g.pharmacy_check ? " The pharmacy checks a private patient's drugs before the cashier." : ""}</p>
+        {!own && !proc.changed && !changed && <p className="mt-1 text-xs text-muted-foreground">As Roy ships (Royan's way).</p>}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
@@ -140,7 +280,7 @@ export function ProcessesPanel() {
                   <Plus className="h-3.5 w-3.5" /> {c.label}
                 </Button>
               ))}
-              {!addable.length && <p className="text-xs text-muted-foreground">Every step is in the process.</p>}
+              {!addable.length && <p className="text-xs text-muted-foreground">Every step is in the workflow.</p>}
             </div>
             <div className="mt-3 border-t border-border pt-3">
               {custom ? (
@@ -160,10 +300,18 @@ export function ProcessesPanel() {
             </div>
           </div>
           <div className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
-            <p className="mb-1 font-medium text-foreground">Steps that change what Roy does</p>
-            <p><b>Payment</b>: where it stands decides when a private patient pays. Emergencies, HMO and admitted patients are never held.</p>
-            <p className="mt-1"><b>Pharmacy check</b>: a private patient's drugs are checked by the pharmacy before the cashier.</p>
-            <p className="mt-1">The other steps show staff and the assistant how this hospital works.</p>
+            {enforcedKinds.length ? (
+              <>
+                <p className="mb-1 font-medium text-foreground">Steps that change what Roy does</p>
+                {enforcedKinds.map((c) => <p key={c.type} className="mt-1"><b>{c.label}</b>: {c.does}</p>)}
+                <p className="mt-1">The other steps show staff and the assistant how this hospital works.</p>
+              </>
+            ) : (
+              <>
+                <p className="mb-1 font-medium text-foreground">Guidance</p>
+                <p>These steps show staff and the assistant how this hospital works; Roy does not hold anyone at them. If a step must make Roy do something, ask for it: it is built once and switched on for this hospital.</p>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -171,9 +319,11 @@ export function ProcessesPanel() {
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         {problem ? <p className="text-sm text-destructive">{problem}</p> : changed ? <p className="text-sm text-muted-foreground">Not saved yet.</p> : null}
         <div className="ml-auto flex flex-wrap gap-2">
-          {proc.changed && <Button size="sm" variant="ghost" className="gap-1" disabled={saving} onClick={reset}><RotateCcw className="h-4 w-4" /> Back to Roy's default</Button>}
-          {changed && <Button size="sm" variant="outline" className="gap-1" disabled={saving} onClick={() => setDraft(JSON.parse(savedJson))}><Undo2 className="h-4 w-4" /> Undo changes</Button>}
-          <Button size="sm" disabled={!changed || !!problem || saving} onClick={save}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save process</Button>
+          {own && <Button size="sm" variant="ghost" className="gap-1 text-destructive" disabled={saving} onClick={del}><Trash2 className="h-4 w-4" /> Delete workflow</Button>}
+          {!own && proc.changed && <Button size="sm" variant="ghost" className="gap-1" disabled={saving} onClick={reset}><RotateCcw className="h-4 w-4" /> Back to Roy's default</Button>}
+          {changed && <Button size="sm" variant="outline" className="gap-1" disabled={saving}
+            onClick={() => { setDraft(JSON.parse(savedJson)); setName(proc.name); setAbout(proc.about); }}><Undo2 className="h-4 w-4" /> Undo changes</Button>}
+          <Button size="sm" disabled={!changed || !!problem || saving} onClick={save}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save workflow</Button>
         </div>
       </div>
     </div>

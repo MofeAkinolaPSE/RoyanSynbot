@@ -39,7 +39,7 @@ export type NewCompany = {
   code: string; name: string; short_name?: string; letterhead_name?: string; kind: string; letterhead_of?: string | null;
   own_books: boolean; books_code?: string; bill_prefix?: string; receipt_prefix?: string;
 };
-export type Identity = { branding: { assistant_name: string; app_colour: string }; companies: Company[]; pages_off?: string[] };
+export type Identity = { branding: { assistant_name: string; app_colour: string }; companies: Company[]; pages_off?: string[]; page_labels?: Record<string, string> };
 
 const FALLBACK: Company = {
   code: "MAIN", books_code: null, name: "Hospital", letterhead_name: "HOSPITAL", short_name: "Hospital", kind: "hospital",
@@ -71,8 +71,10 @@ export const identityApi = {
   saveBranding: (b: Partial<Identity["branding"]>) => call<Identity>("PUT", "/branding", b),
   saveCompany: (code: string, c: Partial<Company>) => call<Identity>("PUT", `/companies/${code}`, c),
   addCompany: (c: NewCompany) => call<Identity>("POST", "/companies", c),
-  savePages: (pages_off: string[]) => call<Identity>("PUT", "/pages", { pages_off }),
+  savePages: (pages_off: string[], page_labels?: Record<string, string>) => call<Identity>("PUT", "/pages", { pages_off, page_labels }),
 };
+
+const EMPTY_LABELS: Record<string, string> = {};
 
 export function useIdentity() {
   const { data } = useQuery({ queryKey: ["identity"], queryFn: identityApi.get, staleTime: 5 * 60_000, retry: 2 });
@@ -86,6 +88,8 @@ export function useIdentity() {
     loaded: !!data,
     /** Settings › Modules: the pages this hospital does not use, off everyone's menu. */
     pagesOff: data?.pages_off ?? [],
+    /** Settings › Modules: this hospital's own names for pages ("/lab") and menu folders ("group:Clinical"). */
+    pageLabels: data?.page_labels ?? EMPTY_LABELS,
     assistantName: data?.branding.assistant_name || "Roy",
     appColour: data?.branding.app_colour || "",
     companies,
