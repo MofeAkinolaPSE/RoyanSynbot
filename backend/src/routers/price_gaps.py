@@ -67,7 +67,8 @@ def set_price(kind: Literal["service", "lab"], item_id: int, payload: Price, use
     uro = False      # urology's own services: whoever has the Urology department (22 Dec 2026)
     if kind == "service":
         with tx() as conn:
-            uro = bool(q1(conn, "SELECT 1 AS x FROM royan_service_catalog WHERE id = %s AND company = 'UROLOGY'", (item_id,)))
+            from src.services import companies
+            uro = bool(q1(conn, "SELECT 1 AS x FROM royan_service_catalog WHERE id = %s AND company = %s", (item_id, companies.running("urology"))))
         uro = uro and urology_prices(user)
     if not uro:
         require_prices(user, ("lab", "lab_senior") if kind == "lab" else ())      # 22 Dec 2026: no longer every cashier

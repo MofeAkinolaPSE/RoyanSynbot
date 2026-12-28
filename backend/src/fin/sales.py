@@ -915,7 +915,9 @@ def scancare_lab_tests(conn, entity_id: str, date_from: dt.date, date_to: dt.dat
     payment covers the whole invoice, so each test carries its share of what was paid; what an HMO or a staff scheme
     covers is shown as their claim."""
     ent = q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,))
-    if not ent or ent["code"] != "SCN":
+    from src.services import companies
+    img = companies.running("imaging")
+    if not ent or ent["code"] != companies.get(img)["books_code"]:
         raise invalid("The lab tests sold at Scancare are in Scancare's books.")
     term = f"%{(search or '').strip()}%"
     rows = q(conn, """
@@ -929,11 +931,11 @@ def scancare_lab_tests(conn, entity_id: str, date_from: dt.date, date_to: dt.dat
         JOIN royan_patients p ON p.id=b.patient_id
         LEFT JOIN royan_hmos h ON h.id=b.hmo_id
         LEFT JOIN royan_lab_orders o ON o.id::text=i.source_id
-        WHERE i.source='lab_order' AND b.entity='SCANCARE' AND b.status <> 'void'
+        WHERE i.source='lab_order' AND b.entity=%s AND b.status <> 'void'
           AND (b.billed_at AT TIME ZONE 'Africa/Lagos')::date BETWEEN %s AND %s
           AND (%s = '%%%%' OR i.description ILIKE %s OR b.bill_number ILIKE %s OR p.mrn ILIKE %s
                OR concat_ws(' ', p.first_name, p.middle_name, p.last_name) ILIKE %s)
-        ORDER BY b.billed_at DESC, i.id""", (date_from, date_to, term, term, term, term, term))
+        ORDER BY b.billed_at DESC, i.id""", (img, date_from, date_to, term, term, term, term, term))
     by_test: Dict[str, Dict[str, Any]] = {}
     for r in rows:
         due, lines, paid = money(r.pop("due")), money(r.pop("lines_due")), money(r.pop("bill_paid"))
@@ -1053,4 +1055,5 @@ def _billing_company(conn, entity_id: str) -> str:
     """royan_billing.entity for a legal entity: Scancare's books (code SCN) hold SCANCARE bills, urology's (CLF) UROLOGY
     bills, everything else ROYAN."""
     r = q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,))
-    return {"SCN": "SCANCARE", "CLF": "UROLOGY"}.get((r or {}).get("code"), "ROYAN")
+    from src.services import companies
+    return companies.get((r or {}).get("code"))["code"]      # by its books code; the main company for its own books

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CompanyTag } from "@/lib/identity";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Receipt, Loader2, Pencil, Plus, X, AlertTriangle, FileText, ChevronRight, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -243,7 +244,7 @@ export function InpatientCharges({
           {bills.map((x) => (
             <li key={x.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
               <span className="min-w-0 flex-1">
-                <span className="font-mono text-xs">{x.bill_number}</span>{x.entity === "SCANCARE" && <span className="text-xs text-muted-foreground"> · Scancare</span>}
+                <span className="font-mono text-xs">{x.bill_number}</span><CompanyTag code={x.entity}>{(n) => <span className="text-xs text-muted-foreground"> · {n}</span>}</CompanyTag>
                 <span className={x.outstanding > 0 ? "block font-semibold" : "block text-muted-foreground"}>
                   {x.outstanding > 0 ? `${naira(x.outstanding)} to pay${x.amount_paid > 0 ? ` (${naira(x.amount_paid)} paid)` : ""}` : "Nothing left to pay"}
                 </span>

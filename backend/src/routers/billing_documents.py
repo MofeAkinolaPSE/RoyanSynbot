@@ -11,6 +11,7 @@ from typing import Optional
 from src.constants import TABLE_BILLING, TABLE_BILL_ITEMS, TABLE_ENCOUNTERS, TABLE_PATIENTS, TABLE_PAYMENTS
 from src.db import db
 from src.middleware import verify_jwt
+from src.services import companies as _companies
 from src.services.amount_in_words import naira_in_words
 
 from src.routers.billing_hospital import _bill_with_amounts, _encounter_admitted, _get_bill, _num, _quotes_for_bill, logger, router  # noqa: F401
@@ -168,7 +169,8 @@ def _returns_on_invoice(bill_ids: list[int]) -> list[dict]:
 def _card_on_invoice(bill: dict, payments: list[dict]) -> Optional[dict]:
     """The patient's card beside the bill (client, 19 Dec 2026): what is on it now and what these bills took from it.
     None when there is nothing to say, or the bill is Scancare's (the card is for the hospital)."""
-    if (bill.get("entity") or "ROYAN") != "ROYAN" or not bill.get("patient_id"):
+    from src.services import companies
+    if not companies.has(bill.get("entity"), "patient_card") or not bill.get("patient_id"):
         return None
     from src.fin import wallet as _wallet
     from src.fin.context import resolve_entity as _resolve_entity
@@ -232,7 +234,7 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     itemised = {i["billing_id"] for i in items.data or []}
     plain = [line for b in each if b["id"] not in itemised for line in _lines_from_sums(b)]
     card, stay_paid = _card_on_invoice(bill, payments.data or []), None
-    if admitted and so_far and not encounter_row.get("external_source") and bill.get("status") != "void" and (bill.get("entity") or "ROYAN") == "ROYAN":
+    if admitted and so_far and not encounter_row.get("external_source") and bill.get("status") != "void" and _companies.get(bill.get("entity"))["is_main"]:   # the ward is the main company's
         from src.services import stay_billing
         stay_paid = stay_billing.paid_on_stay(int(bill["encounter_id"]), payments.data or [], (card or {}).get("now") or 0.0, _num(bill.get("outstanding")))
     stay = None

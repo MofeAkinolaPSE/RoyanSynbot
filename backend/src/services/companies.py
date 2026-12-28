@@ -18,7 +18,8 @@ _TTL = 30.0
 _lock = threading.Lock()
 _cache: Dict[str, Any] = {"at": 0.0, "rows": None, "brand": None}
 
-EDITABLE = ("name", "letterhead_name", "short_name", "address", "contacts", "logo", "colour")
+FEATURES = ("patient_card", "follows_hmo_cover", "cashier_edits", "hmo_receipt_signature")     # migration 377
+EDITABLE = ("name", "letterhead_name", "short_name", "address", "contacts", "logo", "colour", *FEATURES)
 BRANDING = {
     "assistant_name": {"label": "The assistant's name", "default": "Roy", "max": 24},
     "app_colour": {"label": "The app's main colour", "default": "", "max": 7},     # #rrggbb; empty: as the app ships
@@ -26,7 +27,8 @@ BRANDING = {
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _LOGO_MAX = 400_000          # characters of a data: URL (about 300 KB of image)
 _NONE = {"code": "MAIN", "books_code": None, "name": "Hospital", "letterhead_name": "HOSPITAL", "short_name": "Hospital", "kind": "hospital",
-         "is_main": True, "letterhead_of": None, "address": "", "contacts": [], "logo": None, "colour": None, "active": True}   # no company listed yet
+         "is_main": True, "letterhead_of": None, "address": "", "contacts": [], "logo": None, "colour": None, "active": True,
+         "patient_card": True, "follows_hmo_cover": True, "cashier_edits": True, "hmo_receipt_signature": True, "runs": []}   # no company listed yet
 
 
 class CompanyError(ValueError):
@@ -42,11 +44,12 @@ def _load() -> None:
     from src.fin.db import q, tx
     with tx() as conn:
         rows = q(conn, """SELECT code, books_code, name, letterhead_name, short_name, kind, is_main, letterhead_of, bill_prefix,
-                                 address, contacts, logo, colour, sort_order, active
+                                 address, contacts, logo, colour, sort_order, active, patient_card, follows_hmo_cover, cashier_edits,
+                                 hmo_receipt_signature, runs
                           FROM royan_companies ORDER BY sort_order, code""")
         brand = {r["key"][6:]: r["value"] for r in q(conn, "SELECT key, value FROM royan_billing_settings WHERE key LIKE 'brand\\_%%'")}
     with _lock:
-        _cache.update(at=time.monotonic(), rows=[dict(r, contacts=list(r["contacts"] or [])) for r in rows], brand=brand)
+        _cache.update(at=time.monotonic(), rows=[dict(r, contacts=list(r["contacts"] or []), runs=list(r["runs"] or [])) for r in rows], brand=brand)
 
 
 def _fresh() -> None:
@@ -101,6 +104,25 @@ def letterheads() -> List[Dict[str, Any]]:
     return [r for r in rows() if not r.get("letterhead_of")]
 
 
+def has(code: Optional[str], feature: str) -> bool:
+    """Whether a company does this (FEATURES, migration 377): a record with no company asks the main company."""
+    if feature not in FEATURES:
+        raise KeyError(feature)
+    return bool(get(code).get(feature, True))
+
+
+def running(part: str) -> str:
+    """The company that runs a part of Roy as its own business ('imaging', 'urology'); the main company when none does,
+    so a hospital without a separate scan company keeps its scans on its own bills and reports."""
+    return next((r["code"] for r in rows() if part in (r.get("runs") or [])), main()["code"])
+
+
+def label(code: Optional[str], main_word: str = "Hospital") -> str:
+    """How a bill's company is named in a list: "Scancare", "Urology"; the main company as main_word."""
+    c = get(code)
+    return main_word if c["is_main"] else c["short_name"]
+
+
 def branding() -> Dict[str, str]:
     _fresh()
     stored = _cache["brand"] or {}
@@ -117,7 +139,7 @@ def assistant_name() -> str:
 def public() -> Dict[str, Any]:
     """What every screen needs, before and after signing in: the branding, and each company's letterhead details."""
     keep = ("code", "books_code", "name", "letterhead_name", "short_name", "kind", "is_main", "letterhead_of", "address",
-            "contacts", "logo", "colour")
+            "contacts", "logo", "colour", *FEATURES, "runs")
     return {"branding": branding(), "companies": [{k: r.get(k) for k in keep} for r in rows()]}
 
 
@@ -130,7 +152,9 @@ def update_company(conn, code: str, fields: Dict[str, Any], who: str) -> Dict[st
     for k, v in fields.items():
         if k not in EDITABLE or v is None:
             continue
-        if k == "contacts":
+        if k in FEATURES:
+            v = bool(v)
+        elif k == "contacts":
             v = [" ".join(str(x).split()) for x in (v or []) if str(x).strip()][:8]
         elif k == "logo":
             v = str(v).strip() or None
@@ -173,3 +197,8 @@ def update_branding(conn, fields: Dict[str, Any]) -> Dict[str, str]:
         out[k] = v
     clear_cache()
     return out
+
+
+def runs_part(code: Optional[str], part: str) -> bool:
+    """Whether this company itself runs that part of Roy (not merely the main company standing in for nobody)."""
+    return part in (get(code).get("runs") or [])

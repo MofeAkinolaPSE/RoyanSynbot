@@ -29,6 +29,7 @@ import datetime as dt
 from src.cache import invalidate_cache_tags
 from src.db import audit_event, db
 from src.services.amount_in_words import naira_in_words
+from src.services import companies
 from src.services.event_service import emit_clinical_event
 from src.middleware import require_role, verify_jwt
 from src.services.coverage import CoverageInput, billing_breakdown_from_quotes, calculate_coverage
@@ -152,7 +153,6 @@ def _num(value, default: float = 0.0) -> float:
         return default
 
 
-_COMPANY_NAME = {"ROYAN": "hospital", "SCANCARE": "Scancare", "UROLOGY": "Urology"}
 
 
 def _generate_bill_number(entity: str = "ROYAN") -> str:
@@ -474,7 +474,7 @@ def _attach_payer(bills: list[dict]) -> None:
             LEFT JOIN royan_hmos h ON h.id = i.hmo_id
             WHERE p.id = ANY(%s) ORDER BY p.id, i.is_primary DESC NULLS LAST, i.id""", (pat_ids,))} if pat_ids else {}
         # A Scancare sale is paid by whoever was picked at its counter, whatever the patient's record says: read the lines.
-        sc_ids = [b["id"] for b in bills if b.get("id") and (b.get("entity") == "SCANCARE" or not b.get("encounter_id"))]
+        sc_ids = [b["id"] for b in bills if b.get("id") and (companies.runs_part(b.get("entity"), "imaging") or not b.get("encounter_id"))]
         sold_to = {r["billing_id"]: r for r in _q(conn, """
             SELECT DISTINCT ON (i.billing_id) i.billing_id, i.payer_type, h.name FROM royan_bill_items i
             JOIN royan_billing b ON b.id = i.billing_id LEFT JOIN royan_hmos h ON h.id = b.hmo_id
@@ -765,8 +765,8 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
     # Guard it here so a card payment can never exceed the balance (the books posting then
     # allocates that existing credit to this bill — see fin/wallet.py + fin/integrations.py).
     if payload.payment_method == "wallet":
-        if (bill.get("entity") or "ROYAN") != "ROYAN":
-            raise HTTPException(status_code=409, detail=f"The patient card is for hospital services; a {_COMPANY_NAME.get(bill.get('entity'), 'Scancare')} bill is paid directly.")
+        if not companies.has(bill.get("entity"), "patient_card"):        # Settings › Hospital identity
+            raise HTTPException(status_code=409, detail=f"The patient card is not used for {companies.short(bill.get('entity'))} bills; this bill is paid directly.")
         from src.fin.db import tx as _fin_tx
         from src.fin.context import resolve_entity as _resolve_entity
         from src.fin import wallet as _wallet
@@ -909,8 +909,8 @@ def payment_from_card(payment_id: int, user=Depends(require_role("admin", "finan
     if (p.get("status") or "posted") == "void" or p.get("external_source") or (p.get("payment_method") or "") in ("wallet", "waiver", "hmo"):
         raise HTTPException(status_code=409, detail="Only a standing cash, POS or transfer receipt can be moved to the patient card")
     bill = _get_bill(int(p["billing_id"]))
-    if (bill.get("entity") or "ROYAN") != "ROYAN":
-        raise HTTPException(status_code=409, detail=f"The patient card is for hospital services; a {_COMPANY_NAME.get(bill.get('entity'), 'Scancare')} bill is paid directly.")
+    if not companies.has(bill.get("entity"), "patient_card"):
+        raise HTTPException(status_code=409, detail=f"The patient card is not used for {companies.short(bill.get('entity'))} bills; this bill is paid directly.")
     if bill["status"] in ("void", "waived", "written_off") or bill.get("discount_status") == "pending":
         raise HTTPException(status_code=409, detail="This bill cannot take a payment now")
     amount = _num(p.get("amount"))
@@ -1249,7 +1249,7 @@ def revise_bill(bill_id: int, payload: BillReviseRequest,
         from src.services.coverage import at_own_prices
         with _tx() as conn:
             at_own_prices(conn, [i for i in items if not i.get("own_price")])
-    if (bill.get("entity") or "ROYAN") in ("ROYAN", "UROLOGY") and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
+    if companies.has(bill.get("entity"), "follows_hmo_cover") and bill.get("encounter_id"):     # an HMO's lines at the HMO's own prices
         from src.services.stage_billing import _at_visit_prices
         with _tx() as conn:
             _at_visit_prices(conn, {"id": bill["encounter_id"], "patient_id": bill["patient_id"]}, [i for i in items if not i.get("own_price")])

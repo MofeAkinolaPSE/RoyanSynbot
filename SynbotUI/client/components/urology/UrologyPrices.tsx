@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIdentity } from "@/lib/identity";
 import { Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,9 +15,10 @@ import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 
 export function UrologyPrices() {
+  const uroCo = useIdentity().running("urology");      // the company that runs the urology clinic (Settings › Hospital identity)
   const [text, setText] = useState("");
   const missing = useMissingPrices();
-  const { data, isLoading } = useQuery({ queryKey: ["urology-prices"], queryFn: () => api.hospital.coverage.services({ company: "UROLOGY", limit: 2000 }) });
+  const { data, isLoading } = useQuery({ queryKey: ["urology-prices", uroCo], queryFn: () => api.hospital.coverage.services({ company: uroCo, limit: 2000 }) });
   const all: any[] = data?.services ?? [];
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = all.filter((s) => words.every((w) => `${s.name} ${s.service_code ?? ""}`.toLowerCase().includes(w)));
@@ -48,13 +50,14 @@ export function UrologyPrices() {
 
 /** Which company bills a service: the hospital or urology. Only an admin or whoever may change every price. */
 function WhichCompany() {
+  const uroCo = useIdentity().running("urology");
   const qc = useQueryClient();
   const { toast } = useToast();
   const [term, setTerm] = useState("");
   const found = useQuery({ queryKey: ["uro-which", term.trim()], queryFn: () => api.hospital.coverage.services({ q: term.trim(), limit: 30 }), enabled: term.trim().length >= 3 });
   const list: any[] = (found.data?.services ?? []).filter((s: any) => s.service_code !== "PHARM-GENERIC");
   const move = useMutation({
-    mutationFn: ({ id, uro }: { id: number; uro: boolean }) => api.hospital.coverage.updateService(id, { company: uro ? "UROLOGY" : "" }),
+    mutationFn: ({ id, uro }: { id: number; uro: boolean }) => api.hospital.coverage.updateService(id, { company: uro ? uroCo : "" }),
     onSuccess: (_d, v) => {
       toast({ title: v.uro ? "Now on urology's bills" : "Back on the hospital's bills", description: "Bills made from now on. Bills already made stay as they are." });
       for (const k of ["urology-prices", "uro-which", "service-price-list"]) void qc.invalidateQueries({ queryKey: [k] });
@@ -74,7 +77,7 @@ function WhichCompany() {
           {found.isFetching ? <p className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></p>
             : !list.length ? <p className="py-6 text-center text-sm text-muted-foreground">Nothing by that name.</p>
             : <ul className="divide-y border-t">{list.map((s) => {
-              const uro = s.company === "UROLOGY";
+              const uro = s.company === uroCo;
               return (
                 <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-2">
                   <span className="min-w-[12rem] flex-1 text-sm font-medium">{s.name}</span>

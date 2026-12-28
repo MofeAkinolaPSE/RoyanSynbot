@@ -62,6 +62,11 @@ class CompanyBody(BaseModel):
     contacts: Optional[List[str]] = None
     logo: Optional[str] = None
     colour: Optional[str] = Field(None, max_length=7)
+    # how it works (377_company_features)
+    patient_card: Optional[bool] = None
+    follows_hmo_cover: Optional[bool] = None
+    cashier_edits: Optional[bool] = None
+    hmo_receipt_signature: Optional[bool] = None
 
 
 @router.put("/companies/{code}")

@@ -2121,7 +2121,7 @@ export const api = {
         fetchRaw<any>('/coverage/hmos/' + hmo_id + '/plans' + (activeOnly ? '' : '?active_only=false')),
       createPlan: (hmo_id: number | string, p: Record<string, any>) =>
         sendJson<any>('/coverage/hmos/' + hmo_id + '/plans', 'POST', p),
-      services: (params?: { category?: string; q?: string; limit?: number; company?: 'UROLOGY' } | string) => {
+      services: (params?: { category?: string; q?: string; limit?: number; company?: string } | string) => {
         // Legacy call sites passed a bare category string.
         const p = typeof params === 'string' ? { category: params } : (params ?? {});
         const qs = new URLSearchParams();

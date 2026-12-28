@@ -1,4 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
+import { CompanyTag, useIdentity } from "@/lib/identity";
 import { CardRenewals } from "@/components/shared/PatientCard";
 import { MonthlyTag } from "@/components/billing/MonthlyBilling";
 import { PayerChooser, EMPTY_PAYER, payerFields, payerReady, type Payer } from "@/components/shared/PayerChooser";
@@ -92,6 +93,7 @@ const emptyForm = {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 export default function HospitalPatients() {
+  const { running } = useIdentity();
   const qc = useQueryClient();
   const { roles } = useAuth();
   const isAdmin = (roles ?? []).some((r) => ["admin", "management", "receptionist", "ops"].includes(String(r).toLowerCase()));
@@ -161,7 +163,7 @@ export default function HospitalPatients() {
   useEffect(() => { if (fromFrontDesk) setDialogOpen(true); }, [fromFrontDesk]);
   const registerMut = useMutation({
     mutationFn: async () => {
-      const body = { ...form, ...payerFields(payer), ...(uroTag && { registered_entity: "UROLOGY" }) } as any;
+      const body = { ...form, ...payerFields(payer), ...(uroTag && { registered_entity: running("urology") }) } as any;
       const r: any = await api.hospital.patients.register(body);
       if (!r?.duplicate) return r;   // someone like them is on file: say who, and register only when told to
       const who = (r.matches ?? []).map((m: any) => `${m.name} (${m.mrn})${m.date_of_birth ? `, born ${m.date_of_birth}` : ""}`).join("\n");
@@ -291,7 +293,7 @@ export default function HospitalPatients() {
                     onClick={() => setCprsMrn(p.mrn)}
                   >
                     <TableCell className="font-mono text-xs font-semibold text-primary"><Mrn v={p.mrn} /></TableCell>
-                    <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}{(p as any).registered_entity === "UROLOGY" && <Badge variant="outline" className="ml-1.5 border-teal-600/50 text-[10px] text-teal-700 dark:text-teal-300">Urology</Badge>}</TableCell>
+                    <TableCell className="font-medium">{displayName(p)}<CompanyTag code={(p as any).registered_entity}>{(n) => <Badge variant="outline" className={(p as any).registered_entity === running("urology") ? "ml-1.5 border-teal-600/50 text-[10px] text-teal-700 dark:text-teal-300" : "ml-1.5 border-primary/40 text-[10px] text-primary"}>{n}</Badge>}</CompanyTag></TableCell>
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
                     <TableCell className="text-sm">
@@ -356,7 +358,7 @@ export default function HospitalPatients() {
                     onClick={() => setCprsMrn(p.mrn)}
                   >
                     <TableCell className="font-mono text-xs font-semibold text-primary"><Mrn v={p.mrn} /></TableCell>
-                    <TableCell className="font-medium">{displayName(p)}{(p as any).registered_entity === "SCANCARE" && <Badge variant="outline" className="ml-1.5 border-primary/40 text-[10px] text-primary">Scancare</Badge>}{(p as any).registered_entity === "UROLOGY" && <Badge variant="outline" className="ml-1.5 border-teal-600/50 text-[10px] text-teal-700 dark:text-teal-300">Urology</Badge>}</TableCell>
+                    <TableCell className="font-medium">{displayName(p)}<CompanyTag code={(p as any).registered_entity}>{(n) => <Badge variant="outline" className={(p as any).registered_entity === running("urology") ? "ml-1.5 border-teal-600/50 text-[10px] text-teal-700 dark:text-teal-300" : "ml-1.5 border-primary/40 text-[10px] text-primary"}>{n}</Badge>}</CompanyTag></TableCell>
                     <TableCell>{calcAge(p.date_of_birth)}</TableCell>
                     <TableCell>{genderBadge(p.gender)}</TableCell>
                     <TableCell className="text-sm">{p.phone || "—"}</TableCell>

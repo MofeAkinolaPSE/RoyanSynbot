@@ -27,6 +27,7 @@ import { encounterStatusLabel, seenTint } from "@/lib/encounter-status";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { CompanyTag } from "@/lib/identity";
 
 const naira = (v: unknown) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
 const time = (s?: string) => (s ? new Date(s).toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" }) : "");
@@ -195,7 +196,7 @@ export default function UrologyDashboard() {
                           <TableCell>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold">{nameOf(v)}</span>
-                              {v.registered_entity === "UROLOGY" && <Badge variant="outline" className="border-teal-600/50 text-teal-700 dark:text-teal-300">Urology</Badge>}
+                              <CompanyTag code={v.registered_entity}>{(n) => <Badge variant="outline" className="border-teal-600/50 text-teal-700 dark:text-teal-300">{n}</Badge>}</CompanyTag>
                             </div>
                             <p className="text-xs text-muted-foreground"><Mrn v={v.mrn} />{[v.gender ? v.gender[0].toUpperCase() : "", age(v.date_of_birth)].filter(Boolean).length ? ` · ${[v.gender ? v.gender[0].toUpperCase() : "", age(v.date_of_birth)].filter(Boolean).join(" ")}` : ""}{v.chief_complaint ? ` · ${v.chief_complaint}` : ""}</p>
                           </TableCell>
@@ -227,7 +228,7 @@ export default function UrologyDashboard() {
         </Card>
       </section>
 
-      <ScancareRegisterDialog entity="UROLOGY" open={registering} onClose={(p) => { setRegistering(false); if (p) setArriving(p); }} />
+      <ScancareRegisterDialog part="urology" open={registering} onClose={(p) => { setRegistering(false); if (p) setArriving(p); }} />
       <ArriveDialog open={!!arriving} patient={arriving === true ? undefined : arriving || undefined} onClose={() => setArriving(false)} />
       {openEnc && (
         <OpdEncounterPanel

@@ -1,3 +1,4 @@
+import { useIdentity } from "@/lib/identity";
 import { Mrn } from "@/components/shared/Mrn";
 import { findTerm, patientLine, typeBorn } from "@/lib/patient-line";
 import { useEffect, useState } from "react";
@@ -26,6 +27,9 @@ const NO_SPECIAL = { name: "", price: "", kind: "scan" as "scan" | "lab" };
  *  raise one Scancare invoice. The lab tests go on the hospital laboratory's queue by themselves; the sample is taken
  *  once the invoice is paid here. */
 export function WalkInBill({ open, onClose, initialClient }: { open: boolean; onClose: (bill?: any) => void; initialClient?: any | null }) {
+  const { running, badge } = useIdentity();
+  // a client registered at the scan counter's own company (Scancare), not the main company
+  const runs = (code?: string | null) => !!badge(code) && code === running("imaging");
   const qc = useQueryClient();
   const { toast } = useToast();
   const [q, setQ] = useState("");
@@ -89,7 +93,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
       if (!patient && newClient) {
         // Registered at Scancare: a Royan MRN (one record across both), marked as a Scancare registration
         const r = await api.hospital.patients.register({ ...newClient, middle_name: newClient.middle_name.trim() || undefined,
-          date_of_birth: newClient.date_of_birth || undefined, address: undefined, ...payerFields(payer), registered_entity: "SCANCARE" } as any);
+          date_of_birth: newClient.date_of_birth || undefined, address: undefined, ...payerFields(payer), registered_entity: running("imaging") } as any);
         if (r?.duplicate) throw new Error(`Already registered: ${(r.matches ?? []).map((m: any) => `${m.name} (${m.mrn})`).join(", ")}. Search for them instead.`);
         patient = { ...r.patient, chosen_payer: payer };
         setClient(patient); setNewClient(null);   // registered: a retry after an error must not register them again
@@ -130,7 +134,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
             <Label className="text-xs">Client</Label>
             {client ? (
               <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-                <span>{client.first_name} {client.middle_name} {client.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={client.mrn} /></span>{client.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}</span>
+                <span>{client.first_name} {client.middle_name} {client.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={client.mrn} /></span>{runs(client.registered_entity) && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">{badge(client.registered_entity)}</span>}</span>
                 <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => { setClient(null); setPayer(SCANCARE_PAYER); }}><X className="h-3.5 w-3.5" /></Button>
               </div>
             ) : newClient ? (
@@ -156,7 +160,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
                 {matches.length > 0 && <div className="max-h-64 space-y-1 overflow-y-auto">
                 {matches.slice(0, 20).map((p) => (
                   <button key={p.id} className="block w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-muted" onClick={() => setClient(p)}>
-                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>{p.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">Scancare</span>}
+                    {p.first_name} {p.middle_name} {p.last_name} <span className="font-mono text-xs text-muted-foreground"><Mrn v={p.mrn} /></span>{runs(p.registered_entity) && <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] text-primary">{badge(p.registered_entity)}</span>}
                     <span className="block text-xs font-medium">{patientLine(p)}</span></button>
                 ))}</div>}
                 <Button size="sm" variant="outline" onClick={() => setNewClient(NEW_CLIENT)}>
@@ -236,10 +240,12 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
 /** Register a client at Scancare (11 Dec 2026): Scancare's own front desk. One record with the hospital (a Royan
  *  number), marked as registered at Scancare so it carries the Scancare badge everywhere. After registering, the
  *  walk-in opens on them, with the payer chosen here, to pick the tests and the referral. */
-export function ScancareRegisterDialog({ open, onClose, entity = "SCANCARE" }: { open: boolean; onClose: (patient?: any) => void; entity?: "SCANCARE" | "UROLOGY" }) {
+export function ScancareRegisterDialog({ open, onClose, part = "imaging" }: { open: boolean; onClose: (patient?: any) => void; part?: "imaging" | "urology" }) {
+  const { running } = useIdentity();
+  const entity = running(part);      // the company that runs the scan counter or the urology clinic (Settings › Hospital identity)
   const { toast } = useToast();
   // Urology's desk (22 Dec 2026) registers the same way: one Royan number, marked with the urology tag.
-  const uro = entity === "UROLOGY";
+  const uro = part === "urology";
   const start = uro ? EMPTY_PAYER : SCANCARE_PAYER;
   const empty = { first_name: "", middle_name: "", last_name: "", phone: "", gender: "female", date_of_birth: "", email: "", address: "" };
   const [f, setF] = useState(empty);

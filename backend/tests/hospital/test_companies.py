@@ -64,3 +64,32 @@ def test_books_postings_follow_the_list(conn, make):
     assert entity_for(conn, "BILL", b["id"]) == str(scn["id"])
     conn.cursor().execute("UPDATE royan_billing SET entity = 'ROYAN' WHERE id = %s", (b["id"],))
     assert entity_for(conn, "BILL", b["id"]) is None
+
+
+def test_how_each_company_works_is_a_switch(conn):
+    """Company rules as features (377): Scancare keeps its own way of working, Urology takes no card; a switch changes it."""
+    assert all(co.has("ROYAN", f) for f in co.FEATURES)
+    assert not any(co.has("SCANCARE", f) for f in co.FEATURES)
+    assert not co.has("UROLOGY", "patient_card") and co.has("UROLOGY", "follows_hmo_cover")
+    assert co.has(None, "patient_card")                       # no company = the main company
+    with pytest.raises(KeyError):
+        co.has("ROYAN", "nope")
+    assert co.running("imaging") == "SCANCARE" and co.running("urology") == "UROLOGY" and co.running("pharmacy") == "ROYAN"
+    assert co.runs_part("SCANCARE", "imaging") and not co.runs_part("ROYAN", "imaging")
+    co.update_company(conn, "SCANCARE", {"patient_card": True}, "test")
+    assert co.has("SCANCARE", "patient_card") and co.public()["companies"][1]["patient_card"] is True
+
+
+def test_a_card_payment_follows_the_switch(conn, make):
+    from fastapi import HTTPException
+    from src.routers.billing_hospital import PaymentCreate, record_payment
+    p = make.patient()
+    b = make.bill(p, make.visit(p), [("Consultation", 1, 1000)])
+    conn.cursor().execute("UPDATE royan_billing SET entity = 'UROLOGY' WHERE id = %s", (b["id"],))
+    with pytest.raises(HTTPException) as e:
+        record_payment(b["id"], PaymentCreate(amount=100, payment_method="wallet"), user=make.user(("cashier",)))
+    assert e.value.status_code == 409 and "patient card is not used for Urology" in e.value.detail
+    co.update_company(conn, "UROLOGY", {"patient_card": True}, "test")
+    with pytest.raises(HTTPException) as e:        # now it is the card balance that decides, not the company
+        record_payment(b["id"], PaymentCreate(amount=100, payment_method="wallet"), user=make.user(("cashier",)))
+    assert "not used for" not in str(e.value.detail)

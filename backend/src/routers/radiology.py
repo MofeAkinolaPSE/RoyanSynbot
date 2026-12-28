@@ -886,28 +886,30 @@ def scancare_overview(date_from: Optional[str] = None, date_to: Optional[str] = 
                                  FROM royan_radiology_orders
                                  WHERE (%s OR external_source IS NULL) AND COALESCE(ordered_at, created_at, order_date::timestamptz)::date BETWEEN %s AND %s
                                  GROUP BY 1 ORDER BY 2 DESC""", (include_history, *rng))
+        from src.services import companies
+        img = companies.running("imaging")      # the company that runs the scan counter (Settings › Hospital identity)
         money = _q1(conn, """SELECT COUNT(*) AS bills, COALESCE(SUM(subtotal),0) AS billed, COALESCE(SUM(hmo_covered),0) AS hmo,
                                     COALESCE(SUM(patient_balance),0) AS patient_due,
                                     COUNT(*) FILTER (WHERE status IN ('pending','partial','disputed')) AS awaiting_payment
-                             FROM royan_billing WHERE entity='SCANCARE' AND status <> 'void' AND billed_at::date BETWEEN %s AND %s""", rng)
+                             FROM royan_billing WHERE entity=%s AND status <> 'void' AND billed_at::date BETWEEN %s AND %s""", (img, *rng))
         lab = _q1(conn, """SELECT COUNT(*) AS lab_tests, COALESCE(SUM(i.gross_amount),0) AS lab_billed
                            FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
-                           WHERE b.entity='SCANCARE' AND b.status <> 'void' AND i.source='lab_order' AND b.billed_at::date BETWEEN %s AND %s""", rng)
+                           WHERE b.entity=%s AND b.status <> 'void' AND i.source='lab_order' AND b.billed_at::date BETWEEN %s AND %s""", (img, *rng))
         paid = _q1(conn, """SELECT COALESCE(SUM(p.amount),0) AS collected FROM royan_payments p JOIN royan_billing b ON b.id=p.billing_id
-                            WHERE b.entity='SCANCARE' AND COALESCE(p.status,'posted') <> 'void'
-                              AND p.payment_method NOT IN ('waiver','hmo') AND p.received_at::date BETWEEN %s AND %s""", rng)
+                            WHERE b.entity=%s AND COALESCE(p.status,'posted') <> 'void'
+                              AND p.payment_method NOT IN ('waiver','hmo') AND p.received_at::date BETWEEN %s AND %s""", (img, *rng))
         owing = _q1(conn, """SELECT COALESCE(SUM(b.patient_balance - COALESCE(x.paid,0)),0) AS outstanding, COUNT(*) AS bills
                              FROM royan_billing b LEFT JOIN LATERAL (SELECT SUM(amount) paid FROM royan_payments
                                  WHERE billing_id=b.id AND COALESCE(status,'posted') <> 'void') x ON true
-                             WHERE b.entity='SCANCARE' AND b.status IN ('pending','partial','disputed')""")
+                             WHERE b.entity=%s AND b.status IN ('pending','partial','disputed')""", (img,))
         top = _q(conn, """SELECT i.description, COUNT(*) AS studies, SUM(i.gross_amount) AS revenue
                           FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
-                          WHERE b.entity='SCANCARE' AND b.status <> 'void' AND b.billed_at::date BETWEEN %s AND %s
-                          GROUP BY 1 ORDER BY 3 DESC NULLS LAST LIMIT 10""", rng)
+                          WHERE b.entity=%s AND b.status <> 'void' AND b.billed_at::date BETWEEN %s AND %s
+                          GROUP BY 1 ORDER BY 3 DESC NULLS LAST LIMIT 10""", (img, *rng))
         payers = _q(conn, """SELECT COALESCE(i.payer_type,'private') AS payer, SUM(i.gross_amount) AS revenue, COUNT(DISTINCT b.id) AS bills
                              FROM royan_bill_items i JOIN royan_billing b ON b.id=i.billing_id
-                             WHERE b.entity='SCANCARE' AND b.status <> 'void' AND b.billed_at::date BETWEEN %s AND %s
-                             GROUP BY 1 ORDER BY 2 DESC""", rng)
+                             WHERE b.entity=%s AND b.status <> 'void' AND b.billed_at::date BETWEEN %s AND %s
+                             GROUP BY 1 ORDER BY 2 DESC""", (img, *rng))
         unbilled = _q(conn, """SELECT o.id, o.test_name, o.modality, o.patient_id, o.status, o.encounter_id,
                                       COALESCE(o.ordered_at, o.created_at) AS ordered_at, c.base_price AS price,
                                       p.first_name || ' ' || p.last_name AS patient_name, p.mrn
@@ -984,7 +986,7 @@ def bill_study(order_id: int, payload: Optional[StudyBill] = None, user=Depends(
     amount = payload.price or amount
     item = {"description": order.get("test_name") or price["name"], "category": "imaging", "quantity": 1,
             "unit_price": amount, "source": "radiology_order", "source_id": str(order_id)}
-    return create_coverage_bill(order.get("encounter_id"), int(order["patient_id"]), [item], user, entity="SCANCARE",
+    return create_coverage_bill(order.get("encounter_id"), int(order["patient_id"]), [item], user, entity=_imaging(),
                                 stage="services", notes="Scancare study" + ("" if order.get("encounter_id") else " (walk-in)"))
 
 
@@ -1223,7 +1225,7 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
         items.append({"description": c["name"], "category": "imaging", "quantity": 1, "unit_price": charge,
                       "source": "radiology_order", "source_id": str(oid)})
     # With lab tests the invoice is on the lab visit, so the hospital's cashier never bills those tests again.
-    bill = create_coverage_bill((encounter or {}).get("id"), payload.patient_id, items, user, entity="SCANCARE", stage="services",
+    bill = create_coverage_bill((encounter or {}).get("id"), payload.patient_id, items, user, entity=_imaging(), stage="services",
                                 notes="Scancare walk-in" + (f" - referred by {referred_by}" if referred_by else ""), payer=payer)
     if changed or payload.special:
         audit_event("scancare_counter_prices", {"changed": changed, "special": [s.model_dump() for s in payload.special]}, actor_id=user.get("sub"),
@@ -1232,3 +1234,9 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
         invalidate_cache_tags("hospital", "queue", "encounters", "patient_flow")
         realtime_hub.publish("encounter_updates", {"event": "service_visit", "encounter_id": encounter["id"]})
     return {"ok": True, "orders": orders, "lab_orders": lab_orders, "encounter": encounter, **bill}
+
+
+def _imaging() -> str:
+    """The company whose bills a scan sold at the counter goes on: the one that runs imaging (Settings › Hospital identity)."""
+    from src.services import companies
+    return companies.running("imaging")

@@ -205,6 +205,7 @@ export function ClaimsFormsPrint() {
 
 export default function HospitalInvoice() {
   const companyOf = useCompanyOf();
+  const { letterheadOf } = useIdentity();
   const { billId, encounterId } = useParams<{ billId: string; encounterId: string }>();
   const [searchParams] = useSearchParams();
   const receiptPaymentId = searchParams.get("receipt");
@@ -347,7 +348,7 @@ export default function HospitalInvoice() {
   const stay = data.stay_paid as { opd: number; deposit: number; total: number; balance: number; left: number; payments: any[] } | null;
   const owing = stay ? stay.balance : num(bill.outstanding), paid = stay ? stay.total : num(bill.amount_paid);
   const billNumbers = String(bill.bill_number ?? "").split(", ");
-  const regId = `${company === "SCANCARE" ? "SC" : "RO"}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
+  const regId = `${letterheadOf(company).code.slice(0, 2)}/${admitted ? "I" : "O"}-${bill.encounter_id ?? bill.id}`;
   const period = admitted
     ? `Conservative Charges (${dmy(data.stay?.from ?? encounter?.created_at ?? bill.billed_at)}-${dmy(data.stay?.to ?? new Date().toISOString())})`
     : `Outpatient Charges (${dmy(encounter?.created_at ?? bill.billed_at)})`;

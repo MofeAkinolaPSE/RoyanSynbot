@@ -3,7 +3,7 @@
  * counts the drawer and slips against it, and submits the count. Accounts sees every cashier's day for the same date,
  * the hospital's split for reporting, and reviews or queries each count. Opened from Hospital Billing (?tab=day).
  */
-import { useIdentity } from "@/lib/identity";
+import { useIdentity, CompanyTag } from "@/lib/identity";
 import { Mrn } from "@/components/shared/Mrn";
 import { PaymentMethodFix } from "@/components/billing/PaymentMethodFix";
 import { useEffect, useMemo, useState } from "react";
@@ -134,7 +134,7 @@ function Receipts({ entries, canFix }: { entries: Dict[]; canFix?: boolean }) {
             <TableCell className="font-mono text-xs">{hasReceipt(e) ? <span className="text-primary underline underline-offset-2">{e.number}</span> : e.number}</TableCell>
             <TableCell className="text-xs">{e.patient}{e.mrn && <span className="ml-1 text-muted-foreground"><Mrn v={e.mrn} /></span>}</TableCell>
             <TableCell className="text-xs">{e.kind === "deposit" ? "Patient card deposit" : e.kind === "refund" ? `Refund on ${e.bill_number ?? "bill"}` : e.bill_number ?? "—"}
-              {e.entity === "SCANCARE" && <Badge variant="outline" className="ml-1 text-[10px]">Scancare</Badge>}</TableCell>
+              <CompanyTag code={e.entity}>{(n) => <Badge variant="outline" className="ml-1 text-[10px]">{n}</Badge>}</CompanyTag></TableCell>
             <TableCell className="text-xs capitalize">{e.kind === "refund" ? "cash out" : e.method === "wallet" ? "patient card" : e.method}{e.void && " (voided)"}
               {canFix && !e.void && e.kind !== "refund" && ["cash", "pos", "transfer", "card", "cheque", "other"].includes(String(e.method)) && !String(e.number).startsWith("Hope") && <span className="ml-1.5 normal-case"><PaymentMethodFix kind={e.kind as any} id={e.id} method={e.method} /></span>}</TableCell>
             <TableCell className={cn("text-right text-xs tabular-nums", e.kind === "refund" && "text-red-700 dark:text-red-300")}>{e.kind === "refund" ? "−" : ""}{money(e.amount)}</TableCell>

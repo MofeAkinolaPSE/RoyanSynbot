@@ -1,3 +1,4 @@
+import { useIdentity } from "@/lib/identity";
 import { StartRefundButton } from "@/components/billing/Refunds";
 import { PaysPrivatelyTag } from "@/components/shared/PayerTag";
 import { Mrn } from "@/components/shared/Mrn";
@@ -73,6 +74,7 @@ const emptyClaimUpdate = { status: "approved", authorisation_code: "", approved_
 
 export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, receive }: BillingWorkspacePanelProps) {
   const navigate = useNavigate();
+  const { company } = useIdentity();
   const { toast } = useToast();
   const { roles } = useAuth();
   // the cashier receives payment and does not give discounts (pharmacy meeting, Dec 2026)
@@ -187,7 +189,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
       // then an HMO patient signs the receipt (tablet or screen) and the receipt opens after. Private patients and
       // Scancare do not sign (client, 11 Dec 2026): their receipt opens straight away.
       const pid = res.payment_id ?? res.payment?.id;
-      if (pid && bill.payer_type === "hmo" && bill.entity !== "SCANCARE") setSignFor({ id: pid, number: res.payment?.receipt_number });
+      if (pid && bill.payer_type === "hmo" && company(bill.entity).hmo_receipt_signature) setSignFor({ id: pid, number: res.payment?.receipt_number });
       else if (pid) window.open(`#/hospital/billing/${res.on}/invoice?receipt=${pid}`, "_blank");
       setPaymentForm({ ...emptyPayment }); setChequeBank(""); paidOn.current = null;
       setPaymentFormOpen(false);
@@ -387,7 +389,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   );
 
   // Money on the card while a payment is taken another way: it is usually the deposit, received a second time.
-  const cardUsable = bill.entity !== "SCANCARE" && walletBalance > 0;
+  const cardUsable = company(bill.entity).patient_card && walletBalance > 0;
   const [newMoney, setNewMoney] = useState(false);
   useEffect(() => { setNewMoney(false); }, [billId, paymentForm.payment_method, paymentFormOpen]);
   const askNew = cardUsable && (ways ? ways.every((w) => w.payment_method && w.payment_method !== "wallet") : ["cash", "pos", "transfer", "card"].includes(paymentForm.payment_method));
@@ -436,7 +438,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <span className="text-xs text-muted-foreground">{bill.patient_name ?? `Patient ID ${bill.patient_id}`}</span>
                     {bill.patient_mrn && <Badge variant="outline" className="text-xs font-mono"><Mrn v={bill.patient_mrn} /></Badge>}
                     <BillBadge status={status} />
-                    {bill.entity === "SCANCARE" && <Badge variant="outline" className="text-xs">Scancare</Badge>}
+                    {!company(bill.entity).is_main && <Badge variant="outline" className="text-xs">{company(bill.entity).short_name}</Badge>}
                     {bill.stage && <Badge variant="outline" className="text-xs capitalize">{bill.stage}</Badge>}
                     {bill.released_at && <Badge variant="outline" className="text-xs text-blue-600">Released</Badge>}
                   </div>
@@ -452,7 +454,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 pt-3">
-                {!["void", "waived", "written_off"].includes(String(status)) && bill.entity !== "SCANCARE" && (
+                {!["void", "waived", "written_off"].includes(String(status)) && company(bill.entity).cashier_edits && (
                   <Button size="sm" className="h-7 gap-1 text-xs" disabled={!!editing} onClick={() => void editBill()} data-tour-id="billing-edit-bill"
                     title="Take an item off, change how many, or add one">
                     {editing === "opening" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Pencil className="h-3 w-3" />} Edit bill
@@ -470,7 +472,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   <VisitPayerSwitch encounterId={bill.encounter_id} payerType="private" hasHmo
                     onDone={(r) => { const nb = r.bills.find((b) => b.old_id === Number(bill.id))?.bill; if (nb) setBillId(String(nb.id)); invalidateAll(); }} />
                 )}
-                {bill.encounter_id && bill.visit_open && !bill.inpatient && !["hmo", "staff"].includes(bill.visit_payer ?? "") && bill.entity !== "SCANCARE" && (
+                {bill.encounter_id && bill.visit_open && !bill.inpatient && !["hmo", "staff"].includes(bill.visit_payer ?? "") && company(bill.entity).cashier_edits && (
                   <PayAfterCareButton encounterId={bill.encounter_id} on={!!bill.pay_after_care} onDone={invalidateAll} />
                 )}
                 <Button size="sm" variant="outline" className="h-7 gap-1 text-xs"
@@ -489,7 +491,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <FileText className="h-3 w-3" /> Claims form
                   </Button>
                 )}
-                {bill.entity !== "SCANCARE" && status !== "void" && bill.patient_id && (
+                {company(bill.entity).cashier_edits && status !== "void" && bill.patient_id && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" data-tour-id="billing-add-service" onClick={() => setAdding(true)}
                     title="One more test, medicine or service for this patient, paid by the HMO or by the patient">
                     <Plus className="h-3 w-3" /> Add a service
@@ -549,7 +551,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   {isOpen && outstanding > 0 && items.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 rounded-md border bg-primary/5 px-3 py-2 text-sm" data-tour-id="bill-check-first">
                       <span className="min-w-0 flex-1">Check the items below. Anything wrong or missing: <b>Edit bill</b>.</span>
-                      {bill.entity !== "SCANCARE" && <Button size="sm" variant="outline" className="h-8 gap-1" disabled={!!editing} onClick={() => void editBill()}><Pencil className="h-3.5 w-3.5" /> Edit bill</Button>}
+                      {company(bill.entity).cashier_edits && <Button size="sm" variant="outline" className="h-8 gap-1" disabled={!!editing} onClick={() => void editBill()}><Pencil className="h-3.5 w-3.5" /> Edit bill</Button>}
                       <Button size="sm" className="h-8" onClick={openReceive}>Receive {naira(outstanding)}</Button>
                     </div>
                   )}
@@ -558,7 +560,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       <p className="font-semibold">This stay has {naira(stay.more)} more to pay</p>
                       <p className="text-xs text-muted-foreground">
                         {[stay.waiting > 0 && `${stay.waiting} item${stay.waiting === 1 ? "" : "s"} not billed yet (${naira(stay.not_billed)})`,
-                          ...stay.bills.map((b: any) => `bill ${b.bill_number}${b.entity === "SCANCARE" ? " (Scancare)" : ""}: ${naira(b.outstanding)}`)].filter(Boolean).join(" · ")}
+                          ...stay.bills.map((b: any) => `bill ${b.bill_number}${company(b.entity).is_main ? "" : ` (${company(b.entity).short_name})`}: ${naira(b.outstanding)}`)].filter(Boolean).join(" · ")}
                       </p>
                       {canGather && (
                         <Button size="sm" className="gap-1.5" disabled={gather.isPending} onClick={() => gather.mutate()}>
@@ -773,7 +775,7 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                       {status === "void" ? "Void: nothing to pay" : outstanding > 0 ? Number(bill.amount_paid) > 0 ? `Part paid: ${naira(outstanding)} balance` : `${naira(outstanding)} to pay` : "Paid in full"}
                     </span>
                   </div>
-                  {bill.entity !== "SCANCARE" && bill.patient_id && walletData && (
+                  {company(bill.entity).patient_card && bill.patient_id && walletData && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm" data-tour-id="billing-patient-card">
                       <span className="flex items-center gap-1.5"><Wallet className="h-4 w-4 text-primary" />{stay ? "Deposit (patient card)" : "Patient card"} <b className="tabular-nums">{naira(walletBalance)}</b>
                         {walletBalance > 0 && outstanding > 0 && <span className="text-xs text-muted-foreground">{walletBalance >= outstanding ? `${naira(walletBalance - outstanding)} left after this bill` : `${naira(outstanding - walletBalance)} still to pay after it`}</span>}
@@ -1095,6 +1097,7 @@ function LoadingSkeleton() {
 
 /** The patient's account across visits: bills (debit) and receipts (credit) with a running balance, per company. */
 export function PatientAccount({ patientId, currentBillId }: { patientId: number; currentBillId?: number }) {
+  const { company } = useIdentity();
   const { data, isLoading } = useQuery({
     queryKey: ["patient-account", patientId],
     queryFn: () => api.hospital.billing.patientAccount(patientId),
@@ -1107,7 +1110,7 @@ export function PatientAccount({ patientId, currentBillId }: { patientId: number
       <div className="flex flex-wrap gap-3">
         {Object.entries(balances).map(([co, bal]) => (
           <div key={co} className="rounded-md border px-3 py-2">
-            <p className="text-xs text-muted-foreground flex items-center gap-1"><Wallet className="h-3 w-3" />{co === "SCANCARE" ? "Scancare" : "Royan"} balance</p>
+            <p className="text-xs text-muted-foreground flex items-center gap-1"><Wallet className="h-3 w-3" />{company(co).short_name} balance</p>
             <p className={cn("text-sm font-semibold", bal > 0 ? "text-red-600" : "text-green-600")}>{naira(bal)}</p>
           </div>
         ))}
@@ -1134,7 +1137,7 @@ export function PatientAccount({ patientId, currentBillId }: { patientId: number
                       <button type="button" className="ml-1.5 inline-flex items-center gap-0.5 font-sans text-primary underline" title="Print this receipt again"
                         onClick={() => window.open(receiptUrl(l.bill_id, l.id), "_blank")}><Printer className="h-3 w-3" /> Print</button>
                     )}</TableCell>
-                  <TableCell className="text-xs">{l.company === "SCANCARE" ? "Scancare" : "Royan"}</TableCell>
+                  <TableCell className="text-xs">{company(l.company).short_name}</TableCell>
                   <TableCell className="text-xs text-right">{l.debit ? naira(l.debit) : ""}</TableCell>
                   <TableCell className="text-xs text-right">{l.credit ? naira(l.credit) : ""}</TableCell>
                   <TableCell className="text-xs text-right font-medium">{naira(l.balance)}</TableCell>

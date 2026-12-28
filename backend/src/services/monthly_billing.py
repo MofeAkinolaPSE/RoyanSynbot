@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any, Dict, List, Optional
 
+from src.services import companies
 from src.fin.db import ex, q, q1, tx
 
 LAGOS = dt.timezone(dt.timedelta(hours=1))
@@ -71,7 +72,7 @@ def _tab(conn, patient_id: Optional[int] = None, upto: Optional[dt.date] = None)
                          WHERE {ON_TAB} AND NOT COALESCE({IN_BED}, false) AND (%(pid)s::bigint IS NULL OR b.patient_id = %(pid)s)
                            AND (%(end)s::timestamptz IS NULL OR COALESCE(e.created_at, b.billed_at) < %(end)s)
                          ORDER BY COALESCE(e.created_at, b.billed_at), b.id, i.id""", args):
-        entity = i["entity"] or "ROYAN"
+        entity = i["entity"] or companies.main()["code"]
         add(i["pid"], i["at"], i["enc"], where_seen(i), {
             "description": i["description"], "category": i["category"], "quantity": float(i["quantity"]), "unit_price": float(i["unit_price"]),
             "entity": entity, "bill_id": i["billing_id"], "row": i})
@@ -177,7 +178,7 @@ def generate(patient_id: int, user: Dict[str, Any], upto: Optional[dt.date] = No
             raise LookupError("This patient is not on monthly billing")
         tab = _tab(conn, patient_id, upto).get(int(patient_id))
     made: List[Dict[str, Any]] = []
-    for entity in ("ROYAN", "SCANCARE", "UROLOGY") if tab else ():
+    for entity in companies.codes() if tab else ():
         lines = [x for x in tab["lines"] if x["entity"] == entity]
         if not lines:
             continue

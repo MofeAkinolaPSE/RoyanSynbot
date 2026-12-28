@@ -4,6 +4,7 @@
  * desk's line with what is on the tab.
  */
 import { useEffect, useState } from "react";
+import { CompanyTag } from "@/lib/identity";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, CalendarClock, Loader2, ReceiptText, Users } from "lucide-react";
 import { BillingWorkspacePanel } from "@/components/billing/BillingWorkspacePanel";
@@ -160,7 +161,7 @@ function AccountPanel({ account: a, onClose, onMade, onBill }: { account: any; o
                       <p className="flex justify-between gap-2 border-b bg-muted/40 px-3 py-1.5 font-semibold"><span>{day(v.at)} <span className="font-normal text-muted-foreground">· {v.seen_at}</span></span><span className="tabular-nums">{naira(v.total)}</span></p>
                       <table className="w-full"><tbody>
                         {v.lines.map((l: any, i: number) => (
-                          <tr key={i} className="border-t first:border-t-0"><td className="px-3 py-1">{l.description}{l.entity === "SCANCARE" && <span className="text-xs text-muted-foreground"> · Scancare</span>}</td>
+                          <tr key={i} className="border-t first:border-t-0"><td className="px-3 py-1">{l.description}<CompanyTag code={l.entity}>{(n) => <span className="text-xs text-muted-foreground"> · {n}</span>}</CompanyTag></td>
                             <td className="whitespace-nowrap px-2 text-right text-xs tabular-nums text-muted-foreground">{l.quantity > 1 ? `${l.quantity} × ${naira(l.unit_price)}` : ""}</td>
                             <td className="whitespace-nowrap px-3 text-right tabular-nums">{l.unit_price > 0 ? naira(l.total) : <span className="text-amber-700">no price</span>}</td></tr>
                         ))}
@@ -180,7 +181,7 @@ function AccountPanel({ account: a, onClose, onMade, onBill }: { account: any; o
                     <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                       <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onBill(b, false)}>
                         <span className="font-medium text-primary underline underline-offset-2">{b.bill_number}</span>
-                        <span className="block text-xs text-muted-foreground">{day(b.billed_at)} · {b.monthly_bill_at ? (b.notes ?? "Monthly bill") : `${b.items} item${b.items === 1 ? "" : "s"}`}{b.entity === "SCANCARE" ? " · Scancare" : ""}</span>
+                        <span className="block text-xs text-muted-foreground">{day(b.billed_at)} · {b.monthly_bill_at ? (b.notes ?? "Monthly bill") : `${b.items} item${b.items === 1 ? "" : "s"}`}<CompanyTag code={b.entity} /></span>
                       </button>
                       <span className="text-right tabular-nums"><span className="font-semibold">{naira(b.due)}</span>
                         <span className={cn("block text-xs", b.owing > 0 ? "font-medium text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400")}>{b.owing > 0 ? `${naira(b.owing)} to pay` : "Paid"}</span></span>
