@@ -1,3 +1,4 @@
+import { NoteActions } from "@/components/soap/NoteActions";
 import { Mrn } from "@/components/shared/Mrn";
 import { useQuery } from "@tanstack/react-query";
 import { NotebookPen, Loader2 } from "lucide-react";
@@ -76,11 +77,11 @@ export function RecentNursingNotes({
                     }
                   : null);
               return (
-                <li key={n.id}>
+                <li key={n.id} className="flex items-center gap-2 pr-3">
                   <button
                     onClick={() => enc && onOpenNote?.(enc, "notes")}
                     disabled={!enc || !onOpenNote}
-                    className="flex w-full items-start gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
+                    className="flex min-w-0 flex-1 items-start gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">
@@ -100,6 +101,7 @@ export function RecentNursingNotes({
                       <div className="text-xs text-muted-foreground">{n.author_name ?? "—"}</div>
                     </div>
                   </button>
+                  <NoteActions only="modify" note={n} encounterId={n.encounter_id} className="shrink-0" />
                 </li>
               );
             })}

@@ -51,6 +51,7 @@ export function NoteLine({ note, encounterId, onChanged, readOnly = false, open:
           </p>
           {!open && <p className="truncate text-sm">{first}</p>}
         </button>
+        {!open && !readOnly && encounterId != null && <NoteActions only="modify" note={note} encounterId={encounterId} onChanged={onChanged} className="shrink-0" />}
         <Button type="button" variant="link" size="sm" className="h-6 shrink-0 px-0 text-xs font-semibold" onClick={() => setOpen(!open)}>
           {open ? "Show less" : "View more"}
         </Button>

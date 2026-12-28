@@ -1361,7 +1361,7 @@ def list_recent_notes(
             db.table(TABLE_ENCOUNTER_NOTES)
             .select("id,patient_id,encounter_id,note_type,note_title,content,"
                     "subjective,objective,assessment,plan,author_name,"
-                    "signed_by,signed_at,created_at")
+                    "author_id,signed_by,signed_at,created_at,external_source")
             .is_("external_source", None)
         )
         if note_type:
@@ -1389,7 +1389,8 @@ def list_recent_notes(
             except Exception as exc:
                 logger.error("Patient name lookup failed for recent notes: %s", exc)
 
-        return {"notes": notes, "count": len(notes)}
+        from src.routers.queue_clinical import mark_mine      # each note says whether the reader can edit it
+        return {"notes": mark_mine(notes, user), "count": len(notes)}
     except Exception as exc:
         logger.error("Recent note listing failed: %s", exc)
         return {"notes": [], "count": 0}

@@ -43,7 +43,7 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "help": "Anything more goes in an addendum under it. Off: nurses can still change it, and it is signed again. The earlier words are always kept.",
         "choices": [("locked", "Locked"), ("editable", "Still editable")],
         "on": "locked",
-        "default": "locked",            # Royan, from 23 Dec 2026
+        "default": "editable",          # Royan, from 28 Dec 2026: nurses modify their notes, signed or not (23 to 28 Dec locked)
     },
     "bed_night_rule": {
         "group": "Ward and admissions",
