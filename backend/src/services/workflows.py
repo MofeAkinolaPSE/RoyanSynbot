@@ -72,7 +72,8 @@ _GUIDE_PAY = "Guidance only: Roy shows where the payment is taken, but does not 
 # whose position changes what Roy does; `does` overrides a step's description for this workflow.
 PROCESSES: Dict[str, Dict[str, Any]] = {
     "outpatient_visit": {
-        "name": "Outpatient visit", "about": "From the front desk to going home, for a patient who sees a doctor and is not admitted.",
+        "name": "Outpatient visit", "group": "Patient visits", "keywords": "outpatient visit, opd visit, when do patients pay, pay first, patient flow",
+        "about": "From the front desk to going home, for a patient who sees a doctor and is not admitted.",
         "types": ["register", "vitals", "pay", "consult", "pharmacy_check", "services", "review", "checkout", "custom"],
         "required": ["register", "consult", "services"], "first": "register", "last": "checkout",
         "order": [["consult", "services", "Services come after Consultation: the doctor orders them."],
@@ -86,7 +87,8 @@ PROCESSES: Dict[str, Dict[str, Any]] = {
                  "register": "The patient is registered or found, and the visit is opened. Always the first step."},
     },
     "walk_in_test": {
-        "name": "Walk-in lab or scan", "about": "A patient who comes only for a test or a scan, without seeing a doctor here.",
+        "name": "Walk-in lab or scan", "group": "Patient visits", "keywords": "walk-in, walk in, lab only, scan only",
+        "about": "A patient who comes only for a test or a scan, without seeing a doctor here.",
         "types": ["register", "pay", "services", "results", "checkout", "custom"],
         "required": ["register", "services"], "first": "register", "last": "checkout",
         "order": [["services", "results", "The result is released after the test is done."]],
@@ -96,14 +98,16 @@ PROCESSES: Dict[str, Dict[str, Any]] = {
                  "services": "The sample is taken or the scan is done."},
     },
     "admission": {
-        "name": "Admission", "about": "From the doctor's decision to admit to care on the ward.",
+        "name": "Admission", "group": "Inpatients", "keywords": "admission, admit, admitted, deposit, bed",
+        "about": "From the doctor's decision to admit to care on the ward.",
         "types": ["admit_decision", "pay", "bed", "admitted", "vitals", "ward_care", "custom"],
         "required": ["admit_decision", "ward_care"], "first": "admit_decision", "last": "ward_care",
         "order": [["bed", "admitted", "The patient is received on the ward after a bed is assigned."]],
         "enforced": [], "does": {"pay": _GUIDE_PAY},
     },
     "discharge": {
-        "name": "Discharge", "about": "From the doctor's decision to discharge to the patient leaving and the bed being freed.",
+        "name": "Discharge", "group": "Inpatients", "keywords": "discharge, discharged, going home, discharge summary",
+        "about": "From the doctor's decision to discharge to the patient leaving and the bed being freed.",
         "types": ["discharge_decision", "summary", "take_home", "nurse_confirm", "pay", "leave", "custom"],
         "required": ["discharge_decision", "leave"], "first": "discharge_decision", "last": "leave",
         "order": [],
@@ -111,7 +115,10 @@ PROCESSES: Dict[str, Dict[str, Any]] = {
     },
 }
 
-CUSTOM_RULES: Dict[str, Any] = {"types": [t for t in CATALOG], "required": [], "first": None, "last": None, "order": [],
+# The steps every workflow can use as they are; a workflow can also use any other workflow's steps (the Workflow page
+# offers them all, grouped by the workflow they come from).
+SHARED = ["register", "vitals", "pay", "consult", "services", "results", "review", "checkout", "custom"]
+CUSTOM_RULES: Dict[str, Any] = {"name": "", "about": "", "group": "", "keywords": "", "types": list(SHARED), "required": [], "first": None, "last": None, "order": [],
                                 "enforced": [], "does": {"pay": _GUIDE_PAY}}
 MAX_CUSTOM = 50
 
@@ -139,6 +146,39 @@ DEFAULTS: Dict[str, List[Dict[str, Any]]] = {
         _s("discharge_decision"), _s("summary"), _s("take_home"), _s("pay", "Bill settled"), _s("nurse_confirm"), _s("leave"),
     ],
 }
+
+
+def _register_library() -> None:
+    """The workflows Roy ships beyond the four above (workflow_library.FLOWS), with their own steps."""
+    from src.services.workflow_library import FLOWS
+    for key, name_, group, about, keywords, default, extra in FLOWS:
+        types: List[str] = []
+        steps_: List[Dict[str, Any]] = []
+        for i, (local, label, who, does) in enumerate(list(default) + list(extra)):
+            t = local if local in CATALOG and local in SHARED else f"{key}_{local}"
+            if t not in CATALOG:
+                CATALOG[t] = {"label": label, "who": who, "repeat": False, "does": does, "home": key}
+            if t not in types:
+                types.append(t)
+            if i < len(default):
+                steps_.append({"id": t, "type": t, "label": label, "who": who, "note": ""})
+        first, last = steps_[0]["type"], steps_[-1]["type"]
+        # a common step's description for this workflow; a payment here is guidance, never a hold
+        does_over = {lt: d for lt, _l, _w, d in list(default) + list(extra) if lt in SHARED}
+        if "pay" in does_over:
+            does_over["pay"] = f"{does_over['pay']} {_GUIDE_PAY}"
+        PROCESSES[key] = {
+            "name": name_, "group": group, "about": about, "keywords": keywords, "types": types + ["custom"],
+            "required": [first, last] if first != last else [first], "first": first if first not in ("pay", "custom") else None,
+            "last": last if last not in ("pay", "custom") else None, "order": [], "enforced": [],
+            "does": {"pay": _GUIDE_PAY, **does_over},
+        }
+        DEFAULTS[key] = steps_
+
+
+for _t in CATALOG:
+    CATALOG[_t].setdefault("home", None)
+_register_library()
 
 _TTL = 15.0
 _lock = threading.Lock()
@@ -245,7 +285,7 @@ def validate(key: str, raw: List[Dict[str, Any]], r: Optional[Dict[str, Any]] = 
     clean, seen_ids = [], set()
     for s in raw:
         t = str((s or {}).get("type") or "")
-        if t not in CATALOG or t not in r["types"]:
+        if t not in CATALOG:
             raise WorkflowError(f"Unknown step: {t or '(blank)'}.")
         label = _clean_text(s.get("label") or CATALOG[t]["label"], 60)
         if not label:
@@ -257,7 +297,7 @@ def validate(key: str, raw: List[Dict[str, Any]], r: Optional[Dict[str, Any]] = 
         clean.append({"id": sid, "type": t, "label": label, "who": _clean_text(s.get("who"), 60),
                       "note": _clean_text(s.get("note"), 300)})
     types = [s["type"] for s in clean]
-    for t in r["types"]:
+    for t in dict.fromkeys(list(r["required"]) + types):
         n = types.count(t)
         if t in r["required"] and n == 0:
             raise WorkflowError(f"The workflow needs the step {CATALOG[t]['label']}.")
@@ -367,26 +407,60 @@ def describe(key: str = "outpatient_visit") -> str:
     return f"{name(key)}: {parts}."
 
 
-def _catalog_for(r: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [{"type": t, **CATALOG[t], "does": r["does"].get(t, CATALOG[t]["does"]),
-             "required": t in r["required"], "enforced": t in r["enforced"]} for t in r["types"]]
-
-
 def _rules_for(r: Dict[str, Any]) -> Dict[str, Any]:
     return {k: r[k] for k in ("required", "first", "last", "order")}
 
 
+def _home_name(t: str) -> str:
+    home = CATALOG[t].get("home")
+    if home in PROCESSES:
+        return PROCESSES[home]["name"]
+    for k, p in PROCESSES.items():
+        if t in p["types"] and t not in SHARED:
+            return p["name"]
+    return "Common steps"
+
+
+def catalog() -> List[Dict[str, Any]]:
+    """Every step any workflow can use: the common ones, then each workflow's own, named by the workflow they come from."""
+    return [{"type": t, "label": c["label"], "who": c["who"], "repeat": c["repeat"], "does": c["does"],
+             "source": "Common steps" if t in SHARED else _home_name(t),
+             "group": "" if t in SHARED else next((p.get("group", "") for k, p in PROCESSES.items() if t in p["types"]), "")}
+            for t, c in CATALOG.items()]
+
+
+def _entry(k: str, p: Dict[str, Any], kind: str, rows: Dict[str, Any], row: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    custom = kind == "custom"
+    return {"key": k, "kind": kind, "name": (row or {}).get("name") or p.get("name") or k, "about": (row or {}).get("about") or p.get("about") or "",
+            "group": "" if custom else p.get("group", ""), "keywords": p.get("keywords", ""),
+            "steps": steps(k), "gates": gates(k), "changed": custom or _row_steps(rows.get(k)) is not None,
+            "default": [] if custom else [dict(s) for s in DEFAULTS[k]], "enforced": bool(p["enforced"]),
+            "summary": describe(k), "home": [t for t in p["types"]], "does": dict(p["does"]),
+            "enforced_types": list(p["enforced"]), "rules": _rules_for(p)}
+
+
 def listing() -> Dict[str, Any]:
+    from src.services.workflow_library import GROUPS
     rows = _rows()
-    out = [{"key": k, "kind": "built_in", "name": p["name"], "about": p["about"], "steps": steps(k), "gates": gates(k),
-            "changed": _row_steps(rows.get(k)) is not None, "default": [dict(s) for s in DEFAULTS[k]],
-            "enforced": bool(p["enforced"]), "summary": describe(k), "catalog": _catalog_for(p), "rules": _rules_for(p)}
-           for k, p in PROCESSES.items() if k in DEFAULTS]
-    out += [{"key": k, "kind": "custom", "name": r.get("name") or k, "about": r.get("about") or "", "steps": steps(k),
-             "gates": {}, "changed": True, "default": [], "enforced": False, "summary": describe(k),
-             "catalog": _catalog_for(CUSTOM_RULES), "rules": _rules_for(CUSTOM_RULES)}
-            for k, r in rows.items() if isinstance(r, dict) and r.get("kind") == "custom"]
-    return {"processes": out}
+    out = [_entry(k, p, "built_in", rows) for k, p in PROCESSES.items() if k in DEFAULTS]
+    out += [_entry(k, CUSTOM_RULES, "custom", rows, r) for k, r in rows.items() if isinstance(r, dict) and r.get("kind") == "custom"]
+    order = {g: i for i, g in enumerate(GROUPS)}
+    out.sort(key=lambda e: (e["kind"] == "custom", order.get(e["group"], 99)))
+    return {"processes": out, "catalog": catalog(), "groups": GROUPS}
+
+
+def mentioned(question: str) -> List[str]:
+    """The workflows a question names, by name or keyword phrase, best match first."""
+    q = " " + " ".join(re.sub(r"[^a-z0-9 ]+", " ", (question or "").lower()).split()) + " "
+    scored = []
+    for k in all_keys():
+        p = PROCESSES.get(k) or {}
+        has = lambda ph: f" {' '.join(re.sub(r'[^a-z0-9 ]+', ' ', ph.lower()).split())} " in q
+        # a longer phrase says more, and the workflow's own name counts double: "day surgery" is the hospital's Day surgery before the theatre's Surgery
+        hits = 2 * len(name(k).split()) * has(name(k)) + sum(len(x.split()) for x in (p.get("keywords") or "").split(",") if x.strip() and has(x))
+        if hits:
+            scored.append((-hits, k))
+    return [k for _, k in sorted(scored)]
 
 
 def all_keys() -> List[str]:

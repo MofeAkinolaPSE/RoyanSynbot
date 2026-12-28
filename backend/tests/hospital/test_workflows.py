@@ -58,8 +58,11 @@ def test_a_process_must_make_sense(conn):
 
 
 def test_every_built_in_workflow_keeps_its_own_rules(conn):
-    keys = [p["key"] for p in wf.listing()["processes"]]
-    assert keys == ["outpatient_visit", "walk_in_test", "admission", "discharge"]
+    out = wf.listing()
+    keys = [p["key"] for p in out["processes"]]
+    assert {"outpatient_visit", "walk_in_test", "admission", "discharge", "theatre_case", "sales_return", "complaint", "leave"} <= set(keys)
+    assert len(keys) >= 60 and len(set(keys)) == len(keys)
+    assert all(p["group"] in out["groups"] for p in out["processes"])
     for k in keys:                                                   # each default keeps its own rules
         assert wf.validate(k, wf.DEFAULTS[k])
     assert "Decision to admit" in wf.describe("admission") and "Patient leaves" in wf.describe("discharge")
@@ -69,7 +72,9 @@ def test_every_built_in_workflow_keeps_its_own_rules(conn):
     with pytest.raises(wf.WorkflowError, match="last step"):
         wf.validate("discharge", [s("discharge_decision"), s("leave"), s("summary")])
     with pytest.raises(wf.WorkflowError, match="Unknown step"):
-        wf.validate("admission", [s("admit_decision"), s("consult"), s("ward_care")])   # not an admission step
+        wf.validate("admission", [s("admit_decision"), s("teleport"), s("ward_care")])
+    # any workflow can use another workflow's step: the theatre's consent in the admission
+    assert wf.validate("admission", [s("admit_decision"), s("theatre_case_consent"), s("ward_care")])[1]["label"] == "Consent signed"
 
 
 def test_a_walk_in_test_is_held_for_payment_where_its_workflow_says(conn, make):
@@ -88,7 +93,7 @@ def test_a_walk_in_test_is_held_for_payment_where_its_workflow_says(conn, make):
 
 
 def test_a_hospital_adds_renames_and_deletes_its_own_workflow(conn):
-    key = wf.create(conn, "Antenatal booking", "First antenatal visit", None, "test")
+    key = wf.create(conn, "Fertility counselling", "First fertility visit", None, "test")
     own = next(p for p in wf.listing()["processes"] if p["key"] == key)
     assert own["kind"] == "custom" and own["enforced"] is False and [x["label"] for x in own["steps"]] == ["First step", "Last step"]
     wf.save(conn, key, [s("register"), s("custom", label="Booking bloods", who="Midwife"), s("checkout")], "test", "ANC booking", "")
@@ -103,3 +108,17 @@ def test_a_hospital_adds_renames_and_deletes_its_own_workflow(conn):
         wf.delete(conn, "outpatient_visit")
     wf.delete(conn, key)
     assert key not in [p["key"] for p in wf.listing()["processes"]] and not wf.exists(key)
+
+
+
+def test_steps_come_from_every_workflow_and_questions_find_their_workflow(conn):
+    cat = {c["type"]: c for c in wf.listing()["catalog"]}
+    assert cat["theatre_case_preop"]["source"] == "Surgery" and cat["pay"]["source"] == "Common steps"
+    assert cat["sales_return_confirm"]["group"] == "Pharmacy"
+    key = wf.create(conn, "Day surgery", "", None, "test")
+    saved = wf.save(conn, key, [s("register"), s("theatre_case_preop"), s("lab_test_collect"), s("custom", label="Escort home"), s("checkout")], "test")
+    assert [x["label"] for x in saved] == ["Registration", "Pre-op checklist", "Collect specimen", "Escort home", "Visit closed"]
+    assert wf.mentioned("How do we do a sales return here?")[0] == "sales_return"
+    assert wf.mentioned("what happens at the end of day count")[0] == "cashier_day_end"
+    assert wf.mentioned("tell me about day surgery")[0] == key
+    assert "pay" in wf.listing()["processes"][0]["does"]
