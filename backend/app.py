@@ -1067,6 +1067,29 @@ async def _start_campaign_sender():
         pass
 
 @app.on_event("startup")
+async def _repair_bill_claims():
+    """Client, 28 Dec 2026: HMO claims raised on a bill before the fix named no HMO from the list and left the amount on
+    the patient, so the HMO pages never showed them. Tie each to its HMO and move it to the HMO's side, once (leader only)."""
+    from src.services.leader import is_leader
+    if not is_leader():
+        return
+    import asyncio
+
+    async def _once():
+        await asyncio.sleep(60)
+        try:
+            from src.services.claim_cover import repair
+            await asyncio.to_thread(repair)
+        except Exception:
+            logging.exception("claim repair failed")
+
+    try:
+        asyncio.create_task(_once())
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
 async def _start_backups():
     """User, 10 Dec 2026: the database dump and the PACS image copy run on their own every night at the hour set in
     Settings > Backups; one missed while the server was off is made when it is back (services/backups.py). Leader only."""

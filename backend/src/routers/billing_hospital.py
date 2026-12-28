@@ -1247,30 +1247,36 @@ def submit_claim(payload: ClaimCreate, user=Depends(verify_jwt)):
     billing_id = payload.billing_id or payload.bill_id
     if not billing_id:
         raise HTTPException(status_code=422, detail="billing_id is required")
+    # The claim is tied to a real HMO and its amount moves onto the HMO's side of the bill, so the HMO desk, the
+    # Coverage page and the month-end claims see it (client, 28 Dec 2026: services/claim_cover.py).
+    from src.fin.db import q1 as _q1, tx as _tx
+    from src.services import claim_cover
     bill = _get_bill(int(billing_id))
-    patient = db.table(TABLE_PATIENTS).select("id,hmo_provider,hmo_id").eq("id", payload.patient_id or bill["patient_id"]).limit(1).execute()
-    patient_row = (patient.data or [{}])[0]
-    hmo_provider = payload.hmo_provider or payload.insurer_name or patient_row.get("hmo_provider")
-    hmo_id = payload.hmo_id or patient_row.get("hmo_id") or "unknown"
-    if not hmo_provider:
-        raise HTTPException(status_code=422, detail="hmo_provider is required")
-
-    data = {
-        "billing_id": billing_id,
-        "patient_id": payload.patient_id or bill["patient_id"],
-        "hmo_provider": hmo_provider,
-        "hmo_id": hmo_id,
-        "claim_amount": payload.claim_amount,
-        "status": "submitted",
-        "notes": payload.notes,
-    }
+    patient_id = payload.patient_id or bill["patient_id"]
+    typed = payload.hmo_provider or payload.insurer_name
     try:
-        result = db.table(TABLE_INSURANCE_CLAIMS).insert(data).execute()
-    except Exception as exc:
-        logger.error("Claim submission failed: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to submit claim")
-    claim = (result.data or [data])[0]
-    _audit("hmo_claim_submitted", {"hmo": hmo_provider, "amount": payload.claim_amount}, user, "bill", billing_id)
+        with _tx() as conn:
+            hmo = claim_cover.resolve_hmo(conn, patient_id, typed, payload.hmo_id)
+            if not hmo:
+                raise claim_cover.ClaimError(f"No HMO on the HMO list matches \"{typed}\". Type the HMO's name as on the list."
+                                             if typed else "Type the HMO's name: this patient has no HMO on file.")
+            card = (_q1(conn, """SELECT membership_id FROM royan_patient_insurance WHERE patient_id = %s AND hmo_id = %s
+                                 ORDER BY (status = 'active') DESC, is_primary DESC, id LIMIT 1""", (patient_id, hmo["id"])) or {}).get("membership_id")
+            moved = claim_cover.put_on_hmo(conn, int(billing_id), int(hmo["id"]), payload.claim_amount,
+                                           f"HMO claim on the bill ({hmo['name']})", user)
+            claim = _q1(conn, """INSERT INTO royan_insurance_claims (billing_id, patient_id, hmo_provider, hmo_id, hmo_provider_id,
+                                                                    claim_amount, status, notes)
+                                 VALUES (%s, %s, %s, %s, %s, %s, 'submitted', %s) RETURNING *""",
+                        (billing_id, patient_id, hmo["name"], card or "unknown", hmo["id"], payload.claim_amount, payload.notes))
+    except claim_cover.ClaimError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    for review_id in moved["review_ids"]:
+        post_to_books("BILL_COVER", review_id, user.get("sub"))
+    hmo_provider = hmo["name"]
+    data = {"patient_id": patient_id}
+    claim = {k: (float(v) if k in ("claim_amount", "approved_amount") and v is not None else v) for k, v in dict(claim).items()}
+    _audit("hmo_claim_submitted", {"hmo": hmo_provider, "amount": payload.claim_amount, "moved_to_hmo": moved["moved"]}, user, "bill", billing_id)
+    invalidate_cache_tags("billing", "hospital", "coverage")
     emit_clinical_event(
         event_type="INSURANCE_CLAIM_SUBMITTED",
         encounter_id=bill.get("encounter_id"),
