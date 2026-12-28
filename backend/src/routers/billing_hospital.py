@@ -689,11 +689,14 @@ def get_bill(bill_id: int, user=Depends(verify_jwt)):
             bill["room"] = rooms_of(_c, [bill["encounter_id"]]).get(bill["encounter_id"])
             _e = _one(_c, """SELECT status <> 'discharged' AND external_source IS NULL AS open, bed_id IS NOT NULL OR encounter_type = 'inpatient' AS inpatient,
                                     charges_voided_reason AS cancelled, charges_voided_by AS by, charges_voided_at AS at,
+                                    discharge_owing_at, discharge_owing_by, discharge_owing_reason, discharge_owing_amount,
                                     pay_after_care_at, pay_after_care_by, pay_after_care_reason, payer_type AS visit_payer FROM royan_encounters WHERE id = %s""", (bill["encounter_id"],)) or {}
             bill["pay_after_care"] = {"at": _e["pay_after_care_at"], "reason": _e.get("pay_after_care_reason"),
                                       "by": (_people([_e.get("pay_after_care_by")]).get(str(_e.get("pay_after_care_by"))) or {}).get("name") or _e.get("pay_after_care_by")} \
                 if _e.get("pay_after_care_at") else None
             bill["visit_payer"] = _e.get("visit_payer")
+            bill["discharged_owing"] = {"at": _e["discharge_owing_at"], "by": _e.get("discharge_owing_by"), "reason": _e.get("discharge_owing_reason"),
+                                        "amount": float(_e.get("discharge_owing_amount") or 0)} if _e.get("discharge_owing_at") else None
             bill.update({"visit_open": bool(_e.get("open")), "inpatient": bool(_e.get("inpatient")), "stay_voided": {"reason": _e["cancelled"], "by": (_people([_e.get("by")]).get(str(_e.get("by"))) or {}).get("name") or _e.get("by"), "at": _e["at"]} if _e.get("at") else None})
         # an HMO patient paying this visit themselves: the cashier sees it, and can bill the HMO again (client, 26 Dec 2026)
         from src.services.who_pays import attach as _who_pays
@@ -1049,6 +1052,79 @@ def cancel_stay(encounter_id: int, payload: VoidRequest, user=Depends(require_ro
     invalidate_cache_tags("billing", "hospital", "wards", "queue", "patient_flow", "encounters", "executive", f"patient:{enc['patient_id']}")
     return {"ok": True, "encounter_id": encounter_id, "bills_voided": len(voided), "beds_freed": beds, "not_charged": off,
             "voided": voided, "written_off": written, "kept": kept}
+
+
+@router.post("/encounters/{encounter_id}/discharge-owing")
+def discharge_owing(encounter_id: int, payload: VoidRequest, user=Depends(require_role("admin", "finance", "management"))):
+    """"Discharge, balance owed" (client, 28 Dec 2026): the patient goes home and the bed is free before the bill is paid.
+    Unlike Void all and discharge nothing is voided: what the stay ran up and is on no bill yet is billed now, and every
+    unpaid bill stays on the patient's account as outstanding, for the cashier to take when the patient comes back.
+    Who, when, why and how much are kept on the visit and in the audit log; the cashier, finance and management are told."""
+    from src.fin.db import ex, q, q1, tx
+    who = (_people([user.get("sub"), user.get("email")]).get(str(user.get("sub"))) or {}).get("name") or user.get("email") or user.get("sub")
+    reason = payload.reason.strip()
+    with tx() as conn:
+        enc = q1(conn, """SELECT e.id, e.patient_id, e.status, e.bed_id, e.queue_number, e.external_source, e.discharge_summary, p.mrn,
+                                 concat_ws(' ', p.first_name, p.last_name) AS patient_name
+                          FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id WHERE e.id = %s""", (encounter_id,))
+    if not enc:
+        raise HTTPException(status_code=404, detail="Visit not found")
+    if enc["external_source"]:
+        raise HTTPException(status_code=409, detail="A visit from the old software is history and cannot be discharged here")
+    if enc["status"] == "discharged":
+        raise HTTPException(status_code=409, detail="This patient is already discharged; what they owe is on their bills")
+    # the whole stay on bills first, so what they owe is the full amount (the nights are gone once the bed is free)
+    from src.services.emergency import settle
+    settle(encounter_id, user)
+    if enc["bed_id"]:
+        from src.services.stay_billing import bill_stay
+        bill_stay(encounter_id, user)
+    with tx() as conn:
+        bills = q(conn, """
+            SELECT b.id, b.bill_number,
+                   GREATEST(COALESCE(b.patient_balance, b.subtotal - COALESCE(b.discount, 0) - COALESCE(b.hmo_covered, 0), 0) - COALESCE(pm.paid, 0), 0) AS owed
+            FROM royan_billing b LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments
+                 WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') pm ON true
+            WHERE b.encounter_id = %s AND b.status NOT IN ('void', 'waived', 'written_off', 'paid')""", (encounter_id,))
+        owing = [{"bill_id": b["id"], "bill_number": b["bill_number"], "owed": float(b["owed"])} for b in bills if float(b["owed"]) > 0.009]
+        owed = round(sum(b["owed"] for b in owing), 2)
+        summary = (enc.get("discharge_summary") or "").strip()
+        if not summary:
+            try:
+                from src.services.discharge_summary import draft
+                summary = draft(int(encounter_id))["text"]
+            except Exception as exc:
+                logger.warning("Discharge summary of encounter %s could not be written: %s", encounter_id, exc)
+                summary = f"Discharged with \u20a6{owed:,.2f} owed: {reason}"
+        ex(conn, """UPDATE royan_encounters SET discharge_owing_at = now(), discharge_owing_by = %s, discharge_owing_reason = %s,
+                           discharge_owing_amount = %s, status = 'discharged', discharge_at = now(), discharge_by = %s, updated_at = now(),
+                           discharge_summary = %s WHERE id = %s""",
+           (who, reason[:500], owed, user.get("sub") or "system", summary[:20000], encounter_id))
+        beds = ex(conn, """UPDATE royan_beds SET status = 'available', current_patient_id = NULL, current_encounter_id = NULL, admitted_at = NULL,
+                                  notes = NULL, updated_at = now() WHERE current_encounter_id = %s""", (encounter_id,))
+        ex(conn, "UPDATE royan_appointments SET status = 'completed' WHERE encounter_id = %s AND status IN ('arrived', 'booked', 'confirmed')", (encounter_id,))
+    _audit("visit_discharged_owing", {"by": who, "patient_id": enc["patient_id"], "mrn": enc["mrn"], "queue_number": enc["queue_number"],
+                                      "reason": reason, "owed": owed, "bills": owing, "beds_freed": beds}, user, "encounter", encounter_id)
+    try:        # the cashier collects it later; finance and management see every one
+        from src.services.staff_workspace import notify
+        numbers = ", ".join(b["bill_number"] for b in owing) or "no unpaid bill"
+        with tx() as conn:
+            people = [r["id"] for r in q(conn, "SELECT id::text AS id FROM royan_users WHERE is_active AND roles && %s::text[]",
+                                         (["admin", "finance", "management", "cashier"],))]
+            notify(conn, people, "system", "info", f"Discharged owing \u20a6{owed:,.2f}: {enc['patient_name']} ({enc['mrn']})",
+                   f"By {who}. Still to pay: {numbers}. Take it when the patient comes back. Reason: {reason}", link_type="url",
+                   link_id=f"/hospital/billing?status=all&q={enc['mrn']}", actor=str(user.get("sub") or "") or None)
+    except Exception:
+        logger.exception("Telling the cashier about the patient discharged owing (visit %s) failed", encounter_id)
+    try:
+        from src.services.hope_inpatients import close_stay
+        close_stay(encounter_id)
+        from src.services.realtime import realtime_hub
+        realtime_hub.publish("encounter_updates", {"event": "encounter_discharged", "encounter_id": encounter_id, "queue_number": enc["queue_number"]})
+    except Exception as exc:
+        logger.warning("After discharging visit %s owing: %s", encounter_id, exc)
+    invalidate_cache_tags("billing", "hospital", "wards", "queue", "patient_flow", "encounters", "executive", f"patient:{enc['patient_id']}")
+    return {"ok": True, "encounter_id": encounter_id, "owed": owed, "bills": owing, "beds_freed": beds}
 
 
 class BillReviseRequest(BaseModel):

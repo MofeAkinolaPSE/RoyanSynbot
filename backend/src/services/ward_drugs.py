@@ -212,7 +212,7 @@ def finish(encounter_id: int, lines: List[Dict[str, Any]], not_given: List[int],
 
 
 def discharge_steps(encounter_id: int) -> Dict[str, Any]:
-    """The way home, step by step, with where this patient stands. Only money owed stops a discharge; the steps before it
+    """The way home, step by step, with where this patient stands. Money owed no longer keeps the bed (28 Dec 2026); the steps before it
     are what make the bill right."""
     from src.routers.queue_clinical import _outstanding_by_encounter
     from src.services.stay_billing import running_bill
@@ -235,7 +235,8 @@ def discharge_steps(encounter_id: int) -> Dict[str, Any]:
         {"key": "bill", "who": "Ward or cashier", "label": "Generate the bill", "done": billed,
          "detail": f"₦{bill['not_billed']:,.0f} not on a bill yet" if bill["not_billed"] > 0.009 else "Nothing has been billed yet" if not billed else f"₦{bill['on_bills']:,.0f} billed"},
         {"key": "pay", "who": "Cashier", "label": "Take the payment", "done": billed and owed <= 0.009,
-         "detail": f"₦{owed:,.0f} for the patient to pay" if owed > 0.009 else "Nothing owed" if billed else "After the bill is made"},
+         "detail": f"₦{owed:,.0f} for the patient to pay. If they cannot pay now, Discharge still frees the bed: they wait on Awaiting payment until they pay"
+                   if owed > 0.009 else "Nothing owed" if billed else "After the bill is made"},
         {"key": "discharge", "who": "Ward or doctor", "label": "Discharge patient", "done": False,
          "detail": "Writes the summary and frees the bed"},
     ]

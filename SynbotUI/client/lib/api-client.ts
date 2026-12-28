@@ -1753,6 +1753,8 @@ export const api = {
       /** Open (or reuse) an inpatient encounter for the bed's occupant so ward staff can record vitals/notes/orders. */
       ensureEncounter: (wardId: string, bedId: string) =>
         sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/encounter', 'POST', {}),
+      /** Discharged from a bed before paying, not paid yet (28 Dec 2026): they leave the list once paid. */
+      awaitingPayment: () => fetchRaw<{ patients: any[]; count: number; total: number }>('/wards/awaiting-payment'),
       /** Discharge the occupant and free the bed in one action — closes the inpatient encounter too. */
       freeBed: (wardId: string, bedId: string, p?: { discharge_summary?: string }) =>
         sendJson<any>('/wards/' + wardId + '/beds/' + bedId + '/discharge', 'POST', p ?? {}),
@@ -1911,6 +1913,9 @@ export const api = {
       voidBill: (billId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/bills/' + billId + '/void', 'POST', { reason }),
       /** Charge nothing for the stay or visit, discharge the patient and free the bed (admin, finance, management). */
+      // the patient goes home and the bed is free; every unpaid bill stays on their account (client, 28 Dec 2026)
+      dischargeOwing: (encounterId: number | string, reason: string) =>
+        sendJson<{ ok: boolean; owed: number; bills: { bill_number: string; owed: number }[]; beds_freed: number }>('/billing_hospital/encounters/' + encounterId + '/discharge-owing', 'POST', { reason }),
       cancelStay: (encounterId: number | string, reason: string) =>
         sendJson<any>('/billing_hospital/encounters/' + encounterId + '/cancel-stay', 'POST', { reason }),
       // Cashier changes the lines of an unpaid bill (void and re-raise; returns the corrected bill)

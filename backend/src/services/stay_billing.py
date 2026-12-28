@@ -269,10 +269,12 @@ def open_stays() -> List[Dict[str, Any]]:
 
 def voided_hint(encounter_id: int) -> str:
     """Said when Discharge finds a stay unpaid whose bill was voided: a void corrects a bill, it does not cancel the stay."""
+    owing = (" If the patient may go home and pay later, an admin, finance or management opens the bill on Billing & Cashier"
+             " and presses Discharge, balance owed: the bed is freed and the balance stays on the patient's account.")
     with tx() as conn:
         if not q1(conn, "SELECT 1 AS x FROM royan_billing WHERE encounter_id = %s AND status = 'void' LIMIT 1", (encounter_id,)):
-            return ""
-    return " If nothing should be charged for this stay, an admin, finance or management opens the bill on Billing & Cashier and presses Void all and discharge."
+            return owing
+    return " If nothing should be charged for this stay, an admin, finance or management opens the bill on Billing & Cashier and presses Void all and discharge." + owing
 
 
 def _joinable(conn, encounter_id: int, entity: str) -> List[int]:
@@ -421,3 +423,66 @@ def move_bed(bed_id: int, to_bed_id: int, user: Dict[str, Any]) -> Dict[str, Any
                     WHERE id = %s""", (bed_id,))
         ex(conn, "UPDATE royan_encounters SET bed_id = %s, ward_id = %s WHERE id = %s", (to_bed_id, new["ward_id"], enc))
         return {"ok": True, "encounter_id": enc, "bed_id": to_bed_id, "ward_id": new["ward_id"]}
+
+
+# ─── Left the bed owing (client, 28 Dec 2026) ──────────────────────────────────────────────────────────────────────
+# The ward discharges a patient who has not paid: the bed is freed for the next admission, the bills stay as they are,
+# and the patient waits on "Awaiting payment" (wards, IPD queue) until what they owe is paid; then they leave the list.
+
+_STILL_OWED = """SELECT b.encounter_id, b.id, b.bill_number, GREATEST(b.patient_balance - COALESCE(p.paid, 0), 0) AS owed
+                 FROM royan_billing b LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments
+                      WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') p ON TRUE
+                 WHERE b.encounter_id = ANY(%s) AND b.external_source IS NULL AND b.status IN ('pending', 'partial', 'disputed')
+                   AND b.patient_balance - COALESCE(p.paid, 0) > 0.009"""
+
+
+def left_owing(encounter_id: int, owed: float, user: Dict[str, Any], reason: str = "Discharged by the ward before paying") -> None:
+    """The patient leaves the bed with money owed: kept on the visit (who, when, how much) and the cashier, finance and
+    management are told. An admin's Discharge, balance owed already set it; that is kept."""
+    from src.db import audit_event
+    from src.services.staff_workspace import notify
+    me = user.get("sub") or "system"
+    with tx() as conn:
+        who = q1(conn, """SELECT COALESCE(s.full_name, u.email) AS name FROM royan_users u LEFT JOIN royan_staff s ON s.user_id = u.id
+                          WHERE u.id::text = %s""", (str(me),))
+        who = (who or {}).get("name") or user.get("email") or me
+        row = q1(conn, """UPDATE royan_encounters SET discharge_owing_at = now(), discharge_owing_by = %s, discharge_owing_reason = %s,
+                                 discharge_owing_amount = %s WHERE id = %s AND discharge_owing_at IS NULL
+                          RETURNING patient_id, (SELECT mrn FROM royan_patients WHERE id = patient_id) AS mrn,
+                                    (SELECT concat_ws(' ', first_name, last_name) FROM royan_patients WHERE id = patient_id) AS name""",
+                 (who, reason[:500], round(owed, 2), encounter_id))
+        if not row:
+            return
+        people = [r["id"] for r in q(conn, "SELECT id::text AS id FROM royan_users WHERE is_active AND roles && %s::text[]",
+                                     (["admin", "finance", "management", "cashier"],))]
+        try:
+            notify(conn, people, "system", "info", f"Left the bed owing \u20a6{owed:,.2f}: {row['name']} ({row['mrn']})",
+                   f"Discharged by {who}; the bed is free. Take the payment at the cashier: they stay on Awaiting payment until it is paid.",
+                   link_type="url", link_id=f"/hospital/billing?status=all&q={row['mrn']}", actor=str(me))
+        except Exception:
+            pass
+    audit_event("visit_left_owing", {"encounter_id": encounter_id, "owed": round(owed, 2), "by": who, "reason": reason},
+                actor_id=me, subject_type="encounter", subject_id=str(encounter_id))
+
+
+def awaiting_payment() -> List[Dict[str, Any]]:
+    """Discharged with money owed and not yet paid, oldest first. Paid (or the bill voided, waived or written off): gone."""
+    with tx() as conn:
+        visits = q(conn, """SELECT e.id AS encounter_id, e.patient_id, e.discharge_at, e.discharge_owing_at, e.discharge_owing_by,
+                                   e.discharge_owing_reason, e.discharge_owing_amount, p.mrn, concat_ws(' ', p.first_name, p.last_name) AS patient_name,
+                                   p.phone, w.name AS ward, bd.bed_number
+                            FROM royan_encounters e JOIN royan_patients p ON p.id = e.patient_id
+                            LEFT JOIN royan_wards w ON w.id = e.ward_id LEFT JOIN royan_beds bd ON bd.id = e.bed_id
+                            WHERE e.discharge_owing_at IS NOT NULL AND e.status = 'discharged' ORDER BY e.discharge_owing_at""")
+        if not visits:
+            return []
+        bills: Dict[int, List[Dict[str, Any]]] = {}
+        for b in q(conn, _STILL_OWED, ([v["encounter_id"] for v in visits],)):
+            bills.setdefault(int(b["encounter_id"]), []).append({"bill_id": b["id"], "bill_number": b["bill_number"], "owed": round(float(b["owed"]), 2)})
+    out = []
+    for v in visits:
+        owing = bills.get(int(v["encounter_id"]))
+        if owing:
+            out.append({**v, "discharge_owing_amount": float(v["discharge_owing_amount"] or 0), "bills": owing,
+                        "owed": round(sum(b["owed"] for b in owing), 2)})
+    return out

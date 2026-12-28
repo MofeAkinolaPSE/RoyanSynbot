@@ -67,9 +67,12 @@ def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depen
         from src.services.stay_billing import bill_stay
         bill_stay(encounter_id, user)
     owed = _outstanding_by_encounter([encounter_id]).get(encounter_id, 0.0)
-    if owed > 0.009:
+    if owed > 0.009 and not encounter.get("bed_id"):
         from src.services.stay_billing import voided_hint
         raise HTTPException(status_code=409, detail=f"₦{owed:,.2f} is still unpaid on this visit - the patient pays at the cashier before discharge.{voided_hint(encounter_id)}")
+    if owed > 0.009:      # in a bed: the bed is freed, the bills stay and the patient waits on Awaiting payment (client, 28 Dec 2026)
+        from src.services.stay_billing import left_owing
+        left_owing(encounter_id, owed, user)
 
     now = datetime.now(timezone.utc).isoformat()
     updates = {
@@ -120,4 +123,4 @@ def discharge_encounter(encounter_id: int, payload: DischargeRequest, user=Depen
     except Exception as exc:
         logger.warning("Auto-completing linked appointment failed for encounter %s: %s", encounter_id, exc)
 
-    return {"ok": True, "encounter_id": encounter_id, "status": "discharged", "discharged_at": now}
+    return {"ok": True, "encounter_id": encounter_id, "status": "discharged", "discharged_at": now, "owed": round(owed, 2) if owed > 0.009 else 0.0}
