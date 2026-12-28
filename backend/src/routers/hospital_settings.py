@@ -1,7 +1,7 @@
 """/admin/settings: the hospital's own rules (Settings > Hospital rules). Admins only."""
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -25,6 +25,63 @@ def list_settings(_u=Depends(_admin)):
 
 class SettingValue(BaseModel):
     value: str = Field(..., min_length=1, max_length=60)
+
+
+# ── Hospital identity: the companies and the branding (services/companies.py). Declared before /{key}. ──
+
+@router.get("/identity")
+def identity():
+    """Open to every screen, the sign-in page included: the assistant's name, the colour, each company's letterhead."""
+    from src.services import companies
+    return companies.public()
+
+
+class BrandingBody(BaseModel):
+    assistant_name: Optional[str] = Field(None, max_length=24)
+    app_colour: Optional[str] = Field(None, max_length=7)
+
+
+@router.put("/branding")
+def save_branding(body: BrandingBody, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import companies
+    try:
+        with tx() as conn:
+            saved = companies.update_branding(conn, body.model_dump(exclude_none=True))
+    except companies.CompanyError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("branding_changed", saved, user, "branding")
+    return companies.public()
+
+
+class CompanyBody(BaseModel):
+    name: Optional[str] = Field(None, max_length=160)
+    letterhead_name: Optional[str] = Field(None, max_length=160)
+    short_name: Optional[str] = Field(None, max_length=40)
+    address: Optional[str] = Field(None, max_length=300)
+    contacts: Optional[List[str]] = None
+    logo: Optional[str] = None
+    colour: Optional[str] = Field(None, max_length=7)
+
+
+@router.put("/companies/{code}")
+def save_company(code: str, body: CompanyBody, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import companies
+    try:
+        with tx() as conn:
+            saved = companies.update_company(conn, code.upper(), body.model_dump(exclude_none=True), _actor(user))
+    except companies.CompanyError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("company_changed", {k: (v if k != "logo" else "(picture)") for k, v in saved.items()}, user, code.upper())
+    return companies.public()
+
+
+def _log(event: str, details: Dict[str, Any], user: Dict[str, Any], subject: str) -> None:
+    try:
+        audit_event(event, details, actor_id=_actor(user), event_class="security", action=event, subject_type="company", subject_id=subject)
+    except Exception:
+        pass
 
 
 @router.put("/{key}")

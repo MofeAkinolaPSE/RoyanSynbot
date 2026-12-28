@@ -5,6 +5,7 @@
  * sent. Sent claims carry on under Billing & Cashier > HMO Claims > Claims sent (approved, paid). Each company sends
  * its own: Royan, Scancare, Urology.
  */
+import { useIdentity } from "@/lib/identity";
 import { Mrn } from "@/components/shared/Mrn";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,8 +24,12 @@ import { api } from "@/lib/api-client";
 import { downloadCsv } from "@/lib/books-api";
 import { cn } from "@/lib/utils";
 
-type Company = "ROYAN" | "SCANCARE" | "UROLOGY";
-const COMPANIES = [{ value: "ROYAN", label: "Royan" }, { value: "SCANCARE", label: "Scancare" }, { value: "UROLOGY", label: "Urology" }] as const;
+// The companies come from the companies list (Settings › Hospital identity); a hospital with one company sees one.
+type Company = string;
+function useCompanyChoices() {
+  const { companies, main, loaded } = useIdentity();
+  return { COMPANIES: companies.map((c) => ({ value: c.code, label: c.short_name })), main: main.code, loaded };
+}
 const SENDERS = ["hmo", "admin", "finance", "management"];
 const FORMS_AT_ONCE = 150;
 
@@ -56,12 +61,14 @@ export function MonthEndClaims() {
   const { roles } = useAuth();
   const canSend = roles.some((r) => SENDERS.includes(r));
   const [month, setMonth] = useState(defaultClaimsMonth());
-  const [company, setCompany] = useState<Company>("ROYAN");
+  const { COMPANIES, main, loaded } = useCompanyChoices();
+  const [picked, setCompany] = useState<Company>("");
+  const company = picked || main;
   const [hmoId, setHmoId] = useState<number | null>(null);
   const sum = useQuery({
     queryKey: ["hmo-month", month, company],
     queryFn: () => api.hospital.billing.hmoMonth(month, company),
-    enabled: /^\d{4}-\d{2}$/.test(month),
+    enabled: loaded && /^\d{4}-\d{2}$/.test(month),
   });
   const s = sum.data;
   const t = s?.totals ?? {};
@@ -81,8 +88,8 @@ export function MonthEndClaims() {
         <label className="space-y-1 text-xs text-muted-foreground">Month
           <Input type="month" className="h-9 w-44" value={month} max={defaultClaimsMonth(new Date(Date.now() + 40 * 86_400_000))}
             onChange={(e) => e.target.value && setMonth(e.target.value)} /></label>
-        <div className="space-y-1 text-xs text-muted-foreground">Company
-          <Segmented label="Company" size="sm" value={company} onChange={setCompany} options={COMPANIES} /></div>
+        {COMPANIES.length > 1 && <div className="space-y-1 text-xs text-muted-foreground">Company
+          <Segmented label="Company" size="sm" value={company} onChange={setCompany} options={COMPANIES} /></div>}
         <Button variant="outline" size="sm" className="ml-auto gap-1.5" onClick={() => void sum.refetch()}>
           <RefreshCw className={cn("h-4 w-4", sum.isFetching && "animate-spin")} /> Refresh</Button>
       </div>
@@ -149,6 +156,7 @@ export function MonthEndClaims() {
 
 function HmoSchedule({ hmoId, month, company, canSend, onBack }: { hmoId: number; month: string; company: Company; canSend: boolean; onBack: () => void }) {
   const qc = useQueryClient();
+  const { COMPANIES } = useCompanyChoices();
   const { toast } = useToast();
   const [sending, setSending] = useState(false);
   const [takingBack, setTakingBack] = useState(false);

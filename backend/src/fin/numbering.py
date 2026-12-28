@@ -60,7 +60,8 @@ def last_invoice(conn, entity_id: str) -> Optional[Dict[str, Any]]:
                       ORDER BY i.created_at DESC LIMIT 1""", (entity_id,))
     # The latest hospital bill of this company (incl. the Hope history) - a bill is the hospital's invoice, whether or
     # not it has been posted to the books yet. Sage's register is no longer the reference.
-    company = {"SCN": "SCANCARE", "CLF": "UROLOGY"}.get((q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code"), "ROYAN")
+    from src.services import companies
+    company = companies.get((q1(conn, "SELECT code FROM fin_legal_entities WHERE id=%s", (entity_id,)) or {}).get("code"))["code"]
     bill = q1(conn, """SELECT b.bill_number AS number, b.billed_at::date AS date, b.subtotal AS total, b.id::text AS id,
                               b.billed_at,
                               NULLIF(trim(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')), '') AS customer

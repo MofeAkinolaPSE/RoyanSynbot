@@ -16,6 +16,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from src.fin.db import ex, q, q1, tx
+from src.services import companies
 
 logger = logging.getLogger(__name__)
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
@@ -68,7 +69,7 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
     if not order_ids:
         raise ResultEmailError(422, "No result chosen")
     report = _report(kind, order_ids, show_names)
-    if company in ("ROYAN", "SCANCARE"):
+    if company in {c["code"] for c in companies.letterheads()}:
         report["company"] = company
     if kind == "lab":
         tests = [t for s in report["sections"] for t in s["tests"]]
@@ -93,7 +94,7 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
         if not _EMAIL.match(to):
             raise ResultEmailError(422, f"'{to}' is not an email address")
         sender_name = (q1(conn, "SELECT full_name FROM royan_staff WHERE user_id::text = %s LIMIT 1", (sender_id,)) or {}).get("full_name") \
-            or user.get("email") or "Royan Hospital"
+            or user.get("email") or companies.main()["name"]
         if save_email and to.lower() != (p["email"] or "").lower():
             ex(conn, "UPDATE royan_patients SET email = %s, updated_at = now() WHERE id = %s", (to, p["id"]))
 
@@ -103,16 +104,18 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
         parts = []
         for oid in order_ids:
             one = _report(kind, [oid], show_names)
-            if company in ("ROYAN", "SCANCARE"):
+            if company in {c["code"] for c in companies.letterheads()}:
                 one["company"] = company
             tname = next((t["test_name"] for s in one["sections"] for t in s["tests"]), f"test-{oid}")
             parts.append((tname, render(one)))
     else:
         parts = None
         pdf = render(report)
-    brand = "Scancare Diagnostic Centre" if report.get("company") == "SCANCARE" else "Royan Hospital"
+    from src.services.result_pdf import brand_of
+    head = brand_of(report.get("company"))
+    brand = head["name"]
     first = (p["first_name"] or "").strip().title() or "there"
-    phone = "+234 700 722 62273" if report.get("company") == "SCANCARE" else "+234 700 342 76926"
+    phone = head["contacts"].split(" · ")[0]
     subject = f"Your results from {brand} - {names}"[:150]
     body = (f"Dear {first},\n\n"
             f"Please find attached your {names} results from {brand}"
@@ -123,7 +126,7 @@ def send(kind: str, order_ids: List[int], to_email: Optional[str], save_email: b
               f"Kind regards,\n{brand}\n\n"
               "This email contains private medical information meant only for the person named above. "
               "If it reached you by mistake, please delete it and let us know.")
-    filename = f"{'Scancare' if report.get('company') == 'SCANCARE' else 'Royan'}-results-{(p['mrn'] or p['id'])}-{dt.date.today():%Y%m%d}.pdf".replace("/", "-")
+    filename = f"{companies.letterhead(report.get('company'))['short_name']}-results-{(p['mrn'] or p['id'])}-{dt.date.today():%Y%m%d}.pdf".replace("/", "-")
     if parts:
         import re as _re
         attachments = [(f"{filename[:-4]}-{_re.sub(r'[^A-Za-z0-9]+', '-', n).strip('-')[:40]}.pdf", b, "application/pdf") for n, b in parts]

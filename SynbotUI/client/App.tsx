@@ -6,6 +6,7 @@ import { AskHost } from "@/lib/ask";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { IdentityEffects } from "@/lib/identity";
 import { HashRouter, Routes, Route, Navigate } from "react-router-dom";
 import ThemeProvider from "./components/theme-provider";
 import AuthProvider from "./components/AuthProvider";
@@ -130,6 +131,7 @@ const App = () => (
     <ThemeProvider attribute="class" defaultTheme="light" disableTransitionOnChange>
       <TooltipProvider>
         <Toaster />
+        <IdentityEffects />
         <AskHost />
         <Sonner />
         <AuthProvider>

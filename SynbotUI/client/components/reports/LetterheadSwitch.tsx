@@ -1,5 +1,6 @@
 import { Printer } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useIdentity } from "@/lib/identity";
 
 /**
  * Manual letterhead picker for the print workflow.
@@ -9,16 +10,11 @@ import { cn } from "@/lib/utils";
  * paper. This sits beside the Print button and only changes which letterhead is drawn — never the data, the books, or
  * which company the document actually belongs to. It is hidden in the printout itself (`print:hidden`).
  */
-export type Brand = "ROYAN" | "SCANCARE";
-
-export const LETTERHEADS: { value: Brand; label: string }[] = [
-  { value: "ROYAN", label: "Royan" },
-  { value: "SCANCARE", label: "Scancare" },
-];
+/** A company code (or its books code). Its letterhead comes from the companies list (Settings › Hospital identity). */
+export type Brand = string;
 
 export function normaliseBrand(v: unknown): Brand {
-  const c = String(v ?? "").trim().toUpperCase();
-  return c === "SCANCARE" || c === "SCN" ? "SCANCARE" : "ROYAN";
+  return String(v ?? "").trim().toUpperCase();
 }
 
 export function LetterheadSwitch({ value, onChange, className }: {
@@ -26,6 +22,11 @@ export function LetterheadSwitch({ value, onChange, className }: {
   onChange: (b: Brand) => void;
   className?: string;
 }) {
+  // the companies with a letterhead of their own; a company printing on another's paper shows that one chosen
+  const { letterheads, letterheadOf } = useIdentity();
+  const chosen = letterheadOf(value).code;
+  if (letterheads.length < 2) return null;
+  const LETTERHEADS = letterheads.map((c) => ({ value: c.code, label: c.short_name }));
   // The same height and weight as the buttons beside it (Print, Email, View images), so the toolbar reads as one
   // row (walkthrough, 10 Dec 2026: the small pill looked out of place next to them).
   return (
@@ -39,11 +40,11 @@ export function LetterheadSwitch({ value, onChange, className }: {
             key={o.value}
             type="button"
             role="radio"
-            aria-checked={value === o.value}
+            aria-checked={chosen === o.value}
             onClick={() => onChange(o.value)}
             className={cn(
               "min-w-[84px] rounded-[5px] px-3 text-sm font-medium transition-colors",
-              value === o.value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              chosen === o.value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             {o.label}

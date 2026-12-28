@@ -13,6 +13,7 @@ import { motionTransitions } from "@/lib/motion";
 import { useAuth } from "@/components/AuthProvider";
 import { BackupPanel } from "@/components/admin/BackupPanel";
 import { HospitalSettingsPanel } from "@/components/admin/HospitalSettingsPanel";
+import { HospitalIdentityPanel } from "@/components/admin/HospitalIdentityPanel";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -130,9 +131,19 @@ const Settings = () => {
       <div>
         <h1 className="text-3xl font-bold text-foreground">Settings</h1>
         <p className="text-muted-foreground mt-2">
-          Local UI preferences and runtime session/config visibility for Royan Hospital
+          Local UI preferences and runtime session/config visibility
         </p>
       </div>
+
+      {isAdmin && (
+        <section id="hospital-identity" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
+          <div>
+            <h2 className="text-xl font-semibold text-foreground">Hospital identity</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Who this hospital is: the assistant's name, the colour, and each company with the details its papers print.</p>
+          </div>
+          <HospitalIdentityPanel />
+        </section>
+      )}
 
       {isAdmin && (
         <section id="hospital-rules" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">

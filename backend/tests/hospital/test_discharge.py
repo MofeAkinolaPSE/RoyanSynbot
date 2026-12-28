@@ -46,12 +46,14 @@ def test_no_discharge_without_a_clinical_note_or_with_gaps_in_the_summary(conn, 
     _fails(lambda: _go_home(on_ward, "Condition at discharge: [to complete]"), 422)
 
 
-def test_the_stay_is_billed_and_must_be_paid_before_the_patient_goes(conn, on_ward):
+def test_the_stay_is_billed_and_a_patient_owing_still_goes_home(conn, on_ward):
+    """Client, 28 Dec 2026: a ward discharge no longer waits for the money. The stay is billed, the bed is freed, nothing
+    is voided, and what is owed stays on the patient's account (Discharged, awaiting payment)."""
     _note(conn, on_ward)
-    assert "unpaid" in _fails(lambda: _go_home(on_ward), 409)
-    bill = q1(conn, "SELECT id, patient_balance FROM royan_billing WHERE encounter_id = %s AND status <> 'void'", (on_ward["visit"],))
-    assert float(bill["patient_balance"]) >= 20000                               # at least the two nights so far
-    bh.record_payment(bill["id"], bh.PaymentCreate(amount=float(bill["patient_balance"]), payment_method="cash"), on_ward["cashier"])
     assert _go_home(on_ward)["status"] == "discharged"
+    bill = q1(conn, "SELECT id, patient_balance, status FROM royan_billing WHERE encounter_id = %s AND status <> 'void'", (on_ward["visit"],))
+    assert float(bill["patient_balance"]) >= 20000 and bill["status"] == "pending"   # at least the two nights, still owed
+    enc = q1(conn, "SELECT discharge_owing_at, discharge_owing_amount FROM royan_encounters WHERE id = %s", (on_ward["visit"],))
+    assert enc["discharge_owing_at"] and float(enc["discharge_owing_amount"]) >= 20000
     bed = q1(conn, "SELECT status, current_encounter_id FROM royan_beds WHERE id = %s", (on_ward["bed"],))
     assert (bed["status"], bed["current_encounter_id"]) == ("available", None)

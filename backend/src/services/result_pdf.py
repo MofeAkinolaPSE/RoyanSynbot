@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 from typing import Any, Dict, List
 
 from reportlab.lib import colors
@@ -15,13 +16,28 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets")
-BRANDS = {
-    "ROYAN": {"logo": "royan-logo.png", "name": "Royan Hospital", "address": "72, Aina Street, Ojodu, Lagos, Nigeria.",
-              "contacts": "+234 700 342 76926 · info@royanhospital.com · www.royanhospital.com", "colour": "#0A1F45"},
-    "SCANCARE": {"logo": "scancare-logo.png", "name": "Scancare Diagnostic Centre",
-                 "address": "74, Aina Street, off Ogunnisi road, Ojodu Berger, Lagos Nigeria.",
-                 "contacts": "+234 700 722 62273 · info@scancarenigeria.com · www.scancarenigeria.com", "colour": "#0B5394"},
-}
+
+
+def brand_of(company: Any) -> Dict[str, str]:
+    """The letterhead a report prints on, from the companies list (Settings > Hospital identity): name, address, one
+    phone, the email and the website on one line, the logo and the colour of the rule under it."""
+    from src.services import companies
+    c = companies.letterhead(company)
+    lines = c.get("contacts") or []
+    phone = next((x for x in lines if re.fullmatch(r"[+\d][\d ()-]{6,}", x)), lines[0] if lines else "")
+    rest = [x for x in lines if "@" in x or x.lower().startswith(("www.", "http"))]
+    return {"logo": c.get("logo") or "", "name": c["name"], "address": c.get("address") or "",
+            "contacts": " · ".join(x for x in [phone, *rest] if x), "colour": c.get("colour") or "#0A1F45"}
+
+
+def _logo(logo: str) -> Any:
+    """An uploaded picture (data: URL), or the file of that name in the app's assets."""
+    if logo.startswith("data:image/"):
+        import base64
+        return io.BytesIO(base64.b64decode(logo.split(",", 1)[1]))
+    path = os.path.join(ASSETS, os.path.basename(logo)) if logo else ""
+    return path if path and os.path.exists(path) else None
+
 
 _ss = getSampleStyleSheet()
 S = {
@@ -92,11 +108,11 @@ def _rich_paras(text: Any) -> List[Any]:
 
 
 def _letterhead(brand: Dict[str, str]) -> List[Any]:
-    logo_path = os.path.join(ASSETS, brand["logo"])
+    logo = _logo(brand["logo"])
     left: Any = _para(brand["name"], "cellb")
-    if os.path.exists(logo_path):
+    if logo is not None:
         try:
-            img = Image(logo_path)
+            img = Image(logo)
             ratio = img.imageWidth / float(img.imageHeight or 1)
             img.drawHeight = 16 * mm
             img.drawWidth = min(60 * mm, 16 * mm * ratio)
@@ -192,7 +208,7 @@ def _scan_body(r: Dict[str, Any]) -> List[Any]:
 
 def render(report: Dict[str, Any]) -> bytes:
     """The report dict from result_reports.lab_report / scan_report -> PDF bytes."""
-    brand = BRANDS.get(report.get("company") or "ROYAN", BRANDS["ROYAN"])
+    brand = brand_of(report.get("company"))
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=12 * mm, bottomMargin=15 * mm,
                             title=f"{brand['name']} report - {report.get('patient_name', '')}", author=brand["name"])

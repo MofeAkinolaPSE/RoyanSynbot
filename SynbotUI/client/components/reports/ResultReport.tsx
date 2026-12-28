@@ -19,7 +19,8 @@ import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { isRich, richToPlain } from "@/lib/rich-text";
 import { RichText } from "@/components/shared/RichTextEditor";
-import { LetterheadSwitch, type Brand } from "./LetterheadSwitch";
+import { LetterheadSwitch, normaliseBrand, type Brand } from "./LetterheadSwitch";
+import { useIdentity } from "@/lib/identity";
 import { EmailResultsButton } from "./EmailResultsButton";
 
 type Dict = Record<string, any>;
@@ -30,48 +31,39 @@ type Kind = "lab" | "scan";
 const NAVY = "#34468c";
 const RED = "#e30613";
 const BLUE = "#1d1dd6";
-
-const BRANDS: Record<string, {
-  logo: string; alt: string; address: string; contacts: string[];
-}> = {
-  SCANCARE: {
-    logo: "/scancare-logo.png", alt: "Scancare Diagnostic Centre",
-    address: "74, Aina Street, off Ogunnisi road, Ojodu Berger, Lagos Nigeria.",
-    contacts: ["+234 700 722 62273", "+234 700 SCANCARE", "info@scancarenigeria.com", "www.scancarenigeria.com"],
-  },
-  ROYAN: {
-    logo: "/royan-logo.png", alt: "Royan Hospital",
-    address: "72, Aina Street, Ojodu, Lagos, Nigeria.",
-    contacts: ["+234 700 DIAL ROYAN", "+234 700 342 76926", "info@royanhospital.com", "www.royanhospital.com"],
-  },
-};
-// Royan's own palette for its letterhead (navy / gold / blue, as the app and login use).
+// The main company's palette for its letterhead (navy / gold / blue, as the app and login use).
 const ROYAN_NAVY = "#0A1F45";
 const ROYAN_GOLD = "#C9A24B";
 const ROYAN_BLUE = "#13A7E0";
 
-// The letterhead follows the company that owns the report. Only an explicit Scancare marker prints Scancare's brand;
-// everything else — a missing company, a legal-entity code (RHL), a Royan lab/follow-up result — is Royan's own.
-// Defaulting an unlabelled document to an external company's letterhead was the bug: a Royan result showed Scancare.
-function companyKey(r: Dict): "ROYAN" | "SCANCARE" {
-  const c = String(r.company ?? "").trim().toUpperCase();
-  return c === "SCANCARE" || c === "SCN" ? "SCANCARE" : "ROYAN";
+// The letterhead follows the company that owns the report, from the companies list (Settings › Hospital identity): the
+// main company prints the clean letterhead, another company with its own letterhead (Scancare) the banded one. A
+// missing company, a books code (RHL) or a company printing on another's paper gets the one it belongs to. Defaulting
+// an unlabelled document to an external company's letterhead was the bug: a Royan result showed Scancare.
+function useBrandOf(r: Dict) {
+  const { letterheadOf } = useIdentity();
+  const c = letterheadOf(r.company);
+  const lines = c.contacts ?? [];
+  const isWeb = (x: string) => /^(www\.|https?:)/i.test(x);
+  const phones = lines.filter((x) => !x.includes("@") && !isWeb(x));
+  return {
+    main: c.is_main, logo: c.logo ?? "", alt: c.name, address: c.address,
+    phones: phones.slice(0, 2).join(" · "), email: lines.find((x) => x.includes("@")) ?? "", web: lines.find(isWeb) ?? "",
+  };
 }
-function brandOf(r: Dict) { return BRANDS[companyKey(r)]; }
 
 function Letterhead({ r }: { r: Dict }) {
-  const b = brandOf(r);
-  const royan = companyKey(r) === "ROYAN";
-  if (royan) {
+  const b = useBrandOf(r);
+  if (b.main) {
     // Clean, Royan-branded letterhead: logo and contacts over a navy bar with a gold/blue rule beneath.
     return (
       <div className="relative overflow-hidden">
         <div className="flex items-start justify-between gap-4 pb-2">
-          <img src={b.logo} alt={b.alt} className="h-[56px] w-auto object-contain" />
+          {b.logo && <img src={b.logo} alt={b.alt} className="h-[56px] w-auto object-contain" />}
           <div className="mt-1 space-y-[1px] text-right text-[0.773em] font-semibold leading-[11px]" style={{ color: ROYAN_NAVY }}>
-            <p>☎ {b.contacts[0]} · {b.contacts[1]}</p>
-            <p>✉ {b.contacts[2]}</p>
-            <p>🌐 {b.contacts[3]}</p>
+            {b.phones && <p>☎ {b.phones}</p>}
+            {b.email && <p>✉ {b.email}</p>}
+            {b.web && <p>🌐 {b.web}</p>}
           </div>
         </div>
         <div className="h-[3px] w-full" style={{ background: `linear-gradient(90deg, ${ROYAN_GOLD}, ${ROYAN_BLUE} 55%, ${ROYAN_NAVY})` }} />
@@ -88,11 +80,11 @@ function Letterhead({ r }: { r: Dict }) {
         <polygon points="742,8 786,20 786,104 778,104 778,26 736,14" fill="#ffffff" opacity="0.9" />
       </svg>
       <div className="absolute left-[11%] top-[4px] flex flex-col">
-        <img src={b.logo} alt={b.alt} className="h-[50px] w-auto object-contain mix-blend-multiply" />
+        {b.logo && <img src={b.logo} alt={b.alt} className="h-[50px] w-auto object-contain mix-blend-multiply" />}
         <div className="ml-2 mt-0.5 space-y-[1px] text-[0.773em] font-semibold leading-[10px] text-[#2b2b2b]">
-          <p>☎ {b.contacts[0]} · {b.contacts[1]}</p>
-          <p>✉ {b.contacts[2]}</p>
-          <p>🌐 {b.contacts[3]}</p>
+          {b.phones && <p>☎ {b.phones}</p>}
+          {b.email && <p>✉ {b.email}</p>}
+          {b.web && <p>🌐 {b.web}</p>}
         </div>
       </div>
     </div>
@@ -100,8 +92,8 @@ function Letterhead({ r }: { r: Dict }) {
 }
 
 function Footer({ r }: { r: Dict }) {
-  const b = brandOf(r);
-  const barColor = companyKey(r) === "ROYAN" ? ROYAN_NAVY : NAVY;
+  const b = useBrandOf(r);
+  const barColor = b.main ? ROYAN_NAVY : NAVY;
   return (
     <div className="relative mt-8 h-[34px] overflow-hidden">
       <svg className="absolute inset-0 h-full w-full" viewBox="0 0 800 34" preserveAspectRatio="none" aria-hidden>
@@ -382,7 +374,7 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others,
   }, [open, !!r, kind, orderIds.join(",")]);
   // Let the user override which letterhead this prints on, without changing the data. Defaults to the report's own.
   const [brand, setBrand] = useState<Brand | null>(null);
-  const shown = r ? { ...r, company: brand ?? companyKey(r) } : r;
+  const shown = r ? { ...r, company: brand ?? normaliseBrand(r.company) } : r;
   const unverified = r && (kind === "scan" ? !r.verified : (r.sections ?? []).some((s: Dict) => s.tests.some((t: Dict) => t.resulted && !t.verified)));
   const title = r ? `${r.patient_name} - ${kind === "scan" ? r.test_name : "Lab report"}` : "Report";
   return (
@@ -399,7 +391,7 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others,
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background p-2">
             {r ? (
               <div className="flex flex-wrap items-center gap-3">
-                <LetterheadSwitch value={brand ?? companyKey(r)} onChange={setBrand} />
+                <LetterheadSwitch value={brand ?? normaliseBrand(r.company)} onChange={setBrand} />
                 {kind === "lab" && (
                   <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm font-medium"
                     title="On: the names and signatures of the laboratory staff print. Off: no names and no signature lines.">
@@ -416,7 +408,7 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others,
                 </Button>
               )}
               {r && (
-                <EmailResultsButton kind={kind} orderIds={ids} company={brand ?? companyKey(r)} showNames={names}
+                <EmailResultsButton kind={kind} orderIds={ids} company={brand ?? normaliseBrand(r.company)} showNames={names}
                   others={(others ?? []).filter((o) => !ids.map(String).includes(String(o.id)))}
                   disabledReason={unverified ? "Verify the result before sending it to the patient" : !r.complete ? "Not every result is ready yet" : null} />
               )}

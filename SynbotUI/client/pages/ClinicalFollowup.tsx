@@ -966,7 +966,7 @@ function ResultView({ inv, patient, episode, onClose }: { inv: any; patient: any
   const sheet = useRef<HTMLDivElement>(null);
   const isLab = String(inv.type ?? "").toLowerCase() === "laboratory";
   // A follow-up result belongs to Royan, but let the user print it on another letterhead if they need to.
-  const [brand, setBrand] = useState<Brand>("ROYAN");
+  const [brand, setBrand] = useState<Brand>("");
 
   // Prefer the structured analytes saved with the result; fall back to parsing the summary for older results.
   const payloadRows: any[] = Array.isArray(inv.result_payload?.analytes) ? inv.result_payload.analytes : [];
