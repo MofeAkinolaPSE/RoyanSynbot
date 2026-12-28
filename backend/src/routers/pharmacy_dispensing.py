@@ -1620,6 +1620,37 @@ def list_sales_returns(
     return {"returns": result.data or [], "count": len(result.data or [])}
 
 
+# ─── Pharmacy > Sales returns (client, 28 Dec 2026): the register, what can still come back, the second check ──
+
+@router.get("/sales-returns", dependencies=[Depends(require_role("pharmacist", "admin", "management", "ops", "store", "finance", "auditor"))])
+def sales_returns_register(date_from: Optional[str] = Query(None, alias="from"), date_to: Optional[str] = Query(None, alias="to"),
+                           q: Optional[str] = Query(None, max_length=100), status: str = Query("all", pattern="^(all|awaiting|checked)$"),
+                           user=Depends(verify_jwt)):
+    from src.services import sales_returns
+    try:
+        return sales_returns.register(date_from, date_to, q, status, user.get("sub"))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Dates are YYYY-MM-DD")
+
+
+@router.get("/sales-returns/returnable", dependencies=[Depends(require_role("pharmacist", "admin"))])
+def sales_returns_returnable(q: str = Query("", max_length=100), user=Depends(verify_jwt)):
+    from src.services import sales_returns
+    return sales_returns.returnable(q)
+
+
+class SalesReturnCheck(BaseModel):
+    note: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/sales-returns/{return_id:int}/confirm", dependencies=[Depends(require_role("pharmacist!", "admin"))])
+def sales_return_confirm(return_id: int, payload: SalesReturnCheck, user=Depends(verify_jwt)):
+    from src.services import sales_returns
+    out = sales_returns.confirm(return_id, user, payload.note)
+    invalidate_cache_tags("pharmacy")
+    return out
+
+
 # ─── Drug-Collection Signature Capture ─────────────────────────────────────────
 # Confirms a patient actually collected their prescribed drugs. Assumes the
 # signature-pad tablet's own companion app handles the hardware/SDK and just

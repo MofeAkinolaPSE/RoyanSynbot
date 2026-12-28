@@ -54,11 +54,13 @@ Run these on the server from `/opt/royan/RoyanSynbot`:
    docker compose up -d --build backend frontend
    docker compose up -d --force-recreate nginx
    ```
-4. **Open the port to the hospital network.**
+4. **Open the port to the hospital network.** The hospital server is Windows with Docker Desktop: the Linux window
+   (`roy@DESKTOP-...`) is WSL, and its `ufw` firewall does not guard the network. The **Windows** firewall does. In a
+   PowerShell window opened with **Run as administrator** on the server:
    ```
-   sudo ufw allow from 172.16.0.0/16 to any port 4242 proto tcp comment "DICOM images from X-ray/CT"
+   New-NetFirewallRule -DisplayName "Royan DICOM images (X-ray/CT) 4242" -Direction Inbound -Protocol TCP -LocalPort 4242 -RemoteAddress 172.16.0.0/16 -Action Allow -Profile Any
    ```
-   `deploy/setup-firewall.sh` now includes this rule.
+   (On a plain Linux server use `deploy/setup-firewall.sh`, which now includes the 4242 rule.)
 5. **Check.** Run `docker compose ps orthanc`; it should show `Up`. Then, in the app, go to Scancare > Image server.
    It should show **Running** with 0 studies.
 
@@ -127,7 +129,7 @@ Copy the file off the server, or onto a separate disk.
 |---|---|---|
 | Image server tab says **Not reachable** | The container is down | `docker compose up -d orthanc`, then `docker compose logs --tail 50 orthanc` |
 | "The image server refused the app's password" | `ORTHANC_PASSWORD` was changed | `docker compose up -d --force-recreate orthanc backend` |
-| The console's test or send fails with "connection refused" or a timeout | The port is not open, or there is no route | `ping 172.16.0.26` from the console PC; check `sudo ufw status` shows 4242 |
+| The console's test or send fails with "connection refused" or a timeout | The port is not open, or there is no route | `ping 172.16.0.26` from the console PC; check the Windows firewall rule exists: `Get-NetFirewallRule -DisplayName "Royan DICOM*"` |
 | The console says "association rejected" | Wrong AE title typed | It must be exactly `ROYAN_PACS` |
 | The study arrived but is not on the patient | The Patient ID was not the MRN | Image server > "Not matched to a patient" > **Move** |
 | The viewer opens blank | The browser blocked the pop-up, or the session expired | Allow pop-ups for the app; press View images again |

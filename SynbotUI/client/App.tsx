@@ -40,6 +40,7 @@ import AdminClinicalExplorer from "./pages/AdminClinicalExplorer";
 import StaffWorkspace from "./pages/StaffWorkspace";
 import Compliance from "./pages/Compliance";
 import QualityControl from "./pages/QualityControl";
+import SalesReturns from "./pages/SalesReturns";
 import FinanceAR from "./pages/FinanceAR";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -210,6 +211,7 @@ const App = () => (
                 <Route path="/hospital/lab"              element={<Laboratory />} />
                 <Route path="/hospital/pharmacy"         element={<PharmacyDispensing />} />
                 <Route path="/hospital/pharmacy/inventory" element={<Inventory />} />
+                <Route path="/hospital/pharmacy/returns" element={<SalesReturns />} />
                 <Route path="/hospital/billing"          element={<HospitalBilling />} />
                 <Route path="/hospital/scancare-billing" element={<HospitalBilling scancare />} />
                 <Route path="/hospital/urology-billing" element={<HospitalBilling urology />} />
