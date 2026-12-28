@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28.99", title: "Ask Roy how your visit runs", roles: ["admin", "management", "doctor", "nurse", "cashier", "receptionist", "pharmacist"],
+    body: "Ask Roy things like \"When do patients pay?\" or \"What is our process?\" and it answers from the process saved in Settings > Processes, with the steps your hospital added and their notes. Pages switched off in Settings > Modules are no longer offered by Roy." },
   { date: "2026-12-28.98", title: "Your processes as steps, in Settings", roles: ["admin"], href: "/settings",
     body: "Settings > Processes shows the outpatient visit as blocks: Registration, Vitals, Payment, Consultation, Pharmacy check, Payment, Services, Results review, Visit closed. Drag a block to another place or use the arrows, rename it, say who does it, remove it, add one, or create a step of your own. Where the Payment steps stand decides when a private patient pays (before the doctor, before each service, or once at the end), and Roy follows it as soon as it is saved. Back to Roy's default puts Royan's process back." },
   { date: "2026-12-28.97", title: "Paid for a service the patient will not have: refund it or put it on the card", roles: ["cashier", "admin", "finance", "management"], href: "/hospital/billing", guide: "guide:/hospital/billing",
