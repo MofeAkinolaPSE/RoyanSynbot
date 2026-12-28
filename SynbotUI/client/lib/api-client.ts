@@ -1859,6 +1859,12 @@ export const api = {
         sendJson<any>('/billing_hospital/bills/' + billId + '/refunds/overpaid', 'POST', { reason }),
       startSuggestedRefund: (id: number, reason?: string) => sendJson<any>('/billing_hospital/refunds/' + id + '/start', 'POST', { reason }),
       dismissRefund: (id: number, reason: string) => sendJson<any>('/billing_hospital/refunds/' + id + '/dismiss', 'POST', { reason }),
+      /** The patient keeps the money for another service: it comes off the bill and goes on the patient card (28 Dec 2026). */
+      refundToCard: (billId: number | string, p: { lines?: { bill_item_id: number; quantity: number }[]; amount?: number; reason: string }) =>
+        sendJson<any>('/billing_hospital/bills/' + billId + '/refunds/to-card', 'POST', p),
+      overpaidToCard: (billId: number | string, reason?: string) =>
+        sendJson<any>('/billing_hospital/bills/' + billId + '/refunds/overpaid/to-card', 'POST', { reason }),
+      suggestedToCard: (id: number, reason?: string) => sendJson<any>('/billing_hospital/refunds/' + id + '/to-card', 'POST', { reason }),
       refundPaid: (id: number, p: { method: string; reference?: string; note?: string }) => sendJson<any>('/billing_hospital/refunds/' + id + '/paid', 'POST', p),
       declineRefund: (id: number, reason: string) => sendJson<any>('/billing_hospital/refunds/' + id + '/decline', 'POST', { reason }),
       createClaim:   (p: Record<string, any>) => sendJson<any>('/billing_hospital/claims', 'POST', {

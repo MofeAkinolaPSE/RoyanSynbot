@@ -3,10 +3,12 @@
  * accounts team pays it and presses Refund paid; Roy Books follows and it leaves both lists. The cashier never pays the
  * money out. Roy also lists what it finds by itself: a drug changed, returned or not given after its bill was paid, and a
  * bill paid for more than it charges.
+ * Or the patient keeps the money for another service (28 Dec 2026): it comes off the bill and goes on the patient card at
+ * once. No cash goes out, so the cashier does it; finance is told.
  */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Undo2 } from "lucide-react";
+import { CreditCard, Loader2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,7 +24,14 @@ function useRefundAction() {
   const qc = useQueryClient();
   const { toast } = useToast();
   return (fn: () => Promise<any>, done: string) => fn()
-    .then(() => { toast({ title: done }); void qc.invalidateQueries({ queryKey: ["refunds"] }); void qc.invalidateQueries({ queryKey: ["billing-panel-detail"] }); })
+    .then((r: any) => {
+      // a test or scan taken off is cancelled in the lab or radiology too; one already started is named, to tell them
+      const o = r?.orders ?? {};
+      const said = [o.cancelled?.length ? `Taken off the lab/radiology list: ${o.cancelled.join(", ")}.` : "",
+        o.already_started?.length ? `Already started, tell the department: ${o.already_started.join(", ")}.` : ""].filter(Boolean).join(" ");
+      toast({ title: done, description: said || undefined });
+      void qc.invalidateQueries({ queryKey: ["refunds"] }); void qc.invalidateQueries({ queryKey: ["billing-panel-detail"] });
+    })
     .catch((e: any) => toast({ title: "Not done", description: e.message, variant: "destructive" }));
 }
 
@@ -51,8 +60,14 @@ export function RefundsPanel({ mode, onOpenBill }: { mode: "cashier" | "finance"
     void act(() => r.status === "overpaid" ? api.hospital.billing.startOverpaidRefund(r.billing_id, why) : api.hospital.billing.startSuggestedRefund(r.id, why),
       "Refund started: finance has been told");
   };
+  const toCard = async (r: any) => {
+    const why = await askText(`Put ${naira(r.amount)} on ${r.patient_name || "the patient"}'s card for another service? It comes off the bill; no cash goes out. Say why.`, r.reason ?? "");
+    if (why === null) return;
+    void act(() => r.status === "overpaid" ? api.hospital.billing.overpaidToCard(r.billing_id, why) : api.hospital.billing.suggestedToCard(r.id, why),
+      "Put on the patient card");
+  };
   const dismiss = async (r: any) => {
-    const why = await askText("No refund needed? Say why (for example: the patient kept it as credit on the patient card).", "");
+    const why = await askText("No refund needed? Say why (for example: the patient was not charged for it in the end).", "");
     if (why) void act(() => api.hospital.billing.dismissRefund(r.id, why), "Set aside");
   };
   const decline = async (r: any) => {
@@ -69,7 +84,7 @@ export function RefundsPanel({ mode, onOpenBill }: { mode: "cashier" | "finance"
         <Button size="sm" variant={state === "done" ? "default" : "outline"} onClick={() => setState("done")}>Done</Button>
         <p className="text-xs text-muted-foreground">
           {mode === "finance" ? "The cashier starts a refund on the bill; you pay it, then press Refund paid. Roy Books follows and the cashier is told."
-            : "Start a refund from the bill (Refund) or from what Roy found below. Finance pays it; it leaves this list once paid."}
+            : "Start a refund from the bill (Refund) or from what Roy found below. Finance pays it; it leaves this list once paid. Or put the money on the patient card for another service: that is done at once."}
         </p>
       </div>
       {isLoading ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : state === "done" ? (
@@ -80,7 +95,8 @@ export function RefundsPanel({ mode, onOpenBill }: { mode: "cashier" | "finance"
               <Who r={r} />
               <span className="ml-auto font-semibold tabular-nums">{naira(r.amount)}</span>
               <span className="w-full text-xs text-muted-foreground sm:w-auto">
-                {r.status === "refunded" ? `Paid ${fmtDate(r.decided_at)} by ${r.decided_by_name ?? "finance"}, ${METHOD[r.method] ?? r.method}${r.reference ? ` ${r.reference}` : ""}`
+                {r.status === "to_card" ? `Put on the patient card ${fmtDate(r.decided_at)} by ${r.decided_by_name ?? "the cashier"}: ${r.reason}`
+                  : r.status === "refunded" ? `Paid ${fmtDate(r.decided_at)} by ${r.decided_by_name ?? "finance"}, ${METHOD[r.method] ?? r.method}${r.reference ? ` ${r.reference}` : ""}`
                   : r.status === "declined" ? `Declined by ${r.decided_by_name ?? "finance"}: ${r.decision_note}` : `Set aside: ${r.decision_note}`}
               </span>
             </div>
@@ -99,6 +115,8 @@ export function RefundsPanel({ mode, onOpenBill }: { mode: "cashier" | "finance"
                     <span className="text-xs text-muted-foreground">{SOURCE[r.source] ?? r.source}: {r.reason}</span>
                     <span className="ml-auto font-semibold tabular-nums">{naira(r.amount)}</span>
                     <Button size="sm" className="h-7 text-xs" onClick={() => void start(r)}>Start refund</Button>
+                    <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => void toCard(r)} data-tour-id="refunds-to-card">
+                      <CreditCard className="h-3 w-3" /> Put on card</Button>
                     {r.status === "suggested" && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => void dismiss(r)}>Not needed</Button>}
                     {onOpenBill && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => onOpenBill(r.billing_id)}>Open bill</Button>}
                   </div>
@@ -179,27 +197,32 @@ export function StartRefundButton({ billId, items, size = "xs" }: { billId: numb
   const lines = items.filter((it) => Number(it.patient_amount ?? 0) > 0);
   const chosen = lines.map((it) => ({ it, n: Math.min(Number(qty[it.id] || 0), Number(it.quantity)) })).filter((x) => x.n > 0);
   const total = chosen.reduce((s, x) => s + each(x.it) * x.n, 0);
-  const send = useMutation({ mutationFn: () => act(() => api.hospital.billing.startRefund(billId, { lines: chosen.map((x) => ({ bill_item_id: x.it.id, quantity: x.n })), reason: reason.trim() }),
-    "Refund started: finance has been told").then(() => { setOpen(false); setQty({}); setReason(""); }) });
+  const body = () => ({ lines: chosen.map((x) => ({ bill_item_id: x.it.id, quantity: x.n })), reason: reason.trim() });
+  const reset = () => { setOpen(false); setQty({}); setReason(""); };
+  const send = useMutation({ mutationFn: () => act(() => api.hospital.billing.startRefund(billId, body()), "Refund started: finance has been told").then(reset) });
+  const card = useMutation({ mutationFn: () => act(() => api.hospital.billing.refundToCard(billId, body()),
+    "Put on the patient card: it came off the bill").then(reset) });
   const over = Number(left.data?.overpaid ?? 0);
   return (
     <>
       <Button size="sm" variant="outline" className={size === "xs" ? "h-7 gap-1 text-xs" : "gap-1.5"} onClick={() => setOpen(true)} data-tour-id="refund-start"
-        title="The patient is owed money back: choose what comes back; finance pays it">
+        title="The patient will not have a service they paid for: give the money back, or put it on their card for another service">
         <Undo2 className={size === "xs" ? "h-3 w-3" : "h-3.5 w-3.5"} /> Refund
       </Button>
       {open && (
         <Dialog open onOpenChange={setOpen}>
           <DialogContent className="max-w-lg">
-            <DialogHeader><DialogTitle>Start a refund</DialogTitle></DialogHeader>
+            <DialogHeader><DialogTitle>Refund, or put on the patient card</DialogTitle></DialogHeader>
             <div className="space-y-3 text-sm">
-              <p className="text-muted-foreground">Choose how many of each item come back. Finance is told, pays the patient and marks it done; the bill and Roy Books follow.
+              <p className="text-muted-foreground">Choose how many of each item the patient will not have. Then either <span className="font-medium text-foreground">put it on the patient card</span> (done at once, for another service) or <span className="font-medium text-foreground">start a refund</span> (finance pays the money back). The bill and Roy Books follow, and a test or scan not started yet comes off the lab's or radiology's list.
                 {left.data && <> Up to <span className="font-semibold">{naira(left.data.refundable)}</span> paid on this bill can be refunded.</>}</p>
               {over > 0.009 && (
                 <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs dark:bg-amber-950/30">
                   <span className="flex-1">{naira(over)} was paid over this bill.</span>
                   <Button size="sm" className="h-7 text-xs" onClick={() => void act(() => api.hospital.billing.startOverpaidRefund(billId, reason.trim() || undefined), "Refund started: finance has been told").then(() => setOpen(false))}>
                     Refund the {naira(over)}</Button>
+                  <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => void act(() => api.hospital.billing.overpaidToCard(billId, reason.trim() || undefined), "Put on the patient card").then(() => setOpen(false))}>
+                    Put on card</Button>
                 </div>
               )}
               <div className="max-h-64 divide-y overflow-y-auto rounded-md border">
@@ -216,9 +239,12 @@ export function StartRefundButton({ billId, items, size = "xs" }: { billId: numb
                 <Input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
             </div>
             <DialogFooter className="items-center gap-2">
-              <span className="mr-auto font-semibold">To refund: {naira(total)}</span>
-              <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button disabled={!chosen.length || reason.trim().length < 3 || send.isPending} onClick={() => send.mutate()}>
+              <span className="mr-auto font-semibold">Comes back: {naira(total)}</span>
+              <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button variant="outline" className="gap-1.5" disabled={!chosen.length || reason.trim().length < 3 || card.isPending || send.isPending}
+                onClick={() => card.mutate()} data-tour-id="refund-to-card" title="The patient keeps the money for another service: it goes on their card now">
+                {card.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CreditCard className="h-3.5 w-3.5" />}Put on patient card</Button>
+              <Button disabled={!chosen.length || reason.trim().length < 3 || send.isPending || card.isPending} onClick={() => send.mutate()}>
                 {send.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}Start refund</Button>
             </DialogFooter>
           </DialogContent>
