@@ -9,6 +9,7 @@ An empty value means "as the app ships", so a server that never sets them looks 
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
@@ -145,7 +146,7 @@ def public() -> Dict[str, Any]:
     """What every screen needs, before and after signing in: the branding, and each company's letterhead details."""
     keep = ("code", "books_code", "name", "letterhead_name", "short_name", "kind", "is_main", "letterhead_of", "address",
             "contacts", "logo", "colour", *FEATURES, "runs", "bill_prefix", "receipt_prefix")
-    return {"branding": branding(), "companies": [{k: r.get(k) for k in keep} for r in rows()]}
+    return {"branding": branding(), "companies": [{k: r.get(k) for k in keep} for r in rows()], "pages_off": pages_off()}
 
 
 def update_company(conn, code: str, fields: Dict[str, Any], who: str) -> Dict[str, Any]:
@@ -270,3 +271,24 @@ def create_company(conn, fields: Dict[str, Any], who: str, books_ctx: Any = None
         books = hospital.ensure_company_books(conn, books_ctx, books_code, name)
     clear_cache()
     return {"code": code, "books": books}
+
+
+# Settings › Modules: the pages this hospital does not use, off the menu for everyone (stored as brand_pages_off).
+ALWAYS_ON = ("/", "/settings", "/workspace")
+
+
+def pages_off() -> List[str]:
+    _fresh()
+    try:
+        return [p for p in json.loads((_cache["brand"] or {}).get("pages_off") or "[]") if isinstance(p, str)]
+    except ValueError:
+        return []
+
+
+def update_pages_off(conn, pages: List[str]) -> List[str]:
+    from src.fin.db import ex
+    clean = sorted({str(p).strip() for p in pages or [] if str(p).strip().startswith("/") and len(str(p)) <= 200} - set(ALWAYS_ON))[:300]
+    ex(conn, """INSERT INTO royan_billing_settings (key, value) VALUES ('brand_pages_off', %s)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""", (json.dumps(clean),))
+    clear_cache()
+    return clean

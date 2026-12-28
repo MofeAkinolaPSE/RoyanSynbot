@@ -82,6 +82,22 @@ def save_company(code: str, body: CompanyBody, user=Depends(_admin)):
     return companies.public()
 
 
+class PagesOff(BaseModel):
+    pages_off: List[str] = Field(default_factory=list, max_length=300)
+
+
+@router.put("/pages")
+def save_pages(body: PagesOff, user=Depends(_admin)):
+    """Settings › Modules: the pages this hospital does not use, off everyone's menu."""
+    from src.fin.db import tx
+    from src.services import companies
+    with tx() as conn:
+        before = companies.pages_off()
+        saved = companies.update_pages_off(conn, body.pages_off)
+    _log("modules_changed", {"off": sorted(set(saved) - set(before)), "on": sorted(set(before) - set(saved))}, user, "pages")
+    return companies.public()
+
+
 class NewCompany(BaseModel):
     code: str = Field(..., max_length=20)
     name: str = Field(..., max_length=160)

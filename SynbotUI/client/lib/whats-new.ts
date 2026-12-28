@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28.96", title: "Modules in Settings", roles: ["admin"], href: "/settings",
+    body: "Settings > Modules lists every page by its menu folder with a switch. Switch off what this hospital does not use and it leaves everyone's menu (on top of what User Access hides for one person). Nothing is deleted: switch it back on and it returns with its records. Home, My Workspace and Settings always stay." },
   { date: "2026-12-28.95", title: "Add a company in Settings", roles: ["admin"], href: "/settings",
     body: "Settings > Hospital identity > Add company adds a subsidiary, clinic or department that bills on its own. Choose where its money goes: into the main company's books, or books of its own in Roy Books (its own ledger, bank and cash, profit and loss). Give it bill and receipt prefixes for numbers of its own. Open the company to choose the services it bills: when one is ordered it goes on that company's bill." },
   { date: "2026-12-28.9", title: "Each company's bills follow the companies list", roles: ["admin", "finance", "management", "cashier"], href: "/hospital/billing",

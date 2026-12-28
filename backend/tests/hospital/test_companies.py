@@ -167,3 +167,11 @@ def test_a_company_with_its_own_books(conn):
     ent = q1(conn, "SELECT id FROM fin_legal_entities WHERE code = 'PHY'")
     assert ent and q1(conn, "SELECT 1 AS x FROM fin_accounts WHERE legal_entity_id = %s LIMIT 1", (ent["id"],))
     assert co.books_code("PHYSIO") == "PHY" and "PHY" in company_access.books_companies() and "CLF" not in company_access.books_companies()
+
+
+def test_modules_switched_off_leave_the_menu(conn):
+    """Settings › Modules: pages this hospital does not use, for everyone; home, My Workspace and Settings stay."""
+    assert co.pages_off() == [] or isinstance(co.pages_off(), list)
+    saved = co.update_pages_off(conn, ["/hospital/theatre", "/settings", "/", "not-a-page", "/hospital/theatre"])
+    assert saved == ["/hospital/theatre"] and co.public()["pages_off"] == ["/hospital/theatre"]
+    assert co.update_pages_off(conn, []) == [] and co.pages_off() == []

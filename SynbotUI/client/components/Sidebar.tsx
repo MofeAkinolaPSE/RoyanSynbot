@@ -1,5 +1,6 @@
 import { currentCompany } from "@/components/books/BooksShell";
 import { useState } from "react";
+import { useIdentity } from "@/lib/identity";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { useQuery } from "@tanstack/react-query";
@@ -41,7 +42,10 @@ type SidebarProps = {
 
 const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) => {
   const location = useLocation();
-  const { roles, hiddenPages, isLoading: authLoading, logout } = useAuth();
+  const { roles, hiddenPages: userHidden, isLoading: authLoading, logout } = useAuth();
+  // the pages unticked for this person (User Access) and those this hospital does not use (Settings › Modules)
+  const { pagesOff } = useIdentity();
+  const hiddenPages = [...userHidden, ...pagesOff];
   const { startTour, hasTour } = useTour();
   const tourRole = primaryTourRole(roles);
 
