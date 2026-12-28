@@ -234,6 +234,39 @@ def sanitize_page(page: object) -> str | None:
     return page
 
 
+# Questions about how this hospital works: the process map (Settings › Processes) answers them, not Royan's defaults.
+_PROCESS_Q = re.compile(
+    r"\b(process(es)?|workflow|steps?|patient (flow|journey)|order of|what comes (first|next|after)|"
+    r"(when|where) (do|does|should) (the |a )?(patients?|they|he|she) pay|pay (first|before|after|at the end|later)|"
+    r"payment (step|point)|before (the doctor|consultation)|pharmacy check)\b", re.IGNORECASE)
+
+
+def hospital_process_context(question: str) -> str:
+    """This hospital's own process, as saved in Settings › Processes, for a question about how the visit runs."""
+    if not _PROCESS_Q.search(question or ""):
+        return ""
+    try:
+        from src.services import workflows
+        lines = []
+        for key in workflows.PROCESSES:
+            lines.append(workflows.describe(key))
+            lines += [f"  - {s['label']}: {s['note']}" for s in workflows.steps(key) if s.get("note")]
+        return ("THIS HOSPITAL'S PROCESS (from Settings › Processes; it may differ from the defaults described elsewhere, "
+                "and this is what Roy enforces). Answer from it; an administrator changes it on Settings › Processes:\n" + "\n".join(lines))
+    except Exception as exc:  # never take /chat down
+        logger.warning("Process map not available to Roy: %s", exc)
+        return ""
+
+
+def _pages_off() -> set:
+    """Pages this hospital switched off on Settings › Modules: not presented as existing."""
+    try:
+        from src.services import companies
+        return set(companies.pages_off())
+    except Exception:
+        return set()
+
+
 def build_guide_context(
     question: str,
     roles: Iterable[str],
@@ -270,11 +303,16 @@ def build_guide_context(
     ]
     if here:
         parts.append(f"CURRENT PAGE: the user is on {here.title} ({page}).")
-    parts.extend(sec.render(roles) for sec in chosen)
+    process = hospital_process_context(question)
+    if process:
+        parts.append(process)
+    off = _pages_off()
+    switched_off = lambda s: bool(s.routes) and all(r in off for r in s.routes)
+    parts.extend(sec.render(roles) for sec in chosen if not switched_off(sec))
 
     menu = [
         f"- {s.menu}" for s in load_guide()
-        if s.routes and s.menu and s.menu != "none" and s.available_to(roles)
+        if s.routes and s.menu and s.menu != "none" and s.available_to(roles) and not switched_off(s)
     ]
     if menu:
         parts.append(

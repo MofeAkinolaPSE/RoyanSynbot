@@ -229,3 +229,30 @@ def test_action_keywords_match_whole_words_only():
     assert detect("ping the lab about the sample") == "send_whatsapp"
     assert detect("text the nurse on duty") == "send_whatsapp"
     assert detect("send emails to finance about the audit") == "send_email"
+
+
+def test_roy_answers_how_the_visit_runs_from_this_hospitals_process(monkeypatch):
+    """Settings › Processes: a question about the process gets this hospital's saved steps, not Royan's defaults."""
+    from src.services import roy_guide, workflows
+    saved = [{"id": "r", "type": "register", "label": "Registration", "who": "Front desk", "note": ""},
+             {"id": "c", "type": "consult", "label": "Consultation", "who": "Doctor", "note": ""},
+             {"id": "k", "type": "custom", "label": "Counselling", "who": "Counsellor", "note": "Every new patient"},
+             {"id": "s", "type": "services", "label": "Services", "who": "Lab", "note": ""},
+             {"id": "p", "type": "pay", "label": "Pay for everything", "who": "Cashier", "note": ""}]
+    monkeypatch.setattr(workflows, "_rows", lambda: {"outpatient_visit": saved})
+    monkeypatch.setattr(roy_guide, "_pages_off", lambda: set())
+    ctx = roy_guide.build_guide_context("When do patients pay in our process?", ["admin"], None)
+    assert "THIS HOSPITAL'S PROCESS" in ctx and "Counselling (Counsellor)" in ctx and "once, at the end" in ctx
+    assert "Counselling: Every new patient" in ctx
+    assert "THIS HOSPITAL'S PROCESS" not in roy_guide.build_guide_context("How do I add a drug to the formulary?", ["admin"], None)
+
+
+def test_pages_switched_off_are_not_offered(monkeypatch):
+    from src.services import roy_guide
+    menu_pages = [s for s in roy_guide.load_guide() if s.routes and s.menu and s.menu != "none" and not s.roles]
+    if not menu_pages:
+        return
+    gone = menu_pages[0]
+    monkeypatch.setattr(roy_guide, "_pages_off", lambda: set(gone.routes))
+    ctx = roy_guide.build_guide_context("where is everything", ["admin"], None)
+    assert f"- {gone.menu}\n" not in ctx + "\n"
