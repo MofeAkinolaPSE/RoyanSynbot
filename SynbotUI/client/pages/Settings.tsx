@@ -14,6 +14,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { BackupPanel } from "@/components/admin/BackupPanel";
 import { HospitalSettingsPanel } from "@/components/admin/HospitalSettingsPanel";
 import { HospitalIdentityPanel } from "@/components/admin/HospitalIdentityPanel";
+import { ModulesPanel } from "@/components/admin/ModulesPanel";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -142,6 +143,16 @@ const Settings = () => {
             <p className="mt-1 text-sm text-muted-foreground">Who this hospital is: the assistant's name, the colour, and each company with the details its papers print.</p>
           </div>
           <HospitalIdentityPanel />
+        </section>
+      )}
+
+      {isAdmin && (
+        <section id="modules" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
+          <div>
+            <h2 className="text-xl font-semibold text-foreground">Modules</h2>
+            <p className="mt-1 text-sm text-muted-foreground">The parts of Roy this hospital uses. A page switched off leaves everyone's menu; switch it back on and it returns with its records.</p>
+          </div>
+          <ModulesPanel />
         </section>
       )}
 
