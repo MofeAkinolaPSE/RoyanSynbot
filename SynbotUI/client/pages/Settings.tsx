@@ -15,6 +15,7 @@ import { BackupPanel } from "@/components/admin/BackupPanel";
 import { HospitalSettingsPanel } from "@/components/admin/HospitalSettingsPanel";
 import { HospitalIdentityPanel } from "@/components/admin/HospitalIdentityPanel";
 import { ModulesPanel } from "@/components/admin/ModulesPanel";
+import { ProcessesPanel } from "@/components/admin/ProcessesPanel";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -153,6 +154,16 @@ const Settings = () => {
             <p className="mt-1 text-sm text-muted-foreground">The parts of Roy this hospital uses. A page switched off leaves everyone's menu; switch it back on and it returns with its records.</p>
           </div>
           <ModulesPanel />
+        </section>
+      )}
+
+      {isAdmin && (
+        <section id="processes" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
+          <div>
+            <h2 className="text-xl font-semibold text-foreground">Processes</h2>
+            <p className="mt-1 text-sm text-muted-foreground">How a patient moves through this hospital, as steps. Drag them into the order you work in, add or remove steps, and Roy follows where payment is taken.</p>
+          </div>
+          <ProcessesPanel />
         </section>
       )}
 

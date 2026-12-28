@@ -486,6 +486,10 @@ export const api = {
   hospitalSettings: {
     list: () => fetchRaw<HospitalSettingsList>("/admin/settings"),
     save: (key: string, value: string) => sendJson<HospitalSettingsList>(`/admin/settings/${key}`, "PUT", { value }),
+    // Settings › Processes: each process as steps (services/workflows.py)
+    workflows: () => fetchRaw<WorkflowList>("/admin/settings/workflows"),
+    saveWorkflow: (key: string, steps: WorkflowStep[]) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}`, "PUT", { steps }),
+    resetWorkflow: (key: string) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}/reset`, "POST", {}),
   },
   dashboard: {
     inventory: () => fetchJson<InventoryDashboardData>("/dashboard/inventory"),
@@ -3669,3 +3673,10 @@ export const api = {
     peopleSummary: () => fetchRaw<any>("/hr/people-summary"),
   },
 };
+
+// Settings › Processes (services/workflows.py)
+export type WorkflowStep = { id: string; type: string; label: string; who: string; note: string };
+export type WorkflowStepType = { type: string; label: string; who: string; required: boolean; repeat: boolean; enforced?: boolean; does: string };
+export type WorkflowGates = { pay_before_consult: boolean; pay_before_services: boolean; pay_at_end: boolean; pharmacy_check: boolean };
+export type WorkflowProcess = { key: string; name: string; about: string; steps: WorkflowStep[]; gates: WorkflowGates; changed: boolean; default: WorkflowStep[]; summary: string };
+export type WorkflowList = { catalog: WorkflowStepType[]; processes: WorkflowProcess[] };
