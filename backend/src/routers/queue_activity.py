@@ -96,6 +96,8 @@ def change_visit_payer(encounter_id: int, payload: VisitPayer,
                             ORDER BY b.id""", (encounter_id,))
         paid = {r["billing_id"] for r in _q(conn, """SELECT DISTINCT billing_id FROM royan_payments WHERE billing_id = ANY(%s)
                                                     AND COALESCE(status, 'posted') <> 'void'""", ([b["id"] for b in bills],))} if bills else set()
+    from src.services.hospital_settings import get as setting
+    hmo_rule = setting("hmo_member_paying_privately")      # Settings > Hospital rules: their HMO's prices keeps the lines as they are
     again, kept = [], []
     for b in bills:
         if b["id"] in paid:
@@ -104,7 +106,7 @@ def change_visit_payer(encounter_id: int, payload: VisitPayer,
         lines = db.table("royan_bill_items").select("id,quantity").eq("billing_id", b["id"]).execute().data or []
         try:
             out = revise_bill(int(b["id"]), BillReviseRequest(keep={int(i["id"]): float(i.get("quantity") or 1) for i in lines},
-                                                             own_prices=payload.payer == "private",
+                                                             own_prices=payload.payer == "private" and hmo_rule != "hmo_price",
                                                              reason=f"Who pays changed: {why}"[:300]), user)
             again.append({"old": b["bill_number"], "old_id": b["id"], "bill": out.get("bill")})
         except HTTPException as exc:

@@ -12,6 +12,7 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { useAuth } from "@/components/AuthProvider";
 import { BackupPanel } from "@/components/admin/BackupPanel";
+import { HospitalSettingsPanel } from "@/components/admin/HospitalSettingsPanel";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -132,6 +133,16 @@ const Settings = () => {
           Local UI preferences and runtime session/config visibility for Royan Hospital
         </p>
       </div>
+
+      {isAdmin && (
+        <section id="hospital-rules" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">
+          <div>
+            <h2 className="text-xl font-semibold text-foreground">Hospital rules</h2>
+            <p className="mt-1 text-sm text-muted-foreground">How this hospital runs a few things that hospitals do differently. A change applies at once and is kept in the audit log.</p>
+          </div>
+          <HospitalSettingsPanel />
+        </section>
+      )}
 
       {isAdmin && (
         <section id="backups" className="pw-surface-interactive scroll-mt-4 space-y-4 rounded-xl p-6">

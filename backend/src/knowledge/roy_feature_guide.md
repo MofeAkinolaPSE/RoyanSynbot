@@ -911,7 +911,7 @@ keywords: workflow, automation, reliability, reliability console, errors, system
 - **Clinical Data Explorer** (admin, management, ops): read-only search across clinical data, including migrated records. **Run Full Audit** checks data health.
 - **Workflow** (admin): automated processes.
 - **Agent Stack** (admin, management): the background agents and what each monitors.
-- **Settings** (admin): profile, preferences and notifications.
+- **Settings** (admin): profile, preferences and notifications; **Backups**; and **Hospital rules**, where an admin chooses which prices an HMO member pays when paying for a visit themselves (our own list, or their HMO's), whether a signed nurses' note is locked (anything more goes in an addendum) or can still be edited, and when a new night in a bed is charged (at every 12 noon, or every 24 hours from admission). A change applies at once and is kept in the audit log.
 
 ## Quality & Compliance: how it fits together
 id: quality-overview

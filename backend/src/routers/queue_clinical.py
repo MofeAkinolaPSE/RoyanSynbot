@@ -302,13 +302,15 @@ def mark_mine(notes: list, user: dict) -> list:
     said before, and who had signed it, are kept."""
     sub, staff = user.get("sub"), _resolve_staff_id_for_user(user)
     roles = {str(r).lower() for r in user.get("roles") or []}
+    from src.services.hospital_settings import get as setting
+    lock_signed = setting("signed_nursing_note") == "locked"      # Settings > Hospital rules
     for n in notes:
         n["mine"] = bool((sub and str(n.get("author_id") or "") == str(sub)) or (staff and str(n.get("signed_by") or "") == str(staff)))
         nursing = str(n.get("note_type") or "").lower().startswith(("nurs", "handover", "shift"))
         n["can_modify"] = n["mine"] or bool(roles & {"doctor", "admin"}) or (nursing and "nurse" in roles) or (not nursing and "physiotherapist" in roles)
         # A nurses' note: Save keeps it open to edit at any time; Save and sign closes it. Once signed nobody changes its
         # words, and anything more goes in an addendum under it (client, 23 Dec 2026).
-        n["locked"] = bool(nursing and n.get("signed_at") and not n.get("external_source"))
+        n["locked"] = bool(lock_signed and nursing and n.get("signed_at") and not n.get("external_source"))
         if n["locked"]:
             n["can_modify"] = False
     return notes
