@@ -1,3 +1,4 @@
+import { useIdentity } from "@/lib/identity";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -23,24 +24,26 @@ interface Message {
   links?: ChatLink[];
 }
 
-const ROLE_GREETINGS: Record<string, string> = {
-  doctor: "Hi Doctor! I'm DocRoy. Ask me about your patients, lab orders, prescriptions, or clinical notes.",
-  nurse: "Hi! I'm NurseRoy. Ask me about ward beds, vitals, nursing notes, or patient care plans.",
-  pharmacist: "Hi! I'm PharmRoy. Ask me about pending prescriptions, drug stock, or dispensing logs.",
-  lab: "Hi! I'm LabRoy. Ask me about pending test orders, sample tracking, or result turnaround.",
-  radiology: "Hi! I'm LabRoy. Ask me about radiology worklist, pending imaging orders, or results.",
-  admin: "Hi! I'm AdminRoy. Ask me anything — patient flow, HR, billing, reports, or operations.",
-  management: "Hi! I'm AdminRoy. Ask me about executive summaries, KPIs, or hospital operations.",
-  finance: "Hi! I'm Roy. Ask me about billing, financial KPIs, AR/AP, or revenue reports.",
-};
+const ROLE_GREETINGS = (roy: string): Record<string, string> => ({
+  doctor: `Hi Doctor! I'm Doc${roy}. Ask me about your patients, lab orders, prescriptions, or clinical notes.`,
+  nurse: `Hi! I'm Nurse${roy}. Ask me about ward beds, vitals, nursing notes, or patient care plans.`,
+  pharmacist: `Hi! I'm Pharm${roy}. Ask me about pending prescriptions, drug stock, or dispensing logs.`,
+  lab: `Hi! I'm Lab${roy}. Ask me about pending test orders, sample tracking, or result turnaround.`,
+  radiology: `Hi! I'm Lab${roy}. Ask me about radiology worklist, pending imaging orders, or results.`,
+  admin: `Hi! I'm Admin${roy}. Ask me anything — patient flow, HR, billing, reports, or operations.`,
+  management: `Hi! I'm Admin${roy}. Ask me about executive summaries, KPIs, or hospital operations.`,
+  finance: `Hi! I'm ${roy}. Ask me about billing, financial KPIs, AR/AP, or revenue reports.`,
+});
 
 const FloatingChat = () => {
   const navigate = useNavigate();
   const { roles } = useAuth();
   const chatMode = roles.some((r) => ["admin", "management"].includes(r)) ? "executive" : "assistant";
+  const { assistantName: roy, main } = useIdentity();
+  const greetings = ROLE_GREETINGS(roy);
   const greeting =
-    ROLE_GREETINGS[roles.find((r) => ROLE_GREETINGS[r]) ?? ""] ??
-    "Hi! I'm Roy, your Royan Hospital AI assistant. Ask me anything about clinical operations, patient data, or hospital analytics.";
+    greetings[roles.find((r) => greetings[r]) ?? ""] ??
+    `Hi! I'm ${roy}, your ${main.name} AI assistant. Ask me anything about clinical operations, patient data, or hospital analytics.`;
 
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
@@ -55,6 +58,11 @@ const FloatingChat = () => {
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  // the greeting follows the assistant's name once it has loaded (Settings › Hospital identity)
+  useEffect(() => {
+    setMessages((m) => (m.length === 1 && m[0].type === "bot" ? [{ ...m[0], content: greeting }] : m));
+  }, [greeting]);
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
@@ -199,8 +207,8 @@ const FloatingChat = () => {
                   <MessageSquare className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold">Roy</h3>
-                  <p className="text-xs text-primary-foreground/80">Royan Hospital AI</p>
+                  <h3 className="text-sm font-semibold">{roy}</h3>
+                  <p className="text-xs text-primary-foreground/80">{main.name} AI</p>
                 </div>
               </div>
               <div className="flex items-center gap-1">

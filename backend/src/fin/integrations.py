@@ -150,7 +150,8 @@ def _run(source_type: str, source_id: Any, fn: Callable, *, actor: str, automati
 
 # Which company's books an operational record belongs to. Scancare (imaging) is a separate business with its own
 # books; a hospital bill carries its company (royan_billing.entity), and a payment / discount / waiver follows its bill.
-ENTITY_CODES = {"ROYAN": None, "SCANCARE": "SCN", "UROLOGY": "CLF"}    # urology: its own company (migration 367)
+# Which Roy Books company each company keeps its books in: royan_companies.books_code (services/companies.py); the
+# main company uses the books' default company.
 _BILL_SOURCES = ("BILL", "BILL_DISCOUNT", "BILL_WAIVER", "BILL_WRITEOFF", "BILL_VOID")
 _PAYMENT_SOURCES = ("PAYMENT", "PAYMENT_VOID")
 
@@ -172,7 +173,8 @@ def entity_for(conn, source_type: str, source_id: Any) -> Optional[str]:
             company = (r or {}).get("entity")
     except Exception:
         company = None
-    code = ENTITY_CODES.get(company or "ROYAN")
+    from src.services import companies as _companies
+    code = _companies.books_code(company)
     if not code:
         return None   # the default company (Royan Hospital)
     e = q1(conn, "SELECT id FROM fin_legal_entities WHERE code=%s AND status='ACTIVE'", (code,))

@@ -7,6 +7,7 @@ import { WaitingPage } from "@/components/WaitingPage";
 import { api } from "@/lib/api-client";
 import { books } from "@/lib/books-api";
 import { naira, fmtDate } from "@/components/billing/billing-shared";
+import { useIdentity } from "@/lib/identity";
 import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/reports/LetterheadSwitch";
 
 /**
@@ -17,22 +18,16 @@ import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/repor
  * A Scancare bill prints on Scancare's letterhead - it is Scancare's sale, in Scancare's books.
  */
 
-// Each company prints on its OWN letterhead: logo, address and contacts. A Scancare document carries nothing of
-// Royan's (same details as Scancare's result reports, components/reports/ResultReport.tsx).
-const COMPANIES: Record<string, { name: string; short: string; logo: string; address: string; contacts: string[] }> = {
-  ROYAN: {
-    name: "ROYAN HOSPITAL", short: "Royan Hospital", logo: "/royan-logo.png",
-    address: "72, Aina Street, Ojodu, Lagos",
-    contacts: ["+234 700 DIAL ROYAN", "+234 700 342 76926", "+234 813 240 49706", "+234 1 342 2834",
-               "info@royanhospital.com", "www.royanhospital.com"],
-  },
-  SCANCARE: {
-    name: "SCANCARE DIAGNOSTIC CENTRE", short: "Scancare", logo: "/scancare-logo.png",
-    address: "74, Aina Street, off Ogunnisi Road, Ojodu Berger, Lagos",
-    contacts: ["+234 700 722 62273", "+234 700 SCANCARE", "info@scancarenigeria.com", "www.scancarenigeria.com"],
-  },
-};
-const companyOf = (c: string) => COMPANIES[c] ?? COMPANIES.ROYAN;
+// Each company prints on its OWN letterhead: logo, address and contacts, from Settings › Hospital identity (lib/identity).
+// A company that prints on another's paper (Urology on Royan's) gets that letterhead; a Scancare document carries
+// nothing of Royan's.
+function useCompanyOf() {
+  const { letterheadOf } = useIdentity();
+  return (code?: string | null) => {
+    const c = letterheadOf(code);
+    return { name: c.letterhead_name, short: c.short_name, logo: c.logo ?? "", address: c.address, contacts: c.contacts };
+  };
+}
 
 const CATEGORY_LABEL: Record<string, string> = {
   lab: "Laboratory Charges", pharmacy: "Pharmacy Charges", drug: "Pharmacy Charges", radiology: "Radiology Charges",
@@ -55,11 +50,12 @@ const method = (m?: string) => ({ pos: "Debit Card", card: "Debit Card", transfe
   ?? String(m ?? "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function Letterhead({ company, compact }: { company: string; compact?: boolean }) {
+  const companyOf = useCompanyOf();
   const c = companyOf(company);
   return (
     <div className={`flex items-center justify-between gap-4 border-b-2 border-gray-800 ${compact ? "mb-2 pb-1.5" : "mb-4 pb-3"}`}>
       <div className="flex items-center gap-3 min-w-0">
-        <img src={c.logo} alt={c.short} className={`${compact ? "h-11 max-w-[130px]" : "h-16 max-w-[200px]"} w-auto shrink-0 object-contain`} />
+        {c.logo && <img src={c.logo} alt={c.short} className={`${compact ? "h-11 max-w-[130px]" : "h-16 max-w-[200px]"} w-auto shrink-0 object-contain`} />}
         <div className="min-w-0">
           <h1 className={`${compact ? "text-base" : "text-xl"} font-bold uppercase leading-tight`}>{c.name}</h1>
           <p className="text-xs text-gray-600">{c.address}</p>
@@ -208,6 +204,7 @@ export function ClaimsFormsPrint() {
 }
 
 export default function HospitalInvoice() {
+  const companyOf = useCompanyOf();
   const { billId, encounterId } = useParams<{ billId: string; encounterId: string }>();
   const [searchParams] = useSearchParams();
   const receiptPaymentId = searchParams.get("receipt");
@@ -251,7 +248,7 @@ export default function HospitalInvoice() {
   if (error || !data) return <Message text="Couldn't load this invoice." />;
 
   const { bill, items, patient, encounter, amount_in_words: amountInWords } = data;
-  const docCompany = data.company ?? bill?.entity ?? "ROYAN";
+  const docCompany = data.company ?? bill?.entity ?? "";
   const company = brandOverride ?? normaliseBrand(docCompany);
   const patientName = [patient?.first_name, patient?.middle_name, patient?.last_name].filter(Boolean).join(" ") || "—";
   const admitted = !!encounter?.admitted;
@@ -491,6 +488,7 @@ export default function HospitalInvoice() {
 
 /** The receipt for money paid into the patient's card (client, 17 Dec 2026): #/hospital/patient-card/:patientId/receipt/:receiptId */
 export function PatientCardReceipt() {
+  const companyOf = useCompanyOf();
   const { patientId, receiptId } = useParams<{ patientId: string; receiptId: string }>();
   const { data: r, isLoading, error } = useQuery({
     queryKey: ["patient-card-receipt", patientId, receiptId],
@@ -499,7 +497,7 @@ export function PatientCardReceipt() {
   const [slip, setSlip] = useState(() => localStorage.getItem("receipt-paper") === "slip");
   if (isLoading) return <Loading />;
   if (error || !r) return <Message text="Couldn't load this receipt." />;
-  const c = companyOf("ROYAN");
+  const c = companyOf(null);      // the patient card is the main company's
   const paidAt = new Date(r.created_at).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const row = (label: string, value: ReactNode, strong = false) => (
     <div className={`flex justify-between gap-3 py-0.5 ${strong ? "text-[1.15em] font-bold" : ""}`}><span className={strong ? "" : "text-gray-600"}>{label}</span><span className="text-right">{value}</span></div>
@@ -518,11 +516,11 @@ export function PatientCardReceipt() {
       <div className={`${slip ? "max-w-[302px] p-3 text-[11px]" : "max-w-[720px] p-6 text-sm"} mx-auto my-6 rounded-md border bg-white text-black shadow-lg print:my-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none`}>
         {slip ? (
           <div className="mb-2 border-b border-dashed border-gray-500 pb-2 text-center">
-            <img src={c.logo} alt={c.short} className="mx-auto h-10 w-auto object-contain" />
+            {c.logo && <img src={c.logo} alt={c.short} className="mx-auto h-10 w-auto object-contain" />}
             <p className="mt-0.5 text-xs font-bold uppercase leading-tight">{c.name}</p>
             <p className="mt-1 leading-tight">{c.address}</p><p className="leading-tight">{c.contacts[0]}</p>
           </div>
-        ) : <Letterhead company="ROYAN" compact />}
+        ) : <Letterhead company="" compact />}
         <div className="mb-2 flex items-center justify-between">
           <h2 className={`${slip ? "text-sm" : "text-base"} font-bold tracking-[0.25em]`}>RECEIPT</h2>
           <span className="font-mono font-semibold">{r.receipt_number}</span>
@@ -578,6 +576,7 @@ export function Loading() {
 export function Receipt({ bill, items, receipts, r, company, patientName, card }: {
   card?: { now: number } | null; bill: any; items: any[]; receipts: any[]; r: any; company: string; patientName: string;
 }) {
+  const companyOf = useCompanyOf();
   const [brand, setBrand] = useState<Brand>(normaliseBrand(company));
   const [paper, setPaper] = useState<"a4" | "slip">(() => (localStorage.getItem("receipt-paper") === "slip" ? "slip" : "a4"));
   // the cashier's own choice (My signature) decides; the tick can change it for this print only
@@ -620,7 +619,7 @@ export function Receipt({ bill, items, receipts, r, company, patientName, card }
       <div className={`${slip ? "max-w-[302px] p-3 text-[11px]" : "max-w-[720px] p-5 text-[12.5px] leading-snug"} mx-auto my-6 rounded-md border bg-white text-black shadow-lg print:my-0 print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none`}>
         {slip ? (
           <div className="mb-2 border-b border-dashed border-gray-500 pb-2 text-center">
-            <img src={c.logo} alt={c.short} className="mx-auto h-10 w-auto object-contain" />
+            {c.logo && <img src={c.logo} alt={c.short} className="mx-auto h-10 w-auto object-contain" />}
             <p className="mt-0.5 text-xs font-bold uppercase leading-tight">{c.name}</p>
             <p className="mt-1 leading-tight">{c.address}</p>
             <p className="leading-tight">{c.contacts[0]}</p>
@@ -700,8 +699,9 @@ export function ClaimsForm({ f, embedded = false, compact = false, onShowSigned 
   compact?: boolean;                            // on a screen: no empty medication lines
   onShowSigned?: (signed: boolean) => void;     // the full page: switch to the copy the patient signed
 }) {
+  const companyOf = useCompanyOf();
   const [brand, setBrand] = useState<Brand>(normaliseBrand(f.company));
-  const company = (COMPANIES[brand] ?? COMPANIES.ROYAN).name;
+  const company = companyOf(brand).name;
   const sum = (rows: any[]) => rows.reduce((n, r) => n + num(r.cost), 0);
   const names = (rows: any[]) => rows.map((r) => r.description).join(", ");
   const medications: any[] = f.medications ?? [];

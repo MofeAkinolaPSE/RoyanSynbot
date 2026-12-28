@@ -3,6 +3,7 @@
  * counts the drawer and slips against it, and submits the count. Accounts sees every cashier's day for the same date,
  * the hospital's split for reporting, and reviews or queries each count. Opened from Hospital Billing (?tab=day).
  */
+import { useIdentity } from "@/lib/identity";
 import { Mrn } from "@/components/shared/Mrn";
 import { PaymentMethodFix } from "@/components/billing/PaymentMethodFix";
 import { useEffect, useMemo, useState } from "react";
@@ -71,13 +72,14 @@ function NotInHand({ d }: { d: Dict }) {
 }
 
 function EntitySplit({ byEntity }: { byEntity: Dict }) {
+  const { company } = useIdentity();
   const ents = Object.keys(byEntity ?? {});
   if (ents.length < 2) return null;
   return (
     <div className={`grid gap-2 text-xs ${ents.length > 2 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
       {ents.map((e) => (
         <div key={e} className="rounded-md border px-3 py-2">
-          <p className="font-medium">{e === "SCANCARE" ? "Scancare" : e === "UROLOGY" ? "Urology" : "Royan Hospital"}</p>
+          <p className="font-medium">{company(e).name}</p>
           <p className="text-muted-foreground">{METHODS.filter((m) => N(byEntity[e][m.key]) > 0).map((m) => `${m.label} ${money(byEntity[e][m.key])}`).join(" · ") || "Nothing"}</p>
         </div>
       ))}

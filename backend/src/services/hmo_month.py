@@ -19,8 +19,8 @@ from typing import Any, Dict, List, Optional
 
 from src.fin.db import q, q1
 
-ENTITIES = ("ROYAN", "SCANCARE", "UROLOGY")
-COMPANY = {"ROYAN": "Royan Hospital", "SCANCARE": "Scancare", "UROLOGY": "Urology"}
+from src.services import companies
+
 TAG = "Month-end claim "          # + YYYY-MM at the start of the claim's notes: how Take back knows what was sent here
 _AT = "COALESCE(e.created_at, b.billed_at)"
 
@@ -55,8 +55,8 @@ def month_range(month: str) -> tuple:
 
 
 def _entity(entity: Optional[str]) -> str:
-    e = (entity or "ROYAN").upper()
-    if e not in ENTITIES:
+    e = (entity or companies.main()["code"]).upper()
+    if e not in companies.codes():
         raise ValueError("Unknown company")
     return e
 
@@ -103,7 +103,7 @@ def summary(conn, month: str, entity: str = "ROYAN") -> Dict[str, Any]:
                count(DISTINCT COALESCE(m.encounter_id, -m.id)) AS visits, round(sum(m.hmo_share)::numeric, 2)::float AS amount
         FROM m LEFT JOIN royan_hmos h ON h.id = m.hmo_id WHERE m.claim_id IS NULL
         GROUP BY 1, 3 ORDER BY 3, 2""", {"entity": entity, "d1": _months_back(d1, 6), "d2": d1})
-    return {"month": month, "entity": entity, "company": COMPANY[entity], "hmos": hmos, "totals": totals, "earlier": earlier}
+    return {"month": month, "entity": entity, "company": companies.name(entity), "hmos": hmos, "totals": totals, "earlier": earlier}
 
 
 def _rows(conn, d1: dt.date, d2: dt.date, entity: str, hmo_id: Optional[int]) -> List[Dict[str, Any]]:
@@ -199,7 +199,7 @@ def lines(conn, month: str, entity: str, hmo_id: int) -> Dict[str, Any]:
               "to_send": round(sum(l["hmo_share"] for l in out if l["state"] != "sent"), 2),
               "unsigned": sum(1 for l in out if not l["signed"]),
               "sent": sum(1 for l in out if l["state"] == "sent")}
-    return {"month": month, "entity": entity, "company": COMPANY[entity],
+    return {"month": month, "entity": entity, "company": companies.name(entity),
             "hmo": {"id": hmo_id or 0, "name": (hmo or {}).get("name") or "HMO not recorded"}, "lines": out, "totals": totals}
 
 

@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28.7", title: "Hospital identity in Settings", roles: ["admin"], href: "/settings",
+    body: "Settings > Hospital identity holds who this hospital is: the assistant's name and the app's colour, and each company that bills here (Royan Hospital, Scancare, Urology) with the details its papers print: name, letterhead name, address, phones, email, website, logo and the colour of its headings. Invoices, receipts, claims forms and lab and scan reports print from these, so a change shows on the next printout. Everything is as it was until someone changes it." },
   { date: "2026-12-28.6", title: "Discharge frees the bed even when the bill is not paid", roles: ["nurse", "doctor", "admin", "management", "cashier", "finance"], href: "/hospital/wards",
     body: "Press Discharge as usual. If the patient still owes, the bed is freed for the next admission and the patient moves to Discharged, awaiting payment (on the IPD queue, and the Awaiting payment tab of Wards & Beds), with what they owe and their bills. The cashier is told. Once they pay at the cashier they leave the list by themselves. When they come back, the front desk sees what they owe." },
   { date: "2026-12-28.45", title: "Discharge, balance owed", roles: ["admin", "finance", "management", "cashier", "nurse"], href: "/hospital/billing", guide: "guide:/hospital/billing",
