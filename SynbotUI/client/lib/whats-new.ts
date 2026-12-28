@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28.993", title: "67 workflows, and steps you can take from any of them", roles: ["admin"], href: "/workflow",
+    body: "Workflow > Workflows now lists the hospital's work by area: patient visits, clinics, inpatients, lab and imaging, pharmacy, billing and HMO, stores and purchasing, quality and safety, and staff (registration, emergencies, antenatal, delivery, immunisation, surgery, lab tests, scans, refunds, month-end claims, deliveries, complaints, inspections, leave and more). Find one with the search box. In any workflow, Add a step offers its own steps, the steps your hospital made, and Steps from other workflows (search for one, such as Consent). New workflow starts from a copy of any of them, or blank." },
   { date: "2026-12-28.992", title: "Workflows have their own page", roles: ["admin"], href: "/workflow",
     body: "Workflow > Workflows lists every workflow by name: Outpatient visit, Walk-in lab or scan, Admission, Discharge, and your own. Click one to see and change its steps as blocks. New workflow adds one of your own: name it, start blank or from a copy, then add and rename its steps. In the walk-in lab or scan, a Payment step before the test means it is paid before it is done; move it after and the test is done first. Admission, discharge and your own workflows guide staff and Roy without holding anyone." },
   { date: "2026-12-28.991", title: "Settings is tidier, and pages can be renamed", roles: ["admin"], href: "/settings#modules",

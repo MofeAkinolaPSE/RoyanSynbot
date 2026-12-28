@@ -3685,11 +3685,17 @@ export const api = {
 
 // The Workflow page (services/workflows.py)
 export type WorkflowStep = { id: string; type: string; label: string; who: string; note: string };
-export type WorkflowStepType = { type: string; label: string; who: string; required: boolean; repeat: boolean; enforced?: boolean; does: string };
+export type WorkflowStepType = {
+  type: string; label: string; who: string; repeat: boolean; does: string; required?: boolean; enforced?: boolean;
+  /** The workflow a step comes from ("Common steps" for the shared ones), and that workflow's group. */
+  source?: string; group?: string;
+};
 export type WorkflowGates = { pay_before_consult?: boolean; pay_before_services?: boolean; pay_at_end?: boolean; pharmacy_check?: boolean };
 export type WorkflowRules = { required: string[]; first: string | null; last: string | null; order: [string, string, string][] };
 export type WorkflowProcess = {
-  key: string; kind: "built_in" | "custom"; name: string; about: string; steps: WorkflowStep[]; gates: WorkflowGates; changed: boolean;
-  default: WorkflowStep[]; enforced: boolean; summary: string; catalog: WorkflowStepType[]; rules: WorkflowRules;
+  key: string; kind: "built_in" | "custom"; name: string; about: string; group: string; keywords: string; steps: WorkflowStep[];
+  gates: WorkflowGates; changed: boolean; default: WorkflowStep[]; enforced: boolean; summary: string; rules: WorkflowRules;
+  /** This workflow's own steps (offered first), what a step does here, and the steps whose place Roy follows. */
+  home: string[]; does: Record<string, string>; enforced_types: string[];
 };
-export type WorkflowList = { processes: WorkflowProcess[]; created?: string };
+export type WorkflowList = { processes: WorkflowProcess[]; catalog: WorkflowStepType[]; groups: string[]; created?: string };

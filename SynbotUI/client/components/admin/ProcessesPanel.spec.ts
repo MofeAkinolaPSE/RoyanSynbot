@@ -41,3 +41,15 @@ describe("Workflow page", () => {
     expect(placeFor([st("custom", "a")], st("custom", "b"), catalog, free)).toBe(1);
   });
 });
+
+describe("Steps from every workflow", () => {
+  it("gives each workflow its own view of the steps and the hospital's own steps to reuse", async () => {
+    const { kindsFor, ownSteps } = await import("./ProcessesPanel");
+    const proc: any = { does: { pay: "Guidance only" }, rules: { required: ["register"] }, enforced_types: [] };
+    const k = kindsFor(proc, catalog);
+    expect(k.find((c) => c.type === "pay")?.does).toBe("Guidance only");
+    expect(k.find((c) => c.type === "register")?.required).toBe(true);
+    const mine = ownSteps([{ steps: [st("custom", "Counselling"), st("custom", "counselling"), st("pay")] }, { steps: [st("custom", "Booking bloods")] }] as any);
+    expect(mine.map((s) => s.label)).toEqual(["Booking bloods", "Counselling"]);
+  });
+});

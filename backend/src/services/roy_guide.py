@@ -244,20 +244,20 @@ _PROCESS_Q = re.compile(
 
 def hospital_process_context(question: str) -> str:
     """This hospital's own workflows, as saved on the Workflow page, for a question about how the visit runs."""
-    if not _PROCESS_Q.search(question or ""):
-        return ""
     try:
         from src.services import workflows
+        named = workflows.mentioned(question)
+        if not named and not _PROCESS_Q.search(question or ""):
+            return ""
         lines = []
-        words = set(re.findall(r"[a-z]{4,}", (question or "").lower()))
-        keys = workflows.all_keys()
-        builtin = [k for k in keys if k in workflows.PROCESSES]
-        own = [k for k in keys if k not in workflows.PROCESSES]
-        # the hospital's own workflows: the ones the question names first, then the rest, up to ten
-        own.sort(key=lambda k: not (words & set(re.findall(r"[a-z]{4,}", workflows.name(k).lower()))))
-        for key in builtin + own[:10]:
+        # the workflows the question names, and the two Roy enforces; the rest by name only
+        chosen = list(dict.fromkeys(named[:5] + ["outpatient_visit", "walk_in_test"]))
+        for key in chosen:
             lines.append(workflows.describe(key) + ("" if key in workflows.PROCESSES else " (a workflow of this hospital's own)"))
             lines += [f"  - {s['label']}: {s['note']}" for s in workflows.steps(key) if s.get("note")]
+        others = [workflows.name(k) for k in workflows.all_keys() if k not in chosen]
+        if others:
+            lines.append("Other workflows on the Workflow page (ask about one to hear its steps): " + ", ".join(others) + ".")
         return ("THIS HOSPITAL'S PROCESS (from the Workflow page; it may differ from the defaults described elsewhere, and "
                 "the payment steps of the outpatient visit and the walk-in test are what Roy enforces; the other workflows are "
                 "the hospital's way of working). Answer from it; an administrator changes it on the Workflow page:\n" + "\n".join(lines))

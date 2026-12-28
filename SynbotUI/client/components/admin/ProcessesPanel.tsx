@@ -6,10 +6,12 @@
  * private patient pays, and the Pharmacy check is a step: Roy follows them as soon as they are saved. The other steps and
  * workflows show staff and the assistant the hospital's way of working. The rules a workflow keeps come from the server
  * (services/workflows.py), are checked here as you go and again when it is saved.
+ * Any workflow can use any step: its own first, then every other workflow's steps (searchable, by the workflow they come
+ * from), the steps this hospital made itself, and a new step of its own.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Reorder, useDragControls } from "framer-motion";
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, GripVertical, Loader2, Plus, RotateCcw, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, GripVertical, Loader2, Plus, RotateCcw, Search, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -30,7 +32,23 @@ const TONE: Record<string, string> = {
   ward_care: "border-l-teal-500", discharge_decision: "border-l-indigo-500", summary: "border-l-violet-500", take_home: "border-l-emerald-500",
   nurse_confirm: "border-l-rose-400", leave: "border-l-slate-400", custom: "border-l-fuchsia-500",
 };
-const newId = (t: string) => `${t}_${Math.random().toString(36).slice(2, 8)}`;
+const tone = (t: string) => TONE[t] ?? "border-l-primary/60";
+const newId = (t: string) => `${t.slice(0, 30)}_${Math.random().toString(36).slice(2, 8)}`;
+
+/** A workflow's view of the steps: what each does here, which it needs, and which Roy follows. */
+export function kindsFor(proc: WorkflowProcess, catalog: WorkflowStepType[]): WorkflowStepType[] {
+  return catalog.map((c) => ({ ...c, does: proc.does[c.type] ?? c.does, required: proc.rules.required.includes(c.type), enforced: proc.enforced_types.includes(c.type) }));
+}
+
+/** The steps this hospital made itself, across all its workflows, to reuse in another. */
+export function ownSteps(processes: WorkflowProcess[]): WorkflowStep[] {
+  const seen = new Map<string, WorkflowStep>();
+  for (const p of processes) for (const s of p.steps) {
+    const k = s.label.trim().toLowerCase();
+    if (s.type === "custom" && k && !seen.has(k)) seen.set(k, s);
+  }
+  return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
 
 /** What the steps make Roy do (mirrors workflows._gates_of). */
 export function gatesOf(key: string, steps: WorkflowStep[]): WorkflowGates {
@@ -94,25 +112,30 @@ export function WorkflowsPanel() {
   const { data, isLoading, error } = useWorkflows();
   const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState(false);
+  const [term, setTerm] = useState("");
   const open = params.get("w");
   const go = (key: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (key) n.set("w", key); else n.delete("w"); return n; });
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
   if (error || !data) return <p className="text-sm text-destructive">The workflows could not be loaded. {(error as any)?.message ?? ""}</p>;
   const proc = open ? data.processes.find((p) => p.key === open) : undefined;
-  if (proc) return <WorkflowEditor proc={proc} onBack={() => go(null)} onDeleted={() => go(null)} />;
+  if (proc) return <WorkflowEditor proc={proc} catalog={data.catalog} reuse={ownSteps(data.processes)} onBack={() => go(null)} onDeleted={() => go(null)} />;
 
-  const builtIn = data.processes.filter((p) => p.kind === "built_in");
-  const own = data.processes.filter((p) => p.kind === "custom");
+  const t = term.trim().toLowerCase();
+  const hit = (p: WorkflowProcess) => !t || [p.name, p.about, p.group, p.keywords, ...p.steps.map((s) => s.label)].some((x) => (x || "").toLowerCase().includes(t));
+  const own = data.processes.filter((p) => p.kind === "custom" && hit(p));
+  const groups = data.groups.map((g) => ({ g, items: data.processes.filter((p) => p.kind === "built_in" && p.group === g && hit(p)) })).filter((x) => x.items.length);
   return (
     <div className="space-y-5" data-tour-id="workflow-list">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-sm text-muted-foreground">How patients and work move through this hospital, as steps. Click a workflow to see and change its steps.</p>
+        <p className="max-w-2xl text-sm text-muted-foreground">How patients and work move through this hospital, as steps ({data.processes.length} workflows). Click one to see and change its steps.</p>
         <Button className="gap-1" onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> New workflow</Button>
       </div>
-      <WorkflowGroup title="Built in" items={builtIn} onOpen={go} />
+      <div className="relative max-w-sm"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+        <Input className="h-9 pl-8" placeholder="Find a workflow or a step" value={term} onChange={(e) => setTerm(e.target.value)} /></div>
+      {groups.map(({ g, items }) => <WorkflowGroup key={g} title={g} items={items} onOpen={go} />)}
       <WorkflowGroup title="This hospital's own" items={own} onOpen={go}
-        empty="None yet. A workflow of your own shows staff and Roy how something is done here; if it must make Roy do something new, that part is built once and switched on for this hospital." />
+        empty={t ? "None match." : "None yet. New workflow makes one: start from a copy of any workflow above, or blank, and build it from the steps of every workflow and steps of your own. If a step must make Roy do something new, that part is built once and switched on for this hospital."} />
       <NewWorkflowDialog open={adding} onClose={() => setAdding(false)} processes={data.processes} onCreated={(k) => { setAdding(false); go(k); }} />
     </div>
   );
@@ -157,7 +180,7 @@ function NewWorkflowDialog({ open, onClose, processes, onCreated }: {
     setBusy(true);
     try {
       const out = await api.hospitalSettings.addWorkflow({ name: name.trim(), about: about.trim(), copy_from: copy || null });
-      qc.setQueryData(["workflows"], { processes: out.processes });
+      qc.setQueryData(["workflows"], out);
       toast.success(`${name.trim()} added`, { description: "Rename its steps, add the ones you need and save." });
       if (out.created) onCreated(out.created);
     } catch (e: any) { toast.error("Not added", { description: e?.message || "Try again." }); }
@@ -168,7 +191,7 @@ function NewWorkflowDialog({ open, onClose, processes, onCreated }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>New workflow</DialogTitle>
-          <DialogDescription>Name it, then add its steps. Start blank, or from a copy of a workflow you have.</DialogDescription>
+          <DialogDescription>Name it, then build it: start from a copy of any workflow, or blank, and add steps from every workflow or of your own.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1"><Label htmlFor="wf-name">Name</Label>
@@ -192,7 +215,9 @@ function NewWorkflowDialog({ open, onClose, processes, onCreated }: {
 }
 
 /** One workflow's steps as blocks. */
-export function WorkflowEditor({ proc, onBack, onDeleted }: { proc: WorkflowProcess; onBack?: () => void; onDeleted?: () => void }) {
+export function WorkflowEditor({ proc, catalog: all, reuse = [], onBack, onDeleted }: {
+  proc: WorkflowProcess; catalog: WorkflowStepType[]; reuse?: WorkflowStep[]; onBack?: () => void; onDeleted?: () => void;
+}) {
   const qc = useQueryClient();
   const key = proc.key;
   const own = proc.kind === "custom";
@@ -202,11 +227,13 @@ export function WorkflowEditor({ proc, onBack, onDeleted }: { proc: WorkflowProc
   const [open, setOpen] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [custom, setCustom] = useState<{ label: string; who: string; note: string } | null>(null);
+  const [browse, setBrowse] = useState(false);
+  const [find, setFind] = useState("");
   const savedJson = JSON.stringify(proc.steps);
   useEffect(() => { setDraft(JSON.parse(savedJson)); setOpen(null); }, [savedJson]);
   useEffect(() => { setName(proc.name); setAbout(proc.about); }, [proc.name, proc.about]);
 
-  const catalog = proc.catalog;
+  const catalog = useMemo(() => kindsFor(proc, all), [proc, all]);
   const byType = useMemo(() => Object.fromEntries(catalog.map((c) => [c.type, c])), [catalog]);
   const metaChanged = own && (name.trim() !== proc.name || about.trim() !== proc.about);
   const changed = JSON.stringify(draft) !== savedJson || metaChanged;
@@ -216,10 +243,17 @@ export function WorkflowEditor({ proc, onBack, onDeleted }: { proc: WorkflowProc
   const move = (i: number, by: number) => setDraft((d) => { const n = [...d]; const j = i + by; if (j < 0 || j >= n.length) return d; [n[i], n[j]] = [n[j], n[i]]; return n; });
   const remove = (id: string) => setDraft((d) => d.filter((s) => s.id !== id));
   const insert = (s: WorkflowStep) => setDraft((d) => { const n = [...d]; n.splice(placeFor(d, s, catalog, proc.rules), 0, s); return n; });
-  const addable = catalog.filter((c) => c.type !== "custom" && (c.repeat || !draft.some((s) => s.type === c.type)));
+  const free = (c: WorkflowStepType) => c.type !== "custom" && (c.repeat || !draft.some((s) => s.type === c.type));
+  const home = new Set(proc.home);
+  const addable = catalog.filter((c) => home.has(c.type) && free(c));
+  const f = find.trim().toLowerCase();
+  const others = catalog.filter((c) => !home.has(c.type) && free(c) && (!f || [c.label, c.who, c.source].some((x) => (x || "").toLowerCase().includes(f))));
+  const bySource = others.reduce<Record<string, WorkflowStepType[]>>((m, c) => { (m[c.source || "Other"] ||= []).push(c); return m; }, {});
+  const used = new Set(draft.map((s) => s.label.trim().toLowerCase()));
+  const reusable = reuse.filter((s) => !used.has(s.label.trim().toLowerCase()));
   const enforcedKinds = catalog.filter((c) => c.enforced);
   const after = (out: WorkflowList, msg: string) => {
-    qc.setQueryData(["workflows"], { processes: out.processes });
+    qc.setQueryData(["workflows"], out);
     toast.success(msg, { description: out.processes.find((p) => p.key === key)?.summary });
   };
 
@@ -241,7 +275,7 @@ export function WorkflowEditor({ proc, onBack, onDeleted }: { proc: WorkflowProc
   const del = async () => {
     if (!window.confirm(`Delete the workflow ${proc.name}? Its steps are kept in the audit log.`)) return;
     setSaving(true);
-    try { const out = await api.hospitalSettings.deleteWorkflow(key); qc.setQueryData(["workflows"], { processes: out.processes }); toast.success(`${proc.name} deleted`); onDeleted?.(); }
+    try { const out = await api.hospitalSettings.deleteWorkflow(key); qc.setQueryData(["workflows"], out); toast.success(`${proc.name} deleted`); onDeleted?.(); }
     catch (e: any) { toast.error("Not deleted", { description: e?.message || "Try again." }); setSaving(false); }
   };
 
@@ -265,6 +299,7 @@ export function WorkflowEditor({ proc, onBack, onDeleted }: { proc: WorkflowProc
         <Reorder.Group axis="y" values={draft} onReorder={setDraft} className="space-y-0">
           {draft.map((s, i) => (
             <StepBlock key={s.id} s={s} i={i} last={i === draft.length - 1} kind={byType[s.type]} open={open === s.id}
+              from={!home.has(s.type) && s.type !== "custom" ? byType[s.type]?.source : undefined}
               onToggle={() => setOpen(open === s.id ? null : s.id)} onSet={(k, v) => set(s.id, k, v)}
               onUp={() => move(i, -1)} onDown={() => move(i, 1)} onRemove={() => remove(s.id)} />
           ))}
@@ -273,14 +308,50 @@ export function WorkflowEditor({ proc, onBack, onDeleted }: { proc: WorkflowProc
         <div className="space-y-3">
           <div className="rounded-lg border border-border p-3">
             <p className="mb-2 text-sm font-semibold text-foreground">Add a step</p>
+            <p className="mb-1.5 text-xs text-muted-foreground">This workflow's steps</p>
             <div className="flex flex-wrap gap-1.5">
               {addable.map((c) => (
-                <Button key={c.type} size="sm" variant="outline" className={cn("h-8 gap-1 border-l-4", TONE[c.type])} title={c.does}
+                <Button key={c.type} size="sm" variant="outline" className={cn("h-8 gap-1 border-l-4", tone(c.type))} title={c.does}
                   onClick={() => insert({ id: newId(c.type), type: c.type, label: c.label, who: c.who, note: "" })}>
                   <Plus className="h-3.5 w-3.5" /> {c.label}
                 </Button>
               ))}
-              {!addable.length && <p className="text-xs text-muted-foreground">Every step is in the workflow.</p>}
+              {!addable.length && <p className="text-xs text-muted-foreground">Every one of its steps is in the workflow.</p>}
+            </div>
+            {reusable.length > 0 && (
+              <div className="mt-3 border-t border-border pt-3">
+                <p className="mb-1.5 text-xs text-muted-foreground">Steps this hospital made</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {reusable.map((s) => (
+                    <Button key={s.id} size="sm" variant="outline" className={cn("h-8 gap-1 border-l-4", tone("custom"))} title={s.note || s.who}
+                      onClick={() => insert({ ...s, id: newId("custom") })}><Plus className="h-3.5 w-3.5" /> {s.label}</Button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="mt-3 border-t border-border pt-3">
+              <button type="button" className="flex w-full items-center justify-between text-xs text-muted-foreground hover:text-foreground" onClick={() => setBrowse(!browse)} aria-expanded={browse}>
+                <span>Steps from other workflows</span><ChevronDown className={cn("h-4 w-4 transition-transform", browse && "rotate-180")} />
+              </button>
+              {browse && (
+                <div className="mt-2 space-y-2">
+                  <Input className="h-8" placeholder="Find a step, e.g. Consent" value={find} onChange={(e) => setFind(e.target.value)} />
+                  <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                    {Object.entries(bySource).map(([src, items]) => (
+                      <div key={src}>
+                        <p className="mb-1 text-xs font-medium text-foreground">{src}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {items.map((c) => (
+                            <Button key={c.type} size="sm" variant="outline" className={cn("h-7 gap-1 border-l-4 text-xs", tone(c.type))} title={`${c.who ? c.who + ": " : ""}${c.does}`}
+                              onClick={() => insert({ id: newId(c.type), type: c.type, label: c.label, who: c.who, note: "" })}><Plus className="h-3 w-3" /> {c.label}</Button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                    {!others.length && <p className="text-xs text-muted-foreground">No step matches.</p>}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="mt-3 border-t border-border pt-3">
               {custom ? (
@@ -330,21 +401,21 @@ export function WorkflowEditor({ proc, onBack, onDeleted }: { proc: WorkflowProc
   );
 }
 
-function StepBlock({ s, i, last, kind, open, onToggle, onSet, onUp, onDown, onRemove }: {
-  s: WorkflowStep; i: number; last: boolean; kind?: WorkflowStepType; open: boolean; onToggle: () => void;
+function StepBlock({ s, i, last, kind, from, open, onToggle, onSet, onUp, onDown, onRemove }: {
+  s: WorkflowStep; i: number; last: boolean; kind?: WorkflowStepType; from?: string; open: boolean; onToggle: () => void;
   onSet: (k: keyof WorkflowStep, v: string) => void; onUp: () => void; onDown: () => void; onRemove: () => void;
 }) {
   const drag = useDragControls();
   return (
     <Reorder.Item value={s} dragListener={false} dragControls={drag} className="list-none" whileDrag={{ scale: 1.02, zIndex: 10 }}>
-      <div className={cn("rounded-lg border border-l-4 border-border bg-card shadow-sm", TONE[s.type])}>
+      <div className={cn("rounded-lg border border-l-4 border-border bg-card shadow-sm", tone(s.type))}>
         <div className="flex items-center gap-2 p-2">
           <button type="button" className="cursor-grab touch-none rounded p-1 text-muted-foreground hover:bg-muted active:cursor-grabbing" aria-label={`Drag ${s.label}`}
             onPointerDown={(e) => drag.start(e)}><GripVertical className="h-4 w-4" /></button>
           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground">{i + 1}</span>
           <button type="button" className="min-w-0 flex-1 text-left" onClick={onToggle} aria-expanded={open}>
             <span className="block truncate text-sm font-medium text-foreground">{s.label}</span>
-            <span className="block truncate text-xs text-muted-foreground">{s.who || "Anyone"}{s.type === "custom" ? " · our own step" : ""}</span>
+            <span className="block truncate text-xs text-muted-foreground">{s.who || "Anyone"}{s.type === "custom" ? " · our own step" : from ? ` · from ${from}` : ""}</span>
           </button>
           {kind?.enforced && <Badge variant="outline" className="hidden shrink-0 text-xs sm:inline-flex">Roy follows it</Badge>}
           <Button size="icon" variant="ghost" className="h-7 w-7" onClick={onUp} disabled={i === 0} aria-label="Move up"><ArrowUp className="h-4 w-4" /></Button>
