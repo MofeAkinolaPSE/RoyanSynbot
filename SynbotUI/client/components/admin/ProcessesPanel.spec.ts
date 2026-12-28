@@ -1,29 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { gatesOf, problemOf } from "./ProcessesPanel";
+import { gatesOf, placeFor, problemOf } from "./ProcessesPanel";
 
 const st = (type: string, label = type) => ({ id: `${type}_${label}`, type, label, who: "", note: "" });
+const kind = (type: string, label: string, repeat = false) => ({ type, label, who: "", required: false, repeat, does: "" });
 const catalog = [
-  { type: "register", label: "Registration", who: "", required: true, repeat: false, does: "" },
-  { type: "consult", label: "Consultation", who: "", required: true, repeat: false, does: "" },
-  { type: "services", label: "Services", who: "", required: true, repeat: false, does: "" },
-  { type: "pay", label: "Payment", who: "", required: false, repeat: true, does: "" },
-  { type: "pharmacy_check", label: "Pharmacy check", who: "", required: false, repeat: false, does: "" },
-  { type: "checkout", label: "Visit closed", who: "", required: false, repeat: false, does: "" },
+  kind("register", "Registration"), kind("consult", "Consultation"), kind("services", "Services"), kind("pay", "Payment", true),
+  kind("pharmacy_check", "Pharmacy check"), kind("checkout", "Visit closed"),
 ];
+const opd = {
+  required: ["register", "consult", "services"], first: "register", last: "checkout",
+  order: [["consult", "services", "Services come after Consultation: the doctor orders them."],
+          ["consult", "pharmacy_check", "The pharmacy check comes after Consultation and before Services."],
+          ["pharmacy_check", "services", "The pharmacy check comes after Consultation and before Services."]] as [string, string, string][],
+};
+const free = { required: [], first: null, last: null, order: [] as [string, string, string][] };
 
-describe("Settings › Processes", () => {
+describe("Workflow page", () => {
   it("reads where payment is taken from where the steps stand", () => {
-    expect(gatesOf([st("register"), st("pay", "a"), st("consult"), st("pay", "b"), st("services")]))
+    expect(gatesOf("outpatient_visit", [st("register"), st("pay", "a"), st("consult"), st("pay", "b"), st("services")]))
       .toEqual({ pay_before_consult: true, pay_before_services: true, pay_at_end: false, pharmacy_check: false });
-    expect(gatesOf([st("register"), st("consult"), st("services"), st("pay")]))
+    expect(gatesOf("outpatient_visit", [st("register"), st("consult"), st("services"), st("pay")]))
       .toEqual({ pay_before_consult: false, pay_before_services: false, pay_at_end: true, pharmacy_check: false });
+    expect(gatesOf("walk_in_test", [st("register"), st("services"), st("pay")])).toEqual({ pay_before_services: false, pay_at_end: true });
+    expect(gatesOf("admission", [st("pay")])).toEqual({});
   });
-  it("keeps the rules a process must follow", () => {
-    expect(problemOf([st("register"), st("consult"), st("services")], catalog)).toBe("");
-    expect(problemOf([st("consult"), st("register"), st("services")], catalog)).toMatch(/first step/);
-    expect(problemOf([st("register"), st("services"), st("consult")], catalog)).toMatch(/after Consultation/);
-    expect(problemOf([st("register"), st("consult"), st("pay", "a"), st("pay", "b"), st("services")], catalog)).toMatch(/in a row/);
-    expect(problemOf([st("register"), st("consult"), st("services"), st("checkout"), st("pay")], catalog)).toMatch(/last step/);
-    expect(problemOf([st("register"), st("pharmacy_check"), st("consult"), st("services")], catalog)).toMatch(/pharmacy check/);
+  it("keeps the rules a workflow must follow, as the server sends them", () => {
+    expect(problemOf([st("register"), st("consult"), st("services")], catalog, opd)).toBe("");
+    expect(problemOf([st("consult"), st("register"), st("services")], catalog, opd)).toMatch(/first step/);
+    expect(problemOf([st("register"), st("services"), st("consult")], catalog, opd)).toMatch(/after Consultation/);
+    expect(problemOf([st("register"), st("consult"), st("pay", "a"), st("pay", "b"), st("services")], catalog, opd)).toMatch(/in a row/);
+    expect(problemOf([st("register"), st("consult"), st("services"), st("checkout"), st("pay")], catalog, opd)).toMatch(/last step/);
+    expect(problemOf([st("register"), st("pharmacy_check"), st("consult"), st("services")], catalog, opd)).toMatch(/pharmacy check/);
+    expect(problemOf([st("register"), st("consult")], catalog, opd)).toMatch(/needs the step Services/);
+    expect(problemOf([st("services"), st("register")], catalog, free)).toBe("");
+  });
+  it("puts a new step where it can stand", () => {
+    const d = [st("register"), st("consult"), st("services"), st("checkout")];
+    expect(placeFor(d, st("pharmacy_check"), catalog, opd)).toBe(2);
+    expect(placeFor(d, st("pay"), catalog, opd)).toBe(3);
+    expect(placeFor([st("custom", "a")], st("custom", "b"), catalog, free)).toBe(1);
   });
 });

@@ -2,9 +2,11 @@
  * Settings › Modules (administrators, 28 Dec 2026): the parts of Roy this hospital uses. A page switched off leaves
  * everyone's menu (on top of what User Access hides for one person); a folder with every page off disappears. Nothing
  * is deleted: switch it back on and it returns with its records. Home, My Workspace and Settings always stay.
+ * Rename: click a page's or a folder's name and type this hospital's own name for it; the menu and Roy use it, and a
+ * blank name goes back to Roy's.
  */
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Search } from "lucide-react";
+import { Loader2, Pencil, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -34,25 +36,38 @@ function groups(): Group[] {
 
 export function ModulesPanel() {
   const qc = useQueryClient();
-  const { loaded, pagesOff } = useIdentity();
+  const { loaded, pagesOff, pageLabels } = useIdentity();
   const [off, setOff] = useState<Set<string>>(new Set(pagesOff));
+  const [names, setNames] = useState<Record<string, string>>(pageLabels);
+  const [editing, setEditing] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [saving, setSaving] = useState(false);
   const all = useMemo(groups, []);
   const saved = pagesOff.join("|");
   useEffect(() => { setOff(new Set(saved ? saved.split("|") : [])); }, [saved]);
+  const savedNames = JSON.stringify(pageLabels);
+  useEffect(() => { setNames(JSON.parse(savedNames)); }, [savedNames]);
 
   if (!loaded) return <p className="text-sm text-muted-foreground">Loading…</p>;
   const term = q.trim().toLowerCase();
-  const shown = all.map((g) => ({ ...g, pages: g.pages.filter((p) => !term || p.label.toLowerCase().includes(term) || g.label.toLowerCase().includes(term)) }))
+  const nameOf = (key: string, label: string) => names[key] || label;
+  const hits = (key: string, label: string) => label.toLowerCase().includes(term) || nameOf(key, label).toLowerCase().includes(term);
+  const shown = all.map((g) => ({ ...g, pages: g.pages.filter((p) => !term || hits(p.href, p.label) || hits(`group:${g.label}`, g.label)) }))
     .filter((g) => g.pages.length);
-  const changed = [...off].sort().join("|") !== [...pagesOff].sort().join("|");
+  const cleanNames = () => Object.fromEntries(Object.entries(names).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+  const namesChanged = JSON.stringify(Object.entries(cleanNames()).sort()) !== JSON.stringify(Object.entries(pageLabels).sort());
+  const changed = [...off].sort().join("|") !== [...pagesOff].sort().join("|") || namesChanged;
+  const rename = (key: string, original: string) => (
+    <NameBox key={key} value={names[key] ?? ""} original={original} editing={editing === key}
+      onEdit={() => setEditing(key)} onDone={() => setEditing(null)} onChange={(v) => setNames((n) => ({ ...n, [key]: v }))} />
+  );
   const flip = (hrefs: string[], on: boolean) => setOff((s) => { const n = new Set(s); hrefs.forEach((h) => (on ? n.delete(h) : n.add(h))); return n; });
 
   const save = async () => {
     setSaving(true);
     try {
-      qc.setQueryData(["identity"], await identityApi.savePages([...off]));
+      qc.setQueryData(["identity"], await identityApi.savePages([...off], cleanNames()));
+      setEditing(null);
       toast.success("Saved", { description: "The menu changes for everyone at their next page load." });
     } catch (e: any) {
       toast.error("Not saved", { description: e?.message || "Try again." });
@@ -75,14 +90,14 @@ export function ModulesPanel() {
           return (
             <div key={g.label} className="rounded-lg border border-border p-3">
               <div className="mb-2 flex items-center gap-2">
-                <span className="flex-1 text-sm font-semibold text-foreground">{g.label}</span>
+                <span className="flex-1 text-sm font-semibold text-foreground">{rename(`group:${g.label}`, g.label)}</span>
                 <span className="text-xs text-muted-foreground">{on} of {g.pages.length} on</span>
                 <Switch checked={on > 0} onCheckedChange={(v) => flip(g.pages.map((p) => p.href), v)} aria-label={`${g.label}: all pages`} />
               </div>
               <ul className="space-y-1">
                 {g.pages.map((p) => (
                   <li key={p.href} className="flex items-center gap-2 text-sm">
-                    <span className={off.has(p.href) ? "flex-1 text-muted-foreground line-through" : "flex-1 text-foreground"}>{p.label}</span>
+                    <span className={off.has(p.href) ? "flex-1 text-muted-foreground line-through" : "flex-1 text-foreground"}>{rename(p.href, p.label)}</span>
                     <Switch checked={!off.has(p.href)} onCheckedChange={(v) => flip([p.href], v)} aria-label={p.label} />
                   </li>
                 ))}
@@ -92,5 +107,25 @@ export function ModulesPanel() {
         })}
       </div>
     </div>
+  );
+}
+
+/** A page's or folder's name: Roy's, or this hospital's own (click to change; blank goes back to Roy's). */
+function NameBox({ value, original, editing, onEdit, onDone, onChange }: {
+  value: string; original: string; editing: boolean; onEdit: () => void; onDone: () => void; onChange: (v: string) => void;
+}) {
+  if (editing) {
+    return (
+      <Input autoFocus className="h-7 max-w-[16rem] text-sm" value={value} maxLength={40} placeholder={original}
+        onChange={(e) => onChange(e.target.value)} onBlur={onDone} onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") onDone(); }}
+        aria-label={`Name for ${original}`} />
+    );
+  }
+  return (
+    <button type="button" onClick={onEdit} className="group inline-flex items-center gap-1 text-left hover:underline" title="Rename for this hospital">
+      <span>{value.trim() || original}</span>
+      {value.trim() && value.trim() !== original && <span className="text-xs font-normal text-muted-foreground">({original})</span>}
+      <Pencil className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100" />
+    </button>
   );
 }

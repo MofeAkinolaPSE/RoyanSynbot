@@ -234,25 +234,33 @@ def sanitize_page(page: object) -> str | None:
     return page
 
 
-# Questions about how this hospital works: the process map (Settings › Processes) answers them, not Royan's defaults.
+# Questions about how this hospital works: the workflows (the Workflow page) answer them, not Royan's defaults.
 _PROCESS_Q = re.compile(
     r"\b(process(es)?|workflow|steps?|patient (flow|journey)|order of|what comes (first|next|after)|"
     r"(when|where) (do|does|should) (the |a )?(patients?|they|he|she) pay|pay (first|before|after|at the end|later)|"
-    r"payment (step|point)|before (the doctor|consultation)|pharmacy check)\b", re.IGNORECASE)
+    r"payment (step|point)|before (the doctor|consultation)|pharmacy check|walk-?in|admission process|discharge process|"
+    r"how (do|does|is) (we |a |the )?(patient )?(get )?(admitted|discharged))\b", re.IGNORECASE)
 
 
 def hospital_process_context(question: str) -> str:
-    """This hospital's own process, as saved in Settings › Processes, for a question about how the visit runs."""
+    """This hospital's own workflows, as saved on the Workflow page, for a question about how the visit runs."""
     if not _PROCESS_Q.search(question or ""):
         return ""
     try:
         from src.services import workflows
         lines = []
-        for key in workflows.PROCESSES:
-            lines.append(workflows.describe(key))
+        words = set(re.findall(r"[a-z]{4,}", (question or "").lower()))
+        keys = workflows.all_keys()
+        builtin = [k for k in keys if k in workflows.PROCESSES]
+        own = [k for k in keys if k not in workflows.PROCESSES]
+        # the hospital's own workflows: the ones the question names first, then the rest, up to ten
+        own.sort(key=lambda k: not (words & set(re.findall(r"[a-z]{4,}", workflows.name(k).lower()))))
+        for key in builtin + own[:10]:
+            lines.append(workflows.describe(key) + ("" if key in workflows.PROCESSES else " (a workflow of this hospital's own)"))
             lines += [f"  - {s['label']}: {s['note']}" for s in workflows.steps(key) if s.get("note")]
-        return ("THIS HOSPITAL'S PROCESS (from Settings › Processes; it may differ from the defaults described elsewhere, "
-                "and this is what Roy enforces). Answer from it; an administrator changes it on Settings › Processes:\n" + "\n".join(lines))
+        return ("THIS HOSPITAL'S PROCESS (from the Workflow page; it may differ from the defaults described elsewhere, and "
+                "the payment steps of the outpatient visit and the walk-in test are what Roy enforces; the other workflows are "
+                "the hospital's way of working). Answer from it; an administrator changes it on the Workflow page:\n" + "\n".join(lines))
     except Exception as exc:  # never take /chat down
         logger.warning("Process map not available to Roy: %s", exc)
         return ""
@@ -265,6 +273,15 @@ def _pages_off() -> set:
         return set(companies.pages_off())
     except Exception:
         return set()
+
+
+def _page_labels() -> dict:
+    """This hospital's own names for pages (Settings › Modules): Roy uses them, as staff see them on the menu."""
+    try:
+        from src.services import companies
+        return {k: v for k, v in companies.page_labels().items() if k.startswith("/")}
+    except Exception:
+        return {}
 
 
 def build_guide_context(
@@ -318,6 +335,10 @@ def build_guide_context(
         parts.append(
             "PAGES ON THIS USER'S MENU:\n" + "\n".join(dict.fromkeys(menu))
         )
+    names = {k: v for k, v in _page_labels().items() if k not in off}
+    if names:
+        parts.append("THIS HOSPITAL'S NAMES FOR PAGES (the menu shows these names; use them when you name a page):\n"
+                     + "\n".join(f"- {route}: {label}" for route, label in sorted(names.items())))
     return "\n\n".join(parts)
 
 

@@ -44,7 +44,7 @@ const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) =>
   const location = useLocation();
   const { roles, hiddenPages: userHidden, isLoading: authLoading, logout } = useAuth();
   // the pages unticked for this person (User Access) and those this hospital does not use (Settings › Modules)
-  const { pagesOff } = useIdentity();
+  const { pagesOff, pageLabels } = useIdentity();
   const hiddenPages = [...userHidden, ...pagesOff];
   const { startTour, hasTour } = useTour();
   const tourRole = primaryTourRole(roles);
@@ -98,7 +98,13 @@ const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) =>
   // NAV_ITEMS is the single shared source of truth (also consumed by tour-config.ts).
   // Live queue/lab badge counts are injected here at render time.
   const countFor = (k?: string) => (k === "queue" ? queueCount : k === "lab" ? labCount : 0);
-  const navItems: NavItem[] = NAV_ITEMS.map((item) =>
+  // this hospital's own names for pages and folders (Settings › Modules)
+  const named = (item: NavItem): NavItem => ({
+    ...item,
+    label: (item.children ? pageLabels[`group:${item.label}`] : pageLabels[item.href ?? ""]) || item.label,
+    ...(item.children ? { children: item.children.map((c) => ({ ...c, label: pageLabels[c.href ?? ""] || c.label })) } : {}),
+  });
+  const navItems: NavItem[] = NAV_ITEMS.map(named).map((item) =>
     item.badgeKey ? { ...item, badge: countFor(item.badgeKey) > 0 ? String(countFor(item.badgeKey)) : undefined } : item);
 
   const canView = (allowed?: string[]) => authLoading || canViewByRoles(roles, allowed);

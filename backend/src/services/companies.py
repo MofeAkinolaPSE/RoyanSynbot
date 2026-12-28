@@ -146,7 +146,7 @@ def public() -> Dict[str, Any]:
     """What every screen needs, before and after signing in: the branding, and each company's letterhead details."""
     keep = ("code", "books_code", "name", "letterhead_name", "short_name", "kind", "is_main", "letterhead_of", "address",
             "contacts", "logo", "colour", *FEATURES, "runs", "bill_prefix", "receipt_prefix")
-    return {"branding": branding(), "companies": [{k: r.get(k) for k in keep} for r in rows()], "pages_off": pages_off()}
+    return {"branding": branding(), "companies": [{k: r.get(k) for k in keep} for r in rows()], "pages_off": pages_off(), "page_labels": page_labels()}
 
 
 def update_company(conn, code: str, fields: Dict[str, Any], who: str) -> Dict[str, Any]:
@@ -290,5 +290,31 @@ def update_pages_off(conn, pages: List[str]) -> List[str]:
     clean = sorted({str(p).strip() for p in pages or [] if str(p).strip().startswith("/") and len(str(p)) <= 200} - set(ALWAYS_ON))[:300]
     ex(conn, """INSERT INTO royan_billing_settings (key, value) VALUES ('brand_pages_off', %s)
                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""", (json.dumps(clean),))
+    clear_cache()
+    return clean
+
+
+# Settings › Modules: this hospital's own names for pages ("/lab" → "Laboratory") and menu folders ("group:Clinical" →
+# "Wards and clinics"), stored as brand_page_labels. A name left blank goes back to Roy's.
+def page_labels() -> Dict[str, str]:
+    _fresh()
+    try:
+        raw = json.loads((_cache["brand"] or {}).get("page_labels") or "{}")
+    except ValueError:
+        return {}
+    return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(raw, dict) else {}
+
+
+def update_page_labels(conn, labels: Dict[str, str]) -> Dict[str, str]:
+    from src.fin.db import ex
+    clean: Dict[str, str] = {}
+    for k, v in (labels or {}).items():
+        k, v = str(k).strip()[:200], " ".join(str(v or "").split())[:40]
+        if v and (k.startswith("/") or (k.startswith("group:") and len(k) > 6)):
+            clean[k] = v
+        if len(clean) >= 300:
+            break
+    ex(conn, """INSERT INTO royan_billing_settings (key, value) VALUES ('brand_page_labels', %s)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value""", (json.dumps(clean, sort_keys=True),))
     clear_cache()
     return clean

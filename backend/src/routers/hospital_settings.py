@@ -84,11 +84,19 @@ def save_company(code: str, body: CompanyBody, user=Depends(_admin)):
 
 class WorkflowSteps(BaseModel):
     steps: List[Dict[str, Any]] = Field(..., max_length=30)
+    name: Optional[str] = Field(None, max_length=60)
+    about: Optional[str] = Field(None, max_length=300)
+
+
+class NewWorkflow(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+    about: str = Field("", max_length=300)
+    copy_from: Optional[str] = Field(None, max_length=60)
 
 
 @router.get("/workflows")
 def list_workflows(user=Depends(_admin)):
-    """Settings › Processes: each process as steps, the steps that can be added, and what the steps make Roy do."""
+    """The Workflow page: each workflow as steps, the steps it can have, its rules, and what the steps make Roy do."""
     from src.services import workflows
     return workflows.listing()
 
@@ -97,10 +105,12 @@ def list_workflows(user=Depends(_admin)):
 def save_workflow(key: str, body: WorkflowSteps, user=Depends(_admin)):
     from src.fin.db import tx
     from src.services import workflows
-    before = workflows.describe(key) if key in workflows.PROCESSES else ""
+    if not workflows.exists(key):
+        raise HTTPException(status_code=404, detail="There is no such workflow.")
+    before = workflows.describe(key)
     try:
         with tx() as conn:
-            workflows.save(conn, key, body.steps, _actor(user))
+            workflows.save(conn, key, body.steps, _actor(user), body.name, body.about)
     except workflows.WorkflowError as e:
         raise HTTPException(status_code=422, detail=str(e))
     _log("process_changed", {"process": key, "before": before, "after": workflows.describe(key)}, user, key)
@@ -119,19 +129,51 @@ def reset_workflow(key: str, user=Depends(_admin)):
     return workflows.listing()
 
 
+@router.post("/workflows")
+def create_workflow(body: NewWorkflow, user=Depends(_admin)):
+    """A workflow of the hospital's own: blank, or a copy of another to change."""
+    from src.fin.db import tx
+    from src.services import workflows
+    try:
+        with tx() as conn:
+            key = workflows.create(conn, body.name, body.about, body.copy_from, _actor(user))
+    except workflows.WorkflowError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("workflow_added", {"workflow": key, "name": body.name, "copy_from": body.copy_from}, user, key)
+    return {**workflows.listing(), "created": key}
+
+
+@router.delete("/workflows/{key}")
+def delete_workflow(key: str, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import workflows
+    before = workflows.describe(key) if workflows.exists(key) else ""
+    try:
+        with tx() as conn:
+            workflows.delete(conn, key)
+    except workflows.WorkflowError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("workflow_deleted", {"workflow": key, "before": before}, user, key)
+    return workflows.listing()
+
+
 class PagesOff(BaseModel):
     pages_off: List[str] = Field(default_factory=list, max_length=300)
+    page_labels: Optional[Dict[str, str]] = Field(None, max_length=300)
 
 
 @router.put("/pages")
 def save_pages(body: PagesOff, user=Depends(_admin)):
-    """Settings › Modules: the pages this hospital does not use, off everyone's menu."""
+    """Settings › Modules: the pages this hospital does not use, off everyone's menu, and its own names for pages."""
     from src.fin.db import tx
     from src.services import companies
     with tx() as conn:
         before = companies.pages_off()
         saved = companies.update_pages_off(conn, body.pages_off)
-    _log("modules_changed", {"off": sorted(set(saved) - set(before)), "on": sorted(set(before) - set(saved))}, user, "pages")
+        names_before = companies.page_labels()
+        names = companies.update_page_labels(conn, body.page_labels) if body.page_labels is not None else names_before
+    renamed = {k: names.get(k, "(Roy's name)") for k in set(names) | set(names_before) if names.get(k) != names_before.get(k)}
+    _log("modules_changed", {"off": sorted(set(saved) - set(before)), "on": sorted(set(before) - set(saved)), "renamed": renamed}, user, "pages")
     return companies.public()
 
 
