@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# One command to update the hospital to the latest code (admin, 28 Dec 2026). From the deploy folder:
+#
+#   bash update.sh
+#
+# In order, stopping at the first problem:
+#   1. checks nobody edited files on the server, and that there is room for a backup
+#   2. backs up the database -> ../data-dump/pre_update_<time>.dump (the newest 3 are kept)
+#   3. pulls the latest code and builds the new images, while the running app keeps serving
+#      (a failed build puts the code back and changes nothing)
+#   4. starts the new backend, staff app and patient portal (the backend applies new migrations as it starts)
+#   5. recreates nginx, so it picks up its settings and the new containers
+#   6. waits until the backend is healthy, then checks the database, the staff app and the portal through nginx
+#
+# bash update.sh --no-pull   rebuilds what is in the folder without pulling (to go back a version).
+#
+# The app is down only for the seconds the containers take to swap. It never writes .env and never removes a volume.
+set -Eeuo pipefail
+# Read whole before running: git pull below may rewrite this very file.
+{
+cd "$(dirname "${BASH_SOURCE[0]}")"
+PULL=1; [ "${1:-}" = "--no-pull" ] && PULL=0   # --no-pull: rebuild what is here (used to go back a version)
+
+APP_SERVICES=(backend frontend patient_portal)
+KEEP_DUMPS=3
+HEALTH_WAIT="${HEALTH_WAIT:-900}"   # seconds; the backend's own start period in docker-compose.yml is 600
+
+say() { echo -e "\033[0;36m[update]\033[0m $*"; }
+die() { echo -e "\033[0;31m[update] $*\033[0m" >&2; exit 1; }
+
+# ── 1. Safe to start? ─────────────────────────────────────────────────────────
+[ -s .env ] || die ".env is missing or empty here ($(pwd)). Run this from the live deploy folder."
+docker compose config --quiet || die "docker-compose.yml is not valid; nothing was changed."
+ROOT="$(git rev-parse --show-toplevel)"
+if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
+  git -C "$ROOT" status --short --untracked-files=no
+  die "Files were edited on this server (listed above). Undo them first (git checkout -- <file>); nothing was changed."
+fi
+OLD="$(git -C "$ROOT" rev-parse HEAD)"
+
+# ── 2. Database backup ───────────────────────────────────────────────────────
+DUMPS="$ROOT/data-dump"; mkdir -p "$DUMPS"
+DB() { docker compose exec -T db sh -c "$1"; }
+db_kb="$(DB 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT pg_database_size(current_database())/1024"' | tr -d '[:space:]')" \
+  || die "Cannot reach the database to back it up; nothing was changed."
+free_kb="$(df -Pk "$DUMPS" | awk 'NR==2 {print $4}')"
+[ "$free_kb" -gt "$db_kb" ] || die "Not enough disk space for a backup: ${free_kb} KB free, the database is ${db_kb} KB. Nothing was changed."
+DUMP="$DUMPS/pre_update_$(date +%Y%m%d_%H%M%S).dump"
+say "backing up the database -> $DUMP"
+if ! (umask 077; DB 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -Z6' > "$DUMP.part"); then
+  rm -f "$DUMP.part"; die "The database backup failed; nothing was changed."
+fi
+docker compose exec -T db pg_restore -l < "$DUMP.part" > /dev/null \
+  || { rm -f "$DUMP.part"; die "The backup cannot be read back; nothing was changed."; }
+mv "$DUMP.part" "$DUMP"
+find "$DUMPS" -maxdepth 1 -name 'pre_update_*.dump' | sort -r | tail -n +$((KEEP_DUMPS + 1)) | while read -r f; do rm -f -- "$f"; done
+
+# ── 3. New code and images (the running app is untouched) ────────────────────
+if [ "$PULL" = 1 ]; then
+  say "pulling the latest code"
+  git -C "$ROOT" pull --ff-only || die "git pull failed; nothing was changed."
+fi
+NEW="$(git -C "$ROOT" rev-parse HEAD)"
+[ "$NEW" != "$OLD" ] || say "already up to date (${OLD:0:8}); restarting anyway"
+say "building images (the app keeps running meanwhile)"
+if ! docker compose build "${APP_SERVICES[@]}"; then
+  git -C "$ROOT" reset --quiet --hard "$OLD"
+  die "The build failed. The code is back at ${OLD:0:8} and the running app was not touched."
+fi
+
+# ── 4 and 5. Swap the containers, then nginx ─────────────────────────────────
+failed() {
+  docker compose ps || true
+  docker compose logs --tail 60 backend nginx || true
+  echo "[update] To go back to the previous version:"
+  echo "    git -C $ROOT reset --hard $OLD && bash update.sh --no-pull"
+  echo "[update] The database as it was before this update: $DUMP"
+  die "$1"
+}
+say "starting the new backend, staff app and patient portal"
+docker compose up -d "${APP_SERVICES[@]}" || { sleep 15; docker compose up -d "${APP_SERVICES[@]}"; } || failed "docker compose up failed."
+say "recreating nginx"
+docker compose up -d --no-deps --force-recreate nginx || failed "nginx could not be recreated."
+
+# ── 6. Checks ────────────────────────────────────────────────────────────────
+say "waiting for the backend to be healthy (up to ${HEALTH_WAIT}s)"
+deadline=$((SECONDS + HEALTH_WAIT))
+until [ "$(docker inspect royan_backend --format '{{.State.Health.Status}}' 2>/dev/null)" = healthy ]; do
+  [ "$SECONDS" -lt "$deadline" ] || failed "The backend is not healthy after ${HEALTH_WAIT}s."
+  sleep 5
+done
+BASE="https://localhost"
+page() { curl -sk --max-time 20 --retry 5 --retry-delay 3 --retry-connrefused -o /dev/null -w '%{http_code}' "$BASE$1" || true; }
+health="$(curl -fsk --max-time 20 --retry 5 --retry-delay 3 --retry-connrefused "$BASE/health" || true)"
+grep -qE '"db_connected": *true' <<< "$health" || failed "/health does not report a working database: ${health:-no answer}"
+[ "$(page /)" = 200 ] || failed "The staff app does not open."
+[ "$(page /portal/)" = 200 ] || failed "The patient portal does not open."
+
+say "done: ${NEW:0:8} is live. Press Ctrl+F5 in the browser."
+exit 0
+}
