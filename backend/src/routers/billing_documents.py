@@ -11,6 +11,7 @@ from typing import Optional
 from src.constants import TABLE_BILLING, TABLE_BILL_ITEMS, TABLE_ENCOUNTERS, TABLE_PATIENTS, TABLE_PAYMENTS
 from src.db import db
 from src.middleware import verify_jwt
+from src.services import companies as _companies
 from src.services.amount_in_words import naira_in_words
 
 from src.routers.billing_hospital import _bill_with_amounts, _encounter_admitted, _get_bill, _num, _quotes_for_bill, logger, router  # noqa: F401
@@ -168,7 +169,8 @@ def _returns_on_invoice(bill_ids: list[int]) -> list[dict]:
 def _card_on_invoice(bill: dict, payments: list[dict]) -> Optional[dict]:
     """The patient's card beside the bill (client, 19 Dec 2026): what is on it now and what these bills took from it.
     None when there is nothing to say, or the bill is Scancare's (the card is for the hospital)."""
-    if (bill.get("entity") or "ROYAN") != "ROYAN" or not bill.get("patient_id"):
+    from src.services import companies
+    if not companies.has(bill.get("entity"), "patient_card") or not bill.get("patient_id"):
         return None
     from src.fin import wallet as _wallet
     from src.fin.context import resolve_entity as _resolve_entity
@@ -209,7 +211,7 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     # A month's bill is an invoice by itself: it holds several visits.
     if (admitted or (visit and not bill.get("monthly_bill_at"))) and bill.get("encounter_id") and bill.get("status") != "void":
         all_of = [_bill_with_amounts(b) for b in db.table(TABLE_BILLING).select("*").eq("encounter_id", bill["encounter_id"])
-                  .eq("entity", bill.get("entity") or "ROYAN").order("id").execute().data or [] if b.get("status") != "void"]
+                  .eq("entity", bill.get("entity") or _companies.main_code()).order("id").execute().data or [] if b.get("status") != "void"]
         if len(all_of) > 1:
             ids, each = [b["id"] for b in all_of], all_of
             bill = {**bill, "bill_number": ", ".join(b["bill_number"] for b in all_of),
@@ -219,7 +221,7 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
             # What the stay has used since is on the same invoice, under the same headings and in the one total (client, 19 Dec
             # 2026: two totals, and the balance left the bed and the nursing out). It is billed when the money is taken.
             from src.services import stay_billing
-            since = stay_billing.open_items(int(bill["encounter_id"]), bill.get("entity") or "ROYAN")
+            since = stay_billing.open_items(int(bill["encounter_id"]), bill.get("entity") or _companies.main_code())
             quotes = _quotes_for_bill(int(bill["encounter_id"]), int(bill["patient_id"]), since) if since else []
             open_items = [{**i, **{k: quote[k] for k in ("gross_amount", "covered_amount", "patient_amount")}} for i, quote in zip(since, quotes)]
             gross, covered, own = (round(sum(_num(i[k]) for i in open_items), 2) for k in ("gross_amount", "covered_amount", "patient_amount"))
@@ -232,7 +234,7 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
     itemised = {i["billing_id"] for i in items.data or []}
     plain = [line for b in each if b["id"] not in itemised for line in _lines_from_sums(b)]
     card, stay_paid = _card_on_invoice(bill, payments.data or []), None
-    if admitted and so_far and not encounter_row.get("external_source") and bill.get("status") != "void" and (bill.get("entity") or "ROYAN") == "ROYAN":
+    if admitted and so_far and not encounter_row.get("external_source") and bill.get("status") != "void" and _companies.get(bill.get("entity"))["is_main"]:   # the ward is the main company's
         from src.services import stay_billing
         stay_paid = stay_billing.paid_on_stay(int(bill["encounter_id"]), payments.data or [], (card or {}).get("now") or 0.0, _num(bill.get("outstanding")))
     stay = None
@@ -261,7 +263,7 @@ def get_bill_invoice(bill_id: int, visit: bool = Query(False, description="every
         "amount_in_words": naira_in_words(bill.get("patient_due") or 0.0),
         # Royan's printed invoice / receipt: who the patient saw, which company the bill belongs to (Royan or
         # Scancare), and each receipt's amount in words ("Received with thanks from ... the sum of ...").
-        "company": bill.get("entity") or "ROYAN",
+        "company": bill.get("entity") or _companies.main_code(),
         "doctor": (encounter_row or {}).get("consulting_doctor"),
         # paid in more than one way: the one receipt says the whole sum in words
         "receipts": [{**p, "amount_in_words": naira_in_words(sum(_num(x.get("amount")) for x in _paid_with(p, payments.data or []))),
@@ -656,13 +658,13 @@ def get_claims_form(bill_id: int, user=Depends(verify_jwt)):
     pharmacy tablet. Everything billed for the visit (same company) is gathered, not only this bill."""
     from src.fin.db import q as _q, q1 as _q1, tx as _tx
     bill = _get_bill(bill_id)
-    company = bill.get("entity") or "ROYAN"
+    company = bill.get("entity") or _companies.main_code()
     with _tx() as conn:
         enc = _q1(conn, "SELECT * FROM royan_encounters WHERE id=%s", (bill["encounter_id"],)) if bill.get("encounter_id") else None
         bill_ids = [bill_id]
         if enc:
             bill_ids = [r["id"] for r in _q(conn, """SELECT id FROM royan_billing WHERE encounter_id=%s AND status <> 'void'
-                                                      AND COALESCE(entity,'ROYAN')=%s""", (enc["id"], company))] or [bill_id]
+                                                      AND COALESCE(entity, royan_main_company())=%s""", (enc["id"], company))] or [bill_id]
         form = _claims_form_core(conn, patient_id=bill["patient_id"], enc=enc, company=company,
                                  bill_ids=bill_ids, bill_number=bill.get("bill_number"), hmo_id=bill.get("hmo_id"))
         return _with_signed_copy(conn, form, False)
@@ -684,7 +686,7 @@ def get_claims_form_for_encounter(encounter_id: int, as_signed: bool = False, us
         if encounter_id != ids[0]:   # opened from the visit's pharmacy or lab record: the form is the visit's
             signed = enc if enc.get("claim_signature_url") else {}
             enc = {**parts[0], **{k: v for k, v in signed.items() if k.startswith(("claim_", "hmo_verif"))}}
-        bills = _q(conn, """SELECT id, bill_number, hmo_id, COALESCE(entity,'ROYAN') AS entity FROM royan_billing
+        bills = _q(conn, """SELECT id, bill_number, hmo_id, COALESCE(entity, royan_main_company()) AS entity FROM royan_billing
                             WHERE encounter_id = ANY(%s) AND status <> 'void' ORDER BY id""", (ids,))
         if bills:
             company = bills[0]["entity"]
@@ -692,7 +694,7 @@ def get_claims_form_for_encounter(encounter_id: int, as_signed: bool = False, us
             bill_number = bills[0].get("bill_number")
             hmo_id = bills[0].get("hmo_id")
         else:
-            company, bill_ids, bill_number, hmo_id = "ROYAN", [], None, None
+            company, bill_ids, bill_number, hmo_id = _companies.main_code(), [], None, None
         if charges and charges["payer"]:
             hmo_id = None   # imported: the payer Hope billed, not whatever the summary bill carried
         form = _claims_form_core(conn, patient_id=enc["patient_id"], enc=enc, company=company,

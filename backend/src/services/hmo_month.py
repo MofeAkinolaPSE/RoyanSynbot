@@ -39,7 +39,7 @@ _BASE = f"""
                        ORDER BY i.is_primary DESC, i.id LIMIT 1) pi ON true
     LEFT JOIN LATERAL (SELECT x.id, x.status, x.claim_amount, x.approved_amount FROM royan_insurance_claims x
                        WHERE x.billing_id = b.id AND x.status <> 'rejected' ORDER BY x.id DESC LIMIT 1) c ON true
-    WHERE COALESCE(b.entity, 'ROYAN') = %(entity)s AND COALESCE(b.hmo_covered, 0) > 0 AND b.external_source IS NULL
+    WHERE COALESCE(b.entity, royan_main_company()) = %(entity)s AND COALESCE(b.hmo_covered, 0) > 0 AND b.external_source IS NULL
       AND COALESCE(b.status, '') NOT IN ('void', 'cancelled', 'waived', 'written_off') AND b.voided_at IS NULL
       AND {_AT} >= (%(d1)s::date)::timestamp AT TIME ZONE 'Africa/Lagos'
       AND {_AT} < (%(d2)s::date)::timestamp AT TIME ZONE 'Africa/Lagos'"""
@@ -68,7 +68,7 @@ def _months_back(start: dt.date, n: int) -> dt.date:
     return dt.date(y, m, 1)
 
 
-def summary(conn, month: str, entity: str = "ROYAN") -> Dict[str, Any]:
+def summary(conn, month: str, entity: Optional[str] = None) -> Dict[str, Any]:
     """Each HMO's month: patients, visits, what it owes, how much is signed for and how much is sent; and what is
     still not sent from the six months before."""
     d1, d2 = month_range(month)
@@ -240,11 +240,11 @@ def take_back(conn, month: str, entity: str, hmo_id: int) -> Dict[str, Any]:
     entity = _entity(entity)
     args = {"entity": entity, "hmo": hmo_id, "tag": f"{TAG}{month}%"}
     done = q(conn, """DELETE FROM royan_insurance_claims c USING royan_billing b
-                      WHERE b.id = c.billing_id AND COALESCE(b.entity, 'ROYAN') = %(entity)s AND c.hmo_provider_id = %(hmo)s
+                      WHERE b.id = c.billing_id AND COALESCE(b.entity, royan_main_company()) = %(entity)s AND c.hmo_provider_id = %(hmo)s
                         AND c.status = 'submitted' AND c.notes LIKE %(tag)s
                       RETURNING c.id, c.billing_id, c.claim_amount::float AS amount""", args)
     kept = q1(conn, """SELECT count(*) AS n FROM royan_insurance_claims c JOIN royan_billing b ON b.id = c.billing_id
-                       WHERE COALESCE(b.entity, 'ROYAN') = %(entity)s AND c.hmo_provider_id = %(hmo)s
+                       WHERE COALESCE(b.entity, royan_main_company()) = %(entity)s AND c.hmo_provider_id = %(hmo)s
                          AND c.status NOT IN ('submitted', 'rejected') AND c.notes LIKE %(tag)s""", args)
     return {"taken_back": len(done), "amount": round(sum(d["amount"] for d in done), 2), "kept": int((kept or {}).get("n") or 0),
             "bill_ids": [d["billing_id"] for d in done]}

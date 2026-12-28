@@ -6,7 +6,7 @@
  * hospital itself, and a record with no company belongs to it. Branding left empty means "as the app ships".
  */
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import React, { useEffect } from "react";
 import { apiUrl } from "@/lib/api-base";
 import { authClient } from "@/lib/auth-client";
 import { ApiError } from "@/lib/api-client";
@@ -24,12 +24,20 @@ export type Company = {
   contacts: string[];
   logo: string | null;
   colour: string | null;
+  /** what it does differently (migration 377) */
+  patient_card: boolean;
+  follows_hmo_cover: boolean;
+  cashier_edits: boolean;
+  hmo_receipt_signature: boolean;
+  /** the parts of Roy it runs as its own business: "imaging", "urology" */
+  runs: string[];
 };
 export type Identity = { branding: { assistant_name: string; app_colour: string }; companies: Company[] };
 
 const FALLBACK: Company = {
   code: "MAIN", books_code: null, name: "Hospital", letterhead_name: "HOSPITAL", short_name: "Hospital", kind: "hospital",
   is_main: true, letterhead_of: null, address: "", contacts: [], logo: null, colour: null,
+  patient_card: true, follows_hmo_cover: true, cashier_edits: true, hmo_receipt_signature: true, runs: [],
 };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -77,6 +85,10 @@ export function useIdentity() {
       const c = company(code);
       return c.letterhead_of ? company(c.letterhead_of) : c;
     },
+    /** The company that runs a part of Roy as its own business ("imaging", "urology"); the main company when none does. */
+    running: (part: string): string => (companies.find((c) => c.runs?.includes(part)) ?? main).code,
+    /** A bill or patient of another company than the main one: that company's short name, for a badge; else "". */
+    badge: (code?: string | null): string => { const c = company(code); return c.is_main ? "" : c.short_name; },
     /** The companies with a letterhead of their own: the choices of the letterhead switch. */
     letterheads: companies.filter((c) => !c.letterhead_of),
   };
@@ -116,4 +128,14 @@ export function IdentityEffects() {
     document.head.appendChild(tag);
   }, [appColour]);
   return null;
+}
+
+/**
+ * Names the company of a bill or patient when it is not the main company ("Scancare", "Urology"), nothing otherwise.
+ * children shapes it: <CompanyTag code={b.entity}>{(n) => <Badge>{n}</Badge>}</CompanyTag>; plain " · Scancare" by default.
+ */
+export function CompanyTag({ code, children }: { code?: string | null; children?: (name: string) => React.ReactNode }) {
+  const name = useIdentity().badge(code);
+  if (!name) return null;
+  return <>{children ? children(name) : ` · ${name}`}</>;
 }

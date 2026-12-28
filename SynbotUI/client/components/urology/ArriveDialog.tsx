@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIdentity } from "@/lib/identity";
 import { Loader2, Search, UserCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -33,6 +34,7 @@ const KINDS = [
 export function ArriveDialog({ open, patient: given, onClose }: { open: boolean; patient?: any; onClose: (done?: boolean) => void }) {
   const { toast } = useToast();
   const qc = useQueryClient();
+  const uroCo = useIdentity().running("urology");
   const [term, setTerm] = useState("");
   const [patient, setPatient] = useState<any>(null);
   const [payer, setPayer] = useState<PayerKind>("private");
@@ -46,7 +48,7 @@ export function ArriveDialog({ open, patient: given, onClose }: { open: boolean;
   }, [open, given]);
 
   // urology's own services; the consultation is chosen under Visit, so it is not offered twice
-  const svcQ = useQuery({ queryKey: ["urology-prices"], queryFn: () => api.hospital.coverage.services({ company: "UROLOGY", limit: 2000 }),
+  const svcQ = useQuery({ queryKey: ["urology-prices", uroCo], queryFn: () => api.hospital.coverage.services({ company: uroCo, limit: 2000 }),
     enabled: open, staleTime: 300_000 });
   const services: any[] = (svcQ.data?.services ?? []).filter((s: any) => s.is_active !== false && !/consult/i.test(s.name ?? ""));
   const chosen = picked.map((id) => services.find((s) => Number(s.id) === id)).filter(Boolean);

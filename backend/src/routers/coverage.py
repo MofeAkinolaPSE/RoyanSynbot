@@ -78,8 +78,8 @@ class ServiceUpdate(BaseModel):
     category: Optional[str] = None
     base_price: Optional[float] = Field(None, ge=0)
     is_active: Optional[bool] = None
-    # who bills it: "UROLOGY" (urology's own bill and books, 22 Dec 2026) or "" for Royan
-    company: Optional[str] = Field(None, pattern="^(UROLOGY)?$")
+    # who bills it: a company code from Settings › Hospital identity (e.g. the urology clinic), or "" for the main company
+    company: Optional[str] = Field(None, pattern="^([A-Z][A-Z0-9_]{1,19})?$")
 
 
 class PatientInsuranceCreate(BaseModel):
@@ -242,7 +242,7 @@ def list_services(
     category: Optional[str] = Query(None),
     q: Optional[str] = Query(None),
     limit: int = Query(500, ge=1, le=2000),
-    company: Optional[str] = Query(None, pattern="^UROLOGY$", description="only the services a company bills (urology's own)"),
+    company: Optional[str] = Query(None, pattern="^[A-Z][A-Z0-9_]{1,19}$", description="only the services a company bills (urology's own)"),
     user=Depends(verify_jwt),
 ):
     """The service catalogue, with a count of negotiated payer rates per row.
@@ -446,8 +446,11 @@ def update_service(service_id: int, payload: ServiceUpdate, user=Depends(verify_
         raise HTTPException(status_code=422, detail="No fields to update")
     if "company" in updates:
         updates["company"] = updates["company"] or None
+        from src.services import companies as _co
+        if updates["company"] and updates["company"] not in _co.codes():
+            raise HTTPException(status_code=422, detail=f"No company {updates['company']} in Settings › Hospital identity")
         require_prices(user)
-    elif not (existing.data[0].get("company") == "UROLOGY" and urology_prices(user)):
+    elif not (existing.data[0].get("company") == _uro_company() and urology_prices(user)):
         require_prices(user)
 
     try:
@@ -1765,3 +1768,9 @@ def complete_sign_request(request_id: int, payload: SignRequestComplete, user=De
     _sign_q("UPDATE royan_signature_requests SET status = 'signed', signature_url = %s, signed_at = now() WHERE id = %s RETURNING id",
             (url, request_id))
     return {"ok": True, "signature_url": url}
+
+
+def _uro_company() -> str:
+    """The company that runs the urology clinic: its own services are priced by whoever has the Urology department."""
+    from src.services import companies
+    return companies.running("urology")

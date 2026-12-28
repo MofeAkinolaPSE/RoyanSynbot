@@ -1831,8 +1831,8 @@ export const api = {
       getInvoice: (billId: string | number, visit = false, soFar = true) =>
         fetchRaw<any>('/billing_hospital/bills/' + billId + '/invoice?visit=' + visit + '&so_far=' + soFar),
       /** The visit's unpaid bills joined into one, to take one payment on. */
-      oneBillForVisit: (encounterId: number | string, entity = 'ROYAN') =>
-        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/one-bill?entity=' + entity, 'POST', {}),
+      oneBillForVisit: (encounterId: number | string, entity?: string) =>     // no company: the main one
+        sendJson<any>('/billing_hospital/encounters/' + encounterId + '/one-bill' + (entity ? '?entity=' + entity : ''), 'POST', {}),
       /** Only some items are paid for now: they get a bill of their own, the rest stay to pay on another. */
       splitBill: (id: string, itemIds: number[]) => sendJson<{ bill: any; rest: any | null }>('/billing_hospital/bills/' + id + '/split', 'POST', { item_ids: itemIds }),
       recordPayment: (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/bills/' + id + '/payment', 'POST', {
@@ -1870,9 +1870,9 @@ export const api = {
       },
       updateClaim: (id: string, p: Record<string, any>) => sendJson<any>('/billing_hospital/claims/' + id, 'PATCH', p),
       /** HMO month-end claims (22 Dec 2026): each HMO's month, one HMO's schedule, mark it sent, take it back. */
-      hmoMonth: (month: string, entity: string) => fetchRaw<any>(`/billing_hospital/hmo-month?month=${month}&entity=${entity}`),
-      hmoMonthLines: (hmoId: number, month: string, entity: string) =>
-        fetchRaw<any>(`/billing_hospital/hmo-month/${hmoId}?month=${month}&entity=${entity}`),
+      hmoMonth: (month: string, entity?: string) => fetchRaw<any>(`/billing_hospital/hmo-month?month=${month}${entity ? `&entity=${entity}` : ""}`),
+      hmoMonthLines: (hmoId: number, month: string, entity?: string) =>
+        fetchRaw<any>(`/billing_hospital/hmo-month/${hmoId}?month=${month}${entity ? `&entity=${entity}` : ""}`),
       hmoMonthSend: (hmoId: number, p: { month: string; entity: string; include_unsigned: boolean; note?: string }) =>
         sendJson<any>(`/billing_hospital/hmo-month/${hmoId}/send`, 'POST', p),
       hmoMonthTakeBack: (hmoId: number, p: { month: string; entity: string; reason: string }) =>
@@ -2121,7 +2121,7 @@ export const api = {
         fetchRaw<any>('/coverage/hmos/' + hmo_id + '/plans' + (activeOnly ? '' : '?active_only=false')),
       createPlan: (hmo_id: number | string, p: Record<string, any>) =>
         sendJson<any>('/coverage/hmos/' + hmo_id + '/plans', 'POST', p),
-      services: (params?: { category?: string; q?: string; limit?: number; company?: 'UROLOGY' } | string) => {
+      services: (params?: { category?: string; q?: string; limit?: number; company?: string } | string) => {
         // Legacy call sites passed a bare category string.
         const p = typeof params === 'string' ? { category: params } : (params ?? {});
         const qs = new URLSearchParams();

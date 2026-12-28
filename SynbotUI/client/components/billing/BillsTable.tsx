@@ -96,7 +96,7 @@ const PAYER: Record<string, string> = { hmo: "HMO", staff: "RHS", private: "Priv
 export function byVisit(bills: any[]): any[] {
   const groups = new Map<string, any[]>();
   for (const b of bills) {
-    const k = b.encounter_id ? `e${b.encounter_id}:${b.entity ?? "ROYAN"}` : `b${b.id}`;
+    const k = b.encounter_id ? `e${b.encounter_id}:${b.entity ?? ""}` : `b${b.id}`;
     groups.set(k, [...(groups.get(k) ?? []), b]);
   }
   return Array.from(groups.values()).map((all) => {

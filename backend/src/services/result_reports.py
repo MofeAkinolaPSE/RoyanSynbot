@@ -17,6 +17,7 @@ import re
 from typing import Any, Dict, Iterable, List, Optional
 
 from src.fin.db import q, q1, tx
+from src.services import companies as _companies
 
 LAGOS = dt.timezone(dt.timedelta(hours=1))
 NOTE = "Assay result should be interpreted only in the context of other laboratory finding and the total clinical status of the patient."
@@ -322,7 +323,7 @@ def lab_report(order_ids: List[int], show_names: bool = False) -> Dict[str, Any]
     signers = _with_signatures([{**p, "show_name": True} for p in signatories[:3]]) if show_names else []
     got = [x for x in received if x]
     return {
-        "kind": "lab", "company": "ROYAN",
+        "kind": "lab", "company": _companies.main_code(),
         **head,
         "sample_received": _when(min(got)) if got else None,
         "request_no": ", ".join(str(o["id"]) for o in orders),

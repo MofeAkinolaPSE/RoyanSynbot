@@ -14,7 +14,10 @@ from typing import Any, Dict, List
 from src.fin.db import q, q1, tx
 
 CLINIC = "Urology"
-ENTITY = "UROLOGY"
+def _uro() -> str:
+    """The company that runs the urology clinic (Settings › Hospital identity). A company code (A-Z, 0-9, _), safe in SQL text."""
+    from src.services import companies
+    return companies.running("urology")
 NOT_SEEN = ("patient_registered", "triaged", "nurse_assessment", "called")
 WITH_DOCTOR = ("consulting",)
 RESULTS = ("lab_ordered", "awaiting_results")
@@ -31,7 +34,7 @@ def visits(conn) -> List[Dict[str, Any]]:
         SELECT e.id, e.queue_number, e.status, e.created_at, e.visit_purpose, e.chief_complaint, e.payer_type, e.bed_id,
                e.clinic_specialty, COALESCE(s.full_name, e.consulting_doctor) AS doctor_name,
                p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.gender, p.date_of_birth, p.phone,
-               COALESCE(p.registered_entity, 'ROYAN') AS registered_entity, h.name AS hmo_name,
+               COALESCE(p.registered_entity, royan_main_company()) AS registered_entity, h.name AS hmo_name,
                COALESCE(m.billed, 0) AS billed, COALESCE(m.paid, 0) AS paid, COALESCE(m.bills, 0) AS bills
         FROM royan_encounters e
         JOIN royan_patients p ON p.id = e.patient_id
@@ -41,7 +44,7 @@ def visits(conn) -> List[Dict[str, Any]]:
             SELECT count(*) AS bills, SUM(b.subtotal - COALESCE(b.discount, 0)) AS billed,
                    SUM((SELECT COALESCE(SUM(y.amount), 0) FROM royan_payments y
                         WHERE y.billing_id = b.id AND COALESCE(y.status, 'posted') <> 'void')) AS paid
-            FROM royan_billing b WHERE b.encounter_id = e.id AND b.entity = 'UROLOGY' AND b.status <> 'void'
+            FROM royan_billing b WHERE b.encounter_id = e.id AND b.entity = '{_uro()}' AND b.status <> 'void'
         ) m ON TRUE
         WHERE e.clinic_specialty ILIKE 'urolog%%' AND e.external_source IS NULL
           AND ((e.created_at AT TIME ZONE 'Africa/Lagos')::date = {_TODAY}
@@ -53,16 +56,16 @@ def money(conn) -> Dict[str, float]:
     """Urology's bills today: billed, taken (receipts today on urology bills) and what is still owed on its open bills."""
     r = q1(conn, f"""
         SELECT (SELECT COALESCE(SUM(subtotal - COALESCE(discount, 0)), 0) FROM royan_billing
-                 WHERE entity = 'UROLOGY' AND status <> 'void' AND external_source IS NULL
+                 WHERE entity = '{_uro()}' AND status <> 'void' AND external_source IS NULL
                    AND (billed_at AT TIME ZONE 'Africa/Lagos')::date = {_TODAY}) AS billed_today,
                (SELECT COALESCE(SUM(y.amount), 0) FROM royan_payments y JOIN royan_billing b ON b.id = y.billing_id
-                 WHERE b.entity = 'UROLOGY' AND COALESCE(y.status, 'posted') <> 'void' AND y.payment_method NOT IN ('waiver', 'hmo')
+                 WHERE b.entity = '{_uro()}' AND COALESCE(y.status, 'posted') <> 'void' AND y.payment_method NOT IN ('waiver', 'hmo')
                    AND (y.received_at AT TIME ZONE 'Africa/Lagos')::date = {_TODAY}) AS taken_today,
                (SELECT COALESCE(SUM(GREATEST(COALESCE(b.patient_balance, 0) - COALESCE((SELECT SUM(y.amount) FROM royan_payments y
                         WHERE y.billing_id = b.id AND COALESCE(y.status, 'posted') <> 'void'), 0), 0)), 0)
-                  FROM royan_billing b WHERE b.entity = 'UROLOGY' AND b.status IN ('pending', 'partial')
+                  FROM royan_billing b WHERE b.entity = '{_uro()}' AND b.status IN ('pending', 'partial')
                    AND b.external_source IS NULL) AS owed,
-               (SELECT count(*) FROM royan_billing WHERE entity = 'UROLOGY' AND status IN ('pending', 'partial')
+               (SELECT count(*) FROM royan_billing WHERE entity = '{_uro()}' AND status IN ('pending', 'partial')
                    AND external_source IS NULL) AS open_bills""")
     return {k: _n(v) for k, v in (r or {}).items()}
 

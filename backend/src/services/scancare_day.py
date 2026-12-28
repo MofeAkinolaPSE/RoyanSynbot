@@ -24,6 +24,8 @@ def _sum(rows: List[Dict[str, Any]], by: str, amount: str, extra: Optional[str] 
 
 def report(date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
     rng = (date_from, date_to)
+    from src.services import companies
+    img = companies.running("imaging")     # a company code (A-Z, 0-9, _ only: migration 376), safe in the SQL text
     with tx() as conn:
         sales = q(conn, f"""
             SELECT i.id, b.id AS bill_id, b.bill_number, b.billed_at, b.billed_by, b.status, p.mrn, p.first_name || ' ' || p.last_name AS patient,
@@ -39,7 +41,7 @@ def report(date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
             LEFT JOIN royan_radiology_orders o ON i.source = 'radiology_order' AND o.id::text = i.source_id
             LEFT JOIN royan_lab_orders l ON i.source = 'lab_order' AND l.id::text = i.source_id
             LEFT JOIN scancare_referrers f ON f.id = COALESCE(o.referrer_id, l.referrer_id)
-            WHERE b.entity = 'SCANCARE' AND b.status <> 'void' AND b.external_source IS NULL AND {_DAY.format('b.billed_at')} BETWEEN %s AND %s
+            WHERE b.entity = '{img}' AND b.status <> 'void' AND b.external_source IS NULL AND {_DAY.format('b.billed_at')} BETWEEN %s AND %s
             ORDER BY b.billed_at, b.id, i.id""", rng)
         bills = q1(conn, f"""
             SELECT COUNT(*) AS bills, COUNT(DISTINCT b.patient_id) AS clients, COALESCE(SUM(b.subtotal), 0) AS sold, COALESCE(SUM(b.discount), 0) AS discount,
@@ -47,12 +49,12 @@ def report(date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
                    COALESCE(SUM(GREATEST(b.patient_balance - COALESCE(x.paid, 0), 0)) FILTER (WHERE b.status NOT IN ('waived', 'written_off')), 0) AS owing
             FROM royan_billing b LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM royan_payments
                  WHERE billing_id = b.id AND COALESCE(status, 'posted') <> 'void') x ON TRUE
-            WHERE b.entity = 'SCANCARE' AND b.status <> 'void' AND b.external_source IS NULL AND {_DAY.format('b.billed_at')} BETWEEN %s AND %s""", rng)
+            WHERE b.entity = '{img}' AND b.status <> 'void' AND b.external_source IS NULL AND {_DAY.format('b.billed_at')} BETWEEN %s AND %s""", rng)
         money = q(conn, f"""
             SELECT y.id, y.receipt_number, y.received_at, y.received_by, y.amount, y.payment_method, y.reference, b.bill_number, p.mrn,
                    p.first_name || ' ' || p.last_name AS patient, {_DAY.format('b.billed_at')} < %s AS older_bill
             FROM royan_payments y JOIN royan_billing b ON b.id = y.billing_id LEFT JOIN royan_patients p ON p.id = y.patient_id
-            WHERE b.entity = 'SCANCARE' AND COALESCE(y.status, 'posted') <> 'void' AND y.external_source IS NULL
+            WHERE b.entity = '{img}' AND COALESCE(y.status, 'posted') <> 'void' AND y.external_source IS NULL
               AND y.payment_method NOT IN ('waiver', 'hmo') AND {_DAY.format('y.received_at')} BETWEEN %s AND %s
             ORDER BY y.received_at, y.id""", (date_from, *rng))
         work = q1(conn, f"""
@@ -60,7 +62,7 @@ def report(date_from: dt.date, date_to: dt.date) -> Dict[str, Any]:
                    COUNT(*) FILTER (WHERE {_DAY.format('reported_at')} BETWEEN %s AND %s) AS reported
             FROM royan_radiology_orders WHERE external_source IS NULL""", rng * 2)
         voided = q1(conn, f"""SELECT COUNT(*) AS n, COALESCE(SUM(subtotal), 0) AS amount FROM royan_billing
-                              WHERE entity = 'SCANCARE' AND status = 'void' AND COALESCE(void_reason, '') NOT ILIKE ALL (ARRAY['Revised:%%', 'Joined into%%'])
+                              WHERE entity = '{img}' AND status = 'void' AND COALESCE(void_reason, '') NOT ILIKE ALL (ARRAY['Revised:%%', 'Joined into%%'])
                                 AND external_source IS NULL AND {_DAY.format('voided_at')} BETWEEN %s AND %s""", rng)
     from src.routers.billing_hospital import _people
     people = _people(list({r["billed_by"] for r in sales} | {r["received_by"] for r in money}))

@@ -9,6 +9,7 @@
  *   ReferringDoctors   the doctors (with bank details), each doctor's dues for a period, Mark paid, the rate
  */
 import { Mrn } from "@/components/shared/Mrn";
+import { CompanyTag } from "@/lib/identity";
 import { RemoveFromRecordButton, useCanRemoveRecords } from "@/components/patient/RemoveFromRecord";
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -271,7 +272,7 @@ export function ReferredPatients() {
                 <TableRow key={`${r.kind}-${r.order_id}`}>
                   <TableCell>
                     <div className="text-sm font-medium">{r.patient_name || "—"}</div>
-                    <div className="font-mono text-xs text-muted-foreground"><Mrn v={r.mrn} />{r.registered_entity === "SCANCARE" && <span className="ml-1.5 rounded bg-primary/10 px-1 font-sans text-[10px] text-primary">Scancare reg.</span>}</div>
+                    <div className="font-mono text-xs text-muted-foreground"><Mrn v={r.mrn} /><CompanyTag code={r.registered_entity}>{(n) => <span className="ml-1.5 rounded bg-primary/10 px-1 font-sans text-[10px] text-primary">{n} reg.</span>}</CompanyTag></div>
                   </TableCell>
                   <TableCell className="text-xs">{r.test_name || r.modality}<div className="text-muted-foreground">{fmtDate(r.ordered_at)}</div></TableCell>
                   <TableCell className="text-xs">

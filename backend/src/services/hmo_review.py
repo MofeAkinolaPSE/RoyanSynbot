@@ -248,7 +248,7 @@ def off_price(encounter_id: int) -> List[Dict[str, Any]]:
     out = []
     with tx() as conn:
         enc = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id=%s", (encounter_id,))
-        for bid in [b for ent in ("ROYAN", "UROLOGY") for b in _joinable(conn, encounter_id, ent)] if enc else []:
+        for bid in [b for ent in _hmo_companies() for b in _joinable(conn, encounter_id, ent)] if enc else []:
             rows = q(conn, "SELECT * FROM royan_bill_items WHERE billing_id=%s ORDER BY id", (bid,))
             was = [_f(r["unit_price"]) for r in rows]
             lines = [{"description": r["description"], "now": w, "hmo_price": _f(r["unit_price"])}
@@ -281,10 +281,10 @@ def price_sweep() -> int:
     with tx() as conn:
         visits = [int(r["encounter_id"]) for r in q(conn, """
             SELECT DISTINCT b.encounter_id FROM royan_billing b JOIN royan_encounters e ON e.id = b.encounter_id
-            WHERE b.external_source IS NULL AND b.entity IN ('ROYAN', 'UROLOGY') AND b.status IN ('pending', 'disputed') AND b.billed_at > now() - interval '60 days'
+            WHERE b.external_source IS NULL AND b.entity = ANY(%s) AND b.status IN ('pending', 'disputed') AND b.billed_at > now() - interval '60 days'
               AND b.billed_at < now() - interval '2 minutes' AND e.external_source IS NULL
               AND (e.payer_type IN ('hmo', 'staff') OR EXISTS (SELECT 1 FROM royan_patient_insurance i WHERE i.patient_id = e.patient_id AND i.is_primary AND i.status = 'active'))
-              AND NOT EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void')""")]
+              AND NOT EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void')""", (_hmo_companies(),))]
     n = 0
     for eid in visits:
         try:
@@ -310,3 +310,9 @@ def open_requests() -> List[Dict[str, Any]]:
                           JOIN royan_patients p ON p.id=b.patient_id
                           LEFT JOIN royan_hmos h ON h.id::text = b.hmo_id::text
                           WHERE i.hmo_approval_status='requested' ORDER BY i.hmo_approval_requested_at""")
+
+
+def _hmo_companies() -> List[str]:
+    """The companies whose bills follow the HMO's cover and prices (Settings › Hospital identity; Scancare keeps its own)."""
+    from src.services import companies
+    return [c for c in companies.codes() if companies.has(c, "follows_hmo_cover")]

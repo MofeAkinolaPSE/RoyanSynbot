@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.fin.db import q, tx
+from src.services import companies as _companies
 
 # A bill nothing has happened to yet, all of it the patient's to pay (an HMO's lines and claims are left where they are).
 _UNTOUCHED = """(b.status = 'pending' AND COALESCE(b.discount, 0) = 0 AND COALESCE(b.discount_status, 'none') <> 'pending' AND COALESCE(b.hmo_covered, 0) = 0
@@ -12,16 +13,16 @@ _UNTOUCHED = """(b.status = 'pending' AND COALESCE(b.discount, 0) = 0 AND COALES
                    AND NOT EXISTS (SELECT 1 FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void'))"""
 _OPEN = f"""SELECT b.id, b.bill_number, b.patient_id, b.stage, {_UNTOUCHED} AS untouched
            FROM royan_billing b
-           WHERE b.encounter_id = %s AND COALESCE(b.entity, 'ROYAN') = %s AND b.external_source IS NULL AND b.status IN ('pending', 'partial')
+           WHERE b.encounter_id = %s AND COALESCE(b.entity, royan_main_company()) = %s AND b.external_source IS NULL AND b.status IN ('pending', 'partial')
              AND b.patient_balance - COALESCE((SELECT SUM(p.amount) FROM royan_payments p WHERE p.billing_id = b.id AND COALESCE(p.status, 'posted') <> 'void'), 0) > 0.009
            ORDER BY b.id"""
 
 
-def join(encounter_id: int, entity: str, user: Dict[str, Any]) -> Tuple[Optional[int], List[str]]:
+def join(encounter_id: int, entity: Optional[str], user: Dict[str, Any]) -> Tuple[Optional[int], List[str]]:
     """The bill to take money on, and the bills joined into it (none when there was only one to collect)."""
     from src.routers import billing_hospital as bh
     with tx() as conn:
-        rows = q(conn, _OPEN, (encounter_id, entity))
+        rows = q(conn, _OPEN, (encounter_id, entity or _companies.main_code()))
         mine = [r for r in rows if r["untouched"]]
         items = q(conn, "SELECT * FROM royan_bill_items WHERE billing_id = ANY(%s) ORDER BY billing_id, id", ([r["id"] for r in mine],))
     if len(mine) < 2:
@@ -64,7 +65,7 @@ def split(bill_id: int, item_ids: List[int], user: Dict[str, Any]) -> Tuple[int,
         # the desk's fees keep the bill the doctor waits for; drugs and tests never hold the patient from the doctor
         stage = "services" if b["stage"] == "registration" and not any(i["category"] in _DESK or i["source"] in _DESK for i in part) else b["stage"]
         new = bh.create_coverage_bill(b["encounter_id"], int(b["patient_id"]), [bh.line_again(i) for i in part], user,
-                                      entity=b["entity"] or "ROYAN", stage=stage, notes=notes)["bill"]["id"]
+                                      entity=b["entity"] or _companies.main_code(), stage=stage, notes=notes)["bill"]["id"]
         bh._lines_moved([int(i["id"]) for i in part], new)
         made.append(new)
     return made[0], made[1]

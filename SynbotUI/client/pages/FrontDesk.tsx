@@ -1,4 +1,5 @@
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
+import { CompanyTag } from "@/lib/identity";
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
 import { lineAmount, NoRegistrationTick, registrationLine, TakeOffRegistration } from "@/components/frontdesk/RegistrationFee";
 import { CardRenewalPrompt } from "@/components/shared/PatientCard";
@@ -761,7 +762,7 @@ export default function FrontDesk() {
                     <div className="space-y-0.5 text-xs">
                       {(quote.lines ?? []).map((l: any, i: number) => (
                         <div key={i} className={cn("flex justify-between", noReg && l.source === "registration" && "text-muted-foreground line-through")}>
-                          <span>{l.description}{l.source === "registration" ? " (new patient)" : ""}{l.entity === "SCANCARE" ? " · ScanCare bill" : ""}{l.not_covered ? " · not covered, the patient pays" : ""}</span>
+                          <span>{l.description}{l.source === "registration" ? " (new patient)" : ""}<CompanyTag code={l.entity}>{(n) => ` · ${n} bill`}</CompanyTag>{l.not_covered ? " · not covered, the patient pays" : ""}</span>
                           <span>₦{Number(l.amount).toLocaleString()}</span>
                         </div>
                       ))}

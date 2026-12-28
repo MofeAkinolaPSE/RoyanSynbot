@@ -73,7 +73,7 @@ def list_encounter_charges(encounter_id: int, user=Depends(verify_jwt)):
 
 
 @router.post("/encounters/{encounter_id}/one-bill", status_code=201)
-def one_bill_for_visit(encounter_id: int, entity: str = Query("ROYAN"), user=Depends(require_role("admin", "finance", "management", "cashier"))):
+def one_bill_for_visit(encounter_id: int, entity: Optional[str] = Query(None), user=Depends(require_role("admin", "finance", "management", "cashier"))):
     """The visit's unpaid bills joined into one before the money is taken: one payment, one receipt, one invoice."""
     from src.services import visit_bill
     bill_id, joined = visit_bill.join(encounter_id, entity, user)
@@ -254,7 +254,7 @@ def add_visit_services(encounter_id: int, payload: VisitServicesAdd, user=Depend
     away, so the cashier has them; an admitted patient's join the stay. One with no price waits at the cashier for it."""
     from src.fin.db import q1 as _q1, tx as _tx
     from src.services import cashier_list
-    from src.services.stage_billing import unbilled_order_items
+    from src.services.stage_billing import main_company, unbilled_order_items
     if any(s.unit_price is not None for s in payload.services):      # a price typed instead of the list's
         from src.services.grants import require_prices
         require_prices(user)
@@ -263,7 +263,7 @@ def add_visit_services(encounter_id: int, payload: VisitServicesAdd, user=Depend
             ids = cashier_list.add_services(conn, encounter_id, [s.model_dump() for s in payload.services], user.get("sub") or "staff")
             enc = _q1(conn, "SELECT patient_id, encounter_type, bed_id FROM royan_encounters WHERE id = %s", (encounter_id,))
             mine = {str(i) for i in ids}
-            items = [i for i in unbilled_order_items(conn, encounter_id)["ROYAN"] if i["source"] == "inpatient_line" and i["source_id"] in mine]
+            items = [i for i in unbilled_order_items(conn, encounter_id)[main_company()] if i["source"] == "inpatient_line" and i["source_id"] in mine]
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     audit_event("clinic_services_added", {"encounter_id": encounter_id, "services": [i["description"] for i in items],

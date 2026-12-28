@@ -161,7 +161,7 @@ def patient_hope_ledger(conn, patient_id: int, f: dt.date, t: dt.date) -> Dict[s
                                                  AND amount <= 50000000 AND received_at::date < %s),0) AS b""",
                           (patient_id, f, patient_id, f))["b"])
     lines = q(conn, """SELECT billed_at::date AS date, bill_number AS reference, 'SJ' AS jrnl,
-                              CASE COALESCE(entity,'ROYAN') WHEN 'SCANCARE' THEN 'Scancare bill' WHEN 'UROLOGY' THEN 'Urology bill' ELSE 'Hospital bill' END
+                              __BILL_LABEL__
                                 || CASE WHEN external_source='hope' THEN ' (Hope)' ELSE '' END AS description,
                               patient_balance AS debit, NULL::numeric AS credit
                        FROM royan_billing WHERE patient_id=%s AND status <> 'void' AND billed_at::date BETWEEN %s AND %s
@@ -171,7 +171,7 @@ def patient_hope_ledger(conn, patient_id: int, f: dt.date, t: dt.date) -> Dict[s
                        FROM royan_payments p LEFT JOIN royan_billing b ON b.id=p.billing_id
                        WHERE p.patient_id=%s AND COALESCE(p.status,'posted') <> 'void' AND p.amount <= 50000000
                          AND p.received_at::date BETWEEN %s AND %s
-                       ORDER BY 1, 3 DESC""", (patient_id, f, t, p["name"], patient_id, f, t))
+                       ORDER BY 1, 3 DESC""".replace("__BILL_LABEL__", _bill_label_sql()), (patient_id, f, t, p["name"], patient_id, f, t))
     rows: List[Dict[str, Any]] = []
     _blocks(rows, [{"id": p["id"], "code": p["mrn"] or str(p["id"]), "name": p["name"]}], {p["id"]: lines}, {p["id"]: opening}, f, t)
     return {"date_from": f, "date_to": t, "rows": rows, "customers": 1}
@@ -207,3 +207,13 @@ def vendor_ledger(conn, entity_id: str, f: dt.date, t: dt.date, *, supplier_id: 
     rows: List[Dict[str, Any]] = []
     _blocks(rows, parties, lines, opening, f, t)
     return {"date_from": f, "date_to": t, "rows": rows, "vendors": len(parties)}
+
+
+def _bill_label_sql() -> str:
+    """How a bill is named on the patient's Sage-style ledger: "Scancare bill", "Urology bill", or "Hospital bill" for
+    the main company, from the companies list. Codes are A-Z, 0-9 and _ (migration 376); names are quoted."""
+    from src.services import companies
+    main = companies.main()["code"]
+    whens = " ".join("WHEN '%s' THEN '%s'" % (c["code"], (c["short_name"] + " bill").replace("'", "''").replace("%", "%%"))
+                     for c in companies.rows() if not c["is_main"])
+    return f"CASE COALESCE(entity,'{main}') {whens} ELSE 'Hospital bill' END" if whens else "'Hospital bill'"

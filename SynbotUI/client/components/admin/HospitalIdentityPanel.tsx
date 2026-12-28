@@ -12,10 +12,18 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { identityApi, useIdentity, type Company, type Identity } from "@/lib/identity";
 
 const LOGO_MAX = 300 * 1024;
+// How each company works (377_company_features): Roy follows these instead of the company's code.
+const FEATURES: { key: "patient_card" | "follows_hmo_cover" | "cashier_edits" | "hmo_receipt_signature"; label: string; help: string }[] = [
+  { key: "patient_card", label: "Takes the patient's card", help: "Its bills can be paid from the patient card, and the card shows on its invoices." },
+  { key: "follows_hmo_cover", label: "Follows HMO cover and prices", help: "An HMO patient's cover and HMO prices apply to its bills. Off: it keeps its own prices." },
+  { key: "cashier_edits", label: "Cashier can change its bills", help: "The cashier can add services, change prices and remove lines on its bills." },
+  { key: "hmo_receipt_signature", label: "HMO patients sign the receipt", help: "Its receipts carry a line for an HMO patient's signature." },
+];
 const KIND: Record<string, string> = { hospital: "Hospital", diagnostics: "Diagnostics", clinic: "Clinic", pharmacy: "Pharmacy", other: "Other" };
 
 export function HospitalIdentityPanel() {
@@ -107,6 +115,7 @@ function CompanyRow({ c, all, open, onToggle, onSaved }: {
       onSaved(await identityApi.saveCompany(c.code, {
         name: f.name, letterhead_name: f.letterhead_name, short_name: f.short_name, address: f.address,
         contacts: f.contactsText.split("\n").map((x) => x.trim()).filter(Boolean), logo: f.logo ?? "", colour: f.colour ?? "",
+        ...Object.fromEntries(FEATURES.map((x) => [x.key, !!f[x.key]])),
       }));
       toast.success("Saved", { description: `${f.name}: its papers print these details now.` });
     } catch (e: any) {
@@ -152,6 +161,17 @@ function CompanyRow({ c, all, open, onToggle, onSaved }: {
               <input type="color" value={f.colour || "#0A1F45"} onChange={(e) => set("colour", e.target.value.toUpperCase())}
                 className="h-8 w-10 cursor-pointer rounded border border-border bg-background" aria-label="Colour of its printed headings" />
               <span className="text-xs text-muted-foreground">Colour of its printed headings {f.colour ? `(${f.colour})` : ""}</span>
+            </div>
+          </div>
+          <div className="space-y-2 sm:col-span-2">
+            <Label>How it works</Label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {FEATURES.map((x) => (
+                <label key={x.key} className="flex items-start gap-3 rounded-md border border-border p-2">
+                  <Switch checked={!!f[x.key]} onCheckedChange={(v) => set(x.key, v)} aria-label={x.label} />
+                  <span className="min-w-0"><span className="block text-sm text-foreground">{x.label}</span><span className="block text-xs text-muted-foreground">{x.help}</span></span>
+                </label>
+              ))}
             </div>
           </div>
           <div className="sm:col-span-2">

@@ -113,10 +113,10 @@ def rooms_of(conn, encounter_ids: List[int]) -> Dict[int, Dict[str, Any]]:
 
 def unbilled(conn, encounter_id: int, every: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """What this stay has run up that is on no bill yet, by company (Royan, Scancare)."""
-    from src.services.stage_billing import not_charged, unbilled_order_items
+    from src.services.stage_billing import main_company, not_charged, unbilled_order_items
     from src.services.bill_left_off import without
     if not_charged(conn, encounter_id):
-        return {"ROYAN": [], "SCANCARE": [], "UROLOGY": []}
+        return unbilled_order_items(conn, encounter_id, every)      # nothing charged: every company's list is empty
     groups, stay = unbilled_order_items(conn, encounter_id, every), []
     room = _room(conn, encounter_id)
     if room and room["nights"] > room["billed"]:
@@ -128,7 +128,8 @@ def unbilled(conn, encounter_id: int, every: bool = False) -> Dict[str, List[Dic
     stay = without(conn, encounter_id, stay, every)
     if stay:
         visit = q1(conn, "SELECT id, patient_id FROM royan_encounters WHERE id = %s", (encounter_id,)) or {}
-        groups["ROYAN"] = _at_visit_prices(conn, visit, stay) + groups["ROYAN"]
+        main = main_company()
+        groups[main] = _at_visit_prices(conn, visit, stay) + groups.get(main, [])
     return groups
 
 
@@ -334,11 +335,12 @@ def paid_on_stay(encounter_id: int, payments: List[Dict[str, Any]], on_card: flo
             "balance": round(max(outstanding - on_card, 0), 2), "left": round(max(on_card - outstanding, 0), 2)}
 
 
-def open_items(encounter_id: int, entity: str = "ROYAN") -> List[Dict[str, Any]]:
+def open_items(encounter_id: int, entity: Optional[str] = None) -> List[Dict[str, Any]]:
     """What the stay has used that is on no bill yet, for the printed invoice."""
+    from src.services.stage_billing import main_company
     with tx() as conn:
         return [{k: i.get(k) for k in ("description", "category", "quantity", "unit_price", "source", "source_id", "service_code", "service_id", "not_covered", "patient_pays")}
-                for i in unbilled(conn, encounter_id).get(entity, [])]
+                for i in unbilled(conn, encounter_id).get(entity or main_company(), [])]
 
 
 def rest_of_stay(encounter_id: int, bill_id: int) -> Optional[Dict[str, Any]]:
