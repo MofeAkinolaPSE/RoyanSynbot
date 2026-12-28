@@ -107,7 +107,7 @@ def assign_clinician(
             cur.execute(
                 """
                 UPDATE public.royan_encounters
-                SET consulting_doctor_id = %s,
+                SET doctor_id = %s,
                     consulting_doctor = COALESCE(%s, consulting_doctor),
                     status = 'consulting',
                     updated_at = now()
