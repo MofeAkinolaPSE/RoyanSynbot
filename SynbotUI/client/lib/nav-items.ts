@@ -264,6 +264,7 @@ const PAGES: NavItem[] = [
     children: [
       { label: "Dispensing",      href: "/hospital/pharmacy", roles: ["admin", "ops", "nurse", "doctor", "pharmacist", "management"] },
       { label: "Inventory",       href: "/hospital/pharmacy/inventory" },
+      { label: "Sales returns",   href: "/hospital/pharmacy/returns", roles: ["admin", "pharmacist", "management", "ops", "store"] },
       { label: "Quality Control", href: "/quality-control", roles: ["admin", "ops", "pharmacist", "management", "quality_assurance"] },
     ],
   },
