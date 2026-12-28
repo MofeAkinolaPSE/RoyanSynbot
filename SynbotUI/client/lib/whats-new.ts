@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28", title: "Change a drug's expiry date from its Detail tab", roles: ["pharmacist", "admin", "management"], href: "/hospital/pharmacy/inventory", guide: "expiry-dates",
+    body: "Open any drug in Inventory: the Detail tab now has Expiry dates, every batch on the shelf with its quantity and date (red when past, amber within 90 days or with none). Press Change expiry beside a batch, type the date on the pack and Save. The pharmacy, the stores and Roy Books follow." },
   { date: "2026-12-26.4", title: "Several lab results on one page", roles: ["lab", "doctor", "nurse", "receptionist", "admin"], href: "/hospital/lab",
     body: "In the lab, a patient with two or more finished results has Print N results together under Tests on this visit: one report with all of them, ready to print. Or open any result with View report: under the toolbar, Print on the same page lists the patient's other finished tests of the visit. Tick the ones to add (or All) and they print on the same A4 sheet, each under its own name and heading, so a one-line result like a pregnancy test or HbA1c no longer takes a page of its own. A test is never split across two pages." },
   { date: "2026-12-26.3", title: "Refunds: one list, started by the cashier, paid by finance", roles: ["cashier", "finance", "accountant", "admin", "management"], href: "/hospital/billing?tab=refunds", guide: "refunds",

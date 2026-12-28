@@ -1972,10 +1972,10 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "A batch shows the wrong date: Edit it",
         body:
-          "On the Stock tab, press Edit on the batch, type the date printed on the pack and Save. The pharmacy, the department stores and Roy Books all change with it.",
+          "Open the drug: on the Detail tab, Expiry dates lists every batch with its date. Press Change expiry on the batch, type the date printed on the pack and Save (Edit on the Stock tab does the same). The pharmacy, the department stores and Roy Books all change with it.",
         anchor: "inventory-stock-grid",
         action: "observe",
-        cue: "Edit is at the end of each batch row.",
+        cue: "Change expiry is beside each batch under Expiry dates.",
       },
       {
         title: "Receiving the same batch again",

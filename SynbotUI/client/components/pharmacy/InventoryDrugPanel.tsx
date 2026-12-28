@@ -193,6 +193,8 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
               </TabsList>
 
               <div className="flex-1 overflow-y-auto px-5 py-4">
+                <BatchEditDialog batch={editBatch} onClose={() => setEditBatch(null)} />
+                <BatchTakeOutDialog batch={takeOut} onClose={() => setTakeOut(null)} />
                 {/* ── Detail ── */}
                 <TabsContent value="detail" className="mt-0 space-y-3">
                   {priceBox}
@@ -207,6 +209,33 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
                         <Truck className="h-3.5 w-3.5" /> Reorder {risk.recommended_reorder_qty}
                       </Button>
                     ) : null}
+                  </section>
+
+                  {/* every batch on the shelf with its expiry, changed right here (pharmacy, 28 Dec 2026: they could not find it) */}
+                  <section className="rounded-md border p-3" data-tour-id="drug-expiry-dates">
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Expiry dates</p>
+                    {batches.length === 0 ? <p className="text-xs text-muted-foreground">No stock on the shelf.</p> : (
+                      <div className="divide-y">
+                        {[...batches].sort((a: any, b: any) => String(a.expiry_date ?? "9999").localeCompare(String(b.expiry_date ?? "9999"))).map((b: any) => {
+                          const days = b.expiry_date ? Math.floor((new Date(b.expiry_date).getTime() - Date.now()) / 86_400_000) : null;
+                          return (
+                            <div key={b.id} className="flex items-center gap-2 py-1.5 text-sm">
+                              <span className="min-w-0 flex-1">
+                                <span className="font-mono text-xs">{b.batch_number || "No batch number"}</span>
+                                <span className="ml-2 text-xs text-muted-foreground tabular-nums">{Number(b.quantity_on_hand ?? 0)} on hand</span>
+                              </span>
+                              <span className={cn("text-xs font-medium tabular-nums", days == null ? "text-amber-700 dark:text-amber-400"
+                                : days < 0 ? "text-red-600" : days <= 90 ? "text-amber-700 dark:text-amber-400" : "")}>
+                                {b.expiry_date ? `exp ${String(b.expiry_date).slice(0, 10)}` : "No expiry date"}
+                              </span>
+                              {canWrite && (
+                                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setEditBatch(b)}>Change expiry</Button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </section>
 
                   <section className="rounded-md border p-3 space-y-1">
@@ -235,8 +264,6 @@ export function InventoryDrugPanel({ formularyId, onClose, onReorder, initialTab
 
                 {/* ── Batches ── */}
                 <TabsContent value="batches" className="mt-0 space-y-2">
-                  <BatchEditDialog batch={editBatch} onClose={() => setEditBatch(null)} />
-                  <BatchTakeOutDialog batch={takeOut} onClose={() => setTakeOut(null)} />
                   {canWrite && <Button size="sm" className="gap-1.5" onClick={() => setTab("receive")}><Boxes className="h-4 w-4" /> Receive more</Button>}
                   {batches.length === 0 ? (
                     <p className="py-6 text-center text-xs text-muted-foreground">
