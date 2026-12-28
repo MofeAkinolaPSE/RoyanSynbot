@@ -475,6 +475,14 @@ def carry_over_undo(stay_id: int, user=Depends(require_role(*WARD_STAFF))):
     return {"ok": True, **out}
 
 
+@router.get("/awaiting-payment")
+def awaiting_payment_list(user=Depends(verify_jwt)):
+    """Discharged from a bed with money owed and not paid yet (client, 28 Dec 2026): they leave the list once paid."""
+    from src.services.stay_billing import awaiting_payment
+    rows = awaiting_payment()
+    return {"patients": rows, "count": len(rows), "total": round(sum(r["owed"] for r in rows), 2)}
+
+
 @router.get("/{ward_id}/beds")
 def list_beds(ward_id: int, user=Depends(verify_jwt)):
     result = db.table(TABLE_BEDS).select("*").eq("ward_id", ward_id).execute()
@@ -649,11 +657,10 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
             )
         owed = _outstanding_by_encounter([encounter_id]).get(encounter_id, 0.0)
         if owed > 0.009:
-            made = f"The stay is now billed ({', '.join(x['bill_number'] for x in raised)}). " if raised else ""
-            raise HTTPException(
-                status_code=409,
-                detail=f"{made}₦{owed:,.2f} is still unpaid on this stay - the patient pays at the cashier before discharge.{voided_hint(int(encounter_id))}",
-            )
+            # client, 28 Dec 2026: the bed is freed for the next admission; the bills stay and the patient waits on
+            # Awaiting payment until they pay (before, money owed stopped the discharge and the bed stayed taken)
+            from src.services.stay_billing import left_owing
+            left_owing(int(encounter_id), owed, user)
 
     # Close the linked encounter first, so the queue and the bed never disagree.
     discharged_encounter = None
@@ -698,7 +705,8 @@ def free_bed(ward_id: int, bed_id: int, payload: Optional[BedDischargeRequest] =
     audit_event("bed_freed",
                 {"ward_id": ward_id, "discharged_encounter": discharged_encounter},
                 actor_id=user.get("sub"), subject_type="bed", subject_id=str(bed_id))
-    return {"ok": True, "bed_id": bed_id, "status": "available", "discharged_encounter": discharged_encounter}
+    return {"ok": True, "bed_id": bed_id, "status": "available", "discharged_encounter": discharged_encounter,
+            "owed": round(owed, 2) if encounter_id and owed > 0.009 else 0.0}
 
 
 class BedMove(BaseModel):

@@ -26,6 +26,7 @@ import { motion } from "framer-motion";
 import { motionTransitions } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { BedWorkspacePanel } from "@/components/wards/BedWorkspacePanel";
+import { AwaitingPayment, useAwaitingPayment } from "@/components/wards/AwaitingPayment";
 import { HopeCarryOver } from "@/components/wards/HopeCarryOver";
 import { BedBadge } from "@/components/wards/wards-shared";
 
@@ -69,6 +70,7 @@ export default function WardsAndBeds() {
   const { toast } = useToast();
 
   const [tab, setTab] = useState("wards");
+  const awaiting = useAwaitingPayment();
   const [selectedWard, setSelectedWard] = useState<string>("all");
   const [createWardOpen, setCreateWardOpen] = useState(false);
   const [wardForm, setWardForm] = useState({ name: "", ward_type: "general", total_beds: 10, description: "" });
@@ -170,7 +172,10 @@ export default function WardsAndBeds() {
         <TabsList>
           <TabsTrigger value="wards">Ward Overview</TabsTrigger>
           <TabsTrigger value="beds" data-tour-id="wards-beds-tab">Bed Detail</TabsTrigger>
+          <TabsTrigger value="owing">Awaiting payment{awaiting.data?.count ? ` (${awaiting.data.count})` : ""}</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="owing" className="mt-4"><AwaitingPayment /></TabsContent>
 
         {/* Ward overview tab */}
         <TabsContent value="wards">

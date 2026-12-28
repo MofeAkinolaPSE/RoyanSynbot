@@ -411,7 +411,8 @@ def patient_owed(patient_id: int, exclude_bill: Optional[int] = None, user=Depen
     from src.fin.db import q as _q, tx as _tx
     with _tx() as conn:
         rows = _q(conn, """SELECT b.id, b.bill_number, b.billed_at, COALESCE(b.entity,'ROYAN') AS company, b.status, b.encounter_id,
-                                  b.released_at, b.patient_balance - COALESCE(p.paid,0) AS owed
+                                  b.released_at, b.patient_balance - COALESCE(p.paid,0) AS owed,
+                                  (SELECT e.discharge_owing_at IS NOT NULL FROM royan_encounters e WHERE e.id = b.encounter_id) AS left_owing
                            FROM royan_billing b
                            LEFT JOIN LATERAL (SELECT SUM(amount) paid FROM royan_payments WHERE billing_id=b.id
                                               AND COALESCE(status,'posted') <> 'void') p ON TRUE

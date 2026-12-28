@@ -1,4 +1,5 @@
 import { PayerTag } from "@/components/shared/PayerTag";
+import { AwaitingPayment } from "@/components/wards/AwaitingPayment";
 import { useEffect, useState } from "react";
 import { useFind } from "@/components/shared/FindBox";
 import { AdmissionRequestsCard } from "@/components/nursing/AdmissionRequestsCard";
@@ -81,9 +82,10 @@ export function InpatientQueue({
   const dischargeMut = useMutation({
     mutationFn: (row: any) =>
       api.hospital.wards.freeBed(String(row.ward_id), String(row.bed_id)),
-    onSuccess: () => {
-      toast({ title: "Patient discharged", description: "Encounter closed and bed freed." });
+    onSuccess: (res: any) => {
+      toast({ title: "Patient discharged", description: res?.owed > 0 ? `Bed freed. ₦${Number(res.owed).toLocaleString("en-NG", { minimumFractionDigits: 2 })} is still owed: the patient stays on Awaiting payment until they pay at the cashier.` : "Encounter closed and bed freed." });
       void qc.invalidateQueries({ queryKey: ["inpatient-queue"] });
+      void qc.invalidateQueries({ queryKey: ["wards-awaiting-payment"] });
       void qc.invalidateQueries({ queryKey: ["beds"] });
       void qc.invalidateQueries({ queryKey: ["wards"] });
     },
@@ -95,6 +97,8 @@ export function InpatientQueue({
       {!doctor && <AdmissionRequestsCard onAdmitted={(r) => setOpenAfterAdmit(Number(r.encounter_id))} />}
       {/* on the ward since before the switch: they join the list below once confirmed into their bed (client, 16 Dec 2026) */}
       {!doctor && <HopeCarryOver />}
+      {/* discharged before paying: their beds are free, they stay here until they pay (client, 28 Dec 2026) */}
+      {!doctor && <AwaitingPayment compact />}
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline" className="gap-1.5">
           <BedDouble className="h-3 w-3" /> {rows.length} admitted

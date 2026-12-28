@@ -32,7 +32,7 @@ export function OwedBanner({ patientId, excludeBillId, label = "Still owing from
               ? <button type="button" className="font-mono underline" onClick={() => onOpenBill(b.id)}>{b.bill_number}</button>
               : <span className="font-mono">{b.bill_number}</span>}
             {" "}· {new Date(b.billed_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
-            {b.company === "SCANCARE" ? " · Scancare" : ""} · {naira(b.owed)} owing{b.status === "partial" ? " (part paid)" : ""}
+            {b.company === "SCANCARE" ? " · Scancare" : ""} · {naira(b.owed)} owing{b.status === "partial" ? " (part paid)" : ""}{b.left_owing ? " · went home owing" : ""}
           </li>
         ))}
       </ul>

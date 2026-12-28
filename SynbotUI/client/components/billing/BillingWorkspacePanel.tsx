@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/table";
 import {
   User, ReceiptText, CreditCard, Building, Plus, ExternalLink, Loader2,
-  ShieldOff, Ban, Pencil, Printer, Percent, Undo2, Unlock, FileText, Wallet
+  ShieldOff, Ban, Pencil, Printer, Percent, Undo2, Unlock, FileText, Wallet, LogOut
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { HmoServicesCheck } from "@/components/hmo/HmoServicesCheck";
@@ -276,6 +276,18 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
     },
     onError: (e: any) => toast({ title: "Could not void and discharge", description: e.message, variant: "destructive" }),
   });
+  // the patient goes home owing: nothing is voided, the balance stays on their account (client, 28 Dec 2026)
+  const owingMut = useMutation({
+    mutationFn: (reason: string) => api.hospital.billing.dischargeOwing(bill.encounter_id, reason),
+    onSuccess: (res) => {
+      toast({ title: "Patient discharged, balance owed", description: [
+        res.owed > 0 ? `${naira(res.owed)} stays on the patient's account (${res.bills.map((b) => b.bill_number).join(", ")}).` : "Nothing was owed.",
+        res.beds_freed ? "The bed is free." : "", "The cashier, finance and management are told."].filter(Boolean).join(" ") });
+      invalidateAll();
+      void qc.invalidateQueries();
+    },
+    onError: (e: any) => toast({ title: "Could not discharge", description: e.message, variant: "destructive" }),
+  });
   const releaseMut = useMutation({
     mutationFn: (reason: string) => api.hospital.billing.releaseBill(billId, reason),
     onSuccess: () => { toast({ title: "Services released", description: "Lab, scan and pharmacy can now serve this bill; the balance stays on the patient's account." }); invalidateAll(); },
@@ -294,6 +306,10 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
   const askCancelStay = async () => {
     const reason = await askText(`Void all bills and discharge this patient?\nEvery unpaid bill on this ${stayWord} is voided and nothing on it is charged again. What was already paid stays, with its receipt. The patient is discharged${bill.inpatient ? " and the bed is freed" : ""}. The notes and the drugs given stay on the record. Give the reason.`);
     if (reason && reason.trim().length >= 3) cancelStayMut.mutate(reason.trim());
+  };
+  const askOwing = async () => {
+    const reason = await askText(`Discharge this patient with the balance owed?\nThe ${stayWord} is billed in full and the patient is discharged${bill.inpatient ? " and the bed is freed" : ""}. Nothing is voided: everything unpaid stays on the patient's account, for the cashier to take when they come back. The cashier, finance and management are told. Give the reason.`, "Will pay on the next visit");
+    if (reason && reason.trim().length >= 3) owingMut.mutate(reason.trim());
   };
   const askRelease = async () => {
     const reason = await askText("Release services on a part-paid bill?\nThe patient may go to lab / scan / pharmacy now; the balance stays on their account. Give the reason.", "Part payment accepted");
@@ -490,6 +506,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                   </Button>
                 )}
                 {canCancelStay && (
+                  <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" data-tour-id="billing-discharge-owing" disabled={owingMut.isPending} onClick={askOwing}
+                    title="Discharge the patient and free the bed; what they owe stays on their account">
+                    <LogOut className="h-3 w-3" /> Discharge, balance owed
+                  </Button>
+                )}
+                {canCancelStay && (
                   <Button size="sm" variant="outline" className="h-7 gap-1 text-xs text-red-600" data-tour-id="billing-cancel-stay" disabled={cancelStayMut.isPending} onClick={askCancelStay}
                     title="Charge nothing, discharge the patient and free the bed">
                     <Ban className="h-3 w-3" /> Void all and discharge
@@ -514,6 +536,12 @@ export function BillingWorkspacePanel({ bill: initialBill, onClose, initialTab, 
                     <div className="rounded-md border-2 border-red-500/40 bg-red-500/5 px-3 py-2 text-sm" data-tour-id="bill-stay-voided">
                       <p className="font-semibold">Bills voided and patient discharged</p>
                       <p className="text-xs text-muted-foreground">By {bill.stay_voided.by ?? "-"}, {new Date(bill.stay_voided.at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}. Reason: {bill.stay_voided.reason}</p>
+                    </div>
+                  )}
+                  {bill.discharged_owing && (
+                    <div className="rounded-md border-2 border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm" data-tour-id="bill-discharged-owing">
+                      <p className="font-semibold">Discharged owing {naira(bill.discharged_owing.amount)}: take the payment when the patient comes back</p>
+                      <p className="text-xs text-muted-foreground">Allowed by {bill.discharged_owing.by ?? "-"}, {new Date(bill.discharged_owing.at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}. Reason: {bill.discharged_owing.reason}</p>
                     </div>
                   )}
                   {replaced}

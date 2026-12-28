@@ -331,8 +331,9 @@ export function BedWorkspacePanel({ bed: initialBed, onClose, initialPage = "bed
   const freeMut = useMutation({
     mutationFn: () => api.hospital.wards.freeBed(wardId, bedId,
       dischargeSummary.trim() ? { discharge_summary: dischargeSummary.trim() } : undefined),
-    onSuccess: () => {
-      toast({ title: "Patient discharged", description: "Encounter closed and bed freed." });
+    onSuccess: (res: any) => {
+      toast({ title: "Patient discharged", description: res?.owed > 0 ? `Bed freed. ₦${Number(res.owed).toLocaleString("en-NG", { minimumFractionDigits: 2 })} is still owed: the patient stays on Awaiting payment until they pay at the cashier.` : "Encounter closed and bed freed." });
+      void qc.invalidateQueries({ queryKey: ["wards-awaiting-payment"] });
       setShowDischarge(false);
       setDischargeSummary("");
       invalidateAll();
