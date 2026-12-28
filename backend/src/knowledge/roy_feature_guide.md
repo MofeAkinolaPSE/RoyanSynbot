@@ -140,7 +140,7 @@ The Nursing Station is a nurse's whole day on one page. The first tab, **Nursing
 - Critical lab results for an admitted patient pop up in red for the ward's nurses as well as the doctor. Open and acknowledge them.
 - Need the doctor? **Prompt** on the queue alerts them: patient waiting, urgent result, needs attention.
 - Need something from the pharmacy? Open the patient's bed and press **Ask the pharmacy**. A medicine goes on that patient's prescriptions and onto their bill; gloves, gauze and other ward items go to the pharmacy as a requisition with your name on it.
-- Open a patient for their nursing record: **Detail**, **Notes**, **Vitals**, **Flowsheet**, **Fluid Balance**, **Care Plans**, **Drug chart** (when each dose is due, given or missed) and **Charges**. Nursing notes are free text; you are never forced through a diagnosis.
+- Open a patient for their nursing record: **Detail**, **Notes**, **Vitals**, **Flowsheet**, **Fluid Balance**, **Care Plans**, **Drug chart** (when each dose is due, given or missed) and **Charges**. Nursing notes are free text; you are never forced through a diagnosis. On the **Notes** tab every note has its buttons at its right: **Edit** and **Sign** on a note you saved without signing, **Add addendum** on a signed one, and **Print**.
 - Guided walkthrough: **Show me how** in the top bar.
 - **Flowsheet**: one sheet for the day with vitals, fluids in and out, medicines given and other observations, each with its time and who recorded it. **Add entry** writes a new line.
 - Patients who were on the ward before the switch from Hope are listed under **On the ward in Hope**, here and on **Queue & Flow > IPD**. Open each one, choose the bed and press **Confirm**: they then join the IPD list.
