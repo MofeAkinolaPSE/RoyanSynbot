@@ -215,8 +215,14 @@ const GUIDES: Record<string, PageGuide> = {
     s("Physician and specialist patients today", "At the top when there are any. Open the sheet if it has been uploaded, press Enter prescription, then dispense and sign as usual, private or HMO.", "Physician and specialist patients today"),
     s("Paper prescription", "Close the panel to see this button. For a doctor who wrote on paper, for patients on admission only: choose the patient from the list of those in a bed, the doctor, then each drug with its quantity. Press Add another drug for the next one. The drugs join the stay and are charged as you issue them.", { anchor: "pharmacy-paper" }),
     tab("Ward requisitions", "What the wards asked for: items for a patient go on the patient's bill, items for the ward do not. Issue what you have."),
-    tab("Returns", "Drugs brought back, why, and whether they went back on the shelf."),
+    tab("Returns", "Opens Pharmacy > Sales returns: every drug brought back, with its value, the shelf and who checked it."),
     s("Inventory Workspace", "The pharmacy's stock, deliveries, expiry dates and prices.", { anchor: "pharmacy-inventory-link" }),
+  ] },
+  "/hospital/pharmacy/returns": { title: "Sales returns", summary: "Every drug a patient brought back: what, how much, its value, whether it went back on the shelf, and who checked it.", steps: [
+    s("New sales return", "Type the patient's name, MRN or the drug, pick what came back, enter how many and why, and say whether it can be sold again. The stock, the bill and Roy Books follow.", { anchor: "sales-returns-new" }),
+    s("The cards", "Returns and their value for the dates chosen, what did not go back on the shelf, and what is still awaiting a check."),
+    s("Confirm it came back", "Someone other than the person who recorded it checks the drug is really back (on the shelf, or set aside) and presses Confirm it came back."),
+    s("Bill", "What happened to the bill: reduced if not yet paid; already paid, the cashier refunds it or keeps it as credit."),
   ] },
   "/hospital/pharmacy/inventory": { title: "Pharmacy Inventory", summary: "What is on the shelf, what is running out or expiring, and what it costs.", steps: [
     s("The cards are shortcuts", "Critical, expiring soon and pending orders open the list they count.", { anchor: "inventory-kpis" }),

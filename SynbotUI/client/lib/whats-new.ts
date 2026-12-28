@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-28.3", title: "Sales returns have their own page", roles: ["pharmacist", "admin", "management", "store"], href: "/hospital/pharmacy/returns",
+    body: "Pharmacy > Sales returns lists every drug brought back: patient, drug, how much, its value, whether it went back on the shelf, why, who recorded it and what happened to the bill. Press New sales return, type the patient's name, MRN or the drug, and record it without opening the prescription. A second person presses Confirm it came back once they have checked the drug." },
   { date: "2026-12-28.2", title: "Nurses edit their notes from the nursing record", roles: ["nurse", "doctor", "admin"], href: "/hospital/nurse",
     body: "In a patient's nursing record (Notes tab), every note now shows its buttons again: Edit and Sign on a note you saved without signing, Add addendum on a signed one, and Print. A long note had pushed them out of sight. The same fix applies to every list of notes in Roy." },
   { date: "2026-12-28", title: "Change a drug's expiry date from its Detail tab", roles: ["pharmacist", "admin", "management"], href: "/hospital/pharmacy/inventory", guide: "expiry-dates",
