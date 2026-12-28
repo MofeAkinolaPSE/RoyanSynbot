@@ -51,6 +51,17 @@ def _generate_and_email_report() -> None:
         logger.info("Weekly report scheduler: no recipients configured — skipping email.")
         return
 
+    # It is the sales-pipeline report of the CRM product: a hospital without CRM leads has nothing to report, and the
+    # query failed every Monday at 8am (Reliability Console, 28 Dec 2026).
+    try:
+        from src.fin.db import q1, tx
+        with tx() as conn:
+            if not q1(conn, "SELECT to_regclass('public.leads') IS NOT NULL AS ok")["ok"]:
+                logger.info("Weekly report scheduler: no CRM leads on this server, nothing to report.")
+                return
+    except Exception:
+        logger.exception("Weekly report scheduler: could not check for CRM leads")
+        return
     logger.info("Weekly report scheduler: generating report for emailing to %s", recipients)
 
     # ── Generate report data ───────────────────────────────────────────────

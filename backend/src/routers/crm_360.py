@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from src.middleware import verify_jwt
 import src.db as db
 
-router = APIRouter(prefix='/crm', tags=['crm'])
+router = APIRouter(prefix='/crm', tags=['crm'], dependencies=[Depends(verify_jwt)])   # a customer's record: signed in only
 
 
 @router.get('/customers/{customer_id}/360')

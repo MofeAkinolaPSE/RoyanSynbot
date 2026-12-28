@@ -314,16 +314,25 @@ def list_payments(
 # Webhooks
 # ---------------------------------------------------------------------------
 
+def _need_signature(secret: str, signature: Optional[str], gateway: str) -> None:
+    if not secret:
+        raise HTTPException(status_code=503, detail=f"{gateway} is not set up on this server")
+    if not signature:
+        raise HTTPException(status_code=401, detail=f"Missing {gateway} signature")
+
+
 @router.post("/webhook/paystack", status_code=200)
 async def paystack_webhook(request: Request, x_paystack_signature: Optional[str] = Header(None)):
     body = await request.body()
 
-    if PAYSTACK_SECRET_KEY and x_paystack_signature:
-        expected = hmac.new(
-            PAYSTACK_SECRET_KEY.encode(), body, hashlib.sha512
-        ).hexdigest()
-        if not hmac.compare_digest(expected, x_paystack_signature):
-            raise HTTPException(status_code=401, detail="Invalid Paystack signature")
+    # fail closed (security review, 28 Dec 2026): without the secret, or without a signature, nothing is trusted.
+    # Before, a request with no signature header skipped the check and could mark a payment successful.
+    _need_signature(PAYSTACK_SECRET_KEY, x_paystack_signature, "Paystack")
+    expected = hmac.new(
+        PAYSTACK_SECRET_KEY.encode(), body, hashlib.sha512
+    ).hexdigest()
+    if not hmac.compare_digest(expected, x_paystack_signature):
+        raise HTTPException(status_code=401, detail="Invalid Paystack signature")
 
     try:
         event = (await request.json())
@@ -350,9 +359,9 @@ async def paystack_webhook(request: Request, x_paystack_signature: Optional[str]
 async def flutterwave_webhook(request: Request, verif_hash: Optional[str] = Header(None)):
     body = await request.body()
 
-    if FLUTTERWAVE_SECRET_KEY and verif_hash:
-        if not hmac.compare_digest(verif_hash, FLUTTERWAVE_SECRET_KEY):
-            raise HTTPException(status_code=401, detail="Invalid Flutterwave signature")
+    _need_signature(FLUTTERWAVE_SECRET_KEY, verif_hash, "Flutterwave")
+    if not hmac.compare_digest(verif_hash, FLUTTERWAVE_SECRET_KEY):
+        raise HTTPException(status_code=401, detail="Invalid Flutterwave signature")
 
     try:
         event = (await request.json())
@@ -379,17 +388,17 @@ async def flutterwave_webhook(request: Request, verif_hash: Optional[str] = Head
 async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Header(None, alias="Stripe-Signature")):
     body = await request.body()
 
-    if STRIPE_WEBHOOK_SECRET and stripe_signature:
-        # Stripe-Signature: "t=<timestamp>,v1=<hex hmac>" — verify
-        # hmac_sha256(secret, f"{t}.{body}") matches v1 before trusting the payload.
-        parts = dict(p.split("=", 1) for p in stripe_signature.split(",") if "=" in p)
-        timestamp, v1 = parts.get("t"), parts.get("v1")
-        if not timestamp or not v1:
-            raise HTTPException(status_code=400, detail="Malformed Stripe-Signature header")
-        signed_payload = f"{timestamp}.{body.decode('utf-8')}".encode()
-        expected = hmac.new(STRIPE_WEBHOOK_SECRET.encode(), signed_payload, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, v1):
-            raise HTTPException(status_code=401, detail="Invalid Stripe signature")
+    _need_signature(STRIPE_WEBHOOK_SECRET, stripe_signature, "Stripe")
+    # Stripe-Signature: "t=<timestamp>,v1=<hex hmac>" — verify
+    # hmac_sha256(secret, f"{t}.{body}") matches v1 before trusting the payload.
+    parts = dict(p.split("=", 1) for p in stripe_signature.split(",") if "=" in p)
+    timestamp, v1 = parts.get("t"), parts.get("v1")
+    if not timestamp or not v1:
+        raise HTTPException(status_code=400, detail="Malformed Stripe-Signature header")
+    signed_payload = f"{timestamp}.{body.decode('utf-8')}".encode()
+    expected = hmac.new(STRIPE_WEBHOOK_SECRET.encode(), signed_payload, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, v1):
+        raise HTTPException(status_code=401, detail="Invalid Stripe signature")
 
     try:
         event = (await request.json())

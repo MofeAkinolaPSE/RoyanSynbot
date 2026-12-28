@@ -138,11 +138,40 @@ def similar_drugs(generic_name: str, strength: Optional[str] = None, limit: int 
     return [r for _, r in found[:limit]]
 
 
+DRUG_FORMS = ("tablet", "capsule", "syrup", "injection", "cream", "ointment", "drops", "inhaler", "patch", "suppository", "other")
+_FORM_WORDS = {   # what pharmacists type -> the form the list keeps (client, 28 Dec 2026: free text failed the check, 500)
+    "tab": "tablet", "tabs": "tablet", "tablets": "tablet", "caplet": "tablet", "caplets": "tablet", "cap": "capsule", "caps": "capsule",
+    "capsules": "capsule", "susp": "syrup", "suspension": "syrup", "solution": "syrup", "elixir": "syrup", "linctus": "syrup", "mixture": "syrup",
+    "oral solution": "syrup", "syrups": "syrup", "inj": "injection", "injections": "injection", "infusion": "injection", "vial": "injection",
+    "ampoule": "injection", "amp": "injection", "iv": "injection", "im": "injection", "gel": "cream", "lotion": "cream", "creams": "cream",
+    "oint": "ointment", "eye drops": "drops", "ear drops": "drops", "nasal drops": "drops", "drop": "drops", "inhalers": "inhaler",
+    "puffer": "inhaler", "nebule": "inhaler", "patches": "patch", "pessary": "suppository", "supp": "suppository", "suppositories": "suppository",
+}
+
+
+def drug_form(value: Any) -> Optional[str]:
+    """The form as the drug list keeps it: one of DRUG_FORMS. What is typed is matched leniently; anything else is 'other'."""
+    v = " ".join(str(value or "").strip().lower().replace(".", " ").split())
+    if not v:
+        return None
+    if v in DRUG_FORMS:
+        return v
+    if v in _FORM_WORDS:
+        return _FORM_WORDS[v]
+    for word in v.split():
+        hit = word if word in DRUG_FORMS else _FORM_WORDS.get(word)
+        if hit:
+            return hit
+    return "other"
+
+
 def upsert_formulary_drug(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Create a formulary row, or return the existing one if a matching code
     or generic_name is already catalogued (add-drug is idempotent)."""
     code = (payload.get("code") or "").strip() or None
     generic_name = (payload.get("generic_name") or "").strip() or None
+    if "form" in payload:
+        payload = {**payload, "form": drug_form(payload.get("form"))}
 
     existing = None
     if code:

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from src.schemas.schema_registry import DepartmentSchema
 from src.middleware import verify_jwt, require_role
 from typing import List, Dict, Any
@@ -9,7 +9,7 @@ from src.services.schema_registry_service import (
     validate_event_payload,
 )
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_jwt)])
 
 
 @router.get("/schemas", response_model=List[Dict[str, Any]])

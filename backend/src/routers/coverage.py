@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from typing import Optional
+from typing import List, Optional
 
 import psycopg2.extras
 import io

@@ -27,7 +27,7 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.db import db, audit_event
 from src.middleware import verify_jwt, require_role
@@ -81,6 +81,11 @@ class AddDrugRequest(BaseModel):
     into_formulary_id: Optional[int] = None   # the similar drug on the list is this one: the stock goes into it
 
     model_config = {"extra": "ignore"}
+
+    @field_validator("form")
+    @classmethod
+    def _form(cls, v):
+        return inv.drug_form(v)
 
 
 class ReceiveBatchRequest(BaseModel):
@@ -455,6 +460,11 @@ class DrugDetailsUpdate(BaseModel):
     form: Optional[str] = None
     unit: Optional[str] = Field(None, max_length=40)
     requires_prescription: Optional[bool] = None
+
+    @field_validator("form")
+    @classmethod
+    def _form(cls, v):
+        return inv.drug_form(v)
     is_controlled: Optional[bool] = None
     charge_to_patient: Optional[bool] = None    # false: the ward's own use (Dettol, plaster...), never on a patient's bill
     # brands by payer: who the product is for (all / private / hmo), the named HMOs it is kept for, its generic group

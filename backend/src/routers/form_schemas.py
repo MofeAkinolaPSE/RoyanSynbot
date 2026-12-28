@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from src.middleware import verify_jwt
 from src.services.schema_registry_service import list_schemas as list_registry_schemas, to_json_schema
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(verify_jwt)])
 
 # Minimal JSON Schema payloads for form generation on the client.
 # Keep these schemas small and focused on commonly-used fields.

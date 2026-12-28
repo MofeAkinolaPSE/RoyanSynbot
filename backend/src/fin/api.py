@@ -22,6 +22,7 @@ from src.fin.context import build_context, resolve_entity
 from src.fin.db import ex, plain, q, q1, tx
 from src.fin import company_access, data_issues as data_issues_mod, payers, sage_uploads as sage_uploads_mod
 from src.fin.errors import FinError, from_db_error, invalid, not_found
+from src.middleware import verify_jwt
 
 router = APIRouter(prefix="/fin", tags=["Roy Books"])
 
@@ -1074,7 +1075,9 @@ def set_batch_unit_cost(ops_batch_id: int, request: Request, payload: Dict[str, 
 def set_selling_price(formulary_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
     """The price a drug sells at (revenue); its unit cost stays on the batches (cost of sales)."""
     from src.services.grants import PHARMACY, require_prices
-    require_prices(request.state.user, PHARMACY)      # unless switched off for them on User Access (22 Dec 2026)
+    # the login is read here: this router has no login check of its own, so request.state.user was never set and the
+    # price could not be saved (500, Reliability Console 28 Dec 2026)
+    require_prices(verify_jwt(request), PHARMACY)      # unless switched off for them on User Access (22 Dec 2026)
     out = _run(request, lambda c, x: hospital.set_selling_price(c, x, formulary_id, payload.get("price"), payload.get("reason"),
                                                                 allow_below_cost=bool(payload.get("allow_below_cost"))))
     _pharmacy_prices_changed()
@@ -1091,7 +1094,7 @@ def _pharmacy_prices_changed() -> None:
 def set_batch_selling_price(ops_batch_id: int, request: Request, payload: Dict[str, Any] = Body(...)):
     """A promo / near-expiry batch sold at its own price (empty: the drug's normal price)."""
     from src.services.grants import PHARMACY, require_prices
-    require_prices(request.state.user, PHARMACY)
+    require_prices(verify_jwt(request), PHARMACY)
     out = _run(request, lambda c, x: hospital.set_batch_selling_price(c, x, ops_batch_id, payload.get("price"), payload.get("reason")))
     _pharmacy_prices_changed()
     return out
@@ -1576,8 +1579,8 @@ def audit_trail(request: Request, entity_type: Optional[str] = None, entity_id: 
 @router.post("/integrations/retry-failed")
 def retry_failed_operations(request: Request):
     """Try every failed posting again, now (they are also tried by themselves every hour)."""
-    ctx_user = request.state.user.get("sub", "user")
-    return {"ok": True, "posted": integrations.retry_failed(ctx_user, now=True)}
+    who = _run(request, lambda c, x: (x.require("sales.invoice.post"), x.actor_id)[1])   # a login and the right to post (it had neither)
+    return {"ok": True, "posted": integrations.retry_failed(who or "user", now=True)}
 
 
 @router.get("/integrations/source-postings")

@@ -115,15 +115,47 @@ class FluidEntry(BaseModel):
 # Endpoints — Vitals
 # ---------------------------------------------------------------------------
 
+# What a reading can be (Reliability Console, 28 Dec 2026: a height typed in metres made a BMI too big to save, and the
+# nurse saw a server error). Outside these the nurse is told what is wrong; nothing is saved half right.
+_VITAL_RANGES = {"temperature": (25, 45, "°C"), "pulse": (0, 300, "beats a minute"), "respiratory_rate": (0, 100, "breaths a minute"),
+                 "bp_systolic": (0, 300, "mmHg"), "bp_diastolic": (0, 200, "mmHg"), "spo2": (0, 100, "%"),
+                 "weight": (0.2, 500, "kg"), "height": (20, 272, "cm"), "blood_glucose": (0, 2000, "")}
+_VITAL_NAMES = {"temperature": "Temperature", "pulse": "Pulse", "respiratory_rate": "Breathing rate", "bp_systolic": "Systolic BP",
+                "bp_diastolic": "Diastolic BP", "spo2": "SpO2", "weight": "Weight", "height": "Height", "blood_glucose": "Blood glucose"}
+
+
+def _check_vitals(data: dict) -> dict:
+    """A height of 3 or less was given in metres: it is kept in cm. Each reading must be one a patient can have."""
+    h = data.get("height")
+    if h is not None and 0 < float(h) <= 3:
+        data["height"] = round(float(h) * 100, 1)
+    for k, (lo, hi, unit) in _VITAL_RANGES.items():
+        v = data.get(k)
+        if v is None:
+            continue
+        if not (lo <= float(v) <= hi):
+            hint = " It looks like °F: enter it in °C." if k == "temperature" and 77 <= float(v) <= 113 else ""
+            raise HTTPException(status_code=422, detail=f"{_VITAL_NAMES[k]} {v:g} is not possible: it must be between {lo:g} and {hi:g}{' ' + unit if unit else ''}.{hint}")
+    return data
+
+
+def _bmi(w, h):
+    try:
+        b = round(float(w) / ((float(h) / 100) ** 2), 1) if w and h else None
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    return b if b is not None and 0 < b < 200 else None
+
 @router.post("/vitals", status_code=201)
 def record_vitals(payload: VitalsCreate, user=Depends(verify_jwt)):
     """Record a vitals observation for a patient."""
-    data = payload.model_dump(exclude_none=True)
+    data = _check_vitals(payload.model_dump(exclude_none=True))
 
     # Auto-calculate BMI if height + weight present and bmi not supplied
     if not data.get("bmi") and data.get("weight") and data.get("height"):
-        h_m = data["height"] / 100
-        data["bmi"] = round(data["weight"] / (h_m ** 2), 1)
+        data["bmi"] = _bmi(data["weight"], data["height"])
+    if data.get("bmi") is not None and not (0 < float(data["bmi"]) < 200):
+        data["bmi"] = None
 
     data["recorded_by"] = user.get("sub") or "system"
     taken_by = data.pop("taken_by", None)
@@ -200,7 +232,7 @@ def correct_vitals(vitals_id: int, payload: VitalsUpdate, user=Depends(verify_jw
     v = rows[0]
     if v.get("external_source"):
         raise HTTPException(status_code=409, detail="These vitals came from Hope and are kept as they were. Record new vitals instead.")
-    sent = payload.model_dump(include=set(payload.model_fields_set) & set(VITAL_FIELDS))
+    sent = _check_vitals(payload.model_dump(include=set(payload.model_fields_set) & set(VITAL_FIELDS)))
     if "notes" in sent:
         sent["notes"] = (sent["notes"] or "").strip() or None
     same = lambda a, b: (a is None and b is None) or (a is not None and b is not None and (str(a) == str(b) or _num_eq(a, b)))
@@ -211,7 +243,7 @@ def correct_vitals(vitals_id: int, payload: VitalsUpdate, user=Depends(verify_jw
         raise HTTPException(status_code=422, detail="Keep at least one reading")
     if {"weight", "height"} & set(changes):
         w, h = changes.get("weight", v.get("weight")), changes.get("height", v.get("height"))
-        changes["bmi"] = round(float(w) / ((float(h) / 100) ** 2), 1) if w and h else None
+        changes["bmi"] = _bmi(w, h)
     from src.routers.queue_clinical import _resolve_author_name
     from src.services.patient_context import invalidate_patient_context
     who = _resolve_author_name(user)
