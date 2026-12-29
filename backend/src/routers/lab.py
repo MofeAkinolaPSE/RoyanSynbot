@@ -643,26 +643,48 @@ def lab_stats(user=Depends(verify_jwt)):
     }
 
 
-OPEN_STAGES = {"pending": ("ordered", "pending"), "processing": ("processing",)}
+OPEN_STAGES = {"pending": ("ordered", "pending"), "processing": ("processing",)}     # as the cards count them
+CLOSABLE = ("ordered", "pending", "sample_collected", "received", "processing")      # never done: no result on it
+CLOSERS = ("lab", "lab_tech", "laboratory", "lab_senior", "admin", "management")
+# why a test is still open: each test lands in exactly one, checked in this order (client, 29 Dec 2026)
+OPEN_REASONS = ("visit_ended", "awaiting_payment", "ward", "earlier_day", "today")
+
+
+def _lagos_day(v) -> Optional[date]:
+    from src.services.worklist import LAGOS
+    if not v:
+        return None
+    d = v if isinstance(v, datetime) else datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(LAGOS).date()
 
 
 @router.get("/open")
 def lab_open_tests(stage: str = Query("pending", pattern="^(pending|processing)$"), user=Depends(verify_jwt)):
-    """Every test behind a Pending or Processing card, from any day, each with why it is still open: the visit ended
-    without it, it waits for payment, it is from an earlier day, or it is today's (client, 29 Dec 2026)."""
+    """Every test behind a Pending or Processing card, from any day, each with why it is still open and what its charge
+    is (client, 29 Dec 2026). The reasons, in order: the visit ended (patient discharged); it waits for payment; the
+    patient is on the ward; it is from an earlier day; it is today's. Days waiting are calendar days in Lagos."""
     from src.fin.db import q, tx
-    from src.services.worklist import today_start_utc
+    from src.routers.record_cleanup import order_charge
+    from src.services.worklist import LAGOS
     with tx() as conn:
         rows = q(conn, """SELECT o.id, o.encounter_id, o.patient_id, o.test_name, o.status, o.urgency, o.ordered_at,
-                                 o.sample_collected_at, o.ordered_by, o.notes, p.mrn AS patient_mrn,
+                                 o.sample_collected_at, o.ordered_by, p.mrn AS patient_mrn,
                                  trim(concat_ws(' ', p.first_name, p.middle_name, p.last_name)) AS patient_name,
-                                 e.status AS visit_status, e.discharge_at, e.encounter_type
+                                 e.status AS visit_status, e.discharge_at, e.encounter_type, e.bed_id,
+                                 EXISTS (SELECT 1 FROM royan_lab_results r WHERE r.lab_order_id = o.id) AS has_result
                           FROM royan_lab_orders o
                           LEFT JOIN royan_patients p ON p.id = o.patient_id
                           LEFT JOIN royan_encounters e ON e.id = o.encounter_id
                           WHERE o.external_source IS NULL AND o.status = ANY(%s)
-                          ORDER BY o.ordered_at DESC LIMIT 1000""", (list(OPEN_STAGES[stage]),))
-    midnight = datetime.fromisoformat(today_start_utc())
+                          ORDER BY o.ordered_at ASC LIMIT 1500""", (list(OPEN_STAGES[stage]),))
+        for r in rows:
+            try:
+                c = order_charge(conn, "lab", int(r["id"]))
+                r["charge"] = {"state": c["state"], "why": c.get("why"), "bill_number": c.get("bill_number"), "amount": c.get("amount")}
+            except Exception as exc:
+                logger.info("charge check skipped for lab order %s: %s", r["id"], exc)
+                r["charge"] = None
+    today = datetime.now(LAGOS).date()
     for r in rows:
         payment = None
         if stage == "pending":
@@ -671,19 +693,128 @@ def lab_open_tests(stage: str = Query("pending", pattern="^(pending|processing)$
             except Exception as exc:
                 logger.info("payment check skipped for lab order %s: %s", r["id"], exc)
         r["payment"] = payment
-        ordered = r.get("ordered_at")
-        earlier = bool(ordered and (ordered if ordered.tzinfo else ordered.replace(tzinfo=timezone.utc)) < midnight)
+        day = _lagos_day(r.get("ordered_at"))
+        r["days_waiting"] = (today - day).days if day else 0
+        r["on_ward"] = bool(r.get("bed_id")) or r.get("encounter_type") == "inpatient"
         if r.get("visit_status") == "discharged":
             r["reason"] = "visit_ended"
         elif payment and payment.get("ok") is False:
             r["reason"] = "awaiting_payment"
-        elif earlier:
+        elif r["days_waiting"] > 0 and r["on_ward"]:
+            r["reason"] = "ward"
+        elif r["days_waiting"] > 0:
             r["reason"] = "earlier_day"
         else:
             r["reason"] = "today"
     attach_staff_names(rows, {"ordered_by": "ordered_by_name"})
-    groups = {k: sum(1 for r in rows if r["reason"] == k) for k in ("visit_ended", "awaiting_payment", "earlier_day", "today")}
+    groups = {k: sum(1 for r in rows if r["reason"] == k) for k in OPEN_REASONS}
     return {"stage": stage, "count": len(rows), "groups": groups, "orders": rows}
+
+
+class LabCloseRequest(BaseModel):
+    ids: List[int] = Field(..., min_length=1, max_length=300)
+    reason: str = Field(..., min_length=5, max_length=300)
+
+
+@router.post("/orders/close")
+def close_lab_orders(body: LabCloseRequest, user=Depends(require_role(*CLOSERS))):
+    """Close tests that were never done (client, 29 Dec 2026): the patient left without the sample, did not pay, or the
+    doctor dropped the test. Each stays on the record as cancelled with the reason. An unpaid charge comes off its bill
+    (the bill is raised again without it, or voided, so the books reverse it); a paid or claimed one is left as it is and
+    reported, as the patient may be owed a refund. A test with a result is not closed: verify it, or amend it."""
+    from src.fin.db import ex, q1, tx
+    from src.routers.record_cleanup import _take_off_bill, order_charge
+    who = user.get("name") or user.get("email") or user.get("sub") or "lab"
+    closed, skipped, refunds = [], [], []
+    for oid in dict.fromkeys(body.ids):
+        with tx() as conn:
+            o = q1(conn, "SELECT id, patient_id, encounter_id, test_name, status, rebate_payment_id FROM royan_lab_orders WHERE id = %s FOR UPDATE", (oid,))
+            if not o or o["status"] not in CLOSABLE:
+                skipped.append({"id": oid, "why": "not open any more"})
+                continue
+            if q1(conn, "SELECT 1 AS x FROM royan_lab_results WHERE lab_order_id = %s LIMIT 1", (oid,)):
+                skipped.append({"id": oid, "test_name": o["test_name"], "why": "it has a result: verify it instead"})
+                continue
+            if o["rebate_payment_id"]:
+                skipped.append({"id": oid, "test_name": o["test_name"], "why": "the referring doctor's rebate on it was paid"})
+                continue
+            charge = order_charge(conn, "lab", oid)
+        if charge["state"] == "open":
+            try:
+                _take_off_bill(charge, o["test_name"] or f"order {oid}", user, "lab")
+            except Exception as exc:
+                why = exc.detail if isinstance(exc, HTTPException) else "an error"
+                logger.warning("lab close: bill change failed for order %s: %s", oid, exc)
+                skipped.append({"id": oid, "test_name": o["test_name"], "why": f"its bill could not be changed ({why})"})
+                continue
+        note = f"Not done: {body.reason.strip()} (closed by {who})"
+        with tx() as conn:
+            ex(conn, """UPDATE royan_lab_orders SET status = 'cancelled', updated_at = now(),
+                               notes = concat_ws(' · ', NULLIF(notes, ''), %s) WHERE id = %s""", (note[:400], oid))
+            ex(conn, """INSERT INTO royan_lab_closures (lab_order_id, patient_id, encounter_id, test_name, stage, reason,
+                                                        bill_state, bill_why, bill_number, amount, closed_by)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+               (oid, o["patient_id"], o["encounter_id"], o["test_name"], o["status"], body.reason.strip(),
+                charge["state"], charge.get("why"), charge.get("bill_number"), charge.get("amount"), who))
+        closed.append(oid)
+        if charge["state"] == "settled":
+            refunds.append({"id": oid, "test_name": o["test_name"], "bill_number": charge.get("bill_number"),
+                            "amount": charge.get("amount"), "why": charge.get("why")})
+        audit_event("lab_order_closed_not_done", {"test_name": o["test_name"], "reason": body.reason, "charge": charge},
+                    actor_id=user.get("sub"), subject_type="lab_order", subject_id=str(oid))
+    try:
+        invalidate_cache_tags("hospital", "lab", "queue", "billing", "executive")
+    except Exception:
+        pass
+    return {"ok": True, "closed": len(closed), "closed_ids": closed, "skipped": skipped, "paid_not_done": refunds}
+
+
+@router.get("/closed")
+def lab_closed_tests(days: int = Query(30, ge=1, le=365), user=Depends(verify_jwt)):
+    """Tests closed as not done in the last days, newest first, with who closed them and their charge."""
+    from src.fin.db import q, tx
+    with tx() as conn:
+        rows = q(conn, """SELECT c.*, p.mrn AS patient_mrn, trim(concat_ws(' ', p.first_name, p.middle_name, p.last_name)) AS patient_name,
+                                 o.status AS order_status, o.ordered_at
+                          FROM royan_lab_closures c
+                          LEFT JOIN royan_patients p ON p.id = c.patient_id
+                          LEFT JOIN royan_lab_orders o ON o.id = c.lab_order_id
+                          WHERE c.closed_at >= now() - (%s || ' days')::interval
+                          ORDER BY c.closed_at DESC LIMIT 500""", (str(days),))
+    for r in rows:
+        # it can come back only as it was: the bill untouched (paid, claimed, or no charge). One taken off a bill is ordered again.
+        r["can_reopen"] = not r["reopened_at"] and r["order_status"] == "cancelled" and r["bill_state"] != "open"
+    return {"closed": rows}
+
+
+@router.post("/closed/{closure_id}/reopen")
+def reopen_lab_test(closure_id: int, user=Depends(require_role(*CLOSERS))):
+    """The patient came back for a test closed as not done: it is open again, as it was."""
+    from src.fin.db import ex, q1, tx
+    who = user.get("name") or user.get("email") or user.get("sub") or "lab"
+    with tx() as conn:
+        c = q1(conn, "SELECT * FROM royan_lab_closures WHERE id = %s FOR UPDATE", (closure_id,))
+        if not c:
+            raise HTTPException(status_code=404, detail="Not found")
+        if c["reopened_at"]:
+            raise HTTPException(status_code=409, detail="Already reopened")
+        if c["bill_state"] == "open":
+            raise HTTPException(status_code=409, detail="Its charge was taken off the bill when it was closed. Order the test again, so it is billed.")
+        o = q1(conn, "SELECT status FROM royan_lab_orders WHERE id = %s FOR UPDATE", (c["lab_order_id"],))
+        if not o or o["status"] != "cancelled":
+            raise HTTPException(status_code=409, detail="The test is not closed any more")
+        back = c["stage"] if c["stage"] in CLOSABLE else "ordered"
+        ex(conn, """UPDATE royan_lab_orders SET status = %s, updated_at = now(),
+                           notes = concat_ws(' · ', NULLIF(notes, ''), %s) WHERE id = %s""",
+           (back, f"Reopened by {who}"[:200], c["lab_order_id"]))
+        ex(conn, "UPDATE royan_lab_closures SET reopened_by = %s, reopened_at = now() WHERE id = %s", (who, closure_id))
+    audit_event("lab_order_reopened", {"closure_id": closure_id}, actor_id=user.get("sub"), subject_type="lab_order",
+                subject_id=str(c["lab_order_id"]))
+    try:
+        invalidate_cache_tags("hospital", "lab", "queue")
+    except Exception:
+        pass
+    return {"ok": True, "order_id": c["lab_order_id"], "status": back}
 
 
 def _midnight(day: date) -> str:

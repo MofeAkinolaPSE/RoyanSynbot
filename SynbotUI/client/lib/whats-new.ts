@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-29.91", title: "Pending lab tests: see why, and close the ones never done", roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management"], href: "/hospital/lab",
+    body: "Click the Pending or Processing card: every open test from every day, in sections (visit already ended, waiting for payment, on the ward, outpatients from earlier days, today). Tick the tests never done and press Close as not done with the reason: an unpaid charge comes off the bill, a paid one stays and the patient may be owed a refund. Closed recently puts one back. A long list of tests on one visit no longer hides the result fields, and STAT and urgent overdue now count." },
   { date: "2026-12-29.10", title: "Data packs", roles: ["admin"], href: "/settings#data-packs",
     body: "Settings > Data packs lists the reference lists that come with the app: the clinical starter set (common diagnoses with ICD-10 codes, everyday lab tests with normal ranges, emergency types, the immunisation schedule) and the quality starter set (checklists, audit templates, training topics). Check shows what installing would add or update; Install adds what is missing and updates only what the hospital has not changed. Nothing is ever deleted, and no prices come with a pack." },
   { date: "2026-12-28.994", title: "Clinic templates you design", roles: ["admin", "management", "doctor"], href: "/hospital/specialist",

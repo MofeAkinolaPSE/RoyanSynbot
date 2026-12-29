@@ -2711,6 +2711,9 @@ export const api = {
       // Core lab methods (consolidated here to avoid duplicate key override)
       stats: () => fetchRaw<any>('/lab/stats'),
       openTests: (stage: "pending" | "processing") => fetchRaw<any>('/lab/open?stage=' + stage),
+      closeNotDone: (ids: number[], reason: string) => sendJson<any>('/lab/orders/close', 'POST', { ids, reason }),
+      closedTests: (days = 30) => fetchRaw<any>('/lab/closed?days=' + days),
+      reopenClosed: (closureId: number) => sendJson<any>('/lab/closed/' + closureId + '/reopen', 'POST', {}),
       placeOrder: (p: Record<string, any>) => sendJson<any>('/lab/orders', 'POST', p),
       placeOrders: (p: { patient_id: number; tests: { test_name: string; test_code?: string; sample_type?: string }[]; urgency: string; notes?: string }) =>
         sendJson<any>('/lab/orders/batch', 'POST', p),
