@@ -108,6 +108,7 @@ def make_blank(conn, name: str, short: str, assistant: Optional[str] = None, che
     gone("Hope store items", "DELETE FROM royan_hope_store_items")
     gone("Hope antenatal import", "DELETE FROM royan_anc_import")
     gone("Scancare rebate", "DELETE FROM royan_billing_settings WHERE key = 'scancare_rebate_percent'")
+    gone("Royan's sign-in photo", "DELETE FROM royan_billing_settings WHERE key = 'brand_login_photo'")
     # Royan's prices: the items stay, the client's prices come with its data.
     removed["prices set to 0"] = len(q(conn, "UPDATE royan_service_catalog SET base_price = 0 WHERE base_price <> 0 RETURNING 1")) \
         + len(q(conn, "UPDATE royan_lab_catalog SET base_price = 0 WHERE base_price <> 0 RETURNING 1"))

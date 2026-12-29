@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from src.db import db, audit_event
 from src.middleware import verify_jwt, require_role
-from src.constants import BOT_BRAND
+from src.constants import client_name
 
 logger = logging.getLogger(__name__)
 
@@ -574,10 +574,10 @@ def notify_executive(
         f"Invoice #{invoice_id[:8]}... | Total: \u20a6{inv.get('total_amount', 0):,} "
         f"| Payment: {inv.get('payment_method', 'N/A')}\n\n"
         f"Approved by Finance. All QC checks passed.\n\n"
-        f"This is an automated notification from {BOT_BRAND} Frontdesk System."
+        f"This is an automated notification from {client_name()} Frontdesk System."
     )
 
-    subject = f"[{BOT_BRAND}] Walk-in Sale Approved — {inv.get('customer_name', 'N/A')}"
+    subject = f"[{client_name()}] Walk-in Sale Approved — {inv.get('customer_name', 'N/A')}"
     sent: list[str] = []
     errors: list[str] = []
 

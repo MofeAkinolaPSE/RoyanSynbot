@@ -16,6 +16,7 @@ Supported document types
 """
 
 from __future__ import annotations
+from src.constants import client_name
 
 import io
 import logging
@@ -502,7 +503,7 @@ class DocumentEngine:
             "CEASE distribution of all units from the affected batch immediately.",
             "QUARANTINE all remaining stock in a locked, clearly labelled area.",
             "COMPLETE the attached product recovery form within 48 hours.",
-            "RETURN all affected stock to Royan Hospital using the provided instructions.",
+            f"RETURN all affected stock to {client_name()} using the provided instructions.",
             "DO NOT use or dispense any units from the recalled batch.",
         ]:
             elements.append(Paragraph(f"  ► {action}", styles["BodyText2"]))

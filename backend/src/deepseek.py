@@ -1,7 +1,7 @@
 import requests
 import os
 import logging
-from .constants import BOT_NAME, BOT_BRAND, NDPA_DISCLAIMER
+from .constants import bot_name, client_name, NDPA_DISCLAIMER
 
 class DeepSeek:
     def __init__(self, api_key):
@@ -14,7 +14,7 @@ class DeepSeek:
                           max_tokens: int | None = None) -> str:
         if not instruction:
             instruction = (
-                f"You are {BOT_NAME}, an intelligent clinical assistant for {BOT_BRAND}. "
+                f"You are {bot_name()}, an intelligent clinical assistant for {client_name()}. "
                 "You help patients with appointment booking, hospital services, departments, doctor availability, "
                 "and general health service queries. You also assist hospital staff with clinical workflows, "
                 "scheduling, reporting, ward management, laboratory orders, and billing queries. "

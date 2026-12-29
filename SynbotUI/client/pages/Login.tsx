@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/components/AuthProvider";
+import { BrandLogo, useIdentity } from "@/lib/identity";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { motion } from "framer-motion";
@@ -15,6 +16,7 @@ const FEATURES = [
 
 const Login = () => {
   const { login } = useAuth();
+  const { main, loginPhoto } = useIdentity();
   const [busy, setBusy] = useState(false);   // this sign-in only: never held up by a page still trying to renew
   const [email, setEmail]     = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +43,7 @@ const Login = () => {
 
   return (
     <div className="relative flex min-h-screen overflow-hidden" style={{ background: "#0A1F45" }}>
-      {/* ── Background photo — Royan Hospital's own reception, faded into the
+      {/* ── Background photo (Settings: brand_login_photo; Royan's own reception), faded into the
           Royal Azure palette. Blurred + darkened rather than shown sharp: it's
           a small source photo, and this is what gives the page real depth
           instead of a flat gradient. ── */}
@@ -49,7 +51,7 @@ const Login = () => {
         <div
           className="absolute inset-0 scale-110"
           style={{
-            backgroundImage: "url(/brand/royan-reception.jpg)",
+            backgroundImage: loginPhoto ? `url(${loginPhoto})` : "none",
             backgroundSize: "cover",
             backgroundPosition: "center 30%",
             filter: "blur(3px) saturate(0.55) brightness(0.5) contrast(1.05)",
@@ -127,9 +129,7 @@ const Login = () => {
               aria-hidden
               style={{ background: "radial-gradient(ellipse 80% 50% at 50% 0%, rgba(255,255,255,0.09) 0%, transparent 70%)" }}
             />
-            <img
-              src="/royan-logo.png"
-              alt="Royan Hospital"
+            <BrandLogo
               className="relative h-12 w-auto object-contain"
               style={{ filter: "drop-shadow(0 2px 12px rgba(19,167,224,0.35)) drop-shadow(0 0 4px rgba(255,255,255,0.12))" }}
             />
@@ -142,7 +142,7 @@ const Login = () => {
             className="text-xs font-bold uppercase tracking-[0.22em]"
             style={{ color: "#E4C583" }}
           >
-            Welcome to Royan Hospital
+            Welcome to {main.name}
           </motion.p>
 
           <motion.h1
@@ -164,7 +164,7 @@ const Login = () => {
             className="text-sm font-semibold"
             style={{ color: "#C9A24B" }}
           >
-            Everything Royan runs on, in one place.
+            Everything {main.short_name} runs on, in one place.
           </motion.p>
 
           {/* Feature chips — icon + single word, no description copy */}
@@ -191,7 +191,7 @@ const Login = () => {
         </div>
 
         {/* Bottom credit */}
-        <p className="text-xs text-white/25">© 2026 Royan Hospital · All rights reserved</p>
+        <p className="text-xs text-white/25">© {new Date().getFullYear()} {main.name} · All rights reserved</p>
       </motion.div>
 
       {/* ── RIGHT LOGIN PANEL ────────────────────────────────────────────────── */}
@@ -224,9 +224,7 @@ const Login = () => {
                 aria-hidden
                 style={{ background: "radial-gradient(ellipse 80% 50% at 50% 0%, rgba(255,255,255,0.08) 0%, transparent 70%)" }}
               />
-              <img
-                src="/royan-logo.png"
-                alt="Royan Hospital"
+              <BrandLogo
                 className="relative mx-auto h-11 w-auto object-contain"
                 style={{ filter: "drop-shadow(0 2px 10px rgba(19,167,224,0.3)) drop-shadow(0 0 3px rgba(255,255,255,0.1))" }}
               />
@@ -257,7 +255,7 @@ const Login = () => {
 
             <div className="mb-6 space-y-1">
               <h2 className="text-[1.35rem] font-bold text-white">Staff Sign-In</h2>
-              <p className="text-xs text-white/40">Securely access your Royan Hospital dashboard</p>
+              <p className="text-xs text-white/40">Securely access your {main.name} dashboard</p>
             </div>
 
             <form className="space-y-4" onSubmit={onSubmit}>
@@ -346,7 +344,7 @@ const Login = () => {
           </div>
 
           <p className="mt-5 text-center text-xs text-white/20">
-            Royan Hospital © 2026
+            {main.name} © {new Date().getFullYear()}
           </p>
         </motion.div>
       </div>

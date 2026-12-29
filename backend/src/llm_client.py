@@ -20,8 +20,8 @@ import requests
 from .constants import (
     LLM_SERVICE_URL,
     LLM_API_KEY,
-    BOT_NAME,
-    BOT_BRAND,
+    bot_name,
+    client_name,
     LLM_SPACE_URL,
     LLM_SPACE_API_NAME,
     LLM_SPACE_API_KEY,
@@ -49,7 +49,7 @@ class LLMClient:
 
     def generate_response(self, context: str, question: str, instruction: str | None = None,
                           max_tokens: int | None = None) -> str:
-        instruction = instruction or f"You are {BOT_NAME} for {BOT_BRAND}. Use the context succinctly."
+        instruction = instruction or f"You are {bot_name()} for {client_name()}. Use the context succinctly."
 
         # Prefer HTTP microservice if defined
         if self.base_url:

@@ -17,6 +17,7 @@ Endpoints:
   DELETE /notifications/templates/{id}     – Soft-delete template
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import logging
 import os
@@ -123,7 +124,7 @@ def _dispatch(channel: str, recipient: str, message: str, subject: Optional[str]
         if ch == "email":
             if not messaging.EMAIL_RE.match((recipient or "").strip()):
                 return {"status": "failed", "provider_message_id": "", "error": f"Not an email address: {recipient}"}
-            mid = messaging.send_email(recipient.strip(), subject or "Royan Hospital", message, bulk=bulk, headers=headers,
+            mid = messaging.send_email(recipient.strip(), subject or client_name(), message, bulk=bulk, headers=headers,
                                        link_label=link_label)
             return {"status": "sent", "provider_message_id": mid or ""}
         if ch == "sms":
@@ -226,11 +227,11 @@ def notify_patient(patient_id: int, payload: PatientNotify, user=Depends(verify_
         body = payload.message
     elif payload.kind == "result_ready":
         test = f" ({payload.test_name})" if payload.test_name else ""
-        body = (f"Dear {name}, your investigation result{test} at Royan Hospital is ready. "
-                "Please visit the hospital or call us to collect it. - Royan Hospital")
+        body = (f"Dear {name}, your investigation result{test} at {client_name()} is ready. "
+                f"Please visit the hospital or call us to collect it. - {client_name()}")
     else:
         raise HTTPException(status_code=422, detail="Provide a message, or use kind='result_ready'.")
-    subject = payload.subject or "Your result is ready - Royan Hospital"
+    subject = payload.subject or f"Your result is ready - {client_name()}"
 
     channels = [c.lower() for c in (payload.channels or []) if c]
     if not channels:
@@ -340,7 +341,7 @@ def send_appointment_reminders(payload: ReminderTrigger, user=Depends(verify_jwt
 
     default_template = (
         payload.message_template
-        or "Dear patient, reminder: you have an appointment at Royan Hospital on {date} at {time} ({department}). Reply STOP to opt out."
+        or "Dear patient, reminder: you have an appointment at " + client_name() + " on {date} at {time} ({department}). Reply STOP to opt out."
     )
 
     sent = 0
@@ -603,7 +604,7 @@ def messaging_test(payload: TestSend, user=Depends(verify_jwt)):
     """Send one test message to check the set-up (or a campaign's wording)."""
     from src.services.campaigns import CampaignError, send_test
     try:
-        out = send_test(payload.channel, payload.to, payload.message, payload.subject or "Test from Royan Hospital")
+        out = send_test(payload.channel, payload.to, payload.message, payload.subject or f"Test from {client_name()}")
     except CampaignError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail)
     audit_event("messaging_test_sent", {"channel": payload.channel, "to_suffix": payload.to[-4:]}, actor_id=user.get("sub"),

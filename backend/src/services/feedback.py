@@ -20,6 +20,7 @@ Google relay (user, 6 Dec: "the only thing we're really exposing is Google"), us
     events, and acknowledges them so the script deletes them from the Sheet: answers stay at Google only minutes.
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import base64
 import datetime as dt
@@ -192,7 +193,7 @@ def send_one(form_id: int, patient_id: int, channel: str, message: Optional[str]
     if "{link}" not in text:
         text = text.rstrip() + " {link}"
     text = render(text, p["first_name"], f"{p['first_name'] or ''} {p['last_name'] or ''}", p["mrn"]).replace("{link}", link_for(base, token))
-    r = _dispatch(channel, to, text, f["title"] + " - Royan Hospital", link_label=FEEDBACK_LINK_LABEL)
+    r = _dispatch(channel, to, text, f["title"] + " - " + client_name(), link_label=FEEDBACK_LINK_LABEL)
     _log_message(channel, to, text, r["status"], r.get("provider_message_id", ""), patient_id=p["id"],
                  actor_id=str(user.get("sub") or "") or None, campaign_name="feedback_form",
                  error=r.get("error"))
@@ -253,7 +254,7 @@ def send_queue(form_id: int, period: str, user: Dict[str, Any], origin: Optional
     label = {"today": "today", "yesterday": "yesterday", "7d": "last 7 days"}.get(period, period)
     try:
         c = create("auto", f"Feedback - discharged {label} ({dt.datetime.now(dt.timezone(dt.timedelta(hours=1))):%d %b %H:%M})",
-                   QUEUE_MESSAGE, f["title"] + " - Royan Hospital", {"mode": "picked", "patient_ids": ids}, user,
+                   queue_message(), f["title"] + " - " + client_name(), {"mode": "picked", "patient_ids": ids}, user,
                    feedback_form_id=form_id, origin=origin)
     except CampaignError as exc:
         raise FeedbackError(exc.status, exc.detail)
@@ -261,14 +262,15 @@ def send_queue(form_id: int, period: str, user: Dict[str, Any], origin: Optional
 
 
 # The link sits on its own line: an email shows it as a "Click here to share your feedback" button.
-QUEUE_MESSAGE = "Dear {first_name}, thanks for visiting Royan Hospital. How did we do? (1 min)\n\n{link}"
+def queue_message() -> str:
+    return "Dear {first_name}, thanks for visiting " + client_name() + ". How did we do? (1 min)\n\n{link}"
 
 
 def default_message(channel: str) -> str:
     if channel == "sms":   # short, so with a short link it stays one SMS unit
-        return "Dear {first_name}, thanks for visiting Royan Hospital. How did we do? (1 min) {link}"
-    return ("Dear {first_name},\n\nThank you for choosing Royan Hospital. We would be grateful if you could tell us how your visit went - "
-            "it takes about a minute and goes straight to our Quality team:\n\n{link}\n\nKind regards,\nRoyan Hospital")
+        return "Dear {first_name}, thanks for visiting " + client_name() + ". How did we do? (1 min) {link}"
+    return ("Dear {first_name},\n\nThank you for choosing " + client_name() + ". We would be grateful if you could tell us how your visit went - "
+            "it takes about a minute and goes straight to our Quality team:\n\n{link}\n\nKind regards,\n" + client_name())
 
 
 # ── The public form ───────────────────────────────────────────────────────────
@@ -290,7 +292,7 @@ def public_get(token: str) -> Dict[str, Any]:
         if not r["opened_at"]:
             ex(conn, "UPDATE royan_feedback_requests SET opened_at = now() WHERE id = %s", (r["id"],))
     return {"title": r["title"], "intro": r["intro"], "questions": r["questions"],
-            "first_name": (r["first_name"] or "").strip().title() or None, "hospital": "Royan Hospital"}
+            "first_name": (r["first_name"] or "").strip().title() or None, "hospital": client_name()}
 
 
 _REQ_SQL = """SELECT r.id, r.form_id, r.patient_id, r.submitted_at, r.expires_at < now() AS expired, f.questions, f.active, f.title

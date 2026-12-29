@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./AuthProvider";
+import { useIdentity } from "@/lib/identity";
 
 const RULES: Array<[string, (p: string) => boolean]> = [
   ["At least 10 characters", (p) => p.length >= 10],
@@ -21,6 +22,7 @@ const RULES: Array<[string, (p: string) => boolean]> = [
 ];
 
 export function ChooseOwnPassword() {
+  const logo = useIdentity().main.logo;
   const { refresh, logout } = useAuth();
   const [current, setCurrent] = useState("");
   const [pwd, setPwd] = useState("");
@@ -49,7 +51,7 @@ export function ChooseOwnPassword() {
     <div className="pw-page-surface flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1">
-          <img src="/royan-logo.png" alt="" className="mb-2 h-10 w-auto self-start" />
+          {logo && <img src={logo} alt="" className="mb-2 h-10 w-auto self-start" />}
           <CardTitle className="flex items-center gap-2 text-xl"><KeyRound className="h-5 w-5" /> Choose your own password</CardTitle>
           <CardDescription>
             You signed in with a temporary password. Choose one that only you know - you will use it from now on.

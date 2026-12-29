@@ -39,6 +39,7 @@ def identity():
 class BrandingBody(BaseModel):
     assistant_name: Optional[str] = Field(None, max_length=24)
     app_colour: Optional[str] = Field(None, max_length=7)
+    login_photo: Optional[str] = Field(None, max_length=200)
 
 
 @router.put("/branding")

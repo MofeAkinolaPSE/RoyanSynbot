@@ -16,6 +16,8 @@ def fresh(conn):
 
 def test_royan_has_no_checklist(conn):
     assert cs.status(conn) == {"pending": False, "steps": []}
+    from src.constants import client_name
+    assert client_name() == "Royan Hospital" and co.branding()["login_photo"] == "/brand/royan-reception.jpg"
     with pytest.raises(cs.SetupError):
         cs.mark(conn, "identity", True)
 
@@ -36,7 +38,10 @@ def test_the_blank_start(conn):
     main = co.main()
     assert (main["name"], main["letterhead_name"], main["short_name"]) == ("Grace Specialist Hospital", "GRACE SPECIALIST HOSPITAL", "Grace")
     assert (main["bill_prefix"], main["receipt_prefix"], main["address"], main["logo"]) == ("GRB", "GRR", "", None)
-    assert co.assistant_name() == "Ada"
+    assert co.assistant_name() == "Ada" and co.branding()["login_photo"] == ""
+    from src.constants import bot_name, client_name
+    from src.services.credentials import temp_password
+    assert (client_name(), bot_name()) == ("Grace Specialist Hospital", "Ada") and temp_password().startswith("Grace-")
     for table in ("royan_beds", "royan_rooms", "royan_wards", "royan_hope_lab_tests", "royan_hope_store_items"):
         assert q1(conn, f"SELECT count(*) AS n FROM {table}")["n"] == 0
     stores = [r["code"] for r in q(conn, "SELECT code FROM royan_stores")]

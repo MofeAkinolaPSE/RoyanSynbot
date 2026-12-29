@@ -40,8 +40,8 @@ from .constants import (
     ENV_SUPABASE_KEY,
     ENV_EMAIL_FROM,
     ENV_EMAIL_PASS,
-    BOT_BRAND,
-    BOT_NAME,
+    client_name,
+    bot_name,
     AT_REST_KEY,
 )
 
@@ -206,9 +206,9 @@ def store_lead(lead_data):
             recipient = recipients.get(service, recipients.get("marketing", EMAIL_FROM))
             if EMAIL_FROM and EMAIL_PASS and recipient:
                 msg = MIMEText(
-                    f"New lead for {BOT_BRAND}: {lead_data['name']}\nEmail: {lead_data['email']}\nPhone: {lead_data['phone']}\nMessage: {lead_data['message']}\nService: {lead_data.get('service', 'None')}"
+                    f"New lead for {client_name()}: {lead_data['name']}\nEmail: {lead_data['email']}\nPhone: {lead_data['phone']}\nMessage: {lead_data['message']}\nService: {lead_data.get('service', 'None')}"
                 )
-                msg["Subject"] = f"New Lead #{lead_id} via {BOT_NAME}"
+                msg["Subject"] = f"New Lead #{lead_id} via {bot_name()}"
                 msg["From"] = EMAIL_FROM
                 # Send asynchronously with retries
                 send_email_background(msg, recipient)
@@ -238,7 +238,7 @@ def _build_order_email_payload(
         [f"- {str(i.get('sku') or '').strip()}: {int(i.get('quantity') or 0)}" for i in items]
     ) or "- No items"
     body = (
-        f"New order via {BOT_NAME}\n"
+        f"New order via {bot_name()}\n"
         f"Order ID: {order_id}\n"
         f"Tracking ID: {tracking_id}\n"
         f"Source: {source}\n"
@@ -250,7 +250,7 @@ def _build_order_email_payload(
         f"Notes: {notes or 'N/A'}\n"
     )
     msg = MIMEText(body)
-    msg["Subject"] = f"New Order #{order_id} via {BOT_NAME}"
+    msg["Subject"] = f"New Order #{order_id} via {bot_name()}"
     msg["From"] = EMAIL_FROM
     return msg
 
@@ -1925,7 +1925,7 @@ def send_procurement_escalation_email(
         status = str(shipment.get("status") or "unknown")
         subject = f"Procurement Escalation: {shipment_ref}"
         body = (
-            f"A procurement shipment has been escalated in {BOT_NAME}.\n"
+            f"A procurement shipment has been escalated in {bot_name()}.\n"
             f"Shipment Ref: {shipment_ref}\n"
             f"Supplier: {supplier_name}\n"
             f"Current Status: {status}\n"

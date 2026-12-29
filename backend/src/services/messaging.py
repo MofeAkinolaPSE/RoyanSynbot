@@ -19,6 +19,7 @@ WhatsApp is not used (client, 5 Dec: SMS and email only); send_whatsapp stays fo
 """
 
 from __future__ import annotations
+from src.constants import client_name
 
 import logging
 import os
@@ -129,7 +130,7 @@ def status() -> dict[str, Any]:
     return {"sms": {"configured": sms_configured(), "sender_id": _env("TERMII_SENDER_ID") or None,
                     "channel": _env("TERMII_CHANNEL", "dnd")},
             "email": {"configured": email_configured(), "from": f or None, "host": _env("SMTP_HOST", "smtp.gmail.com"),
-                      "from_name": _env("EMAIL_FROM_NAME", "Royan Hospital")}}
+                      "from_name": _env("EMAIL_FROM_NAME", "") or client_name()}}
 
 
 # ── Phone numbers ─────────────────────────────────────────────────────────────
@@ -286,7 +287,7 @@ def send_email(to_email: str, subject: str, body: str, attachments: list[tuple[s
     host = _env("SMTP_HOST", "smtp.gmail.com")
     port = int(_env("SMTP_PORT", "587") or 587)
     login = _env("SMTP_USER") or email_from
-    brand = _env("EMAIL_FROM_NAME", "Royan Hospital")
+    brand = _env("EMAIL_FROM_NAME", "") or client_name()
 
     plain = (body or "").rstrip() + "\n\n" + _sent_line()
     text = MIMEMultipart("alternative")

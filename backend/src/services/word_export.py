@@ -11,6 +11,7 @@ and the old builder had no tables - each row came out as a line of "| a | b | c 
 `markdown_docx` renders a report's text; `Doc` builds a document directly (the activity report, with no AI writing).
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import datetime as dt
 import io
@@ -24,7 +25,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-HOSPITAL = "Royan Hospital"
+HOSPITAL = "Royan Hospital"     # fallback only: the papers print client_name()
 INK = RGBColor(0x1F, 0x2A, 0x37)
 ACCENT = RGBColor(0x1E, 0x3A, 0x5F)
 GREEN = RGBColor(0x2D, 0x6A, 0x4F)
@@ -155,7 +156,7 @@ class Doc:
         # letterhead and page numbers on every page
         hp = s.header.paragraphs[0]
         hp.text = ""
-        runs(hp, HOSPITAL.upper(), size=9, color=ACCENT, bold=True)
+        runs(hp, client_name().upper(), size=9, color=ACCENT, bold=True)
         if kind:
             runs(hp, f"   ·   {kind}", size=8, color=MUTED)
         self._rule(hp)
@@ -163,7 +164,7 @@ class Doc:
         self.doc.styles["Footer"].font.color.rgb = MUTED
         fp = s.footer.paragraphs[0]
         fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        runs(fp, f"{HOSPITAL} · {title} · Page ", size=8, color=MUTED)
+        runs(fp, f"{client_name()} · {title} · Page ", size=8, color=MUTED)
         _field(fp, "PAGE")
         runs(fp, " of ", size=8, color=MUTED)
         _field(fp, "NUMPAGES")

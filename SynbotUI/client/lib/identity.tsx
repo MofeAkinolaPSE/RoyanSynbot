@@ -39,7 +39,7 @@ export type NewCompany = {
   code: string; name: string; short_name?: string; letterhead_name?: string; kind: string; letterhead_of?: string | null;
   own_books: boolean; books_code?: string; bill_prefix?: string; receipt_prefix?: string;
 };
-export type Identity = { branding: { assistant_name: string; app_colour: string }; companies: Company[]; pages_off?: string[]; page_labels?: Record<string, string> };
+export type Identity = { branding: { assistant_name: string; app_colour: string; login_photo?: string }; companies: Company[]; pages_off?: string[]; page_labels?: Record<string, string> };
 
 const FALLBACK: Company = {
   code: "MAIN", books_code: null, name: "Hospital", letterhead_name: "HOSPITAL", short_name: "Hospital", kind: "hospital",
@@ -92,6 +92,8 @@ export function useIdentity() {
     pageLabels: data?.page_labels ?? EMPTY_LABELS,
     assistantName: data?.branding.assistant_name || "Roy",
     appColour: data?.branding.app_colour || "",
+    /** The sign-in page's background photo (Royan: its reception); "" for none. */
+    loginPhoto: data?.branding.login_photo || "",
     companies,
     main,
     company,
@@ -107,6 +109,14 @@ export function useIdentity() {
     /** The companies with a letterhead of their own: the choices of the letterhead switch. */
     letterheads: companies.filter((c) => !c.letterhead_of),
   };
+}
+
+/** The main company's logo, or its short name in words where it has none; nothing until the identity has loaded. */
+export function BrandLogo({ className, style }: { className?: string; style?: React.CSSProperties }) {
+  const { loaded, main } = useIdentity();
+  if (!loaded) return <div className={className} style={{ ...style, visibility: "hidden" }} aria-hidden />;
+  if (main.logo) return <img src={main.logo} alt={main.name} className={className} style={style} />;
+  return <span className="relative block text-center text-lg font-bold leading-tight text-white">{main.short_name}</span>;
 }
 
 /** "#1957A3" -> "213 73% 37%", the form the theme's colour variables take. */
