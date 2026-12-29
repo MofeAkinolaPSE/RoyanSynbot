@@ -610,6 +610,7 @@ from src.routers.crm_sales import router as crm_sales_router
 from src.routers.frontdesk import router as frontdesk_router
 from src.routers.finance import router as finance_router
 from src.fin.api import router as fin_router  # Roy Books (/fin): the hospital's finance hub
+from src.routers.imprest import router as imprest_router  # /fin/imprest: the petty-cash float (29 Dec 2026)
 from src.routers.reports import router as reports_router
 # --- Phase 4: Hospital routers ---
 from src.routers.patient_registration import router as patient_registration_router
@@ -741,6 +742,7 @@ app.include_router(portal_router)
 from src.routers.clinical_followup import router as clinical_followup_router
 app.include_router(clinical_followup_router)
 app.include_router(finance_router)
+app.include_router(imprest_router)
 app.include_router(fin_router)
 app.include_router(billing_router)
 app.include_router(agents_exec_router)

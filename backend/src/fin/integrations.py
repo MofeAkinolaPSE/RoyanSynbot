@@ -719,6 +719,9 @@ def _post_adjustment(conn, ctx, s, payload, adjustment_id):
         how = q1(conn, "SELECT method FROM royan_refunds WHERE id = %s", (int(how.group(1)),)) if how else None
         key = PAYMENT_METHOD.get((how or {}).get("method") or "cash", ("CASH", "cash"))[1]
         bank_id = receipt_account(s, key) or (s.get("receipt_accounts") or {}).get("cash")
+        if (how or {}).get("method") == "imprest":      # paid out of the imprest: from its petty-cash account (29 Dec 2026)
+            from src.fin.imprest import refund_account
+            bank_id = refund_account(conn, ctx.entity_id) or bank_id
         if not bank_id:
             raise FinError("MAPPING_MISSING", "No cash account is set for refunds (Setup > Settings)")
         r = sales.create_refund(conn, ctx, {"customer_id": cid, "amount": amount, "reason": reason, "bank_account_id": bank_id,

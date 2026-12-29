@@ -1,4 +1,5 @@
 import {
+  Wallet,
   LayoutDashboard,
   Siren,
   DollarSign,
@@ -406,6 +407,15 @@ const PAGES: NavItem[] = [
     tourDescription: "The hospital's approved policies, SOPs, guidelines and forms, always the current version. Confirm you have read the ones that ask for it.",
   },
   {
+    // The imprest (client, 29 Dec 2026): the admin officer runs the petty-cash float; the MD approves the top-ups. Open to
+    // anyone (the page shows only the people named in its setup), in the menu for the roles that keep or follow it.
+    label: "Imprest",
+    icon: Wallet,
+    href: "/imprest",
+    roles: [],
+    tourDescription: "The petty-cash float: enter each small cash spend as it happens (it posts at once to its expense account), retire it when it runs low, and the MD approves the top-up.",
+  },
+  {
     // 8.7 (rec 152): any department asks finance for equipment or items, with the quotation attached; finance decides
     // here. Open to everyone; in the menu under My Workspace for all, and under Finance for the people who decide.
     label: "Requests to finance",
@@ -488,6 +498,7 @@ const PAGES: NavItem[] = [
       { label: "Purchases & Payables",    href: "/finance/books/purchases",  roles: ["auditor", "admin", "finance", "management"] },
       { label: "Stock & Pharmacy Valuation", href: "/finance/books/stock",   roles: ["auditor", "store", "admin", "finance", "management", "pharmacist", "quality_assurance"] },
       { label: "Banking",                 href: "/finance/books/banking",    roles: ["auditor", "admin", "finance", "management"] },
+      { label: "Imprest (petty cash)",    href: "/finance/books/imprest",    roles: ["auditor", "admin", "finance", "management"] },
       { label: "Journals & Ledger",       href: "/finance/books/ledger",     roles: ["auditor", "admin", "finance", "management"] },
       { label: "Financial Statements",    href: "/finance/books/statements", roles: ["auditor", "admin", "finance", "management"] },
       { label: "Report Center",           href: "/finance/books/reports",    roles: ["auditor", "admin", "finance", "management"] },
@@ -656,6 +667,7 @@ const SECTIONS: NavItem[] = [
       child("My Workspace", { label: "Tasks, inbox & messages", hideFor: ["doctor", "nurse", "physiotherapist"] }),
       // A doctor asks nobody for equipment or items (the nurses and the pharmacy do): off a doctor's menu (22 Dec 2026).
       child("Requests to finance", { hideFor: ["admin", "finance", "management", "auditor", "doctor"] }),
+      child("Imprest", { label: "Imprest (petty cash)", showFor: ["admin", "management", "ops", "hr"] }),
       // Appointments and My Schedule are personal: a doctor sees the patients booked to them, and My
       // Schedule is your own appointments, tasks and events. The whole hospital is the Hospital Calendar.
       ...diary.map((d) => ({ ...d, roles: d.roles ?? page("Diary").roles })),
