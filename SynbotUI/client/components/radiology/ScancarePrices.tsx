@@ -11,6 +11,7 @@ import { Segmented } from "@/components/shared/Segmented";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 type Row = {
   kind: "scan" | "lab"; id: number; name: string; grp: string; list_price: number | null; price: number | null;
@@ -59,7 +60,7 @@ export function ScancarePrices() {
   const save = useMutation({
     mutationFn: () => api.hospital.radiology.setScancarePrices(changes),
     onSuccess: (r: any) => {
-      toast({ title: `${r.changed} price${r.changed === 1 ? "" : "s"} saved`, description: "The next Scancare invoice charges them." });
+      toast({ title: `${r.changed} price${r.changed === 1 ? "" : "s"} saved`, description: brand("The next Scancare invoice charges them.") });
       setEdits({});
       refresh();
     },
@@ -95,7 +96,7 @@ export function ScancarePrices() {
           <Table>
             <TableHeader><TableRow>
               <TableHead>Test</TableHead><TableHead className="text-right">Hospital's price</TableHead>
-              <TableHead className="w-52">Scancare's price</TableHead><TableHead>Last changed here</TableHead>
+              <TableHead className="w-52">{brand("Scancare's price")}</TableHead><TableHead>Last changed here</TableHead>
             </TableRow></TableHeader>
             <TableBody>
               {shown.slice(0, limit).map((r) => {
@@ -110,7 +111,7 @@ export function ScancarePrices() {
                         <div className="flex items-center gap-1">
                           <span className="text-sm text-muted-foreground">₦</span>
                           <Input type="number" min="0" inputMode="decimal" className="h-9 w-32 text-right font-semibold tabular-nums"
-                            aria-label={`Scancare's price for ${r.name}`} placeholder={r.list_price ? String(r.list_price) : "Set a price"}
+                            aria-label={brand(`Scancare's price for ${r.name}`)} placeholder={r.list_price ? String(r.list_price) : "Set a price"}
                             value={edits[k] ?? (r.price != null ? String(r.price) : "")} onChange={(e) => setEdits((x) => ({ ...x, [k]: e.target.value }))} />
                           {dirty && <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Undo ${r.name}`} onClick={() => undo(k)}><RotateCcw className="h-3.5 w-3.5" /></Button>}
                         </div>

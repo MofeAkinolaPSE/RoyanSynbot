@@ -45,7 +45,7 @@ import { CashierDayPanel } from "@/components/billing/CashierDayPanel";
 import { OwedBanner } from "@/components/billing/OwedBanner";
 import { ServiceWalkIn } from "@/components/billing/ServiceWalkIn";
 import { FlaskConical, Lock, Search, UserPlus, X } from "lucide-react";
-import { useIdentity } from "@/lib/identity";
+import { useIdentity, brand } from "@/lib/identity";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Bill {
@@ -336,12 +336,12 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight">
-                {patientIdFilter ? "Patient Billing" : scancare ? "Scancare Billing & Cashier" : urology ? "Urology Billing & Cashier" : "Hospital Billing"}
+                {patientIdFilter ? "Patient Billing" : scancare ? brand("Scancare Billing & Cashier") : urology ? "Urology Billing & Cashier" : "Hospital Billing"}
               </h1>
               <ShowMeHow only={["edit-a-bill", "cashier-payment"]} />
             </div>
             <p className="text-sm text-muted-foreground">
-              {patientIdFilter ? "Bills, payments and claims for this patient" : scancare ? "Scancare's own bills, payments and claims, apart from the hospital's"
+              {patientIdFilter ? "Bills, payments and claims for this patient" : scancare ? brand("Scancare's own bills, payments and claims, apart from the hospital's")
                 : urology ? "Urology's own bills (URB-), payments and claims, apart from the hospital's" : "Bills, payments, and HMO claims management"}
             </p>
           </div>
@@ -600,7 +600,7 @@ export default function HospitalBilling({ inBooks = false, scancare = false, uro
         <TabsContent value="unbilled" className="space-y-4">
           {scancare ? (
             <div className="mt-4 space-y-2">
-              <p className="text-xs text-muted-foreground">Scans with no Scancare bill yet. Press <b>Bill study</b>, then take the payment under Bills.</p>
+              <p className="text-xs text-muted-foreground">{brand("Scans with no Scancare bill yet. Press")} <b>Bill study</b>, then take the payment under Bills.</p>
               <ScancareToBill term={term} />
             </div>
           ) : <>

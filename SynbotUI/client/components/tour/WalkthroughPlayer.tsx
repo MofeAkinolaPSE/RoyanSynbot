@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { WalkthroughStep } from "@/lib/walkthroughs";
 import { useWalkthrough } from "./WalkthroughProvider";
+import { useBrandWords } from "@/lib/identity";
 
 type Rect = { top: number; left: number; width: number; height: number };
 
@@ -115,6 +116,7 @@ function openTab(name: string) {
  * observe-only and say so, because staff rehearse against live clinical data.
  */
 export function WalkthroughPlayer() {
+  const bw = useBrandWords();
   const navigate = useNavigate();
   const { active, goToStep, minimise, resume, stop } = useWalkthrough();
   const [rect, setRect] = useState<Rect | null>(null);
@@ -143,7 +145,7 @@ export function WalkthroughPlayer() {
   // read the step aloud when it opens (and whenever read-aloud is switched on); silence when it ends or is minimised
   useEffect(() => {
     if (!voice || !step || !active || active.minimised) { if (canSpeak()) window.speechSynthesis.cancel(); return; }
-    speak(`${step.title}. ${step.body}${step.caution ? " Look, do not press." : ""}${step.cue ? ` ${step.cue}.` : ""}`);
+    speak(`${bw(step.title)}. ${bw(step.body)}${step.caution ? " Look, do not press." : ""}${step.cue ? ` ${step.cue}.` : ""}`);
   }, [voice, step, active?.minimised]);
   useEffect(() => () => { if (canSpeak()) window.speechSynthesis.cancel(); }, []);
 
@@ -250,7 +252,7 @@ export function WalkthroughPlayer() {
       <div data-walkthrough="" className="pointer-events-auto fixed bottom-4 right-4 z-[120] flex items-center gap-2 rounded-full border bg-background/95 py-1.5 pl-3 pr-1.5 shadow-lg backdrop-blur animate-in slide-in-from-bottom-2">
         <GraduationCap className="h-4 w-4 text-primary" />
         <div className="text-xs">
-          <span className="font-medium">{walkthrough.title}</span>
+          <span className="font-medium">{bw(walkthrough.title)}</span>
           <span className="ml-1.5 text-muted-foreground">
             {i + 1}/{walkthrough.steps.length}
           </span>
@@ -378,10 +380,10 @@ export function WalkthroughPlayer() {
                 className="flex w-full min-w-0 items-center gap-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
               >
                 <List className="h-3 w-3 shrink-0" />
-                <span className="truncate">{walkthrough.title}</span>
+                <span className="truncate">{bw(walkthrough.title)}</span>
                 <span className="shrink-0">· step {i + 1} of {walkthrough.steps.length}</span>
               </button>
-              <p className="mt-0.5 text-base font-semibold leading-snug">{step.title}</p>
+              <p className="mt-0.5 text-base font-semibold leading-snug">{bw(step.title)}</p>
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
               {canSpeak() && (
@@ -432,13 +434,13 @@ export function WalkthroughPlayer() {
                   >
                     {n < i ? <Check className="h-2.5 w-2.5" /> : n + 1}
                   </span>
-                  <span className="min-w-0 flex-1 leading-snug">{s.title}</span>
+                  <span className="min-w-0 flex-1 leading-snug">{bw(s.title)}</span>
                 </button>
               ))}
             </div>
           )}
 
-          <p className="text-sm leading-relaxed text-foreground/80">{step.body}</p>
+          <p className="text-sm leading-relaxed text-foreground/80">{bw(step.body)}</p>
 
           {/* The cue: what to physically do, separated from the explanation. */}
           {wantsClick && (

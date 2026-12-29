@@ -30,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 /** auto = one message per patient: SMS when the record has a mobile, email when it has only an email (user, 6 Dec). */
 type Channel = "sms" | "email" | "auto";
@@ -160,8 +161,8 @@ export function BulkMessages({ setup, templates }: { setup: any; templates: any[
   const pickForm = (id: string) => {
     setFormId(id === ANY ? "" : id);
     if (id !== ANY && !message.includes("{link}")) setMessage((m) => (m.trim() ? m.trimEnd() + " {link}" : channel !== "email"
-      ? "Dear {first_name}, thanks for visiting Royan Hospital. How did we do? (1 min)\n\n{link}"
-      : "Dear {first_name},\n\nThank you for choosing Royan Hospital. Please tell us how your visit went - it takes about a minute:\n\n{link}\n\nKind regards,\nRoyan Hospital"));
+      ? brand("Dear {first_name}, thanks for visiting Royan Hospital. How did we do? (1 min)\n\n{link}")
+      : brand("Dear {first_name},\n\nThank you for choosing Royan Hospital. Please tell us how your visit went - it takes about a minute:\n\n{link}\n\nKind regards,\nRoyan Hospital")));
   };
   const chTemplates = templates.filter((t) => t.channel === (channel === "auto" ? "sms" : channel));
 
@@ -351,7 +352,7 @@ export function BulkMessages({ setup, templates }: { setup: any; templates: any[
                 </div>
               </div>
               <Textarea rows={channel === "email" ? 9 : 5} value={message} onChange={(e) => setMessage(e.target.value)}
-                placeholder={channel === "email" ? "Dear {first_name},\n\n…\n\nRoyan Hospital" : "Dear {first_name}, Royan Hospital is offering…"} />
+                placeholder={channel === "email" ? brand("Dear {first_name},\n\n…\n\nRoyan Hospital") : brand("Dear {first_name}, Royan Hospital is offering…")} />
               <p className="text-right text-xs text-muted-foreground">
                 {hasSms ? `${sample(message).length} characters · ${parts} SMS part${parts === 1 ? "" : "s"} per ${channel === "auto" ? "SMS" : "person"}` : `${message.length} characters`}
               </p>

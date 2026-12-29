@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { api } from "@/lib/api-client";
 import { LATEST_UPDATE, whatsNewFor, type NewThing } from "@/lib/whats-new";
 import { useWalkthrough } from "./WalkthroughProvider";
+import { useBrandWords, useIdentity } from "@/lib/identity";
 
 export function useWhatsNew(roles: string[] | null | undefined) {
   const [open, setOpen] = useState(false);
@@ -41,11 +42,12 @@ export function WhatsNewButton({ s, className }: { s: State; className?: string 
 }
 
 export function WhatsNewLine({ s }: { s: State }) {
+  const { assistantName } = useIdentity();
   if (!s.unseen) return null;
   return (
     <div role="status" className="relative z-10 mx-3 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary/40 bg-card px-4 py-2 text-sm sm:mx-6">
       <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-      <span className="min-w-0 flex-1"><b>Roy has been updated.</b> {s.items.length === 1 ? "1 change touches" : `${s.items.length} changes touch`} your work.</span>
+      <span className="min-w-0 flex-1"><b>{assistantName} has been updated.</b> {s.items.length === 1 ? "1 change touches" : `${s.items.length} changes touch`} your work.</span>
       <Button size="sm" className="h-8" onClick={s.show}>See what's new</Button>
       <Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Close" onClick={s.seen}><X className="h-4 w-4" /></Button>
     </div>
@@ -55,6 +57,7 @@ export function WhatsNewLine({ s }: { s: State }) {
 export function WhatsNewDialog({ s }: { s: State }) {
   const navigate = useNavigate();
   const { start } = useWalkthrough();
+  const bw = useBrandWords();
   const showMe = (n: NewThing) => {
     s.close();
     if (n.href) navigate(n.href);
@@ -75,8 +78,8 @@ export function WhatsNewDialog({ s }: { s: State }) {
               {s.items.filter((n) => n.date === d).map((n) => (
                 <li key={n.title} className="flex items-start gap-3 py-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold">{n.title}</p>
-                    <p className="text-sm text-muted-foreground">{n.body}</p>
+                    <p className="text-sm font-semibold">{bw(n.title)}</p>
+                    <p className="text-sm text-muted-foreground">{bw(n.body)}</p>
                   </div>
                   {n.guide && <Button size="sm" variant="outline" className="h-8 shrink-0" onClick={() => showMe(n)}>Show me</Button>}
                 </li>

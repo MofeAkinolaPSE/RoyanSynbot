@@ -9,6 +9,7 @@ The doctor answers from the pop-up (coming now / in 10 minutes / seen / can't co
 sender at once. The same doctor cannot be prompted about the same patient again within 3 minutes.
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import json
 import logging
@@ -149,7 +150,7 @@ def send_prompt(encounter_id: int, sender: Dict[str, Any], reason: str, message:
                 delivery["app"] = {"status": "skipped", "why": "no login"}
 
     # SMS / email outside the transaction: a slow provider must not hold the row lock
-    text = f"Royan Hospital: {label} - {patient}" + (f" ({enc['mrn']})" if enc["mrn"] else "") \
+    text = f"{client_name()}: {label} - {patient}" + (f" ({enc['mrn']})" if enc["mrn"] else "") \
         + (f", {where}" if where else "") + (f". {note}" if note else "") + f". From {sender_name}."
     if "sms" in channels:
         delivery["sms"] = _send("sms", d["phone"], text[:300], None, enc["patient_id"], sender_id)

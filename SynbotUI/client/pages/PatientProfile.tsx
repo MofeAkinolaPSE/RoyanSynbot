@@ -110,6 +110,7 @@ import { OrdersTab } from "@/components/patient-profile/OrdersTab";
 import { NotesTab } from "@/components/patient-profile/NotesTab";
 import { LabsTab } from "@/components/patient-profile/LabsTab";
 import { SurgeryTab } from "@/components/patient-profile/SurgeryTab";
+import { brand } from "@/lib/identity";
 
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
@@ -1823,7 +1824,7 @@ export default function PatientProfile() {
                 <Input
                   value={editPatientForm.place_of_birth}
                   onChange={e => setEditPatientForm(f => ({ ...f, place_of_birth: e.target.value }))}
-                  placeholder="e.g. Royan Hospital"
+                  placeholder={brand("e.g. Royan Hospital")}
                 />
               </div>
             </div>

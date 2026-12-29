@@ -147,7 +147,7 @@ function UploadDetail({ id, onClose, onChanged }: { id: string; onClose: () => v
   );
 }
 
-const PAYER_TYPES: [string, string][] = [["PRIVATE", "Private"], ["HMO", "HMO"], ["CORPORATE", "Corporate / retainership"], ["STAFF", "Staff scheme"], ["INTERNAL", "Paid by Royan"]];
+const PAYER_TYPES: [string, string][] = [["PRIVATE", "Private"], ["HMO", "HMO"], ["CORPORATE", "Corporate / retainership"], ["STAFF", "Staff scheme"], ["INTERNAL", "Paid by the hospital"]];
 
 /** Hope's payers ("tariff standards"), how each is counted in the HMO / private reports, and its Sage account(s). */
 export function HopePayers() {

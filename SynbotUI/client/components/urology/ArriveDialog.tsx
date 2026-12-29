@@ -9,7 +9,7 @@
  */
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useIdentity } from "@/lib/identity";
+import { useIdentity, brand } from "@/lib/identity";
 import { Loader2, Search, UserCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -178,7 +178,7 @@ export function ArriveDialog({ open, patient: given, onClose }: { open: boolean;
             <div className="space-y-0.5 rounded-md border bg-muted/30 px-3 py-2 text-sm" data-tour-id="uro-arrive-bill">
               {(quote.lines ?? []).map((l: any, i: number) => (
                 <div key={i} className="flex justify-between gap-3">
-                  <span className="min-w-0">{l.description}{l.source === "registration" ? " (new patient, Royan's bill)" : ""}{l.not_covered ? " · not covered, the patient pays" : ""}</span>
+                  <span className="min-w-0">{l.description}{l.source === "registration" ? brand(" (new patient, Royan's bill)") : ""}{l.not_covered ? " · not covered, the patient pays" : ""}</span>
                   <span className="shrink-0 tabular-nums">{naira(l.amount)}</span>
                 </div>
               ))}

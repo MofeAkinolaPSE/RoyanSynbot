@@ -1,0 +1,353 @@
+[
+ {
+  "code": "consent_rights",
+  "name": "Consent and patient rights audit",
+  "audit_type": "patient_rights",
+  "description": "Informed consent, privacy, confidentiality and the complaints process.",
+  "criteria": [
+   {
+    "id": "cr1",
+    "text": "Written consent signed before the procedure",
+    "section": "Consent",
+    "reference": ""
+   },
+   {
+    "id": "cr2",
+    "text": "Risks, benefits and alternatives documented",
+    "section": "Consent",
+    "reference": ""
+   },
+   {
+    "id": "cr3",
+    "text": "Consent witnessed, and interpreter used where needed",
+    "section": "Consent",
+    "reference": ""
+   },
+   {
+    "id": "cr4",
+    "text": "Patient rights and responsibilities displayed",
+    "section": "Rights",
+    "reference": ""
+   },
+   {
+    "id": "cr5",
+    "text": "How to complain displayed and known to staff",
+    "section": "Rights",
+    "reference": ""
+   },
+   {
+    "id": "cr6",
+    "text": "Privacy kept during examination (screens, chaperone)",
+    "section": "Privacy",
+    "reference": ""
+   },
+   {
+    "id": "cr7",
+    "text": "Records not left open or unattended; screens locked",
+    "section": "Confidentiality",
+    "reference": ""
+   },
+   {
+    "id": "cr8",
+    "text": "Patients told their diagnosis and plan in a language they understand",
+    "section": "Information",
+    "reference": ""
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "ipc",
+  "name": "Infection prevention and control audit",
+  "audit_type": "ipc",
+  "description": "Hand hygiene facilities, PPE, sharps, waste, cleaning and sterilisation.",
+  "criteria": [
+   {
+    "id": "ic1",
+    "text": "Sinks, soap, paper towels and hand rub available at points of care",
+    "section": "Hand hygiene",
+    "reference": ""
+   },
+   {
+    "id": "ic2",
+    "text": "Gloves, aprons, masks available and used correctly",
+    "section": "PPE",
+    "reference": ""
+   },
+   {
+    "id": "ic3",
+    "text": "Sharps containers available, labelled, not over three-quarters full",
+    "section": "Sharps",
+    "reference": ""
+   },
+   {
+    "id": "ic4",
+    "text": "Waste segregated in the right coloured bins",
+    "section": "Waste",
+    "reference": ""
+   },
+   {
+    "id": "ic5",
+    "text": "Cleaning schedule in place and signed",
+    "section": "Cleaning",
+    "reference": ""
+   },
+   {
+    "id": "ic6",
+    "text": "Environment and equipment visibly clean",
+    "section": "Cleaning",
+    "reference": ""
+   },
+   {
+    "id": "ic7",
+    "text": "Clean and used linen handled and stored separately",
+    "section": "Linen",
+    "reference": ""
+   },
+   {
+    "id": "ic8",
+    "text": "Isolation signage and precautions where needed",
+    "section": "Isolation",
+    "reference": ""
+   },
+   {
+    "id": "ic9",
+    "text": "Autoclave cycles recorded and sterile items in date",
+    "section": "Sterilisation",
+    "reference": ""
+   },
+   {
+    "id": "ic10",
+    "text": "Staff hepatitis B vaccination records kept",
+    "section": "Staff",
+    "reference": ""
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "medical_records",
+  "name": "Medical records documentation audit",
+  "audit_type": "documentation",
+  "description": "A sample of case notes (for example 10 per ward or clinic) checked against the documentation standard.",
+  "criteria": [
+   {
+    "id": "mr1",
+    "text": "Patient name and hospital number on every page",
+    "section": "Identification",
+    "reference": ""
+   },
+   {
+    "id": "mr2",
+    "text": "Allergies recorded (or \"no known allergies\")",
+    "section": "Identification",
+    "reference": ""
+   },
+   {
+    "id": "mr3",
+    "text": "Presenting complaint and history documented",
+    "section": "Assessment",
+    "reference": ""
+   },
+   {
+    "id": "mr4",
+    "text": "Examination findings and vital signs recorded",
+    "section": "Assessment",
+    "reference": ""
+   },
+   {
+    "id": "mr5",
+    "text": "Working diagnosis recorded",
+    "section": "Assessment",
+    "reference": ""
+   },
+   {
+    "id": "mr6",
+    "text": "Management plan documented and followed up",
+    "section": "Plan",
+    "reference": ""
+   },
+   {
+    "id": "mr7",
+    "text": "Drug orders legible, dated, signed, with dose, route and frequency",
+    "section": "Plan",
+    "reference": ""
+   },
+   {
+    "id": "mr8",
+    "text": "Every entry dated, timed and signed with the writer's name",
+    "section": "Entries",
+    "reference": ""
+   },
+   {
+    "id": "mr9",
+    "text": "Nursing notes each shift",
+    "section": "Entries",
+    "reference": ""
+   },
+   {
+    "id": "mr10",
+    "text": "Signed consent for procedures and surgery",
+    "section": "Consent",
+    "reference": ""
+   },
+   {
+    "id": "mr11",
+    "text": "Discharge summary completed and given to the patient",
+    "section": "Discharge",
+    "reference": ""
+   },
+   {
+    "id": "mr12",
+    "text": "No unexplained abbreviations, corrections struck through and signed",
+    "section": "Entries",
+    "reference": ""
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "medication",
+  "name": "Medication management audit",
+  "audit_type": "medication",
+  "description": "Storage, prescribing and administration of medicines on a ward or in the pharmacy.",
+  "criteria": [
+   {
+    "id": "md1",
+    "text": "Medicines stored locked, clean and organised",
+    "section": "Storage",
+    "reference": ""
+   },
+   {
+    "id": "md2",
+    "text": "Fridge temperature recorded daily and within 2-8°C",
+    "section": "Storage",
+    "reference": ""
+   },
+   {
+    "id": "md3",
+    "text": "No expired medicines in stock",
+    "section": "Storage",
+    "reference": ""
+   },
+   {
+    "id": "md4",
+    "text": "High-alert medicines segregated and labelled",
+    "section": "Storage",
+    "reference": ""
+   },
+   {
+    "id": "md5",
+    "text": "Look-alike, sound-alike medicines separated",
+    "section": "Storage",
+    "reference": ""
+   },
+   {
+    "id": "md6",
+    "text": "Controlled drugs register complete and balance correct",
+    "section": "Controlled drugs",
+    "reference": ""
+   },
+   {
+    "id": "md7",
+    "text": "Prescriptions complete, legible and signed",
+    "section": "Prescribing",
+    "reference": ""
+   },
+   {
+    "id": "md8",
+    "text": "Administration chart signed for every dose given or reason recorded",
+    "section": "Administration",
+    "reference": ""
+   },
+   {
+    "id": "md9",
+    "text": "Allergy checked before giving",
+    "section": "Administration",
+    "reference": ""
+   },
+   {
+    "id": "md10",
+    "text": "Emergency drugs complete and in date",
+    "section": "Emergency",
+    "reference": ""
+   },
+   {
+    "id": "md11",
+    "text": "Medication errors and near misses reported",
+    "section": "Errors",
+    "reference": ""
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "patient_safety",
+  "name": "Patient safety audit",
+  "audit_type": "patient_safety",
+  "description": "Patient identification, communication, falls, pressure care and safe surgery on a ward or unit.",
+  "criteria": [
+   {
+    "id": "ps1",
+    "text": "Patients wear an ID band with two identifiers",
+    "section": "Identification",
+    "reference": ""
+   },
+   {
+    "id": "ps2",
+    "text": "Two identifiers checked before medicines, samples and procedures",
+    "section": "Identification",
+    "reference": ""
+   },
+   {
+    "id": "ps3",
+    "text": "Structured handover between shifts",
+    "section": "Communication",
+    "reference": ""
+   },
+   {
+    "id": "ps4",
+    "text": "Critical results communicated and acted on, with time recorded",
+    "section": "Communication",
+    "reference": ""
+   },
+   {
+    "id": "ps5",
+    "text": "Surgical safety checklist (sign in, time out, sign out) completed",
+    "section": "Surgery",
+    "reference": ""
+   },
+   {
+    "id": "ps6",
+    "text": "Falls risk assessed on admission and precautions in place",
+    "section": "Falls",
+    "reference": ""
+   },
+   {
+    "id": "ps7",
+    "text": "Pressure ulcer risk assessed and turning chart kept",
+    "section": "Pressure care",
+    "reference": ""
+   },
+   {
+    "id": "ps8",
+    "text": "Call bell within reach, bed rails and brakes used",
+    "section": "Environment",
+    "reference": ""
+   },
+   {
+    "id": "ps9",
+    "text": "Staff know how to report an incident",
+    "section": "Reporting",
+    "reference": ""
+   },
+   {
+    "id": "ps10",
+    "text": "Hand hygiene before and after patient contact",
+    "section": "Infection",
+    "reference": ""
+   }
+  ],
+  "active": true
+ }
+]

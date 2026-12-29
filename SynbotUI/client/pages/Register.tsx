@@ -9,6 +9,7 @@ import { RoleDetailsForm } from "@/components/RoleDetailsForm";
 import { api } from "@/lib/api-client";
 import { motion } from "framer-motion";
 import { CheckCircle2, Loader2 } from "lucide-react";
+import { brand } from "@/lib/identity";
 
 const ROLE_LABELS: Record<string, string> = {
   admin: "Administrator",
@@ -20,7 +21,7 @@ const ROLE_LABELS: Record<string, string> = {
   lab: "Lab Scientist",
   lab_senior: "Senior Lab Attendant",
   radiology: "Radiographer",
-  scancare_marketing: "Scancare Marketing",
+  scancare_marketing: "Scancare Marketing",   // drawn through brand()
   receptionist: "Receptionist",
   physiotherapist: "Physiotherapist",
   finance: "Finance",
@@ -134,7 +135,7 @@ const Register = () => {
               <Select value={form.role} onValueChange={(v) => setForm({ ...form, role: v })}>
                 <SelectTrigger><SelectValue placeholder="Select role" /></SelectTrigger>
                 <SelectContent>
-                  {roles.map((r) => <SelectItem key={r} value={r}>{ROLE_LABELS[r] ?? r}</SelectItem>)}
+                  {roles.map((r) => <SelectItem key={r} value={r}>{brand(ROLE_LABELS[r] ?? r)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

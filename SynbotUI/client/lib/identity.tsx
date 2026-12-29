@@ -111,12 +111,43 @@ export function useIdentity() {
   };
 }
 
+/** Whose names Royan's own words stand for: the main company, and the company that runs imaging (Royan: Scancare). */
+export type BrandWords = { mainName: string; mainShort: string; scanName: string; scanShort: string };
+
+/**
+ * Help texts, tours, what's new and menu labels were written for Royan. This puts them in the client's names:
+ * "Royan Hospital" / "Royan" -> the main company, "Scancare (Diagnostic Centre)" -> the company that runs imaging, or
+ * "Imaging" where no company does. On Royan it returns the text as it was. "Roy" and "Roy Books" are left alone.
+ */
+export function swapNames(text: string, w: BrandWords): string {
+  if (!text) return text;
+  return text
+    .replace(/\bRoyan Hospital\b/g, w.mainName).replace(/\bRoyan\b/g, w.mainShort)
+    .replace(/\bScan[Cc]are Diagnostic Centre\b/g, w.scanName).replace(/\bScan[Cc]are\b/g, w.scanShort);
+}
+
+let currentWords: BrandWords | null = null;     // the last identity loaded, for brand() outside a hook
+
+/** swapNames with the identity already loaded: for text drawn anywhere, hook or not. Before it loads, the text as written. */
+export function brand(text: string): string {
+  return currentWords ? swapNames(text, currentWords) : text;
+}
+
+export function useBrandWords(): (text: string) => string {
+  const { loaded, main, companies } = useIdentity();
+  if (!loaded) return (t) => t;
+  const scan = companies.find((c) => c.runs?.includes("imaging"));
+  const w: BrandWords = { mainName: main.name, mainShort: main.short_name, scanName: scan?.name ?? "Imaging", scanShort: scan?.short_name ?? "Imaging" };
+  currentWords = w;
+  return (t) => swapNames(t, w);
+}
+
 /** The main company's logo, or its short name in words where it has none; nothing until the identity has loaded. */
-export function BrandLogo({ className, style }: { className?: string; style?: React.CSSProperties }) {
+export function BrandLogo({ className, style, textClassName = "text-white" }: { className?: string; style?: React.CSSProperties; textClassName?: string }) {
   const { loaded, main } = useIdentity();
   if (!loaded) return <div className={className} style={{ ...style, visibility: "hidden" }} aria-hidden />;
   if (main.logo) return <img src={main.logo} alt={main.name} className={className} style={style} />;
-  return <span className="relative block text-center text-lg font-bold leading-tight text-white">{main.short_name}</span>;
+  return <span className={`relative block text-center text-lg font-bold leading-tight ${textClassName}`}>{main.short_name}</span>;
 }
 
 /** "#1957A3" -> "213 73% 37%", the form the theme's colour variables take. */
@@ -138,6 +169,7 @@ export function hexToHsl(hex: string): [number, number, number] | null {
 /** Puts the branding on the page: the tab's title and, when one is chosen, the app's main colour (light and dark). */
 export function IdentityEffects() {
   const { loaded, assistantName, appColour, main } = useIdentity();
+  useBrandWords();      // keeps brand() in step with the identity, for every screen
   useEffect(() => {
     if (loaded) document.title = `${assistantName} — ${main.name}`;
   }, [loaded, assistantName, main.name]);

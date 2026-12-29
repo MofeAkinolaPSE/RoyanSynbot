@@ -27,6 +27,7 @@ import {
 import { PayerStory } from "@/components/books/PayerStory";
 import { books, BooksError, Dict, fmtDate, naira, newIdemKey, num, today, yearStart, monthStart } from "@/lib/books-api";
 import { askText } from "@/lib/ask";
+import { brand } from "@/lib/identity";
 
 export default function BooksSales() {
   const [params, setParams] = useSearchParams();
@@ -107,11 +108,11 @@ function ScancareLabTests() {
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="Lab tests sold" value={t.tests ?? 0} sub={`${t.clients ?? 0} client${t.clients === 1 ? "" : "s"}`} />
           <Stat label="Lab money" value={<Amount value={t.amount} />} sub="the tests' full price" />
-          <Stat label="Paid at Scancare" value={<Amount value={t.paid} />} tone="good" sub={Number(t.claim) > 0 ? <>+ <Amount value={t.claim} /> on HMO / staff cover</> : undefined} />
+          <Stat label={brand("Paid at Scancare")} value={<Amount value={t.paid} />} tone="good" sub={Number(t.claim) > 0 ? <>+ <Amount value={t.claim} /> on HMO / staff cover</> : undefined} />
           <Stat label="Still owed by clients" value={<Amount value={t.owed} />} tone={Number(t.owed) > 0 ? "warn" : undefined} />
         </div>
-        {rows.length === 0 ? <Section><Empty>No lab tests were sold at Scancare in this period.</Empty></Section> : <>
-          <Section title={`Lab tests sold at Scancare (${rows.length})`} actions={<CsvButton filename="scancare-lab-tests.csv" rows={rows}
+        {rows.length === 0 ? <Section><Empty>{brand("No lab tests were sold at Scancare in this period.")}</Empty></Section> : <>
+          <Section title={brand(`Lab tests sold at Scancare (${rows.length})`)} actions={<CsvButton filename="scancare-lab-tests.csv" rows={rows}
             columns={[{ key: "date", label: "Date" }, { key: "bill_number", label: "Invoice" }, { key: "client", label: "Client" }, { key: "mrn", label: "Hospital no." },
               { key: "test", label: "Test" }, { key: "amount", label: "Amount" }, { key: "paid", label: "Paid" }, { key: "claim", label: "On cover" },
               { key: "owed", label: "Owed" }, { key: "lab_status", label: "At the lab" }]} />}>
@@ -952,7 +953,7 @@ function CustomerLedgers({ onReceive }: { onReceive: (customerId: string) => voi
   const label: Record<string, string> = { OWING: "Owing", PAID: "Paid in full", IN_CREDIT: "In credit" };
   // Two clean categories for Royan: each patient is one continuous account (Hope history + Roy Books together), and
   // HMOs & companies are their own ledgers. Scancare keeps its own Roy Books customers.
-  const SOURCES: [string, string][] = currentCompany() === "SCN" ? [["books", "Scancare customers"]]
+  const SOURCES: [string, string][] = currentCompany() === "SCN" ? [["books", brand("Scancare customers")]]
     : [["patients", "Patients"], ["payers", "HMOs & companies"]];
   return (
     <Section title={<>Customer ledgers {source === "books" && data && <span className="text-sm font-normal text-muted-foreground">· {naira(data.owing)} owed to us{Number(data.in_credit) > 0 ? ` · ${naira(data.in_credit)} held in credit` : ""}</span>}</>}

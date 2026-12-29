@@ -13,6 +13,7 @@ import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { MODALITY_COLORS } from "@/components/radiology/radiology-shared";
+import { brand } from "@/lib/identity";
 
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
@@ -63,19 +64,19 @@ export function ScancareDashboard() {
         </label>
         <div className="ml-auto flex gap-2">
           {/* Scancare's own Billing & cashier is a tab on this page — no separate button that jumps to the hospital's. */}
-          {d.books && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => navigate("/finance/books?company=SCN")}><BookOpen className="h-3.5 w-3.5" /> Scancare Books</Button>}
+          {d.books && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => navigate("/finance/books?company=SCN")}><BookOpen className="h-3.5 w-3.5" /> {brand("Scancare Books")}</Button>}
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Studies" value={Number(w.studies ?? 0).toLocaleString()} icon={<ScanLine className="h-4 w-4" />}
-          sub={`${Number(w.walk_ins ?? 0).toLocaleString()} walk-in · ${Number(w.referrals ?? 0).toLocaleString()} referred by Royan${Number(w.lab_tests ?? 0) ? ` · plus ${Number(w.lab_tests).toLocaleString()} lab test${Number(w.lab_tests) === 1 ? "" : "s"} (${naira(w.lab_billed)})` : ""}`} />
+          sub={`${Number(w.walk_ins ?? 0).toLocaleString()} walk-in · ${Number(w.referrals ?? 0).toLocaleString()} referred by ${brand("Royan")}${Number(w.lab_tests ?? 0) ? ` · plus ${Number(w.lab_tests).toLocaleString()} lab test${Number(w.lab_tests) === 1 ? "" : "s"} (${naira(w.lab_billed)})` : ""}`} />
         <Kpi label="Waiting / in progress now" value={`${qu.waiting ?? 0} / ${qu.in_progress ?? 0}`} icon={<Users className="h-4 w-4" />}
           sub={`${qu.stat_open ?? 0} STAT open · ${qu.over_24h ?? 0} waiting over 24h`} tone={(qu.over_24h ?? 0) > 0 ? "text-amber-600" : undefined} />
         <Kpi label="Average report time" value={w.avg_tat != null ? `${Math.round(Number(w.avg_tat))} min` : "—"} icon={<Timer className="h-4 w-4" />}
           sub={`${Number(w.reported ?? 0).toLocaleString()} reported · ${w.cancelled ?? 0} cancelled`} />
         <Kpi label="Not billed (last 30 days)" value={(d.unbilled ?? []).length} icon={<AlertTriangle className="h-4 w-4" />}
-          sub="studies with no Scancare bill" tone={(d.unbilled ?? []).length ? "text-red-600" : undefined} />
+          sub={brand("studies with no Scancare bill")} tone={(d.unbilled ?? []).length ? "text-red-600" : undefined} />
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -86,7 +87,7 @@ export function ScancareDashboard() {
         <Kpi label="Outstanding (all dates)" value={naira(m.outstanding)} icon={<Wallet className="h-4 w-4" />}
           sub={`${m.outstanding_bills ?? 0} bills awaiting payment`} tone={Number(m.outstanding) > 0 ? "text-red-600" : undefined}
           onClick={d.books ? () => navigate("/finance/books/sales?company=SCN") : undefined} />
-        {d.books && <Kpi label="In Scancare's books" value={d.books?.live ? naira(d.books.revenue) : "not set up"} icon={<BookOpen className="h-4 w-4" />}
+        {d.books && <Kpi label={brand("In Scancare's books")} value={d.books?.live ? naira(d.books.revenue) : "not set up"} icon={<BookOpen className="h-4 w-4" />}
           sub={d.books?.live ? `revenue · expenses ${naira(d.books.expenses)}` : "Setup › Companies"}
           onClick={d.books ? () => navigate("/finance/books?company=SCN") : undefined} />}
       </div>
@@ -110,7 +111,7 @@ export function ScancareDashboard() {
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">Who pays</CardTitle></CardHeader>
           <CardContent className="space-y-2">
-            {(d.payers ?? []).length === 0 && <p className="text-xs text-muted-foreground">No Scancare bills in this period.</p>}
+            {(d.payers ?? []).length === 0 && <p className="text-xs text-muted-foreground">{brand("No Scancare bills in this period.")}</p>}
             {(d.payers ?? []).map((p: any) => (
               <div key={p.payer} className="flex items-center justify-between text-sm">
                 <span className="capitalize">{p.payer === "hmo" ? "HMO" : p.payer}</span>
@@ -123,7 +124,7 @@ export function ScancareDashboard() {
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">Top tests by revenue</CardTitle></CardHeader>
           <CardContent className="space-y-1.5">
-            {(d.top_studies ?? []).length === 0 && <p className="text-xs text-muted-foreground">No Scancare bills in this period.</p>}
+            {(d.top_studies ?? []).length === 0 && <p className="text-xs text-muted-foreground">{brand("No Scancare bills in this period.")}</p>}
             {(d.top_studies ?? []).map((t: any) => (
               <div key={t.description} className="flex items-center justify-between gap-2 text-xs">
                 <span className="truncate">{t.description}</span>
@@ -147,7 +148,7 @@ export function ScancareToBill({ term = "" }: { term?: string }) {
     mutationFn: (p: { id: number; catalog_id?: number; price?: number }) => api.hospital.radiology.billStudy(p.id, { catalog_id: p.catalog_id, price: p.price }),
     onSuccess: (r: any) => {
       setNaming(null);
-      toast({ title: `Scancare bill ${r?.bill?.bill_number ?? ""} raised`, description: `${naira(r?.bill?.patient_balance)} to pay at the cashier` });
+      toast({ title: brand(`Scancare bill ${r?.bill?.bill_number ?? ""} raised`), description: `${naira(r?.bill?.patient_balance)} to pay at the cashier` });
       void qc.invalidateQueries({ queryKey: ["scancare-overview"] });
       void qc.invalidateQueries({ queryKey: ["hospital-bills"] });
       if (r?.bill?.id) window.open(`#/hospital/billing/${r.bill.id}/invoice`, "_blank");
@@ -166,13 +167,13 @@ export function ScancareToBill({ term = "" }: { term?: string }) {
               <TableHead>Came in</TableHead><TableHead>Client</TableHead><TableHead>Study</TableHead><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead />
             </TableRow></TableHeader>
             <TableBody>
-              {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">{words.length ? `No study waiting for “${term}”.` : "Every study in the last 30 days is on a Scancare bill."}</TableCell></TableRow>}
+              {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">{words.length ? `No study waiting for “${term}”.` : brand("Every study in the last 30 days is on a Scancare bill.")}</TableCell></TableRow>}
               {rows.map((o) => (
                 <TableRow key={o.id}>
                   <TableCell className="whitespace-nowrap text-xs">{o.ordered_at ? new Date(o.ordered_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : `#${o.id}`}</TableCell>
                   <TableCell className="text-sm">{o.patient_name ?? `ID ${o.patient_id}`}<span className="block font-mono text-xs text-muted-foreground"><Mrn v={o.mrn} /></span></TableCell>
                   <TableCell className="text-sm">{o.test_name ?? o.modality ?? "—"}{!Number(o.price) && <div className="text-xs text-amber-700 dark:text-amber-300">The order does not say which one</div>}</TableCell>
-                  <TableCell className="text-xs">{o.encounter_id ? "Referred by Royan" : "Walk-in"}</TableCell>
+                  <TableCell className="text-xs">{o.encounter_id ? brand("Referred by Royan") : "Walk-in"}</TableCell>
                   <TableCell className="text-xs capitalize">{String(o.status ?? "").replace(/_/g, " ")}</TableCell>
                   <TableCell>
                     <Button size="sm" className="h-7 gap-1 text-xs" disabled={bill.isPending} onClick={() => (Number(o.price) ? bill.mutate({ id: o.id }) : setNaming(o))}>

@@ -64,3 +64,6 @@ deploy/scanned-notes/
 
 # Reliability Console reports: the error lines can hold patient details (never to GitHub)
 reliability-report-*.txt
+
+# The version a server runs, written by deploy/update.sh at each update (29 Dec 2026)
+backend/src/VERSION

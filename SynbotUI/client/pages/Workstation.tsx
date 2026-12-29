@@ -25,6 +25,7 @@ import { QuickAccessCard } from "@/components/workstation/QuickAccessCard";
 import { MetricTile } from "@/components/workstation/MetricTile";
 import { MyInvestigationsCard } from "@/components/doctor/MyInvestigationsCard";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 const OPS_VIEW_ROLES: RoleKey[] = ["admin", "management", "ops", "receptionist"];
 
@@ -199,7 +200,7 @@ function Workstation() {
             <div className="text-3xl font-bold tabular-nums">
               {hospitalLoading ? <Skeleton className="h-8 w-16" /> : count(onQueue)}
             </div>
-            <div className="mt-2 text-xs text-muted-foreground">{noCount ? "The count could not be read. Open Queue & Flow for the list." : `${patientsWaiting} before the doctor · ${activeConsultations} with the doctor · ${inServices} at lab, Scancare, pharmacy or cashier`}</div>
+            <div className="mt-2 text-xs text-muted-foreground">{noCount ? "The count could not be read. Open Queue & Flow for the list." : brand(`${patientsWaiting} before the doctor · ${activeConsultations} with the doctor · ${inServices} at lab, Scancare, pharmacy or cashier`)}</div>
             {carriedOver > 0 && (
               <div className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
                 + {carriedOver} left open from earlier days (not counted)

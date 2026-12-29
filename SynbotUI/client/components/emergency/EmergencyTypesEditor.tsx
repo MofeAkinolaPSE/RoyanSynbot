@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
+import { brand } from "@/lib/identity";
 
 type Draft = { code: string; label: string; active: boolean; ask: string[]; check: string; labs: string; scans: string };
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -44,7 +45,7 @@ export function EmergencyTypesEditor() {
         {d && (
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
             <div className="max-w-sm"><Label htmlFor="et-label">Name</Label><Input id="et-label" value={d.label} onChange={(e) => setD({ ...d, label: e.target.value })} /></div>
-            <div className="grid gap-3 md:grid-cols-3">{area("check", "First steps, one per line")}{area("labs", "Lab tests, as the lab names them")}{area("scans", "Scans, as Scancare names them")}</div>
+            <div className="grid gap-3 md:grid-cols-3">{area("check", "First steps, one per line")}{area("labs", "Lab tests, as the lab names them")}{area("scans", brand("Scans, as Scancare names them"))}</div>
             <fieldset className="flex flex-wrap gap-x-4 gap-y-1 text-sm"><legend className="mb-1 font-medium">Usually needed</legend>
               {(q.data?.asks ?? []).map((a) => (
                 <label key={a.code} className="flex items-center gap-1.5"><input type="checkbox" checked={d.ask.includes(a.code)}

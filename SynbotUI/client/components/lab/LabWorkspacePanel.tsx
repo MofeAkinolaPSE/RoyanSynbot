@@ -37,6 +37,7 @@ import {
   StatusBadge, UrgencyBadge, WorkflowProgress, DetailRow, elapsed,
   SpecimenStatusBadge, SPECIMEN_TYPES,
 } from "@/components/lab/lab-shared";
+import { brand } from "@/lib/identity";
 
 interface LabWorkspacePanelProps {
   order: {
@@ -775,7 +776,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                             <span>{linesLocked && linesSource
                               ? <>Lines from {linesSource} - type each observed value; this is what prints on the report. The <b>down</b> and <b>up</b> arrow keys move between the values.</>
-                              : <>One line per investigation - this is what prints on the report (Scancare template).</>}</span>
+                              : <>{brand("One line per investigation - this is what prints on the report (Scancare template).")}</>}</span>
                             <span className="flex gap-1">
                               {linesLocked && (
                                 <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setLinesLocked(false)}>

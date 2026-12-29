@@ -8,6 +8,7 @@ import { BooksShell } from "@/components/books/BooksShell";
 import { sourceTarget, useDrill } from "@/components/books/drill-context";
 import { AccountPick, Amount, BankSelect, CustomerPick, DateRange, Empty, ErrorNote, Loading, ProductPick, Section, SupplierPick, useBooks } from "@/components/books/kit";
 import { Dict, downloadCsv, fmtDate, num, today, yearStart } from "@/lib/books-api";
+import { brand } from "@/lib/identity";
 
 type Param = "range" | "asOf" | "account" | "bank" | "customer" | "supplier" | "sku" | "withBalance" | "search" | "payerType";
 /** `hope`: the report reads Hope's charge lines, so it opens on the last month (or as-at date) Hope data reaches. */
@@ -250,8 +251,8 @@ export default function BooksReports() {
   const hiddenCount = CATALOG.reduce((n, a) => n + a.items.length, 0);
   return (
     <BooksShell title="Report Center" subtitle={showAll
-      ? `Royan's reports plus every Sage 50 report type (${hiddenCount}); those Royan never used in Sage say why`
-      : `${essentialCount} reports Royan uses, HMO & private first. The other Sage 50 report types are hidden until asked for.`}>
+      ? brand(`Royan's reports plus every Sage 50 report type (${hiddenCount}); those Royan never used in Sage say why`)
+      : brand(`${essentialCount} reports Royan uses, HMO & private first. The other Sage 50 report types are hidden until asked for.`)}>
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Section className="self-start lg:sticky lg:top-4">
           <div className="relative mb-3"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -262,7 +263,7 @@ export default function BooksReports() {
               if (!items.length) return null;
               return (
                 <div key={a.area}>
-                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{a.area}</div>
+                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{brand(a.area)}</div>
                   <ul className="space-y-0.5">
                     {items.map((i) => (
                       <li key={i.name}>
@@ -274,7 +275,7 @@ export default function BooksReports() {
                         ) : "to" in i ? (
                           <Link to={i.to} className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm hover:bg-muted">{i.name}<ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-50" /></Link>
                         ) : (
-                          <div className="rounded-md px-2 py-1.5 text-sm text-muted-foreground/70" title={i.na}>{i.name}<div className="text-xs">{i.na}</div></div>
+                          <div className="rounded-md px-2 py-1.5 text-sm text-muted-foreground/70" title={brand(i.na ?? "")}>{i.name}<div className="text-xs">{brand(i.na ?? "")}</div></div>
                         )}
                       </li>
                     ))}
@@ -284,8 +285,8 @@ export default function BooksReports() {
             })}
             <div className="border-t pt-3 text-xs text-muted-foreground">
               <button className="text-primary hover:underline" onClick={() => set({ all: showAll ? null : "1" })}>
-                {showAll ? "Show only Royan's reports" : `Show the other ${hiddenCount} Sage 50 report types`}</button>
-              {!showAll && <p className="mt-1">Hidden because Royan has no data for them yet or never used them in Sage. Ask to have one added.</p>}
+                {showAll ? brand("Show only Royan's reports") : `Show the other ${hiddenCount} Sage 50 report types`}</button>
+              {!showAll && <p className="mt-1">{brand("Hidden because Royan has no data for them yet or never used them in Sage. Ask to have one added.")}</p>}
             </div>
           </div>
         </Section>
@@ -368,7 +369,7 @@ function ReportView({ entry, params, set }: { entry: { key: string; name: string
              </>}>
       <div className="mb-3 space-y-3">
         {data?.subtitle && <p className="text-sm text-muted-foreground">{data.subtitle}</p>}
-        {entry.desc && <p className="text-xs text-muted-foreground">{entry.desc}</p>}
+        {entry.desc && <p className="text-xs text-muted-foreground">{brand(entry.desc)}</p>}
         <div className="flex flex-wrap items-end gap-3">
           {ps.includes("range") && <DateRange from={from} to={to} onChange={(f, t) => set({ from: f ?? from, to: t })} />}
           {ps.includes("asOf") && <DateRange single to={q.as_of} onChange={(_, t) => set({ as_of: t })} />}

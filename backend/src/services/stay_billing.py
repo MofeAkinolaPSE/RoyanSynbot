@@ -5,6 +5,7 @@ The nights are worked out from the bed, and the bed forgets the patient the mome
 before the bed is freed or changed; until 12 Dec 2026 nothing did, and a discharge lost the room charge.
 """
 from __future__ import annotations
+from src.services.companies import swap_names
 
 import datetime as dt
 from typing import Any, Dict, List, Optional
@@ -221,7 +222,7 @@ def running_bill(encounter_id: int) -> Dict[str, Any]:
                            WHERE b.encounter_id = %s AND b.status <> 'void'""", (encounter_id,))
     for a in asked:
         a["total"] = round(a["quantity"] * float(a["unit_price"] or 0), 2)
-    groups = [{"kind": k, "label": label, "about": about, "total": round(sum(x["total"] for x in mine), 2), "lines": mine}
+    groups = [{"kind": k, "label": swap_names(label), "about": swap_names(about), "total": round(sum(x["total"] for x in mine), 2), "lines": mine}
               for k, label, about in KINDS if (mine := [x for x in lines if x["kind"] == k])]
     total = round(sum(x["total"] for x in lines), 2)
     on_bills = round(sum(x["total"] for x in lines if x["state"] != "open"), 2)

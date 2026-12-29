@@ -14,6 +14,10 @@
 #   6. waits until the backend is healthy, then checks the database, the staff app and the portal through nginx
 #
 # bash update.sh --no-pull     rebuilds what is in the folder without pulling (to go back a version).
+# bash update.sh --version=v2026.12.1   installs exactly that release (made on the laptop with release.sh), not
+#                              whatever is newest on main; also the way back to an earlier release.
+# bash update.sh --latest-release       installs the newest release.
+# Plain bash update.sh still takes the newest main; after a release it first goes back onto the branch.
 # bash update.sh --backup      backs up the database first even when the update does not change it.
 # bash update.sh --no-backup   never backs up first (the nightly backup still runs).
 #
@@ -22,13 +26,15 @@ set -Eeuo pipefail
 # Read whole before running: git pull below may rewrite this very file.
 {
 cd "$(dirname "${BASH_SOURCE[0]}")"
-PULL=1; BACKUP=auto
+PULL=1; BACKUP=auto; TAG=""; LATEST=0
 for a in "$@"; do
   case "$a" in
     --no-pull) PULL=0 ;;        # rebuild what is here (used to go back a version)
     --backup) BACKUP=yes ;;
     --no-backup) BACKUP=no ;;
-    *) echo "Unknown option: $a (use --no-pull, --backup or --no-backup)" >&2; exit 2 ;;
+    --version=*) TAG="${a#--version=}" ;;     # a release: a v* tag made by release.sh
+    --latest-release) LATEST=1 ;;
+    *) echo "Unknown option: $a (use --no-pull, --backup, --no-backup, --version=vYYYY.MM.N or --latest-release)" >&2; exit 2 ;;
   esac
 done
 
@@ -51,6 +57,21 @@ if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
 fi
 OLD="$(git -C "$ROOT" rev-parse HEAD)"
 
+# What this update moves to: a release (a tag), or the newest code on the branch (as before releases existed).
+if [ -n "$TAG" ] || [ "$LATEST" = 1 ]; then
+  [ "$PULL" = 1 ] || die "--version / --latest-release and --no-pull do not go together; nothing was changed."
+  git -C "$ROOT" fetch --quiet --tags || die "git fetch failed; nothing was changed."
+  if [ "$LATEST" = 1 ]; then
+    TAG="$(git -C "$ROOT" tag -l 'v*' --sort=-v:refname | head -1)"
+    [ -n "$TAG" ] || die "There is no release yet (make one on the laptop with release.sh); nothing was changed."
+  fi
+  git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG^{commit}" > /dev/null || die "There is no release $TAG; nothing was changed."
+  TARGET="refs/tags/$TAG^{commit}"
+else
+  BRANCH="$(git -C "$ROOT" symbolic-ref -q --short HEAD || echo main)"   # after a release HEAD is on the tag, not a branch
+  TARGET="$BRANCH@{u}"
+fi
+
 # ── 2. Database backup, when the update changes the database ─────────────────
 DUMPS="$ROOT/data-dump"; mkdir -p "$DUMPS"
 DUMP=""
@@ -58,7 +79,7 @@ if [ "$BACKUP" = auto ]; then
   BACKUP=no
   if [ "$PULL" = 1 ]; then
     git -C "$ROOT" fetch --quiet || die "git fetch failed; nothing was changed."
-    NEW_MIGRATIONS="$(git -C "$ROOT" diff --name-only --diff-filter=A "$OLD" '@{u}' -- backend/migrations || true)"
+    NEW_MIGRATIONS="$(git -C "$ROOT" diff --name-only --diff-filter=A "$OLD" "$TARGET" -- backend/migrations || true)"
     if [ -n "$NEW_MIGRATIONS" ]; then
       BACKUP=yes
       say "this update changes the database:"; echo "$NEW_MIGRATIONS" | sed 's/^/    /'
@@ -85,11 +106,21 @@ find "$DUMPS" -maxdepth 1 -name 'pre_update_*.dump' | sort -r | tail -n +$((KEEP
 fi
 
 # ── 3. New code and images (the running app is untouched) ────────────────────
-if [ "$PULL" = 1 ]; then
+if [ "$PULL" = 1 ] && [ -n "$TAG" ]; then
+  say "moving to release $TAG"
+  git -C "$ROOT" checkout --quiet --detach "refs/tags/$TAG" || die "Could not move to $TAG; nothing was changed."
+elif [ "$PULL" = 1 ]; then
+  if ! git -C "$ROOT" symbolic-ref -q HEAD > /dev/null; then
+    say "going back onto $BRANCH (the last update installed a release)"
+    git -C "$ROOT" checkout --quiet "$BRANCH" || die "Could not go back onto $BRANCH; nothing was changed."
+  fi
   say "pulling the latest code"
   git -C "$ROOT" pull --ff-only || die "git pull failed; nothing was changed."
 fi
 NEW="$(git -C "$ROOT" rev-parse HEAD)"
+# The version this server runs, for Settings (a release name, or the release plus commits since and the commit).
+VERSION_NOW="$(git -C "$ROOT" describe --tags --match 'v*' --always 2>/dev/null || echo "${NEW:0:8}")"
+mkdir -p "$ROOT/backend/src" && echo "$VERSION_NOW" > "$ROOT/backend/src/VERSION" || say "could not write backend/src/VERSION (Settings will not show the version)"
 [ "$NEW" != "$OLD" ] || say "already up to date (${OLD:0:8}); restarting anyway"
 say "building images (the app keeps running meanwhile)"
 if ! "${DC[@]}" build "${APP_SERVICES[@]}"; then
@@ -102,7 +133,7 @@ failed() {
   docker compose ps || true
   docker compose logs --tail 60 backend nginx || true
   echo "[update] To go back to the previous version:"
-  echo "    git -C $ROOT reset --hard $OLD && bash update.sh --no-pull"
+  echo "    git -C $ROOT reset --hard $OLD && bash update.sh --no-pull     (or: bash update.sh --version=<the release before>)"
   if [ -n "$DUMP" ]; then echo "[update] The database as it was before this update: $DUMP"
   else echo "[update] This update made no backup (it did not change the database); the nightly backups are listed in Settings › Backups."; fi
   die "$1"
@@ -127,6 +158,6 @@ grep -qE '"db_connected": *true' <<< "$health" || failed "/health does not repor
 [ "$(page /)" = 200 ] || failed "The staff app does not open."
 [ "$(page /portal/)" = 200 ] || failed "The patient portal does not open."
 
-say "done: ${NEW:0:8} is live. Press Ctrl+F5 in the browser."
+say "done: $VERSION_NOW (${NEW:0:8}) is live. Press Ctrl+F5 in the browser."
 exit 0
 }

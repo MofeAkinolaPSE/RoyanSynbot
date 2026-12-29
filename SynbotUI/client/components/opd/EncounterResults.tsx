@@ -8,6 +8,7 @@ import { ViewReportButton } from "@/components/reports/ResultReport";
 import { openImages } from "@/components/radiology/PatientImages";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 const DONE = new Set(["resulted", "verified", "completed"]);
 
@@ -116,7 +117,7 @@ export function EncounterResults({ encounterId, onWriteNotes }: { encounterId: n
       })}
       {scans.length > 0 && (
         <div className="space-y-2">
-          <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-foreground/70">Scancare</p>
+          <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-foreground/70">{brand("Scancare")}</p>
           {scans.map((sc) => {
             const done = SCAN_DONE.has(sc.status) || !!sc.impression || !!sc.report;
             return (
@@ -125,7 +126,7 @@ export function EncounterResults({ encounterId, onWriteNotes }: { encounterId: n
                   <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground"><ScanLine className="h-4 w-4 text-primary" /> {sc.test_name}</p>
                   {sc.impression && <p className="mt-0.5 truncate text-xs text-foreground/70">Impression: {plainPreview(sc.impression)}</p>}
                   {!done && <p className="mt-0.5 text-xs text-foreground/70">
-                    {sc.status === "in_progress" ? "Being scanned - the images can be viewed now; the report follows." : "Not done yet - Scancare has not started this scan."}</p>}
+                    {sc.status === "in_progress" ? "Being scanned - the images can be viewed now; the report follows." : brand("Not done yet - Scancare has not started this scan.")}</p>}
                 </div>
                 <div className="flex items-center gap-2">
                   {/* the report and the images, straight from the doctor's panel (walkthrough, 10 Dec 2026) */}

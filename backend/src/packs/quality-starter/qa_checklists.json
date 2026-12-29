@@ -1,0 +1,578 @@
+[
+ {
+  "code": "department_daily",
+  "name": "Department daily inspection",
+  "area_type": "department",
+  "description": "Outpatients, reception, laboratory, pharmacy, radiology and other departments.",
+  "items": [
+   {
+    "id": "d01",
+    "text": "Waiting area clean and seats in good repair",
+    "section": "Environment",
+    "critical": false
+   },
+   {
+    "id": "d02",
+    "text": "Work areas and counters clean and tidy",
+    "section": "Environment",
+    "critical": false
+   },
+   {
+    "id": "d03",
+    "text": "Lighting, fans and air conditioning working",
+    "section": "Environment",
+    "critical": false
+   },
+   {
+    "id": "d04",
+    "text": "Signage clear (department name, queue, prices where required)",
+    "section": "Environment",
+    "critical": false
+   },
+   {
+    "id": "d05",
+    "text": "Hand-washing or sanitiser available to staff and patients",
+    "section": "Infection prevention",
+    "critical": true
+   },
+   {
+    "id": "d06",
+    "text": "Waste segregated correctly; sharps containers safe",
+    "section": "Infection prevention",
+    "critical": true
+   },
+   {
+    "id": "d07",
+    "text": "Fire exits clear; fire extinguisher in date",
+    "section": "Safety",
+    "critical": true
+   },
+   {
+    "id": "d08",
+    "text": "No trailing cables, wet floors or trip hazards",
+    "section": "Safety",
+    "critical": false
+   },
+   {
+    "id": "d09",
+    "text": "Equipment working; faulty equipment labelled and reported",
+    "section": "Equipment",
+    "critical": false
+   },
+   {
+    "id": "d10",
+    "text": "Fridge temperatures recorded today (where the department has one)",
+    "section": "Equipment",
+    "critical": false
+   },
+   {
+    "id": "d11",
+    "text": "No expired drugs, reagents or consumables in use",
+    "section": "Stock",
+    "critical": true
+   },
+   {
+    "id": "d12",
+    "text": "Stock stored off the floor, labelled and in order",
+    "section": "Stock",
+    "critical": false
+   },
+   {
+    "id": "d13",
+    "text": "Staff in correct uniform and wearing ID cards",
+    "section": "Staff and service",
+    "critical": false
+   },
+   {
+    "id": "d14",
+    "text": "Staff on duty as per the rota",
+    "section": "Staff and service",
+    "critical": false
+   },
+   {
+    "id": "d15",
+    "text": "Patients attended to promptly; nobody waiting without being told why",
+    "section": "Staff and service",
+    "critical": false
+   },
+   {
+    "id": "d16",
+    "text": "Patient records kept confidential",
+    "section": "Staff and service",
+    "critical": false
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "emergency_trolley",
+  "name": "Emergency trolley check",
+  "area_type": "any",
+  "description": "Daily check of an emergency (resuscitation) trolley.",
+  "items": [
+   {
+    "id": "e01",
+    "text": "Trolley clean, sealed and the seal number recorded",
+    "section": "Trolley",
+    "critical": false
+   },
+   {
+    "id": "e02",
+    "text": "Check list on the trolley signed for every day this week",
+    "section": "Trolley",
+    "critical": false
+   },
+   {
+    "id": "e03",
+    "text": "Defibrillator charged, tested and pads in date",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "e04",
+    "text": "Bag-valve-mask (adult and child) and face masks present",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "e05",
+    "text": "Laryngoscope working with spare batteries and bulbs",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "e06",
+    "text": "Airways and endotracheal tubes in all sizes",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "e07",
+    "text": "Suction working",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "e08",
+    "text": "Oxygen cylinder full with a working regulator",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "e09",
+    "text": "Adrenaline, atropine, amiodarone and other emergency drugs present",
+    "section": "Drugs",
+    "critical": true
+   },
+   {
+    "id": "e10",
+    "text": "No emergency drug expired or expiring this month",
+    "section": "Drugs",
+    "critical": true
+   },
+   {
+    "id": "e11",
+    "text": "IV cannulas, giving sets and fluids present and in date",
+    "section": "Drugs",
+    "critical": false
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "ipc_spot",
+  "name": "Hand hygiene and infection prevention spot check",
+  "area_type": "any",
+  "description": "A short observation of infection-control practice in any clinical area.",
+  "items": [
+   {
+    "id": "i01",
+    "text": "Staff clean their hands before touching a patient",
+    "section": "Hand hygiene",
+    "critical": true
+   },
+   {
+    "id": "i02",
+    "text": "Staff clean their hands after touching a patient or their surroundings",
+    "section": "Hand hygiene",
+    "critical": true
+   },
+   {
+    "id": "i03",
+    "text": "Staff bare below the elbows (no watches, bracelets, long sleeves)",
+    "section": "Hand hygiene",
+    "critical": false
+   },
+   {
+    "id": "i04",
+    "text": "Hand-wash posters displayed at sinks",
+    "section": "Hand hygiene",
+    "critical": false
+   },
+   {
+    "id": "i05",
+    "text": "Gloves worn for contact with blood and body fluids, changed between patients",
+    "section": "Protective equipment",
+    "critical": true
+   },
+   {
+    "id": "i06",
+    "text": "Masks, aprons and gowns available and used where needed",
+    "section": "Protective equipment",
+    "critical": false
+   },
+   {
+    "id": "i07",
+    "text": "Needles not recapped; sharps disposed of at the point of use",
+    "section": "Sharps and waste",
+    "critical": true
+   },
+   {
+    "id": "i08",
+    "text": "Clinical waste in the right bin",
+    "section": "Sharps and waste",
+    "critical": false
+   },
+   {
+    "id": "i09",
+    "text": "Equipment cleaned between patients (BP cuffs, thermometers, couches)",
+    "section": "Cleaning",
+    "critical": false
+   },
+   {
+    "id": "i10",
+    "text": "Spills cleaned promptly with the right disinfectant",
+    "section": "Cleaning",
+    "critical": false
+   },
+   {
+    "id": "i11",
+    "text": "Sterile items in date and packs intact",
+    "section": "Cleaning",
+    "critical": true
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "theatre_daily",
+  "name": "Theatre daily inspection",
+  "area_type": "theatre",
+  "description": "Operating theatre and recovery, before the first case.",
+  "items": [
+   {
+    "id": "o01",
+    "text": "Theatre cleaned and damp-dusted before the first case",
+    "section": "Environment",
+    "critical": true
+   },
+   {
+    "id": "o02",
+    "text": "Temperature and humidity recorded and within range",
+    "section": "Environment",
+    "critical": false
+   },
+   {
+    "id": "o03",
+    "text": "Doors kept closed; traffic restricted",
+    "section": "Environment",
+    "critical": false
+   },
+   {
+    "id": "o04",
+    "text": "Anaesthetic machine checked and the check recorded",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "o05",
+    "text": "Suction, diathermy and operating lights working",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "o06",
+    "text": "Emergency drugs and the difficult-airway kit available and in date",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "o07",
+    "text": "Oxygen supply and a spare cylinder available",
+    "section": "Equipment",
+    "critical": true
+   },
+   {
+    "id": "o08",
+    "text": "Autoclave run log complete and indicator results recorded",
+    "section": "Sterile supplies",
+    "critical": true
+   },
+   {
+    "id": "o09",
+    "text": "Sterile packs in date, dry and intact",
+    "section": "Sterile supplies",
+    "critical": true
+   },
+   {
+    "id": "o10",
+    "text": "Surgical safety checklist completed for yesterday's cases",
+    "section": "Safety and records",
+    "critical": false
+   },
+   {
+    "id": "o11",
+    "text": "Swab and instrument count sheets available",
+    "section": "Safety and records",
+    "critical": false
+   },
+   {
+    "id": "o12",
+    "text": "Staff in theatre attire with caps and masks",
+    "section": "Safety and records",
+    "critical": false
+   },
+   {
+    "id": "o13",
+    "text": "Recovery area equipped (oxygen, suction, monitor) and clean",
+    "section": "Recovery",
+    "critical": true
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "toilet",
+  "name": "Toilet and washroom inspection",
+  "area_type": "toilet",
+  "description": "Patient, visitor and staff toilets and washrooms.",
+  "items": [
+   {
+    "id": "t01",
+    "text": "Toilet bowls, urinals and seats clean",
+    "section": "Cleanliness",
+    "critical": false
+   },
+   {
+    "id": "t02",
+    "text": "Floor clean and dry",
+    "section": "Cleanliness",
+    "critical": false
+   },
+   {
+    "id": "t03",
+    "text": "Walls, doors and mirrors clean",
+    "section": "Cleanliness",
+    "critical": false
+   },
+   {
+    "id": "t04",
+    "text": "No bad odour",
+    "section": "Cleanliness",
+    "critical": false
+   },
+   {
+    "id": "t05",
+    "text": "Cleaning log on the door signed for today",
+    "section": "Cleanliness",
+    "critical": false
+   },
+   {
+    "id": "t06",
+    "text": "Running water at the sinks",
+    "section": "Supplies",
+    "critical": true
+   },
+   {
+    "id": "t07",
+    "text": "Soap available",
+    "section": "Supplies",
+    "critical": true
+   },
+   {
+    "id": "t08",
+    "text": "Toilet paper available",
+    "section": "Supplies",
+    "critical": false
+   },
+   {
+    "id": "t09",
+    "text": "Paper towels or hand dryer working",
+    "section": "Supplies",
+    "critical": false
+   },
+   {
+    "id": "t10",
+    "text": "Waste bin lined and not overflowing",
+    "section": "Supplies",
+    "critical": false
+   },
+   {
+    "id": "t11",
+    "text": "Flush working",
+    "section": "Fittings and safety",
+    "critical": false
+   },
+   {
+    "id": "t12",
+    "text": "No leaking taps, pipes or cisterns",
+    "section": "Fittings and safety",
+    "critical": false
+   },
+   {
+    "id": "t13",
+    "text": "Door locks working",
+    "section": "Fittings and safety",
+    "critical": false
+   },
+   {
+    "id": "t14",
+    "text": "Lighting working",
+    "section": "Fittings and safety",
+    "critical": false
+   },
+   {
+    "id": "t15",
+    "text": "Grab rails secure (accessible toilets)",
+    "section": "Fittings and safety",
+    "critical": false
+   }
+  ],
+  "active": true
+ },
+ {
+  "code": "ward_daily",
+  "name": "Ward daily inspection",
+  "area_type": "ward",
+  "description": "Cleanliness, infection prevention, patient safety, equipment and records on an inpatient ward.",
+  "items": [
+   {
+    "id": "w01",
+    "text": "Floors clean, dry and free of clutter",
+    "section": "Cleanliness and environment",
+    "critical": false
+   },
+   {
+    "id": "w02",
+    "text": "Beds, lockers and bedside tables clean",
+    "section": "Cleanliness and environment",
+    "critical": false
+   },
+   {
+    "id": "w03",
+    "text": "Linen clean, beds made, no stained or torn linen in use",
+    "section": "Cleanliness and environment",
+    "critical": false
+   },
+   {
+    "id": "w04",
+    "text": "Lighting, fans and air conditioning working",
+    "section": "Cleanliness and environment",
+    "critical": false
+   },
+   {
+    "id": "w05",
+    "text": "No pests (insects, rodents) seen",
+    "section": "Cleanliness and environment",
+    "critical": false
+   },
+   {
+    "id": "w06",
+    "text": "Hand-wash sink has running water, soap and paper towels",
+    "section": "Infection prevention",
+    "critical": true
+   },
+   {
+    "id": "w07",
+    "text": "Hand sanitiser available at the entrance and at each bed area",
+    "section": "Infection prevention",
+    "critical": false
+   },
+   {
+    "id": "w08",
+    "text": "Waste segregated in colour-coded bins, bins lined and not overfilled",
+    "section": "Infection prevention",
+    "critical": false
+   },
+   {
+    "id": "w09",
+    "text": "Sharps containers available, below the fill line and closed when full",
+    "section": "Infection prevention",
+    "critical": true
+   },
+   {
+    "id": "w10",
+    "text": "Isolation signage and PPE in place where a patient is isolated",
+    "section": "Infection prevention",
+    "critical": false
+   },
+   {
+    "id": "w11",
+    "text": "Patients wear identification bands",
+    "section": "Patient safety",
+    "critical": true
+   },
+   {
+    "id": "w12",
+    "text": "Bed rails and call bells working; call bells within patients' reach",
+    "section": "Patient safety",
+    "critical": false
+   },
+   {
+    "id": "w13",
+    "text": "Fall-risk patients identified and precautions in place",
+    "section": "Patient safety",
+    "critical": false
+   },
+   {
+    "id": "w14",
+    "text": "Corridors and fire exits clear; fire extinguisher in date",
+    "section": "Patient safety",
+    "critical": true
+   },
+   {
+    "id": "w15",
+    "text": "Emergency trolley checked today and sealed",
+    "section": "Equipment and supplies",
+    "critical": true
+   },
+   {
+    "id": "w16",
+    "text": "Oxygen and suction working and ready",
+    "section": "Equipment and supplies",
+    "critical": true
+   },
+   {
+    "id": "w17",
+    "text": "Drug fridge temperature recorded today and within 2-8 °C",
+    "section": "Equipment and supplies",
+    "critical": false
+   },
+   {
+    "id": "w18",
+    "text": "Drugs stored securely; no expired drugs on the ward",
+    "section": "Equipment and supplies",
+    "critical": true
+   },
+   {
+    "id": "w19",
+    "text": "Nursing notes and observation charts up to date",
+    "section": "Records and staff",
+    "critical": false
+   },
+   {
+    "id": "w20",
+    "text": "Staff in correct uniform and wearing ID cards",
+    "section": "Records and staff",
+    "critical": false
+   },
+   {
+    "id": "w21",
+    "text": "Patient information kept confidential (no records left open)",
+    "section": "Records and staff",
+    "critical": false
+   }
+  ],
+  "active": true
+ }
+]

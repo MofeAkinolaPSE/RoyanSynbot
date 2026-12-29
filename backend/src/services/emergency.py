@@ -6,6 +6,7 @@ still has to be written down. Nothing on it is a gate: nobody has to fill anythi
 is never held for payment (stage_billing.visit_clearance / clearance).
 """
 from __future__ import annotations
+from src.services.companies import swap_names
 
 import datetime as dt
 import json
@@ -212,7 +213,7 @@ def open_emergency(user: Dict[str, Any], *, patient_id: Any = None, first_name: 
         what = " · ".join(x for x in (full["type_label"] if type_code and type_code != "unknown" else None, complaint, place) if x)
         told = _bell(conn, people, e["id"], f"EMERGENCY: {full['patient_name']} ({enc.get('queue_number') or full['mrn']})", what or None, sub)
         mine = my_teams(user)
-        nobody = [TEAMS[t]["label"] for t in ("doctor", "nurse", "pharmacy", "lab") if t not in mine and not duty[t]]
+        nobody = [swap_names(TEAMS[t]["label"]) for t in ("doctor", "nurse", "pharmacy", "lab") if t not in mine and not duty[t]]
     _push("emergency", e["id"], people)
     realtime_hub.publish("encounter_updates", {"event": "admission_requested", "encounter_id": enc["id"], "urgency": "immediate"})
     invalidate_cache_tags("hospital", "patient_flow", "queue", "encounters", "executive")
@@ -330,7 +331,7 @@ def board(eid: int, user: Dict[str, Any]) -> Dict[str, Any]:
             answers[str(v["by_user"])] = {"name": v["by_name"], "answer": v["code"], "at": v["at"]}
     return {"emergency": {k: v for k, v in e.items() if k != "told"}, "called": e["called"] or 0,
             "types": [{"code": t["code"], "label": t["label"]} for t in kinds],
-            "asks_list": [{"code": c, "label": a["label"], "teams": [TEAMS[t]["label"] for t in a["teams"]]} for c, a in ASKS.items()],
+            "asks_list": [{"code": c, "label": a["label"], "teams": [swap_names(TEAMS[t]["label"]) for t in a["teams"]]} for c, a in ASKS.items()],
             "suggest": {"check": [{"text": c, "done": checks[c]["by_name"] if c in checks else None} for c in s.get("check", [])],
                         "ask": [c for c in s.get("ask", []) if c in ASKS and not any(a["code"] == c for a in asks)],
                         "labs": [{"name": n, "done": n.lower() in ordered} for n in s.get("labs", [])],

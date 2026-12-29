@@ -8,6 +8,7 @@ Each charge is counted against the payer it was billed to at the time, not the p
 Payer groups: Private, HMO, Corporate, Staff (RHS), Paid by Royan (Scancare referrals), Other / not recorded.
 """
 from __future__ import annotations
+from src.services.companies import swap_names
 
 import datetime as dt
 from decimal import Decimal
@@ -102,7 +103,7 @@ def summary(frm: Optional[dt.date] = None, to: Optional[dt.date] = None) -> Dict
     grand = totals["total"]
     for d in depts:
         d["share"] = round(d["total"] / grand * 100, 1) if grand else None
-    groups = [{"key": g.lower(), "label": LABEL[g], "total": totals[g.lower()],
+    groups = [{"key": g.lower(), "label": swap_names(LABEL[g]), "total": totals[g.lower()],
                "share": round(totals[g.lower()] / grand * 100, 1) if grand else None}
               for g in GROUPS if totals[g.lower()]]
     return {"from": frm, "to": to, "groups": groups, "departments": depts, "totals": totals,
@@ -135,6 +136,6 @@ def detail(department: str, frm: Optional[dt.date] = None, to: Optional[dt.date]
                             GROUP BY 1 ORDER BY 1""", p)
     return {"department": department, "group": g, "from": frm, "to": to,
             "services": [{"service": s["service"], "lines": s["lines"], **_shape(s)} for s in services],
-            "payers": [{"payer": r["payer"], "group": LABEL[r["grp"]], "lines": r["lines"], "patients": r["patients"],
+            "payers": [{"payer": r["payer"], "group": swap_names(LABEL[r["grp"]]), "lines": r["lines"], "patients": r["patients"],
                         "amount": _f(r["amount"])} for r in payers],
             "months": [{"month": m["month"], **_shape(m)} for m in months]}

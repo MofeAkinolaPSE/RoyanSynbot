@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/components/AuthProvider";
 import { EarlierUnsigned } from "@/components/hmo/EarlierUnsigned";
 import { api } from "@/lib/api-client";
+import { BrandLogo } from "@/lib/identity";
 
 /**
  * The signing tablet (walkthrough, 9 Dec 2026; client, 16 Dec 2026). An iPad at the pharmacy stays open here, signed in
@@ -192,7 +193,7 @@ export default function SigningTablet() {
         <div className="basis-full" />
         <ConnectionCheck station={station} link={link} waiting={outbox.length} />
       </>}>
-      <img src="/royan-logo.png" alt="Royan Hospital" className="mb-4 h-20 w-auto object-contain" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+      <BrandLogo className="mb-4 h-20 w-auto object-contain" textClassName="mb-4 text-foreground" />
       <PenLine className="h-14 w-14 text-slate-300" />
       <p className="text-2xl font-medium text-slate-600">{isError ? "Reconnecting…" : "Ready for the next signature"}</p>
       <p className="max-w-md text-slate-400">

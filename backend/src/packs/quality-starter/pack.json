@@ -1,0 +1,7 @@
+{
+  "key": "quality-starter",
+  "name": "Quality starter set",
+  "about": "Quality and safety checklists for the wards, pharmacy, lab and theatre; audit templates (hand hygiene, records, medicines); and the staff training topics with how often each is renewed.",
+  "version": "2026.12.29",
+  "lists": {"qa_checklists": "qa_checklists.json", "qa_audits": "qa_audits.json", "training_topics": "training_topics.json"}
+}

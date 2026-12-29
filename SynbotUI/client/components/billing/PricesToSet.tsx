@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
+import { brand } from "@/lib/identity";
 
 const naira = (v: unknown) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
 const KINDS: Record<string, string> = { consultation: "Consultation", immunisation: "Vaccine", lab: "Lab test", imaging: "Scan (Scancare)", procedure: "Procedure", ward: "Ward", misc: "Other" };
@@ -37,7 +38,7 @@ export function Line({ r, canChange }: { r: any; canChange: boolean }) {
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-2">
       <span className="min-w-[12rem] flex-1 text-sm font-medium">{r.name}{Number(r.asked) > 0 && !has && <Badge className="ml-2 bg-amber-600 text-white hover:bg-amber-600">asked for {r.asked} time{Number(r.asked) === 1 ? "" : "s"}</Badge>}</span>
-      <span className="w-28 text-xs text-muted-foreground">{KINDS[r.category] ?? r.category}</span>
+      <span className="w-28 text-xs text-muted-foreground">{brand(KINDS[r.category] ?? r.category)}</span>
       {has && <span className="text-sm tabular-nums">{naira(r.price)}</span>}
       {(!has || canChange) && (
         <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); if (Number(v) > 0) save.mutate(); }}>
@@ -70,7 +71,7 @@ export function ServicePriceList() {
           <div className="relative w-full max-w-sm"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input className="h-9 pl-8" placeholder="Search, e.g. circumcision or dressing" value={text} onChange={(e) => setText(e.target.value)} /></div>
           <select className="h-9 rounded-md border bg-background px-2 text-sm" aria-label="Kind of service" value={kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="all">Every kind</option>{kinds.map((k) => <option key={k} value={k}>{KINDS[k] ?? `${k[0].toUpperCase()}${k.slice(1)}`}</option>)}</select>
+            <option value="all">Every kind</option>{kinds.map((k) => <option key={k} value={k}>{brand(KINDS[k] ?? `${k[0].toUpperCase()}${k.slice(1)}`)}</option>)}</select>
           <span className="text-xs text-muted-foreground">{rows.length} service{rows.length === 1 ? "" : "s"}</span>
         </div>
       </CardHeader>

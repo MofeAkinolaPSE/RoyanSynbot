@@ -1,0 +1,447 @@
+[
+ {
+  "code": "abdomen",
+  "label": "Severe belly pain",
+  "sort": 90,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv"
+   ],
+   "labs": [
+    "FBC",
+    "ELECTROLYTES/UREA/CREATININE",
+    "URINALYSIS",
+    "BLOOD PREGNANCY TEST"
+   ],
+   "check": [
+    "Where, and when it started",
+    "Vomiting, last meal",
+    "Women: could she be pregnant?",
+    "Nothing by mouth until seen"
+   ],
+   "scans": [
+    "ULTRASOUND ABDOMINOPELVIC",
+    "XRAY ABDOMEN ERECT & SUPINE"
+   ]
+  }
+ },
+ {
+  "code": "accident",
+  "label": "Accident or injury",
+  "sort": 10,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "blood",
+    "scan",
+    "vaccine"
+   ],
+   "labs": [
+    "PACKED CELL VOLUME (PCV)",
+    "FBC",
+    "BLOOD GROUP"
+   ],
+   "check": [
+    "Airway clear, neck kept still",
+    "Breathing and oxygen level",
+    "Press on any bleeding",
+    "Response and pupils (GCS)",
+    "Look for other injuries, keep warm"
+   ],
+   "scans": [
+    "XRAY CHEST PA",
+    "XRAY PELVIS AP ONLY",
+    "XRAY CERVICAL SPINE AP, LATERAL",
+    "CT SCAN BRAIN",
+    "ULTRASOUND ABDOMINOPELVIC"
+   ]
+  }
+ },
+ {
+  "code": "allergy",
+  "label": "Severe allergic reaction",
+  "sort": 120,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "oxygen",
+    "medicine",
+    "iv"
+   ],
+   "labs": [],
+   "check": [
+    "Stop what caused it",
+    "Airway: swelling, wheeze",
+    "Blood pressure",
+    "Write the allergy on the record"
+   ],
+   "scans": []
+  }
+ },
+ {
+  "code": "bleeding",
+  "label": "Heavy bleeding",
+  "sort": 20,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "blood",
+    "theatre"
+   ],
+   "labs": [
+    "PACKED CELL VOLUME (PCV)",
+    "FBC",
+    "BLOOD GROUP",
+    "GROUPING & CROSSMATCHING ONE PINT OF RHESUS POSITIVE BLOOD",
+    "CLOTTING PROFILE (PT/PTTCONTROL/PT/INR)"
+   ],
+   "check": [
+    "Press on the bleeding",
+    "Blood pressure and pulse, repeat often",
+    "Two IV lines if possible",
+    "Blood thinners taken?"
+   ],
+   "scans": []
+  }
+ },
+ {
+  "code": "breathing",
+  "label": "Difficulty breathing",
+  "sort": 40,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "oxygen",
+    "medicine"
+   ],
+   "labs": [
+    "FBC",
+    "Blood gas Analysis(ABG)"
+   ],
+   "check": [
+    "Sit up",
+    "Oxygen level, give oxygen if low",
+    "Wheeze, swelling, anything stuck in the throat?",
+    "Asthma or allergy known?"
+   ],
+   "scans": [
+    "XRAY CHEST PA"
+   ]
+  }
+ },
+ {
+  "code": "burns",
+  "label": "Burns",
+  "sort": 100,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "medicine",
+    "vaccine"
+   ],
+   "labs": [
+    "FBC",
+    "ELECTROLYTES/UREA/CREATININE"
+   ],
+   "check": [
+    "Cool with running water",
+    "Burns near the face: check the airway",
+    "How much of the body, how deep",
+    "Weight",
+    "Cover with a clean dressing, keep warm"
+   ],
+   "scans": []
+  }
+ },
+ {
+  "code": "chest_pain",
+  "label": "Chest pain",
+  "sort": 30,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "medicine"
+   ],
+   "labs": [
+    "Troponin I (SERUM)",
+    "ELECTROLYTES/UREA/CREATININE",
+    "FBC",
+    "Random Blood Sugar"
+   ],
+   "check": [
+    "ECG now",
+    "Oxygen level",
+    "Time the pain started",
+    "Heart disease, blood pressure, diabetes?"
+   ],
+   "scans": [
+    "XRAY CHEST PA",
+    "ULTRASOUND ECHOCARDIOGRAPHY"
+   ]
+  }
+ },
+ {
+  "code": "child",
+  "label": "Very sick child",
+  "sort": 70,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "medicine"
+   ],
+   "labs": [
+    "Random Blood Sugar",
+    "Malaria Rapid Test",
+    "PACKED CELL VOLUME (PCV)",
+    "FBC"
+   ],
+   "check": [
+    "Weight, for the doses",
+    "Temperature",
+    "Breathing rate and oxygen level",
+    "Drinking, passing urine?",
+    "Blood sugar at the bedside"
+   ],
+   "scans": [
+    "XRAY CHEST PA"
+   ]
+  }
+ },
+ {
+  "code": "maternity",
+  "label": "Pregnancy or labour",
+  "sort": 80,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "blood",
+    "theatre"
+   ],
+   "labs": [
+    "PACKED CELL VOLUME (PCV)",
+    "BLOOD GROUP",
+    "URINALYSIS"
+   ],
+   "check": [
+    "How many weeks?",
+    "Bleeding, or waters broken?",
+    "Blood pressure, and protein in urine",
+    "Baby's heartbeat",
+    "Contractions: how often?"
+   ],
+   "scans": [
+    "ULTRASOUND OBSTETRIC"
+   ]
+  }
+ },
+ {
+  "code": "other",
+  "label": "Something else",
+  "sort": 900,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor"
+   ],
+   "labs": [],
+   "check": [
+    "Full set of vitals"
+   ],
+   "scans": []
+  }
+ },
+ {
+  "code": "poison",
+  "label": "Poisoning or overdose",
+  "sort": 110,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "medicine"
+   ],
+   "labs": [
+    "Random Blood Sugar",
+    "ELECTROLYTES/UREA/CREATININE",
+    "LIVER FUNCTION TEST"
+   ],
+   "check": [
+    "What was taken, how much, when",
+    "Keep the container",
+    "Do not make them vomit",
+    "Response (GCS) and breathing"
+   ],
+   "scans": []
+  }
+ },
+ {
+  "code": "seizure",
+  "label": "Seizure",
+  "sort": 60,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "oxygen",
+    "medicine"
+   ],
+   "labs": [
+    "Random Blood Sugar",
+    "ELECTROLYTES/UREA/CREATININE",
+    "MALARIA PARASITE TEST(MP)"
+   ],
+   "check": [
+    "Lay on the side, nothing in the mouth",
+    "Note the time it started",
+    "Blood sugar at the bedside",
+    "Temperature",
+    "Pregnant?"
+   ],
+   "scans": [
+    "CT SCAN BRAIN"
+   ]
+  }
+ },
+ {
+  "code": "sickle",
+  "label": "Sickle cell crisis",
+  "sort": 130,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "medicine"
+   ],
+   "labs": [
+    "PACKED CELL VOLUME (PCV)",
+    "FBC",
+    "RETICULOCYTES COUNT",
+    "MALARIA PARASITE TEST(MP)"
+   ],
+   "check": [
+    "Pain score",
+    "Oxygen level and temperature",
+    "Chest pain or breathless?",
+    "Fluids"
+   ],
+   "scans": [
+    "XRAY CHEST PA"
+   ]
+  }
+ },
+ {
+  "code": "sugar",
+  "label": "Very high or low sugar",
+  "sort": 140,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "iv",
+    "medicine"
+   ],
+   "labs": [
+    "Random Blood Sugar",
+    "ELECTROLYTES/UREA/CREATININE",
+    "URINALYSIS"
+   ],
+   "check": [
+    "Blood sugar at the bedside, now and after treatment",
+    "Awake enough to swallow?",
+    "Insulin or tablets: last dose"
+   ],
+   "scans": []
+  }
+ },
+ {
+  "code": "unconscious",
+  "label": "Unconscious or stroke signs",
+  "sort": 50,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "oxygen",
+    "iv",
+    "scan"
+   ],
+   "labs": [
+    "Random Blood Sugar",
+    "ELECTROLYTES/UREA/CREATININE",
+    "FBC"
+   ],
+   "check": [
+    "Airway and breathing first",
+    "Blood sugar at the bedside",
+    "Response and pupils (GCS)",
+    "Face, arm, speech: any weakness?",
+    "When were they last seen well?"
+   ],
+   "scans": [
+    "CT SCAN BRAIN"
+   ]
+  }
+ },
+ {
+  "code": "unknown",
+  "label": "Not known yet",
+  "sort": 0,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "hands"
+   ],
+   "labs": [
+    "Random Blood Sugar",
+    "FBC"
+   ],
+   "check": [
+    "Awake and breathing?",
+    "Full set of vitals",
+    "Blood sugar at the bedside",
+    "Ask what happened, allergies and medicines taken"
+   ],
+   "scans": []
+  }
+ },
+ {
+  "code": "wound",
+  "label": "Cut, bite or wound",
+  "sort": 150,
+  "active": true,
+  "suggest": {
+   "ask": [
+    "doctor",
+    "vaccine",
+    "medicine"
+   ],
+   "labs": [],
+   "check": [
+    "Press on the bleeding",
+    "Wash the wound",
+    "Last tetanus injection?",
+    "Bite: which animal, was it vaccinated?"
+   ],
+   "scans": []
+  }
+ }
+]

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { DraftOrder } from "@/lib/soap-gate";
 import { OrderDialog, type OrderKind } from "./OrderDialog";
+import { brand } from "@/lib/identity";
 
 const ORDER_BUTTONS: { kind: OrderKind; label: string; icon: typeof Pill }[] = [
   { kind: "medication", label: "Medication", icon: Pill },
@@ -116,7 +117,7 @@ export function PlanOrderBar({
               <Button type="button" size="sm" className="h-8 gap-1.5 bg-teal-700 text-white hover:bg-teal-800" disabled={sending} onClick={onSend}>
                 {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Send now ({orders.filter((o) => !o.sent).length})
               </Button>
-              <span className="text-xs text-muted-foreground">Goes to the pharmacy, lab or Scancare straight away. You can sign the note later.</span>
+              <span className="text-xs text-muted-foreground">{brand("Goes to the pharmacy, lab or Scancare straight away. You can sign the note later.")}</span>
             </div>
           )}
         </div>

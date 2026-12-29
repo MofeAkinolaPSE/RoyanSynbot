@@ -28,6 +28,7 @@ import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { HelpHint } from "@/components/help/HelpHint";
 import { VisitDrugs } from "@/components/pharmacy/PrescribedDrug";
 import { prescribeAsking } from "@/components/shared/OrderLines";
+import { brand } from "@/lib/identity";
 
 /**
  * Doctor SOAP note composer.
@@ -777,7 +778,7 @@ export function SoapNoteComposer({
         <HelpHint id="note-signed-lock" className="mr-1.5" side="top" align="end" />
         {toSend > 0 && (
           <Button type="button" className="h-10 shrink-0 bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800" disabled={sendMut.isPending || signMut.isPending} onClick={() => sendMut.mutate()}
-            title="Send what is on the plan to the pharmacy, lab or Scancare now. The note can be signed later.">
+            title={brand("Send what is on the plan to the pharmacy, lab or Scancare now. The note can be signed later.")}>
             {sendMut.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}Send {toSend} order{toSend === 1 ? "" : "s"}
           </Button>
         )}

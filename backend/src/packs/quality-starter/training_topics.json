@@ -1,0 +1,90 @@
+[
+ {
+  "name": "Basic life support (BLS)",
+  "category": "clinical",
+  "renew_months": 24,
+  "required_for": [],
+  "description": "Adult and paediatric CPR and AED",
+  "active": true
+ },
+ {
+  "name": "Customer care and communication",
+  "category": "service",
+  "renew_months": null,
+  "required_for": [],
+  "description": "Courtesy, handling complaints, breaking bad news",
+  "active": true
+ },
+ {
+  "name": "Data protection and confidentiality (NDPA)",
+  "category": "compliance",
+  "renew_months": 12,
+  "required_for": [],
+  "description": "Handling patient information under the Nigeria Data Protection Act",
+  "active": true
+ },
+ {
+  "name": "Fire safety and evacuation",
+  "category": "health_safety",
+  "renew_months": 12,
+  "required_for": [],
+  "description": "Fire extinguishers, alarms, evacuation routes and drills",
+  "active": true
+ },
+ {
+  "name": "Hand hygiene",
+  "category": "infection_control",
+  "renew_months": 12,
+  "required_for": [],
+  "description": "The five moments, technique, hand rub and hand washing",
+  "active": true
+ },
+ {
+  "name": "Induction and orientation",
+  "category": "induction",
+  "renew_months": null,
+  "required_for": [],
+  "description": "New staff orientation to the hospital, policies and systems",
+  "active": true
+ },
+ {
+  "name": "Infection prevention and control",
+  "category": "infection_control",
+  "renew_months": 12,
+  "required_for": [],
+  "description": "Standard precautions, PPE, sharps, waste, isolation",
+  "active": true
+ },
+ {
+  "name": "Manual handling",
+  "category": "health_safety",
+  "renew_months": 24,
+  "required_for": [],
+  "description": "Moving and handling patients and loads safely",
+  "active": true
+ },
+ {
+  "name": "Medication safety",
+  "category": "clinical",
+  "renew_months": 12,
+  "required_for": [],
+  "description": "Safe prescribing, high-alert medicines, administration checks",
+  "active": true
+ },
+ {
+  "name": "Patient safety and incident reporting",
+  "category": "patient_safety",
+  "renew_months": 12,
+  "required_for": [],
+  "description": "Identification, handover, reporting incidents and near misses",
+  "active": true
+ },
+ {
+  "name": "Waste management",
+  "category": "health_safety",
+  "renew_months": 12,
+  "required_for": [],
+  "description": "Segregation, colour coding, sharps disposal",
+  "active": true
+ }
+]

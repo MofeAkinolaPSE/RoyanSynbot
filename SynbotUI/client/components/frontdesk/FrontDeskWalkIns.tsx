@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
+import { brand } from "@/lib/identity";
 
 type Purpose = "lab" | "scan";
 
@@ -132,7 +133,7 @@ export function FrontDeskWalkIns({ purpose }: { purpose: Purpose }) {
         <CardTitle className="text-sm" data-tour-id="frontdesk-walkins">Sent from the front desk</CardTitle>
         <span className="text-xs text-muted-foreground">
           {purpose === "lab" ? "Add the tests the patient asks for; they are billed and move to the order queue"
-            : "Add the scans the patient asks for; they go on the ScanCare bill and move to the worklist"}
+            : brand("Add the scans the patient asks for; they go on the ScanCare bill and move to the worklist")}
         </span>
         <Badge variant="outline" className="ml-auto text-xs">{rows.length}</Badge>
       </CardHeader>

@@ -8,6 +8,7 @@ the price list says so (royan_service_catalog.company = 'UROLOGY'): its consulta
 with the Royan laboratory, scans with Scancare, drugs with the pharmacy (services/stage_billing.split_companies).
 """
 from __future__ import annotations
+from src.constants import client_name
 
 from typing import Any, Dict, List
 
@@ -184,7 +185,7 @@ def _lab_summary(r: Dict[str, Any]) -> str:
     for a in ((r.get("result_data") or {}).get("analytes") or []):
         v = f"{a.get('name')}: {a.get('observed_value', '')} {a.get('unit') or ''}".strip()
         lines.append(f"{v} ({a['reference_range']})" if a.get("reference_range") else v)
-    return "; ".join(lines) or "Result ready at Royan's laboratory"
+    return "; ".join(lines) or f"Result ready at {client_name()}'s laboratory"
 
 
 def sync_results(ctx: Dict[str, Any]) -> int:

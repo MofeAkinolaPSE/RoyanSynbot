@@ -42,6 +42,7 @@ def test_the_blank_start(conn):
     from src.constants import bot_name, client_name
     from src.services.credentials import temp_password
     assert (client_name(), bot_name()) == ("Grace Specialist Hospital", "Ada") and temp_password().startswith("Grace-")
+    assert co.swap_names("Royan Hospital sends scans to Scancare; Royan pays") == "Grace Specialist Hospital sends scans to Imaging; Grace pays"
     for table in ("royan_beds", "royan_rooms", "royan_wards", "royan_hope_lab_tests", "royan_hope_store_items"):
         assert q1(conn, f"SELECT count(*) AS n FROM {table}")["n"] == 0
     stores = [r["code"] for r in q(conn, "SELECT code FROM royan_stores")]
@@ -68,3 +69,13 @@ def test_the_checklist(conn):
         cs.mark(conn, "teleport", True)
     assert cs.finish(conn)["pending"] is False
     assert cs.finish(conn, pending=True)["pending"] is True
+
+
+def test_the_version_this_server_runs(tmp_path, monkeypatch):
+    from src.services import app_version as av
+    monkeypatch.setattr(av, "VERSION_FILE", tmp_path / "VERSION")
+    assert av.current() == {"version": "development", "release": False}
+    (tmp_path / "VERSION").write_text("v2026.12.1\n")
+    assert av.current() == {"version": "v2026.12.1", "release": True}
+    (tmp_path / "VERSION").write_text("v2026.12.1-3-gabc1234\n")
+    assert av.current() == {"version": "v2026.12.1-3-gabc1234", "release": False}

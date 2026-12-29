@@ -1,5 +1,5 @@
 import { SendToClinicDialog } from "@/components/opd/SendToClinicDialog";
-import { CompanyTag } from "@/lib/identity";
+import { CompanyTag, brand } from "@/lib/identity";
 import { CardNumberPrompt, Mrn } from "@/components/shared/Mrn";
 import { lineAmount, NoRegistrationTick, registrationLine, TakeOffRegistration } from "@/components/frontdesk/RegistrationFee";
 import { CardRenewalPrompt } from "@/components/shared/PatientCard";
@@ -573,7 +573,7 @@ export default function FrontDesk() {
                         type="button"
                         aria-pressed={(thisOnTab ? "monthly" : payerType) === t}
                         onClick={() => { setPayerType(t === "monthly" ? "private" : t); setOnTab(t === "monthly"); }}
-                        title={t === "monthly" ? "Nothing is paid today: the visit goes on a running tab, billed once at the end of the month" : t === "staff" ? "Royan, Placeware or Scancare staff - billed to the staff scheme, not paid at the till" : undefined}
+                        title={t === "monthly" ? "Nothing is paid today: the visit goes on a running tab, billed once at the end of the month" : t === "staff" ? brand("Royan, Placeware or Scancare staff - billed to the staff scheme, not paid at the till") : undefined}
                         className={cn(
                           "flex-1 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
                           (thisOnTab ? "monthly" : payerType) === t
@@ -775,7 +775,7 @@ export default function FrontDesk() {
                       {(quote.lines ?? []).length === 0 && extrasTotal === 0 && (
                         <p className="text-muted-foreground">
                           {purposeCode === "lab" ? "Nothing to pay at the desk - the lab adds the tests and the patient pays for those."
-                            : purposeCode === "scan" ? "Nothing to pay at the desk - ScanCare adds the scans and bills them."
+                            : purposeCode === "scan" ? brand("Nothing to pay at the desk - ScanCare adds the scans and bills them.")
                             : purposeCode === "immunisation" ? "No vaccine is due by the schedule. The patient tells the cashier which vaccine they came for and pays there."
                             : "Nothing to pay at the desk yet."}
                         </p>

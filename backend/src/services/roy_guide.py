@@ -339,7 +339,8 @@ def build_guide_context(
     if names:
         parts.append("THIS HOSPITAL'S NAMES FOR PAGES (the menu shows these names; use them when you name a page):\n"
                      + "\n".join(f"- {route}: {label}" for route, label in sorted(names.items())))
-    return "\n\n".join(parts)
+    from src.services import companies      # the guide is written for Royan: this client's names (Settings > Hospital identity)
+    return companies.swap_names("\n\n".join(parts))
 
 
 # ── Dynamic response length ──────────────────────────────────────────────────
