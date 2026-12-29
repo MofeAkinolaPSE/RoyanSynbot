@@ -6,8 +6,8 @@
  * Patients are registered and arrived here or at the main front desk; either way they land on this list.
  */
 import { useState } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle, BookOpen, Boxes, CalendarClock, CheckCircle2, ClipboardList, Clock, FlaskConical, Loader2, Lock, PhoneCall,
   PhoneOff, Receipt, RefreshCw, Stethoscope, UserCheck, UserPlus, Users, Wallet,
@@ -23,7 +23,11 @@ import { ArriveDialog } from "@/components/urology/ArriveDialog";
 import { AddToFollowUp } from "@/components/urology/AddToFollowUp";
 import { Segmented } from "@/components/shared/Segmented";
 import { OpdEncounterPanel } from "@/components/opd/OpdEncounterPanel";
-import { encounterStatusLabel, seenTint } from "@/lib/encounter-status";
+import { ENCOUNTER_STATUS_COLORS, NOT_SEEN_STATUSES, encounterStatusLabel, seenTint } from "@/lib/encounter-status";
+import { NextStep, doctorOrder, isEmergency, tabFor } from "@/components/doctor/DoctorQueue";
+import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
+import { useToast } from "@/hooks/use-toast";
+import { showVisitHold } from "@/lib/pay-first";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -71,7 +75,8 @@ function Tile({ icon: Icon, label, value, hint, tone = "plain", to }: {
 }
 
 export default function UrologyDashboard() {
-  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { toast } = useToast();
   const tabParam = useSearchParams()[0].get("tab") ?? "";        // old links to ?tab=stock / ?tab=prices go to the new page
   const books = (useAuth().roles ?? []).some((r) => ["auditor", "admin", "finance", "management"].includes(String(r).toLowerCase()));
   const [registering, setRegistering] = useState(false);
@@ -82,6 +87,22 @@ export default function UrologyDashboard() {
   const access = useQuery({ queryKey: ["cf-access"], queryFn: () => api.clinicalFollowup.access(), staleTime: 60_000 });
   const granted = !!access.data?.granted;
   const q = useQuery({ queryKey: ["urology-today"], queryFn: () => api.clinicalFollowup.urologyToday(), enabled: granted, refetchInterval: 30_000, retry: false });
+  // The same buttons as the doctor's own queue (client, 29 Dec 2026): Call in, Begin, Continue, Review results, Open.
+  // Begin is what turns the row green; the list follows the queue as it moves (paid, called, begun).
+  const me = useQuery({ queryKey: ["staff-me"], queryFn: () => api.staff.getMe(), staleTime: 5 * 60_000 });
+  const myStaffId: string | undefined = me.data?.data?.role === "doctor" ? me.data?.data?.id : undefined;
+  useRealtimeChannel("encounter_updates", () => { void qc.invalidateQueries({ queryKey: ["urology-today"] }); }, granted);
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ["urology-today"] }); void qc.invalidateQueries({ queryKey: ["doctor-queue"] }); };
+  const callMut = useMutation({
+    mutationFn: (v: any) => api.hospital.queue.callPatient(v.id),
+    onSuccess: (_, v) => { toast({ title: `${v.first_name ?? "The patient"} is called in`, description: "Their number is on the waiting-room screen and the front desk is told. Press Begin when they are with you." }); refresh(); },
+    onError: async (e: any) => { if (await showVisitHold(e)) return; toast({ title: "Not called", description: e.message, variant: "destructive" }); },
+  });
+  const beginMut = useMutation({
+    mutationFn: (v: any) => api.hospital.queue.consult(String(v.id), { doctor_id: myStaffId || v.doctor_id || undefined }),
+    onSuccess: (_, v) => { toast({ title: "Consultation started", description: "The patient is green on the list now. Write the note, order, prescribe; End consultation when you are done." }); refresh(); setOpenEnc({ ...v, status: "consulting", tab: "notes" }); },
+    onError: async (e: any) => { if (await showVisitHold(e)) return; toast({ title: "Could not begin", description: e.message, variant: "destructive" }); },
+  });
 
   if (tabParam === "stock" || tabParam === "prices") return <Navigate to={`/urology/stock${tabParam === "prices" ? "?tab=prices" : ""}`} replace />;
   if (access.isLoading) return <p className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></p>;
@@ -101,13 +122,16 @@ export default function UrologyDashboard() {
   const t = d.today ?? {};
   const m = d.money ?? {};
   const f = d.followup ?? {};
-  const visits: any[] = d.visits ?? [];
+  // the doctor's order, as on their own queue: an emergency, whoever is ready, results to read, with the doctor, the rest
+  const visits: any[] = [...(d.visits ?? [])].sort((a: any, b: any) => doctorOrder(a) - doctorOrder(b)
+    || String(a.created_at).localeCompare(String(b.created_at)));
+  const ready = visits.filter((v) => ["nurse_assessment", "called"].includes(v.status) && !Number(v.pay_first?.owed ?? 0)).length;
   const nameOf = (v: any) => [v.first_name, v.last_name].filter(Boolean).join(" ");
 
   return (
     <div className="space-y-5">
       <PageHeader icon={Stethoscope} title="Urology"
-        subtitle="Today's urology patients. Press a patient to open the doctor's panel."
+        subtitle="Today's urology patients. The button on each row is the next step: Call in, Begin, Continue or Review results."
         actions={<div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <Button size="sm" variant="outline" className="shadow-sm" onClick={() => void q.refetch()} disabled={q.isFetching} aria-label="Refresh">
             <RefreshCw className={cn("h-4 w-4", q.isFetching && "animate-spin")} />
@@ -169,7 +193,14 @@ export default function UrologyDashboard() {
       </section>
 
       <section className="space-y-2" data-tour-id="uro-patients">
-        <h2 className="flex items-center gap-2 text-base font-semibold">Today's patients{visits.length > 0 && <Badge variant="secondary">{visits.length}</Badge>}</h2>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold">Today's patients{visits.length > 0 && <Badge variant="secondary">{visits.length}</Badge>}
+            {ready > 0 && <Badge className="bg-blue-600 text-white hover:bg-blue-600">{ready} ready for the doctor</Badge>}</h2>
+          <p className="text-xs text-foreground/80" data-tour-id="uro-how">
+            <span className="font-semibold text-rose-700 dark:text-rose-400">Red</span>: not seen yet. <span className="font-semibold text-emerald-700 dark:text-emerald-400">Green</span>: with the doctor or seen.
+            {" "}A private patient pays first; <b>Begin</b> shows once it is paid. Begin (or writing the note) turns the row green.
+          </p>
+        </div>
         <Card className="overflow-hidden shadow-sm">
           <CardContent className="p-0">
             {q.isLoading ? <p className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></p>
@@ -183,7 +214,7 @@ export default function UrologyDashboard() {
                   <TableHeader className="bg-muted/70">
                     <TableRow>
                       <TableHead>Ticket</TableHead><TableHead>Patient</TableHead><TableHead>Came</TableHead><TableHead>Doctor</TableHead>
-                      <TableHead>Who pays</TableHead><TableHead>Where they are</TableHead><TableHead className="text-right">Urology bill</TableHead><TableHead className="w-0" />
+                      <TableHead>Who pays</TableHead><TableHead>Where they are</TableHead><TableHead className="text-right">Urology bill</TableHead><TableHead className="text-right">Next</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -191,11 +222,12 @@ export default function UrologyDashboard() {
                       const owing = Number(v.billed) - Number(v.paid);
                       return (
                         // the doctor's panel opens here, as on the doctor's own table; the patient page is one press away inside it
-                        <TableRow key={v.id} className={cn("cursor-pointer hover:bg-primary/[0.07]", seenTint(v.status, v.visit_purpose))} onClick={() => setOpenEnc(v)}>
+                        <TableRow key={v.id} className={cn("cursor-pointer hover:bg-primary/[0.07]", seenTint(v.status, v.visit_purpose))} onClick={() => setOpenEnc({ ...v, tab: tabFor(v) })} title="Open the doctor's panel">
                           <TableCell className="font-mono text-sm">{v.queue_number ?? "—"}</TableCell>
                           <TableCell>
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold">{nameOf(v)}</span>
+                              {isEmergency(v) && <Badge className="rounded-md bg-destructive text-xs text-destructive-foreground">Emergency</Badge>}
                               <CompanyTag code={v.registered_entity}>{(n) => <Badge variant="outline" className="border-teal-600/50 text-teal-700 dark:text-teal-300">{n}</Badge>}</CompanyTag>
                             </div>
                             <p className="text-xs text-muted-foreground"><Mrn v={v.mrn} />{[v.gender ? v.gender[0].toUpperCase() : "", age(v.date_of_birth)].filter(Boolean).length ? ` · ${[v.gender ? v.gender[0].toUpperCase() : "", age(v.date_of_birth)].filter(Boolean).join(" ")}` : ""}{v.chief_complaint ? ` · ${v.chief_complaint}` : ""}</p>
@@ -203,7 +235,13 @@ export default function UrologyDashboard() {
                           <TableCell className="text-sm tabular-nums">{time(v.created_at)}</TableCell>
                           <TableCell className="text-sm">{v.doctor_name ?? <span className="text-muted-foreground">Any urology doctor</span>}</TableCell>
                           <TableCell className="text-sm">{payer(v)}</TableCell>
-                          <TableCell className="text-sm first-letter:uppercase">{encounterStatusLabel(v.status)}</TableCell>
+                          <TableCell className="text-sm">
+                            <Badge variant="outline" className={cn("whitespace-nowrap text-xs font-semibold", ENCOUNTER_STATUS_COLORS[v.status])}>
+                              {v.status === "awaiting_results" ? "Results ready" : encounterStatusLabel(v.status)}
+                            </Badge>
+                            {v.paused_at && v.status === "consulting" && <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">Paused</p>}
+                            {!NOT_SEEN_STATUSES.includes(v.status) && v.consultation_at && <p className="mt-0.5 text-xs text-foreground/70">Begun {time(v.consultation_at)}</p>}
+                          </TableCell>
                           <TableCell className="text-right text-sm tabular-nums">
                             {Number(v.bills) > 0 ? (
                               <>
@@ -213,9 +251,10 @@ export default function UrologyDashboard() {
                             ) : <span className="text-muted-foreground">No bill yet</span>}
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="flex flex-nowrap justify-end gap-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                              <Button size="sm" variant="outline" className={DEPTH} onClick={() => navigate(`/hospital/patients/${v.mrn}`)} title="The patient's record">Record</Button>
-                              <AddToFollowUp patientId={v.patient_id} label="Follow-up" />
+                            <div className="flex flex-col items-end gap-1.5" data-tour-id="uro-next">
+                              <NextStep e={v} onOpen={(e, tab) => setOpenEnc({ ...e, tab })} onBegin={(e) => beginMut.mutate(e)} onCall={(e) => callMut.mutate(e)}
+                                beginning={beginMut.isPending ? beginMut.variables?.id : null} calling={callMut.isPending} />
+                              <div onClick={(e) => e.stopPropagation()}><AddToFollowUp patientId={v.patient_id} label="Follow-up" /></div>
                             </div>
                           </TableCell>
                         </TableRow>
@@ -234,7 +273,8 @@ export default function UrologyDashboard() {
         <OpdEncounterPanel
           encounter={{ id: openEnc.id, mrn: openEnc.mrn, patient_id: openEnc.patient_id, patient_name: nameOf(openEnc),
                        queue_number: openEnc.queue_number, status: openEnc.status }}
-          onClose={() => { setOpenEnc(null); void q.refetch(); }}
+          initialTab={openEnc.tab}
+          onClose={() => { setOpenEnc(null); refresh(); }}
         />
       )}
     </div>

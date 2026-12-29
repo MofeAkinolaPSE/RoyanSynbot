@@ -1730,7 +1730,7 @@ export const api = {
       /** The patient's notes not signed yet, by other doctors, on any visit (Copy forward). */
       patientNoteDrafts: (patientId: string | number, encounterId?: string | number) =>
         fetchRaw<{ drafts: any[] }>('/queue/patients/' + patientId + '/note-drafts' + (encounterId != null ? '?encounter_id=' + encounterId : '')),
-      saveNoteDraft: (id: string | number, p: { draft: any; missing: string[] }) => sendJson<{ saved_at: string }>('/queue/encounters/' + id + '/note-draft', 'PUT', p),
+      saveNoteDraft: (id: string | number, p: { draft: any; missing: string[] }) => sendJson<{ saved_at: string; begun?: boolean }>('/queue/encounters/' + id + '/note-draft', 'PUT', p),
       dropNoteDraft: (id: string | number) => sendDelete<any>('/queue/encounters/' + id + '/note-draft'),
       notesToFinish: () => fetchRaw<{ drafts: any[]; none: any[]; count: number }>('/queue/note-drafts/mine'),
       listNotes:    (id: string) => fetchRaw<any>('/queue/encounters/' + id + '/notes'),

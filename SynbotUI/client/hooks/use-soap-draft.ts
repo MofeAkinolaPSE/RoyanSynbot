@@ -305,6 +305,8 @@ export function useSoapDraft(encounterId: string | number, resume = false): UseS
     try {
       const r = await api.hospital.queue.saveNoteDraft(encounterId, { draft: d, missing });
       if (!cleared.current) setSavedAt(r.saved_at);
+      // the note began a visit nobody had begun: the panel and the lists show it at once (client, 29 Dec 2026)
+      if (r.begun) window.dispatchEvent(new CustomEvent("roy:visit-begun", { detail: encounterId }));
       return true;
     } catch {
       if (!cleared.current) unsent.current = unsent.current ?? d;      // sent again with the next change

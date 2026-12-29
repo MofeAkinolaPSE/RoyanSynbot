@@ -85,6 +85,8 @@ def add_encounter_note(encounter_id: int, payload: EncounterNoteCreate, user=Dep
         except Exception:
             logger.warning("The draft of visit %s stayed after signing", encounter_id, exc_info=True)
     note = (result.data or [data])[0]
+    from src.services.visit_doctor import begin_by_note      # the doctor's note begins a visit not begun yet
+    begin_by_note(encounter_id, user)
     invalidate_patient_context(encounter["patient_id"])
     audit_event(
         "encounter_note_added",
@@ -332,9 +334,11 @@ def save_note_draft(encounter_id: int, payload: NoteDraft, user=Depends(verify_j
     if len(_json.dumps(payload.draft)) > 300_000:
         raise HTTPException(status_code=413, detail="This note is too long to save")
     try:
-        return {"ok": True, "saved_at": note_drafts.save(encounter_id, str(user.get("sub")), _resolve_author_name(user), payload.draft, payload.missing)}
+        saved = note_drafts.save(encounter_id, str(user.get("sub")), _resolve_author_name(user), payload.draft, payload.missing)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
+    from src.services.visit_doctor import begin_by_note      # writing the note begins a visit not begun yet (client, 29 Dec 2026)
+    return {"ok": True, "saved_at": saved, "begun": begin_by_note(encounter_id, user)}
 
 
 @router.delete("/encounters/{encounter_id}/note-draft")
