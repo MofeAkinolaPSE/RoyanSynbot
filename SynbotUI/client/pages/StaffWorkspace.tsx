@@ -24,6 +24,7 @@ import { RosterCalendar } from "@/components/hr/RosterCalendar";
 import { DayPanel, InboxPanel, MessagesPanel, ProgressPanel, TeamPanel, WorkPanel, WsActions, WsCtx } from "@/components/staff/ws-panels";
 import { SignatureManager } from "@/components/staff/SignatureManager";
 import { MyDetailsCard, useMyDetails } from "@/components/staff/MyDetailsCard";
+import { MyImprestCard } from "@/components/imprest/MyImprestCard";
 
 const TABS = [
   { key: "day", label: "My Day", icon: Home },
@@ -140,6 +141,8 @@ export function WorkspaceView({ lead = [], title, lean = false }: { lead?: LeadT
             </div>
           </div>
         </div>
+
+        <MyImprestCard />
 
         <div className="flex flex-wrap gap-1.5 rounded-lg border bg-card p-1.5">
           {allTabs.map((t) => (

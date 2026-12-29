@@ -101,10 +101,11 @@ export function shownInMenu(userRoles: string[], entry: { showFor?: string[]; hi
   return true;
 }
 
-/** The children of a folder this person sees in the menu (minus any page unticked for them on User Access). */
-export function menuChildren(userRoles: string[], item: NavItem, hidden: readonly string[] = []): NavChild[] {
+/** The children of a folder this person sees in the menu (minus any page unticked for them on User Access).
+ *  `shown`: pages put in this person's menu for who they are rather than their role (the imprest's custodian, 29 Dec 2026). */
+export function menuChildren(userRoles: string[], item: NavItem, hidden: readonly string[] = [], shown: readonly string[] = []): NavChild[] {
   return (item.children ?? []).filter((c) =>
-    canViewByRoles(userRoles, c.roles ?? item.roles) && shownInMenu(userRoles, c) && !hidden.includes(c.href));
+    canViewByRoles(userRoles, c.roles ?? item.roles) && (shownInMenu(userRoles, c) || shown.includes(c.href)) && !hidden.includes(c.href));
 }
 
 // What a set of roles will see in the sidebar: each visible entry with its visible children.

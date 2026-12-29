@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { books, downloadCsv, fmtDate, naira, today } from "@/lib/books-api";
 import { cn } from "@/lib/utils";
+import { ImprestSetupWizard, PersonPick, blankSetup, setupBody } from "./ImprestSetupWizard";
 
 /** The imprest: the hospital's petty-cash float (client, 29 Dec 2026). The admin officer enters each small cash spend
  *  as it happens and it posts at once in Roy Books; when the float runs low the spends are retired, the MD approves and
@@ -27,10 +28,12 @@ export function ImprestWorkspace() {
   const { data: s, isLoading } = useQuery({ queryKey: KEY, queryFn: () => books.get<any>("/imprest") });
   const [howOpen, setHowOpen] = useState(false);
   const [tab, setTab] = useState("book");
+  const [wizard, setWizard] = useState(false);
   useEffect(() => {
     if (s?.set_up && s?.rights?.view && !localStorage.getItem("roy-imprest-explained")) setHowOpen(true);
   }, [s?.set_up, s?.rights?.view]);
-  useEffect(() => { if (s && !s.set_up && s.rights?.setup) setTab("setup"); }, [s?.set_up]); // eslint-disable-line react-hooks/exhaustive-deps
+  // finance arriving before it is set up: the step-by-step setup opens by itself
+  useEffect(() => { if (s && !s.set_up && s.rights?.setup) { setTab("setup"); if (s.enabled) setWizard(true); } }, [s?.set_up]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isLoading) return <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading the imprest…</div>;
   if (!s) return null;
@@ -61,8 +64,9 @@ export function ImprestWorkspace() {
         {s.set_up && <TabsContent value="chart"><MonthlyChart s={s} /></TabsContent>}
         {s.set_up && <TabsContent value="refunds"><Refunds s={s} /></TabsContent>}
         {s.set_up && <TabsContent value="history"><History /></TabsContent>}
-        {r.setup && <TabsContent value="setup"><Setup s={s} /></TabsContent>}
+        {r.setup && <TabsContent value="setup"><Setup key={String(s.imprest?.updated_at ?? s.imprest?.id ?? "new")} s={s} onWizard={() => setWizard(true)} /></TabsContent>}
       </Tabs>
+      {r.setup && <ImprestSetupWizard open={wizard} onClose={() => setWizard(false)} s={s} after={<OldSheets />} />}
       <HowItWorks open={howOpen} onClose={() => { localStorage.setItem("roy-imprest-explained", "1"); setHowOpen(false); }} />
     </div>
   );
@@ -492,22 +496,7 @@ function History() {
   );
 }
 
-function StaffPick({ label, staff, value, onChange }: { label: string; staff: any[]; value: string[]; onChange: (v: string[]) => void }) {
-  const [text, setText] = useState("");
-  const found = text.trim().length >= 2 ? staff.filter((p) => String(p.name ?? "").toLowerCase().includes(text.trim().toLowerCase()) && !value.includes(p.id)).slice(0, 8) : [];
-  return (
-    <div className="space-y-1"><Label>{label}</Label>
-      <div className="flex flex-wrap gap-1.5">{value.map((id) => <Badge key={id} variant="secondary" className="gap-1">{staff.find((p) => p.id === id)?.name ?? id}
-        <button type="button" aria-label="Remove" onClick={() => onChange(value.filter((x) => x !== id))}><X className="h-3 w-3" /></button></Badge>)}</div>
-      <div className="relative"><Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a name to add" className="h-9" />
-        {!!found.length && <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover text-sm shadow">{found.map((p) => (
-          <button key={p.id} type="button" className="block w-full px-3 py-1.5 text-left hover:bg-muted" onClick={() => { onChange([...value, p.id]); setText(""); }}>{p.name} <span className="text-xs text-muted-foreground">{(p.roles ?? []).join(", ")}</span></button>))}</div>}
-      </div>
-    </div>
-  );
-}
-
-function Setup({ s }: { s: any }) {
+function Setup({ s, onWizard }: { s: any; onWizard: () => void }) {
   const { toast } = useToast();
   const refresh = useRefresh();
   const { data: o } = useQuery({ queryKey: ["imprest-options"], queryFn: () => books.get<any>("/imprest/options") });
@@ -515,15 +504,10 @@ function Setup({ s }: { s: any }) {
   const [f, setF] = useState<any>(null);
   useEffect(() => {
     if (!o || f) return;
-    const petty = o.bank_accounts.find((b: any) => b.kind === "PETTY_CASH");
-    setF(imp ? { name: imp.name, bank_account_id: imp.bank_account_id, topup_from_id: imp.topup_from_id ?? "", float_amount: imp.float_amount, warn_below: imp.warn_below,
-                 spend_limit: imp.spend_limit ?? "", custodians: imp.custodians ?? [], approvers: imp.approvers ?? [], start_date: String(imp.start_date).slice(0, 10) }
-             : { name: "Hospital imprest", bank_account_id: petty?.id ?? "", topup_from_id: "", float_amount: 200000, warn_below: 20000, spend_limit: "",
-                 custodians: [], approvers: [], start_date: today(), opening_amount: "", opening_from_id: "" });
+    setF(blankSetup(o, imp));
   }, [o]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = useMutation({
-    mutationFn: () => books.post<any>("/imprest/setup", { ...f, float_amount: Number(f.float_amount), warn_below: Number(f.warn_below), spend_limit: f.spend_limit ? Number(f.spend_limit) : null,
-      topup_from_id: f.topup_from_id || null, opening_amount: f.opening_amount ? Number(f.opening_amount) : null, opening_from_id: f.opening_from_id || null }),
+    mutationFn: () => books.post<any>("/imprest/setup", setupBody(f)),
     onSuccess: (r) => { toast({ title: r.created ? "The imprest is set up" : "Saved" }); refresh(); },
     onError: (e: any) => toast({ title: "Not saved", description: e.message, variant: "destructive" }),
   });
@@ -532,7 +516,11 @@ function Setup({ s }: { s: any }) {
   return (
     <div className="space-y-4">
       <Card className="border-primary/30 bg-primary/5"><CardContent className="space-y-1 py-4 text-sm">
-        <p className="font-semibold">Setting up the imprest: what to do</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-semibold">Setting up the imprest: what to do</p>
+          <Button size="sm" className="gap-1.5" onClick={onWizard}><Wallet className="h-3.5 w-3.5" /> {imp ? "Change it step by step" : "Set it up step by step"}</Button>
+        </div>
+        <p className="text-muted-foreground">The button asks one question at a time and explains each. Or fill in the card below.</p>
         <ol className="list-decimal space-y-0.5 pl-5">
           <li>Choose the <b>petty-cash account</b> the cash sits in (Royan: 1001 Petty cash) and the <b>float</b> (₦200,000). Raise the float here later if it is not enough.</li>
           <li>Name the <b>custodian</b> (the admin officer who keeps the cash and enters spends) and the <b>approver</b> (the MD). They see the imprest in My Workspace › Imprest, and Roy tells them when it needs them.</li>
@@ -554,8 +542,8 @@ function Setup({ s }: { s: any }) {
           <div className="space-y-1"><Label>Float (₦)</Label><Input type="number" value={f.float_amount} onChange={(e) => setF({ ...f, float_amount: e.target.value })} /></div>
           <div className="space-y-1"><Label>Warn when the cash is below (₦)</Label><Input type="number" value={f.warn_below} onChange={(e) => setF({ ...f, warn_below: e.target.value })} /></div>
           <div className="space-y-1"><Label>Largest single spend (₦, optional)</Label><Input type="number" value={f.spend_limit} onChange={(e) => setF({ ...f, spend_limit: e.target.value })} placeholder="No limit" /></div>
-          <StaffPick label="Custodian (keeps the cash, enters spends)" staff={o.staff} value={f.custodians} onChange={(v) => setF({ ...f, custodians: v })} />
-          <StaffPick label="Approver (the MD)" staff={o.staff} value={f.approvers} onChange={(v) => setF({ ...f, approvers: v })} />
+          <PersonPick label="Custodian (keeps the cash, enters spends)" staff={o.staff} value={f.custodians} onChange={(v) => setF({ ...f, custodians: v })} />
+          <PersonPick label="Approver (the MD)" staff={o.staff} value={f.approvers} onChange={(v) => setF({ ...f, approvers: v })} />
           <div className="space-y-1"><Label>First day run in Roy</Label><Input type="date" value={f.start_date} onChange={(e) => setF({ ...f, start_date: e.target.value })} />
             <p className="text-xs text-muted-foreground">Spends can be entered back to this day, so missed days can be caught up.</p></div>
           {!imp && (<>

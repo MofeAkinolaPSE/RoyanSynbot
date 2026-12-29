@@ -41,6 +41,12 @@ def imprest_state(user=Depends(verify_jwt)):
     return _do(lambda c: imp.state(c, user))
 
 
+@router.get("/mine")
+def imprest_mine(user=Depends(verify_jwt)):
+    """Whether this person keeps or approves the imprest: their menu and My Workspace show it whatever their role."""
+    return _do(lambda c: imp.mine(c, user))
+
+
 @router.get("/options")
 def imprest_options(entity: Optional[str] = None, user=Depends(verify_jwt)):
     def run(c):

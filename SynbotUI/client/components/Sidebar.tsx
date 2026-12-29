@@ -17,6 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuth } from "./AuthProvider";
 import { api } from "@/lib/api-client";
+import { books } from "@/lib/books-api";
 import { NAV_ITEMS, type NavItem } from "@/lib/nav-items";
 import { canViewByRoles, menuChildren } from "@/lib/nav-access";
 import {
@@ -121,7 +122,10 @@ const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) =>
   // A folder shows when at least one of its children shows (by access and by menu placement);
   // a page shows by its own roles.
   // Pages unticked for this person on User Access (hiddenPages) are left out too.
-  const kidsOf = (item: NavItem) => (authLoading ? item.children ?? [] : menuChildren(roles, item, hiddenPages));
+  // The imprest's custodian and approver have it in their menu whatever their role (29 Dec 2026).
+  const { data: myImprest } = useQuery({ queryKey: ["imprest-mine"], queryFn: () => books.get<any>("/imprest/mine"), staleTime: 300_000, retry: false, enabled: !authLoading });
+  const shownForMe = myImprest?.show ? ["/imprest"] : [];
+  const kidsOf = (item: NavItem) => (authLoading ? item.children ?? [] : menuChildren(roles, item, hiddenPages, shownForMe));
   const visibleNavItems = navItems.filter((item) =>
     entitled(item.entitlement) && (item.children ? kidsOf(item).length > 0 : canView(item.roles) && !hiddenPages.includes(item.href ?? "")));
 

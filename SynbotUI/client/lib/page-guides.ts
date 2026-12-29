@@ -44,6 +44,16 @@ const BED_PANEL: WalkthroughStep[] = [
   s("Discharge", "Discharge patient writes the summary from the stay for you to check, bills whatever is left, and frees the bed. If money is owed it says how much: the patient pays at the cashier, then press it again. Drugs still running are stopped by the discharge.", "Discharge patient", LOOK),
 ];
 
+const IMPREST: PageGuide = { title: "Imprest (petty cash)", summary: "The petty-cash float: each spend posts at once, the MD approves the top-ups.", steps: [
+  s("How it works", "The custodian (the admin officer) spends from the float and records each spend here. When the cash runs low the spends are retired, the approver (the MD) approves, and the float is topped up. Press it any time for the short explanation.", "How the imprest works"),
+  s("Set it up (finance)", "On the Setup tab, Set it up step by step asks one question at a time: the account the cash sits in, the float, the custodian and the approver (picked from everyone who can sign in to Roy), where top-ups come from, and the first day with the cash in the box. The people named are told and the imprest goes into their menu.", { find: "Setup", reveal: "Setup" }),
+  tab("Cash book", "Record a spend: what it was for, the type (Roy suggests it from the words), the amount and the date, with the receipt number and the patient if there is one. It posts at once: the type's expense account goes up and petty cash comes down. This month's spends are under it."),
+  tab("Retire and top up", "When the cash is low, Retire and send for approval puts every spend since the last top-up on one sheet. The approver opens it, chooses where the money comes from and approves; the float goes back to full. Send back returns it with a note.", "Retire and top up"),
+  tab("Monthly chart", "The month as the old Excel sheet had it, with spend by type. Export to Excel gives the file."),
+  tab("Patient refunds", "A refund the cashier started and that is paid in cash from the imprest: pay it here and the books take it from petty cash."),
+  tab("History (old sheets)", "The old monthly sheets, loaded on the Setup tab, month by month and by type. They are not posted."),
+] };
+
 const PHARMACY_PANEL: WalkthroughStep[] = [
   s("The drug you are on", "The name at the top is the drug you are giving now, with the patient, the MRN and how much has been given so far.", { anchor: "pharmacy-panel-title" }),
   s("All the drugs on this visit", "One line says how many are to give, given in part, given or cancelled. Press it to open the list and press a drug to move to it. A drug prescribed several times is one line with its total; press it to see each time, how many, when and which nurse collected. Press again to fold it away, so the form below has room.", { anchor: "pharmacy-visit-drugs" }),
@@ -475,6 +485,9 @@ const GUIDES: Record<string, PageGuide> = {
     s("The numbers", "How many suppliers, how reliable they are and what we owe them.", "Total Suppliers"),
     s("Each supplier", "Press one for its deliveries, delays and contacts.", "Avg Reliability"),
   ] },
+  // The imprest (29 Dec 2026): the same page in My Workspace and in Roy Books.
+  "/imprest": IMPREST,
+  "/finance/books/imprest": IMPREST,
   "/finance/ar": { title: "Credit Control & Alerts", summary: "Who owes the hospital, how late, and what to do.", steps: [
     tab("AR Aging", "What each HMO and company owes, by how late it is. Statement, Record receipt and HMO bill are on each line."),
     s("Triggered Alert Rules", "Debts that have passed a limit you set.", "Triggered Alert Rules"),

@@ -123,11 +123,19 @@ def _staff_names(conn, ids: List[str]) -> Dict[str, str]:
 
 
 def _tell(conn, user_ids: List[str], title: str, body: str, actor: Any, level: str = "action") -> None:
+    """A notice never undoes the work it reports: it runs in a savepoint, so a failed one is only rolled back alone
+    (a swallowed error would otherwise leave the whole transaction aborted, and the save lost without a word)."""
+    from src.services.staff_workspace import notify
+    actor = str(actor) if actor and re.fullmatch(r"[0-9a-fA-F-]{36}", str(actor)) else None
+    with conn.cursor() as cur:
+        cur.execute("SAVEPOINT imprest_tell")
     try:
-        from src.services.staff_workspace import notify
         notify(conn, user_ids, "imprest", level, title, body, link_type="url", link_id="/imprest", actor=actor)
+        with conn.cursor() as cur:
+            cur.execute("RELEASE SAVEPOINT imprest_tell")
     except Exception:
-        pass
+        with conn.cursor() as cur:
+            cur.execute("ROLLBACK TO SAVEPOINT imprest_tell")
 
 
 def _ctx(conn, imp: Dict[str, Any], user: Dict[str, Any]):
@@ -196,6 +204,19 @@ def state(conn, user: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def mine(conn, user: Dict[str, Any]) -> Dict[str, Any]:
+    """Is this person the imprest's custodian or approver? For their menu and their My Workspace page, whatever their role."""
+    imp = current(conn) if enabled() else None
+    r = rights(imp, user)
+    if not imp or not (r["custodian"] or r["approver"]):
+        return {"show": False}
+    bal = balance(conn, imp)
+    waiting = q1(conn, "SELECT number, total FROM fin_imprest_retirements WHERE imprest_id = %s AND status = 'submitted' ORDER BY submitted_at LIMIT 1",
+                 (imp["id"],))
+    return {"show": True, "custodian": r["custodian"], "approver": r["approver"], "name": imp["name"], "balance": bal,
+            "float": money(imp["float_amount"]), "low": bal <= money(imp["warn_below"]), "waiting_retirement": waiting}
+
+
 # ---------------------------------------------------------------------------
 # Setup
 # ---------------------------------------------------------------------------
@@ -210,9 +231,11 @@ def options(conn, entity_code: Optional[str] = None) -> Dict[str, Any]:
                        ORDER BY CASE b.kind WHEN 'PETTY_CASH' THEN 0 WHEN 'CASH' THEN 1 ELSE 2 END, a.code""", (ent["id"],))
     expenses = q(conn, """SELECT id, code, name FROM fin_accounts WHERE legal_entity_id = %s AND account_type = 'EXPENSE' AND is_postable
                           AND COALESCE(status, 'ACTIVE') = 'ACTIVE' ORDER BY code""", (ent["id"],))
-    staff = q(conn, """SELECT u.id::text AS id, COALESCE(NULLIF(TRIM(s.full_name), ''), u.email) AS name, u.roles
-                       FROM royan_users u LEFT JOIN royan_staff s ON s.user_id = u.id WHERE u.is_active
-                       ORDER BY 2 LIMIT 2000""")
+    # everyone who can sign in to Roy (User Access), so finance picks the custodian and the approver by name
+    staff = q(conn, """SELECT DISTINCT ON (u.id) u.id::text AS id, COALESCE(NULLIF(TRIM(s.full_name), ''), u.email) AS name, u.roles,
+                              COALESCE(NULLIF(TRIM(COALESCE(s.designation, '')), ''), NULLIF(TRIM(COALESCE(s.role, '')), '')) AS job, NULLIF(TRIM(COALESCE(s.department, '')), '') AS department
+                       FROM royan_users u LEFT JOIN royan_staff s ON s.user_id = u.id WHERE u.is_active ORDER BY u.id LIMIT 3000""")
+    staff.sort(key=lambda r: str(r["name"] or "").lower())
     return {"entity": ent, "bank_accounts": banks, "expense_accounts": expenses, "staff": staff}
 
 
@@ -253,6 +276,7 @@ def setup(conn, body: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
         ex(conn, """UPDATE fin_imprests SET name = %s, bank_account_id = %s, topup_from_id = %s, float_amount = %s, warn_below = %s,
                            spend_limit = %s, custodians = %s, approvers = %s, start_date = %s, updated_at = now() WHERE id = %s""",
            (body.get("name") or imp["name"], bank["id"], topup, fl, warn, limit, custodians, approvers, start, imp["id"]))
+        _tell_named(conn, imp, custodians, approvers, user)
         return {"ok": True, "id": str(imp["id"]), "created": False}
     imp = q1(conn, """INSERT INTO fin_imprests (legal_entity_id, name, bank_account_id, topup_from_id, float_amount, warn_below, spend_limit,
                                                 custodians, approvers, start_date, created_by)
@@ -266,7 +290,23 @@ def setup(conn, body: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
     opening = money(body.get("opening_amount") or 0)
     if opening > 0:
         _opening(conn, imp, opening, start, body.get("opening_from_id"), user)
+    _tell_named(conn, None, custodians, approvers, user)
     return {"ok": True, "id": str(imp["id"]), "created": True}
+
+
+def _tell_named(conn, before: Optional[Dict[str, Any]], custodians: List[str], approvers: List[str], user: Dict[str, Any]) -> None:
+    """Tell the people just named what they now do. The imprest is in their menu and on their My Workspace page from now."""
+    had_c, had_a = set((before or {}).get("custodians") or []), set((before or {}).get("approvers") or [])
+    new_c = [i for i in custodians if i not in had_c]
+    new_a = [i for i in approvers if i not in had_a]
+    if new_c:
+        _tell(conn, new_c, "You keep the hospital imprest (petty cash)",
+              "Finance named you its custodian. Open My Workspace > Imprest: enter each cash spend as it happens, with its type; "
+              "when the cash runs low, press Retire so the approver can top it up.", user.get("sub"))
+    if new_a:
+        _tell(conn, new_a, "You approve the imprest top-ups",
+              "Finance named you the imprest's approver. When the custodian retires the spends, Roy tells you: open My Workspace > Imprest, "
+              "check the sheet, choose where the money comes from and approve, or send it back with a note.", user.get("sub"))
 
 
 def _opening(conn, imp: Dict[str, Any], amount: Decimal, on: dt.date, from_id: Optional[str], user: Dict[str, Any]) -> None:
