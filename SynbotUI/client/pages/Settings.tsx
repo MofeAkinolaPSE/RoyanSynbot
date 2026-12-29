@@ -16,6 +16,7 @@ import { BackupPanel } from "@/components/admin/BackupPanel";
 import { HospitalSettingsPanel } from "@/components/admin/HospitalSettingsPanel";
 import { HospitalIdentityPanel } from "@/components/admin/HospitalIdentityPanel";
 import { ModulesPanel } from "@/components/admin/ModulesPanel";
+import { SetupChecklist, useSetup } from "@/components/admin/SetupChecklist";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -76,6 +77,7 @@ function loadStoredSettings(): Partial<SettingsPayload> {
 const Settings = () => {
   const { roles } = useAuth();
   const isAdmin = roles.includes("admin");
+  const setup = useSetup(isAdmin);
   const { theme, setTheme } = useTheme();
   const isDark = theme === "dark" || (theme === "system" && typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 
@@ -169,6 +171,12 @@ const Settings = () => {
           Local UI preferences and runtime session/config visibility
         </p>
       </div>
+
+      {isAdmin && setup.data?.pending && (
+        <Fold id="setup" title="First-time setup" about={`The steps that set the app up for ${setup.data.name || "this hospital"}. Tick each one off, and finish when they are done.`}>
+          <SetupChecklist status={setup.data} />
+        </Fold>
+      )}
 
       {isAdmin && (
         <Fold id="hospital-identity" title="Hospital identity" about="Who this hospital is: the assistant's name, the colour, and each company with the details its papers print.">

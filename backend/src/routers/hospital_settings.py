@@ -216,6 +216,50 @@ def _log(event: str, details: Dict[str, Any], user: Dict[str, Any], subject: str
         pass
 
 
+# ── A new client's first-login checklist (services/client_setup.py). None on Royan. Declared before /{key}. ──
+
+@router.get("/setup")
+def setup_status(_u=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import client_setup
+    with tx() as conn:
+        return client_setup.status(conn)
+
+
+class SetupStep(BaseModel):
+    done: bool
+
+
+class SetupFinish(BaseModel):
+    pending: bool = False
+
+
+@router.put("/setup/{step}")
+def setup_mark(step: str, body: SetupStep, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import client_setup
+    try:
+        with tx() as conn:
+            out = client_setup.mark(conn, step, body.done)
+    except client_setup.SetupError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("setup_step", {"step": step, "done": body.done}, user, "setup")
+    return out
+
+
+@router.post("/setup/finish")
+def setup_finish(body: SetupFinish, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import client_setup
+    try:
+        with tx() as conn:
+            out = client_setup.finish(conn, body.pending)
+    except client_setup.SetupError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("setup_finished" if not body.pending else "setup_reopened", {}, user, "setup")
+    return out
+
+
 @router.put("/{key}")
 def save_setting(key: str, body: SettingValue, user=Depends(_admin)):
     from src.fin.db import tx

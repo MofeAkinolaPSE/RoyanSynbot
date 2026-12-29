@@ -1,6 +1,8 @@
 """Who may change a note (client, 18 and 23 Dec 2026), as every notes list shows it: the writer, any doctor, any nurse on a
-nurses' note; a signed nurses' note is locked for everyone (add an addendum instead)."""
+nurses' note. A signed nurses' note is still editable by default (28 Dec); where the hospital locks it, it is locked for
+everyone (add an addendum instead)."""
 from src.routers.queue_clinical import mark_mine
+from src.services import hospital_settings as hs
 
 
 def _note(author, note_type="nursing", signed=False, hope=False):
@@ -22,6 +24,7 @@ def test_another_nurse_can_edit_a_nurses_note_but_not_a_doctors(conn, make):
 
 
 def test_a_signed_nurses_note_is_locked_even_for_its_writer(conn, make):
+    hs.set_value(conn, "signed_nursing_note", "locked")
     nurse, doctor = make.user(("nurse",)), make.user(("doctor",))
     n = mark_mine([_note(nurse, signed=True)], nurse)[0]
     assert n["mine"] and n["locked"] and not n["can_modify"]

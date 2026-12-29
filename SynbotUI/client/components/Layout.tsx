@@ -7,6 +7,7 @@ import { DoctorPromptAlert } from "./opd/DoctorPromptAlert";
 import { EmergencyAlert } from "./emergency/EmergencyAlert";
 import { EmergencyPanel } from "./emergency/EmergencyPanel";
 import { BackupAlert } from "./admin/BackupPanel";
+import { SetupBanner } from "./admin/SetupChecklist";
 import { ClockPill } from "./staff/ws-kit";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -114,6 +115,7 @@ const Layout = () => {
         </div>
         <EmergencyAlert enabled={isAuthenticated} />
         {isAuthenticated && <BackupAlert />}
+        {isAuthenticated && <SetupBanner />}
         <WhatsNewLine s={news} />
         <WhatsNewDialog s={news} />
         {/* Page content */}
