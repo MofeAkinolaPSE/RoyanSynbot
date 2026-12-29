@@ -1,14 +1,14 @@
 """Hospital activity report (tracker 7.1; rec 151, staff meeting 1): numbers only, no names. For a month (or any
 period): how many visits and patients, by payer (Private, HMO, Corporate, Staff/RHS); patients per department; how
 many were diagnosed with malaria, typhoid and the other common conditions; antenatal bookings and deliveries (normal,
-vacuum, caesarean); surgeries by procedure; immunisations by vaccine (BCG, OPV, Penta...). Every row can be opened as
+vacuum, caesarean); surgeries by procedure; immunizations by vaccine (BCG, OPV, Penta...). Every row can be opened as
 a trend over the twelve months to the period's end.
 
 Where the numbers come from. Hope's encounters carry no visit date, so Hope's history is read from what was charged:
 every visit, service and procedure is a dated charge line (fin_hope_charges) with the payer it was priced for. After
 go-live, the hospital's own visits (royan_encounters), lab and radiology orders and theatre cases. Diagnoses are the
 doctor's assessment on the clinical note (royan_encounter_notes, Hope and go-live alike) and the go-live visit's
-diagnosis, matched to common conditions by name; a note can name more than one. Immunisations are the immunisation
+diagnosis, matched to common conditions by name; a note can name more than one. Immunizations are the immunization
 register, a combined entry ("BCG-HBV-OPV") counting once for each vaccine in it. The payer of anything that is not a
 charge (a diagnosis, a vaccine, an admission) is the payer of the patient's charges or visit that day.
 """
@@ -89,7 +89,7 @@ SECTIONS = {
     "diagnoses": "Diagnoses (patients)",
     "maternity": "Maternity",
     "surgeries": "Surgeries",
-    "immunisations": "Immunisations",
+    "immunisations": "Immunizations",
 }
 NOTES = {
     "diagnoses": "Patients whose doctor's assessment names the condition. Read from the note's assessment, so a patient "
@@ -200,7 +200,7 @@ _EVENTS: Dict[str, str] = {
         JOIN (VALUES {_values(VACCINES)}) b(k, l, rx) ON upper(i.vaccine_name) ~ b.rx
         WHERE i.date_given BETWEEN %(frm)s AND %(to)s
         UNION ALL
-        SELECT date_given, patient_id, '_doses', 'Immunisation visits', patient_id || ':' || date_given FROM royan_immunisation
+        SELECT date_given, patient_id, '_doses', 'Immunization visits', patient_id || ':' || date_given FROM royan_immunisation
         WHERE date_given BETWEEN %(frm)s AND %(to)s
         UNION ALL
         SELECT date_given, patient_id, '_people', 'Children and adults immunised', patient_id::text FROM royan_immunisation
@@ -325,14 +325,15 @@ def report(month: Optional[str] = None, frm: Optional[dt.date] = None, to: Optio
     for s in out:
         for r in s["rows"]:
             if (s["key"], r["key"]) in {("attendance", "visits"), ("attendance", "patients"), ("attendance", "new"),
-                                        ("attendance", "admissions"), ("maternity", "deliveries"), ("surgeries", "_all"),
+                                        ("attendance", "admissions"), ("attendance", "consult"), ("maternity", "deliveries"),
+                                        ("maternity", "cs"), ("maternity", "anc"), ("surgeries", "_all"),
                                         ("immunisations", "_people"), ("diagnoses", "malaria")}:
                 headline[f"{s['key']}.{r['key']}"] = r["total"]
     return {"from": a, "to": b, "label": label, "payer": payer, "payer_label": LABEL.get(payer or ""),
             "groups": [{"key": g.lower(), "label": LABEL[g]} for g in GROUPS], "sections": out, "headline": headline,
             "basis": "Numbers only, no names. Hope's history is read from what was charged (every visit, test and "
                      "procedure is a dated charge with its payer); go-live from the hospital's own visits, orders and "
-                     "theatre cases. Diagnoses are the doctor's written assessment; immunisations the immunisation register."}
+                     "theatre cases. Diagnoses are the doctor's written assessment; immunizations the immunization register."}
 
 
 def trend(section: str, key: str, end_month: Optional[str] = None, months: int = 12,
@@ -373,8 +374,8 @@ def trend(section: str, key: str, end_month: Optional[str] = None, months: int =
 KEY_ROWS = [("attendance", "visits"), ("attendance", "patients"), ("attendance", "new"), ("attendance", "consult"),
             ("attendance", "admissions"), ("attendance", "lab"), ("attendance", "imaging"),
             ("diagnoses", "malaria"), ("diagnoses", "typhoid"), ("diagnoses", "urti"), ("diagnoses", "hypertension"),
-            ("maternity", "anc"), ("maternity", "deliveries"), ("maternity", "cs"),
-            ("surgeries", "_all"), ("immunisations", "_people")]
+            ("maternity", "anc"), ("maternity", "deliveries"), ("maternity", "normal"), ("maternity", "vacuum"), ("maternity", "cs"),
+            ("surgeries", "_all"), ("immunisations", "_people"), ("immunisations", "_doses")]
 
 
 def by_month(frm: dt.date, to: dt.date, payer: Optional[str] = None) -> Dict[str, Any]:
@@ -414,14 +415,30 @@ def docx(month: Optional[str] = None, frm: Optional[dt.date] = None, to: Optiona
     d = Doc(title, subtitle=sub, kind="Activity report", landscape=multi)
     h = rep["headline"]
     d.heading("At a glance", 1)
-    d.facts([("Visits", f"{h.get('attendance.visits', 0):,}"), ("Patients seen", f"{h.get('attendance.patients', 0):,}"),
-             ("New patients registered", f"{h.get('attendance.new', 0):,}"), ("Admissions", f"{h.get('attendance.admissions', 0):,}"),
-             ("Patients diagnosed with malaria", f"{h.get('diagnoses.malaria', 0):,}"), ("Deliveries", f"{h.get('maternity.deliveries', 0):,}"),
-             ("Patients operated on", f"{h.get('surgeries._all', 0):,}"), ("Children and adults immunised", f"{h.get('immunisations._people', 0):,}")],
-            columns=4 if multi else 2)
+    # the figures the medical records office files every month (client, 29 Dec 2026), as boxes
+    d.tiles([("Visits", f"{h.get('attendance.visits', 0):,}", f"{h.get('attendance.patients', 0):,} patients seen"),
+             ("New patients registered", f"{h.get('attendance.new', 0):,}"),
+             ("Admissions", f"{h.get('attendance.admissions', 0):,}"),
+             ("Consultations", f"{h.get('attendance.consult', 0):,}"),
+             ("Deliveries", f"{h.get('maternity.deliveries', 0):,}", f"{h.get('maternity.cs', 0):,} by caesarean section"),
+             ("Antenatal bookings", f"{h.get('maternity.anc', 0):,}"),
+             ("Patients operated on", f"{h.get('surgeries._all', 0):,}"),
+             ("Immunized", f"{h.get('immunisations._people', 0):,}", "children and adults")], per_row=4)
+    # visits month by month, by payer: the period's months, or the twelve to a single month
+    try:
+        from src.services.report_charts import PAYER_COLOURS, stacked_bars
+        n = (b.year - a.year) * 12 + b.month - a.month + 1 if multi else 12
+        tr = trend("attendance", "visits", b.strftime("%Y-%m"), n, payer)
+        labels = [dt.date(int(m["month"][:4]), int(m["month"][5:]), 1).strftime("%b %y") for m in tr["months"]]
+        series = [(LABEL[g], PAYER_COLOURS[g], [m[g.lower()] for m in tr["months"]]) for g in GROUPS]
+        d.image(stacked_bars(labels, series, "Visits, month by month, by payer", totals=[m["total"] for m in tr["months"]]),
+                width_cm=24 if multi else 16, caption=None if multi else "The twelve months to the end of the period.")
+    except Exception:
+        pass
     if multi:
         bm = by_month(a, b, payer)
-        d.heading("Month by month", 1)
+        d.heading("Month by month: the key figures", 1)
+        d.note("The figures the medical records office returns each month.")
         cols = ["", *[dt.date(int(m[:4]), int(m[5:]), 1).strftime("%b %y") for m in bm["months"]], "Total"]
         tot = {(s["key"], r["key"]): r["total"] for s in rep["sections"] for r in s["rows"]}
         rows = [[r["label"], *[f"{r['values'].get(m, 0):,}" for m in bm["months"]], f"{tot.get((r['section'], r['key']), 0):,}"]

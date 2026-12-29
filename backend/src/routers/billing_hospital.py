@@ -137,7 +137,7 @@ _DEPARTMENT_BY_CATEGORY = {
     "lab": "Lab",
     "pharmacy": "Pharmacy",
     "imaging": "Radiology",
-    "immunisation": "Immunisation",
+    "immunisation": "Immunization",
 }
 
 
@@ -416,7 +416,7 @@ def list_bills(
     payer: Optional[str] = Query(None, description="hmo or private - the HMO desk's billing queue reads payer=hmo"),
     care: Optional[str] = Query(None, description="ipd or opd - split the cashier's queue into inpatient vs outpatient bills"),
     q: Optional[str] = Query(None, max_length=80, description="name, hospital number, card number, phone, ticket or bill number"),
-    clinic: Optional[str] = Query(None, description="specialist, immunisation, antenatal or lab_pharmacy"),
+    clinic: Optional[str] = Query(None, description="specialist, immunization, antenatal or lab_pharmacy"),
     private_only: bool = Query(False, description="leave out the bills an HMO pays in full"),
     limit: int = Query(50, ge=1, le=500),
     user=Depends(verify_jwt),

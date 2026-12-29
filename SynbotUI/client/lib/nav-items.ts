@@ -193,7 +193,7 @@ const PAGES: NavItem[] = [
     icon: Users,
     href: "/hospital/patients",
     roles: ["cashier", "hmo", "admin", "ops", "nurse", "doctor", "receptionist", "management", "physiotherapist"],
-    tourDescription: "Search and open any patient's full record. Alongside today's visit you will find their history going back to 2016: past notes, lab results, imaging with reports, ward stays, immunisations and billing.",
+    tourDescription: "Search and open any patient's full record. Alongside today's visit you will find their history going back to 2016: past notes, lab results, imaging with reports, ward stays, immunizations and billing.",
     tourEssential: true,
   },
   {
@@ -280,7 +280,7 @@ const PAGES: NavItem[] = [
     children: [
       { label: "Overview",       href: "/hospital/stores" },
       { label: "Laboratory",     href: "/hospital/stores/lab" },
-      { label: "Immunisation",   href: "/hospital/stores/immunisation" },
+      { label: "Immunization",   href: "/hospital/stores/immunisation" },
       { label: "Urology",        href: "/hospital/stores/urology" },
       { label: "Ward",           href: "/hospital/stores/ward" },
       { label: "Theatre",        href: "/hospital/stores/theatre" },
@@ -340,11 +340,11 @@ const PAGES: NavItem[] = [
     tourDescription: "Every pregnancy on record with its visits, tests, medicines, delivery and baby, and today's antenatal queue. Registering a baby here creates their own patient record linked to the mother, so the child has a chart from birth.",
   },
   {
-    label: "Immunisation",
+    label: "Immunization",
     icon: Syringe,
     href: "/hospital/immunisation",
     roles: ["admin", "ops", "nurse", "doctor", "management"],
-    tourDescription: "Every baby on the immunisation programme with their schedule from birth to ten years. Shows what is due, what is overdue, and what has already been given.",
+    tourDescription: "Every baby on the immunization programme with their schedule from birth to ten years. Shows what is due, what is overdue, and what has already been given.",
   },
   {
     label: "Digital Engagement",
@@ -681,10 +681,10 @@ const SECTIONS: NavItem[] = [
     "The departments a patient is sent to: lab, imaging and theatre.",
     [child("Lab & Diagnostics"), child("Surgical Theatre")]),
 
-  // OB-GYN and immunisation are clinics too (client, 17 Dec 2026): all of them in one folder, each with its own queue.
+  // OB-GYN and immunization are clinics too (client, 17 Dec 2026): all of them in one folder, each with its own queue.
   folder("Specialist Clinics", Stethoscope,
-    "Every clinic in one place, each with its own queue, stages and history: the visiting specialists, OB-GYN and antenatal, and immunisation.",
-    [child("Specialist Clinics", { label: "All clinics & queues" }), child("MCH / OB-GYN", { label: "OB-GYN & antenatal" }), child("Immunisation")]),
+    "Every clinic in one place, each with its own queue, stages and history: the visiting specialists, OB-GYN and antenatal, and immunization.",
+    [child("Specialist Clinics", { label: "All clinics & queues" }), child("MCH / OB-GYN", { label: "OB-GYN & antenatal" }), child("Immunization")]),
 
   folder("Pharmacy", pharmacy.icon, pharmacy.tourDescription as string,
     [...(pharmacy.children ?? []).map((c) => ({ ...c, roles: c.roles ?? pharmacy.roles })),

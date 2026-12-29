@@ -33,7 +33,7 @@ MAPPING_KEYS: Dict[str, str] = {
     "REVENUE_PROCEDURE": "Surgery, theatre & procedure income",
     "REVENUE_MATERNITY": "Maternity & delivery income",
     "REVENUE_OTHER": "Other medical services (ambulance, consumables, misc)",
-    "REVENUE_IMMUNIZATION": "Immunisation / vaccination income",
+    "REVENUE_IMMUNIZATION": "Immunization / vaccination income",
     "REVENUE_HMO": "Revenue billed to HMOs (the payer's share) - Royan's Sage books this by payer, not by service",
     "SALES_DEFAULT": "Revenue for a stock item with no own revenue account",
     "SERVICE_INCOME": "Revenue for a service line with no service-line rule",

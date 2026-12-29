@@ -88,7 +88,7 @@ export default function FrontDesk() {
   const [specialty, setSpecialty]           = useState("auto");
   const [visitKind, setVisitKind]           = useState("auto");
   // What the patient came for (items 2.2 / 2.3): decides the bill - consultation, specialist clinic, antenatal,
-  // immunisation (per vaccine), procedure, dressing, lab / scan only - and, for a service visit, what was picked.
+  // immunization (per vaccine), procedure, dressing, lab / scan only - and, for a service visit, what was picked.
   const [purposeCode, setPurposeCode]       = useState("consultation");
   // A procedure visit: what the patient came for, from the short list finance keeps (circumcision, wound dressing).
   const [deskServiceIds, setDeskServiceIds] = useState<number[]>([]);

@@ -45,6 +45,22 @@ async def activity_trend(section: str, key: str = Query(..., max_length=200), mo
         raise HTTPException(400, str(e))
 
 
+@router.get("/by-month")
+async def activity_by_month(month: Optional[str] = Query(None, max_length=7), date_from: Optional[str] = Query(None, alias="from"),
+                            date_to: Optional[str] = Query(None, alias="to"), payer: Optional[str] = None, user=Depends(verify_jwt)):
+    """The key figures month by month (visits, new patients, admissions, deliveries, caesarean sections, immunized...): the
+    medical records office's monthly returns (client, 29 Dec 2026). A year or a period; a single month gives its year to date."""
+    def run():
+        a, b, _ = svc.period(month, _date(date_from, "from"), _date(date_to, "to"))
+        if (a.year, a.month) == (b.year, b.month):
+            a = a.replace(month=1, day=1)
+        return {"from": a, "to": b, **svc.by_month(a, b, payer)}
+    try:
+        return await run_in_threadpool(run)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.get("/docx")
 async def activity_docx(month: Optional[str] = Query(None, max_length=7), date_from: Optional[str] = Query(None, alias="from"),
                         date_to: Optional[str] = Query(None, alias="to"), payer: Optional[str] = None, user=Depends(verify_jwt)):

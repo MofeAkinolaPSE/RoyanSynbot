@@ -69,7 +69,7 @@ const DAYS: Record<string, DayStep[]> = {
       body: "Search first - most patients are already in the system. Then fill in today's visit and issue the ticket.",
       points: [
         "Search by name, phone or MRN; try another spelling before deciding they are new.",
-        "Choose the visit type - General consultation, Specialist clinic (pick the clinic), Antenatal, Immunisation, Dressing (major or minor), Procedure, Lab test only or Scan only. The fee for that visit type is shown before you issue the ticket.",
+        "Choose the visit type - General consultation, Specialist clinic (pick the clinic), Antenatal, Immunization, Dressing (major or minor), Procedure, Lab test only or Scan only. The fee for that visit type is shown before you issue the ticket.",
         "Choose the Payer: Private, Monthly billing, HMO / Insurance, or RHS (Staff) for Royan staff - billed to the staff scheme, never paid at the till. Every queue shows what you choose here, so check it: Change who pays corrects it.",
         "Choose the Doctor (doctors on seat, with their room and how many are waiting) and the Priority, type the complaint, then Register Encounter & Issue Ticket.",
         "A private patient pays the consultation at the cashier first; the queue shows Pay first at cashier until they do.",
@@ -201,10 +201,10 @@ const DAYS: Record<string, DayStep[]> = {
       body: "Search, choose payer, doctor and priority, then Register Encounter & Issue Ticket.",
     },
     {
-      title: "Immunisation and maternity",
+      title: "Immunization and maternity",
       href: "/hospital/immunisation",
-      body: "Today's immunisation queue: Open record, give the doses due, check Billed as, Finish once paid. MCH / OB-GYN has today's antenatal queue: Book ANC for a new mother, Open ANC record, Finish.",
-      points: ["Vaccine prices are set on the immunisation page; each change is logged.", "Inspections (Quality) are open to nurses for ward rounds."],
+      body: "Today's immunization queue: Open record, give the doses due, check Billed as, Finish once paid. MCH / OB-GYN has today's antenatal queue: Book ANC for a new mother, Open ANC record, Finish.",
+      points: ["Vaccine prices are set on the immunization page; each change is logged.", "Inspections (Quality) are open to nurses for ward rounds."],
     },
     {
       title: "Report an incident",
@@ -485,7 +485,7 @@ const DAYS: Record<string, DayStep[]> = {
     { title: "Compliance", href: "/compliance", body: "The compliance score and what is pulling it down; HEFAMAA assessments; the audit trail." },
     { title: "Pharmacy quality control", href: "/quality-control", body: "Expiring and expired batches, recalls and medication incidents." },
     { title: "Write a report", href: "/reports/new", body: "Pick the report type and the record it is about (an incident, an audit, a month), review and generate; Download Word, or Download the figures (Word) for the numbers alone." },
-    { title: "Hospital activity", href: "/reports/activity", body: "A month's or a year's activity: patients, admissions, deliveries, theatre, immunisations. Print, CSV, Word, or Write up the month." },
+    { title: "Hospital activity", href: "/reports/activity", body: "A month's or a year's activity: patients, admissions, deliveries, theatre, immunizations. Print, CSV, Word, or Write up the month." },
     { title: "The hospital's diary", href: "/calendar", body: "Audits, servicing and maintenance on the calendar; drag one to another day to move it." },
     HELP,
   ],

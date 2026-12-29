@@ -182,7 +182,7 @@ export default function Inventory() {
   });
   const recentlyDispensed: any[] = recentlyDispensedData?.events ?? [];
 
-  // Vaccines are run from the Immunisation store, not the drug formulary, so the Vaccines filter reads the
+  // Vaccines are run from the Immunization store, not the drug formulary, so the Vaccines filter reads the
   // vaccines-given record there (what was administered, and how much lately) rather than the empty formulary.
   const { data: vaccineUsageData } = useQuery({
     queryKey: ["inventory-vaccines-usage"],
@@ -406,12 +406,12 @@ export default function Inventory() {
                   <span className="flex items-center gap-2"><Syringe className="h-4 w-4" /> Vaccines</span>
                   <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs"
                           onClick={() => { window.location.hash = "#/hospital/stores/immunisation"; }}>
-                    Open Immunisation store <ExternalLink className="h-3.5 w-3.5" />
+                    Open Immunization store <ExternalLink className="h-3.5 w-3.5" />
                   </Button>
                 </CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  Vaccines are kept and moved in the Immunisation department store, not the drug formulary. This is what has
-                  been administered; receive, count and write off vaccine stock in the Immunisation store.
+                  Vaccines are kept and moved in the Immunization department store, not the drug formulary. This is what has
+                  been administered; receive, count and write off vaccine stock in the Immunization store.
                 </p>
               </CardHeader>
               <CardContent className="p-0">

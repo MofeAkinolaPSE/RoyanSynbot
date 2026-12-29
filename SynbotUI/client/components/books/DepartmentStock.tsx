@@ -28,7 +28,7 @@ function useStore<T = any>(key: unknown[], path: string, params?: Dict, enabled 
 
 export const DEPT_LABEL: Record<string, string> = {
   PHARMACY: "Pharmacy", LAB: "Laboratory", UROLOGY: "Urology", WARD: "Ward", THEATRE: "Theatre",
-  PHYSIOTHERAPY: "Physiotherapy", CENTRAL_STORES: "Central stores", IMMUNISATION: "Immunisation", SCANCARE: "Scancare",
+  PHYSIOTHERAPY: "Physiotherapy", CENTRAL_STORES: "Central stores", IMMUNISATION: "Immunization", SCANCARE: "Scancare",
 };
 const MOVES: { value: string; label: string; hint: string }[] = [
   { value: "ISSUE", label: "Used / issued", hint: "Stock used in the department - reduces the shelf" },
@@ -712,7 +712,7 @@ export function DeptAdd({ open, dept, onClose, initialName, initialItem }: { ope
 }
 
 
-/** What the department used - for Immunisation, the vaccines given (from the vaccination records), to set against stock. */
+/** What the department used - for Immunization, the vaccines given (from the vaccination records), to set against stock. */
 function DeptUsage({ dept }: { dept: string }) {
   const { data } = useStore<Dict>(["dept-usage", dept], `/inventory/departments/${dept}/usage`);
   const rows: Dict[] = data?.rows ?? [];

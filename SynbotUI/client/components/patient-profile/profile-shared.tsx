@@ -29,7 +29,7 @@ export interface Patient {
   hmo_id?: string;
   registered_at?: string;
   is_active?: boolean;
-  // Added to royan_patients by migration 159 for the immunisation booklet
+  // Added to royan_patients by migration 159 for the immunization booklet
   // header (father's/guardian's name and place of birth). The page already
   // reads both; the interface simply never caught up.
   father_name?: string;

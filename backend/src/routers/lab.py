@@ -1294,10 +1294,27 @@ def lab_template_editor(test_name: str = Query(..., min_length=1), catalog_id: O
 
 @router.post("/templates/reset", dependencies=[Depends(require_role("lab", "lab_tech", "laboratory", "admin", "management"))])
 def reset_lab_template(test_name: str = Query(..., min_length=1), user=Depends(verify_jwt)):
-    """Back to the lines the test had before the lab changed them. Past results and past versions are kept."""
+    """Back to the lines the test had before the lab changed them. Past versions are kept; the results already written
+    take those lines' ranges again (client, 29 Dec 2026)."""
     db.table(TABLE_LAB_TEST_TEMPLATES).update({"is_active": False}).eq("test_name", test_name).eq("is_active", True).execute()
-    audit_event("lab_template_reset", {"test_name": test_name}, actor_id=user.get("sub"), subject_type="lab_test_template", subject_id=test_name)
-    return {"ok": True}
+    moved = _ranges_to_past_results(test_name, None, user)
+    audit_event("lab_template_reset", {"test_name": test_name, "past_results_updated": moved["results"]},
+                actor_id=user.get("sub"), subject_type="lab_test_template", subject_id=test_name)
+    return {"ok": True, "past_results_updated": moved["results"]}
+
+
+def _ranges_to_past_results(test_name: str, lines: Optional[list], user: dict) -> dict:
+    """The test's ranges, as now set, on the results already written in Roy (services/lab_templates). Never blocks a save."""
+    from src.fin.db import tx as _tx
+    from src.services import lab_templates
+    try:
+        with _tx() as conn:
+            if lines is None:
+                lines = lab_templates.resolve(conn, test_name).get("parameters") or []
+            return lab_templates.apply_to_past_results(conn, test_name, lines, user.get("sub"), user.get("email"))
+    except Exception as exc:
+        logger.warning("The new ranges of %s did not reach the earlier results: %s", test_name, exc)
+        return {"results": 0, "lines": 0}
 
 
 @router.post("/templates", status_code=201, dependencies=[Depends(require_role("lab", "lab_tech", "laboratory", "admin", "management"))])
@@ -1333,14 +1350,16 @@ def create_lab_template(payload: LabTemplateCreate, user=Depends(verify_jwt)):
         raise HTTPException(status_code=500, detail="Failed to save lab test template")
 
     template = result.data[0] if result.data else data
+    # a changed range reaches the results already written and verified, not only new ones (client, 29 Dec 2026)
+    moved = _ranges_to_past_results(payload.test_name, data["analytes"], user)
     audit_event(
         "lab_template_created",
-        {"test_name": payload.test_name, "version": next_version},
+        {"test_name": payload.test_name, "version": next_version, "past_results_updated": moved["results"], "lines_updated": moved["lines"]},
         actor_id=user.get("sub"),
         subject_type="lab_test_template",
         subject_id=str(template.get("id") or ""),
     )
-    return {"ok": True, "template": template}
+    return {"ok": True, "template": template, "past_results_updated": moved["results"]}
 
 
 @router.get("/templates")

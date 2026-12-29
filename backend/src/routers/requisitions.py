@@ -479,7 +479,7 @@ def stock_vs_owed(user=Depends(verify_jwt)):
 
 @router.get("/requisition-departments")
 def requisition_departments(user=Depends(verify_jwt)):
-    """Where the pharmacy's consumables go: the wards and theatre. The laboratory, immunisation, urology and
+    """Where the pharmacy's consumables go: the wards and theatre. The laboratory, immunization, urology and
     physiotherapy keep their own stores, so they are not on this list (client, 14 Dec 2026)."""
     with tx() as conn:
         return {"departments": q(conn, """SELECT code, name FROM royan_stores WHERE is_active AND code IN ('WARD', 'THEATRE')

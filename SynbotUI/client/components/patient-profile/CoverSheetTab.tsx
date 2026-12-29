@@ -1,5 +1,5 @@
 /**
- * The patient chart's Cover Sheet: problems, allergies, babies, postings, medicines, results, vitals, visits, reminders, immunisations, billing, stays, documents, imaging and the flowsheet.
+ * The patient chart's Cover Sheet: problems, allergies, babies, postings, medicines, results, vitals, visits, reminders, immunizations, billing, stays, documents, imaging and the flowsheet.
  * Moved unchanged out of pages/PatientProfile.tsx (stage 2, Dec 2026): the page passes in exactly what it used.
  */
 import { CoverSheetWidget } from "@/components/patient/CoverSheetWidget";

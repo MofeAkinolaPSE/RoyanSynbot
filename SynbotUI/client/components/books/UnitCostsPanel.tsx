@@ -10,7 +10,7 @@ import { DrugDetailsDialog } from "@/components/pharmacy/DrugDetailsDialog";
 
 /**
  * Unit cost and selling price of every batch in the department chosen in the bar (finance meeting, 9 Dec 2026):
- * the pharmacy's drugs, or a department store's items (Laboratory, Immunisation, Theatre...).
+ * the pharmacy's drugs, or a department store's items (Laboratory, Immunization, Theatre...).
  *  - Unit cost: what the supplier charged for ONE. Value at cost = quantity x unit cost (2 x N4,000 = N8,000): what the
  *    stock on the shelf cost the hospital. It becomes cost of sales when used or dispensed.
  *  - Selling price: what ONE is sold for. Value at price = quantity x selling price: what the shelf brings in if all sold.
@@ -162,7 +162,7 @@ const fromStore = (r: Dict): Row => ({
 
 const LABEL: Record<string, string> = {
   PHARMACY: "Pharmacy", LAB: "Laboratory", UROLOGY: "Urology", WARD: "Ward", THEATRE: "Theatre",
-  PHYSIOTHERAPY: "Physiotherapy", CENTRAL_STORES: "Central stores", IMMUNISATION: "Immunisation",
+  PHYSIOTHERAPY: "Physiotherapy", CENTRAL_STORES: "Central stores", IMMUNISATION: "Immunization",
 };
 
 export function UnitCostsPanel({ dept = "PHARMACY" }: { dept?: string }) {

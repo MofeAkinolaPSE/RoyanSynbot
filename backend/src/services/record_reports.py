@@ -39,7 +39,8 @@ Rules - follow every one:
 4. Write in plain, professional British English. No filler, no "as an AI", no apologies.
 5. Clinical records: report what clinicians recorded. Never offer a diagnosis, prognosis or treatment advice of your own. Mark unverified results as unverified.
 6. The record's tables are attached in full after the report. Quote the figures that matter and use short tables (at most about 15 rows) where they help; never copy a whole table across.
-7. Output Markdown only: one '## ' heading per section, in exactly the order and with exactly the titles given, each followed by its text. Tables may be used where they help. No title line, no appendix - those are added for you."""
+7. Output Markdown only: one '## ' heading per section, in exactly the order and with exactly the titles given, each followed by its text. Tables may be used where they help. No title line, no appendix - those are added for you.
+8. The Executive Summary, the Introduction and the Conclusion are written from the same record as the rest: the Executive Summary leads with the figures that matter most, the Introduction says what the report covers and how it is set out, and the Conclusion draws the sections together without new figures. Bold (**...**) the key figure in each finding."""
 
 
 def _llm(system: str, user: str) -> str:

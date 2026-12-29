@@ -1,6 +1,6 @@
 """Department stores for the people who run them (finance meeting, Oct 2026).
 
-Stock is kept by the departments and the pharmacy, not by finance: Immunisation works its vaccines, the lab its
+Stock is kept by the departments and the pharmacy, not by finance: Immunization works its vaccines, the lab its
 reagents, urology its consumables - receive, use, count, write off. The same rules and stock ledger as Roy Books'
 Stock page (src/fin/dept_stock.py): once finance has put a store in the books, every movement made here posts its
 journal automatically. Putting a store in the books stays with finance (Roy Books › Stock).

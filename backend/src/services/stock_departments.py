@@ -45,7 +45,7 @@ dd AS (
     LEFT JOIN royan_encounters enc ON enc.id = rx.encounter_id
 )"""
 
-_STORE_NAMES = {"LAB": "Laboratory", "WARD": "Wards", "THEATRE": "Theatre", "UROLOGY": "Urology", "IMMUNISATION": "Immunisation",
+_STORE_NAMES = {"LAB": "Laboratory", "WARD": "Wards", "THEATRE": "Theatre", "UROLOGY": "Urology", "IMMUNISATION": "Immunization",
                 "PHYSIOTHERAPY": "Physiotherapy", "A_AND_E": "A&E", "AE": "A&E", "EMERGENCY": "A&E",
                 "CENTRAL_STORES": "Central stores"}
 

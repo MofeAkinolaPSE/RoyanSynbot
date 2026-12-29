@@ -825,3 +825,71 @@ def editor(conn, test_name: str, catalog_id: Optional[int] = None) -> Dict[str, 
     return {"test_name": test_name, "lines": resolve(conn, test_name, catalog_id)["parameters"] if s else base, "original": base,
             "saved": s and {"version": s["version"], "by": s["saved_by"] or "the lab", "at": s["created_at"]},
             "check": None if s else _check(test_name)}
+
+
+# ─── A changed range reaches the results already written (client, 29 Dec 2026) ─────────────────────────────────────
+# "The lab scientist changed a test's result range, but it doesn't take effect on tests that have been written and
+# verified... but it should." A result keeps a copy of each line's range from the template it was entered on, so a new
+# range only reached new results. Now saving the test's lines carries each line's range (and the H / L that follows from
+# it) to every earlier result of that test written in Roy, verified ones too. The value, the scientist's words and the
+# verification stay as they were; each result keeps the ranges it had before, with who changed them and when. Results
+# brought over from Hope keep Hope's ranges.
+
+def _abnormal(value: Any, line: Dict[str, Any], before: Optional[bool]) -> Optional[bool]:
+    from src.services.result_reports import _flag
+    try:
+        v = float(str(value).strip())
+    except (TypeError, ValueError):
+        v = None
+    lo, hi = line.get("normal_low"), line.get("normal_high")
+    if v is not None and (lo is not None or hi is not None):
+        return (lo is not None and v < lo) or (hi is not None and v > hi)
+    f = _flag(value, line.get("reference_range"), None)
+    if f in ("H", "L", "A"):
+        return True
+    if f is None and re.search(r"\d", line.get("reference_range") or "") and v is not None:
+        return False                                    # a number inside a numeric range: normal now
+    return before                                       # nothing to judge it by: as the scientist marked it
+
+
+def apply_to_past_results(conn, test_name: str, lines: List[Dict[str, Any]], user_id: Optional[str], who: Optional[str] = None) -> Dict[str, int]:
+    """Carry the test's line ranges to its results already written in Roy. Returns how many results and lines changed."""
+    import datetime as _dt
+    import json as _json
+    by = {_norm(l.get("name")): l for l in lines if l.get("name")}
+    if not by:
+        return {"results": 0, "lines": 0}
+    rows = q(conn, """SELECT r.id, r.result_data, r.interpretation, r.is_critical FROM royan_lab_results r
+                      JOIN royan_lab_orders o ON o.id = r.lab_order_id
+                      WHERE r.external_source IS NULL AND o.external_source IS NULL
+                        AND upper(trim(o.test_name)) = upper(trim(%s)) AND jsonb_typeof(r.result_data -> 'analytes') = 'array'
+                      FOR UPDATE OF r""", (test_name,))
+    results = changed_lines = 0
+    now = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    for r in rows:
+        rd = r["result_data"] if isinstance(r["result_data"], dict) else _json.loads(r["result_data"] or "{}")
+        was: Dict[str, Any] = {}
+        for a in rd.get("analytes") or []:
+            line = by.get(_norm(a.get("name")))
+            if not line:
+                continue
+            new = (line.get("reference_range") or "").strip() or None
+            if new is None and (line.get("normal_low") is not None or line.get("normal_high") is not None):
+                lo, hi = line.get("normal_low"), line.get("normal_high")
+                new = f"{lo} - {hi}" if lo is not None and hi is not None else (f">= {lo}" if lo is not None else f"<= {hi}")
+            if new == ((a.get("reference_range") or "").strip() or None):
+                continue
+            was[a.get("name")] = a.get("reference_range")
+            a["reference_range"] = new
+            a["is_abnormal"] = _abnormal(a.get("observed_value"), {**line, "reference_range": new}, a.get("is_abnormal"))
+            changed_lines += 1
+        if not was:
+            continue
+        rd.setdefault("range_updates", []).append({"at": now, "by": user_id, "by_name": who, "was": was})
+        interp = r["interpretation"]
+        if interp in ("normal", "abnormal", None) and not r["is_critical"]:
+            interp = "abnormal" if any(a.get("is_abnormal") for a in rd.get("analytes") or []) else "normal"
+        ex(conn, "UPDATE royan_lab_results SET result_data = %s::jsonb, interpretation = %s WHERE id = %s",
+           (_json.dumps(rd, default=str), interp, r["id"]))
+        results += 1
+    return {"results": results, "lines": changed_lines}

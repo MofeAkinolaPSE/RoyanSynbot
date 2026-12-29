@@ -80,5 +80,5 @@ describe("hook declaration order", () => {
       [...new Set(offenders)],
       `hooks reading variables declared later — these throw on first render:\n${offenders.join("\n")}`,
     ).toEqual([]);
-  });
+  }, 30_000);   // reads every client file: about 3s alone, past the 5s default when the whole suite runs at once
 });

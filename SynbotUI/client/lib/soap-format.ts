@@ -75,7 +75,7 @@ export function composeAssessment(d: SoapDraft): string {
 const ORDER_LABEL: Record<DraftOrder["kind"], string> = {
   medication: "Rx",
   allergy: "Allergy",
-  immunization: "Immunisation",
+  immunization: "Immunization",
   lab: "Lab",
   radiology: "Radiology",
   procedure: "Procedure",

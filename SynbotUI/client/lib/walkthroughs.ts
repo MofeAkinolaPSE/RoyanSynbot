@@ -82,7 +82,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
     steps: [
       {
         title: "The patient arrives at the Front Desk",
-        body: "The desk finds the patient (or registers them), picks the Visit type - doctor consultation, specialist clinic, antenatal, immunisation, procedure, lab test only or scan only - and the Payer: Private, HMO / Insurance or RHS (Staff). The fee for the chosen doctor or clinic shows before the ticket is issued.",
+        body: "The desk finds the patient (or registers them), picks the Visit type - doctor consultation, specialist clinic, antenatal, immunization, procedure, lab test only or scan only - and the Payer: Private, HMO / Insurance or RHS (Staff). The fee for the chosen doctor or clinic shows before the ticket is issued.",
         navigateTo: "/hospital/front-desk",
         anchor: "frontdesk-visit-type",
         action: "observe",
@@ -122,7 +122,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Admission, theatre, clinics",
-        body: "A doctor's admission request waits on the Nursing Station until a nurse chooses a ward and bed. Theatre runs its own board for the day, and each specialist clinic has its own queue, as do immunisation and antenatal.",
+        body: "A doctor's admission request waits on the Nursing Station until a nurse chooses a ward and bed. Theatre runs its own board for the day, and each specialist clinic has its own queue, as do immunization and antenatal.",
       },
       {
         title: "Discharge and the books",
@@ -178,7 +178,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Pick the visit type",
-        body: "Doctor consultation, Specialist clinic (then choose the clinic - its own fee applies), Antenatal first visit or follow-up (each has its own price), Immunisation, Procedure (then pick from the short list, e.g. circumcision or wound dressing), Lab test only or Scan only. You never pick tests, scans or vaccines here: the lab, Scancare or the nurse add them.",
+        body: "Doctor consultation, Specialist clinic (then choose the clinic - its own fee applies), Antenatal first visit or follow-up (each has its own price), Immunization, Procedure (then pick from the short list, e.g. circumcision or wound dressing), Lab test only or Scan only. You never pick tests, scans or vaccines here: the lab, Scancare or the nurse add them.",
         anchor: "frontdesk-visit-type",
         action: "observe",
         cue: "What the patient came for decides the bill.",
@@ -684,7 +684,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Place orders from the Plan",
         body:
-          "Choose Medication, Allergy, Immunisation, Lab, Radiology or Procedure, and pick from the catalogue. Orders go out when you sign, or at once with Send now.",
+          "Choose Medication, Allergy, Immunization, Lab, Radiology or Procedure, and pick from the catalogue. Orders go out when you sign, or at once with Send now.",
         anchor: "soap-order-bar",
         action: "click",
         cue: "Click any order type to open its dialog",
@@ -1126,15 +1126,15 @@ export const WALKTHROUGHS: Walkthrough[] = [
   // ───────────────────────────────────────────────────────────────────────────
   {
     id: "immunisation-queue",
-    title: "Running the immunisation clinic",
-    summary: "Today's immunisation queue: open the child's card, give and bill the doses due, finish the visit, and keep vaccine prices right.",
+    title: "Running the immunization clinic",
+    summary: "Today's immunization queue: open the child's card, give and bill the doses due, finish the visit, and keep vaccine prices right.",
     roles: ["nurse", "admin", "management", "ops"],
     homeRoute: "/hospital/immunisation",
     estMinutes: 4,
     steps: [
       {
         title: "Who is waiting",
-        body: "Today's immunisation queue lists everyone the front desk checked in for Immunisation: their last dose, the dose due next (or the oldest one missed), the doses given today and the amount owed. A vaccine paid for at the cashier says paid, give it.",
+        body: "Today's immunization queue lists everyone the front desk checked in for Immunization: their last dose, the dose due next (or the oldest one missed), the doses given today and the amount owed. A vaccine paid for at the cashier says paid, give it.",
         navigateTo: "/hospital/immunisation",
         anchor: "immunisation-queue",
         action: "click",
@@ -1146,7 +1146,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       },
       {
         title: "Billed as",
-        body: "Each dose has a Billed as choice, filled in from the vaccine's usual price item, or Record only. Recording the doses bills them on the visit (HMO and RHS cover apply) and takes each dose off the Immunisation store.",
+        body: "Each dose has a Billed as choice, filled in from the vaccine's usual price item, or Record only. Recording the doses bills them on the visit (HMO and RHS cover apply) and takes each dose off the Immunization store.",
       },
       {
         title: "The parent pays, then Finish",
@@ -1731,7 +1731,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Open a store",
         body:
-          "Department Stores is its own folder in the sidebar. The Overview lists every store - Laboratory, Immunisation, Urology, Ward, Theatre and so on - with what is in date on its shelves, what expires soon and whether it is in the books. Click a store to open it.",
+          "Department Stores is its own folder in the sidebar. The Overview lists every store - Laboratory, Immunization, Urology, Ward, Theatre and so on - with what is in date on its shelves, what expires soon and whether it is in the books. Click a store to open it.",
         navigateTo: "/hospital/stores",
         action: "observe",
         cue: "Click a store card, or a store under Department Stores in the sidebar.",
@@ -1863,7 +1863,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "Reorder, expiry and recalls",
         body:
-          "A drug below its reorder level shows Reorder on its card. Expired stock is on the Expired & expiring tab - write it off there. Recalls and medication incidents live on Pharmacy Quality Control. Vaccines are counted in the Immunisation department store, not here.",
+          "A drug below its reorder level shows Reorder on its card. Expired stock is on the Expired & expiring tab - write it off there. Recalls and medication incidents live on Pharmacy Quality Control. Vaccines are counted in the Immunization department store, not here.",
         anchor: "inventory-stock-grid",
         action: "observe",
       },
@@ -2038,7 +2038,7 @@ export const WALKTHROUGHS: Walkthrough[] = [
       {
         title: "What each visit type charges",
         body:
-          "The visit types table is what the front desk picks from: General consultation, Specialist clinic, Antenatal, Immunisation, Dressing, Procedure, Lab test only, Scan only and the rest. For each one tick whether new patients pay registration, whether a consultation fee applies, and whether the desk must pick a specialist clinic. Anything else billed with it (e.g. the antenatal booking fee) is listed beside it.",
+          "The visit types table is what the front desk picks from: General consultation, Specialist clinic, Antenatal, Immunization, Dressing, Procedure, Lab test only, Scan only and the rest. For each one tick whether new patients pay registration, whether a consultation fee applies, and whether the desk must pick a specialist clinic. Anything else billed with it (e.g. the antenatal booking fee) is listed beside it.",
       },
       {
         title: "All services and their prices",
@@ -2337,19 +2337,27 @@ export const WALKTHROUGHS: Walkthrough[] = [
   {
     id: "activity-report",
     title: "Hospital activity for a month or a year",
-    summary: "Patients seen, admissions, deliveries, theatre cases, immunisations and more - download it, or write it up as a report.",
-    roles: ["admin", "management", "ops", "quality_assurance", "finance", "auditor"],
+    summary: "Patients seen, admissions, deliveries, theatre cases, immunizations and more - download it, or write it up as a report.",
+    roles: ["admin", "management", "ops", "quality_assurance", "finance", "auditor", "receptionist"],
     homeRoute: "/reports/activity",
     estMinutes: 2,
     steps: [
       {
         title: "Pick a month or a year",
-        body: "Choose the month, or a whole year, to see the hospital's activity: patients seen, new registrations, admissions, deliveries, theatre cases, immunisations, and the trend over the months before.",
+        body: "Choose the month, or a whole year, to see the hospital's activity: patients seen, new registrations, admissions, deliveries, theatre cases, immunizations, and the trend over the months before.",
         navigateTo: "/reports/activity",
       },
       {
+        title: "Month by month, and the boxes",
+        body: "Month by month is the monthly returns medical records files: each key figure, each month. Below it every part (attendance, departments, diagnoses, maternity, surgeries, immunizations) is a box: press it to open, and use its own Print or CSV to take that part alone.",
+        anchor: "activity-months",
+        action: "click",
+        cue: "Click Month by month: the key figures to open it",
+      },
+      {
         title: "Take it with you",
-        body: "Print, CSV (for a spreadsheet) or Word gives you the same figures to share.",
+        body: "Print (the whole report, on the letterhead), CSV (for a spreadsheet) or Word (already laid out) gives you the same figures to share.",
+        anchor: "activity-actions",
       },
       {
         title: "Write it up",
