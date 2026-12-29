@@ -69,3 +69,13 @@ def test_the_checklist(conn):
         cs.mark(conn, "teleport", True)
     assert cs.finish(conn)["pending"] is False
     assert cs.finish(conn, pending=True)["pending"] is True
+
+
+def test_the_version_this_server_runs(tmp_path, monkeypatch):
+    from src.services import app_version as av
+    monkeypatch.setattr(av, "VERSION_FILE", tmp_path / "VERSION")
+    assert av.current() == {"version": "development", "release": False}
+    (tmp_path / "VERSION").write_text("v2026.12.1\n")
+    assert av.current() == {"version": "v2026.12.1", "release": True}
+    (tmp_path / "VERSION").write_text("v2026.12.1-3-gabc1234\n")
+    assert av.current() == {"version": "v2026.12.1-3-gabc1234", "release": False}

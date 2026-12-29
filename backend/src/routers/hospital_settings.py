@@ -217,6 +217,13 @@ def _log(event: str, details: Dict[str, Any], user: Dict[str, Any], subject: str
         pass
 
 
+@router.get("/version")
+def app_version(_u=Depends(_admin)):
+    """The release this server runs (deploy/update.sh writes it); admins only."""
+    from src.services import app_version as av
+    return av.current()
+
+
 # ── Data packs: reference lists that ship with the app (services/packs.py). Declared before /{key}. ──
 
 @router.get("/packs")

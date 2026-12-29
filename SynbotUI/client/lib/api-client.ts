@@ -497,6 +497,8 @@ export const api = {
     setup: () => fetchRaw<SetupStatus>("/admin/settings/setup"),
     markSetup: (step: string, done: boolean) => sendJson<SetupStatus>(`/admin/settings/setup/${step}`, "PUT", { done }),
     finishSetup: (pending = false) => sendJson<SetupStatus>("/admin/settings/setup/finish", "POST", { pending }),
+    // The release this server runs (deploy/update.sh writes it; deploy/release.sh makes releases)
+    version: () => fetchRaw<{ version: string; release: boolean }>("/admin/settings/version"),
     // Settings › Data packs: reference lists that ship with the app (services/packs.py)
     packs: () => fetchRaw<{ packs: DataPack[] }>("/admin/settings/packs"),
     installPack: (key: string, dryRun = false) => sendJson<PackRunResult>(`/admin/settings/packs/${key}/install`, "POST", { dry_run: dryRun }),

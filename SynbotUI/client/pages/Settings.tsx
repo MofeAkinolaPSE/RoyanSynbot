@@ -18,6 +18,8 @@ import { HospitalIdentityPanel } from "@/components/admin/HospitalIdentityPanel"
 import { ModulesPanel } from "@/components/admin/ModulesPanel";
 import { SetupChecklist, useSetup } from "@/components/admin/SetupChecklist";
 import { DataPacksPanel } from "@/components/admin/DataPacksPanel";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api-client";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -79,6 +81,7 @@ const Settings = () => {
   const { roles } = useAuth();
   const isAdmin = roles.includes("admin");
   const setup = useSetup(isAdmin);
+  const { data: version } = useQuery({ queryKey: ["app-version"], queryFn: api.hospitalSettings.version, enabled: isAdmin, staleTime: 10 * 60_000, retry: false });
   const { theme, setTheme } = useTheme();
   const isDark = theme === "dark" || (theme === "system" && typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 
@@ -171,6 +174,11 @@ const Settings = () => {
         <p className="text-muted-foreground mt-2">
           Local UI preferences and runtime session/config visibility
         </p>
+        {isAdmin && version && (
+          <p className="mt-1 text-xs text-muted-foreground" title="Made with deploy/release.sh and installed with bash update.sh --version=...">
+            This server runs {version.release ? "release" : "version"} <span className="font-mono">{version.version}</span>
+          </p>
+        )}
       </div>
 
       {isAdmin && setup.data?.pending && (
