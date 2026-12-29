@@ -78,7 +78,7 @@ describe("walkthrough definitions", () => {
       }
     }
     expect(missing, `anchors with no matching data-tour-id:\n${missing.join("\n")}`).toEqual([]);
-  });
+  }, 30_000);   // reads every client file: about 2s alone, past the 5s default when the whole suite runs at once
 
   it("every homeRoute is a real route in App.tsx", () => {
     const app = fs.readFileSync(path.join(CLIENT_DIR, "App.tsx"), "utf8");
