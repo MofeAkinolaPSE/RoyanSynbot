@@ -597,11 +597,18 @@ def lab_stats(user=Depends(verify_jwt)):
     sample_collecting= sum(1 for r in rows if r.get("status") == "sample_collected")
     processing       = sum(1 for r in rows if r.get("status") == "processing")
 
-    def _secs(r: dict) -> float:
+    def _when(v) -> Optional[datetime]:
+        """ordered_at comes as a datetime from the database (a string only from older code): read either. Read as a
+        string only, it always failed, so STAT and urgent overdue were always 0 (found 29 Dec 2026)."""
         try:
-            return (now - datetime.fromisoformat(r["ordered_at"].replace("Z", "+00:00"))).total_seconds()
+            d = v if isinstance(v, datetime) else datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
         except Exception:
-            return 0.0
+            return None
+
+    def _secs(r: dict) -> float:
+        d = _when(r.get("ordered_at"))
+        return (now - d).total_seconds() if d else 0.0
 
     stat_overdue = sum(
         1 for r in rows
@@ -614,14 +621,69 @@ def lab_stats(user=Depends(verify_jwt)):
         and r.get("ordered_at") and _secs(r) > 7200
     )
 
+    # The cards count every open test from every day, while the queue shows only the newest; say how much is from earlier
+    # days so the number explains itself, and /lab/open lists them (client, 29 Dec 2026: "174 pending" no one could find).
+    from src.services.worklist import today_start_utc
+    midnight = datetime.fromisoformat(today_start_utc())
+
+    def _earlier(r: dict) -> bool:
+        d = _when(r.get("ordered_at"))
+        return bool(d and d < midnight)
+
+    open_rows = [r for r in rows if r.get("status") in ("ordered", "pending")]
     return {
         "pending": pending,
+        "pending_earlier": sum(1 for r in open_rows if _earlier(r)),
         "sample_collecting": sample_collecting,
         "processing": processing,
+        "processing_earlier": sum(1 for r in rows if r.get("status") == "processing" and _earlier(r)),
         "stat_overdue": stat_overdue,
         "urgent_overdue": urgent_overdue,
         "total": len(rows),
     }
+
+
+OPEN_STAGES = {"pending": ("ordered", "pending"), "processing": ("processing",)}
+
+
+@router.get("/open")
+def lab_open_tests(stage: str = Query("pending", pattern="^(pending|processing)$"), user=Depends(verify_jwt)):
+    """Every test behind a Pending or Processing card, from any day, each with why it is still open: the visit ended
+    without it, it waits for payment, it is from an earlier day, or it is today's (client, 29 Dec 2026)."""
+    from src.fin.db import q, tx
+    from src.services.worklist import today_start_utc
+    with tx() as conn:
+        rows = q(conn, """SELECT o.id, o.encounter_id, o.patient_id, o.test_name, o.status, o.urgency, o.ordered_at,
+                                 o.sample_collected_at, o.ordered_by, o.notes, p.mrn AS patient_mrn,
+                                 trim(concat_ws(' ', p.first_name, p.middle_name, p.last_name)) AS patient_name,
+                                 e.status AS visit_status, e.discharge_at, e.encounter_type
+                          FROM royan_lab_orders o
+                          LEFT JOIN royan_patients p ON p.id = o.patient_id
+                          LEFT JOIN royan_encounters e ON e.id = o.encounter_id
+                          WHERE o.external_source IS NULL AND o.status = ANY(%s)
+                          ORDER BY o.ordered_at DESC LIMIT 1000""", (list(OPEN_STAGES[stage]),))
+    midnight = datetime.fromisoformat(today_start_utc())
+    for r in rows:
+        payment = None
+        if stage == "pending":
+            try:
+                payment = _payment(r["id"])
+            except Exception as exc:
+                logger.info("payment check skipped for lab order %s: %s", r["id"], exc)
+        r["payment"] = payment
+        ordered = r.get("ordered_at")
+        earlier = bool(ordered and (ordered if ordered.tzinfo else ordered.replace(tzinfo=timezone.utc)) < midnight)
+        if r.get("visit_status") == "discharged":
+            r["reason"] = "visit_ended"
+        elif payment and payment.get("ok") is False:
+            r["reason"] = "awaiting_payment"
+        elif earlier:
+            r["reason"] = "earlier_day"
+        else:
+            r["reason"] = "today"
+    attach_staff_names(rows, {"ordered_by": "ordered_by_name"})
+    groups = {k: sum(1 for r in rows if r["reason"] == k) for k in ("visit_ended", "awaiting_payment", "earlier_day", "today")}
+    return {"stage": stage, "count": len(rows), "groups": groups, "orders": rows}
 
 
 def _midnight(day: date) -> str:

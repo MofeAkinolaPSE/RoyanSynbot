@@ -2710,6 +2710,7 @@ export const api = {
     lab: {
       // Core lab methods (consolidated here to avoid duplicate key override)
       stats: () => fetchRaw<any>('/lab/stats'),
+      openTests: (stage: "pending" | "processing") => fetchRaw<any>('/lab/open?stage=' + stage),
       placeOrder: (p: Record<string, any>) => sendJson<any>('/lab/orders', 'POST', p),
       placeOrders: (p: { patient_id: number; tests: { test_name: string; test_code?: string; sample_type?: string }[]; urgency: string; notes?: string }) =>
         sendJson<any>('/lab/orders/batch', 'POST', p),

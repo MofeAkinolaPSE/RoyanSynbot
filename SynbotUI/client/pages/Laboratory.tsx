@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { AlertBanner } from "@/components/AlertBanner";
 import { InlineWarning } from "@/components/InlineWarning";
 import { LabWorkspacePanel } from "@/components/lab/LabWorkspacePanel";
+import { OpenTestsDialog, type OpenStage } from "@/components/lab/OpenTestsDialog";
 import { LabCatalogTab } from "@/components/lab/LabCatalogTab";
 import { ResultTemplatesTab } from "@/components/lab/ResultTemplatesTab";
 import { TestItemsTab } from "@/components/lab/TestItemsTab";
@@ -108,6 +109,8 @@ export default function Laboratory() {
   // Workspace panel state
   const [panelOrder, setPanelOrder]           = useState<LabOrder | null>(null);
   const [panelInitialTab, setPanelInitialTab] = useState<string | undefined>(undefined);
+  // the Pending / Processing card opens every test behind its number, from any day (client, 29 Dec 2026)
+  const [openStage, setOpenStage] = useState<OpenStage | null>(null);
 
   // Page-level (master-data) dialogs
   const [refRangeOpen, setRefRangeOpen] = useState(false);
@@ -311,13 +314,18 @@ export default function Laboratory() {
       {/* ── KPI Cards ── */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {/* Pending */}
-        <Card className="border-yellow-500/20">
+        <Card className="border-yellow-500/20 cursor-pointer transition-colors hover:bg-muted/40" role="button" tabIndex={0}
+          data-tour-id="lab-pending-card" title="See every pending test and why it is still open"
+          onClick={() => setOpenStage("pending")} onKeyDown={(e) => { if (e.key === "Enter") setOpenStage("pending"); }}>
           <CardContent className="pt-4 pb-3">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-xs text-muted-foreground">Pending</p>
                 <p className="text-2xl font-bold">{pending}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">awaiting collection</p>
+                {(statsData?.pending_earlier ?? 0) > 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">{statsData.pending_earlier} from earlier days · see why</p>
+                )}
               </div>
               <Clock className="h-4 w-4 text-yellow-400 mt-0.5" />
             </div>
@@ -339,13 +347,18 @@ export default function Laboratory() {
         </Card>
 
         {/* Processing */}
-        <Card className="border-purple-500/20">
+        <Card className="border-purple-500/20 cursor-pointer transition-colors hover:bg-muted/40" role="button" tabIndex={0}
+          title="See every test with a sample taken and no result yet"
+          onClick={() => setOpenStage("processing")} onKeyDown={(e) => { if (e.key === "Enter") setOpenStage("processing"); }}>
           <CardContent className="pt-4 pb-3">
             <div className="flex items-start justify-between">
               <div>
                 <p className="text-xs text-muted-foreground">Processing</p>
                 <p className="text-2xl font-bold">{processing}</p>
                 <p className="text-xs text-muted-foreground mt-0.5">in analyzer</p>
+                {(statsData?.processing_earlier ?? 0) > 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">{statsData.processing_earlier} from earlier days · see why</p>
+                )}
               </div>
               <Activity className="h-4 w-4 text-purple-400 mt-0.5" />
             </div>
@@ -817,6 +830,11 @@ export default function Laboratory() {
             if (o) { setPanelOrder(rawOrders.find((x) => x.id === o.id) ?? o); setPanelInitialTab(tab); }
           }}
         />
+      )}
+
+      {openStage && (
+        <OpenTestsDialog stage={openStage} onClose={() => setOpenStage(null)}
+          onOpen={(o, visit) => { setOpenStage(null); openPanel(o, undefined, visit); }} />
       )}
 
       {/* ── Order a Test Dialog (lab-initiated, P13f) ──────────────────────── */}
