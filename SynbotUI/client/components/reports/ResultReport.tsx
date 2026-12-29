@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { isRich, richToPlain } from "@/lib/rich-text";
 import { RichText } from "@/components/shared/RichTextEditor";
 import { LetterheadSwitch, normaliseBrand, type Brand } from "./LetterheadSwitch";
-import { useIdentity } from "@/lib/identity";
+import { useIdentity, brand as brandText } from "@/lib/identity";
 import { EmailResultsButton } from "./EmailResultsButton";
 
 type Dict = Record<string, any>;
@@ -382,7 +382,7 @@ export function ResultReportDialog({ kind, orderIds, open, onOpenChange, others,
       <DialogContent className="max-h-[94vh] max-w-[880px] overflow-y-auto bg-slate-100 p-4 dark:bg-slate-900">
         <DialogHeader className="space-y-3 pr-8">
           <DialogTitle className="flex items-center gap-2 text-base">
-            <FileText className="h-4 w-4" /> {kind === "scan" ? "Scancare report" : "Lab report"}
+            <FileText className="h-4 w-4" /> {kind === "scan" ? brandText("Scancare report") : "Lab report"}
             {r && <span className="truncate font-normal text-muted-foreground">· {r.patient_name}{kind === "scan" && r.test_name ? ` · ${r.test_name}` : ""}</span>}
             {unverified && <Badge variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-400">Not yet verified</Badge>}
           </DialogTitle>

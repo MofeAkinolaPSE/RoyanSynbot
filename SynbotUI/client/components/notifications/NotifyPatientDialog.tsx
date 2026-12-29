@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
+import { brand } from "@/lib/identity";
 
 /**
  * Send a patient a message — the client's "text/email them that their
@@ -25,7 +26,7 @@ const ALL_CHANNELS: { key: string; label: string }[] = [
 
 function defaultMessage(name: string, testName?: string): string {
   const t = testName ? ` (${testName})` : "";
-  return `Dear ${name || "patient"}, your investigation result${t} at Royan Hospital is ready. Please visit the hospital or call us to collect it. — Royan Hospital`;
+  return brand(`Dear ${name || "patient"}, your investigation result${t} at Royan Hospital is ready. Please visit the hospital or call us to collect it. — Royan Hospital`);
 }
 
 export function NotifyPatientDialog({

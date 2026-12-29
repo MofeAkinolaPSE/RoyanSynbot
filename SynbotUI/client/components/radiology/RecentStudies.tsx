@@ -26,6 +26,7 @@ import { openImages } from "@/components/radiology/PatientImages";
 import { ViewReportButton } from "@/components/reports/ResultReport";
 import { FixPatientDialog } from "@/components/radiology/FixPatientDialog";
 import { ModalityBadge, StageBadge } from "@/components/radiology/radiology-shared";
+import { brand } from "@/lib/identity";
 
 export type RecentStudy = {
   id: string; study_uid: string; date?: string; time?: string; description: string; accession: string; modalities: string[];
@@ -97,7 +98,7 @@ export function RecentStudies({ onOpenOrder }: {
   }, [data, period, needsReport, search]);
 
   if ((error as any)?.status === 403) {
-    return <p className="py-10 text-center text-sm text-muted-foreground">Recent studies are for Scancare staff and administrators.</p>;
+    return <p className="py-10 text-center text-sm text-muted-foreground">{brand("Recent studies are for Scancare staff and administrators.")}</p>;
   }
   if (error) return <p className="py-10 text-center text-sm text-muted-foreground">The image server could not be reached.</p>;
 

@@ -7,7 +7,7 @@ import { WaitingPage } from "@/components/WaitingPage";
 import { api } from "@/lib/api-client";
 import { books } from "@/lib/books-api";
 import { naira, fmtDate } from "@/components/billing/billing-shared";
-import { useIdentity } from "@/lib/identity";
+import { useIdentity, brand as brandText } from "@/lib/identity";
 import { LetterheadSwitch, normaliseBrand, type Brand } from "@/components/reports/LetterheadSwitch";
 
 /**
@@ -541,7 +541,7 @@ export function PatientCardReceipt() {
         </p>
         <div className={`${slip ? "mt-6" : "ml-auto mt-4 w-56"} text-xs`}><Signatory label="Cashier" person={r.received_by_person} /></div>
         {r.status !== "POSTED" && <p className="mt-6 text-center text-lg font-bold text-red-600">VOID{r.void_reason ? `: ${r.void_reason}` : ""}</p>}
-        <p className="mt-2 text-center text-[10px] text-gray-500">Thank you. Please keep this receipt. The money on the card pays your bills at Royan Hospital.</p>
+        <p className="mt-2 text-center text-[10px] text-gray-500">{brandText("Thank you. Please keep this receipt. The money on the card pays your bills at Royan Hospital.")}</p>
       </div>
     </div>
   );

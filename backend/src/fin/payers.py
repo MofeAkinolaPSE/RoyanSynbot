@@ -17,6 +17,7 @@ patients and lines, a line opens the Hope visit, an HMO opens its Roy Books acco
 (with its Sage invoices and receipts).
 """
 from __future__ import annotations
+from src.services.companies import swap_names
 
 import datetime as dt
 from collections import defaultdict
@@ -34,7 +35,7 @@ BILLED = "(c.gross - c.discount)"
 
 
 def _split_cols() -> List[Dict[str, Any]]:
-    return [C(t.lower(), TYPE_LABEL[t], "money") for t in TYPES] + [C("total", "Total billed", "money"),
+    return [C(t.lower(), swap_names(TYPE_LABEL[t]), "money") for t in TYPES] + [C("total", "Total billed", "money"),
                                                                      C("hmo_share", "HMO & corporate share %", "qty")]
 
 
@@ -120,7 +121,7 @@ def hmo_monthly_bill(conn, e, p):
                  (payer["hmo_id"], p["payer"], p["from"], p["to"]))
         pats = len({r["patient_id"] or r["mrn"] for r in rows})
         return {"title": f"{payer['name']} - bill {p['from']} to {p['to']}",
-                "subtitle": f"{pats} patients · {len({r['visit_id'] for r in rows})} visits · {TYPE_LABEL[payer['payer_type']]}"
+                "subtitle": f"{pats} patients · {len({r['visit_id'] for r in rows})} visits · {swap_names(TYPE_LABEL[payer['payer_type']])}"
                             + (f" · Sage account {payer['sage_code']}" if payer.get("sage_code") else ""),
                 "columns": [C("date", "Date", "date"), C("patient", "Patient"), C("mrn", "MRN"), C("member_no", "Member no."),
                             C("visit_id", "Visit", link="visit"), C("source", "Dept"), C("service", "Service"),
@@ -136,7 +137,7 @@ def hmo_monthly_bill(conn, e, p):
                        WHERE c.payer_type = ANY(%s) AND c.charge_date BETWEEN %s AND %s
                        GROUP BY 1,2,3,4,5 ORDER BY billed DESC""", (list(kinds), p["from"], p["to"]))
     for r in rows:
-        r["type"] = TYPE_LABEL[r["payer_type"]]
+        r["type"] = swap_names(TYPE_LABEL[r["payer_type"]])
     return {"title": "HMO Monthly Bills", "subtitle": f"{p['from']} to {p['to']} · click a payer for its bill (patients and every line)",
             "columns": [C("payer", "Payer", link="drill:payer", id_field="payer_id"), C("type", "Type"),
                         C("sage_code", "Roy Books account", link="customer", id_field="customer_id"),

@@ -13,6 +13,7 @@ import { FlaskConical, Loader2, Pill, Plus, ReceiptText, Stethoscope, Syringe, X
 import { api } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
 type Kind = "lab" | "drug" | "vaccine" | "service";
@@ -120,7 +121,7 @@ export function ServiceWalkIn({ open, onClose, initialClient, pharmacy = false }
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><FlaskConical className="h-4 w-4 text-primary" /> {pharmacy ? "Direct sale or prescription" : visit ? "Add a service" : "Make a bill"}</DialogTitle>
-          <DialogDescription>{pharmacy && !visit ? <>For somebody from outside who only wants medicines (press <b>Customer from outside</b>), or for any patient of the hospital. The bill goes to the cashier, or to the HMO, and the medicines wait under To Dispense.</> : visit ? <>It joins the visit they are already on{visit.queue_number ? <> (<b>{visit.queue_number}</b>)</> : ""}, on a bill of its own. Nothing is registered again.</> : <>Choose the patient, then what to bill. Lab tests, medicines and vaccines send the patient to the lab, the pharmacy or the immunisation nurse, with no vitals and no doctor. <b>Other services</b> alone make a bill and nothing else, for example a charge that was missed. For a scan, send the patient to Scancare.</>}</DialogDescription>
+          <DialogDescription>{pharmacy && !visit ? <>For somebody from outside who only wants medicines (press <b>Customer from outside</b>), or for any patient of the hospital. The bill goes to the cashier, or to the HMO, and the medicines wait under To Dispense.</> : visit ? <>It joins the visit they are already on{visit.queue_number ? <> (<b>{visit.queue_number}</b>)</> : ""}, on a bill of its own. Nothing is registered again.</> : <>Choose the patient, then what to bill. Lab tests, medicines and vaccines send the patient to the lab, the pharmacy or the immunisation nurse, with no vitals and no doctor. <b>Other services</b> {brand("alone make a bill and nothing else, for example a charge that was missed. For a scan, send the patient to Scancare.")}</>}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">

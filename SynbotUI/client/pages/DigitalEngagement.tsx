@@ -34,6 +34,7 @@ import { TELE_STATUS_COLORS } from "@/components/engagement/engagement-shared";
 import { BulkMessages, MessagingSetupStrip, smsParts } from "@/components/engagement/BulkMessages";
 import { RepliesInbox, useInboxUnread } from "@/components/engagement/RepliesInbox";
 import { FeedbackForms } from "@/components/engagement/FeedbackForms";
+import { brand } from "@/lib/identity";
 
 const CHANNEL_COLORS: Record<string, string> = {
   sms:       "bg-blue-500/20 text-blue-700 dark:text-blue-400 border-blue-500/30",
@@ -612,7 +613,7 @@ export default function DigitalEngagement() {
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Subject *</Label>
                 <Input value={sendForm.subject} onChange={e => setSendForm(p => ({ ...p, subject: e.target.value }))}
-                  placeholder="e.g. Your appointment at Royan Hospital" className="bg-background border-border text-foreground text-sm h-8" />
+                  placeholder={brand("e.g. Your appointment at Royan Hospital")} className="bg-background border-border text-foreground text-sm h-8" />
               </div>
             )}
             <div className="space-y-1">

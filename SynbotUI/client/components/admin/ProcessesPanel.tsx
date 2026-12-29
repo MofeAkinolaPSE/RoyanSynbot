@@ -266,7 +266,7 @@ export function WorkflowEditor({ proc, catalog: all, reuse = [], onBack, onDelet
     finally { setSaving(false); }
   };
   const reset = async () => {
-    if (!window.confirm(`Put ${proc.name} back to the way Roy ships (Royan's)?`)) return;
+    if (!window.confirm(`Put ${proc.name} back to the way Roy ships?`)) return;
     setSaving(true);
     try { after(await api.hospitalSettings.resetWorkflow(key), "Back to the default workflow"); }
     catch (e: any) { toast.error("Not reset", { description: e?.message || "Try again." }); }
@@ -292,7 +292,7 @@ export function WorkflowEditor({ proc, catalog: all, reuse = [], onBack, onDelet
           <p className="text-base font-semibold text-foreground">{proc.name} <span className="text-sm font-normal text-muted-foreground">· {proc.about}</span></p>
         )}
         <p className="mt-2 text-sm text-foreground">{payLine(key, g)}{g.pharmacy_check ? " The pharmacy checks a private patient's drugs before the cashier." : ""}</p>
-        {!own && !proc.changed && !changed && <p className="mt-1 text-xs text-muted-foreground">As Roy ships (Royan's way).</p>}
+        {!own && !proc.changed && !changed && <p className="mt-1 text-xs text-muted-foreground">As Roy ships.</p>}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">

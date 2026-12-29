@@ -28,6 +28,7 @@ import { FilterBar } from "@/components/workspace/FilterBar";
 import { DetailSheet } from "@/components/workspace/DetailSheet";
 import { emptyAccess, hiddenToSave, PageAccess, RolePicker, type Access, type RoleDef } from "@/components/admin/RolePicker";
 import { TourPreview } from "@/components/tour/TourPreview";
+import { brand } from "@/lib/identity";
 
 type UserRecord = {
   id: string; email: string; roles: string[]; is_active: boolean; created_at?: string;
@@ -504,7 +505,7 @@ function EditAccessSheet({ user, onClose, catalog, units, onDone, onSendDetails 
       <div className="space-y-1.5">
         <Label>Finance books</Label>
         <div className="divide-y rounded-lg border">
-          {[["RHL", "Roy Books", "Royan Hospital's accounts"], ["SCN", "Scancare Books", "Scancare's accounts"]].map(([code, name, about]) => {
+          {[["RHL", "Roy Books", brand("Royan Hospital's accounts")], ["SCN", brand("Scancare Books"), brand("Scancare's accounts")]].map(([code, name, about]) => {
             const on = books.includes(code);
             return (
               <div key={code} className="flex items-start justify-between gap-3 p-3">

@@ -514,7 +514,7 @@ export function SageReceiptBody({ id }: { id: string }) {
   );
 }
 
-const PAYER_TYPE: Record<string, string> = { PRIVATE: "Private", HMO: "HMO", CORPORATE: "Corporate / retainership", STAFF: "Staff scheme", INTERNAL: "Paid by Royan" };
+const PAYER_TYPE: Record<string, string> = { PRIVATE: "Private", HMO: "HMO", CORPORATE: "Corporate / retainership", STAFF: "Staff scheme", INTERNAL: "Paid by the hospital" };
 
 /** One Hope visit: the patient, who paid, and every charge line (service, pharmacy, lab, radiology, ward). */
 export function VisitBody({ id }: { id: string }) {

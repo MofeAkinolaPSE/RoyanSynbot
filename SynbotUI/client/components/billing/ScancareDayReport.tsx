@@ -11,7 +11,7 @@ import { Letterhead } from "@/pages/HospitalInvoice";
 import { printReport } from "@/components/reports/ResultReport";
 import { downloadCsv } from "@/lib/books-api";
 import { api } from "@/lib/api-client";
-import { useIdentity } from "@/lib/identity";
+import { useIdentity, brand } from "@/lib/identity";
 
 type Dict = Record<string, any>;
 const money = (v: any) => `₦${Number(v ?? 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
@@ -60,7 +60,7 @@ export function ScancareDayReport() {
         <label className="space-y-1 text-xs text-muted-foreground">To<Input type="date" className="h-9 w-40" min={from} max={lagosToday()} value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <div className="ml-auto flex gap-2">
           <Button variant="outline" className="gap-1.5" disabled={!d?.sales?.length} onClick={csv}><Download className="h-4 w-4" /> Download for Excel</Button>
-          <Button className="gap-1.5" data-tour-id="scancare-report-print" disabled={!d} onClick={() => printReport(sheet.current, `Scancare sales ${from}`)}><Printer className="h-4 w-4" /> Print</Button>
+          <Button className="gap-1.5" data-tour-id="scancare-report-print" disabled={!d} onClick={() => printReport(sheet.current, brand(`Scancare sales ${from}`))}><Printer className="h-4 w-4" /> Print</Button>
         </div>
       </div>
       {error ? <p className="text-sm text-destructive">{(error as any)?.message}</p> : isLoading || !d ? <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : (

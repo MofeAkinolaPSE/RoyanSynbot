@@ -1,4 +1,4 @@
-import { useIdentity } from "@/lib/identity";
+import { useIdentity, brand } from "@/lib/identity";
 import { Mrn } from "@/components/shared/Mrn";
 import { findTerm, patientLine, typeBorn } from "@/lib/patient-line";
 import { useEffect, useState } from "react";
@@ -110,7 +110,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
     onSuccess: (r: any) => {
       const owed = Number(r.bill?.patient_balance ?? 0);
       const queue = r.encounter?.queue_number ? ` (${r.encounter.queue_number})` : "";
-      toast({ title: `Scancare invoice ${r.bill?.bill_number ?? ""} raised`,
+      toast({ title: brand(`Scancare invoice ${r.bill?.bill_number ?? ""} raised`),
               description: `${owed > 0 ? `${naira(owed)} to pay` : "Nothing to pay here: billed to their cover"}.`
                 + (r.lab_orders?.length ? ` The lab has ${r.lab_orders.length === 1 ? "the test" : "the tests"} on its queue${queue}${owed > 0 ? "; send the client there once they have paid" : "; send the client there"}.` : "") });
       for (const k of ["hospital-bills", "radiology-orders", "lab-orders", "clinical-queue", "scancare-overview"]) void qc.invalidateQueries({ queryKey: [k] });
@@ -126,8 +126,8 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
     <Dialog open={open} onOpenChange={(o) => { if (!o) { reset(); onClose(); } }}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Scancare walk-in registration</DialogTitle>
-          <DialogDescription>Find the client or register them here (they get a hospital number and are marked as registered at Scancare), then choose scans, lab tests or both. They pay here; lab tests go straight to the laboratory's queue.</DialogDescription>
+          <DialogTitle>{brand("Scancare walk-in registration")}</DialogTitle>
+          <DialogDescription>{brand("Find the client or register them here (they get a hospital number and are marked as registered at Scancare), then choose scans, lab tests or both. They pay here; lab tests go straight to the laboratory's queue.")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="space-y-2">
@@ -185,7 +185,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
               <div key={`${t.kind}:${t.id}`} className="flex items-center justify-between gap-2 rounded-md border bg-card px-3 py-1.5 text-sm">
                 <span className="flex min-w-0 items-center gap-1.5">{t.kind === "lab" ? <FlaskConical className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /> : <ScanLine className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
                   <span className="min-w-0"><span className="block font-medium">{t.name}</span>
-                    {t.special ? <span className="text-xs text-muted-foreground">Special test, done by {t.kind === "lab" ? "the laboratory" : "Scancare"}</span>
+                    {t.special ? <span className="text-xs text-muted-foreground">Special test, done by {t.kind === "lab" ? "the laboratory" : brand("Scancare")}</span>
                       : t.price !== undefined && priceOf(t) !== listed(t) && <span className="text-xs text-amber-700 dark:text-amber-400">List price {listed(t) ? naira(listed(t)) : "not set"}</span>}</span></span>
                 <span className="flex shrink-0 items-center gap-1"><span className="text-muted-foreground">₦</span>
                   <Input type="number" min="0" inputMode="decimal" aria-label={`Price of ${t.name}`} title="Change the price for this client" placeholder="Price"
@@ -202,7 +202,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">Done by</span>
-                  <Segmented size="sm" label="Done by" value={special.kind} onChange={(k) => setSpecial({ ...special, kind: k })} options={[{ value: "scan", label: "Scancare" }, { value: "lab", label: "The laboratory" }]} />
+                  <Segmented size="sm" label="Done by" value={special.kind} onChange={(k) => setSpecial({ ...special, kind: k })} options={[{ value: "scan", label: brand("Scancare") }, { value: "lab", label: "The laboratory" }]} />
                   <Button size="sm" className="ml-auto gap-1" disabled={special.name.trim().length < 2 || !(Number(special.price) > 0)} onClick={addSpecial}><Plus className="h-3.5 w-3.5" /> Add this test</Button>
                 </div>
               </div>
@@ -215,13 +215,13 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
                   <span>{t.name}</span><span className="text-muted-foreground">{priceOf(t) ? naira(priceOf(t)) : "no price"}</span></button>
               ))}
             </div></>}
-            {hasLab && <p className="text-xs text-muted-foreground">The lab tests go to the Royan laboratory's queue. The lab takes the sample once this invoice is paid.</p>}
+            {hasLab && <p className="text-xs text-muted-foreground">{brand("The lab tests go to the Royan laboratory's queue. The lab takes the sample once this invoice is paid.")}</p>}
             {unpriced.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">Type a price for {unpriced.map((t) => t.name).join(", ")}, or remove it.</p>}
           </div>
           <div className="space-y-2">
             <Label className="text-xs">Referral</Label>
             <Segmented label="Referral" value={source} onChange={(v) => setSource(v as typeof source)} options={[
-              { value: "self", label: "Walk-in (self)" }, { value: "royan", label: "Referred by Royan Hospital" }, { value: "doctor", label: "Referred by a doctor" }]} />
+              { value: "self", label: "Walk-in (self)" }, { value: "royan", label: brand("Referred by Royan Hospital") }, { value: "doctor", label: "Referred by a doctor" }]} />
             {source === "doctor" && <ReferrerPicker value={referrer} onChange={setReferrer} />}
           </div>
           <Input placeholder="Clinical indication (optional)" value={indication} onChange={(e) => setIndication(e.target.value)} />
@@ -229,7 +229,7 @@ export function WalkInBill({ open, onClose, initialClient }: { open: boolean; on
         <DialogFooter className="items-center">
           <span className="mr-auto text-sm font-semibold">Total {naira(total)}</span>
           <Button disabled={!ready || save.isPending || (payer.type !== "private" && prices.isLoading)} onClick={() => save.mutate()}>
-            {save.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}<ReceiptText className="mr-1 h-4 w-4" /> Raise Scancare invoice
+            {save.isPending && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}<ReceiptText className="mr-1 h-4 w-4" /> {brand("Raise Scancare invoice")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -261,7 +261,7 @@ export function ScancareRegisterDialog({ open, onClose, part = "imaging" }: { op
     },
     onSuccess: (r: any) => {
       toast(uro ? { title: `Registered at urology: ${r.patient?.mrn ?? r.mrn ?? ""}`, description: "Now arrive them at the urology clinic." }
-        : { title: `Registered at Scancare: ${r.patient?.mrn ?? r.mrn ?? ""}`, description: "Now choose their scans or lab tests, and who sent them." });
+        : { title: brand(`Registered at Scancare: ${r.patient?.mrn ?? r.mrn ?? ""}`), description: "Now choose their scans or lab tests, and who sent them." });
       close(r.patient ? { ...r.patient, chosen_payer: payer } : undefined);
     },
     onError: (e: any) => toast({ title: "Could not register", description: e?.message, variant: "destructive" }),
@@ -272,9 +272,9 @@ export function ScancareRegisterDialog({ open, onClose, part = "imaging" }: { op
     <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><UserPlus className="h-4 w-4 text-primary" /> {uro ? "Register a urology patient" : "Register a Scancare client"}</DialogTitle>
-          <DialogDescription>{uro ? "They get the same Royan hospital number as everyone else, with the urology tag."
-            : "They get a hospital number, shared with Royan Hospital, and are marked as registered at Scancare."}</DialogDescription>
+          <DialogTitle className="flex items-center gap-2"><UserPlus className="h-4 w-4 text-primary" /> {uro ? "Register a urology patient" : brand("Register a Scancare client")}</DialogTitle>
+          <DialogDescription>{uro ? brand("They get the same Royan hospital number as everyone else, with the urology tag.")
+            : brand("They get a hospital number, shared with Royan Hospital, and are marked as registered at Scancare.")}</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1"><Label className="text-xs">First name *</Label><Input value={f.first_name} onChange={set("first_name")} /></div>

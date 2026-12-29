@@ -143,6 +143,24 @@ def assistant_name() -> str:
         return BRANDING["assistant_name"]["default"]
 
 
+def swap_names(text: str) -> str:
+    """Texts written for Royan (Roy's guide) in this client's names: "Royan Hospital" / "Royan" -> the main company,
+    "Scancare (Diagnostic Centre)" -> the company that runs imaging, or "Imaging" where none does. Unchanged on Royan;
+    the front end does the same (lib/identity.tsx swapNames)."""
+    if not text:
+        return text
+    try:
+        m = main()
+        scan = next((r for r in rows() if "imaging" in (r.get("runs") or [])), None)
+    except Exception:
+        return text
+    sn, ss = (scan["name"], scan["short_name"]) if scan else ("Imaging", "Imaging")
+    text = re.sub(r"\bRoyan Hospital\b", lambda _: m["name"], text)
+    text = re.sub(r"\bRoyan\b", lambda _: m["short_name"], text)
+    text = re.sub(r"\bScan[Cc]are Diagnostic Centre\b", lambda _: sn, text)
+    return re.sub(r"\bScan[Cc]are\b", lambda _: ss, text)
+
+
 def public() -> Dict[str, Any]:
     """What every screen needs, before and after signing in: the branding, and each company's letterhead details."""
     keep = ("code", "books_code", "name", "letterhead_name", "short_name", "kind", "is_main", "letterhead_of", "address",

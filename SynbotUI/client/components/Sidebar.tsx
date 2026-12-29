@@ -1,6 +1,6 @@
 import { currentCompany } from "@/components/books/BooksShell";
 import { useState } from "react";
-import { BrandLogo, useIdentity } from "@/lib/identity";
+import { BrandLogo, useBrandWords, useIdentity } from "@/lib/identity";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { useQuery } from "@tanstack/react-query";
@@ -44,7 +44,8 @@ const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) =>
   const location = useLocation();
   const { roles, hiddenPages: userHidden, isLoading: authLoading, logout } = useAuth();
   // the pages unticked for this person (User Access) and those this hospital does not use (Settings › Modules)
-  const { pagesOff, pageLabels } = useIdentity();
+  const { pagesOff, pageLabels, companies } = useIdentity();
+  const bw = useBrandWords();
   const hiddenPages = [...userHidden, ...pagesOff];
   const { startTour, hasTour } = useTour();
   const tourRole = primaryTourRole(roles);
@@ -99,10 +100,14 @@ const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) =>
   // Live queue/lab badge counts are injected here at render time.
   const countFor = (k?: string) => (k === "queue" ? queueCount : k === "lab" ? labCount : 0);
   // this hospital's own names for pages and folders (Settings › Modules)
+  // A Books link for a company this client does not have (Scancare Books on a new client) leaves the menu.
+  const booksOf = (href?: string) => /[?&]company=([^&]+)/.exec(href ?? "")?.[1];
+  const hasBooks = (href?: string) => { const b = booksOf(href); return !b || companies.length === 0 || companies.some((c) => c.books_code === b); };
   const named = (item: NavItem): NavItem => ({
     ...item,
-    label: (item.children ? pageLabels[`group:${item.label}`] : pageLabels[item.href ?? ""]) || item.label,
-    ...(item.children ? { children: item.children.map((c) => ({ ...c, label: pageLabels[c.href ?? ""] || c.label })) } : {}),
+    label: (item.children ? pageLabels[`group:${item.label}`] : pageLabels[item.href ?? ""]) || bw(item.label),
+    ...(item.tourDescription ? { tourDescription: bw(item.tourDescription) } : {}),
+    ...(item.children ? { children: item.children.filter((c) => hasBooks(c.href)).map((c) => ({ ...c, label: pageLabels[c.href ?? ""] || bw(c.label) })) } : {}),
   });
   const navItems: NavItem[] = NAV_ITEMS.map(named).map((item) =>
     item.badgeKey ? { ...item, badge: countFor(item.badgeKey) > 0 ? String(countFor(item.badgeKey)) : undefined } : item);

@@ -14,6 +14,7 @@ import { DetailSheet } from "@/components/workspace/DetailSheet";
 import { M, Swatch, useColors } from "@/components/executive/StockPayersPanel";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 type Dict = Record<string, any>;
 // Chart groups: "Other" folds in Paid by Royan (Scancare referrals) and lines with no payer recorded; both are small.
@@ -211,7 +212,7 @@ export function RevenuePayersPanel() {
                 <TableHead>Department</TableHead>
                 {present.map((g) => <TableHead key={g} className="text-right"><span className="inline-flex items-center gap-1"><Swatch g={g} />{LABEL[g]}</span></TableHead>)}
                 <TableHead className="text-right">Total</TableHead><TableHead className="text-right">Of revenue</TableHead>
-                <TableHead className="text-right" title="HMO, corporate, staff and Royan-paid share of the department">Paid by payers</TableHead>
+                <TableHead className="text-right" title={brand("HMO, corporate, staff and Royan-paid share of the department")}>Paid by payers</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {depts.map((r) => (
@@ -235,7 +236,7 @@ export function RevenuePayersPanel() {
 
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{d.basis} "Other" is Scancare referrals paid by Royan and lines with no payer recorded.
+            <span>{d.basis} {brand('"Other" is Scancare referrals paid by Royan')} and lines with no payer recorded.
               {allPrivate.length > 0 && ` ${allPrivate.join(", ")}: every line was priced on the private tariff in this period, so no HMO share shows there.`}</span>
           </p>
         </>

@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/components/AuthProvider";
+import { brand } from "@/lib/identity";
 
 const GB = 1 << 30;
 const size = (b?: number | null) => (b == null ? "" : b >= GB ? `${(b / GB).toFixed(2)} GB` : b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`);
@@ -45,7 +46,7 @@ async function saveToComputer(b: any) {
   let handle: any = null;
   if (typeof picker === "function") {
     try {
-      handle = await picker({ suggestedName: b.file_name, types: [{ description: "Royan database backup", accept: { "application/octet-stream": [".dump"] } }] });
+      handle = await picker({ suggestedName: b.file_name, types: [{ description: brand("Royan database backup"), accept: { "application/octet-stream": [".dump"] } }] });
     } catch (e: any) {
       if (e?.name === "AbortError") return false;
     }

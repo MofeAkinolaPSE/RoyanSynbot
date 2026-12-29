@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ReferredPatients, ReferringDoctors } from "@/components/radiology/ScancareReferrals";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 const VIEWS = {
   referrals: { label: "Patients referred", href: "/hospital/scancare/referrals", about: "Every client sent to Scancare, and the doctor who sent them." },
@@ -13,7 +14,7 @@ export default function ScancareReferralsPage({ view }: { view: keyof typeof VIE
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-muted-foreground">Scancare</p>
+          <p className="text-xs font-semibold text-muted-foreground">{brand("Scancare")}</p>
           <h1 className="text-2xl font-bold tracking-tight">{VIEWS[view].label}</h1>
           <p className="text-sm text-muted-foreground">{VIEWS[view].about}</p>
         </div>

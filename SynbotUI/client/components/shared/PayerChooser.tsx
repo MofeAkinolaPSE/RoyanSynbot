@@ -19,6 +19,7 @@ import { SearchSelect } from "@/components/shared/SearchSelect";
 import { Segmented } from "@/components/shared/Segmented";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 export type PayerType = "private" | "monthly" | "hmo" | "staff" | "scancare";
 export interface Payer { type: PayerType; scheme_id: string; member: string }
@@ -48,13 +49,13 @@ export function PayerChooser({ value, onChange, allowStaff = true, scancare = fa
     ? (staff.data?.schemes ?? [])
     : ((hmos.data?.hmos ?? []) as any[]).filter((h) => !staffIds.has(String(h.id)) && !h.self_pay);
   const types: [PayerType, string][] = [
-    ...(scancare ? [["scancare", "Scancare Radiology & Lab"] as [PayerType, string]] : []),
+    ...(scancare ? [["scancare", brand("Scancare Radiology & Lab")] as [PayerType, string]] : []),
     ["private", "Private"], ...(monthly ? [["monthly", "Monthly billing"] as [PayerType, string]] : []), ["hmo", "HMO"], ...(allowStaff ? [["staff", "Company staff (RHS)"] as [PayerType, string]] : [])];
   return (
     <div className={cn("space-y-2", className)}>
       <Segmented label="Who pays" value={value.type} options={types.map(([v, label]) => ({ value: v, label }))}
         onChange={(k) => onChange({ type: k, scheme_id: "", member: value.type === k ? value.member : "" })} />
-      {value.type === "scancare" && <p className="text-xs text-muted-foreground">The client pays at Scancare, at Scancare's own price list.</p>}
+      {value.type === "scancare" && <p className="text-xs text-muted-foreground">{brand("The client pays at Scancare, at Scancare's own price list.")}</p>}
       {value.type === "monthly" && <p className="text-xs text-muted-foreground">Nothing is paid at each visit. Everything goes on a running tab, and the cashier makes one bill at the end of the month.</p>}
       {covered && (
         <div className={cn("grid gap-2", value.type === "staff" ? "grid-cols-1" : "grid-cols-2")}>

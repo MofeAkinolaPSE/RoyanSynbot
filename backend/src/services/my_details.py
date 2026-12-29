@@ -9,6 +9,7 @@ them there). The rest - second phone, date of birth, gender, home address, next 
 royan_staff.metadata.personal, which the HR profile shows as "filled in by the staff member".
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import datetime as dt
 import json
@@ -125,7 +126,7 @@ def save_details(user_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
                     WHERE id = %s::uuid""", (phone, specialty, licence, json.dumps(meta, default=str), s["staff_id"]))
         if "personal_email" in data:   # item 5.1
             if personal_email and personal_email == (s.get("login_email") or "").lower():
-                raise DetailsError("Personal email: use your own email (e.g. Gmail), not your Royan sign-in email")
+                raise DetailsError("Personal email: use your own email (e.g. Gmail), not your {client_name()} sign-in email")
             ex(conn, "UPDATE royan_staff SET personal_email = %s WHERE id = %s::uuid", (personal_email, s["staff_id"]))
         return _out(_staff(conn, user_id))
 

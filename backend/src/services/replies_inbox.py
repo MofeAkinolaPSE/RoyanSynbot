@@ -17,6 +17,7 @@ Settings: IMAP_HOST (default imap.gmail.com for Gmail, else SMTP_HOST with smtp.
 INBOX_POLL_SECONDS (120). First run: the last 14 days are brought in.
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import datetime as dt
 import email
@@ -282,7 +283,7 @@ def reply(message_id: int, text: str, user: Dict[str, Any]) -> Dict[str, Any]:
         if m["kind"] == "bounce":
             raise InboxError(409, "This is a bounce - the address does not exist. Fix the patient's email instead.")
         who = (q1(conn, "SELECT full_name FROM royan_staff WHERE user_id::text = %s LIMIT 1", (uid,)) or {}).get("full_name") or user.get("email")
-    subj = m["subject"] or "Your message to Royan Hospital"
+    subj = m["subject"] or f"Your message to {client_name()}"
     subj = subj if re.match(r"(?i)re:", subj) else f"Re: {subj}"
     from src.services import messaging
     hdrs = {"In-Reply-To": m["message_id"], "References": m["message_id"]} if m["message_id"] and not m["message_id"].startswith("<imap-") else {}

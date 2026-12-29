@@ -26,6 +26,7 @@ Security:
 """
 
 from __future__ import annotations
+from src.constants import client_name
 
 import datetime
 import io
@@ -505,7 +506,7 @@ def get_pl_pdf(request: Request, period: Optional[str] = Query(None)):
         elems = []
 
         # Title
-        elems.append(Paragraph("Royan Hospital — Profit & Loss Statement", styles["Title"]))
+        elems.append(Paragraph(f"{client_name()} — Profit & Loss Statement", styles["Title"]))
         sub = f"Period: {period or 'All periods'}  |  Generated: {pl['generated_at'][:19]} UTC"
         elems.append(Paragraph(sub, styles["Normal"]))
         elems.append(Spacer(1, 14))
@@ -948,7 +949,7 @@ def payroll_pdf(request: Request, period: Optional[str] = Query(None)):
         styles = getSampleStyleSheet()
         elems = []
 
-        elems.append(Paragraph("Royan Hospital — Payroll Summary Report", styles["Title"]))
+        elems.append(Paragraph(f"{client_name()} — Payroll Summary Report", styles["Title"]))
         elems.append(
             Paragraph(
                 f"Period: {data['period_filter']}  |  Headcount: {data['headcount']}  |  Generated: {data['generated_at'][:19]} UTC",

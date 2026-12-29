@@ -1478,8 +1478,7 @@ def _load_company_profile_context() -> str:
     cfg_path = os.path.join(os.path.dirname(__file__), "config.yaml")
     fallback = (
         f"{client_name()} verified company profile:\n"
-        "Services: Vaccine Distribution, Pharma Supply, Cold Chain Logistics, Regulatory Support.\n"
-        "Focus: Nigeria pharmaceutical operations."
+        "Services and locations: not listed in config.yaml; answer from the app's own data."
     )
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
@@ -1487,7 +1486,7 @@ def _load_company_profile_context() -> str:
         company = cfg.get("company") if isinstance(cfg, dict) else {}
         if not isinstance(company, dict):
             return fallback
-        name = str(company.get("name") or client_name()).strip()
+        name = client_name()      # Settings > Hospital identity; config.yaml keeps only the services and locations
         services = company.get("services") if isinstance(company.get("services"), list) else []
         locations = company.get("locations") if isinstance(company.get("locations"), list) else []
         certifications = str(company.get("certifications") or "").strip()
@@ -5315,8 +5314,8 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
         )
     if not answer:
         answer = (
-            f"{client_name()} supports Vaccine Distribution, Pharma Supply, Cold Chain Logistics, and Regulatory Support in Nigeria. "
-            "Please ask a specific company or operations question and I will answer with available backend data."
+            "I could not put an answer together just now. "
+            "Please ask a specific question about the hospital's work and I will answer from the data I have."
         )
     answer = _enforce_mode_tone(answer=answer, mode=mode, question=question)
     # answer = append_disclaimer(answer)  # Removed per user request: disclaimer at bottom of chat, not per response

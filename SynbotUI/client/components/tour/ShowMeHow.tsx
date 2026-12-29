@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { getGuideById, getGuideForPage } from "@/lib/page-guides";
 import { getWalkthroughsForRoles, type Walkthrough } from "@/lib/walkthroughs";
 import { useWalkthrough } from "./WalkthroughProvider";
+import { useBrandWords } from "@/lib/identity";
 
 /**
  * "Show me how" - the guide of the page you are on.
@@ -87,10 +88,11 @@ export function ShowMeHow({
 }
 
 function Item({ w, onPick, here }: { w: Walkthrough; onPick: (id: string) => void; here?: boolean }) {
+  const bw = useBrandWords();
   return (
     <DropdownMenuItem onClick={() => onPick(w.id)} className={cn("flex flex-col items-start gap-0.5 py-2", here && "bg-primary/10")}>
-      <span className="flex items-center gap-1 text-xs font-medium">{here && <MapPin className="h-3 w-3 text-primary" />}{w.title}</span>
-      <span className="text-xs text-muted-foreground">{w.summary}</span>
+      <span className="flex items-center gap-1 text-xs font-medium">{here && <MapPin className="h-3 w-3 text-primary" />}{bw(w.title)}</span>
+      <span className="text-xs text-muted-foreground">{bw(w.summary)}</span>
       <span className="text-xs text-muted-foreground">{w.estMinutes} min · {w.steps.length} steps</span>
     </DropdownMenuItem>
   );

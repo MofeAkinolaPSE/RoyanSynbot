@@ -6,6 +6,7 @@ import { ClipboardList, Loader2, X } from "lucide-react";
 import { CatalogCombobox } from "@/components/shared/CatalogCombobox";
 import { api, type VisitPurpose } from "@/lib/api-client";
 import { useToast } from "@/hooks/use-toast";
+import { brand } from "@/lib/identity";
 
 type Flag = "charge_registration" | "charge_consultation" | "needs_specialty" | "is_active";
 
@@ -67,7 +68,7 @@ export function VisitTypeRules() {
                   </TableCell>
                   <TableCell className="text-xs">
                     {p.code === "lab" ? <Badge variant="outline">Tests added by the lab</Badge>
-                      : p.code === "scan" ? <Badge variant="outline">Scans added by ScanCare (own bill)</Badge>
+                      : p.code === "scan" ? <Badge variant="outline">{brand("Scans added by ScanCare (own bill)")}</Badge>
                       : p.desk_service_ids?.length ? <DeskList p={p} busy={save.isPending}
                           onSave={(ids) => save.mutate({ code: p.code, patch: { desk_service_ids: ids } })} />
                       : (p as any).initial_service ? <Badge variant="outline">Booking fee, then follow-ups</Badge>

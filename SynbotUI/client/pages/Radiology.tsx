@@ -47,6 +47,7 @@ import { ScancarePrices } from "@/components/radiology/ScancarePrices";
 import {
   StageBadge, UrgencyBadge, ModalityBadge, elapsed, MODALITY_COLORS, URGENCY_LEFT_BORDER,
 } from "@/components/radiology/radiology-shared";
+import { brand } from "@/lib/identity";
 
 const MODALITIES = ["xray", "ultrasound", "ct", "mri", "ecg", "echo", "fluoroscopy", "mammography", "endoscopy", "other"];
 
@@ -166,7 +167,7 @@ export default function Radiology() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight">Scancare</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{brand("Scancare")}</h1>
             <ShowMeHow only={["scancare-report"]} />
             <Badge variant="outline" className="text-xs">Imaging · its own company and books</Badge>
             <HelpHint id="radiology-worklist-scope" />
@@ -181,7 +182,7 @@ export default function Radiology() {
             </Button>
             </>}
           </div>
-          <p className="text-sm text-muted-foreground">Scancare's studies, worklist, reporting and billing. Every scan is billed on a Scancare invoice and posts to Scancare Books.</p>
+          <p className="text-sm text-muted-foreground">{brand("Scancare's studies, worklist, reporting and billing. Every scan is billed on a Scancare invoice and posts to Scancare Books.")}</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching} className="gap-2">
           <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} /> Refresh

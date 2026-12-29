@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { getTourStepsForRole, type TourStep } from "@/lib/tour-config";
 import { TourStepContent } from "./TourStep";
 import { api } from "@/lib/api-client";
+import { brand } from "@/lib/identity";
 
 type TourState = { completed?: boolean; skipped?: boolean; current_step?: number };
 
@@ -125,7 +126,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-sm font-semibold">
               <Compass className="h-4 w-4 text-primary" />
-              {isReplay ? "Your day in Royan" : "Welcome - here is your day in Royan"}
+              {isReplay ? brand("Your day in Royan") : brand("Welcome - here is your day in Royan")}
             </p>
             <button type="button" aria-label="Close the tour" className="rounded p-1 text-muted-foreground hover:bg-muted" onClick={skip}>
               <X className="h-4 w-4" />

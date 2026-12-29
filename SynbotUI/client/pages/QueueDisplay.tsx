@@ -8,6 +8,7 @@ import { DoorOpen, FlaskConical, Stethoscope, Users } from "lucide-react";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/lib/identity";
 
 interface Ticket { queue_number: string; room?: string | null; for_results?: boolean; ready?: boolean }
 interface DisplayData { called: Ticket[]; now_serving: Ticket[]; waiting_next: Ticket[]; waiting_count?: number; results?: Ticket[] }
@@ -58,7 +59,7 @@ export default function QueueDisplay() {
     <div className="flex min-h-screen select-none flex-col bg-gradient-to-br from-sky-50 via-white to-blue-100 text-slate-900">
       <header className="flex items-center justify-between gap-6 bg-gradient-to-r from-[#0b2a6b] via-[#12409c] to-[#1a5fd0] px-[2.5vw] py-[1.6vh] text-white shadow-lg">
         <div className="flex items-center gap-5">
-          <span className="rounded-xl bg-white px-4 py-2 shadow"><img src="/royan-logo.png" alt="Royan Hospital" className="h-[6vh] min-h-10 w-auto object-contain" /></span>
+          <span className="rounded-xl bg-white px-4 py-2 shadow"><BrandLogo className="h-[6vh] min-h-10 w-auto object-contain" textClassName="text-slate-900" /></span>
           <p className="text-[clamp(1.1rem,2vw,2.2rem)] font-semibold">Welcome. Please wait for your number.</p>
         </div>
         <div className="text-right">

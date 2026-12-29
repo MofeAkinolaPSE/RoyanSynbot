@@ -21,6 +21,7 @@ import { StockDepartmentsPanel } from "@/components/executive/StockDepartmentsPa
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { RevenuePayersPanel } from "@/components/executive/RevenuePayersPanel";
 import { useRealtimeChannel } from "@/hooks/use-realtime-channel";
+import { brand } from "@/lib/identity";
 
 type Dict = Record<string, any>;
 
@@ -153,7 +154,7 @@ export default function Executive() {
         <div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h1 className="text-2xl font-bold tracking-tight">Executive overview</h1>
-            <ShowMeHow only={["journey-hospital"]} label="Follow a patient through Royan" />
+            <ShowMeHow only={["journey-hospital"]} label={brand("Follow a patient through Royan")} />
           </div>
           <p className="text-sm text-muted-foreground">
             The Royan Hospital on one page, read live from Roy Books and every department · updated{" "}
@@ -338,7 +339,7 @@ export default function Executive() {
 
       {/* 2d. Scancare - the radiology company, its own books (SCN entity) */}
       {sc && (
-        <Panel title="Scancare — the radiology company" icon={ScanLine} to="/finance/books/statements?entity=SCN" linkLabel="Scancare books"
+        <Panel title={brand("Scancare — the radiology company")} icon={ScanLine} to="/finance/books/statements?entity=SCN" linkLabel={brand("Scancare books")}
                note={`${sc.period?.label ?? ""} · its own company in Roy Books`}>
           <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
             <div className="space-y-1">
@@ -351,7 +352,7 @@ export default function Executive() {
               </div>
             </div>
             <div>
-              <p className="mb-2 text-xs font-medium text-muted-foreground">Scancare revenue by month</p>
+              <p className="mb-2 text-xs font-medium text-muted-foreground">{brand("Scancare revenue by month")}</p>
               {scMonths.length <= 1 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   Scancare's ledger is new ({scMonths.length} month so far) — the trend fills in as more months post.

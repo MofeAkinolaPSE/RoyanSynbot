@@ -23,6 +23,7 @@ import { LetterheadSwitch, type Brand } from "@/components/reports/LetterheadSwi
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { brand } from "@/lib/identity";
 
 /**
  * Clinical Follow-up — dashboard + episode workspace (Phase 2).
@@ -155,7 +156,7 @@ export default function ClinicalFollowup() {
             <div className="flex items-center gap-2 text-sm">
               <ClipboardList className="h-4 w-4 text-primary" />
               <span className="font-semibold">Follow-up charges</span>
-              <span className="text-xs text-muted-foreground">· in Urology Books ({finQ.data.entity}), apart from Royan &amp; Scancare</span>
+              <span className="text-xs text-muted-foreground">· in Urology Books ({finQ.data.entity}), {brand("apart from Royan & Scancare")}</span>
             </div>
             <div className="flex flex-wrap items-center gap-6 text-sm">
               <div><span className="text-xs text-muted-foreground">Billed </span><span className="font-semibold tabular-nums">₦{Number(finQ.data.billed ?? 0).toLocaleString()}</span></div>
@@ -360,7 +361,7 @@ function EpisodePanel({ episodeId, onClose }: { episodeId: number; onClose: () =
                         </p>
                         <p className="flex flex-wrap items-center gap-1.5 text-xs">
                           <span className={cn("capitalize", INV_STATUS[i.status])}>{pretty(i.status)}{i.membership_status !== "active" ? ` · ${i.membership_status}` : ""}</span>
-                          {i.source_table && <Badge variant="outline" className="h-5 px-1.5 text-[11px]">{i.source_table === "royan_lab_orders" ? "Royan lab" : "Scancare"}</Badge>}
+                          {i.source_table && <Badge variant="outline" className="h-5 px-1.5 text-[11px]">{i.source_table === "royan_lab_orders" ? brand("Royan lab") : brand("Scancare")}</Badge>}
                           {i.done_outside && <Badge variant="outline" className="h-5 px-1.5 text-[11px]">Done elsewhere</Badge>}
                           {i.status !== "finalised" && i.expected_by && <span className="text-muted-foreground">expected by {shortDate(i.expected_by)}</span>}
                           {i.overdue && <Badge className="h-5 bg-rose-600 px-1.5 text-[11px] text-white hover:bg-rose-600">Late</Badge>}
@@ -629,7 +630,7 @@ function AddInvestigation({ episodeId, patientId, onClose, onDone }: { episodeId
       expected_by: expected || undefined, required_for_readiness: required }))),
     onSuccess: (d: any) => {
       toast({ title: `${d?.added ?? chosen.length} added to the follow-up`,
-        description: chosen.some((c) => c.source_table) ? "Royan's tests complete by themselves when their results are ready." : "Enter each result when the patient brings it." });
+        description: chosen.some((c) => c.source_table) ? brand("Royan's tests complete by themselves when their results are ready.") : "Enter each result when the patient brings it." });
       onDone();
     },
     onError: (e: any) => toast({ title: "Not added", description: e.message, variant: "destructive" }),
@@ -642,12 +643,12 @@ function AddInvestigation({ episodeId, patientId, onClose, onDone }: { episodeId
       <DialogContent className="sm:max-w-lg">
         <DialogHeader><DialogTitle>Add tests and scans</DialogTitle></DialogHeader>
         <div className="space-y-3 py-1">
-          <div className="flex gap-2">{tabBtn("royan", "Ordered at Royan")}{tabBtn("outside", "Done elsewhere")}</div>
+          <div className="flex gap-2">{tabBtn("royan", brand("Ordered at Royan"))}{tabBtn("outside", "Done elsewhere")}</div>
           {tab === "royan" ? (
             <div className="space-y-1.5">
               <p className="text-xs text-muted-foreground">Tick the ones to follow. Each completes by itself when its result is ready. Not ordered yet? Order it on the visit (Order lab or Order scan); it then shows here.</p>
               {ordersQ.isLoading ? <div className="flex justify-center py-4"><Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /></div>
-                : !orders.length ? <p className="rounded-md border px-3 py-4 text-center text-sm text-muted-foreground">No lab tests or scans ordered at Royan in the last four months.</p>
+                : !orders.length ? <p className="rounded-md border px-3 py-4 text-center text-sm text-muted-foreground">{brand("No lab tests or scans ordered at Royan in the last four months.")}</p>
                 : <ul className="max-h-64 divide-y overflow-y-auto rounded-md border">{orders.map((o) => {
                     const c = fromOrder(o);
                     return (
@@ -689,7 +690,7 @@ function AddInvestigation({ episodeId, patientId, onClose, onDone }: { episodeId
               <Label className="text-xs">Chosen ({chosen.length})</Label>
               <div className="flex flex-wrap gap-1.5">{chosen.map((c) => (
                 <span key={c.key} className="inline-flex items-center gap-1 rounded-full border bg-muted/50 py-0.5 pl-2.5 pr-1 text-xs">
-                  {c.test_name}<span className="text-muted-foreground">· {c.source_table ? "Royan" : "elsewhere"}</span>
+                  {c.test_name}<span className="text-muted-foreground">· {c.source_table ? brand("Royan") : "elsewhere"}</span>
                   <button aria-label={`Take off ${c.test_name}`} onClick={() => toggle(c)} className="rounded-full p-0.5 hover:bg-muted"><X className="h-3 w-3" /></button>
                 </span>
               ))}</div>
@@ -1047,7 +1048,7 @@ function RecordCharge({ episodeId, onClose, onDone }: { episodeId: number; onClo
         <div className="space-y-3 py-1">
           <div className="space-y-1"><Label className="text-xs">Service / description</Label><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="e.g. Follow-up consultation" /></div>
           <div className="space-y-1"><Label className="text-xs">Amount (₦)</Label><Input type="number" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></div>
-          <p className="text-xs text-muted-foreground">Posts to Urology Books (CLF), not Royan's or Scancare's.</p>
+          <p className="text-xs text-muted-foreground">{brand("Posts to Urology Books (CLF), not Royan's or Scancare's.")}</p>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -1346,7 +1347,7 @@ function NewFollowup({ patientId, onClose, onCreated }: { patientId?: number; on
         <DialogHeader><DialogTitle>New follow-up episode</DialogTitle></DialogHeader>
         {registering ? (
           <div className="space-y-2 py-1">
-            <p className="text-xs text-muted-foreground">Registers in Royan's central patient record (not a separate list), then starts the follow-up.</p>
+            <p className="text-xs text-muted-foreground">{brand("Registers in Royan's central patient record (not a separate list), then starts the follow-up.")}</p>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1"><Label className="text-xs">First name</Label><Input value={reg.first_name} onChange={(e) => setReg({ ...reg, first_name: e.target.value })} /></div>
               <div className="space-y-1"><Label className="text-xs">Middle name</Label><Input value={reg.middle_name} onChange={(e) => setReg({ ...reg, middle_name: e.target.value })} /></div>

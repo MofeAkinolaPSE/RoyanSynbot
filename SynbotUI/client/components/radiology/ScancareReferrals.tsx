@@ -9,7 +9,7 @@
  *   ReferringDoctors   the doctors (with bank details), each doctor's dues for a period, Mark paid, the rate
  */
 import { Mrn } from "@/components/shared/Mrn";
-import { CompanyTag } from "@/lib/identity";
+import { CompanyTag, brand } from "@/lib/identity";
 import { RemoveFromRecordButton, useCanRemoveRecords } from "@/components/patient/RemoveFromRecord";
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -61,7 +61,7 @@ function Figures({ items }: { items: [string, string, string?][] }) {
   );
 }
 
-export const SOURCE_LABEL: Record<string, string> = { self: "Walk-in (self)", royan: "Royan Hospital", doctor: "Referring doctor" };
+export const SOURCE_LABEL: Record<string, string> = { self: "Walk-in (self)", royan: "Royan Hospital", doctor: "Referring doctor" };   // drawn through brand()
 
 /** A rebate percentage: the usual ones to press, or any other typed in. */
 function RatePick({ label, value, onChange, choices, hint }: { label: string; value: string; onChange: (v: string) => void; choices: { v: string; label: string }[]; hint?: string }) {
@@ -144,7 +144,7 @@ export function ReferrerDialog({ open, referrer, initialName, onClose }: {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{referrer ? "Edit referring doctor" : "Add a referring doctor"}</DialogTitle>
-          <DialogDescription>An outside doctor who sends clients to Scancare. The bank details are where their rebate is paid.</DialogDescription>
+          <DialogDescription>{brand("An outside doctor who sends clients to Scancare. The bank details are where their rebate is paid.")}</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3">
           {field("name", "Doctor's name *", "e.g. Dr Omesiri Jokoh")}
@@ -237,7 +237,7 @@ export function ReferredPatients() {
       <div className="flex flex-wrap items-end gap-3">
         <Period from={from} to={to} onFrom={setFrom} onTo={setTo} />
         <div className="inline-flex rounded-md border bg-muted p-0.5 text-xs">
-          {[["", "All"], ["doctor", "Referring doctors"], ["royan", "Royan Hospital"], ["self", "Walk-in"]].map(([k, label]) => (
+          {[["", "All"], ["doctor", "Referring doctors"], ["royan", brand("Royan Hospital")], ["self", "Walk-in"]].map(([k, label]) => (
             <button key={k} type="button" onClick={() => setSource(k)}
               className={cn("rounded px-2.5 py-1 font-medium", source === k ? "bg-primary text-primary-foreground shadow" : "text-foreground hover:bg-primary/10")}>{label}{k === source ? ` (${rows.length})` : ""}</button>
           ))}
@@ -267,7 +267,7 @@ export function ReferredPatients() {
             </TableRow></TableHeader>
             <TableBody>
               {rows.length === 0 ? (
-                <TableRow><TableCell colSpan={canRemove ? 7 : 6} className="py-10 text-center text-muted-foreground">No Scancare scans or tests in this period.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={canRemove ? 7 : 6} className="py-10 text-center text-muted-foreground">{brand("No Scancare scans or tests in this period.")}</TableCell></TableRow>
               ) : rows.map((r) => (
                 <TableRow key={`${r.kind}-${r.order_id}`}>
                   <TableCell>
@@ -276,7 +276,7 @@ export function ReferredPatients() {
                   </TableCell>
                   <TableCell className="text-xs">{r.test_name || r.modality}<div className="text-muted-foreground">{fmtDate(r.ordered_at)}</div></TableCell>
                   <TableCell className="text-xs">
-                    {r.referral_source === "doctor" ? <>Dr {r.referrer_name}{r.referrer_facility && <div className="text-muted-foreground">{r.referrer_facility}</div>}</> : SOURCE_LABEL[r.referral_source]}
+                    {r.referral_source === "doctor" ? <>Dr {r.referrer_name}{r.referrer_facility && <div className="text-muted-foreground">{r.referrer_facility}</div>}</> : brand(SOURCE_LABEL[r.referral_source] ?? "")}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{naira(r.amount)}{!r.bill_id && <div className="text-xs text-amber-700 dark:text-amber-300">not billed yet</div>}</TableCell>
                   <TableCell className="text-right tabular-nums">{naira(r.paid)}</TableCell>
@@ -335,7 +335,7 @@ export function ReferringDoctors() {
   const pay = useMutation({
     mutationFn: () => api.hospital.radiology.payReferrer(paying.referrer_id, { date_from: from, date_to: to, ...payForm, reference: payForm.reference.trim() || undefined }),
     onSuccess: (r: any) => {
-      toast({ title: `Paid ${naira(r.payment?.amount)} to Dr ${paying.name}`, description: r.journal_number ? `Draft journal ${r.journal_number} is in Scancare Books to post.` : undefined });
+      toast({ title: `Paid ${naira(r.payment?.amount)} to Dr ${paying.name}`, description: r.journal_number ? brand(`Draft journal ${r.journal_number} is in Scancare Books to post.`) : undefined });
       setPaying(null);
       void qc.invalidateQueries({ queryKey: ["scancare-dues"] });
       void qc.invalidateQueries({ queryKey: ["scancare-referrals"] });
@@ -382,7 +382,7 @@ export function ReferringDoctors() {
             <div>
               <CardTitle className="flex items-center gap-2 text-base"><Banknote className="h-4 w-4 text-primary" /> Referring doctor dues</CardTitle>
               <p className="mt-1 text-xs text-muted-foreground">
-                Each doctor earns <b>{rate}%</b> on scans and <b>{labRate ?? rate}%</b> on lab tests of what their clients pay at Scancare, once each bill is settled. A doctor with their own percentage earns that instead. Press a doctor to see every client behind the figure.
+                Each doctor earns <b>{rate}%</b> on scans and <b>{labRate ?? rate}%</b> on lab tests of what their clients pay at {brand("Scancare")}, once each bill is settled. A doctor with their own percentage earns that instead. Press a doctor to see every client behind the figure.
               </p>
             </div>
             <div className="flex items-end gap-2">
@@ -556,7 +556,7 @@ export function ReferringDoctors() {
             <DialogTitle>Pay Dr {paying?.name}</DialogTitle>
             <DialogDescription>
               {naira(paying?.rebate_to_pay)} for {paying?.clients_settled} client{paying?.clients_settled === 1 ? "" : "s"} who have paid, {fmtDate(from)} – {fmtDate(to)}.
-              Those referrals are marked paid, and a draft journal (Referral Rebates / {payForm.paid_from === "bank" ? "Bank" : "Cash"}) goes to Scancare Books to post.
+              Those referrals are marked paid, and a draft journal (Referral Rebates / {payForm.paid_from === "bank" ? "Bank" : "Cash"}) goes to {brand("Scancare Books")} to post.
             </DialogDescription>
           </DialogHeader>
           {paying && (

@@ -58,6 +58,7 @@ import { NoteEntryButtons } from "@/components/shared/NoteEntryButtons";
 import { NursingWorkspacePanel } from "@/components/nursing/NursingWorkspacePanel";
 import { DischargeSummaryEditor, summaryUnfinished } from "@/components/opd/DischargeSummaryEditor";
 import { RemoveVisitButton } from "@/components/patient/RemoveFromRecord";
+import { brand } from "@/lib/identity";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 const NO_VITALS = { bp_systolic: "", bp_diastolic: "", temperature: "", pulse: "", spo2: "", respiratory_rate: "", weight: "", height: "" };
@@ -596,7 +597,7 @@ export default function ClinicalQueue() {
       // still at the lab / scan first; the pharmacy once only medicines are left
       const labLeft = Math.max(0, (enc.lab_order_count ?? 0) - (enc.lab_resulted_count ?? 0))
         + Math.max(0, (enc.radiology_order_count ?? 0) - (enc.radiology_resulted_count ?? 0));
-      const where = labLeft > 0 ? (scanOnly ? { to: "/hospital/radiology", label: "At Scancare" } : { to: "/hospital/lab", label: "At the lab" })
+      const where = labLeft > 0 ? (scanOnly ? { to: "/hospital/radiology", label: brand("At Scancare") } : { to: "/hospital/lab", label: "At the lab" })
                                 : { to: "/hospital/pharmacy", label: "At the pharmacy" };
       return (
         <div className={rowOf} onClick={(e) => e.stopPropagation()}>
