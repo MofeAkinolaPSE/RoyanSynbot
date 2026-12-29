@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-29.93", title: "Finance sets up the imprest step by step", roles: ["admin", "management", "finance", "ops", "hr", "auditor"], href: "/finance/books/imprest",
+    body: "Roy Books > Imprest > Setup > Set it up step by step asks one question at a time and explains each: the account the cash sits in, the float, who keeps it and who approves (picked from everyone who can sign in to Roy), where top-ups come from, and the first day. The people named are told, and the imprest shows in their own menu and on their My Workspace page." },
   { date: "2026-12-29.92", title: "The imprest (petty cash) runs in Roy", roles: ["admin", "management", "finance", "ops", "hr", "auditor"], href: "/imprest",
     body: "My Workspace > Imprest (petty cash), and Roy Books > Imprest: the custodian records each small cash spend with its type (Telephone, Transport, Fuel...), and it posts at once to that expense account. When the cash runs low, Retire sends the spends to the MD, who approves and the float is topped up from the account chosen. The monthly chart, patient refunds paid from the imprest, and the old monthly sheets as history are there too. Finance sets it up in its Setup tab." },
   { date: "2026-12-29.91", title: "Pending lab tests: see why, and close the ones never done", roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management"], href: "/hospital/lab",
