@@ -26,8 +26,10 @@ def admitted(conn, make):
 
 
 def _ward_lines(conn, visit):
+    """The bed's nights only. The daily nursing fee (21 Dec 2026) is on the bill in the same category; its own tests are elsewhere."""
     return q(conn, """SELECT i.quantity, i.unit_price, b.id AS bill FROM royan_bill_items i JOIN royan_billing b ON b.id = i.billing_id
-                      WHERE b.encounter_id = %s AND i.category = 'ward' AND b.status <> 'void' ORDER BY i.id""", (visit,))
+                      WHERE b.encounter_id = %s AND i.category = 'ward' AND i.description LIKE 'Ward %%' AND b.status <> 'void'
+                      ORDER BY i.id""", (visit,))
 
 
 def test_the_nights_so_far_go_on_one_bill_at_the_beds_rate(conn, make, admitted):

@@ -29,7 +29,16 @@ def test_a_database_in_use_is_refused(conn):
     assert q1(conn, "SELECT count(*) AS n FROM royan_companies")["n"] >= 3      # nothing was changed
 
 
+def _as_if_new(conn):
+    """A new server's database has no bills. This one may (a laptop's own, or a test's): the other companies' bills go on
+    the main company inside the test's transaction, which is rolled back, so the blank start can take those companies out."""
+    q(conn, """UPDATE royan_billing SET entity = (SELECT code FROM royan_companies WHERE is_main ORDER BY sort_order LIMIT 1)
+               WHERE entity IS DISTINCT FROM (SELECT code FROM royan_companies WHERE is_main ORDER BY sort_order LIMIT 1) AND entity IS NOT NULL
+               RETURNING 1""")
+
+
 def test_the_blank_start(conn):
+    _as_if_new(conn)
     with pytest.raises(cs.SetupError):
         cs.make_blank(conn, "  ", "Grace", check=False)
     out = cs.make_blank(conn, "Grace  Specialist Hospital", "Grace", assistant="Ada", check=False)
@@ -57,6 +66,7 @@ def test_the_blank_start(conn):
 
 
 def test_the_checklist(conn):
+    _as_if_new(conn)
     cs.make_blank(conn, "Grace Specialist Hospital", "Grace", check=False)
     s = cs.status(conn)
     assert s["pending"] and s["name"] == "Grace Specialist Hospital"

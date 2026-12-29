@@ -316,5 +316,9 @@ def test_opening_pharmacy_stock_values_every_costed_live_batch(conn, ctx_for):
     out = hospital.load_pharmacy_opening_stock(conn, ctx, as_of)
     assert out["batches"] == expect["n"]
     assert Decimal(out["value"]) == Decimal(str(expect["v"]))
+    # the valuation shows what was in date, and what had expired as a figure of its own: the two make the whole
     val = reports.inventory_valuation(conn, ctx.entity_id, as_of)
-    assert Decimal(str(val["total_value"])) == Decimal(str(expect["v"]))
+    in_date = q1(conn, """SELECT COALESCE(SUM(round(quantity_on_hand*unit_cost, 2)),0) v FROM royan_inventory_batches
+                          WHERE quantity_on_hand > 0 AND unit_cost > 0 AND (expiry_date >= %s OR expiry_date IS NULL)""", (as_of,))
+    assert Decimal(str(val["total_value"])) == Decimal(str(in_date["v"]))
+    assert Decimal(str(val["total_value"])) + Decimal(str(val["expired_value"])) == Decimal(str(expect["v"]))
