@@ -94,3 +94,15 @@ def test_a_new_range_reaches_results_already_written_and_verified(conn, ordered)
     assert wbc["reference_range"] == "4 - 11" and wbc["is_abnormal"] is False         # unchanged line left alone
     assert r["interpretation"] == "abnormal"
     assert r["result_data"]["range_updates"][-1]["was"] == {"Haemoglobin": "10 - 15"}
+
+
+def test_tft_and_eucr_have_lines_and_are_found_by_their_short_names():
+    """The lab searched "TFT" and "EUCR" and found no template (client, 29 Dec 2026): every way those tests are written
+    gets its lines, and the written-out catalogue names carry the short names the search uses."""
+    from src.services import lab_templates as lt
+    for n in ("TFT", "T.F.T", "TFTs", "Thyroid function", "THYROID FUNCTION TEST (T3,T4 AND TSH)"):
+        assert [l["name"] for l in lt.standard(n) or []][:1] == ["TSH"], n
+    for n in ("EUCR", "E/U/Cr", "U&E", "Serum EUCR", "Electrolytes, Urea and Creatinine", "ELECTROLYTES/UREA/CREATININE"):
+        assert len(lt.standard(n) or []) == 6, n
+    assert lt.short_names("THYROID FUNCTION TEST (T3,T4 AND TSH)") == ["TFT"]
+    assert lt.short_names("ELECTROLYTES/UREA/CREATININE", "E/U/Cr") == ["E/U/Cr", "U&E"]

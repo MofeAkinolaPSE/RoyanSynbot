@@ -318,7 +318,7 @@ RULES: List[Tuple[Any, List[Dict[str, Any]]]] = [
     (_R(r"LIVER FUNCTION|\bLFT\b"), _LFT),
     (_R(r"PHOSPHOLIPID"), [_l("Anti-phospholipid IgG", "GPL U/mL", "< 12"), _l("Anti-phospholipid IgM", "MPL U/mL", "< 12")]),
     (_R(r"\bLIPID"), _LIPID),
-    (_R(r"THYROID FUNCTION|\bTFT\b"), _TFT),
+    (_R(r"THYROID FUNCTION|\bTFTS?\b|\bT F T( S)?\b"), _TFT),
     (_R(r"BLOOD GAS|\bABG\b"), _ABG),
     (_R(r"PROTHROMBIN TIME|\bPT INR\b|\bINR\b|CLOTTING PROFILE|COAGULATION"), _COAG + _PTT),
     (_R(r"PARTIAL THROMBOPLASTIN|\bAPTT\b|\bPTT\b"), _PTT),
@@ -431,12 +431,14 @@ def _norm(s: Optional[str]) -> str:
 _PREGNANCY = [_l("Pregnancy test (hCG)", "", "", NEG)]      # Positive / Negative only, no figures; neither is "abnormal"
 _VIRAL_LOAD = [_l("Viral load", "copies/mL", "Not detected"), _l("Viral load (log10)", "log copies/mL", "")]
 _THREE_LINES = ["Negative", "Positive", "Equivocal"]
+# E/U/Cr however it is written: "E/U/Cr", "EUCR", "U&E", "Serum EUCR", "Electrolytes, Urea and Creatinine" (client, 29 Dec 2026)
+_EUCR_NAME = r"^ (SERUM )?(ELECTROLYTES? UREA (AND )?CREATININE|E U CR|EUCR|U E CR|UECR|U E|U AND E) $"
 SET_LINES: List[Tuple[Any, List[Dict[str, Any]]]] = [
     (_R(r"PREGNANCY|\bURINE (BETA |B )?HCG\b"), _PREGNANCY),
     (_R(r"\bB?HCG\b"), [_l("Beta hCG", "mIU/mL", "< 5 (not pregnant)"),
                         _l("Interpretation", "", "", ["Not pregnant", "Pregnant", "Equivocal"])]),
     # units and lines that belonged to another test
-    (_R(r"^ (ELECTROLYTES UREA CREATININE|E U CR|EUCR) $"),
+    (_R(_EUCR_NAME),
      [_l("Sodium", "mmol/L", "135 - 150"), _l("Potassium", "mmol/L", "3.3 - 5.5"), _l("Bicarbonate", "mmol/L", "23 - 34"),
       _l("Chloride", "mmol/L", "94 - 110"), _l("Urea", "mg/dl", "5 - 20"), _l("Creatinine", "mg/dl", "0.4 - 1.6")]),
     (_R(r"^ SERUM BILIRUBIN TOTAL AND DIRECT $"), [_l("Total bilirubin", "mg/dl", "0.2 - 1.2"), _l("Direct bilirubin", "mg/dl", "0.0 - 0.3")]),
@@ -763,7 +765,7 @@ def resolve(conn, test_name: str, catalog_id: Optional[int] = None, saved: bool 
 _CHECK = [
     (_R(r"HBA1C|GLYCOSYLATED"), "The normal range is 1.0 - 7.0. Is that what the lab wants printed?"),
     (_R(r"\bCK MB\b|CARDIAC (PROFILE|ENZYME)"), "CK-MB is 3 - 100. Is this range right for the cartridge in use?"),
-    (_R(r"^ (ELECTROLYTES UREA CREATININE|E U CR|EUCR) $"), "Urea is 5 - 20 here but 10 - 50 when it is ordered on its own. Which is right?"),
+    (_R(_EUCR_NAME), "Urea is 5 - 20 here but 10 - 50 when it is ordered on its own. Which is right?"),
     (_R(r"^ BLOOD UREA $"), "Urea is 10 - 50 here but 5 - 20 in E/U/Cr. Which is right?"),
     (_R(r"THYROID FUNCTION|FREE T4"), "The FT4 range looks like the one for TOTAL T4. Free T4 is usually about 12 - 22 pmol/L."),
     (_R(r"^ VITAMIN D3 $"), "30 - 100 ng/mL is the usual range, not one from the lab. Please confirm."),
@@ -803,9 +805,42 @@ def hope_lines(conn, rebuild: bool = False) -> Dict[int, List[Dict[str, Any]]]:
     return lines
 
 
+# The short names the lab and the doctors use for a test whose catalogue name is written out in full: the lab searched
+# "TFT" and "EUCR" on Result templates and found nothing, since the tests are "THYROID FUNCTION TEST (T3,T4 AND TSH)"
+# and "ELECTROLYTES/UREA/CREATININE" (client, 29 Dec 2026). The catalogue's own abbreviation comes first.
+_SHORT = [
+    (_R(_EUCR_NAME), ["E/U/Cr", "EUCR", "U&E"]),
+    (_R(r"THYROID FUNCTION"), ["TFT"]),
+    (_R(r"LIVER FUNCTION"), ["LFT"]),
+    (_R(r"RENAL FUNCTION|KIDNEY FUNCTION"), ["RFT", "KFT"]),
+    (_R(r"FULL BLOOD COUNT|COMPLETE BLOOD COUNT"), ["FBC", "CBC"]),
+    (_R(r"^ LIPID PROFILE"), ["Lipid"]),
+    (_R(r"GLYCOSYLATED|HBA1C"), ["HbA1c"]),
+    (_R(r"^ FASTING BLOOD SUGAR"), ["FBS"]),
+    (_R(r"^ RANDOM BLOOD SUGAR $"), ["RBS"]),
+    (_R(r"PACKED CELL VOLUME"), ["PCV"]),
+    (_R(r"MALARIA PARASITE"), ["MP"]),
+    (_R(r"C REACTIVE PROTEIN"), ["CRP"]),
+    (_R(r"PROSTATE SPECIFIC ANTIGEN"), ["PSA"]),
+    (_R(r"HIGH VAGINAL SWAB"), ["HVS"]),
+    (_R(r"ENDOCERVICAL SWAB"), ["ECS"]),
+    (_R(r"POST PRANDIAL"), ["2HPP"]),
+    (_R(r"SERUM FREE T3"), ["FT3"]), (_R(r"SERUM FREE T4"), ["FT4"]),
+]
+
+
+def short_names(name: str, abbreviation: Optional[str] = None) -> List[str]:
+    s = _spaced(name)
+    out = [abbreviation.strip()] if abbreviation and abbreviation.strip() else []
+    for pat, names in _SHORT:
+        if pat.search(s):
+            out += [n for n in names if _norm(n) not in {_norm(x) for x in out}]
+    return out
+
+
 def overview(conn) -> Dict[str, Any]:
     hope = hope_lines(conn)
-    tests = q(conn, "SELECT id, name, category FROM royan_lab_catalog WHERE is_active ORDER BY name")
+    tests = q(conn, "SELECT id, name, category, code, abbreviation FROM royan_lab_catalog WHERE is_active ORDER BY name")
     saved = q(conn, _SAVED)
     by_name = {s["test_name"].upper(): s for s in saved}
     by_cat = {s["catalog_id"]: s for s in saved if s["catalog_id"]}
@@ -813,7 +848,7 @@ def overview(conn) -> Dict[str, Any]:
     for t in tests:
         s = by_name.get(t["name"].upper()) or by_cat.get(t["id"])
         lines = resolve(conn, t["name"], t["id"], saved=bool(s), hope=hope.get(t["id"], []))["parameters"]
-        out.append({**t, "lines": lines, "saved_by": s and (s["saved_by"] or "the lab"), "saved_at": s and s["created_at"],
+        out.append({**t, "also": short_names(t["name"], t.get("abbreviation")), "lines": lines, "saved_by": s and (s["saved_by"] or "the lab"), "saved_at": s and s["created_at"],
                     "check": None if s else _check(t["name"])})
     return {"tests": out, "saved": sum(1 for x in out if x["saved_at"]), "to_check": sum(1 for x in out if x["check"])}
 

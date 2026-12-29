@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-29.97", title: "Lab: find TFT and E/U/Cr by their short names", roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management", "doctor"], href: "/hospital/lab",
+    body: "Lab > Result templates: searching TFT, E/U/Cr, EUCR, U&E, LFT and the other usual short names now finds the test, shown beside its full name. Both tests always had their lines; the search only looked at the full names (THYROID FUNCTION TEST (T3,T4 AND TSH), ELECTROLYTES/UREA/CREATININE). The common tests now carry their short name in the catalogue, so a doctor typing TFT finds the test to order too, and T.F.T, TFTs, U&E and Serum EUCR open with the right lines." },
   { date: "2026-12-29.96", title: "A changed lab range reaches the results already written", roles: ["lab", "lab_tech", "laboratory", "lab_senior", "admin", "management", "doctor"], href: "/hospital/lab",
     body: "Lab > Result templates: when the lab changes a test's normal range and saves, the results of that test already written, verified ones too, now show the new range, with H or L to match; the message after Save says how many. The value, the comment and the verification stay as they were, and each result keeps a note of its old range. Results brought over from the old system keep their ranges." },
   { date: "2026-12-29.95", title: "Hospital activity reads like a standard report", roles: ["admin", "management", "ops", "quality_assurance", "finance", "auditor", "receptionist", "doctor", "nurse"], href: "/reports/activity", guide: "guide:/reports/activity",

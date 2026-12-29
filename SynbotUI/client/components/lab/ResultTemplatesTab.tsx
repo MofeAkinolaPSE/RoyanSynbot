@@ -20,10 +20,14 @@ export function ResultTemplatesTab() {
   const [show, setShow] = useState<"all" | "check" | "saved">("all");
   const [open, setOpen] = useState<any | null>(null);
   const { data, isLoading, error } = useQuery<any>({ queryKey: ["lab-templates-overview"], queryFn: () => api.hospital.lab.templatesOverview(), staleTime: 60_000 });
+  // the short names count too, and the slashes and dots don't: "TFT", "eucr" and "E/U/Cr" all find their test (client, 29 Dec 2026)
   const s = search.trim().toLowerCase();
+  const bare = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const sb = bare(s);
   const rows = ((data?.tests ?? []) as any[]).filter((t) =>
     (show === "all" || (show === "check" ? t.check : t.saved_at)) &&
-    (!s || t.name.toLowerCase().includes(s) || t.lines.some((l: any) => String(l.name).toLowerCase().includes(s))));
+    (!s || t.name.toLowerCase().includes(s) || t.lines.some((l: any) => String(l.name).toLowerCase().includes(s))
+      || (!!sb && (bare(t.name).includes(sb) || (t.also ?? []).some((a: string) => bare(a).startsWith(sb))))));
   const chips: [typeof show, string, number | undefined][] = [["all", "All tests", data?.tests?.length], ["check", "To check", data?.to_check], ["saved", "Changed by the lab", data?.saved]];
 
   return (
@@ -32,7 +36,7 @@ export function ResultTemplatesTab() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
           <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-          <Input className="h-9 pl-8 text-sm" placeholder="Search a test or a line" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Input className="h-9 pl-8 text-sm" placeholder="Search a test (TFT, E/U/Cr...) or a line" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         {chips.map(([k, label, count]) => (
           <button key={k} type="button" onClick={() => setShow(k)} aria-pressed={show === k}
@@ -53,6 +57,7 @@ export function ResultTemplatesTab() {
                   <TableRow key={t.id} className="cursor-pointer" onClick={() => setOpen(t)}>
                     <TableCell className="align-top text-sm font-medium">
                       <button type="button" className="text-left hover:underline" onClick={() => setOpen(t)}>{t.name}</button>
+                      {t.also?.length > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">({t.also.join(", ")})</span>}
                     </TableCell>
                     <TableCell className="align-top text-xs text-muted-foreground">
                       {t.lines.length === 0 ? "No lines yet" : t.lines.slice(0, 6).map(brief).join("; ")}
