@@ -2,7 +2,7 @@
 MCH / OB-GYN Router — RoyanHealth / Royan Hospital
 =====================================================
 Antenatal care registration, visit records, partograph, delivery,
-newborn assessment, and immunisation scheduling.
+newborn assessment, and immunization scheduling.
 VistA Reference: Women's Health / Obstetrics module.
 
 Endpoints:
@@ -23,8 +23,8 @@ Endpoints:
   POST   /mch/delivery/{delivery_id}/newborn       – Newborn assessment
   GET    /mch/delivery/{delivery_id}/newborn       – Get newborn assessments
 
-  POST   /mch/patients/{patient_id}/immunisation   – Log immunisation dose
-  GET    /mch/patients/{patient_id}/immunisation   – Immunisation history
+  POST   /mch/patients/{patient_id}/immunisation   – Log immunization dose
+  GET    /mch/patients/{patient_id}/immunisation   – Immunization history
 """
 from __future__ import annotations
 
@@ -226,7 +226,7 @@ class ImmunisationRecord(BaseModel):
     next_due_date: Optional[str] = None
     reaction: Optional[str] = None
     notes: Optional[str] = None
-    # Item 3.1: the immunisation visit the dose was given on (default: the patient's open visit) and what it is billed as
+    # Item 3.1: the immunization visit the dose was given on (default: the patient's open visit) and what it is billed as
     # (default: the vaccine's mapped price-list item, royan_vaccine_service_map). service_id 0 = record only, no charge.
     encounter_id: Optional[int] = None
     service_id: Optional[int] = None
@@ -374,7 +374,7 @@ def _compute_immunisation_status(
     # A child with NO records at all is a different fact from a child who
     # missed doses, and conflating them is what floods this page.
     #
-    # 1,190 of 1,765 under-5s here have zero immunisation rows, and 1,042 of
+    # 1,190 of 1,765 under-5s here have zero immunization rows, and 1,042 of
     # them are aged 3-5 — so nearly the whole 38-dose schedule reads as "past
     # due" for a child whose vaccines were very likely given at a government
     # clinic and simply never recorded at Royan. Reporting that as thirty
@@ -808,7 +808,7 @@ def add_newborn_assessment(delivery_id: int, payload: NewbornAssessment, user=De
     from `sex`, mother_patient_id linking back) instead of filing the
     assessment under the mother's patient_id — the baby never had a distinct
     patient record before this, so there was nothing for a "Babies page" or
-    immunisation history to attach to.
+    immunization history to attach to.
     """
     delivery = _get_delivery(delivery_id)
     mother = db.table(TABLE_PATIENTS).select("id,last_name,hmo_provider,hmo_id").eq("id", delivery["patient_id"]).execute()
@@ -866,7 +866,7 @@ def get_newborn_assessments(delivery_id: int, user=Depends(verify_jwt)):
 
 
 # ---------------------------------------------------------------------------
-# Immunisation
+# Immunization
 # ---------------------------------------------------------------------------
 
 @router.post("/patients/{patient_id}/immunisation", status_code=201)
@@ -875,13 +875,13 @@ def log_immunisation(
     payload: ImmunisationRecord | list[ImmunisationRecord],
     user=Depends(verify_jwt),
 ):
-    """Record one or more immunisation doses for a patient in a single call
-    (client ask: "can take multiple immunisation at once")."""
+    """Record one or more immunization doses for a patient in a single call
+    (client ask: "can take multiple immunization at once")."""
     from src.fin.db import ex as _ex, q1 as _q1, tx as _tx
     from src.services import vaccines
     records = payload if isinstance(payload, list) else [payload]
     if not records:
-        raise HTTPException(status_code=422, detail="At least one immunisation record is required")
+        raise HTTPException(status_code=422, detail="At least one immunization record is required")
     if any(r.given_here_before and not r.date_given for r in records):
         raise HTTPException(status_code=422, detail="Enter the date it was given")
 
@@ -910,7 +910,7 @@ def log_immunisation(
         # child's record were never billed)
         from src.routers.queue_clinical import open_encounter_for_patient
         if charged:
-            visit, already = open_encounter_for_patient(patient_id, department="OPD", chief_complaint="Immunisation",
+            visit, already = open_encounter_for_patient(patient_id, department="OPD", chief_complaint="Immunization",
                                                         actor_sub=user.get("sub"), visit_purpose="immunisation")
             just_paper = not already and all(r.given_here_before for r in charged)
         else:
@@ -944,7 +944,7 @@ def log_immunisation(
         # one at a time: the rows do not all have the same columns
         saved = [(db.table(TABLE_IMMUNISATION).insert(row).execute().data or [row])[0] for row in rows]
     except Exception as exc:
-        logger.error("Immunisation log failed: %s", exc)
+        logger.error("Immunization log failed: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to log immunisation")
 
     stock_needed = []
@@ -971,7 +971,7 @@ def log_immunisation(
 def _close_paper_visit(encounter_id: int) -> None:
     from src.fin.db import ex as _ex, tx as _tx
     with _tx() as conn:
-        _ex(conn, """UPDATE royan_encounters SET status = 'discharged', discharge_at = now(), discharge_summary = 'Immunisation given earlier, recorded for billing'
+        _ex(conn, """UPDATE royan_encounters SET status = 'discharged', discharge_at = now(), discharge_summary = 'Immunization given earlier, recorded for billing'
                       WHERE id = %s""", (encounter_id,))
 
 
@@ -1024,7 +1024,7 @@ def charge_dose(dose_id: int, payload: DoseCharge, user=Depends(verify_jwt)):
     visit_id, already = d["encounter_id"], True
     if not visit_id:
         from src.routers.queue_clinical import open_encounter_for_patient
-        visit, already = open_encounter_for_patient(d["patient_id"], department="OPD", chief_complaint="Immunisation",
+        visit, already = open_encounter_for_patient(d["patient_id"], department="OPD", chief_complaint="Immunization",
                                                     actor_sub=user.get("sub"), visit_purpose="immunisation")
         visit_id = visit["id"]
     with _tx() as conn:
@@ -1043,7 +1043,7 @@ def get_immunisation_history(
     limit: int = Query(100, ge=1, le=500),
     user=Depends(verify_jwt),
 ):
-    """Full immunisation history for a patient."""
+    """Full immunization history for a patient."""
     result = (
         db.table(TABLE_IMMUNISATION)
         .select("*")
@@ -1124,7 +1124,7 @@ def vaccines_due(patient_id: int, user=Depends(verify_jwt)):
 
 @router.get("/immunisation-queue")
 def immunisation_queue(user=Depends(verify_jwt)):
-    """Item 3.1: today's immunisation queue - everyone the front desk checked in for "Immunisation" who is still in
+    """Item 3.1: today's immunization queue - everyone the front desk checked in for "Immunization" who is still in
     the building (baby or mother), with the last dose on record, the next dose due (or the oldest one missed) and
     what was given and billed on this visit."""
     from src.fin.db import q as _q, tx as _tx
@@ -1178,7 +1178,7 @@ def _visit_owed(conn, encounter_id: int) -> float:
 
 
 def _close_service_visit(conn, encounter_id: int, summary: str) -> None:
-    """Close an immunisation / antenatal visit: nothing may be owed. The service given is the visit's summary."""
+    """Close an immunization / antenatal visit: nothing may be owed. The service given is the visit's summary."""
     from src.fin.db import q1 as _q1
     owed = _visit_owed(conn, encounter_id)
     if owed > 0.009:
@@ -1189,13 +1189,13 @@ def _close_service_visit(conn, encounter_id: int, summary: str) -> None:
 
 @router.post("/immunisation-queue/{encounter_id}/finish")
 def finish_immunisation_visit(encounter_id: int, user=Depends(verify_jwt)):
-    """The nurse closes an immunisation visit: at least one dose recorded on it and nothing left to pay. The doses
-    given are the visit's summary - an immunisation visit has no doctor's note."""
+    """The nurse closes an immunization visit: at least one dose recorded on it and nothing left to pay. The doses
+    given are the visit's summary - an immunization visit has no doctor's note."""
     from src.fin.db import q as _q, q1 as _q1, tx as _tx
     with _tx() as conn:
         enc = _q1(conn, "SELECT id, status, visit_purpose FROM royan_encounters WHERE id=%s", (encounter_id,))
         if not enc or enc["visit_purpose"] != "immunisation":
-            raise HTTPException(status_code=404, detail="Not an immunisation visit")
+            raise HTTPException(status_code=404, detail="Not an immunization visit")
         if enc["status"] in ("discharged", "cancelled"):
             return {"ok": True, "already": True}
         doses = _q(conn, "SELECT vaccine_name, dose_number FROM royan_immunisation WHERE encounter_id=%s ORDER BY id", (encounter_id,))
@@ -1311,9 +1311,9 @@ def vaccine_billing_options(user=Depends(verify_jwt)):
 
 
 # ---------------------------------------------------------------------------
-# Client follow-up on 3.1: vaccine prices kept by the immunisation team
+# Client follow-up on 3.1: vaccine prices kept by the immunization team
 # ---------------------------------------------------------------------------
-# Who may set a vaccine's price: finance as before, and the immunisation / store staff who run the stock.
+# Who may set a vaccine's price: finance as before, and the immunization / store staff who run the stock.
 _PRICE_SETTERS = {"admin", "finance", "management", "nurse", "ops", "store", "stores", "pharmacist", "pharmacy"}
 
 
@@ -1424,8 +1424,8 @@ class BabyRegister(BaseModel):
 
 @router.post("/babies/register", status_code=201)
 def register_baby(payload: BabyRegister, user=Depends(verify_jwt)):
-    """Start a new baby directly onto the immunisation program — the
-    Immunisation page's "New Baby" entry point. Unlike add_newborn_assessment
+    """Start a new baby directly onto the immunization program — the
+    Immunization page's "New Baby" entry point. Unlike add_newborn_assessment
     (gated behind a delivery record in this system), this covers any baby
     brought in for vaccination, including ones born elsewhere. The mother
     link is mandatory, not optional — a baby record can never be created
@@ -1479,11 +1479,11 @@ def list_all_babies(
     limit: int = Query(100, ge=1, le=500),
     user=Depends(verify_jwt),
 ):
-    """Hospital-wide roster of babies in the immunisation program — powers the
-    dedicated Immunisation page (there was previously no way to browse babies
+    """Hospital-wide roster of babies in the immunization program — powers the
+    dedicated Immunization page (there was previously no way to browse babies
     without already knowing a specific patient ID). A "baby" is any patient
     linked to a mother via mother_patient_id (created through the Newborn
-    Assessment flow) OR any patient with at least one immunisation record on
+    Assessment flow) OR any patient with at least one immunization record on
     file (covers a pediatric patient registered directly, without an ANC/
     delivery record in this system)."""
     linked = db.table(TABLE_PATIENTS).select("id").is_("mother_patient_id", "not_null").execute()
@@ -1587,7 +1587,7 @@ _MCH_DEPT = "(obstet|gyn|mch|matern|antenat)"
 @router.get("/stats")
 def mch_stats(user=Depends(verify_jwt)):
     """Summary counts for MCH dashboard. Counted in the database (it used to pull every ANC, delivery
-    and immunisation row into Python) and held for a minute, since every MCH page load asks for it."""
+    and immunization row into Python) and held for a minute, since every MCH page load asks for it."""
     import time
     from src.fin.db import q, tx
     hit = _STATS_CACHE.get("v")

@@ -646,7 +646,7 @@ def stock_status(conn, entity_id: str, department: Optional[str] = None) -> List
     (hospital.load_pharmacy_opening_stock) - so the shelf columns are the stock position. After
     go-live the two should agree; `difference` (books less shelves, at cost) is what to explain.
 
-    A department store (lab, immunisation...) reads the same way: its shelf is royan_department_stock, its books the
+    A department store (lab, immunization...) reads the same way: its shelf is royan_department_stock, its books the
     products of that department once the store has been counted and put in the books.
 
     Both sides count only what is in date (client, 18 Dec 2026): expired batches are history (batch_list, expired=True)."""

@@ -100,7 +100,7 @@ def find_bills(conn, *, term: Optional[str] = None, clinic: Optional[str] = None
 def where_seen(row: Dict[str, Any]) -> Optional[str]:
     if row.get("clinic_specialty"):
         return f"{row['clinic_specialty']} clinic"
-    return {"immunisation": "Immunisation", "antenatal": "Antenatal clinic", "specialist": "Specialist clinic", "procedure": "Procedure",
+    return {"immunisation": "Immunization", "antenatal": "Antenatal clinic", "specialist": "Specialist clinic", "procedure": "Procedure",
             "lab": "Lab only", "scan": "Scan only", "investigation": "Tests only", "pharmacy": "Medicines only"}.get(row.get("visit_purpose") or "")
 
 
@@ -225,7 +225,7 @@ def waiting(conn, *, term: Optional[str] = None, clinic: Optional[str] = None, l
             -- a lab / scan-only visit with nothing chosen yet: the cashier picks the tests (11 Dec 2026)
             OR (c.visit_purpose IN ('lab', 'scan', 'investigation', 'pharmacy') AND c.status <> 'discharged'
                 AND NOT EXISTS (SELECT 1 FROM royan_billing b WHERE b.encounter_id = c.id))
-            -- an immunisation visit with no vaccine chosen: the patient pays for the vaccine, then is given it (17 Dec 2026)
+            -- an immunization visit with no vaccine chosen: the patient pays for the vaccine, then is given it (17 Dec 2026)
             OR (c.visit_purpose = 'immunisation' AND c.status <> 'discharged'
                 AND NOT EXISTS (SELECT 1 FROM royan_immunisation d WHERE d.encounter_id = c.id)
                 AND NOT EXISTS (SELECT 1 FROM royan_bill_items bi JOIN royan_billing b ON b.id = bi.billing_id

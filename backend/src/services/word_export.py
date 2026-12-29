@@ -7,6 +7,10 @@ and the old builder had no tables - each row came out as a line of "| a | b | c 
   * headings use Word's heading styles (so the navigation pane and a table of contents work), lists are real lists,
     a paragraph's wrapped lines stay one paragraph, block quotes are indented, **bold** / *italic* / _italic_ render;
   * every page has the hospital's letterhead and "Page n of m".
+Standard-report layout (client, 29 Dec 2026: "make it look like a standard report... the company logo, like it's on the
+letterhead"): the logo, name, address and phones of Settings › Hospital identity at the top of every page; a title block;
+headings with a rule; tables with the hospital's colour on the header row and light lines; months written out ("Jan
+2026", not "2026-01") and thousands with commas; key figures as boxes; charts as pictures.
 
 `markdown_docx` renders a report's text; `Doc` builds a document directly (the activity report, with no AI writing).
 """
@@ -32,6 +36,9 @@ GREEN = RGBColor(0x2D, 0x6A, 0x4F)
 MUTED = RGBColor(0x6B, 0x72, 0x80)
 HEAD_FILL = "DCE6F0"
 BAND_FILL = "F5F7FA"
+LINE = "D1D5DB"
+_MONTH = re.compile(r"^(\d{4})-(\d{2})$")
+_PLAIN_INT = re.compile(r"^-?\d{4,}$")
 _NUM = re.compile(r"^[\s(₦$£€-]*[-+]?[\d,]+(\.\d+)?\s*(%|[kKmMbB])?\)?\s*$")
 
 
@@ -74,6 +81,72 @@ def _widths(tbl, emus: Sequence[int]) -> None:
     for row in tbl.rows:
         for cell, w in zip(row.cells, emus):
             cell.width = w
+
+
+def _letterhead() -> dict:
+    """The main company's letterhead (Settings › Hospital identity): name, address, phones, logo bytes, colour."""
+    out = {"name": client_name(), "address": "", "contacts": [], "logo": None, "colour": None}
+    try:
+        from src.services import companies
+        c = companies.letterhead(None)
+        out.update(name=c.get("letterhead_name") or c.get("name") or out["name"], address=c.get("address") or "",
+                   contacts=list(c.get("contacts") or []), colour=c.get("colour"))
+        logo = str(c.get("logo") or "")
+        if logo.startswith("data:image/") and "," in logo:
+            import base64
+            out["logo"] = base64.b64decode(logo.split(",", 1)[1])
+        elif logo.startswith("/"):
+            import os
+            path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", os.path.basename(logo))
+            if os.path.isfile(path):
+                out["logo"] = open(path, "rb").read()
+    except Exception:
+        pass
+    return out
+
+
+def _rgb(hex_colour: Optional[str], fallback: RGBColor) -> RGBColor:
+    h = str(hex_colour or "").lstrip("#")
+    return RGBColor.from_string(h.upper()) if re.fullmatch(r"[0-9A-Fa-f]{6}", h) else fallback
+
+
+def _borders(tbl, inside_h: bool = True, colour: str = LINE, outer: bool = True) -> None:
+    """Light horizontal lines only (a standard report table), no vertical grid."""
+    tbl_pr = tbl._tbl.tblPr
+    for old in tbl_pr.findall(qn("w:tblBorders")):
+        tbl_pr.remove(old)
+    b = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        el = OxmlElement(f"w:{edge}")
+        on = (edge in ("top", "bottom") and outer) or (edge == "insideH" and inside_h)
+        el.set(qn("w:val"), "single" if on else "nil")
+        if on:
+            el.set(qn("w:sz"), "6" if edge != "insideH" else "4")
+            el.set(qn("w:color"), colour)
+        b.append(el)
+    tbl_pr.append(b)
+
+
+def _cell_margins(tbl, top: int = 50, bottom: int = 50, side: int = 90) -> None:
+    tbl_pr = tbl._tbl.tblPr
+    m = OxmlElement("w:tblCellMar")
+    for edge, v in (("top", top), ("bottom", bottom), ("left", side), ("right", side)):
+        el = OxmlElement(f"w:{edge}")
+        el.set(qn("w:w"), str(v))
+        el.set(qn("w:type"), "dxa")
+        m.append(el)
+    tbl_pr.append(m)
+
+
+def tidy_cell(v: Any, header: str = "") -> str:
+    """A figure as a reader expects it: "2026-01" -> "Jan 2026", 3295 -> "3,295" (not in a Year column)."""
+    t = "" if v is None else str(v).strip()
+    m = _MONTH.match(t)
+    if m and 1 <= int(m.group(2)) <= 12:
+        return dt.date(int(m.group(1)), int(m.group(2)), 1).strftime("%b %Y")
+    if _PLAIN_INT.match(t) and header.strip().lower() not in ("year", "yr", "code", "number", "no", "no."):
+        return f"{int(t):,}"
+    return t
 
 
 def _field(paragraph, code: str) -> None:
@@ -153,13 +226,44 @@ class Doc:
             h.paragraph_format.space_after = Pt(4)
             h.paragraph_format.keep_with_next = True
 
-        # letterhead and page numbers on every page
-        hp = s.header.paragraphs[0]
-        hp.text = ""
-        runs(hp, client_name().upper(), size=9, color=ACCENT, bold=True)
+        # the letterhead on every page: logo, name, address and phones, then a rule (Settings › Hospital identity)
+        lh = _letterhead()
+        self.accent = _rgb(lh["colour"], ACCENT)
+        self.fill = str(lh["colour"] or "#1E3A5F").lstrip("#").upper()
+        for name in ("Title", "Heading 1", "Heading 2", "Heading 3"):
+            st[name].font.color.rgb = self.accent
+        hdr = s.header
+        hdr.paragraphs[0].text = ""
+        ht = hdr.add_table(rows=1, cols=2, width=self.width)
+        _borders(ht, inside_h=False, outer=False)
+        lc, rc = ht.rows[0].cells
+        logo_w = Cm(2.0)
+        if lh["logo"]:
+            try:
+                lc.paragraphs[0].add_run().add_picture(io.BytesIO(lh["logo"]), width=Cm(1.6))
+            except Exception:
+                logo_w = Cm(0.2)
+        else:
+            logo_w = Cm(0.2)
+        _widths(ht, [int(logo_w), int(self.width - logo_w)])
+        p = rc.paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        p.paragraph_format.space_after = Pt(0)
+        runs(p, str(lh["name"]).upper(), size=13, color=self.accent, bold=True)
+        for line in ([lh["address"]] if lh["address"] else []) + ([" · ".join(lh["contacts"][:3])] if lh["contacts"] else []):
+            q = rc.add_paragraph()
+            q.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            q.paragraph_format.space_after = Pt(0)
+            runs(q, line, size=8, color=MUTED)
         if kind:
-            runs(hp, f"   ·   {kind}", size=8, color=MUTED)
-        self._rule(hp)
+            q = rc.add_paragraph()
+            q.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            q.paragraph_format.space_after = Pt(0)
+            runs(q, kind, size=8, color=self.accent, bold=True)
+        hp = hdr.add_paragraph()
+        hp.paragraph_format.space_after = Pt(0)
+        self._rule(hp, self.fill, 12)
+        s.top_margin = Cm(3.6 if lh["logo"] or lh["address"] else 2.4)
         self.doc.styles["Footer"].font.size = Pt(8)
         self.doc.styles["Footer"].font.color.rgb = MUTED
         fp = s.footer.paragraphs[0]
@@ -170,30 +274,92 @@ class Doc:
         _field(fp, "NUMPAGES")
 
         t = self.doc.add_paragraph(style="Title")
-        runs(t, title, size=20, color=ACCENT, bold=True)
+        t.paragraph_format.space_after = Pt(2)
+        runs(t, title, size=20, color=self.accent, bold=True)
         if subtitle:
             p = self.doc.add_paragraph()
-            runs(p, subtitle, size=10, color=MUTED)
+            p.paragraph_format.space_after = Pt(2)
+            runs(p, subtitle, size=10.5, color=INK)
         p = self.doc.add_paragraph()
-        runs(p, f"Prepared {dt.datetime.now():%d %B %Y}", size=8.5, color=MUTED)
+        runs(p, f"Prepared {dt.datetime.now():%d %B %Y} · {lh['name'].title() if lh['name'].isupper() else lh['name']}", size=8.5, color=MUTED)
+        self._rule(p, self.fill, 8)
 
     @staticmethod
-    def _rule(paragraph) -> None:
+    def _rule(paragraph, colour: str = "9CA3AF", size: int = 6) -> None:
         p_pr = paragraph._p.get_or_add_pPr()
         bdr = OxmlElement("w:pBdr")
         bottom = OxmlElement("w:bottom")
-        for k, v in (("w:val", "single"), ("w:sz", "6"), ("w:space", "4"), ("w:color", "9CA3AF")):
+        for k, v in (("w:val", "single"), ("w:sz", str(size)), ("w:space", "4"), ("w:color", colour)):
             bottom.set(qn(k), v)
         bdr.append(bottom)
         p_pr.append(bdr)
 
     # blocks ---------------------------------------------------------------
     def heading(self, text: str, level: int = 1) -> None:
-        self.doc.add_heading(re.sub(r"[*_`]", "", text).strip(), level=min(max(level, 1), 4))
+        h = self.doc.add_heading(re.sub(r"[*_`]", "", text).strip(), level=min(max(level, 1), 4))
+        if level <= 2:          # a section of the report: a rule in the hospital's colour under its title
+            self._rule(h, self.fill, 8 if level == 1 else 4)
+
+    def tiles(self, items: Sequence[Sequence[Any]], per_row: int = 4) -> None:
+        """Key figures as boxes: the number large, its name under it (and a line of context)."""
+        items = list(items)
+        if not items:
+            return
+        rows = (len(items) + per_row - 1) // per_row
+        tbl = self.doc.add_table(rows=rows, cols=per_row)
+        tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        _borders(tbl, inside_h=False, outer=False)
+        _cell_margins(tbl, 90, 90, 110)
+        for i in range(rows * per_row):
+            cell = tbl.cell(*divmod(i, per_row))
+            cell.text = ""
+            if i >= len(items):
+                continue
+            label, value, *rest = list(items[i]) + [None]
+            _shade(cell, "EEF2F7")
+            p = cell.paragraphs[0]
+            p.paragraph_format.space_after = Pt(0)
+            runs(p, str(value), size=17, color=self.accent, bold=True)
+            q = cell.add_paragraph()
+            q.paragraph_format.space_after = Pt(0)
+            runs(q, str(label), size=8.5, color=INK, bold=True)
+            if rest and rest[0]:
+                r = cell.add_paragraph()
+                r.paragraph_format.space_after = Pt(0)
+                runs(r, str(rest[0]), size=7.5, color=MUTED)
+        _widths(tbl, [int(self.width / per_row)] * per_row)
+        self.doc.add_paragraph().paragraph_format.space_after = Pt(2)
+
+    def image(self, png: bytes, width_cm: Optional[float] = None, caption: Optional[str] = None) -> None:
+        p = self.doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.keep_with_next = bool(caption)
+        p.add_run().add_picture(io.BytesIO(png), width=Cm(width_cm) if width_cm else self.width)
+        if caption:
+            self.note(caption)
+
+    panel = False      # inside the Executive Summary: its text sits in a shaded panel with a bar in the hospital's colour
+
+    def _panelled(self, p) -> None:
+        if not self.panel:
+            return
+        p_pr = p._p.get_or_add_pPr()
+        shd = OxmlElement("w:shd")
+        for k, v in (("w:val", "clear"), ("w:color", "auto"), ("w:fill", "EEF2F7")):
+            shd.set(qn(k), v)
+        bdr = OxmlElement("w:pBdr")
+        left = OxmlElement("w:left")
+        for k, v in (("w:val", "single"), ("w:sz", "24"), ("w:space", "8"), ("w:color", self.fill)):
+            left.set(qn(k), v)
+        bdr.append(left)
+        p_pr.append(bdr)
+        p_pr.append(shd)
+        p.paragraph_format.left_indent = Cm(0.3)
 
     def paragraph(self, text: str, size: float = 10.5, color: Optional[RGBColor] = None, italic: bool = False) -> None:
         p = self.doc.add_paragraph()
         runs(p, f"_{text}_" if italic and text else text, size=size, color=color)
+        self._panelled(p)
 
     def note(self, text: str) -> None:
         self.paragraph(text, size=8.5, color=MUTED)
@@ -205,6 +371,7 @@ class Doc:
         p = self.doc.add_paragraph(style=style)
         p.paragraph_format.space_after = Pt(2)
         runs(p, text)
+        self._panelled(p)
 
     def quote(self, text: str) -> None:
         p = self.doc.add_paragraph()
@@ -252,17 +419,19 @@ class Doc:
             widths = [1.0 if numeric[i] else min(3.5, max(1.6, max((len(cell_of(r, i)) for r in rows), default=8) / 9))
                       for i in range(len(cols))]
         tbl = self.doc.add_table(rows=1, cols=len(cols))
-        tbl.style = "Table Grid"
         tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        _borders(tbl)
+        _cell_margins(tbl)
         hdr = tbl.rows[0]
         _repeat_header(hdr)
         for i, c in enumerate(cols):
             cell = hdr.cells[i]
             cell.text = ""
-            _shade(cell, HEAD_FILL)
+            _shade(cell, self.fill)
             p = cell.paragraphs[0]
+            p.paragraph_format.space_after = Pt(0)
             p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[i] and i else WD_ALIGN_PARAGRAPH.LEFT
-            runs(p, c, size=size, bold=True, color=ACCENT)
+            runs(p, c, size=size, bold=True, color=RGBColor(0xFF, 0xFF, 0xFF))
         for n, r in enumerate(rows):
             row = tbl.add_row()
             _no_split(row)
@@ -271,12 +440,14 @@ class Doc:
                 v = r[i] if i < len(r) else ""
                 cell = row.cells[i]
                 cell.text = ""
-                if n % 2 == 1 and not last:
+                if last:
+                    _shade(cell, HEAD_FILL)
+                elif n % 2 == 1:
                     _shade(cell, BAND_FILL)
                 p = cell.paragraphs[0]
                 p.paragraph_format.space_after = Pt(0)
                 p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric[i] and i else WD_ALIGN_PARAGRAPH.LEFT
-                runs(p, "" if v is None else str(v), size=size, bold=last)
+                runs(p, "" if v is None else str(v), size=size, bold=last or None)
         _widths(tbl, [int(self.width * w / sum(widths[:len(cols)])) for w in widths[:len(cols)]])
         self.doc.add_paragraph().paragraph_format.space_after = Pt(2)
 
@@ -307,7 +478,9 @@ class Doc:
                 cells = [[c.strip() for c in b.strip("|").split("|")] for b in block]
                 cells = [c for c in cells if not all(re.fullmatch(r":?-{2,}:?", x or "-") for x in c)]
                 if cells:
-                    self.table(cells[0], cells[1:])
+                    head, body = cells[0], [[tidy_cell(v, cells[0][j] if j < len(cells[0]) else "") for j, v in enumerate(r)] for r in cells[1:]]
+                    total = bool(body) and re.match(r"^\**\s*(total|all|grand total)\b", body[-1][0] or "", re.I) is not None
+                    self.table(head, body, total_row=total)
                 continue
             m = re.match(r"^(#{1,6})\s+(.*)$", s)
             if m:
@@ -315,6 +488,7 @@ class Doc:
                 level = len(m.group(1))
                 if not (level == 1 and skip_title and m.group(2).strip() == skip_title.strip()):
                     self.heading(m.group(2), level)
+                    self.panel = level <= 2 and re.sub(r"[*_`]", "", m.group(2)).strip().lower() == "executive summary"
                 i += 1; continue
             if re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", s):
                 flush(); self.rule(); i += 1; continue

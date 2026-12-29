@@ -99,7 +99,7 @@ interface UnbilledEncounter {
   pay_after_care?: boolean;
 }
 
-const CLINICS = [["", "Every clinic"], ["specialist", "Specialist clinics (all)"], ["immunisation", "Immunisation"], ["antenatal", "Antenatal"], ["lab_pharmacy", "Lab or medicines only"]];
+const CLINICS = [["", "Every clinic"], ["specialist", "Specialist clinics (all)"], ["immunisation", "Immunization"], ["antenatal", "Antenatal"], ["lab_pharmacy", "Lab or medicines only"]];
 
 // ─── Component ────────────────────────────────────────────────────────────────
 /** The hospital's Billing & Cashier; with `scancare`, the same page for Scancare's own bills (client, 17 Dec 2026); with

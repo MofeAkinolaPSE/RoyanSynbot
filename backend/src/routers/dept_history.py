@@ -1,6 +1,6 @@
 """Every department's history, and what happened around each entry (client, 17 Dec 2026).
 
-    /clinical/history/{dept}                       pharmacy, lab, radiology, theatre, immunisation, clinics: newest first
+    /clinical/history/{dept}                       pharmacy, lab, radiology, theatre, immunization, clinics: newest first
     /clinical/history/patient/{patient_id}/orders  what Hope's doctors ordered for a patient (drug, days, doctor)
 
 Ten years came over from Hope beside what is done in Roy. Each row carries its patient and visit, so the screen opens the

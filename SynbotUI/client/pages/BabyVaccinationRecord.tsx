@@ -87,7 +87,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export default function BabyVaccinationRecord() {
   const { patientId } = useParams<{ patientId: string }>();
-  // Opened from today's immunisation queue: the doses are given (and billed) on that visit.
+  // Opened from today's immunization queue: the doses are given (and billed) on that visit.
   const encounterId = new URLSearchParams(useLocation().search).get("encounter") || undefined;
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -162,7 +162,7 @@ export default function BabyVaccinationRecord() {
     onSuccess: (res: any) => {
       const b = res?.bill;
       toast({
-        title: `${res?.count ?? "Immunisation"} dose(s) recorded`,
+        title: `${res?.count ?? "Immunization"} dose(s) recorded`,
         description: b?.bill ? `Bill ${b.bill.bill_number}: ₦${Number(b.bill.patient_balance ?? 0).toLocaleString()} to pay at the cashier`
           : b?.error ? b.error : undefined,
       });
@@ -236,7 +236,7 @@ export default function BabyVaccinationRecord() {
       <div className="p-6 text-center text-muted-foreground">
         Patient not found.
         <div className="mt-3">
-          <BackButton fallback="/hospital/immunisation" variant="outline">Back to Immunisation</BackButton>
+          <BackButton fallback="/hospital/immunisation" variant="outline">Back to Immunization</BackButton>
         </div>
       </div>
     );

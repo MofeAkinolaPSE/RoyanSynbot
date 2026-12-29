@@ -37,7 +37,7 @@ export default function BooksStock() {
   // "Adjust" on a stock row opens the adjustment form already on that product (and batch)
   const [prefill, setPrefill] = useState<{ product: Dict; batch?: Dict | null } | null>(null);
   const adjustFor = (product: Dict, batch?: Dict | null) => { setPrefill({ product, batch }); open("new", "adjustment"); };
-  // one department for every tab: Pharmacy, Laboratory, Immunisation, Urology, Ward, Theatre...
+  // one department for every tab: Pharmacy, Laboratory, Immunization, Urology, Ward, Theatre...
   const dept = params.get("dept") ?? "PHARMACY";
   const setDept = (d: string) => open("dept", d === "PHARMACY" ? null : d);
   const [storeItem, setStoreItem] = useState<Dict | null>(null);

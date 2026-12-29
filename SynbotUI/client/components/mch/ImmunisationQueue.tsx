@@ -1,9 +1,9 @@
 /**
- * Item 3.1: today's immunisation queue.
+ * Item 3.1: today's immunization queue.
  *
- * Everyone the front desk checked in for "Immunisation" (baby or mother) who is still in the building, with the last
+ * Everyone the front desk checked in for "Immunization" (baby or mother) who is still in the building, with the last
  * dose on record and the dose due next (or the oldest one missed). "Open record" opens the child's vaccination card
- * for this visit: the nurse ticks the doses given, each is billed on the visit and comes off the immunisation store.
+ * for this visit: the nurse ticks the doses given, each is billed on the visit and comes off the immunization store.
  * Once paid, "Finish" closes the visit.
  */
 import { payerWords } from "@/components/shared/PayerTag";
@@ -45,7 +45,7 @@ export function ImmunisationQueue() {
     <Card className="border-primary/30">
       <CardHeader className="flex-row items-center gap-2 space-y-0 pb-2">
         <Syringe className="h-4 w-4 text-primary" />
-        <CardTitle className="text-sm" data-tour-id="immunisation-queue">Today's immunisation queue</CardTitle>
+        <CardTitle className="text-sm" data-tour-id="immunisation-queue">Today's immunization queue</CardTitle>
         <span className="text-xs text-muted-foreground">checked in at the front desk</span>
         <Badge variant="outline" className="ml-auto text-xs">{rows.length}</Badge>
       </CardHeader>
@@ -53,7 +53,7 @@ export function ImmunisationQueue() {
         <StockNeeded department="IMMUNISATION" items={q.data?.stock_needed ?? []} />
         {q.isLoading && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading…</p>}
         {!q.isLoading && rows.length === 0 && (
-          <p className="text-xs text-muted-foreground">Nobody is waiting. Patients appear here when the front desk checks them in for "Immunisation".</p>
+          <p className="text-xs text-muted-foreground">Nobody is waiting. Patients appear here when the front desk checks them in for "Immunization".</p>
         )}
         {rows.map((r) => {
           const due = r.oldest_overdue ?? r.next_due;

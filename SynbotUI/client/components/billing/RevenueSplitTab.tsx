@@ -25,7 +25,7 @@ const C_PRIVATE = "#6366f1";
  *
  * The bar per row is deliberately a share, not a chart: the question is what
  * proportion of each service line a payer funds, and Radiology at 8% versus
- * Immunisation at 48% is legible instantly that way.
+ * Immunization at 48% is legible instantly that way.
  */
 const naira = (v: any) => `₦${Number(v ?? 0).toLocaleString()}`;
 

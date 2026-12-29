@@ -127,7 +127,7 @@ const GUIDES: Record<string, PageGuide> = {
     s("Change HMO", "When the patient has moved to another HMO, or has none on file: choose HMO / Insurance, then Change HMO. It can also be done from Edit on the patient's page. The new HMO's prices and cover apply from then."),
     s("Card expired", "A card lasts 3 years for patients who pay for themselves. When it is out, or runs out in the next 60 days, Roy says so under the patient's name. Press Renew card, type the new card number, and the fee goes on the bill for this visit.", "Renew card", LOOK),
     s("New patient", "Only when the search finds nobody. Fill in the form and the card number; they then come back here for the visit.", "New patient"),
-    s("Why they have come", "General consultation, Specialist clinic, Antenatal, Immunisation, Dressing (then major or minor), Procedure, Lab test only, Scan only, or Other visit (no charge). The Consultation search also finds circumcision and dressings. The fee follows what you choose and shows before the ticket is issued.", { anchor: "frontdesk-visit-type" }),
+    s("Why they have come", "General consultation, Specialist clinic, Antenatal, Immunization, Dressing (then major or minor), Procedure, Lab test only, Scan only, or Other visit (no charge). The Consultation search also finds circumcision and dressings. The fee follows what you choose and shows before the ticket is issued.", { anchor: "frontdesk-visit-type" }),
     s("Who pays", "Private, Monthly billing, HMO / Insurance or RHS (Staff). What you choose here shows on every queue: the lab, Scancare, the pharmacy and the doctor. Change who pays corrects it. For an HMO patient the fee becomes that HMO's agreed price, and What the HMO covers tells you if a service is not covered, so the patient knows before they go in.", "Payer"),
     s("Leave off the registration fee", "Roy adds the registration fee for a patient it has not seen before. If they registered long ago or should not pay it, tick Do not charge the registration fee, under the bill. The total drops and the consultation stays. Your name is kept with it. The tick only shows when the fee would be charged.", { anchor: "no-registration-fee" }),
     s("Pay privately for this visit", "An HMO patient whose HMO does not cover it, or who would rather pay: never register them again. When Roy says they are already on a visit, or on the ticket just issued, press Pay privately for this visit. The HMO stays on file and bills not paid yet are raised again at the patient's price. Bill the HMO for this visit switches back.", { anchor: "visit-pay-privately" }),
@@ -251,11 +251,11 @@ const GUIDES: Record<string, PageGuide> = {
   ] },
   "/hospital/billing": { title: "Billing & Cashier", summary: "Take payments, gather an inpatient's bill, correct, claim and close the day.", steps: [
     s("The numbers", "What is owed, and bills pending, part paid or in dispute.", "Total Outstanding"),
-    s("Find a patient", "Type a name, hospital number, card number, phone, ticket or bill number. It looks in every bill, paid ones too, and says if a visit is still waiting for its bill. Beside it, choose a clinic: specialist, immunisation or antenatal.", { anchor: "billing-search" }),
+    s("Find a patient", "Type a name, hospital number, card number, phone, ticket or bill number. It looks in every bill, paid ones too, and says if a visit is still waiting for its bill. Beside it, choose a clinic: specialist, immunization or antenatal.", { anchor: "billing-search" }),
     tab("Bills", "One record for each visit, even when it was billed in parts: who it is and where they were seen, what is on it, what is owed and paid, and whether the HMO claims form is signed. Receive puts the unpaid parts on one bill first. Invoice prints the whole visit."),
     s("Given or not", "A green tick beside a service means the patient has had it. An empty circle means not yet. 1 of 2 given counts them.", "table:On the bill"),
     s("The claims form", "Not signed means the HMO patient has still to sign. Press Claims form to open it for signing.", "table:Claims form"),
-    s("Make a bill", "For any patient: choose the tests, medicines, vaccines or services. Tests, medicines and vaccines send the patient to the lab, the pharmacy or the immunisation nurse. Other services alone make a bill and nothing else, such as a charge that was missed. Clinics that add their own services send them here by themselves.", "Make a bill"),
+    s("Make a bill", "For any patient: choose the tests, medicines, vaccines or services. Tests, medicines and vaccines send the patient to the lab, the pharmacy or the immunization nurse. Other services alone make a bill and nothing else, such as a charge that was missed. Clinics that add their own services send them here by themselves.", "Make a bill"),
     s("Edit a bill", "Open the bill and press Edit bill. Type over any name, quantity or price, take a line off, or add any service from the price list or typed. What you take off is either not charged at all, or billed later. If money was taken, give the reason: the receipt is voided, then you receive the right amount again.", "table:Patient Due"),
     s("The patient card", "Receive shows what is on the patient's card and what is left after the bill. Pay from the card takes it from there. The invoice and the receipt show it too.", "table:Patient Due"),
     s("Take a payment", "Receive opens the bill with the amount filled in. Choose Full payment, Only some items or Part payment, then Cash, POS, Transfer or Cheque. For a cheque, type its number and the bank on it.", "table:Patient Due"),
@@ -285,6 +285,14 @@ const GUIDES: Record<string, PageGuide> = {
     tab("Awaiting Generation", "Scans with no Scancare bill yet. Press Bill study, then take the payment under Bills. If the order only says X-RAY, press Choose and bill and pick the study that was done."),
     tab("Daily sales report", "Everything sold and received on a day: each client, service, payer and who sent them, with cash, POS and transfer totals. Choose the day or a range, then Print or Download for Excel."),
     tab("End of day", "Your takings split into Cash, POS and Transfer. Count them and press Submit my count. Accounts then review it."),
+  ] },
+  // Hospital activity, laid out as a standard report (client, 29 Dec 2026)
+  "/reports/activity": { title: "Hospital activity", summary: "How many, by payer, for a month, a year or any dates: numbers only, no names. The figures medical records returns, and the hospital's activity report.", steps: [
+    s("Choose the period", "A month, a whole year (the year so far for this one), or any dates; then All payers or one payer.", { anchor: "activity-period" }),
+    s("The key figures and the chart", "Visits and patients seen, new patients, consultations, admissions, deliveries (with caesarean sections), antenatal bookings, surgeries and immunized; then visits month by month by payer."),
+    s("Month by month", "The first box: each key figure month by month, the monthly returns the medical records office files (visits, new patients, admissions, deliveries, caesarean sections, immunized...). Open it, then Print or CSV it alone.", { anchor: "activity-months" }),
+    s("The boxes", "Attendance, departments, diagnoses, maternity, surgeries and immunizations, each folded with its first figures showing. Press one to open it; Open all opens every box. Each box has its own Print and CSV, so Attendance can be printed or sent to a spreadsheet alone. Click a row for its twelve months; that panel prints and downloads too."),
+    s("Print, CSV, Word", "Print at the top prints the whole report on the letterhead (logo, address, the key figures, the chart, every table). CSV is every table for a spreadsheet. Word is the same report as a Word document, already laid out: nothing to make bold or fix.", { anchor: "activity-actions" }),
   ] },
   // The Urology department (client, 22 Dec 2026)
   "/urology": { title: "Urology", summary: "The urology desk: today's patients, with urology's money and the stents and follow-ups one press away.", steps: [
@@ -356,8 +364,8 @@ const GUIDES: Record<string, PageGuide> = {
     s("Delivery and the baby", "Record delivery on her panel, then Add the baby. That opens the child's own record, joined to the mother's.", "table:G/P"),
     tab("Deliveries", "Every delivery by year, with how the baby was born. Press one to open it."),
   ] },
-  "/hospital/immunisation": { title: "Immunisation", summary: "Today's children, the doses due, and the vaccine prices.", steps: [
-    s("Today's immunisation queue", "Everyone checked in for a vaccine: the last dose, the one due next and what is owed. Open record opens the child's card.", { anchor: "immunisation-queue" }),
+  "/hospital/immunisation": { title: "Immunization", summary: "Today's children, the doses due, and the vaccine prices.", steps: [
+    s("Today's immunization queue", "Everyone checked in for a vaccine: the last dose, the one due next and what is owed. Open record opens the child's card.", { anchor: "immunisation-queue" }),
     s("Pay, then give", "The cashier takes the payment for the vaccine chosen. Here it then says paid, give it. An HMO patient's goes on the HMO bill.", { anchor: "immunisation-queue" }),
     s("Giving a dose", "Open record, then Give now. It comes off the vaccine store and is tied to the payment.", { anchor: "immunisation-queue" }),
     s("A dose given before", "Given here before: put the date, and Roy looks for the payment. If there is none it goes to the cashier. Given elsewhere: for the card only, nothing to pay. The Dose Log shows paid or to pay for every dose.", { anchor: "immunisation-queue" }),

@@ -70,3 +70,27 @@ def test_a_critical_result_raises_an_alert(conn, ordered):
     _bill_and_pay(ordered); _to_bench(ordered)
     out = lab.record_result(ordered["order"], _result("5.2", critical=True), ordered["lab"])
     assert out["result"]["is_critical"] and out["alert"]
+
+
+def test_a_new_range_reaches_results_already_written_and_verified(conn, ordered):
+    """The lab scientist changes Hb's range: the result already written and verified shows it, with H / L to match,
+    and keeps a note of its old range (client, 29 Dec 2026)."""
+    import json
+    _bill_and_pay(ordered); _to_bench(ordered)
+    lab.record_result(ordered["order"], _result("11.0"), ordered["lab"])
+    rid = q1(conn, "SELECT id FROM royan_lab_results WHERE lab_order_id = %s", (ordered["order"],))["id"]
+    analytes = [{"name": "Haemoglobin", "observed_value": "11.0", "unit": "g/dL", "reference_range": "10 - 15", "is_abnormal": False},
+                {"name": "WBC", "observed_value": "6", "unit": "x10^9/L", "reference_range": "4 - 11", "is_abnormal": False}]
+    conn.cursor().execute("UPDATE royan_lab_results SET result_data = result_data || %s::jsonb, interpretation = 'normal' WHERE id = %s",
+                          (json.dumps({"analytes": analytes}), rid))
+    test = q1(conn, "SELECT test_name FROM royan_lab_orders WHERE id = %s", (ordered["order"],))["test_name"]
+    out = lab.create_lab_template(lab.LabTemplateCreate(test_name=test, analytes=[
+        lab.AnalyteDef(name="Haemoglobin", unit="g/dL", normal_low=11.5, normal_high=16.5),
+        lab.AnalyteDef(name="WBC", unit="x10^9/L", reference_range="4 - 11")]), ordered["lab"])
+    assert out["past_results_updated"] == 1
+    r = q1(conn, "SELECT result_data, interpretation FROM royan_lab_results WHERE id = %s", (rid,))
+    hb, wbc = r["result_data"]["analytes"]
+    assert hb["reference_range"] == "11.5 - 16.5" and hb["is_abnormal"] is True       # 11.0 is now below the range
+    assert wbc["reference_range"] == "4 - 11" and wbc["is_abnormal"] is False         # unchanged line left alone
+    assert r["interpretation"] == "abnormal"
+    assert r["result_data"]["range_updates"][-1]["was"] == {"Haemoglobin": "10 - 15"}

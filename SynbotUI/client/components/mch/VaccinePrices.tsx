@@ -1,5 +1,5 @@
 /**
- * Vaccine prices, kept by the immunisation team (client follow-up on 3.1).
+ * Vaccine prices, kept by the immunization team (client follow-up on 3.1).
  *
  * Every vaccine on the schedule, what it is billed as and its price. A vaccine with no price is recorded but not
  * charged, so those are listed first. Setting a price changes the price-list item for every patient from now on
@@ -58,7 +58,7 @@ export function VaccinePrices({ defaultOpen = false }: { defaultOpen?: boolean }
       {open && (
         <CardContent className="space-y-1.5 pt-0">
           {q.isLoading && <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading…</p>}
-          {!canEdit && !q.isLoading && <p className="text-xs text-muted-foreground">Ask finance or the immunisation lead to change a price.</p>}
+          {!canEdit && !q.isLoading && <p className="text-xs text-muted-foreground">Ask finance or the immunization lead to change a price.</p>}
           {rows.map((r) => {
             const d = draft[r.vaccine_name];
             const changed = d !== undefined && d !== "" && Number(d) !== Number(r.price ?? 0);

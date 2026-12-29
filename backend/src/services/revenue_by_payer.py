@@ -28,7 +28,7 @@ _DEPT = """CASE
     WHEN {x} ~ 'ROOM|WARD|BED|ADMI' THEN 'Ward (room and bed)'
     WHEN {x} ~ 'CONSULT' THEN 'Consultation'
     WHEN {x} ~ 'SURG|THEAT|PROCED|ANAES' THEN 'Surgery and procedures'
-    WHEN {x} ~ 'IMMUN|VACC' THEN 'Immunisation'
+    WHEN {x} ~ 'IMMUN|VACC' THEN 'Immunization'
     WHEN {x} ~ 'MANDATORY|REGIST' THEN 'Nursing and registration'
     WHEN {x} ~ 'SPECIAL' THEN 'Special services'
     ELSE 'Other services' END"""

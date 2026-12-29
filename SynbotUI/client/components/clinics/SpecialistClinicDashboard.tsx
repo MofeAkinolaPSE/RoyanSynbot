@@ -219,7 +219,7 @@ export function SpecialistClinicDashboard({ only, hide, onAntenatal }: {
         {/* the two clinics with their own page, so all the clinics are found from here (client, 17 Dec 2026) */}
         <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => navigate("/hospital/mch?queue=antenatal")}><HeartPulse className="h-4 w-4" /> OB-GYN &amp; antenatal
           {antenatal > 0 && <Badge variant="secondary" className="h-5 px-1.5 text-xs">{antenatal}</Badge>}</Button>
-        <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => navigate("/hospital/immunisation")}><Syringe className="h-4 w-4" /> Immunisation</Button>
+        <Button size="sm" variant="outline" className="h-9 gap-1.5" onClick={() => navigate("/hospital/immunisation")}><Syringe className="h-4 w-4" /> Immunization</Button>
         {clinicsQ.isFetching && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
       </div>}
 

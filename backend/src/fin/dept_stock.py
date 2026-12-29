@@ -1,4 +1,4 @@
-"""Department stores other than the pharmacy (lab, immunisation, urology, ward, theatre...).
+"""Department stores other than the pharmacy (lab, immunization, urology, ward, theatre...).
 
 Each batch on a department's shelf is a row in royan_department_stock and every change to it is a movement in
 royan_department_stock_moves with its reason - the store's own stock ledger. Hope's department stock was last
@@ -207,7 +207,7 @@ def _used(conn, department: str) -> List[Dict[str, Any]]:
 
 
 def usage(conn, department: str) -> Dict[str, Any]:
-    """What a store is known to use, for its quick-add list: Immunisation the vaccines given; the clinical stores what
+    """What a store is known to use, for its quick-add list: Immunization the vaccines given; the clinical stores what
     was dispensed to their patients, then the hospital's consumables; Central stores what the other stores stock."""
     department = department.upper()
     if department == "IMMUNISATION":
@@ -607,7 +607,7 @@ def reorder_receive(conn, ctx, rid: int, data: Dict[str, Any]) -> Dict[str, Any]
 
 def consume(conn, ctx, department: str, item_name: str, qty: float = 1, reason: str = "Used in the hospital") -> Optional[Dict[str, Any]]:
     """Auto-decrement a department store when the item is used in the hospital (e.g. a vaccine
-    given comes off the Immunisation store). Best-effort: it takes from the in-date batch nearest
+    given comes off the Immunization store). Best-effort: it takes from the in-date batch nearest
     to expiry (FIFO) and, if the store is in the books, adjust() posts the journal. It returns None
     — never raises — when the store simply does not track this item yet, so the clinical action it
     follows is never blocked by a stock gap."""
@@ -670,7 +670,7 @@ def confirm(conn, ctx, department: str, on: Optional[dt.date] = None) -> Dict[st
 
 
 def confirm_all(conn, ctx, on: Optional[dt.date] = None) -> List[Dict[str, Any]]:
-    """Every department store not yet in the books goes in (finance, 9 Dec 2026: "laboratory, immunisation, everything
+    """Every department store not yet in the books goes in (finance, 9 Dec 2026: "laboratory, immunization, everything
     should end up in the books"): each one's unexpired stock at cost, Dr the store's inventory / Cr Beginning Balance
     Equity, and from then on every receipt, issue, count and write-off posts a journal - the same as the pharmacy.
     A store with nothing on its shelves goes in at nil, so its first delivery posts. Safe to run again."""

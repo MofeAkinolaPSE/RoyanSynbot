@@ -656,7 +656,7 @@ export default function PatientProfile() {
     (sum, b) => sum + (Number(b.amount_pending) || 0), 0,
   );
 
-  // ── Immunisations ──────────────────────────────────────────────────────────────
+  // ── Immunizations ──────────────────────────────────────────────────────────────
   const { data: immunisationsData, refetch: refetchImmunisations } = useQuery({
     queryKey: ["patient-immunisations", patientNumId],
     queryFn: () => api.hospital.mch.getImmunisationHistory(patientNumId!),
@@ -671,7 +671,7 @@ export default function PatientProfile() {
       dose_number: immunisationForm.dose_number ? Number(immunisationForm.dose_number) : undefined,
     }),
     onSuccess: () => {
-      toast({ title: "Immunisation recorded" });
+      toast({ title: "Immunization recorded" });
       setImmunisationOpen(false);
       setImmunisationForm({ vaccine_name: "", dose_number: "", site: "" });
       void refetchImmunisations();
@@ -1838,7 +1838,7 @@ export default function PatientProfile() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Log Immunisation Dialog ───────────────────────────────────── */}
+      {/* ── Log Immunization Dialog ───────────────────────────────────── */}
       <Dialog open={immunisationOpen} onOpenChange={setImmunisationOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

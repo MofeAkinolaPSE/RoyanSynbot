@@ -158,8 +158,8 @@ export default function Immunisation() {
             <Syringe className="w-6 h-6 text-sky-400" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Immunisation</h1>
-            <p className="text-sm text-muted-foreground">Babies currently in the immunisation program — due, overdue, and completed doses</p>
+            <h1 className="text-2xl font-bold text-foreground">Immunization</h1>
+            <p className="text-sm text-muted-foreground">Babies currently in the immunization program — due, overdue, and completed doses</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -176,7 +176,7 @@ export default function Immunisation() {
         </div>
       </div>
 
-      {/* Item 3.1: who the front desk checked in for immunisation today */}
+      {/* Item 3.1: who the front desk checked in for immunization today */}
       <ImmunisationQueue />
       <VaccinePrices />
 
@@ -296,7 +296,7 @@ export default function Immunisation() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Register New Baby</DialogTitle>
-            <DialogDescription>Starts the baby on the immunisation program, always linked to a mother's patient record.</DialogDescription>
+            <DialogDescription>Starts the baby on the immunization program, always linked to a mother's patient record.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">

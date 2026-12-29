@@ -16,7 +16,7 @@ export const STORES_API: StoreApi = {
 };
 
 // Stores are promoted to their own sidebar folder (training, Nov 2026): an overview across all of them at
-// /hospital/stores, and one page per store at /hospital/stores/:dept (lab, immunisation, urology, ward, …).
+// /hospital/stores, and one page per store at /hospital/stores/:dept (lab, immunization, urology, ward, …).
 export default function DepartmentStores() {
   const { dept: deptParam } = useParams<{ dept?: string }>();
   const dept = deptParam ? deptParam.toUpperCase() : null;

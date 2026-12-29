@@ -53,12 +53,14 @@ export function TemplateEditor({ testName, catalogId, onSaved }: { testName: str
         options: r.options.split(",").map((o) => o.trim()).filter(Boolean), section: r.section.trim() || undefined,
       })),
     }),
-    onSuccess: () => done("Saved", `The next ${testName} result opens with these lines.`),
+    // a changed range reaches the results already written and verified too (client, 29 Dec 2026)
+    onSuccess: (r: any) => done("Saved", `The next ${testName} result opens with these lines.${r?.past_results_updated
+      ? ` The new ranges are now on ${r.past_results_updated} earlier ${testName} result${r.past_results_updated === 1 ? "" : "s"}, with H / L to match; each keeps a note of its old range.` : ""}`),
     onError: (e: any) => toast({ title: "Could not save", description: e?.message, variant: "destructive" }),
   });
   const reset = useMutation({
     mutationFn: () => api.hospital.lab.resetTemplate(testName),
-    onSuccess: () => done("Back to the original lines"),
+    onSuccess: (r: any) => done("Back to the original lines", r?.past_results_updated ? `${r.past_results_updated} earlier result${r.past_results_updated === 1 ? "" : "s"} took these ranges again.` : undefined),
     onError: (e: any) => toast({ title: "Could not undo", description: e?.message, variant: "destructive" }),
   });
 

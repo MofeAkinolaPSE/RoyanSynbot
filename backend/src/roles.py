@@ -21,7 +21,7 @@ ROLE_CATALOG: List[Dict[str, Any]] = [
     {"key": "doctor", "label": "Doctor", "team": "Doctors",
      "about": "My Dashboard, patients and the full record, queue, consultations, orders, wards, theatre, specialist clinics, MCH."},
     {"key": "nurse", "label": "Nurse", "team": "Nursing",
-     "about": "Nursing Station, triage, vitals and medication rounds, wards & beds, front desk, appointments, immunisation."},
+     "about": "Nursing Station, triage, vitals and medication rounds, wards & beds, front desk, appointments, immunization."},
     {"key": "pharmacist", "label": "Pharmacist", "team": "Pharmacy",
      "about": "Dispensing, pharmacy inventory and quality control, and stock valuation in Roy Books."},
     {"key": "pharm_tech", "label": "Pharmacy technician", "team": "Pharmacy",

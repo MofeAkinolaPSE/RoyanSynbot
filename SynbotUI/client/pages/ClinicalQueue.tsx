@@ -954,7 +954,7 @@ export default function ClinicalQueue() {
                       {/* what the patient came for, when it is not a doctor's consultation (items 2.2 / 2.3) */}
                       {((enc.visit_purpose && enc.visit_purpose !== "consultation") || enc.clinic_specialty) && (
                         <Badge variant="outline" className="mr-1 max-w-full whitespace-normal break-words text-left text-xs leading-snug border-violet-400 text-violet-800 dark:text-violet-300">
-                          {({ specialist: "Specialist", antenatal: "ANC", immunisation: "Immunisation", procedure: "Procedure",
+                          {({ specialist: "Specialist", antenatal: "ANC", immunisation: "Immunization", procedure: "Procedure",
                              dressing: "Dressing", investigation: "Lab / scan only", lab: "Lab only", scan: "Scan only", pharmacy: "Medicines only", consultation: "Clinic" } as Record<string, string>)[enc.visit_purpose ?? "consultation"] ?? enc.visit_purpose}
                           {enc.clinic_specialty ? `: ${enc.clinic_specialty}` : ""}
                           {["procedure", "dressing"].includes(enc.visit_purpose ?? "") && (enc.visit_services ?? []).length > 0 &&

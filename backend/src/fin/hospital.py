@@ -448,7 +448,7 @@ def go_live(conn, ctx, cutover: dt.date) -> Dict[str, Any]:
       2. Their value is posted as an opening entry - Dr Inventory / Cr Beginning Balance Equity - because Royan's
          Sage expensed drugs when bought and carried no stock balance; without it every dispense would credit an
          inventory account that never had a debit.
-      3. Every department store (laboratory, immunisation, theatre, ward...) goes into the books the same way: its
+      3. Every department store (laboratory, immunization, theatre, ward...) goes into the books the same way: its
          unexpired stock at cost, Dr the store's inventory / Cr Beginning Balance Equity (dept_stock.confirm_all).
       4. The cut-over date is set: every bill, payment, discount, waiver, dispense, store movement and goods-received
          from that day posts as it happens, so the ledger, P&L, balance sheet and each patient's account move in real time.

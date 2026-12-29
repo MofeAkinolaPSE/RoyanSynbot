@@ -12,7 +12,7 @@ import { brand } from "@/lib/identity";
 const ORDER_BUTTONS: { kind: OrderKind; label: string; icon: typeof Pill }[] = [
   { kind: "medication", label: "Medication", icon: Pill },
   { kind: "allergy", label: "Allergy", icon: ShieldAlert },
-  { kind: "immunization", label: "Immunisation", icon: Syringe },
+  { kind: "immunization", label: "Immunization", icon: Syringe },
   { kind: "lab", label: "Lab Orders", icon: FlaskConical },
   { kind: "radiology", label: "Radiology Orders", icon: Scan },
   { kind: "procedure", label: "Procedure", icon: Stethoscope },

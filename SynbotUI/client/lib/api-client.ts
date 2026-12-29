@@ -2016,7 +2016,7 @@ export const api = {
       importConsultationTariffs: (rows: Record<string, any>[]) =>
         sendJson<any>('/billing_hospital/consultation-tariffs/import', 'POST', { rows }),
     },
-    // Department stores (Immunisation, Lab, Urology...) run by the departments themselves.
+    // Department stores (Immunization, Lab, Urology...) run by the departments themselves.
     /** Supplier invoices recorded at receipt (item 6.1): list, attach a scan/photo, open a file. */
     supplierInvoices: {
       list: (p: { status?: string; department?: string; bill_id?: string } = {}) =>
@@ -2271,7 +2271,7 @@ export const api = {
         sendJson<any>('/hope/sync/' + entity + '?limit=' + String(limit), 'POST', {}),
     },
     clinical: {
-      /** What a department has done, newest first, Hope's years included (pharmacy, lab, radiology, theatre, immunisation, clinics). */
+      /** What a department has done, newest first, Hope's years included (pharmacy, lab, radiology, theatre, immunization, clinics). */
       /** Staff names to pick instead of type. */
       people: (kind: string) => fetchRaw<{ people: any[] }>('/clinical/people?kind=' + kind),
       deptHistory: (dept: string, p?: { search?: string; patient_id?: number; specialty?: string; date_from?: string; date_to?: string; limit?: number; offset?: number }) => {
@@ -3031,12 +3031,12 @@ export const api = {
         sendJson<any>('/mch/delivery/' + deliveryId + '/newborn', 'POST', p),
       getNewbornAssessments: (deliveryId: number | string) =>
         fetchRaw<any>('/mch/delivery/' + deliveryId + '/newborn'),
-      // Immunisation
+      // Immunization
       logImmunisation: (patientId: number | string, p: Record<string, any>) =>
         sendJson<any>('/mch/patients/' + patientId + '/immunisation', 'POST', p),
       getImmunisationHistory: (patientId: number | string) =>
         fetchRaw<any>('/mch/patients/' + patientId + '/immunisation'),
-      // Item 3.1: today's immunisation queue, closing a visit, and what each dose is billed as
+      // Item 3.1: today's immunization queue, closing a visit, and what each dose is billed as
       vaccinesDue: (patientId: number | string) => fetchRaw<{ due: any[] }>('/mch/vaccines-due/' + patientId),
       immunisationQueue: () => fetchRaw<any>('/mch/immunisation-queue'),
       // Item 3.2: today's antenatal queue and closing an antenatal visit
@@ -3048,7 +3048,7 @@ export const api = {
       /** An earlier dose: send it to the cashier, or write down that it was free. */
       chargeDose: (doseId: number, charge: boolean) => sendJson<any>('/mch/immunisation/' + doseId + '/charge', 'POST', { charge }),
       vaccineBilling: () => fetchRaw<{ services: { id: number; name: string; base_price: number | string }[]; map: Record<string, number | null> }>('/mch/vaccine-billing'),
-      // Vaccine prices, kept by the immunisation team (client follow-up on 3.1)
+      // Vaccine prices, kept by the immunization team (client follow-up on 3.1)
       vaccinePrices: () => fetchRaw<{ vaccines: any[]; unpriced: number; can_edit: boolean }>('/mch/vaccine-prices'),
       setVaccinePrice: (vaccineName: string, p: { price?: number; service_id?: number; reason?: string }) =>
         sendJson<any>('/mch/vaccine-prices/' + encodeURIComponent(vaccineName), 'PUT', p),
@@ -3521,12 +3521,15 @@ export const api = {
   // ── Phase 8 — Hospital Reports ────────────────────────────────────────────
   hospitalReports: {
     /** Hospital activity (7.1): a month or period by payer - attendance, departments, diagnoses, maternity, surgeries,
-     *  immunisations. Numbers only. */
+     *  immunizations. Numbers only. */
     activity: (p: { month?: string; from?: string; to?: string; payer?: string; sections?: string }) =>
       fetchRaw<any>('/hospital-reports/activity?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()),
     /** The activity report as a Word document that keeps its layout: a month, a year (YYYY) or a period. */
     activityDocx: (p: { month?: string; from?: string; to?: string; payer?: string }) =>
       downloadGet('/hospital-reports/activity/docx?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()),
+    /** The key figures month by month (the medical records office's monthly returns): a year, a period, or a month's year to date. */
+    activityByMonth: (p: { month?: string; from?: string; to?: string; payer?: string }) =>
+      fetchRaw<{ from: string; to: string; months: string[]; rows: { section: string; key: string; label: string; values: Record<string, number> }[] }>('/hospital-reports/activity/by-month?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()),
     activityTrend: (p: { section: string; key: string; month?: string; months?: number; payer?: string }) =>
       fetchRaw<any>('/hospital-reports/activity/trend?' + new URLSearchParams(Object.entries(p).filter(([, v]) => v).map(([k, v]) => [k, String(v)])).toString()),
     diseaseBurden: (params?: { start_date?: string; end_date?: string; limit?: number }) => {

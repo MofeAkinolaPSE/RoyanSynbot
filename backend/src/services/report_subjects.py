@@ -40,7 +40,7 @@ REPORT_TYPES: List[Dict[str, Any]] = [
     {"type": "monthly", "name": "Monthly hospital report", "group": "Management", "kinds": ["period"],
      "about": "A month: billing by payer and department, visits, admissions, pharmacy, incidents."},
     {"type": "annual", "name": "Annual hospital report", "group": "Management", "kinds": ["year"],
-     "about": "A year: billing by payer and department month by month, activity (visits, diagnoses, deliveries, surgeries, immunisations), incidents, against the year before."},
+     "about": "A year: billing by payer and department month by month, activity (visits, diagnoses, deliveries, surgeries, immunizations), incidents, against the year before."},
     {"type": "executive", "name": "Executive report", "group": "Management", "kinds": ["current"],
      "about": "The hospital now: money, patients, pharmacy, quality, people and what needs attention."},
 ]
@@ -525,7 +525,7 @@ def _dossier_period(pid: str):
         adm = q1(c, "SELECT COUNT(*) AS n FROM royan_ward_stay_history WHERE admitted_at::date BETWEEN %s AND %s", (a, b)) \
             if q1(c, "SELECT 1 FROM information_schema.columns WHERE table_name='royan_ward_stay_history' AND column_name='admitted_at'") else None
     gaps = []
-    # the month's clinical activity (7.1): numbers only - diagnoses, deliveries, surgeries, immunisations, by payer
+    # the month's clinical activity (7.1): numbers only - diagnoses, deliveries, surgeries, immunizations, by payer
     act_rows, act = [], {}
     try:
         from src.services import activity_report
@@ -534,7 +534,7 @@ def _dossier_period(pid: str):
         act_rows = _activity_rows(rep)
         gaps += _activity_note(act_rows)
     except Exception:
-        gaps.append("The month's clinical activity (diagnoses, deliveries, surgeries, immunisations) could not be counted")
+        gaps.append("The month's clinical activity (diagnoses, deliveries, surgeries, immunizations) could not be counted")
     if to and b > to:
         gaps.append(f"Hope billing is loaded only to {_d(to)} - this month is {'partly' if a <= to else 'not'} covered")
     if adm is None:
@@ -805,14 +805,14 @@ SECTIONS: Dict[str, List[Dict[str, str]]] = {
     "period": [
         _S("summary", "Summary", "The month in one paragraph: billing, HMO vs private, visits, against the month before and a year earlier."),
         _S("billing", "Billing by Department and Payer", "Walk through the table: which departments and payers drove the month."),
-        _S("activity", "Clinical & Pharmacy Activity", "Visits, new patients, admissions, dispensing; the commonest diagnoses (malaria, typhoid...), deliveries (normal and caesarean), surgeries and immunisations by vaccine, with the payer split. Numbers only, never names."),
+        _S("activity", "Clinical & Pharmacy Activity", "Visits, new patients, admissions, dispensing; the commonest diagnoses (malaria, typhoid...), deliveries (normal and caesarean), surgeries and immunizations by vaccine, with the payer split. Numbers only, never names."),
         _S("quality", "Quality & Safety", "Incidents reported by category and severity."),
         _S("notes", "Points to Note & Recommendations", "Gaps in the data, risks and specific actions."),
     ],
     "year": [
         _S("summary", "Summary", "The year in one paragraph: billing and its payer mix, patients and visits, against the year before (same dates)."),
         _S("billing", "Billing by Month, Department and Payer", "How the year moved month by month; which departments and payers drove it; the HMO / private / staff / corporate shares."),
-        _S("activity", "Clinical Activity", "Visits, new patients, admissions; the commonest diagnoses (malaria, typhoid, respiratory...); deliveries (normal and caesarean); surgeries; immunisations - each against the year before where given. Numbers only, never names."),
+        _S("activity", "Clinical Activity", "Visits, new patients, admissions; the commonest diagnoses (malaria, typhoid, respiratory...); deliveries (normal and caesarean); surgeries; immunizations - each against the year before where given. Numbers only, never names."),
         _S("quality", "Quality & Safety", "Incidents reported by category and severity. If none were reported, say so plainly in one sentence."),
         _S("notes", "Points to Note & Recommendations for the Year Ahead",
            "First, trends worth acting on (from the comparison with the year before and the month-by-month figures). Then specific "
@@ -829,8 +829,33 @@ SECTIONS: Dict[str, List[Dict[str, str]]] = {
 }
 
 
+# Every report in the standard frame (client, 29 Dec 2026: "an executive summary, an introduction, then the body, the
+# tables, and always end with the conclusion... all automated, based on the information in the report"): the writer
+# drafts all three from the gathered record like every other section. Not a clinical summary, which keeps the clinical
+# order a doctor signs.
+UNFRAMED = {"encounter"}
+
+
+def _framed(body: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    first = next((s for s in body if s["id"] == "summary"), None)
+    rest = [s for s in body if s["id"] != "summary"]
+    return [
+        _S("executive", "Executive Summary",
+           "For a reader with two minutes: the headline figures and what they mean in one short paragraph, then three to five "
+           "bullet points of the key findings, each with its figure. " + (first["hint"] if first else "")),
+        _S("introduction", "Introduction",
+           "One short paragraph: what the report is about (the record, or the period with its dates), why it was prepared, where "
+           "the figures come from (this system's records as gathered, as stated in the record) and how the report is set out."),
+        *rest,
+        _S("conclusion", "Conclusion",
+           "Close the report in one or two paragraphs: what the figures show taken together, and the most important points to "
+           "act on. Bring in nothing that is not in the sections above."),
+    ]
+
+
 def sections_for(report_type: str, kind: str) -> List[Dict[str, str]]:
-    return qa_reports.SECTIONS.get(report_type) or SECTIONS.get(kind) or SECTIONS["period"]
+    body = qa_reports.SECTIONS.get(report_type) or SECTIONS.get(kind) or SECTIONS["period"]
+    return body if kind in UNFRAMED else _framed(body)
 
 
 def dossier_markdown(d: Dict[str, Any]) -> str:

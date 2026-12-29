@@ -100,7 +100,7 @@ class EncounterCreate(BaseModel):
     # sees the doctor. The specialty / first visit vs follow-up are pre-filled (front-desk-quote) and can be changed.
     consultation_specialty: Optional[str] = None
     visit_kind: Optional[str] = None            # initial | follow_up | review | other (nothing charged)
-    # What the patient came for (royan_visit_purposes: consultation, specialist, antenatal, immunisation, procedure,
+    # What the patient came for (royan_visit_purposes: consultation, specialist, antenatal, immunization, procedure,
     # dressing, investigation) and the services picked for a service visit (vaccines, dressing, procedure).
     visit_purpose: Optional[str] = None
     service_ids: Optional[list[int]] = None
@@ -1023,7 +1023,7 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
     short = [p for p in (inv.stock_problem(d.formulary_id, d.quantity, drugs[d.formulary_id]["generic_name"]) for d in payload.drugs) if p]
     if short:                    # before any money is taken for it
         raise HTTPException(status_code=409, detail=" ".join(short))
-    # A vaccine needs no visit first: it is paid for here, then the immunisation clinic gives it (client, 17 Dec 2026).
+    # A vaccine needs no visit first: it is paid for here, then the immunization clinic gives it (client, 17 Dec 2026).
     if any((s["category"] or "") != "immunisation" for s in others.values()) and not _find_active_encounter(payload.patient_id):
         # the cashier puts a mix-up right: a charge that was missed, for a patient who is on no visit now (client, 19 Dec 2026)
         if not set(user.get("roles") or []) & {"cashier", "finance", "management", "admin"}:
@@ -1059,7 +1059,7 @@ def open_service_visit(payload: ServiceVisitCreate, user=Depends(verify_jwt)):
     purpose = ("immunisation" if others and not tests and not rx_rows else "pharmacy" if not tests else "lab" if not payload.scans else "scan" if not payload.lab_tests else "investigation")
     encounter, already_active = open_encounter_for_patient(
         payload.patient_id, department={"pharmacy": "Pharmacy", "immunisation": "OPD"}.get(purpose, "Laboratory & Diagnostics"),
-        chief_complaint=payload.clinical_indication or ("Immunisation" if purpose == "immunisation" else None),
+        chief_complaint=payload.clinical_indication or ("Immunization" if purpose == "immunisation" else None),
         payer_type=payload.payer_type, membership_id=payload.membership_id, payer_hmo_id=payload.payer_hmo_id,
         actor_sub=user.get("sub"), visit_purpose=purpose)
     eid = encounter.get("id")
