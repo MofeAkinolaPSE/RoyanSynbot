@@ -773,13 +773,19 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
     for x in payload.extra_charges or []:
         if x.kind not in ("visiting_consultant", "outside_procedure", "other"):
             raise HTTPException(status_code=422, detail="An extra charge is a visiting consultant, an outside procedure or other")
+    specialty = payload.consultation_specialty
+    if not specialty and payload.doctor_id:      # "auto" with a urologist: the Urology clinic, on urology's bill (29 Dec 2026)
+        from src.fin.db import tx as _tx
+        from src.services.stage_billing import company_clinic_of_doctor
+        with _tx() as _conn:
+            specialty = company_clinic_of_doctor(_conn, payload.doctor_id)
     if payload.visit_purpose or payload.service_ids:
         from src.fin.db import tx as _tx
         from src.services import stage_billing as _sb
         with _tx() as conn:
             p = _sb.purpose(conn, payload.visit_purpose)
-            offered = set(_sb.offered_services(conn, p, payload.consultation_specialty))
-        if p["needs_specialty"] and not payload.consultation_specialty:
+            offered = set(_sb.offered_services(conn, p, specialty))
+        if p["needs_specialty"] and not specialty:
             raise HTTPException(status_code=422, detail="Choose the specialist clinic for this visit")
         if p.get("desk_service_ids") and not payload.service_ids:
             raise HTTPException(status_code=422, detail=f"Choose what the patient came for (the {p['label'].lower()})")
@@ -811,8 +817,7 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
         visit_purpose=payload.visit_purpose,
         visit_services=payload.service_ids,
         # Item 3.4: the specialist clinic chosen at the desk (General Practice is the ordinary OPD queue)
-        clinic_specialty=(payload.consultation_specialty
-                          if payload.consultation_specialty and payload.consultation_specialty != "General Practice" else None),
+        clinic_specialty=(specialty if specialty and specialty != "General Practice" else None),
     )
     if not already_active and encounter.get("id"):
         _arrive_todays_appointment(patient_id, encounter, user.get("sub"))
@@ -831,7 +836,7 @@ def open_encounter(payload: EncounterCreate, user=Depends(verify_jwt)):
     if payload.bill_now and not already_active and encounter.get("id"):
         try:
             from src.services import stage_billing
-            bill = stage_billing.bill_front_desk(int(encounter["id"]), user, specialty=payload.consultation_specialty,
+            bill = stage_billing.bill_front_desk(int(encounter["id"]), user, specialty=specialty,
                                                  kind=payload.visit_kind, service_ids=payload.service_ids,
                                                  include_registration=False if payload.no_registration else None,
                                                  extras=[x.model_dump() for x in payload.extra_charges or []])
