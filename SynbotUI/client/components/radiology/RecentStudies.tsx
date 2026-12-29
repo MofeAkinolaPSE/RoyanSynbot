@@ -10,7 +10,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FileText, History, ImageIcon, Loader2, MoreHorizontal, PenLine, ScanLine, Search, ShieldCheck, TriangleAlert, UserPlus, UserRound } from "lucide-react";
+import { ExternalLink, EyeOff, FileText, History, ImageIcon, Loader2, MoreHorizontal, PenLine, ScanLine, Search, ShieldCheck, Trash2, TriangleAlert, UserPlus, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,6 +27,8 @@ import { ViewReportButton } from "@/components/reports/ResultReport";
 import { FixPatientDialog } from "@/components/radiology/FixPatientDialog";
 import { ModalityBadge, StageBadge } from "@/components/radiology/radiology-shared";
 import { brand } from "@/lib/identity";
+import { RemoveFromRecordDialog, useCanRemoveRecords } from "@/components/patient/RemoveFromRecord";
+import { HiddenStudiesButton, HideStudyDialog } from "@/components/radiology/HiddenStudies";
 
 export type RecentStudy = {
   id: string; study_uid: string; date?: string; time?: string; description: string; accession: string; modalities: string[];
@@ -78,6 +80,7 @@ export function RecentStudies({ onOpenOrder }: {
   const [period, setPeriod] = useState<(typeof PERIODS)[number]["key"]>("7");
   const [needsReport, setNeedsReport] = useState(false);
   const [search, setSearch] = useState("");
+  const canHide = useCanRemoveRecords("scan");      // admin and management
   const toReport = (s: RecentStudy) => !!s.app_patient && (!s.order || !s.order.has_report) && s.order?.status !== "cancelled";
 
   const rows = useMemo(() => {
@@ -117,6 +120,7 @@ export function RecentStudies({ onOpenOrder }: {
         <Button size="sm" variant={needsReport ? "default" : "outline"} className="h-9" onClick={() => setNeedsReport((v) => !v)}>
           Awaiting a report{awaiting ? ` (${awaiting})` : ""}
         </Button>
+        {canHide && <HiddenStudiesButton />}
         <div className="relative ml-auto w-full sm:w-72">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input className="h-9 pl-8" placeholder="Patient, MRN or study…" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -158,6 +162,11 @@ function StudyRow({ s, onOpenOrder }: { s: RecentStudy; onOpenOrder: OpenOrder }
   const { toast } = useToast();
   const [booking, setBooking] = useState(false);
   const [fixing, setFixing] = useState(false);
+  // admin and management (client, 29 Dec 2026): Remove scan takes the order and its report off the record;
+  // Take off the list hides the study (the images stay on the image server)
+  const canRemove = useCanRemoveRecords("scan");
+  const [removing, setRemoving] = useState(false);
+  const [hiding, setHiding] = useState(false);
   const at = receivedAt(s);
   const o = s.order;
   const p = s.app_patient;
@@ -242,7 +251,7 @@ function StudyRow({ s, onOpenOrder }: { s: RecentStudy; onOpenOrder: OpenOrder }
             <DropdownMenuTrigger asChild>
               <Button size="sm" variant="outline" className="h-8 w-8 p-0" aria-label="More actions"><MoreHorizontal className="h-4 w-4" /></Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuContent align="end" className="w-60">
               {o && who && <DropdownMenuItem onClick={() => open("detail")}><ScanLine className="mr-2 h-4 w-4" />Open details</DropdownMenuItem>}
               {o && who && o.has_report && !o.verified && (
                 <DropdownMenuItem onClick={() => open("report", "edit")}><FileText className="mr-2 h-4 w-4" />Modify report</DropdownMenuItem>
@@ -257,9 +266,21 @@ function StudyRow({ s, onOpenOrder }: { s: RecentStudy; onOpenOrder: OpenOrder }
               ) : (
                 <DropdownMenuItem onClick={() => setFixing(true)}><UserPlus className="mr-2 h-4 w-4" />Find or register the patient</DropdownMenuItem>
               )}
+              {canRemove && (
+                <>
+                  <DropdownMenuSeparator />
+                  {o && <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => setTimeout(() => setRemoving(true), 0)}>
+                    <Trash2 className="mr-2 h-4 w-4" />Remove scan (order and report)</DropdownMenuItem>}
+                  <DropdownMenuItem className="text-red-600 focus:text-red-700" onSelect={() => setTimeout(() => setHiding(true), 0)}>
+                    <EyeOff className="mr-2 h-4 w-4" />Take off this list</DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
           <FixPatientDialog study={fixing ? s : null} onClose={() => setFixing(false)} />
+          {removing && o && <RemoveFromRecordDialog kind="scan" id={o.id} label={`${o.test_name ?? `Scan #${o.id}`}${p ? ` for ${p.name}` : ""}`}
+            onClose={() => setRemoving(false)} onRemoved={() => void qc.invalidateQueries({ queryKey: ["pacs-recent"] })} />}
+          {hiding && <HideStudyDialog study={{ id: s.id, patient_name: p?.name ?? s.patient_name, description: o?.test_name ?? s.description }} hasOrder={!!o} onClose={() => setHiding(false)} />}
         </div>
       </TableCell>
     </TableRow>

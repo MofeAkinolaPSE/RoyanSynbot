@@ -30,11 +30,31 @@ export function RemoveFromRecordButton({ kind, id, label, onRemoved, className, 
   short?: boolean;      // in a table: the word Remove alone
 }) {
   const allowed = useCanRemoveRecords(kind);
+  const [open, setOpen] = useState(false);
+  const lab = kind === "lab" || kind === "scan";
+  const thing = kind === "scan" ? "scan" : "test";
+  if (!allowed) return null;
+  return (
+    <>
+      <Button size="sm" variant="ghost" className={className ?? "h-7 gap-1 px-2 text-xs text-red-600 hover:bg-red-50 hover:text-red-700"}
+              onClick={(e) => { e.stopPropagation(); setOpen(true); }} title={lab ? `Take this ${thing} and its results off the patient's record` : "Admin: take this test / filler entry off the patient's record"}>
+        <Trash2 className="h-3 w-3" /> {short ? "Remove" : kind === "scan" ? "Remove scan" : lab ? "Remove test" : "Remove (test entry)"}
+      </Button>
+      {open && <RemoveFromRecordDialog kind={kind} id={id} label={label} onClose={() => setOpen(false)} onRemoved={onRemoved} />}
+    </>
+  );
+}
+
+/** The question itself, for a page that opens it from its own button or menu (the Scancare worklist's More, 29 Dec 2026). */
+export function RemoveFromRecordDialog({ kind, id, label, onClose, onRemoved }: {
+  kind: RemovableKind; id: number | string; label: string; onClose: () => void; onRemoved?: () => void;
+}) {
+  const open = true;
+  const setOpen = (v: boolean) => { if (!v) onClose(); };
   const boss = useCanRemoveRecords();
   const lab = kind === "lab" || kind === "scan";      // both are on a bill, which follows (scans: Scancare, 21 Dec 2026)
   const thing = kind === "scan" ? "scan" : "test";
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [reason, setReason] = useState(lab ? "" : "Test entry made during staff training - not this patient's");
   const [keepCharge, setKeepCharge] = useState(false);
   const bill = useQuery({ queryKey: ["removal-charge", kind, String(id)], queryFn: () => api.hospital.billing.removalCharge(id, kind === "scan" ? "scan" : "lab"), enabled: open && lab, staleTime: 0 });
@@ -50,13 +70,8 @@ export function RemoveFromRecordButton({ kind, id, label, onRemoved, className, 
     },
     onError: (e: any) => toast.error(e?.message || "Could not remove it"),
   });
-  if (!allowed) return null;
   return (
     <>
-      <Button size="sm" variant="ghost" className={className ?? "h-7 gap-1 px-2 text-xs text-red-600 hover:bg-red-50 hover:text-red-700"}
-              onClick={(e) => { e.stopPropagation(); setOpen(true); }} title={lab ? `Take this ${thing} and its results off the patient's record` : "Admin: take this test / filler entry off the patient's record"}>
-        <Trash2 className="h-3 w-3" /> {short ? "Remove" : kind === "scan" ? "Remove scan" : lab ? "Remove test" : "Remove (test entry)"}
-      </Button>
       {open && (
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>

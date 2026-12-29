@@ -136,6 +136,9 @@ def recent(limit: int = 300) -> List[Dict[str, Any]]:
     studies = [_study(s) for s in found or []]
     ids = sorted({(s["patient_id"] or "").strip().upper() for s in studies if s["patient_id"]})
     with tx() as conn:
+        # hidden from the list by admin (client, 29 Dec 2026): the images stay on the server
+        hidden = {r["study_id"] for r in q(conn, "SELECT study_id FROM royan_hidden_studies")}
+        studies = [s for s in studies if s["id"] not in hidden]
         known = {r["m"]: r for r in q(conn, """SELECT upper(trim(mrn)) AS m, id, mrn, trim(concat_ws(' ', first_name, last_name)) AS name
                                                FROM royan_patients WHERE upper(trim(mrn)) = ANY(%s)""", (ids,))} if ids else {}
     for s in studies:

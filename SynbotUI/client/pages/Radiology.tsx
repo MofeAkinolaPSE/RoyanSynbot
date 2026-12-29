@@ -37,7 +37,8 @@ import { RadiologyWorkspacePanel } from "@/components/radiology/RadiologyWorkspa
 import { ImageServerCard } from "@/components/radiology/ImageServerCard";
 import { openImages } from "@/components/radiology/PatientImages";
 import { ViewReportButton } from "@/components/reports/ResultReport";
-import { Banknote, ImageIcon, UserPlus } from "lucide-react";
+import { Banknote, ImageIcon, Trash2, UserPlus } from "lucide-react";
+import { RemoveFromRecordDialog, useCanRemoveRecords } from "@/components/patient/RemoveFromRecord";
 import { useAuth } from "@/components/AuthProvider";
 import { HelpHint } from "@/components/help/HelpHint";
 import { WalkInBill, ScancareRegisterDialog } from "@/components/radiology/ScancareBilling";
@@ -460,6 +461,10 @@ function WorklistActions({ group, order, onOpen, onBill }: {
   const navigate = useNavigate();
   const { roles } = useAuth();
   const [starting, setStarting] = useState(false);
+  // Admin and management take a wrong scan off the worklist from here (client, 29 Dec 2026): ordered twice, wrong
+  // patient, a test entry. It goes the way Patients referred removes one: kept with who and why, its unpaid charge off the bill.
+  const canRemove = useCanRemoveRecords("scan");
+  const [removing, setRemoving] = useState<RadiologyOrder | null>(null);
   const st = order.status ?? "ordered";
   const reportedIds = group.filter((o) => o.status === "reported" || o.status === "completed" || o.status === "verified").map((o) => o.id);
 
@@ -514,6 +519,8 @@ function WorklistActions({ group, order, onOpen, onBill }: {
 
   return (
     <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+      {removing && <RemoveFromRecordDialog kind="scan" id={removing.id} label={`${removing.test_name ?? `Scan #${removing.id}`}${order.patient_name ? ` for ${order.patient_name}` : ""}`}
+        onClose={() => setRemoving(null)} onRemoved={() => { void qc.invalidateQueries({ queryKey: ["radiology-orders"] }); void qc.invalidateQueries({ queryKey: ["radiology-stats"] }); }} />}
       {payBill && <BillingWorkspacePanel key={payBill.id} bill={payBill} receive
         onClose={() => { setPayBill(null); void qc.invalidateQueries({ queryKey: ["radiology-orders"] }); }} />}
       {primary}
@@ -526,7 +533,7 @@ function WorklistActions({ group, order, onOpen, onBill }: {
         <DropdownMenuTrigger asChild>
           <Button size="sm" variant="outline" className="h-8 w-8 p-0" aria-label="More actions"><MoreHorizontal className="h-4 w-4" /></Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuContent align="end" className="w-64">
           <DropdownMenuItem onClick={() => onOpen(order, "detail")}><ScanLine className="mr-2 h-4 w-4" />Open details</DropdownMenuItem>
           {(st === "ordered" || st === "scheduled") && (
             <DropdownMenuItem disabled={starting} onClick={start}>
@@ -548,6 +555,16 @@ function WorklistActions({ group, order, onOpen, onBill }: {
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => navigate(`/hospital/patients/${order.patient_mrn}`)}><UserRound className="mr-2 h-4 w-4" />Patient record</DropdownMenuItem>
+            </>
+          )}
+          {canRemove && (
+            <>
+              <DropdownMenuSeparator />
+              {group.map((o) => (
+                <DropdownMenuItem key={`r${o.id}`} className="text-red-600 focus:text-red-700" onSelect={() => setTimeout(() => setRemoving(o), 0)}>
+                  <Trash2 className="mr-2 h-4 w-4" />Remove scan{group.length > 1 ? ` - ${o.test_name ?? `#${o.id}`}` : ""}
+                </DropdownMenuItem>
+              ))}
             </>
           )}
         </DropdownMenuContent>

@@ -63,18 +63,23 @@ function Figures({ items }: { items: [string, string, string?][] }) {
 
 export const SOURCE_LABEL: Record<string, string> = { self: "Walk-in (self)", royan: "Royan Hospital", doctor: "Referring doctor" };   // drawn through brand()
 
-/** A rebate percentage: the usual ones to press, or any other typed in. */
+/** A rebate percentage: the usual ones to press, or any other typed in.
+ *  The Other box keeps what is being typed (client, 29 Dec 2026): it used to empty itself whenever the digits so far
+ *  matched a button, so 20% could not be typed ("2" became the 2% button, then "0" the 0% one) and 5% looked like a cap. */
 function RatePick({ label, value, onChange, choices, hint }: { label: string; value: string; onChange: (v: string) => void; choices: { v: string; label: string }[]; hint?: string }) {
+  const [typing, setTyping] = useState<string | null>(null);
+  const on = (v: string) => typing === null && value === v;
   return (
     <div className="space-y-1.5">
       <Label>{label}</Label>
       <div className="flex flex-wrap items-center gap-1.5">
         {choices.map((c) => (
-          <button key={c.label} type="button" aria-pressed={value === c.v} onClick={() => onChange(c.v)}
-            className={cn("h-9 rounded-md border px-3 text-sm font-medium", value === c.v ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}>{c.label}</button>
+          <button key={c.label} type="button" aria-pressed={on(c.v)} onClick={() => { setTyping(null); onChange(c.v); }}
+            className={cn("h-9 rounded-md border px-3 text-sm font-medium", on(c.v) ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}>{c.label}</button>
         ))}
         <Input type="number" min={0} max={100} step="0.5" className="h-9 w-24" placeholder="Other" aria-label={`${label}, another percentage`}
-          value={choices.some((c) => c.v === value) ? "" : value} onChange={(e) => onChange(e.target.value)} />
+          value={typing ?? (choices.some((c) => c.v === value) ? "" : value)}
+          onChange={(e) => { setTyping(e.target.value); onChange(e.target.value); }} onBlur={() => setTyping(null)} />
         <span className="text-sm">%</span>
       </div>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}

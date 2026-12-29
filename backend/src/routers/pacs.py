@@ -294,6 +294,53 @@ async def image_server_recent(limit: int = Query(100, ge=1, le=500), user=Depend
     return {"studies": await _run(pacs.recent, limit)}
 
 
+class HideBody(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+def _hide(study_id: str, reason: str, user: dict) -> dict:
+    """Take a study off Recent studies (client, 29 Dec 2026). The images stay on the image server, untouched."""
+    from src.fin.db import q1, tx
+    try:
+        s = pacs._study(pacs._call("GET", f"/studies/{study_id}"))
+    except Exception:
+        s = {"study_uid": None, "patient_id": None, "patient_name": None, "description": None, "date": None}
+    with tx() as conn:
+        who = q1(conn, """SELECT COALESCE(NULLIF(TRIM(s.full_name), ''), u.email) AS name FROM royan_users u
+                          LEFT JOIN royan_staff s ON s.user_id = u.id WHERE u.id::text = %s""", (str(user.get("sub") or ""),))
+        q1(conn, """INSERT INTO royan_hidden_studies (study_id, study_uid, patient_id, patient_name, description, study_date, reason, hidden_by, hidden_by_name)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (study_id) DO UPDATE SET reason = EXCLUDED.reason, hidden_by = EXCLUDED.hidden_by,
+                        hidden_by_name = EXCLUDED.hidden_by_name, hidden_at = now() RETURNING study_id""",
+           (study_id, s.get("study_uid"), s.get("patient_id"), s.get("patient_name"), s.get("description"), s.get("date"), reason.strip(),
+            user.get("sub") if re.fullmatch(r"[0-9a-fA-F-]{36}", str(user.get("sub") or "")) else None, (who or {}).get("name")))
+    return {"ok": True, "study_id": study_id}
+
+
+@router.post("/image-server/studies/{study_id}/hide")
+async def image_server_hide(study_id: str, body: HideBody, user=Depends(require_role(*ADMIN_ROLES))):
+    out = await _run(_hide, study_id, body.reason, user)
+    audit_event("radiology_study_hidden", {"study": study_id, "reason": body.reason}, actor_id=user.get("sub"),
+                subject_type="pacs_study", subject_id=study_id)
+    return out
+
+
+@router.delete("/image-server/studies/{study_id}/hide")
+async def image_server_unhide(study_id: str, user=Depends(require_role(*ADMIN_ROLES))):
+    from src.fin.db import ex, tx
+    with tx() as conn:
+        ex(conn, "DELETE FROM royan_hidden_studies WHERE study_id = %s", (study_id,))
+    audit_event("radiology_study_shown_again", {"study": study_id}, actor_id=user.get("sub"), subject_type="pacs_study", subject_id=study_id)
+    return {"ok": True}
+
+
+@router.get("/image-server/hidden")
+async def image_server_hidden(user=Depends(require_role(*ADMIN_ROLES))):
+    from src.fin.db import q, tx
+    with tx() as conn:
+        return {"studies": q(conn, "SELECT * FROM royan_hidden_studies ORDER BY hidden_at DESC LIMIT 500")}
+
+
 @router.get("/image-server/unmatched")
 async def image_server_unmatched(user=Depends(require_role(*ADMIN_ROLES, "radiology"))):
     return {"studies": await _run(pacs.unmatched)}

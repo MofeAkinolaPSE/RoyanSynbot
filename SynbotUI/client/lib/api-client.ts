@@ -2893,6 +2893,10 @@ export const api = {
       imageServerUnmatched: () => fetchRaw<{ studies: PacsStudy[] }>('/radiology/image-server/unmatched'),
       imageServerRecent: (limit = 100) => fetchRaw<{ studies: Array<PacsStudy & { received?: string; patient_id?: string; patient_name?: string;
         app_patient?: { id: number; mrn: string; name: string } | null }> }>(`/radiology/image-server/recent?limit=${limit}`),
+      // Recent studies: admin takes a study off the list; the images stay on the server (29 Dec 2026)
+      hideStudy: (study_id: string, reason: string) => sendJson<any>('/radiology/image-server/studies/' + encodeURIComponent(study_id) + '/hide', 'POST', { reason }),
+      showStudy: (study_id: string) => sendJson<any>('/radiology/image-server/studies/' + encodeURIComponent(study_id) + '/hide', 'DELETE', {}),
+      hiddenStudies: () => fetchRaw<{ studies: any[] }>('/radiology/image-server/hidden'),
       imageServerFixId: (study_id: string, mrn: string) => sendJson<any>('/radiology/image-server/unmatched/' + study_id, 'POST', { mrn }),
       imageServerWho: (study_id: string) => fetchRaw<{
         already: { id: number; mrn: string; name: string } | null;
