@@ -135,5 +135,5 @@ describe("navigation guardrail", () => {
     }
 
     expect(dead, `links pointing at routes that do not exist:\n${dead.join("\n")}`).toEqual([]);
-  });
+  }, 30_000);   // reads every client file: about 3s alone, past the 5s default when the whole suite runs at once
 });
