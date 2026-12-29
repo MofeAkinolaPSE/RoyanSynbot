@@ -51,7 +51,8 @@ def visits(conn) -> List[Dict[str, Any]]:
     """Today's urology patients in the order they came, and any urology visit from yesterday still open."""
     return q(conn, f"""
         SELECT e.id, e.queue_number, e.status, e.created_at, e.visit_purpose, e.chief_complaint, e.payer_type, e.bed_id,
-               e.clinic_specialty, COALESCE(s.full_name, e.consulting_doctor) AS doctor_name,
+               e.clinic_specialty, COALESCE(s.full_name, e.consulting_doctor) AS doctor_name, e.doctor_id::text AS doctor_id,
+               e.arrival_priority, e.triage_level, e.results_plan, e.results_returned_at, e.paused_at, e.consultation_at,
                p.id AS patient_id, p.mrn, p.first_name, p.last_name, p.gender, p.date_of_birth, p.phone,
                COALESCE(p.registered_entity, royan_main_company()) AS registered_entity, h.name AS hmo_name,
                COALESCE(m.billed, 0) AS billed, COALESCE(m.paid, 0) AS paid, COALESCE(m.bills, 0) AS bills
@@ -122,11 +123,28 @@ def followup_tiles(conn, ctx: Dict[str, Any]) -> Dict[str, int]:
     return {k: int(v or 0) for k, v in (r or {}).items()}
 
 
+def _pay_first(rows: List[Dict[str, Any]]) -> None:
+    """Who still pays before the doctor, as on the doctor's queue (queue_clinical.list_queue): the list shows "Paying at
+    the cashier first" in place of Begin until the consultation is paid (client, 29 Dec 2026)."""
+    from src.services import stage_billing
+    for r in rows:
+        r["pay_first"] = None
+        back = r.get("status") == "awaiting_results" and bool(r.get("results_returned_at"))
+        if (r.get("status") in NOT_SEEN or back) and not r.get("bed_id"):
+            try:
+                c = stage_billing.visit_clearance(r["id"], desk_only=back)
+            except Exception:
+                continue
+            if not c.get("ok"):
+                r["pay_first"] = {"owed": c.get("owed", 0), "reason": c.get("reason")}
+
+
 def today(ctx: Dict[str, Any]) -> Dict[str, Any]:
     from src.services import clinical_access as access
     with tx() as conn:
         rows = visits(conn)
         cash = money(conn)
+    _pay_first(rows)
     with access.scoped_tx(ctx) as conn:
         tiles = followup_tiles(conn, ctx)
     count = lambda pred: sum(1 for r in rows if pred(r.get("status") or ""))

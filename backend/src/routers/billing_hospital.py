@@ -843,6 +843,9 @@ def record_payment(bill_id: int, payload: PaymentCreate, user=Depends(verify_jwt
         performed_by=user.get("sub"),
         event_data={"amount": payload.amount, "method": payload.payment_method, "bill_status": new_status},
     )
+    if new_status == "paid" and bill.get("encounter_id"):     # the consultation paid: the doctor is told the patient can come in
+        from src.services.visit_doctor import tell_paid
+        tell_paid(bill.get("encounter_id"), user.get("sub"))
     return {"ok": True, "payment": (result.data or [data])[0], "bill_status": new_status}
 
 

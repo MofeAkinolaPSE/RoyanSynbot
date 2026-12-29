@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-29.94", title: "The urology list works like the doctor's queue", roles: ["doctor", "nurse", "receptionist", "admin", "management"], href: "/urology", guide: "guide:/urology",
+    body: "Urology > Dashboard: each patient now has the doctor's next step on the row (Call in, Begin, Continue, Review results, or Paying at the cashier first), in the doctor's order with whoever is ready at the top. Begin, on the row or in the doctor's panel (Begin consultation), turns the row green; writing the doctor's note now begins the visit too, so a patient who was seen no longer stays red. The doctor is told on the bell when the consultation is paid. Record is in the panel as Open Full Chart." },
   { date: "2026-12-29.93", title: "Finance sets up the imprest step by step", roles: ["admin", "management", "finance", "ops", "hr", "auditor"], href: "/finance/books/imprest",
     body: "Roy Books > Imprest > Setup > Set it up step by step asks one question at a time and explains each: the account the cash sits in, the float, who keeps it and who approves (picked from everyone who can sign in to Roy), where top-ups come from, and the first day. The people named are told, and the imprest shows in their own menu and on their My Workspace page." },
   { date: "2026-12-29.92", title: "The imprest (petty cash) runs in Roy", roles: ["admin", "management", "finance", "ops", "hr", "auditor"], href: "/imprest",

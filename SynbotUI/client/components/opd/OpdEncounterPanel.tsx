@@ -406,9 +406,23 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
     onError: (e: any) => toast({ title: "Failed to generate referral", description: e.message, variant: "destructive" }),
   });
 
+  // Begin, in the panel too (client, 29 Dec 2026): a doctor who opened a patient from the urology list had no Begin, so
+  // the visit stayed "Ready for doctor" (red) though the patient was seen.
+  const beginMut = useMutation({
+    mutationFn: () => api.hospital.queue.consult(encounterId, { doctor_id: encounter?.doctor_id || undefined }),
+    onSuccess: () => { toast({ title: "Consultation started", description: "The patient is green on the lists now. End consultation when you are done." }); setTab("notes"); invalidateAll(); },
+    onError: async (e: any) => { if (await showVisitHold(e)) return; toast({ title: "Could not begin", description: e.message, variant: "destructive" }); },
+  });
+  // writing the note begins a visit not begun yet (hooks/use-soap-draft): the panel shows it at once
+  useEffect(() => {
+    const on = (ev: Event) => { if (String((ev as CustomEvent).detail) === String(encounterId)) invalidateAll(); };
+    window.addEventListener("roy:visit-begun", on);
+    return () => window.removeEventListener("roy:visit-begun", on);
+  }, [encounterId]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   const callMut = useMutation({
     mutationFn: () => api.hospital.queue.callPatient(encounterId),
-    onSuccess: () => { toast({ title: "Patient called" }); invalidateAll(); },
+    onSuccess: () => { toast({ title: "Patient called", description: "Their number is on the waiting-room screen. Press Begin when they are with you." }); invalidateAll(); },
     onError: async (e: any) => {
       if (await showVisitHold(e)) return;
       toast({ title: "Error", description: e.message, variant: "destructive" });
@@ -506,6 +520,9 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
   // in a bed already: there is nothing to request
   const admitted = !!encounter.bed_id || encounter.encounter_type === "inpatient";
   const canCall = status === "nurse_assessment";
+  const emergency = encounter?.arrival_priority === "emergency" || encounter?.triage_level === "immediate";
+  // the doctor's turn: vitals taken or called in (an emergency does not wait for the nurse); not for a patient in a bed
+  const canBegin = !admitted && (["nurse_assessment", "called"].includes(status) || (emergency && ["patient_registered", "triaged"].includes(status)));
   const canCallForResults = status === "awaiting_results" && encounter?.results_plan !== "returning";
   const canPause = status === "consulting" && !isPaused;
   const canResume = status === "consulting" && isPaused;
@@ -1212,6 +1229,18 @@ export function OpdEncounterPanel({ encounter: initialEncounter, onClose, initia
             {/* Footer action bar */}
             <Separator className="shrink-0" />
             <div className="px-5 py-3 flex flex-wrap gap-2 shrink-0">
+              {canBegin && (
+                <p className="flex w-full items-center gap-2 rounded-md border border-blue-600/40 bg-blue-500/10 px-3 py-1.5 text-sm text-blue-900 dark:text-blue-200" data-tour-id="consult-begin-hint">
+                  <Play className="h-4 w-4 shrink-0" />
+                  <span><b>Not begun yet.</b> Press Begin consultation when the patient is with you; the row turns green. Writing the note begins it too.</span>
+                </p>
+              )}
+              {canBegin && (
+                <Button size="sm" className="gap-1.5 bg-blue-600 font-semibold text-white hover:bg-blue-700" data-tour-id="consult-begin" disabled={beginMut.isPending} onClick={() => beginMut.mutate()}
+                        title="Starts the consultation: the patient is with you, and the row turns green">
+                  {beginMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />} Begin consultation
+                </Button>
+              )}
               {canCall && (
                 <Button size="sm" variant="outline" className="gap-1.5" disabled={callMut.isPending} onClick={() => callMut.mutate()}>
                   <PhoneCall className="h-3.5 w-3.5" /> Call Patient

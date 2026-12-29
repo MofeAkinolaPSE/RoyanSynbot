@@ -258,7 +258,7 @@ function Tests({ e }: { e: any }) {
   );
 }
 
-function NextStep({ e, onOpen, onBegin, onCall, beginning, calling }: {
+export function NextStep({ e, onOpen, onBegin, onCall, beginning, calling }: {
   e: any; onOpen: (enc: any, tab?: string) => void; onBegin: (enc: any) => void; onCall: (enc: any) => void;
   beginning?: number | string | null; calling?: boolean;
 }) {
