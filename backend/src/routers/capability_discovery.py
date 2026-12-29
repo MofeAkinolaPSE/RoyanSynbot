@@ -18,8 +18,10 @@ from src.services.capability_engine import (
     get_recent_signals,
     record_signal,
     run_discovery_cycle,
+    set_signal_status,
     update_proposal_status,
 )
+from src.reliability import verifier
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/capability", tags=["capability_discovery"])
@@ -53,6 +55,11 @@ class SignalRequest(BaseModel):
     metadata: Optional[dict] = None
 
 
+class SignalStatusUpdate(BaseModel):
+    status: str  # fixed | dismissed | open
+    notes: Optional[str] = None
+
+
 class ProposalStatusUpdate(BaseModel):
     status: str  # approved | rejected | implemented | deferred
     notes: Optional[str] = None
@@ -67,18 +74,44 @@ def api_list_proposals(
     user_ctx=Depends(_require_ops_access),
 ):
     """Return active (proposed / approved) capability proposals."""
-    proposals = get_active_proposals(limit=limit)
+    proposals = verifier.progress(get_active_proposals(limit=limit))
     return {"proposals": proposals, "count": len(proposals)}
 
 
 @router.get("/signals")
 def api_list_signals(
     limit: int = Query(100, ge=1, le=500),
+    state: str = Query("active", pattern="^(active|fixed|dismissed|all)$"),
     user_ctx=Depends(_require_ops_access),
 ):
-    """Return recent capability signals ordered by last_seen_at."""
-    signals = get_recent_signals(limit=limit)
-    return {"signals": signals, "count": len(signals)}
+    """Recent capability signals, newest first. state=active (default) is what is not fixed yet."""
+    signals = get_recent_signals(limit=limit, state=state)
+    return {"signals": signals, "count": len(signals), "last_check": verifier.last_run()}
+
+
+@router.post("/verify")
+def api_verify(user_ctx=Depends(_require_ops_access)):
+    """Check every open finding again now (the console also does this every 30 minutes and after each update)."""
+    who = user_ctx.get("email") or user_ctx.get("sub") or "unknown"
+    return verifier.verify_all(actor=f"checked now by {who}")
+
+
+@router.patch("/signals/{signal_id}/status")
+def api_update_signal_status(
+    signal_id: str,
+    payload: SignalStatusUpdate,
+    user_ctx=Depends(_require_review_access),
+):
+    """A person marks a finding fixed, dismisses it (needs no fix), or reopens it."""
+    if payload.status not in ("fixed", "dismissed", "open"):
+        raise HTTPException(status_code=422, detail="status must be one of: dismissed, fixed, open")
+    who = user_ctx.get("email") or user_ctx.get("sub") or "unknown"
+    result = set_signal_status(signal_id, payload.status, who, payload.notes)
+    if result.get("error"):
+        raise HTTPException(status_code=404, detail=result["error"])
+    if payload.status != "open":
+        verifier.close_finished_proposals()
+    return result
 
 
 @router.post("/signals")

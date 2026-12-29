@@ -53,7 +53,7 @@ def record_signal(
     """
     existing = (
         db.table(TABLE_CAPABILITY_SIGNALS)
-        .select("id,frequency")
+        .select("id,frequency,status,fixed_at,reopened_count")
         .eq("signal_type", signal_type)
         .eq("description", description)
         .limit(1)
@@ -62,12 +62,26 @@ def record_signal(
     if existing.data:
         row = existing.data[0]
         new_freq = int(row.get("frequency", 1)) + 1
-        db.table(TABLE_CAPABILITY_SIGNALS).update({
+        patch: Dict[str, Any] = {
             "frequency": new_freq,
             "last_seen_at": _utcnow_iso(),
             "metadata": metadata or {},
-        }).eq("id", row["id"]).execute()
-        return {"signal_id": row["id"], "frequency": new_freq, "created": False}
+        }
+        # Seen again: a finding the console had cleared is not fixed after all (29 Dec 2026). A dismissed one stays
+        # dismissed: a person decided it needs no fix.
+        status = row.get("status") or "open"
+        if status == "fixed":
+            fixed_on = str(row.get("fixed_at") or "")[:10]
+            patch.update({"status": "open", "reopened_at": _utcnow_iso(),
+                          "reopened_count": int(row.get("reopened_count") or 0) + 1,
+                          "verdict": f"Came back: it happened again after being marked fixed on {fixed_on}.",
+                          "status_by": "Reliability Console"})
+        elif status == "watching":
+            patch.update({"status": "open", "verdict": "Not fixed: it happened again.",
+                          "status_by": "Reliability Console"})
+        db.table(TABLE_CAPABILITY_SIGNALS).update(patch).eq("id", row["id"]).execute()
+        return {"signal_id": row["id"], "frequency": new_freq, "created": False,
+                "reopened": status in ("fixed", "watching")}
 
     res = db.table(TABLE_CAPABILITY_SIGNALS).insert({
         "signal_type": signal_type,
@@ -165,6 +179,7 @@ def _get_high_frequency_signals(min_freq: int = 3) -> List[Dict[str, Any]]:
         res = (
             db.table(TABLE_CAPABILITY_SIGNALS)
             .select("*")
+            .eq("status", "open")          # fixed, watched or dismissed findings raise no new proposal
             .gte("frequency", min_freq)
             .order("frequency", desc=True)
             .limit(GUARDRAILS.max_signals_per_cluster * GUARDRAILS.max_proposals_per_run)
@@ -384,12 +399,21 @@ def get_active_proposals(limit: int = 50) -> List[Dict[str, Any]]:
         return []
 
 
-def get_recent_signals(limit: int = 100) -> List[Dict[str, Any]]:
-    """Return recently updated signals."""
+SIGNAL_STATES = {
+    "active": ["open", "watching"],
+    "fixed": ["fixed"],
+    "dismissed": ["dismissed"],
+    "all": ["open", "watching", "fixed", "dismissed"],
+}
+
+
+def get_recent_signals(limit: int = 100, state: str = "all") -> List[Dict[str, Any]]:
+    """Return recently updated signals; state 'active' is what is still open or being watched."""
     try:
         res = (
             db.table(TABLE_CAPABILITY_SIGNALS)
             .select("*")
+            .in_("status", SIGNAL_STATES.get(state, SIGNAL_STATES["all"]))
             .order("last_seen_at", desc=True)
             .limit(limit)
             .execute()
@@ -454,11 +478,30 @@ def update_proposal_status(
     return {"updated": True, "proposal_id": proposal_id, "old_status": old_status, "new_status": new_status}
 
 
+def set_signal_status(signal_id: str, status: str, actor: str, notes: Optional[str] = None) -> Dict[str, Any]:
+    """A person closes (fixed / dismissed) or reopens a finding."""
+    found = db.table(TABLE_CAPABILITY_SIGNALS).select("id,status,description").eq("id", signal_id).limit(1).execute()
+    if not found.data:
+        return {"error": f"signal {signal_id} not found"}
+    old = found.data[0].get("status") or "open"
+    words = {"fixed": "Marked fixed", "dismissed": "Dismissed as needing no fix", "open": "Reopened"}[status]
+    patch: Dict[str, Any] = {"status": status, "status_by": actor, "verified_at": _utcnow_iso(),
+                             "verdict": f"{words} by {actor}" + (f": {notes}" if notes else ".")}
+    if status == "fixed":
+        patch["fixed_at"] = _utcnow_iso()
+    db.table(TABLE_CAPABILITY_SIGNALS).update(patch).eq("id", signal_id).execute()
+    audit_event("capability_signal_status_changed",
+                {"signal_id": signal_id, "old": old, "new": status, "notes": notes or ""},
+                event_class="reliability", action="update_signal_status", outcome="success",
+                subject_type="capability_signal", subject_id=signal_id)
+    return {"updated": True, "signal_id": signal_id, "old_status": old, "new_status": status}
+
+
 def capability_snapshot() -> Dict[str, Any]:
     """Quick snapshot for agent collection: active proposals + recent signals."""
     return {
         "active_proposals": get_active_proposals(limit=20),
-        "recent_signals": get_recent_signals(limit=50),
+        "recent_signals": get_recent_signals(limit=50, state="active"),
     }
 
 

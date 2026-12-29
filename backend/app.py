@@ -550,6 +550,11 @@ async def _log_unhandled_exception(request: Request, exc: Exception):
     # parser can't read, surfacing only a generic "Request failed" toast with no
     # detail (this is exactly what happened with the Add Problem 500).
     logging.exception("Unhandled exception: %s %s", request.method, request.url.path)
+    try:   # the Reliability Console re-checks this route later to see whether the error is fixed
+        from src.reliability.outcomes import note_exception
+        note_exception(exc, request.scope)
+    except Exception:
+        pass
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
@@ -1328,6 +1333,9 @@ async def _start_capability_discovery_engine():
 
         loop = asyncio.get_event_loop()
         loop.create_task(CapabilityDiscoveryEngine().run_loop())
+        # Checks the console's findings again: 3 minutes after start (so an update is checked), then every 30.
+        from src.reliability.verifier import ReliabilityVerifier
+        loop.create_task(ReliabilityVerifier().run_loop())
     except Exception:
         pass
 
@@ -1439,6 +1447,10 @@ async def _start_workflow_automation():
         logging.warning(f"Workflow automation startup failed: {e}")
 
 
+# Innermost: notes each request's outcome against its route, so the Reliability Console can tell a fixed error
+# from one that is still happening (29 Dec 2026).
+from src.reliability.outcomes import RouteOutcomeMiddleware
+app.add_middleware(RouteOutcomeMiddleware)
 app.add_middleware(CorrelationIDMiddleware)
 app.add_middleware(RequestTimingMiddleware)
 allow_credentials = CORS_ALLOW_ORIGINS != ["*"]

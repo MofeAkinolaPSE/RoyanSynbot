@@ -26,6 +26,7 @@ CATEGORIES: List[Dict[str, str]] = [
     {"name": "Pharmacy", "about": "Dispensing, stock and returns."},
     {"name": "Laboratory and radiology", "about": "Tests, scans and their results."},
     {"name": "Front desk", "about": "Registration, the queue and appointments."},
+    {"name": "Staff and HR", "about": "The work clock, timesheets and leave."},   # 29 Dec 2026: shift lengths differ
 ]
 
 SETTINGS: Dict[str, Dict[str, Any]] = {
@@ -61,6 +62,14 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "choices": [("noon", "At every 12 noon"), ("every_24h", "Every 24 hours")],
         "on": "noon",
         "default": "noon",              # Royan, from 21 Dec 2026 (before that every 24 hours)
+    },
+    "clock_out_reminder_hours": {
+        "group": "Staff and HR",
+        "label": "Remind staff to clock out after",
+        "help": "Counted from when they clocked in. Roy shows a reminder on every page and in their notifications, and "
+                "asks again when they sign out. A clock still running after 16 hours always asks for the real finish time.",
+        "choices": [("8", "8 hours"), ("10", "10 hours"), ("12", "12 hours")],
+        "default": "8",                 # Royan, from 29 Dec 2026: clocks were left running for days
     },
 }
 
