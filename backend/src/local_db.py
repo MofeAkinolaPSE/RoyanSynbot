@@ -523,6 +523,11 @@ class TableQuery:
                 f"local_db TableQuery execute error on {self.table!r} "
                 f"(action={getattr(self, '_action', 'select')}): {e} | sql={locals().get('sql', '<not built>')!r}"
             )
+            try:   # which route asked for it: the Reliability Console re-checks that route later
+                from src.reliability.outcomes import note_db_error
+                note_db_error(self.table, getattr(self, '_action', 'select'), e)
+            except Exception:
+                pass
             try:
                 conn.rollback()
             except Exception:

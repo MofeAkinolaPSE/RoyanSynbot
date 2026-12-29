@@ -8,7 +8,7 @@ import { EmergencyAlert } from "./emergency/EmergencyAlert";
 import { EmergencyPanel } from "./emergency/EmergencyPanel";
 import { BackupAlert } from "./admin/BackupPanel";
 import { SetupBanner } from "./admin/SetupChecklist";
-import { ClockPill } from "./staff/ws-kit";
+import { ClockOutReminder, ClockPill } from "./staff/ws-kit";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getSynbotConfig } from "@/lib/wp-config";
@@ -107,6 +107,7 @@ const Layout = () => {
             <WhatsNewButton s={news} className="hidden h-7 items-center gap-1.5 rounded-md border border-border/40 bg-muted/30 px-2.5 text-xs font-medium text-foreground hover:bg-muted/60 sm:inline-flex" />
             <ShowMeHow global className="hidden h-7 gap-1.5 sm:inline-flex rounded-md border border-border/40 bg-muted/30 px-2.5 text-xs text-foreground hover:bg-muted/60" />
             <ClockPill />
+            <ClockOutReminder />
             <Link to="/workspace?tab=inbox" title="My inbox" aria-label={`My inbox, ${unread} unread`}
               className="relative flex h-7 w-7 items-center justify-center rounded-md border border-border/40 bg-muted/30 hover:bg-muted/60">
               <Inbox className="h-3.5 w-3.5" />

@@ -1,4 +1,5 @@
 import { currentCompany } from "@/components/books/BooksShell";
+import { guardSignOut } from "./staff/ws-kit";
 import { useState } from "react";
 import { BrandLogo, useBrandWords, useIdentity } from "@/lib/identity";
 import { Link, useLocation } from "react-router-dom";
@@ -343,7 +344,7 @@ const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) =>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-destructive focus:text-destructive"
-                  onClick={() => logout()}
+                  onClick={() => guardSignOut(() => void logout())}
                 >
                   <LogOut className="mr-2 h-4 w-4" />
                   Sign out

@@ -325,7 +325,21 @@ def clock_view(conn, user_id: str) -> Dict[str, Any]:
         "today_seconds": int(float(saved_today) * 3600 + live_today),
         "week_seconds": int(float(saved_week) * 3600 + live),
         "server_time": now(),
+        "remind_after_hours": clock_reminder_hours(),
+        "forgotten_after_hours": CLOCK_FORGOTTEN_HOURS,
     }
+
+
+CLOCK_FORGOTTEN_HOURS = 16      # clock_stop asks for the real finish time past this
+
+
+def clock_reminder_hours() -> int:
+    """Settings > Hospital rules > Staff and HR: when a running clock reminds its owner to clock out (29 Dec 2026)."""
+    try:
+        from src.services.hospital_settings import get as setting
+        return int(setting("clock_out_reminder_hours"))
+    except Exception:
+        return 8
 
 
 def clock_start(user: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
@@ -389,7 +403,7 @@ def clock_stop(user: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
         end = _dt(data.get("ended_at")) or now()
         if end > now() + dt.timedelta(minutes=1) or end <= s["started_at"]:
             raise WorkspaceError("The finish time must be after you started and not in the future")
-        if (end - s["started_at"]) > dt.timedelta(hours=16) and not data.get("ended_at"):
+        if (end - s["started_at"]) > dt.timedelta(hours=CLOCK_FORGOTTEN_HOURS) and not data.get("ended_at"):
             raise WorkspaceError("NEEDS_END_TIME: This clock has been running for more than 16 hours. "
                                  "Enter the time you actually finished.")
         if s["break_started_at"]:

@@ -65,6 +65,8 @@ FILE_LINE_RE = re.compile(r'File "([^"]+)", line (\d+)')
 # the exception line. Before (28 Dec 2026) it ended the block and the finding was named "INFO at ...".
 LOG_LINE_RE = re.compile(r"^(INFO|WARNING|DEBUG|ERROR|CRITICAL)(:|\s)")
 REQUEST_500_RE = re.compile(r'"(GET|POST|PUT|PATCH|DELETE) ([^ "?]+)[^"]*" 5\d\d')
+# The backend's own handler logs this line, then the traceback, in one write: the request the traceback belongs to.
+UNHANDLED_RE = re.compile(r"Unhandled exception: (GET|POST|PUT|PATCH|DELETE) (\S+)")
 APP_PATH = "/backend/"
 
 # ---------------------------------------------------------------------------
@@ -79,11 +81,21 @@ _TS_RE = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}
 _QUOTED_SINGLE_RE = re.compile(r"'[^']*'")
 _QUOTED_DOUBLE_RE = re.compile(r'"[^"]*"')
 _LONG_NUM_RE = re.compile(r"\b\d{3,}\b")
+# nginx's own time stamp, worker and connection numbers, and client addresses: before 29 Dec 2026 they were left in,
+# so every nginx line was a finding of its own, seen once. A Postgres process id under 100 ("[97]") did the same.
+_NGINX_TS_RE = re.compile(r"\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}")
+_NGINX_CONN_RE = re.compile(r"\b\d+#\d+: \*\d+")
+_IP_RE = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+_PID_RE = re.compile(r"\[\d+\]")
 
 
 def normalize(text: str) -> str:
     text = _UUID_RE.sub("<uuid>", text)
     text = _TS_RE.sub("<ts>", text)
+    text = _NGINX_TS_RE.sub("<ts>", text)
+    text = _NGINX_CONN_RE.sub("<num>#<num>: *<num>", text)
+    text = _IP_RE.sub("<ip>", text)
+    text = _PID_RE.sub("[<num>]", text)
     text = _QUOTED_SINGLE_RE.sub("'<val>'", text)
     text = _QUOTED_DOUBLE_RE.sub('"<val>"', text)
     text = _LONG_NUM_RE.sub("<num>", text)
@@ -153,6 +165,7 @@ class ContainerFollower(threading.Thread):
         self._stop_event = threading.Event()
         self._traceback_buf: list[str] = []
         self._request: Optional[str] = None
+        self._last_post: tuple = ("", 0.0)
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -164,6 +177,9 @@ class ContainerFollower(threading.Thread):
             return True
 
         if not self._traceback_buf:
+            m = UNHANDLED_RE.search(line)
+            if m:
+                self._request = f"{m.group(1)} {_UUID_RE.sub('<uuid>', _LONG_NUM_RE.sub('<num>', m.group(2)))}"
             return False
 
         if line.startswith((" ", "\t")):
@@ -200,6 +216,12 @@ class ContainerFollower(threading.Thread):
         # message may carry PHI, the type and location don't. The app's frame names the bug; a library's does not.
         description = f"backend_exception: {exc_class} at {app_frame or last_frame or 'unknown_location'}"
         request, self._request = getattr(self, "_request", None), None
+        # Starlette logs the same exception again after the backend's handler has ("Exception in ASGI application"):
+        # one error, one count. The first copy carries the request; the second would overwrite it.
+        last_desc, last_at = self._last_post
+        if not request and last_desc == description and time.monotonic() - last_at < 3:
+            return True
+        self._last_post = (description, time.monotonic())
         post_signal(
             component="backend_exception",
             description=description,

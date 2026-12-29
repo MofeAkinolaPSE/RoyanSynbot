@@ -187,6 +187,41 @@ def _late(h: float) -> str:
     return f"{int(h // 24)} days overdue"
 
 
+def clock_out_reminders(conn, at: dt.datetime) -> int:
+    """A clock left running reminds its owner (29 Dec 2026: staff clocked in and went home, and clocks ran on for 21
+    and 200+ hours): once after the hospital's set hours, and once more at 16 hours, when clock-out asks for the
+    real finish time. Each is claimed with a conditional update, so several workers never send it twice."""
+    from src.services.staff_workspace import CLOCK_FORGOTTEN_HOURS, clock_reminder_hours
+    first = clock_reminder_hours()
+    sent = 0
+    rows = q(conn, """SELECT id::text AS id, user_id::text AS user_id, started_at, reminders_sent
+                      FROM staff_time_sessions
+                      WHERE ended_at IS NULL AND reminders_sent < 2 AND started_at <= %s""",
+             (at - dt.timedelta(hours=first),))
+    for r in rows:
+        hours = (at - r["started_at"]).total_seconds() / 3600
+        due = 2 if hours >= CLOCK_FORGOTTEN_HOURS else 1
+        if due <= r["reminders_sent"]:
+            continue
+        won = q1(conn, """UPDATE staff_time_sessions SET reminders_sent=%s, last_reminder_at=now()
+                          WHERE id=%s::uuid AND reminders_sent=%s AND ended_at IS NULL RETURNING 1 AS ok""",
+                 (due, r["id"], r["reminders_sent"]))
+        if not won:
+            continue
+        started = r["started_at"].astimezone(TZ)
+        if due == 1:
+            title = "Leaving for the day? Please clock out before you go"
+            body = (f"You clocked in at {started:%H:%M}, {int(hours)} hours ago. If you have finished, press End work "
+                    f"on the clock at the top of Roy. Still on shift: carry on.")
+        else:
+            title = "Your work clock is still running"
+            body = (f"Since {started:%a %d %b %H:%M}, {int(hours)} hours. You probably left without clocking out. "
+                    f"Press End work on the clock at the top of Roy and enter the time you finished, so your "
+                    f"timesheet is right.")
+        sent += notify(conn, [r["user_id"]], "reminder", "action", title, body, "url", "/workspace")
+    return sent
+
+
 def run_escalations(at: Optional[dt.datetime] = None) -> Dict[str, int]:
     at = at or now()
     fired = {"tasks": 0, "requests": 0, "notifications": 0}
@@ -273,4 +308,9 @@ def run_escalations(at: Optional[dt.datetime] = None) -> Dict[str, int]:
                                                      None, "request", r["id"])
     if any(fired.values()):
         log.info("workspace escalations: %s", fired)
+    try:   # clocks left running remind their owners (29 Dec 2026)
+        with tx() as conn:
+            fired["clock_reminders"] = clock_out_reminders(conn, at)
+    except Exception:
+        logging.getLogger(__name__).exception("clock-out reminders failed")
     return fired

@@ -9,8 +9,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlarmClock, ArrowUpRight, CheckCircle2, CircleDot, Clock, Coffee, HandHelping, Hourglass, ListChecks, Loader2,
   MessageSquare, Pause, Play, Plus, Send, Square, StickyNote, Undo2, UserRound, XCircle, Repeat, Flame, Sparkles, CornerDownLeft,
-  SlidersHorizontal, ShieldAlert, Trash2, BedDouble,
+  SlidersHorizontal, ShieldAlert, Trash2, BedDouble, LogOut,
 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -199,25 +200,31 @@ function useClockActions() {
   };
   return {
     busy,
-    start: (department?: string) => run(() => api.workspace.clockIn(department ? { department } : {}), "Clocked in - have a good day"),
+    start: (department?: string) => run(() => api.workspace.clockIn(department ? { department } : {}), "Clocked in. Remember to clock out before you leave"),
     pause: () => run(() => api.workspace.takeBreak(), "On a break"),
     resume: () => run(() => api.workspace.resume(), "Welcome back"),
   };
 }
 
-export function ClockOutSheet({ open, onOpenChange, startedAt }: { open: boolean; onOpenChange: (v: boolean) => void; startedAt?: string }) {
+export function ClockOutSheet({ open, onOpenChange, startedAt, forgotten, onDone }: {
+  open: boolean; onOpenChange: (v: boolean) => void; startedAt?: string;
+  /** the clock was left running: ask for the real finish time straight away */
+  forgotten?: boolean;
+  /** after a successful clock-out (signing out goes on from here) */
+  onDone?: () => void;
+}) {
   const refresh = useWsRefresh();
   const [note, setNote] = useState("");
   const [end, setEnd] = useState("");
   const [needEnd, setNeedEnd] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setNote(""); setEnd(""); setNeedEnd(false); } }, [open]);
+  useEffect(() => { if (open) { setNote(""); setEnd(""); setNeedEnd(!!forgotten); } }, [open, forgotten]);
   const submit = async () => {
     setBusy(true);
     try {
       const r = await api.workspace.clockOut({ note: note.trim() || undefined, ended_at: fromLocalInput(end) || undefined });
       toast.success(r.recorded_hours > 0 ? `Clocked out · ${r.recorded_hours}h saved to your timesheet` : "Clocked out (under a minute, nothing saved)");
-      refresh(); onOpenChange(false);
+      refresh(); onDone?.(); onOpenChange(false);
     } catch (e: any) {
       if (e?.code === "needs_end_time") { setNeedEnd(true); toast.message(e.message); }
       else toast.error(e?.message || "Clock-out failed");
@@ -237,6 +244,114 @@ export function ClockOutSheet({ open, onOpenChange, startedAt }: { open: boolean
         {needEnd && <p className="text-xs text-amber-600">The clock was left running. Enter your real finish time so the timesheet is right.</p>}
       </div>
     </DetailSheet>
+  );
+}
+
+// ── clock-out reminders (29 Dec 2026: staff clocked in and went home; clocks ran on for 21 and 200+ hours) ──
+
+const signOutGuard: { ask: null | ((proceed: () => void) => void) } = { ask: null };
+
+/** Sign out, but first ask someone who is still clocked in to clock out. */
+export function guardSignOut(proceed: () => void) {
+  if (signOutGuard.ask) signOutGuard.ask(proceed);
+  else proceed();
+}
+
+const SNOOZE_MS = 2 * 3600_000;
+const snoozeKey = (kind: string, id: string) => `roy-clock-snooze:${kind}:${id}`;
+const isSnoozed = (kind: string, id: string) => Number(localStorage.getItem(snoozeKey(kind, id)) || 0) > Date.now();
+
+/** On every page: a reminder once the clock has run for the hospital's set hours, a question when it has been left
+ *  running (16 hours), and a check when signing out while still clocked in. */
+export function ClockOutReminder() {
+  const c = useClock();
+  const s = c.data?.session;
+  const [, rerender] = useState(0);
+  useEffect(() => { const id = setInterval(() => rerender((n) => n + 1), 60_000); return () => clearInterval(id); }, []);
+  const [out, setOut] = useState<null | { forgotten: boolean; then?: () => void }>(null);
+  const [leaving, setLeaving] = useState<null | { proceed: () => void; started?: string; worked: number }>(null);
+
+  useEffect(() => {
+    signOutGuard.ask = (proceed) => {
+      api.workspace.time()
+        .then((d: any) => (d?.status && d.status !== "off" && d.session
+          ? setLeaving({ proceed, started: d.session.started_at, worked: d.session.worked_seconds ?? 0 })
+          : proceed()))
+        .catch(() => proceed());
+    };
+    return () => { signOutGuard.ask = null; };
+  }, []);
+
+  const remindAfter = Number(c.data?.remind_after_hours ?? 8);
+  const forgottenAfter = Number(c.data?.forgotten_after_hours ?? 16);
+  const hours = s ? (Date.now() - new Date(s.started_at).getTime()) / 3600_000 : 0;
+  const snooze = (kind: string) => { if (s) localStorage.setItem(snoozeKey(kind, s.id), String(Date.now() + SNOOZE_MS)); rerender((n) => n + 1); };
+  const forgotten = !!s && hours >= forgottenAfter;
+  const showForgotten = forgotten && !out && !leaving && !isSnoozed("forgotten", s.id);
+  const showReminder = !!s && !forgotten && hours >= remindAfter && !out && !leaving && !isSnoozed("remind", s.id);
+
+  return (
+    <>
+      {showReminder && (
+        <div role="status" className="fixed bottom-4 right-4 z-50 w-80 rounded-xl border border-amber-300 bg-card p-4 shadow-xl">
+          <div className="flex items-start gap-3">
+            <AlarmClock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div className="space-y-1">
+              <div className="text-sm font-semibold">Leaving for the day? Clock out first</div>
+              <p className="text-xs text-muted-foreground">
+                You clocked in at {hhmm(s?.started_at)}, {fmtDur(hours * 3600)} ago. Your hours only reach your timesheet when you clock out.
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" className="flex-1" onClick={() => setOut({ forgotten: false })}><Square className="mr-1.5 h-3.5 w-3.5" />Clock out</Button>
+            <Button size="sm" variant="outline" className="flex-1" title="Remind me again in 2 hours" onClick={() => snooze("remind")}>Still working</Button>
+          </div>
+        </div>
+      )}
+
+      <Dialog open={showForgotten} onOpenChange={(v) => { if (!v) snooze("forgotten"); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><AlarmClock className="h-5 w-5 text-amber-600" />Your work clock is still running</DialogTitle>
+            <DialogDescription>
+              You clocked in {when(s?.started_at)}, {fmtDur(hours * 3600)} ago. You probably left without clocking out.
+              Enter the time you really finished so your timesheet is right.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" title="For a long shift or on-call: ask again in 2 hours" onClick={() => snooze("forgotten")}>I'm still working</Button>
+            <Button onClick={() => setOut({ forgotten: true })}><Square className="mr-1.5 h-4 w-4" />Clock out: enter my finish time</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!leaving} onOpenChange={(v) => { if (!v) setLeaving(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><Clock className="h-5 w-5 text-amber-600" />You are still clocked in</DialogTitle>
+            <DialogDescription>
+              Since {when(leaving?.started)} ({fmtDur(leaving?.worked ?? 0)} worked). If you are leaving for the day, clock out
+              first so your hours reach your timesheet.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => { const p = leaving?.proceed; setLeaving(null); p?.(); }}>
+              <LogOut className="mr-1.5 h-4 w-4" />Sign out, I'm still on shift
+            </Button>
+            <Button onClick={() => {
+              const p = leaving?.proceed;
+              const started = leaving?.started ? new Date(leaving.started).getTime() : Date.now();
+              setLeaving(null);
+              setOut({ forgotten: (Date.now() - started) / 3600_000 >= forgottenAfter, then: p });
+            }}><Square className="mr-1.5 h-4 w-4" />Clock out and sign out</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ClockOutSheet open={!!out} onOpenChange={(v) => { if (!v) setOut(null); }} startedAt={s?.started_at}
+        forgotten={out?.forgotten} onDone={() => { const t = out?.then; setOut(null); t?.(); }} />
+    </>
   );
 }
 

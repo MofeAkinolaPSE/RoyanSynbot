@@ -422,6 +422,7 @@ def run_twin_sync() -> Dict[str, Any]:
 
             if health == TwinHealthStatus.HEALTHY.value:
                 healthy_count += 1
+                resolve_open_anomalies(node_key)
             elif health == TwinHealthStatus.DEGRADED.value:
                 degraded_count += 1
                 if anomalies:
@@ -496,14 +497,19 @@ def get_open_anomalies(limit: int = 50) -> List[Dict[str, Any]]:
 
 
 def resolve_anomaly(anomaly_id: str, note: str = "") -> Dict[str, Any]:
-    """Mark an anomaly event as resolved."""
-    db.table(TABLE_TWIN_ANOMALY_EVENTS).update({
-        "resolved_at": _utcnow_iso(),
-        "details": db.table(TABLE_TWIN_ANOMALY_EVENTS)  # merge note inline via Python
-    }).eq("id", anomaly_id).execute()
-    # Simpler approach: just set resolved_at
+    """Mark an anomaly event as resolved. (Before 29 Dec 2026 it first tried to save a query object into details.)"""
     db.table(TABLE_TWIN_ANOMALY_EVENTS).update({"resolved_at": _utcnow_iso()}).eq("id", anomaly_id).execute()
     return {"resolved": True, "anomaly_id": anomaly_id}
+
+
+def resolve_open_anomalies(node_key: str) -> None:
+    """A node that checks healthy has no open anomaly left: they were never resolved, so the Reliability Console
+    counted the same old events again every day (29 Dec 2026)."""
+    try:
+        db.table(TABLE_TWIN_ANOMALY_EVENTS).update({"resolved_at": _utcnow_iso()}) \
+            .eq("node_key", node_key).is_("resolved_at", "null").execute()
+    except Exception as exc:
+        logger.error("twin: resolving open anomalies of %s failed: %s", node_key, exc)
 
 
 def get_dependency_graph() -> Dict[str, Any]:

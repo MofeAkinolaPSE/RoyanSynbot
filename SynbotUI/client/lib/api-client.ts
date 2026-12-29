@@ -45,6 +45,11 @@ export type NoteTemplateWrite = {
 };
 
 /** A colleague's note on a visit, not signed yet. `draft` comes to a doctor only. */
+/** One run of the Reliability Console's own check of its findings. */
+export type ReliabilityCheck = {
+  checked: number; open: number; watching: number; fixed: number; skipped: number;
+  proposals_closed: number; checked_at: string; by: string;
+};
 export type HospitalSettingsList = { categories: { name: string; about: string }[]; settings: HospitalSetting[] };
 export type HospitalSetting = {
   key: string;
@@ -547,8 +552,11 @@ export const api = {
   capability: {
     proposals: (limit = 50) =>
       fetchJson<{ proposals: any[]; count: number }>(`/capability/proposals?limit=${limit}`),
-    signals: (limit = 100) =>
-      fetchJson<{ signals: any[]; count: number }>(`/capability/signals?limit=${limit}`),
+    signals: (limit = 100, state: "active" | "fixed" | "dismissed" | "all" = "active") =>
+      fetchJson<{ signals: any[]; count: number; last_check?: ReliabilityCheck | null }>(`/capability/signals?limit=${limit}&state=${state}`),
+    verify: () => sendJson<ReliabilityCheck>("/capability/verify", "POST", {}),
+    updateSignalStatus: (id: string, payload: { status: "fixed" | "dismissed" | "open"; notes?: string }) =>
+      sendJson<{ updated: boolean; signal_id: string; old_status: string; new_status: string }>(`/capability/signals/${id}/status`, "PATCH", payload),
     discover: () =>
       sendJson<{ signals_ingested: number; proposals_created: number; proposals: string[] }>("/capability/discover", "POST", {}),
     updateProposalStatus: (id: string, payload: { status: string; notes?: string }) =>
