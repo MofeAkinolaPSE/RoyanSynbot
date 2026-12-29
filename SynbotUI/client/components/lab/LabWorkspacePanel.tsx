@@ -1,5 +1,5 @@
 import { Mrn } from "@/components/shared/Mrn";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { handlePayFirst, payFirstPopup } from "@/lib/pay-first";
 import { useAuth } from "@/components/AuthProvider";
 import { useNavigate } from "react-router-dom";
@@ -183,6 +183,13 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
   // Hope's history - investigation, units and normal range filled in and locked) so the lab only types values; an edit
   // or amendment starts from what was entered.
   const entering = resultMode !== "view" || !result;
+  // A long "Tests on this visit" list scrolls inside its own box; keep the open test in view there (client, 29 Dec 2026).
+  const visitListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = visitListRef.current;
+    const el = box?.querySelector<HTMLElement>("[data-open-test]");
+    if (box && el) box.scrollTop = Math.max(0, el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2);
+  }, [orderId, visitOrders?.length]);
   useEffect(() => {
     if (!entering) return;
     const prior: any[] = resultMode !== "view" ? (result?.result_data?.analytes ?? []) : [];
@@ -449,7 +456,9 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                     Tests on this visit: {visitOrders!.length}
                     <span className="ml-2 text-xs font-normal text-muted-foreground">click a test to collect, enter or view it</span>
                   </p>
-                  <div className="divide-y">
+                  {/* capped: a visit with many tests used to fill the whole panel and squeeze the result form to nothing,
+                      so "Enter result" showed no input fields (client, 29 Dec 2026) */}
+                  <div ref={visitListRef} className="relative max-h-48 divide-y overflow-y-auto">
                   {visitOrders!.map((o, idx) => {
                     const on = String(o.id) === orderId;
                     const st = String(o.status ?? "ordered");
@@ -457,7 +466,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
                       : ["collected", "received", "processing", "in_progress"].includes(st) ? "Enter result" : "Collect specimen";
                     const done = ["resulted", "verified", "completed"].includes(st);
                     return (
-                      <button key={o.id} type="button" disabled={on}
+                      <button key={o.id} type="button" disabled={on} data-open-test={on ? "" : undefined}
                               onClick={() => onSwitchOrder?.(o.id, tab)}
                               className={cn("flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm",
                                 on ? "bg-primary/10 font-semibold" : "hover:bg-muted/50")}>
@@ -487,7 +496,7 @@ export function LabWorkspacePanel({ order: initialOrder, onClose, initialTab, vi
             </SheetHeader>
 
             {/* Tabs */}
-            <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col min-h-0">
+            <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col min-h-[22rem]">
               <TabsList className="mx-5 mt-3 bg-muted border border-border shrink-0 flex-wrap h-auto">
                 <TabsTrigger value="detail">Detail</TabsTrigger>
                 <TabsTrigger value="specimen">Specimen</TabsTrigger>
