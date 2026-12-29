@@ -217,6 +217,37 @@ def _log(event: str, details: Dict[str, Any], user: Dict[str, Any], subject: str
         pass
 
 
+# ── Data packs: reference lists that ship with the app (services/packs.py). Declared before /{key}. ──
+
+@router.get("/packs")
+def packs_list(_u=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import packs
+    try:
+        with tx() as conn:
+            return packs.listing(conn)
+    except packs.PackError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+class PackRun(BaseModel):
+    dry_run: bool = False
+
+
+@router.post("/packs/{key}/install")
+def packs_install(key: str, body: PackRun, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import packs
+    try:
+        with tx() as conn:
+            out = packs.install(conn, key, who=_actor(user), dry_run=body.dry_run)
+    except packs.PackError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if not body.dry_run:
+        _log("pack_installed", {"pack": key, "version": out["version"], "lists": out["lists"]}, user, "packs")
+    return out
+
+
 # ── A new client's first-login checklist (services/client_setup.py). None on Royan. Declared before /{key}. ──
 
 @router.get("/setup")

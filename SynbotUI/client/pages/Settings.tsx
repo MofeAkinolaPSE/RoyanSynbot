@@ -17,6 +17,7 @@ import { HospitalSettingsPanel } from "@/components/admin/HospitalSettingsPanel"
 import { HospitalIdentityPanel } from "@/components/admin/HospitalIdentityPanel";
 import { ModulesPanel } from "@/components/admin/ModulesPanel";
 import { SetupChecklist, useSetup } from "@/components/admin/SetupChecklist";
+import { DataPacksPanel } from "@/components/admin/DataPacksPanel";
 
 type SettingsPayload = {
   apiUrl: string;
@@ -196,6 +197,12 @@ const Settings = () => {
             <p className="text-sm text-muted-foreground">The outpatient visit, admission, discharge, walk-in tests and any workflow of your own now live on the Workflow page.</p>
             <Button asChild variant="outline"><Link to="/workflow"><WorkflowIcon className="mr-2 h-4 w-4" />Open workflows</Link></Button>
           </div>
+        </Fold>
+      )}
+
+      {isAdmin && (
+        <Fold id="data-packs" title="Data packs" about="Reference lists that come with the app: lab tests, diagnoses, checklists and more. Installing adds what is missing and updates what the hospital has not changed; it never deletes.">
+          <DataPacksPanel />
         </Fold>
       )}
 

@@ -18,6 +18,8 @@ export type NewThing = {
 const CLINIC = ["doctor", "nurse", "receptionist", "ops", "physiotherapist"];
 
 export const WHATS_NEW: NewThing[] = [
+  { date: "2026-12-29.10", title: "Data packs", roles: ["admin"], href: "/settings#data-packs",
+    body: "Settings > Data packs lists the reference lists that come with the app: the clinical starter set (common diagnoses with ICD-10 codes, everyday lab tests with normal ranges, emergency types, the immunisation schedule) and the quality starter set (checklists, audit templates, training topics). Check shows what installing would add or update; Install adds what is missing and updates only what the hospital has not changed. Nothing is ever deleted, and no prices come with a pack." },
   { date: "2026-12-28.994", title: "Clinic templates you design", roles: ["admin", "management", "doctor"], href: "/hospital/specialist",
     body: "Specialist Clinics > Clinic templates: Add a clinic template from Roy's library of 22 specialties (urology, surgery, physician, cardiology, kidney, diabetes, chest, neurology, mental health, paediatrics, gynaecology, fertility, orthopaedics, ENT, eye, skin, dental, physiotherapy, oncology, sickle cell and more), each with its sections, normal ranges, common diagnoses with ICD-10 codes, usual tests and follow-up. Or copy one, or start blank. Change template renames it and changes any field: drag, change the kind, choices, unit and normal range, bring in a section from another template, and preview the form. Write note uses it: values outside the normal range show H or L, and the common diagnoses add their codes with one press." },
   { date: "2026-12-28.993", title: "67 workflows, and steps you can take from any of them", roles: ["admin"], href: "/workflow",

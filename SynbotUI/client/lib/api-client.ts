@@ -497,6 +497,9 @@ export const api = {
     setup: () => fetchRaw<SetupStatus>("/admin/settings/setup"),
     markSetup: (step: string, done: boolean) => sendJson<SetupStatus>(`/admin/settings/setup/${step}`, "PUT", { done }),
     finishSetup: (pending = false) => sendJson<SetupStatus>("/admin/settings/setup/finish", "POST", { pending }),
+    // Settings › Data packs: reference lists that ship with the app (services/packs.py)
+    packs: () => fetchRaw<{ packs: DataPack[] }>("/admin/settings/packs"),
+    installPack: (key: string, dryRun = false) => sendJson<PackRunResult>(`/admin/settings/packs/${key}/install`, "POST", { dry_run: dryRun }),
   },
   dashboard: {
     inventory: () => fetchJson<InventoryDashboardData>("/dashboard/inventory"),
@@ -3708,6 +3711,13 @@ export type WorkflowProcess = {
   gates: WorkflowGates; changed: boolean; default: WorkflowStep[]; enforced: boolean; summary: string; rules: WorkflowRules;
   /** This workflow's own steps (offered first), what a step does here, and the steps whose place Roy follows. */
   home: string[]; does: Record<string, string>; enforced_types: string[];
+};
+export type PackCounts = { added: number; updated: number; same: number; kept: number };
+export type PackRunResult = { key: string; version: string; dry_run: boolean; lists: Record<string, PackCounts> };
+export type DataPack = {
+  key: string; name: string; about: string; version: string;
+  lists: { name: string; label: string; rows: number }[];
+  installed: { version: string; at: string; by: string | null; result: Record<string, PackCounts> } | null;
 };
 export type SetupStep = { key: string; title: string; about: string; href: string; done: boolean };
 export type SetupStatus = { pending: boolean; name?: string; steps: SetupStep[] };

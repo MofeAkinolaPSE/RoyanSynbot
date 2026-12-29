@@ -1,0 +1,7 @@
+{
+  "key": "clinical-starter",
+  "name": "Clinical starter set (Nigeria)",
+  "about": "Common diagnoses with ICD-10 codes, the everyday lab tests with units and normal ranges (no prices), the emergency types with their first steps, and the national immunisation schedule.",
+  "version": "2026.12.29",
+  "lists": {"diagnoses": "diagnoses.json", "lab_tests": "lab_tests.json", "emergency_types": "emergency_types.json", "vaccine_schedule": "vaccine_schedule.json"}
+}

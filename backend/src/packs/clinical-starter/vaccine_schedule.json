@@ -1,0 +1,268 @@
+[
+ {
+  "age_milestone": "Birth",
+  "age_days": 0,
+  "vaccine_name": "BCG",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "12 Months",
+  "age_days": 365,
+  "vaccine_name": "Cholera",
+  "dose_number": null,
+  "notes": "Given as 2 oral doses, 2 weeks apart"
+ },
+ {
+  "age_milestone": "6 Weeks",
+  "age_days": 42,
+  "vaccine_name": "DTaP-HepB-Hib-IPV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "10 Weeks",
+  "age_days": 70,
+  "vaccine_name": "DTaP-HepB-Hib-IPV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "14 Weeks",
+  "age_days": 98,
+  "vaccine_name": "DTaP-HepB-Hib-IPV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "18 Months",
+  "age_days": 548,
+  "vaccine_name": "DTaP-HepB-Hib-IPV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "5 Years",
+  "age_days": 1825,
+  "vaccine_name": "DTaP-IPV Booster",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "6 Months",
+  "age_days": 182,
+  "vaccine_name": "Flu",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "7 Months",
+  "age_days": 213,
+  "vaccine_name": "Flu",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "2 Years",
+  "age_days": 730,
+  "vaccine_name": "Flu",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "3 Years",
+  "age_days": 1095,
+  "vaccine_name": "Flu",
+  "dose_number": null,
+  "notes": "Yearly flu vaccination"
+ },
+ {
+  "age_milestone": "4 Years",
+  "age_days": 1460,
+  "vaccine_name": "Flu",
+  "dose_number": null,
+  "notes": "Yearly flu vaccination"
+ },
+ {
+  "age_milestone": "5 Years",
+  "age_days": 1825,
+  "vaccine_name": "Flu",
+  "dose_number": null,
+  "notes": "Yearly flu vaccination"
+ },
+ {
+  "age_milestone": "18 Months",
+  "age_days": 548,
+  "vaccine_name": "Hep A",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "2 Years",
+  "age_days": 730,
+  "vaccine_name": "Hepatitis A",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "Birth",
+  "age_days": 0,
+  "vaccine_name": "HepB",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "9 Years",
+  "age_days": 3285,
+  "vaccine_name": "HPV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "9 Months",
+  "age_days": 274,
+  "vaccine_name": "Measles",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "9 Months",
+  "age_days": 274,
+  "vaccine_name": "Meningococcal Conj. ACYW",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "12 Months",
+  "age_days": 365,
+  "vaccine_name": "Meningococcal Conj. ACYW",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "12 Months",
+  "age_days": 365,
+  "vaccine_name": "MMR",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "13 Months",
+  "age_days": 395,
+  "vaccine_name": "MMR",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "5 Years",
+  "age_days": 1825,
+  "vaccine_name": "MMR",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "6 Weeks",
+  "age_days": 42,
+  "vaccine_name": "PCV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "10 Weeks",
+  "age_days": 70,
+  "vaccine_name": "PCV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "14 Weeks",
+  "age_days": 98,
+  "vaccine_name": "PCV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "Birth",
+  "age_days": 0,
+  "vaccine_name": "Polio",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "6 Weeks",
+  "age_days": 42,
+  "vaccine_name": "Rotavirus",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "10 Weeks",
+  "age_days": 70,
+  "vaccine_name": "Rotavirus",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "10 Years",
+  "age_days": 3650,
+  "vaccine_name": "TdaP-IPV",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "2 Years",
+  "age_days": 730,
+  "vaccine_name": "Typhoid",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "5 Years",
+  "age_days": 1825,
+  "vaccine_name": "Typhoid",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "12 Months",
+  "age_days": 365,
+  "vaccine_name": "Varicella",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "13 Months",
+  "age_days": 395,
+  "vaccine_name": "Varicella",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "6 Months",
+  "age_days": 182,
+  "vaccine_name": "Vit A",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "12 Months",
+  "age_days": 365,
+  "vaccine_name": "Vit A",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "9 Months",
+  "age_days": 274,
+  "vaccine_name": "Yellow Fever",
+  "dose_number": null,
+  "notes": null
+ },
+ {
+  "age_milestone": "10 Years",
+  "age_days": 3650,
+  "vaccine_name": "Yellow Fever",
+  "dose_number": null,
+  "notes": null
+ }
+]

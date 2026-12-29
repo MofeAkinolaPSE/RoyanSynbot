@@ -21,6 +21,7 @@ STEPS = (
     ("identity", "Hospital identity", "The name, logo, address and phone numbers every paper prints; the assistant's name and the colour; any other companies.", "/settings#hospital-identity"),
     ("modules", "Modules", "Switch off the pages this hospital does not use, and rename any to the hospital's own words.", "/settings#modules"),
     ("rules", "Hospital rules", "Pay first or pay after, how long a patient card lasts, when an idle screen signs out.", "/settings#hospital-rules"),
+    ("packs", "Data packs", "Install the reference lists the hospital needs: diagnoses, lab tests, checklists and more.", "/settings#data-packs"),
     ("workflows", "Workflows", "Check the outpatient visit, admission, discharge and walk-in steps match how the hospital works.", "/workflow"),
     ("wards", "Wards and beds", "Add the hospital's wards, rooms and beds.", "/hospital/wards"),
     ("prices", "Prices", "The prices of consultations, tests, procedures and medicines (usually loaded with the client's data).", "/admin/fee-schedule"),
