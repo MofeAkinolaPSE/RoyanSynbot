@@ -493,6 +493,10 @@ export const api = {
     resetWorkflow: (key: string) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}/reset`, "POST", {}),
     addWorkflow: (body: { name: string; about: string; copy_from: string | null }) => sendJson<WorkflowList>("/admin/settings/workflows", "POST", body),
     deleteWorkflow: (key: string) => sendJson<WorkflowList>(`/admin/settings/workflows/${key}`, "DELETE", {}),
+    // A new client's first-login checklist (services/client_setup.py); pending is false on a hospital already running
+    setup: () => fetchRaw<SetupStatus>("/admin/settings/setup"),
+    markSetup: (step: string, done: boolean) => sendJson<SetupStatus>(`/admin/settings/setup/${step}`, "PUT", { done }),
+    finishSetup: (pending = false) => sendJson<SetupStatus>("/admin/settings/setup/finish", "POST", { pending }),
   },
   dashboard: {
     inventory: () => fetchJson<InventoryDashboardData>("/dashboard/inventory"),
@@ -3705,6 +3709,8 @@ export type WorkflowProcess = {
   /** This workflow's own steps (offered first), what a step does here, and the steps whose place Roy follows. */
   home: string[]; does: Record<string, string>; enforced_types: string[];
 };
+export type SetupStep = { key: string; title: string; about: string; href: string; done: boolean };
+export type SetupStatus = { pending: boolean; name?: string; steps: SetupStep[] };
 export type WorkflowList = { processes: WorkflowProcess[]; catalog: WorkflowStepType[]; groups: string[]; created?: string };
 
 // Specialist Clinics > Clinic templates (services/clinic_templates.py)

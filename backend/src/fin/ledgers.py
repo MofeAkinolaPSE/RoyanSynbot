@@ -7,6 +7,7 @@ Three sources, never mixed into one total:
   * payers  - HMOs and companies: Hope billing less the receipts Sage booked, aged (what Credit Control uses).
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import datetime as dt
 from decimal import Decimal
@@ -32,7 +33,7 @@ def customers(conn, entity_id: str, *, source: str = "books", search: str = "", 
               limit: int = 300) -> Dict[str, Any]:
     like = f"%{search}%"
     if source in ("hope", "patients", "payers") and not _is_royan(conn, entity_id):
-        return {"source": source, "rows": [], "note": "Patient and HMO history belongs to Royan Hospital's books."}
+        return {"source": source, "rows": [], "note": f"Patient and HMO history belongs to {client_name()}'s books."}
     if source in ("hope", "patients"):
         # One continuous ledger per patient: every bill raised less every payment taken, Hope history and Roy
         # Books together (no external_source filter), so a patient billed before OR after go-live shows here.
@@ -111,7 +112,7 @@ def customers(conn, entity_id: str, *, source: str = "books", search: str = "", 
 def payer_aging(conn, entity_id: str, as_of: Optional[dt.date] = None) -> Dict[str, Any]:
     """HMO and company balances before go-live, FIFO-aged (Hope billing less Sage receipts)."""
     if not _is_royan(conn, entity_id):
-        return {"as_of": as_of, "labels": AGE_LABELS, "rows": [], "totals": [], "total": ZERO, "source": "Royan Hospital only"}
+        return {"as_of": as_of, "labels": AGE_LABELS, "rows": [], "totals": [], "total": ZERO, "source": f"{client_name()} only"}
     s = q1(conn, "SELECT cutover_date FROM fin_settings WHERE legal_entity_id=%s", (entity_id,)) or {}
     cut = s.get("cutover_date")
     on = as_of or ((cut - dt.timedelta(days=1)) if cut else dt.date.today())
@@ -225,7 +226,7 @@ def payer_patients(conn, entity_id: str, payer_id: int, *, search: str = "", lim
     still outstanding — the breakdown behind a payer's balance (finance meeting: 'show the patients under the HMO,
     not just the total'). Clicking a patient opens their own full continuous ledger (patient_hope_ledger)."""
     if not _is_royan(conn, entity_id):
-        return {"rows": [], "note": "Patient and HMO history belongs to Royan Hospital's books."}
+        return {"rows": [], "note": f"Patient and HMO history belongs to {client_name()}'s books."}
     like = f"%{search}%"
     rows = q(conn, """
         WITH h AS (SELECT patient_id, MAX(mrn) AS mrn, SUM(gross) AS billed, SUM(paid) AS received,

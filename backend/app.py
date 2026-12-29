@@ -140,8 +140,8 @@ from src.constants import (
     DEFAULT_TOP_K,
     append_disclaimer,
     MATCH_THRESHOLD,
-    BOT_NAME,
-    BOT_BRAND,
+    bot_name,
+    client_name,
     DEV_TOKEN_ENABLED,
     JWT_SECRET,
     CORS_ALLOW_ORIGINS,
@@ -1477,7 +1477,7 @@ tool_registry = build_default_tool_registry()
 def _load_company_profile_context() -> str:
     cfg_path = os.path.join(os.path.dirname(__file__), "config.yaml")
     fallback = (
-        f"{BOT_BRAND} verified company profile:\n"
+        f"{client_name()} verified company profile:\n"
         "Services: Vaccine Distribution, Pharma Supply, Cold Chain Logistics, Regulatory Support.\n"
         "Focus: Nigeria pharmaceutical operations."
     )
@@ -1487,7 +1487,7 @@ def _load_company_profile_context() -> str:
         company = cfg.get("company") if isinstance(cfg, dict) else {}
         if not isinstance(company, dict):
             return fallback
-        name = str(company.get("name") or BOT_BRAND).strip()
+        name = str(company.get("name") or client_name()).strip()
         services = company.get("services") if isinstance(company.get("services"), list) else []
         locations = company.get("locations") if isinstance(company.get("locations"), list) else []
         certifications = str(company.get("certifications") or "").strip()
@@ -1798,7 +1798,7 @@ def _build_staff_context_block(staff_profile: dict, roles: set) -> str:
         specialty_clause = f" specialising in {specialty}" if specialty else ""
         license_clause = f" (Medical Council No. {license_no})" if license_no else ""
         return (
-            f"[DocRoy] You are assisting {display}{desig_clause}{dept_clause}{specialty_clause}{license_clause} at {BOT_BRAND}. "
+            f"[DocRoy] You are assisting {display}{desig_clause}{dept_clause}{specialty_clause}{license_clause} at {client_name()}. "
             f"Address them as '{display}'. "
             + HOSPITAL_CLINICAL_CONTEXT
             + MIGRATED_HISTORY_CONTEXT
@@ -1820,7 +1820,7 @@ def _build_staff_context_block(staff_profile: dict, roles: set) -> str:
     if "nurse" in roles or "nursing" in designation.lower():
         display = name or "Nurse"
         return (
-            f"[NurseRoy] You are assisting {display}{desig_clause}{dept_clause} at {BOT_BRAND}. "
+            f"[NurseRoy] You are assisting {display}{desig_clause}{dept_clause} at {client_name()}. "
             f"Address them as '{first_name or 'Nurse'}'. "
             + HOSPITAL_CLINICAL_CONTEXT
             + MIGRATED_HISTORY_CONTEXT
@@ -1844,7 +1844,7 @@ def _build_staff_context_block(staff_profile: dict, roles: set) -> str:
     if "pharmacist" in roles or "pharma" in designation.lower():
         display = name or "Pharmacist"
         return (
-            f"[PharmRoy] You are assisting {display}{desig_clause}{dept_clause} at {BOT_BRAND}. "
+            f"[PharmRoy] You are assisting {display}{desig_clause}{dept_clause} at {client_name()}. "
             f"Address them as '{first_name or 'Pharmacist'}'. "
             + HOSPITAL_CLINICAL_CONTEXT
             + PHARMACY_PRICING_CONTEXT
@@ -1866,7 +1866,7 @@ def _build_staff_context_block(staff_profile: dict, roles: set) -> str:
     if roles & {"lab", "radiology"} or any(kw in designation.lower() for kw in ("lab", "radiolog", "scientist")):
         display = name or "Lab Staff"
         return (
-            f"[LabRoy] You are assisting {display}{desig_clause}{dept_clause} at {BOT_BRAND}. "
+            f"[LabRoy] You are assisting {display}{desig_clause}{dept_clause} at {client_name()}. "
             f"Address them as '{first_name or 'Staff'}'. "
             + HOSPITAL_CLINICAL_CONTEXT
             + MIGRATED_HISTORY_CONTEXT
@@ -1891,7 +1891,7 @@ def _build_staff_context_block(staff_profile: dict, roles: set) -> str:
     persona_tag = "[AdminRoy]" if not is_superadmin else "[SuperAdminRoy]"
     display = name or "Admin"
     return (
-        f"{persona_tag} You are assisting {name or 'an administrator'}{desig_clause}{dept_clause} at {BOT_BRAND}. "
+        f"{persona_tag} You are assisting {name or 'an administrator'}{desig_clause}{dept_clause} at {client_name()}. "
         f"Address them as '{first_name or 'Admin'}'. "
         + HOSPITAL_CLINICAL_CONTEXT
         + MIGRATED_HISTORY_CONTEXT
@@ -1929,7 +1929,7 @@ def _build_chat_instruction(
 
     if mode == "customer":
         return (
-            f"You are {BOT_NAME} for {BOT_BRAND} serving external customers. "
+            f"You are {bot_name()} for {client_name()} serving external customers. "
             "Only provide safe public-facing information (availability, order guidance, contact/lead support). "
             "Do not reveal internal financial, operational, HR, or strategic metrics. "
             "If asked for restricted internal data, politely refuse and offer next safe step. "
@@ -1951,7 +1951,7 @@ def _build_chat_instruction(
     # Internal (executive / assistant) mode
     base = (
         staff_block
-        + f"You are {BOT_NAME}, a clinical AI assistant and hospital copilot for {BOT_BRAND}. "
+        + f"You are {bot_name()}, a clinical AI assistant and hospital copilot for {client_name()}. "
         + HOSPITAL_CLINICAL_CONTEXT
         + "Think and respond as a medical professional first: frame all hospital situations in clinical terms "
         "(patient safety, clinical workflow, department efficiency, quality of care) before operational or financial terms. "
@@ -2551,7 +2551,7 @@ def _normalize_chat_contract(
     normalized_errors = [str(e) for e in (tool_errors or []) if str(e).strip()]
     return ChatResponse(
         answer=str(answer or ""),
-        bot=str(bot or BOT_NAME),
+        bot=str(bot or bot_name()),
         sources=normalized_sources,
         orchestration=ChatOrchestrationMeta(
             mode=str(mode or "assistant"),
@@ -4974,7 +4974,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
             if intent_answer:
                 return _normalize_chat_contract(
                     answer=intent_answer,
-                    bot=BOT_NAME,
+                    bot=bot_name(),
                     sources=[],
                     mode=mode,
                     trace_id=trace_id,
@@ -5023,7 +5023,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
                     except Exception:
                         pass
                     return _normalize_chat_contract(
-                        answer=_send_answer, bot=BOT_NAME, sources=[], mode=mode,
+                        answer=_send_answer, bot=bot_name(), sources=[], mode=mode,
                         trace_id=trace_id, tool_outputs=[], tool_errors=[],
                     ).model_dump()
                 except Exception as _ce:
@@ -5037,7 +5037,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
                 except Exception:
                     pass
                 return _normalize_chat_contract(
-                    answer=_cancel_answer, bot=BOT_NAME, sources=[], mode=mode,
+                    answer=_cancel_answer, bot=bot_name(), sources=[], mode=mode,
                     trace_id=trace_id, tool_outputs=[], tool_errors=[],
                 ).model_dump()
 
@@ -5062,7 +5062,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
                         f"{_allowed_display}. Your current role ({_persona}) does not have permission for this action. "
                         "Please contact your administrator if you believe this is an error."
                     ),
-                    bot=BOT_NAME,
+                    bot=bot_name(),
                     sources=[],
                     mode=mode,
                     trace_id=trace_id,
@@ -5120,7 +5120,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
                             except Exception:
                                 pass
                             return _normalize_chat_contract(
-                                answer=_preview_answer, bot=BOT_NAME, sources=[], mode=mode,
+                                answer=_preview_answer, bot=bot_name(), sources=[], mode=mode,
                                 trace_id=trace_id, tool_outputs=[], tool_errors=[],
                             ).model_dump()
                     except Exception as _pe:
@@ -5145,7 +5145,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
                     except Exception:
                         pass
                     return _normalize_chat_contract(
-                        answer=_action_answer, bot=BOT_NAME, sources=[], mode=mode,
+                        answer=_action_answer, bot=bot_name(), sources=[], mode=mode,
                         trace_id=trace_id, tool_outputs=[], tool_errors=[],
                     ).model_dump()
             except Exception as _ae:
@@ -5196,7 +5196,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
         tool_sources = _build_tool_sources(tool_outputs)
         return _normalize_chat_contract(
             answer=answer,
-            bot=BOT_NAME,
+            bot=bot_name(),
             sources=tool_sources,
             mode=mode,
             trace_id=trace_id,
@@ -5315,7 +5315,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
         )
     if not answer:
         answer = (
-            f"{BOT_BRAND} supports Vaccine Distribution, Pharma Supply, Cold Chain Logistics, and Regulatory Support in Nigeria. "
+            f"{client_name()} supports Vaccine Distribution, Pharma Supply, Cold Chain Logistics, and Regulatory Support in Nigeria. "
             "Please ask a specific company or operations question and I will answer with available backend data."
         )
     answer = _enforce_mode_tone(answer=answer, mode=mode, question=question)
@@ -5343,7 +5343,7 @@ async def chat(request: Request):  # RAG + LLM answer with disclaimer
 
     return _normalize_chat_contract(
         answer=answer,
-        bot=BOT_NAME,
+        bot=bot_name(),
         sources=sources,
         mode=mode,
         trace_id=trace_id,

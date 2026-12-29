@@ -14,6 +14,7 @@ Endpoints:
   POST  /payments/webhook/stripe          – Stripe webhook handler
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import hashlib
 import hmac
@@ -137,7 +138,7 @@ async def _flutterwave_initiate(payload: PaymentInitiate, reference: str) -> dic
                 "currency":     payload.currency,
                 "redirect_url": payload.callback_url or "https://royan.hospital/payment/callback",
                 "customer":     {"email": payload.email},
-                "customizations": {"title": payload.description or "Royan Hospital Payment"},
+                "customizations": {"title": payload.description or f"{client_name()} Payment"},
                 "meta":         {
                     "patient_id":   payload.patient_id,
                     "encounter_id": payload.encounter_id,
@@ -186,7 +187,7 @@ async def _stripe_initiate(payload: PaymentInitiate, reference: str) -> dict:
                 "customer_email":                                  payload.email,
                 "client_reference_id":                              reference,
                 "line_items[0][price_data][currency]":              payload.currency.lower(),
-                "line_items[0][price_data][product_data][name]":    payload.description or "Royan Hospital Payment",
+                "line_items[0][price_data][product_data][name]":    payload.description or f"{client_name()} Payment",
                 "line_items[0][price_data][unit_amount]":           str(int(round(payload.amount * 100))),
                 "line_items[0][quantity]":                          "1",
                 "metadata[reference]":                              reference,

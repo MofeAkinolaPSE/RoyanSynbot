@@ -24,6 +24,7 @@ EDITABLE = ("name", "letterhead_name", "short_name", "address", "contacts", "log
 BRANDING = {
     "assistant_name": {"label": "The assistant's name", "default": "Roy", "max": 24},
     "app_colour": {"label": "The app's main colour", "default": "", "max": 7},     # #rrggbb; empty: as the app ships
+    "login_photo": {"label": "The sign-in page's photo", "default": "", "max": 200},  # a file under the app; empty: none
 }
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _LOGO_MAX = 400_000          # characters of a data: URL (about 300 KB of image)
@@ -196,6 +197,8 @@ def update_branding(conn, fields: Dict[str, Any]) -> Dict[str, str]:
         v = " ".join(str(v).split())[: spec["max"]]
         if k == "app_colour" and v and not _HEX.match(v):
             raise CompanyError("The colour must look like #1957A3.")
+        if k == "login_photo" and v and not v.startswith("/"):
+            raise CompanyError("The sign-in photo must be a picture kept with the app, e.g. /brand/reception.jpg.")
         if k == "assistant_name" and v and not re.match(r"^[A-Za-z][A-Za-z0-9 .'-]*$", v):
             raise CompanyError("The assistant's name takes letters, numbers and spaces only.")
         ex(conn, """INSERT INTO royan_billing_settings (key, value) VALUES (%s, %s)

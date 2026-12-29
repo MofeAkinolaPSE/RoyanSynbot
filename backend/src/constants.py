@@ -7,9 +7,29 @@ endpoint configuration. Import these instead of scattering literals.
 
 import os
 
-# Branding & Bot Identity
+# Branding & Bot Identity: the live names come from Settings > Hospital identity (29 Dec 2026), so a new client
+# is never called Royan. These two are only the fallback when the database cannot be reached.
 BOT_BRAND = "Royan Hospital"
-BOT_NAME = "RoyanHealth"
+BOT_NAME = "Roy"
+
+
+def client_name() -> str:
+    """The main company's name, as Settings > Hospital identity has it."""
+    try:
+        from src.services import companies
+        return companies.main()["name"]
+    except Exception:
+        return BOT_BRAND
+
+
+def bot_name() -> str:
+    """The assistant's name (Settings > Hospital identity; Roy unless the client chose another)."""
+    try:
+        from src.services import companies
+        return companies.assistant_name()
+    except Exception:
+        return BOT_NAME
+
 
 # Embedding / Retrieval Params
 EMBEDDING_DIM = 384

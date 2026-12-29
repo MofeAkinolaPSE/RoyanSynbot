@@ -24,6 +24,7 @@ access page."
   - Sending signs the person out everywhere else.
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import os
 import re
@@ -65,12 +66,14 @@ def _hours() -> int:
 
 
 def temp_password() -> str:
-    """Easy to type from a phone, and passes validate_password_strength: e.g. Royan-kq7m-4hx2!"""
+    """Easy to type from a phone, and passes validate_password_strength: e.g. Royan-kq7m-4hx2! (the client's short name first)"""
+    from src.services import companies
+    word = "".join(ch for ch in companies.main().get("short_name") or "" if ch.isalpha())[:10].capitalize() or "Roy"
     alphabet = "abcdefghjkmnpqrstuvwxyz23456789"                 # no l/1/o/0 confusion
     while True:
         a = "".join(secrets.choice(alphabet) for _ in range(4))
         b = "".join(secrets.choice(alphabet) for _ in range(4))
-        pwd = f"Royan-{a}-{b}!"
+        pwd = f"{word}-{a}-{b}!"
         if any(c.isdigit() for c in pwd):
             return pwd
 
@@ -95,7 +98,7 @@ def _body(name: str, sign_in: str, pwd: str, hours: int, temporary: bool) -> str
     # No app address and no "open the app" paragraph (user, 7 Dec 2026): staff open the app from the shortcut IT
     # set up, and its address is not sent out by email for now.
     head = (f"Dear {name},\n\n"
-            "Your account on the Royan Hospital system is ready. These are your sign-in details:\n\n"
+            f"Your account on the {client_name()} system is ready. These are your sign-in details:\n\n"
             f"    Sign-in email:  {sign_in}\n"
             f"    {'Temporary password' if temporary else 'Password'}:  {pwd}\n\n")
     if temporary:
@@ -106,7 +109,7 @@ def _body(name: str, sign_in: str, pwd: str, hours: int, temporary: bool) -> str
                   "Keep these details to yourself, and delete this email once you have chosen your password. ")
     else:
         middle = ("Keep these details to yourself and do not share your password with anyone, including colleagues. ")
-    return head + middle + "Royan Hospital will never ask you for your password by phone or message.\n\nRoyan Hospital IT"
+    return head + middle + f"{client_name()} will never ask you for your password by phone or message.\n\n{client_name()} IT"
 
 
 def send(user_id: str, to: str, actor: Dict[str, Any], password: Optional[str] = None) -> Dict[str, Any]:
@@ -148,7 +151,7 @@ def send(user_id: str, to: str, actor: Dict[str, Any], password: Optional[str] =
         ex(conn, "UPDATE royan_refresh_tokens SET revoked_at = now() WHERE user_id::text = %s AND revoked_at IS NULL", (user_id,))
         name = (u["full_name"] or "").strip() or "colleague"
         try:
-            messaging.send_email(dest, "Your Royan Hospital sign-in details",
+            messaging.send_email(dest, f"Your {client_name()} sign-in details",
                                  _body(name, u["email"], pwd, hours, temporary))
         except Exception as exc:
             raise CredentialError(502, f"The email could not be sent, so the password was not changed: {exc}")

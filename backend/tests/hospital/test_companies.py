@@ -46,9 +46,11 @@ def test_an_edit_shows_everywhere_and_is_checked(conn):
 def test_branding_defaults_to_the_app_and_can_be_changed(conn):
     conn.cursor().execute("DELETE FROM royan_billing_settings WHERE key LIKE 'brand\\_%%'")
     co.clear_cache()
-    assert co.branding() == {"assistant_name": "Roy", "app_colour": ""}
+    assert co.branding() == {"assistant_name": "Roy", "app_colour": "", "login_photo": ""}
     co.update_branding(conn, {"assistant_name": "Ada", "app_colour": "#1957A3"})
-    assert co.public()["branding"] == {"assistant_name": "Ada", "app_colour": "#1957A3"}
+    assert co.public()["branding"] == {"assistant_name": "Ada", "app_colour": "#1957A3", "login_photo": ""}
+    with pytest.raises(co.CompanyError):
+        co.update_branding(conn, {"login_photo": "http://elsewhere/photo.jpg"})
     with pytest.raises(co.CompanyError):
         co.update_branding(conn, {"app_colour": "red"})
 

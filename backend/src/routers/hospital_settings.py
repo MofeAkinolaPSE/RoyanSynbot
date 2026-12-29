@@ -39,6 +39,7 @@ def identity():
 class BrandingBody(BaseModel):
     assistant_name: Optional[str] = Field(None, max_length=24)
     app_colour: Optional[str] = Field(None, max_length=7)
+    login_photo: Optional[str] = Field(None, max_length=200)
 
 
 @router.put("/branding")
@@ -214,6 +215,50 @@ def _log(event: str, details: Dict[str, Any], user: Dict[str, Any], subject: str
         audit_event(event, details, actor_id=_actor(user), event_class="security", action=event, subject_type="company", subject_id=subject)
     except Exception:
         pass
+
+
+# ── A new client's first-login checklist (services/client_setup.py). None on Royan. Declared before /{key}. ──
+
+@router.get("/setup")
+def setup_status(_u=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import client_setup
+    with tx() as conn:
+        return client_setup.status(conn)
+
+
+class SetupStep(BaseModel):
+    done: bool
+
+
+class SetupFinish(BaseModel):
+    pending: bool = False
+
+
+@router.put("/setup/{step}")
+def setup_mark(step: str, body: SetupStep, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import client_setup
+    try:
+        with tx() as conn:
+            out = client_setup.mark(conn, step, body.done)
+    except client_setup.SetupError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("setup_step", {"step": step, "done": body.done}, user, "setup")
+    return out
+
+
+@router.post("/setup/finish")
+def setup_finish(body: SetupFinish, user=Depends(_admin)):
+    from src.fin.db import tx
+    from src.services import client_setup
+    try:
+        with tx() as conn:
+            out = client_setup.finish(conn, body.pending)
+    except client_setup.SetupError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    _log("setup_finished" if not body.pending else "setup_reopened", {}, user, "setup")
+    return out
 
 
 @router.put("/{key}")

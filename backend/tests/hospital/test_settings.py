@@ -29,7 +29,7 @@ def test_with_nothing_chosen_every_rule_is_royans(conn):
     conn.cursor().execute("DELETE FROM royan_billing_settings WHERE key = ANY(%s)", (list(hs.SETTINGS),))
     assert {s["key"]: s["value"] for s in hs.listing()["settings"]} == {k: v["default"] for k, v in hs.SETTINGS.items()}
     assert hs.get("hmo_member_paying_privately") == "own_list"
-    assert hs.get("signed_nursing_note") == "locked" and hs.get("bed_night_rule") == "noon"
+    assert hs.get("signed_nursing_note") == "editable" and hs.get("bed_night_rule") == "noon"
 
 
 def test_only_a_listed_choice_is_saved(conn, make):
@@ -48,10 +48,10 @@ def test_a_signed_nurses_note_locked_or_still_editable(conn, make):
     nurse = make.user(("nurse",))
     note = lambda: {"author_id": nurse["sub"], "note_type": "nursing", "signed_at": "2026-12-28T10:00:00Z", "external_source": None}
     n = mark_mine([note()], nurse)[0]
-    assert n["locked"] and not n["can_modify"]
-    _choose(conn, "signed_nursing_note", "editable")
+    assert not n["locked"] and n["can_modify"]                       # still editable, Royan's choice from 28 Dec
+    _choose(conn, "signed_nursing_note", "locked")
     n = mark_mine([note()], nurse)[0]
-    assert not n["locked"] and n["can_modify"]
+    assert n["locked"] and not n["can_modify"]
 
 
 def test_bed_nights_at_noon_or_every_24_hours(conn):

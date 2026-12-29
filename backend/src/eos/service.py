@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Request, HTTPException
 from pydantic import BaseModel
 
 from ..deepseek import DeepSeek
-from ..constants import BOT_NAME, BOT_BRAND
+from ..constants import bot_name, client_name
 import src.agent_router as agent_router
 import src.db as db
 from .tool_manifest import (
@@ -86,7 +86,7 @@ Executive statement: {text}"""
             domains_list = ", ".join(AVAILABLE_AGENTS.keys())
             intent_types_list = ", ".join(ALL_INTENT_TYPES)
             prompt = self.PARSE_PROMPT.format(
-                brand=BOT_BRAND,
+                brand=client_name(),
                 domains=domains_list,
                 intent_types=intent_types_list,
                 text=text,
@@ -288,13 +288,13 @@ RECOMMENDED ACTIONS:
             outputs_str = json.dumps(agent_outputs, indent=2, default=str)
             
             prompt = self.SYNTHESIS_PROMPT.format(
-                brand=BOT_BRAND, outputs=outputs_str, original_text=original_text
+                brand=client_name(), outputs=outputs_str, original_text=original_text
             )
             
             response = llm.generate_response(
                 context="",
                 question=prompt,
-                instruction=f"You are {BOT_NAME}, an executive assistant. Provide a structured executive summary."
+                instruction=f"You are {bot_name()}, an executive assistant. Provide a structured executive summary."
             )
             
             return {
@@ -449,8 +449,8 @@ async def _handle_send_email_action(
             "simulation": simulation,
         }
 
-    subject = f"Message via {BOT_BRAND} Executive Assistant"
-    body_text = f"This message was sent via {BOT_NAME}:\n\n{text}\n\n---\nSent by {BOT_BRAND} AI Assistant"
+    subject = f"Message via {client_name()} Executive Assistant"
+    body_text = f"This message was sent via {bot_name()}:\n\n{text}\n\n---\nSent by {client_name()} AI Assistant"
 
     if simulation:
         return {
@@ -565,7 +565,7 @@ async def _handle_schedule_meeting_action(
         import json as _json
         result = _db.table("royan_calendar_events").insert({
             "title": title,
-            "description": f"Scheduled via {BOT_NAME}: {text}",
+            "description": f"Scheduled via {bot_name()}: {text}",
             "event_type": "meeting",
             "start_time": start.isoformat() + "Z",
             "end_time": end.isoformat() + "Z",

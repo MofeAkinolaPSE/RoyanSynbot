@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Depends
+from src.constants import client_name
 from src.middleware import verify_jwt, require_role
 from src.db import db, audit_event
 from src.schemas.documents import DocumentCreate, AttachRequest, ApprovalRequest
@@ -245,7 +246,7 @@ def generate_referral_letter(request: Request, encounter_id: str, payload: Refer
     dob = pat.get("date_of_birth", "—")
 
     letter_body = (
-        f"Royan Hospital\n"
+        f"{client_name()}\n"
         f"Date: {letter_date}\n\n"
         f"Dear Colleague,\n\n"
         f"RE: {patient_name} | MRN: {mrn} | DOB: {dob}\n\n"
@@ -263,7 +264,7 @@ def generate_referral_letter(request: Request, encounter_id: str, payload: Refer
         f"Urgency: {payload.urgency.upper()}\n\n"
         f"Yours sincerely,\n"
         f"{payload.referring_doctor or user.get('sub', 'Attending Physician')}\n"
-        f"Royan Hospital\n"
+        f"{client_name()}\n"
     )
 
     # Persist as encounter note — urgency/referring_to are already captured

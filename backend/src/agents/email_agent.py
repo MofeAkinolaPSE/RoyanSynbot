@@ -338,7 +338,7 @@ class EmailAgent(BaseAgent):
         simulation: bool,
     ) -> tuple[str, str]:
         """Use DeepSeek to generate a professional subject line and email body."""
-        from src.constants import BOT_NAME, BOT_BRAND
+        from src.constants import bot_name, client_name
 
         # ── Precomposed passthrough — skip LLM if draft already exists ────────
         precomposed_subject = self.context.get("precomposed_subject")
@@ -355,7 +355,7 @@ class EmailAgent(BaseAgent):
         if memories:
             memory_block = "\nContext:\n" + "\n".join(f"  - {m}" for m in memories[:2])
 
-        prompt = f"""You are {BOT_NAME}, the AI executive assistant for {BOT_BRAND}.
+        prompt = f"""You are {bot_name()}, the AI executive assistant for {client_name()}.
 Write a concise, professional internal email based ONLY on what was explicitly requested.
 
 User's request: "{intent_text}"
@@ -370,7 +370,7 @@ Strict rules:
 - If the request is simple (e.g. "tell them there's a meeting at 12"), the email should
   be equally simple and direct — do not embellish.
 - Professional but natural tone. No corporate jargon or dramatic language.
-- End with: "Best regards,\\n{BOT_BRAND} Executive Team"
+- End with: "Best regards,\\n{client_name()} Executive Team"
 
 Output format (exactly):
 SUBJECT: <concise subject line>
@@ -378,7 +378,7 @@ BODY:
 <email body>
 """
 
-        subject = f"Internal Update from {BOT_BRAND} Executive Team"
+        subject = f"Internal Update from {client_name()} Executive Team"
         body = intent_text  # Fallback
 
         try:
@@ -405,8 +405,8 @@ BODY:
             logger.error(f"EmailAgent: LLM compose failed: {exc}")
             # Fallback: plain passthrough body
             body = (
-                f"This message was sent via {BOT_NAME}:\n\n{intent_text}\n\n"
-                f"Best regards,\n{BOT_BRAND} Executive Team"
+                f"This message was sent via {bot_name()}:\n\n{intent_text}\n\n"
+                f"Best regards,\n{client_name()} Executive Team"
             )
 
         return subject, body

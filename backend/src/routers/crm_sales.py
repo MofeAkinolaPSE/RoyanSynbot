@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 
 from src.db import db
 from src.middleware import verify_jwt, require_role
-from src.constants import BOT_NAME, BOT_BRAND
+from src.constants import bot_name, client_name
 
 logger = logging.getLogger(__name__)
 
@@ -619,7 +619,7 @@ def get_weekly_report(
 
 # CRM context facts injected into the LLM prompt
 _CRM_SYSTEM_PROMPT = (
-    f"You are {BOT_NAME}, the sales intelligence assistant for {BOT_BRAND}. "
+    f"You are {bot_name()}, the sales intelligence assistant for {client_name()}. "
     "You have access to the company's CRM pipeline data. "
     "Answer the sales rep's question concisely using the pipeline context provided. "
     "If the data is insufficient, say so clearly. "
@@ -1264,7 +1264,7 @@ def targets_vs_actuals(
 # ---------------------------------------------------------------------------
 
 _BRIEF_SYSTEM_PROMPT = (
-    f"You are {BOT_NAME}, the sales intelligence assistant for {BOT_BRAND}. "
+    f"You are {bot_name()}, the sales intelligence assistant for {client_name()}. "
     "Generate a concise pre-call intelligence brief (4-6 bullet points) for a sales rep who is about to call this client. "
     "Include: their stage in the pipeline, key products they are interested in, "
     "last contact date, any open reminders, recommended next talking points, and potential objection to prepare for. "
@@ -1659,7 +1659,7 @@ def _build_report_pdf(report: dict) -> bytes:
     elements = []
 
     # ── Header ─────────────────────────────────────────────────────────────
-    elements.append(Paragraph(f"{BOT_BRAND} — Weekly Sales Report", title_style))
+    elements.append(Paragraph(f"{client_name()} — Weekly Sales Report", title_style))
     elements.append(Paragraph(
         f"Period: {report.get('week_start')} to {report.get('week_end')} &nbsp;&nbsp; "
         f"Generated: {report.get('generated_at', '')[:19].replace('T', ' ')} UTC",
@@ -1775,7 +1775,7 @@ def _build_report_pdf(report: dict) -> bytes:
     # ── Footer ─────────────────────────────────────────────────────────────
     elements.append(HRFlowable(width="100%", thickness=1, color=colors.lightgrey, spaceAfter=6))
     elements.append(Paragraph(
-        f"Confidential — {BOT_BRAND} Internal Sales Report. "
+        f"Confidential — {client_name()} Internal Sales Report. "
         "For authorised personnel only. NAFDAC-regulated distribution data.",
         footer_style,
     ))

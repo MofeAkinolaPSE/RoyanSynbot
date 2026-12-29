@@ -1,6 +1,6 @@
 import { currentCompany } from "@/components/books/BooksShell";
 import { useState } from "react";
-import { useIdentity } from "@/lib/identity";
+import { BrandLogo, useIdentity } from "@/lib/identity";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "next-themes";
 import { useQuery } from "@tanstack/react-query";
@@ -167,9 +167,7 @@ const Sidebar = ({ mobileOpen, onMobileClose, hidden = false }: SidebarProps) =>
                 background: "radial-gradient(ellipse 70% 55% at 50% 0%, rgba(255,255,255,0.07) 0%, transparent 70%)",
               }}
             />
-            <img
-              src="/royan-logo.png"
-              alt="Royan Hospital"
+            <BrandLogo
               className="relative w-full h-auto object-contain"
               style={{
                 maxHeight: "48px",

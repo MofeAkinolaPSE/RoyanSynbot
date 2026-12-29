@@ -7,6 +7,7 @@ import { DoctorPromptAlert } from "./opd/DoctorPromptAlert";
 import { EmergencyAlert } from "./emergency/EmergencyAlert";
 import { EmergencyPanel } from "./emergency/EmergencyPanel";
 import { BackupAlert } from "./admin/BackupPanel";
+import { SetupBanner } from "./admin/SetupChecklist";
 import { ClockPill } from "./staff/ws-kit";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -18,6 +19,7 @@ import { Inbox, Menu } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { useIdentity } from "@/lib/identity";
 import { useTour } from "@/components/tour/TourProvider";
 import { ShowMeHow } from "@/components/tour/ShowMeHow";
 import { useWhatsNew, WhatsNewButton, WhatsNewDialog, WhatsNewLine } from "@/components/tour/WhatsNew";
@@ -35,6 +37,7 @@ const Layout = () => {
   const location = useLocation();
   const { role, apiBaseUrl, wpUserId } = getSynbotConfig();
   const { isAuthenticated, roles } = useAuth();
+  const { main, assistantName } = useIdentity();
   const { startTourIfNeeded } = useTour();
   const news = useWhatsNew(roles);
   // Staff Workspace inbox (requests, assignments, mentions, HR decisions) - the clinical
@@ -89,7 +92,7 @@ const Layout = () => {
             {location.pathname !== "/" && (
               <BackButton fallback="/" className="mr-1 h-7 px-2 text-xs text-muted-foreground hover:text-foreground" />
             )}
-            <span className="hidden font-semibold text-foreground md:inline">Royan Hospital · RoyanHealth</span>
+            <span className="hidden font-semibold text-foreground md:inline">{main.name} · {assistantName}</span>
             <span className="hidden opacity-40 md:inline">·</span>
             <span className="hidden lg:inline">Role: {hasRole ? role : <span className="text-destructive">unavailable</span>}</span>
             {typeof wpUserId === "number" && (
@@ -114,6 +117,7 @@ const Layout = () => {
         </div>
         <EmergencyAlert enabled={isAuthenticated} />
         {isAuthenticated && <BackupAlert />}
+        {isAuthenticated && <SetupBanner />}
         <WhatsNewLine s={news} />
         <WhatsNewDialog s={news} />
         {/* Page content */}

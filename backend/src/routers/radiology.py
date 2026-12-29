@@ -14,6 +14,7 @@ Endpoints:
   GET    /radiology/stats                           – TAT + modality volume report
 """
 from __future__ import annotations
+from src.constants import client_name
 
 import asyncio
 import logging
@@ -1155,7 +1156,7 @@ def scancare_walk_in(payload: ScancareWalkIn, user=Depends(verify_jwt)):
         if not referrer:
             raise HTTPException(status_code=404, detail="Referring doctor not found")
     referred_by = (f"Dr {referrer['name']}" + (f" ({referrer['facility']})" if referrer.get("facility") else "")) if referrer \
-        else "Royan Hospital" if payload.referral_source == "royan" else (payload.referred_by or None)
+        else client_name() if payload.referral_source == "royan" else (payload.referred_by or None)
     missing = [s for s in studies if s not in cat]
     if missing:
         raise HTTPException(status_code=404, detail=f"Studies not in the radiology tariff: {missing}")
