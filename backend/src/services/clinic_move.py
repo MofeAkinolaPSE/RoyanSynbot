@@ -95,7 +95,15 @@ def send(encounter_id: int, specialty: str, user: Dict[str, Any], who: str, *, d
     try:
         stage_billing.bill_orders(encounter_id, user)               # what the first doctor ordered, as when a consultation ends
         if item:
-            bill = create_coverage_bill(encounter_id, int(enc["patient_id"]), [item], user, stage="registration", notes=f"Sent to {specialty} from {came_from}")
+            # a clinic another company runs bills its consultation itself: urology's on a URB- bill (29 Dec 2026; it went on
+            # the hospital's bill, so the Urology cashier never saw it)
+            with tx() as conn:
+                groups = stage_billing.split_companies(conn, [item])
+            for entity, items in groups.items():
+                if items:
+                    made = create_coverage_bill(encounter_id, int(enc["patient_id"]), items, user, entity=entity, stage="registration",
+                                                notes=f"Sent to {specialty} from {came_from}")
+                    bill = bill or made
     except Exception as exc:      # the patient is on the other queue all the same; the cashier can bill it
         log.exception("billing after sending visit %s to %s", encounter_id, specialty)
         problem = str(getattr(exc, "detail", "") or "The consultation could not be billed. The cashier can add it.")

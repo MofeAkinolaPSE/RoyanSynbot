@@ -50,6 +50,25 @@ def company_services(conn) -> Dict[int, str]:
             if r["company"] in known and r["company"] != main}
 
 
+def company_clinic_of_doctor(conn, doctor_id: Any) -> Optional[str]:
+    """The clinic of a doctor whose consultations another company bills: a urologist's is Urology (client, 29 Dec 2026).
+    A patient registered to the urologist with the clinic left on "auto" was billed by urology but not put in the Urology
+    clinic, so the Urology cashier and dashboard never showed them. None for every other doctor (the desk decides)."""
+    if not doctor_id:
+        return None
+    main = main_company()
+    doc = q1(conn, "SELECT specialty FROM royan_staff WHERE id::text = %s", (str(doctor_id),))
+    fee = q1(conn, "SELECT tariff_id FROM royan_doctor_consultation_fees WHERE doctor_id::text = %s", (str(doctor_id),))
+    for t in q(conn, """SELECT t.id, t.specialty FROM royan_consultation_tariffs t JOIN royan_service_catalog c ON c.id = t.initial_service_id
+                        WHERE t.is_active AND c.company IS NOT NULL AND c.company <> %s""", (main,)):
+        if fee and fee.get("tariff_id") and str(fee["tariff_id"]) == str(t["id"]):
+            return t["specialty"]
+        stem = (t["specialty"] or "").lower()[:6]
+        if stem and stem in ((doc or {}).get("specialty") or "").lower():
+            return t["specialty"]
+    return None
+
+
 def company_of(owners: Dict[int, str], item: Dict[str, Any]) -> str:
     sid = str(item.get("service_id") or "")
     return owners.get(int(sid), main_company()) if sid.isdigit() else main_company()

@@ -18,6 +18,24 @@ def _uro() -> str:
     """The company that runs the urology clinic (Settings › Hospital identity). A company code (A-Z, 0-9, _), safe in SQL text."""
     from src.services import companies
     return companies.running("urology")
+
+
+def visit_sql(e: str = "e") -> str:
+    """A visit is urology's when it is at the Urology clinic, has a urology bill, or is with a urologist (client, 29 Dec
+    2026: patients registered at the front desk to the urologist, with the clinic left on "auto", had urology bills but
+    were on neither the Urology cashier nor the dashboard, which looked at the clinic alone)."""
+    uro, main = _uro(), _main()
+    on_bill = (f" OR EXISTS (SELECT 1 FROM royan_billing ub WHERE ub.encounter_id = {e}.id AND ub.entity = '{uro}'"
+               f" AND ub.status <> 'void')") if uro != main else ""
+    return (f"(left(lower(COALESCE({e}.clinic_specialty, '')), 6) = 'urolog'{on_bill}"
+            f" OR EXISTS (SELECT 1 FROM royan_staff us WHERE us.id = {e}.doctor_id AND us.specialty ILIKE '%%urolog%%'))")
+
+
+def _main() -> str:
+    from src.services import companies
+    return companies.main()["code"]
+
+
 NOT_SEEN = ("patient_registered", "triaged", "nurse_assessment", "called")
 WITH_DOCTOR = ("consulting",)
 RESULTS = ("lab_ordered", "awaiting_results")
@@ -46,7 +64,7 @@ def visits(conn) -> List[Dict[str, Any]]:
                         WHERE y.billing_id = b.id AND COALESCE(y.status, 'posted') <> 'void')) AS paid
             FROM royan_billing b WHERE b.encounter_id = e.id AND b.entity = '{_uro()}' AND b.status <> 'void'
         ) m ON TRUE
-        WHERE e.clinic_specialty ILIKE 'urolog%%' AND e.external_source IS NULL
+        WHERE {visit_sql("e")} AND e.external_source IS NULL
           AND ((e.created_at AT TIME ZONE 'Africa/Lagos')::date = {_TODAY}
                OR (e.created_at > now() - interval '48 hours' AND COALESCE(e.status, '') NOT IN ('discharged', 'cancelled')))
         ORDER BY e.created_at""")

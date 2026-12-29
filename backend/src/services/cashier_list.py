@@ -22,6 +22,16 @@ CLINICS = {
 }
 
 
+def clinic_sql(clinic: Optional[str], bills: bool = False) -> Optional[str]:
+    """The filter for a clinic. Urology's is every urology visit (urology.visit_sql), not the clinic alone, and in the
+    bills list every urology bill (b.entity) as well (29 Dec 2026)."""
+    if clinic == "urology":
+        from src.services.urology import _main, _uro, visit_sql
+        own = f" OR b.entity = '{_uro()}'" if bills and _uro() != _main() else ""
+        return f"({visit_sql('e')}{own})"
+    return CLINICS.get(clinic or "")
+
+
 def patient_words(term: str, params: Dict[str, Any], alias: str = "p") -> str:
     """Every word typed must be in the patient's name, hospital number, card number or phone."""
     parts = []
@@ -73,7 +83,7 @@ def find_bills(conn, *, term: Optional[str] = None, clinic: Optional[str] = None
         params["bill"] = f"%{term.strip()}%"
         where.append(f"({patient_words(term.strip(), params)} OR b.bill_number ILIKE %(bill)s OR e.queue_number ILIKE %(bill)s)")
     if clinic in CLINICS:
-        where.append(CLINICS[clinic])
+        where.append(clinic_sql(clinic, bills=True))
     if to_collect and not (term or "").strip() and not patient_id:
         where += [f"NOT ({ON_TAB})", f"NOT {HMO_ONLY}"]
     elif private_only and not (term or "").strip() and not patient_id:
@@ -196,7 +206,7 @@ def waiting(conn, *, term: Optional[str] = None, clinic: Optional[str] = None, l
         params["bill"] = f"%{term.strip()}%"
         extra += f" AND ({patient_words(term.strip(), params)} OR e.queue_number ILIKE %(bill)s)"
     if clinic in CLINICS:
-        extra += f" AND {CLINICS[clinic]}"
+        extra += f" AND {clinic_sql(clinic)}"
     rows = q(conn, f"""
         WITH cand AS (
             SELECT e.id, e.patient_id, e.queue_number, e.department, e.chief_complaint, e.status, e.created_at, e.visit_purpose, e.clinic_specialty,
