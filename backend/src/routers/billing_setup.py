@@ -125,6 +125,12 @@ def consultation_quote_for(patient_id: int, department: Optional[str] = None, do
         out = [{"description": i["description"], "service_id": i.get("service_id"), "amount": float(i["unit_price"]) * float(i["quantity"]), "source": i["source"],
                 "list_price": i.get("list_price"), "not_covered": bool(i.get("not_covered")),
                 "entity": sb.company_of(owners, i)} for i in lines]
+        # a new patient's registration goes on the clinic company's bill, as bill_front_desk does it (29 Dec 2026)
+        reg_co = sb.registration_company(conn, (specialty if specialty and specialty != "General Practice" else None)
+                                         or sb.company_clinic_of_doctor(conn, doctor_id))
+        for l in out:
+            if reg_co and l["source"] == "registration":
+                l["entity"] = reg_co
         total = round(sum(l["amount"] for l in out), 2)
         return {"purpose": {"code": p["code"], "label": p["label"]}, "consultation": c, "new_patient": new,
                 "registration": reg, "lines": out, "monthly_billing": monthly,

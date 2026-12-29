@@ -69,6 +69,39 @@ def company_clinic_of_doctor(conn, doctor_id: Any) -> Optional[str]:
     return None
 
 
+def clinic_company(conn, clinic: Optional[str]) -> Optional[str]:
+    """The company that runs a clinic (its consultation is on that company's price list): Urology for the Urology
+    clinic. None for the hospital's own clinics."""
+    if not clinic:
+        return None
+    t = q1(conn, "SELECT initial_service_id FROM royan_consultation_tariffs WHERE is_active AND lower(specialty) = lower(%s)", (clinic,))
+    return company_services(conn).get(int(t["initial_service_id"])) if t and t.get("initial_service_id") else None
+
+
+def registration_company(conn, clinic: Optional[str]) -> Optional[str]:
+    """The company whose bill carries a new patient's registration fee at this clinic, when it is not the hospital's."""
+    from src.services.hospital_settings import get as setting
+    co = clinic_company(conn, clinic)
+    if not co or co == main_company() or setting("clinic_company_registration") != "clinic_company":
+        return None
+    return co
+
+
+def registration_with_clinic(conn, encounter: Dict[str, Any], groups: Dict[str, List[Dict[str, Any]]]) -> Dict[str, List[Dict[str, Any]]]:
+    """A new patient registered for a clinic another company runs pays the registration fee on that company's bill, with
+    the consultation (client, 29 Dec 2026: new urology patients' registration was on the hospital's bill, so the Urology
+    cashier never saw it and added it by hand). Settings > Hospital rules can keep it on the hospital's bill."""
+    co = registration_company(conn, encounter.get("clinic_specialty"))
+    main = main_company()
+    if not co:
+        return groups
+    reg = [i for i in groups.get(main, []) if i.get("source") == "registration"]
+    if reg:
+        groups[main] = [i for i in groups[main] if i.get("source") != "registration"]
+        groups[co] = reg + groups.get(co, [])
+    return groups
+
+
 def company_of(owners: Dict[int, str], item: Dict[str, Any]) -> str:
     sid = str(item.get("service_id") or "")
     return owners.get(int(sid), main_company()) if sid.isdigit() else main_company()
@@ -507,6 +540,7 @@ def bill_front_desk(encounter_id: int, user: Dict[str, Any], *, specialty: Optio
         return None
     with tx() as conn:
         groups = split_companies(conn, items)       # a urology consultation is billed by urology (client, 22 Dec 2026)
+        groups = registration_with_clinic(conn, enc, groups)    # and a new patient's registration with it (29 Dec 2026)
     out = None
     for entity in groups:
         if groups[entity]:

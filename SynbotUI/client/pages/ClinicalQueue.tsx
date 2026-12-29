@@ -677,12 +677,17 @@ export default function ClinicalQueue() {
             <CheckCircle2 className="h-3.5 w-3.5" /> Doctor done
           </Button>
         )}
+        {/* every patient on the queue, before vitals and while waiting to pay too: OPD nurses write their notes here
+            (client, 29 Dec 2026: it showed only after vitals, so nurses said OPD had no nurses' notes) */}
+        {enc.status !== "discharged" && (
+          <Button size="sm" variant="outline" className={cn(btn, "border-rose-500/40 text-rose-700 hover:bg-rose-500/10 dark:text-rose-400")}
+                  data-tour-id="queue-nurse-note" title="Write or read the nurses' notes for this visit"
+                  onClick={() => setNursePanelEnc({ ...enc, patient_mrn: enc.mrn })}>
+            <HeartPulse className="h-3.5 w-3.5" /> Nurse's note
+          </Button>
+        )}
         {showCare && (
           <>
-            <Button size="sm" variant="outline" className={cn(btn, "border-rose-500/40 text-rose-700 hover:bg-rose-500/10 dark:text-rose-400")}
-                    title="Nursing note" onClick={() => setNursePanelEnc({ ...enc, patient_mrn: enc.mrn })}>
-              <HeartPulse className="h-3.5 w-3.5" /> Nurse
-            </Button>
             <Button size="sm" variant="outline" className={cn(btn, "border-amber-500/50 text-amber-700 hover:bg-amber-500/10 dark:text-amber-400")}
                     title="Prompt the doctor: patient waiting, urgent result, needs attention" data-tour-id="queue-prompt" onClick={() => setPromptEnc(enc)}>
               <BellRing className="h-3.5 w-3.5" /> Prompt

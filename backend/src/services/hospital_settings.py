@@ -37,6 +37,15 @@ SETTINGS: Dict[str, Dict[str, Any]] = {
         "on": "hmo_price",
         "default": "own_list",          # Royan, from 26 Dec 2026 (17 to 26 Dec it was the HMO's prices)
     },
+    "clinic_company_registration": {
+        "group": "Billing and prices",
+        "label": "A new patient's registration fee at a clinic another company runs goes on that company's bill",
+        "help": "For example a new patient registered for Urology: the registration fee is on Urology's bill, with the "
+                "consultation, so the Urology cashier takes it. Off: it stays on the hospital's own bill.",
+        "choices": [("clinic_company", "On the clinic company's bill"), ("main", "On the hospital's bill")],
+        "on": "clinic_company",
+        "default": "clinic_company",    # Royan, from 29 Dec 2026 (before that the hospital's bill; urology added it by hand)
+    },
     "signed_nursing_note": {
         "group": "Clinical",
         "label": "Lock a nurses' note once it is signed",
